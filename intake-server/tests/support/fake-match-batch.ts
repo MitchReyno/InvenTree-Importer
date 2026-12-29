@@ -3,6 +3,7 @@ import type {
   MatchBindingDto,
   MatchCandidateDto,
   MatchKeyDto,
+  MatchIdentityDto,
 } from '@invimport/contracts'
 import { canonicalRecord } from '@invimport/contracts/json'
 import { testId } from '@invimport/contracts/testing'
@@ -195,13 +196,14 @@ export function fakeMatchBatch() {
       // `upsertMatchSearching`
       {
         match: 'INSERT INTO public.processing_match\n',
-        reply: ([lot_id, , identity_bytes, identity_revision, , next, waits]) => {
+        reply: ([lot_id, , identity_bytes, identity_revision, digest, , next, waits]) => {
           const row = matchOf(lot_id) ?? entered(lot_id, { state: next, waits })
           const search_generation = String(Number(row.search_generation) + 1)
           Object.assign(row, {
             search_generation,
             identity_bytes,
             identity_revision,
+            identity_content_digest: digest,
             binding: bindingOf(lot_id),
           })
           return [{ generation: search_generation }]
@@ -240,16 +242,16 @@ export function fakeMatchBatch() {
       },
       // `selectRequestOf`, `selectRequestBytes`, `selectSearchResult` and `selectOpenQuestionRequest`
       {
-        match: "::jsonb->'identity'=$2::jsonb",
+        match: "::jsonb->'identity')-'notes'=$2::jsonb",
         reply: ([lot_id, identity]) =>
           claim
             .find('processing_match_search', { lot_id })
-            .filter(
-              ({ request_bytes }) =>
-                canonicalRecord(
-                  (JSON.parse(String(request_bytes)) as { identity: unknown }).identity,
-                ) === canonicalRecord(JSON.parse(String(identity))),
-            )
+            .filter(({ request_bytes }) => {
+              const { notes: _notes, ...searched } = (
+                JSON.parse(String(request_bytes)) as { identity: MatchIdentityDto }
+              ).identity
+              return canonicalRecord(searched) === canonicalRecord(JSON.parse(String(identity)))
+            })
             .slice(-1),
       },
       {

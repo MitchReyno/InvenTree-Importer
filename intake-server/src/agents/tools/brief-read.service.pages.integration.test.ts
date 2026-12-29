@@ -109,7 +109,9 @@ describe('reading a sealed brief', () => {
       )
       const before = await batch.successors(crystal.id)
       const lead = await open(batch.deps.toolUrl, await running(fixture, batch.leadAttempt))
-      const republished = await call(lead, 'propose', { proposal: value.rows[0].value })
+      const republished = await call(lead, 'propose', {
+        proposal: { ...value.rows[0].value, summary: 'Read again.' },
+      })
       assert.strictEqual(republished.ok, true, JSON.stringify(republished))
       await settleMatch(fixture)
       // The earlier attempts are superseded; the requeued lots wait for a claim, which can't seal

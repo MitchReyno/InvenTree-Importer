@@ -934,14 +934,24 @@ describe('merging what identify mode found', () => {
       kind: 'decision',
       decision: 'new_part',
     })
-    // Examine publishes the lot's identity again, still with no strong key.
+    // Examine now names a maker for the lot, still with no strong key.
     const [identity] = await batch.identities(lot.id)
     const value = await fixture.db.pool.query<{ value: Record<string, unknown> }>(
       "SELECT convert_from(value_bytes,'UTF8')::jsonb AS value FROM processing_proposal WHERE id=$1",
       [identity.id],
     )
     const lead = await running(fixture, batch.leadAttempt)
-    const republished = await propose(fixture, lead, value.rows[0].value)
+    const { sources } = value.rows[0].value as { sources: { kind: string; note_id: string }[] }
+    const { note_id } = sources.find((source) => source.kind === 'note')!
+    const republished = await propose(fixture, lead, {
+      ...value.rows[0].value,
+      maker: {
+        name: 'Nexperia',
+        method: 'text',
+        confidence: 'high',
+        sources: [{ kind: 'note', note_id }],
+      },
+    })
     assert.strictEqual(republished.ok, true, JSON.stringify(republished))
     assert.deepEqual(await settleMatch(fixture), ['identify'])
     const after = await lotMatch(fixture, batchId, lot.id)

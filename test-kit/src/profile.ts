@@ -25,6 +25,7 @@ export const CI_COUNTS = {
   'intake/raw-output-storage': 1,
   'intake/raw-output-connection': 3,
   'intake/match-sweep-schedule': 400,
+  'intake/match-identity': 400,
   'intake/facts-identity': 4,
   'intake/field-outcomes': 4,
   'intake/value-notices': 4,

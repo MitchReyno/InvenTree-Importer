@@ -10,7 +10,7 @@ import {
 import { brokenBases, notCurrent } from './identity-basis.service.ts'
 import { supersedeJobAttempts } from './jobs/job-queue.service.ts'
 import { correctedIdentity, correctionStands } from './match/correction.service.ts'
-import { lockMatch, requestSearch } from './match/state.service.ts'
+import { decodeIdentity, lockMatch, readMatch, requestSearch } from './match/state.service.ts'
 import { searchKeysOf } from './match/identity.service.ts'
 import { SUCCESSOR_STAGES } from './supersede.service.ts'
 import { lockLotObservationSet, lotRetirement } from '#/capture/reads.service.ts'
@@ -30,7 +30,11 @@ import {
   selectFreshJobProposals,
   selectStableLotIdentity,
 } from './attempts/attempt-currentness.repository.ts'
-import { selectProposalAttemptId, selectProposalKinds } from './proposals.repository.ts'
+import {
+  selectProposalAttemptId,
+  selectProposalKinds,
+  selectProposalValueBytes,
+} from './proposals.repository.ts'
 
 export { SUCCESSOR_STAGES } from './supersede.service.ts'
 
@@ -347,6 +351,29 @@ async function firstTurnStartedNothing(
 export async function stableIdentityOf(client: PoolClient, batchId: string, lotId: string) {
   const rows = await selectStableLotIdentity(client, batchId, lotId)
   return rows.rows.map((row) => row.id)
+}
+
+/**
+ * The lot's stable identity, when its value is these bytes and it is current, as are the
+ * amendments merged into it: storing it again drops a stale one from a lot on Examine's identity.
+ */
+export async function identicalIdentity(
+  client: PoolClient,
+  batchId: string,
+  lotId: string,
+  valueBytes: Buffer,
+) {
+  const [stable] = await stableIdentityOf(client, batchId, lotId)
+  if (!stable) {
+    return undefined
+  }
+  const [stored] = (await selectProposalValueBytes(client, stable)).rows
+  if (!stored?.value_bytes.equals(valueBytes)) {
+    return undefined
+  }
+  const row = await readMatch(client, lotId)
+  const amendments = (row && decodeIdentity(row).amendments) ?? []
+  return (await pinnedIdentityCurrent(client, [stable, ...amendments])) ? stable : undefined
 }
 
 /**

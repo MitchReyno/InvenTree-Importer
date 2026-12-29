@@ -51,7 +51,7 @@ export async function grantProcessing(
     // Match runs its searches and records outcomes, questions and answers in the API; its
     // import reference lookup, and Records, read what rounds did from the execution journal.
     await pool.query(`GRANT INSERT, UPDATE(search_generation,settled_generation,outcome_revision,state,waits,
-        identity_bytes,binding,question_id,updated_at,identity_revision) ON processing_match TO ${role};
+        identity_bytes,binding,question_id,updated_at,identity_revision,identity_content_digest) ON processing_match TO ${role};
       GRANT INSERT, UPDATE(settlement,result_bytes,result_digest,settled_at,attempts,retry_after) ON processing_match_search TO ${role};
       GRANT INSERT ON processing_match_outcome,processing_match_question,processing_match_answer TO ${role};
       -- Confirming a lot's own proposed Part keeps the binding Match searched.
@@ -225,7 +225,7 @@ export async function grantAgentWriter(pool: Pool, role: string) {
     GRANT UPDATE(to_attempt_id,queue_generation) ON agent_session_inbox_handover TO ${role};
     GRANT UPDATE(unclaimed_since,queue_generation,retry_match,step_instructions) ON processing_job TO ${role};
     -- A stable Examine identity requests its Match search; the API runs it.
-    GRANT INSERT, UPDATE(search_generation,identity_bytes,binding,updated_at,identity_revision) ON processing_match TO ${role};
+    GRANT INSERT, UPDATE(search_generation,identity_bytes,binding,updated_at,identity_revision,identity_content_digest) ON processing_match TO ${role};
     GRANT INSERT ON processing_match_search TO ${role};
     -- The writer loop merges Research's amendments and records how each settled; an unresolved
     -- or replacing amendment opens a match question with no remote search.

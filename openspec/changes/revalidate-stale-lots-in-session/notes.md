@@ -601,6 +601,31 @@ Checked at `6648a6699`, 186 commits after the plan's own check. Read from the co
 
 - **2026-12-29T19:30+11:00, review round 3** (same reviewer, on `c2a705089`): nothing blocking. One gap in the plan, fixed: no PR gave the fields it returns a read level, so a tab open across the deploy would have refused the whole response. PR-C and PR-D now each add one. PR-A needs none, since nothing returns the fields yet.
 
+### PR-B (task 2)
+
+- **2026-12-29T21:30+11:00, callers and readers (2.1).** `nextIdentityRevision` has one caller, `requestSearch`. Its ten callers pass the identity's own keys as `coreKeys`, or as `keys` for an identity without notes. `undetermined` is on Examine's proposal. The revision's readers are the outcome pin (`outcomePinned`, `held.repository.ts`), what an output was published under (`processing_proposal_match`, read by `selectProposalsMovedOnMatch`, `selectReliesOnMovedOutcome`, `selectLotProposals`, `selectCurrentLotProposals` and `selectProposalForFill`), match items (`modes.service.ts`, `queue.service.ts`), identity work (`stillBuildsOn`, what a session knows), restarts, validation's pin and the claim's sealed match.
+
+- **2026-12-29T21:30+11:00, the readers under a kept revision.** Each one that could now take an output of the replaced identity also checks that output is not stale, which the replacement makes it. The exception is a `research/1` whose match note waits to be merged: its keys now merge instead of being superseded, as D1's rule for notes says.
+
+- **2026-12-29T21:30+11:00, departures.** The merge stays synchronous: `requestSearch` reads the proposals and `identityContent` is a pure function. `propose`'s description explains `unchanged`, since a tool result has no text of its own (design D2). The equal-identity flow is tested in `stable-identity.service.integration.test.ts`, where the lead publishes, not in the settle tests. The 64-field, reordered-alias and SKU-as-alias cases are unit tests of `identityContent`. The operator's MPN and SKU corrections were already integration tests that expect the revision to advance.
+
+- **2026-12-29T21:30+11:00, consequences.** A stage the operator cancelled, or that failed, stays so when an equal identity keeps the outcome, since Match keeps such a stage's state with a kept outcome; Start fresh restarts it. A finished stage, or one stopped by its stale identity, starts again. An open match question is still asked afresh after an equal identity, because `questionPinned` compares the identity itself.
+
+- **2026-12-29T21:30+11:00, impact check.** Four existing tests republished a current identity word for word, which now stores nothing; those now change its summary, or its maker where the test needs a new revision. Removing the publish check, or capping the content at 64 fields, fails the test written for it.
+
+- **2026-12-29T23:40+11:00, review round 1** (Opus 5.6 subagent on `3fecdcdaa`): two blocking findings, both introduced here and both fixed.
+  - An operator identity that kept the lot's notes was never searched without them, so Match lost which identifiers were the operator's, and Research's next note dropped their MPN from the search. A request with notes now also seals the identity's own keys (`core_keys`).
+  - Start fresh on a failed or cancelled stage waited for an identity that had already been replaced by one saying the same. It now takes the lot's current identity when the attempt works under the same revision.
+  - Also fixed: an identical identity is stored when a merged amendment is stale, since that drops it. A seeded sequence test of search requests (`state.service.sequence.test.ts`) checks the revision, the notes and the operator's identifiers; the wider sequence test stays in task 7.
+
+- **2026-12-29T23:45+11:00, impact check for round 2.** Every reader of a request's bytes goes through `decodeRequest`, and only `operatorKeysOf` looks one up by identity. `restartIdentity` has four callers: the two with a sealed input pass its revision, and the two for a stage no session claimed pin the current identity already. Each fix, taken out, fails its test.
+
+- **2026-12-29T23:57+11:00, merged `main` with #1576.** It keeps an operator's correction on an existing Part by reading its identifiers with `operatorKeysOf`, so it depends on the round 1 fix to that function. Its tests pass on the merged code; one now gives each republished identity its own summary.
+
+- **2026-12-30T00:15+11:00, review round 2** (same reviewer, on `047a6ab27`): nothing blocking. Five small points, all fixed: searches stored before `core_keys` are named as incompatible test rows in task 2 and the PR; the fake batch leaves notes out as the query does; the sequence test restarts the operator's revision after an Examine identity and keeps it for the same identifiers; `decodeRequest` checks `core_keys`; and D2's wording about stale amendments covers only lots on Examine's identity. The sequence test has no amendments; task 7's does.
+
+- **2026-12-30T00:32+11:00, review round 3 and CI.** Round 3 (same reviewer, on `f87c9071d`) was clean. CI's policy job then failed: `table-ownership.json` pins the statement that stores the lot's Match row, which gained the digest column. Its fingerprint is updated; its tables and access are the same. The policy tests now run locally too.
+
 ## Open items
 
 - The Examine lead's open questions on a lot are not listed in any notice after an identity change (design D5); Review marks them and the lead can close them. A deliberate limit of this change; a later change that sends the lead a decision notice would own it.
