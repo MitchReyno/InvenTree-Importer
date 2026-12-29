@@ -76,11 +76,13 @@ describe('catalogue-clashes', () => {
     })
   })
 
-  test('a company clashes by name with none of its own email, and may lack the role', () => {
+  test('a company clashes by name with a blank email, and may lack the role', () => {
     const { clash } = planned()
-    const row = { pk: '9', name: 'Acme', email: null, is_manufacturer: true }
+    const row = { pk: '9', name: 'Acme', email: '', is_manufacturer: true }
     assert.deepEqual(clash('acme', [row]), { pk: '9', label: 'Acme' })
-    assert.isNull(clash('acme', [{ ...row, email: 'sales@acme.test' }]))
+    for (const email of ['sales@acme.test', null]) {
+      assert.isNull(clash('acme', [{ ...row, email }]))
+    }
     assert.isNull(clash('acme', [{ ...row, name: 'ACME' }]))
     assert.deepEqual(clash('acme', [{ ...row, is_manufacturer: false }]), {
       pk: '9',
@@ -92,9 +94,11 @@ describe('catalogue-clashes', () => {
   test('a new supplier is looked for by name in any role, and clashes as a manufacturer does', () => {
     const rockby = supplierBinding()
     assert.deepEqual(clashRead([], rockby), { kind: 'list_companies', name: 'Rockby', ...PAGE })
-    const row = { pk: '9', name: 'Rockby', email: null, is_manufacturer: false, is_supplier: true }
+    const row = { pk: '9', name: 'Rockby', email: '', is_manufacturer: false, is_supplier: true }
     assert.deepEqual(clashIn([], rockby, [row]), { pk: '9', label: 'Rockby' })
-    assert.isNull(clashIn([], rockby, [{ ...row, email: 'sales@rockby.test' }]))
+    for (const email of ['sales@rockby.test', null]) {
+      assert.isNull(clashIn([], rockby, [{ ...row, email }]))
+    }
     assert.isNull(clashIn([], rockby, [{ ...row, name: 'ROCKBY' }]))
     const maker = { ...row, is_manufacturer: true, is_supplier: false }
     assert.deepEqual(clashIn([], rockby, [maker]), { pk: '9', label: 'Rockby', lacksRole: true })

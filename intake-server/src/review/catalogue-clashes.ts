@@ -83,15 +83,15 @@ export type Clash = ExistingRecord & { lacksRole?: true }
 
 /**
  * The company that has a drafted one's name. InvenTree 1.7.8 and 1.5.0 both refuse a name only with
- * the same email (`unique_name_email_pair`, company/models.py), and a draft has none. A blank email
- * and a null one read alike, so a null one blocks too, though InvenTree would accept the create.
+ * the same email (`unique_name_email_pair`, company/models.py). A draft sends none, which InvenTree
+ * stores as blank, so a company with a null email is no clash.
  */
 function companyClash(
   name: string,
   role: 'is_manufacturer' | 'is_supplier',
   rows: readonly ClashRow[],
 ): Clash | null {
-  const row = rows.find((item) => item.name === name && item.email === null)
+  const row = rows.find((item) => item.name === name && item.email === '')
   return row
     ? { pk: row.pk, label: row.name!, ...(row[role] ? {} : { lacksRole: true as const }) }
     : null

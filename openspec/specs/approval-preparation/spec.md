@@ -616,7 +616,7 @@ An issue about a draft SHALL name a lot whose new Part is still to be made from 
 
 ### Requirement: New supplier InvenTree already has
 
-A new supplier that InvenTree would refuse, because it already has a company of that name with no email, SHALL be blocked at preparation with `catalogue_record_exists`, whatever that company's roles. This SHALL hold whether the batch's settings, a new Part or a supplier part for an existing Part names the supplier. The issue SHALL name the company, and SHALL say to mark it as a supplier when it isn't one. When only Parts name the supplier, the issue SHALL name a lot that needs it. The names SHALL be compared as InvenTree stores them. A list that is refused or not read in full SHALL block with `inventory_read_unavailable`.
+A new supplier that InvenTree would refuse, because it already has a company of that name with a blank email, SHALL be blocked at preparation with `catalogue_record_exists`, whatever that company's roles. This SHALL hold whether the batch's settings, a new Part or a supplier part for an existing Part names the supplier. The issue SHALL name the company, and SHALL say to mark it as a supplier when it isn't one. When only Parts name the supplier, the issue SHALL name a lot that needs it. The names SHALL be compared as InvenTree stores them. A list that is refused or not read in full SHALL block with `inventory_read_unavailable`.
 
 #### Scenario: Supplier name held by a manufacturer
 
@@ -632,7 +632,7 @@ A new supplier that InvenTree would refuse, because it already has a company of 
 
 #### Scenario: Company of that name with an email
 
-- **GIVEN** a new supplier "Rockby", and InvenTree's only company "Rockby" has an email
+- **GIVEN** a new supplier "Rockby", and InvenTree's only company "Rockby" has an email, or a null one
 - **WHEN** a lot is prepared
 - **THEN** the supplier is planned, because InvenTree accepts it.
 

@@ -478,8 +478,14 @@ describe('match-reads', () => {
     const company = rowOf('manufacturer_create') as { name: string }
     const companies = { kind: 'list_companies', name: company.name, ...first } as const
     const roles = { is_manufacturer: true, is_supplier: false }
-    const maker = { pk: '7', name: company.name, email: null, ...roles }
+    const maker = { pk: '7', name: company.name, email: '', ...roles }
     assert.deepEqual(await read(companies, [company]), { kind: 'found', count: 1, rows: [maker] })
+
+    assert.deepEqual(await read(companies, [{ ...company, email: null }]), {
+      kind: 'found',
+      count: 1,
+      rows: [{ ...maker, email: null }],
+    })
 
     // A row the filter should have left out says the answer is not for this question.
     const malformed = { kind: 'unavailable', reason: 'malformed' } as const

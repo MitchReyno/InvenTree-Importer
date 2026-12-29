@@ -152,7 +152,7 @@ describe('catalogue-reads.service', () => {
 
   test('a record InvenTree already has is named, to use instead', async (t) => {
     useClock(t, manualClock().clock)
-    const maker = { ...named(9, 'Acme'), email: null }
+    const maker = { ...named(9, 'Acme'), email: '' }
     const taken = async (is_manufacturer: boolean) =>
       observed(
         {
@@ -175,7 +175,7 @@ describe('catalogue-reads.service', () => {
 
   describe('a new supplier', () => {
     const supplied = partBinding(suppliedSpec())
-    const company = { ...named(9, 'Rockby'), email: null, is_manufacturer: true }
+    const company = { ...named(9, 'Rockby'), email: '', is_manufacturer: true }
     const forParts = { onlyForParts: true } as const
     const check = (rows: Row[], binding: CompanyBinding) =>
       observed({ list_companies: { rows } }, [], plannedOf([], [binding], [supplied]))
