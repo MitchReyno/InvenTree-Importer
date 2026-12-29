@@ -56,7 +56,6 @@ export function questionsOf(
   settings: AgentDecisionSettingsDto,
   figures: ProposalFigureStates = new Map(),
 ): FieldQuestionDto[] {
-  // TODO(#1549): an approved lot still asks.
   return capture.lots
     .filter((lot) => !lot.retired && !lot.excluded)
     .flatMap((lot) => {
