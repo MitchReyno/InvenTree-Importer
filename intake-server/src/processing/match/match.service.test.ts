@@ -146,6 +146,19 @@ describe('match.service', () => {
         keys: keysOf(MPN),
       })
     })
+
+    test('it stands on an existing Part too, by what it was searched with', async () => {
+      const { check, lotRow, relink, requested } = world()
+      Object.assign(lotRow(FIRST), { origin: 'agent', agent_session_id: testId('a', 6) })
+      relink(FIRST, EXISTING)
+
+      await check([FIRST])
+
+      assert.deepInclude(requested(FIRST), {
+        identity: { kind: 'operator', revision: '4' },
+        keys: keysOf(MPN),
+      })
+    })
   })
 
   describe('deciding again', () => {

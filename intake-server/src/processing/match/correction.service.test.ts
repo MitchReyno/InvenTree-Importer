@@ -96,15 +96,37 @@ describe('correction.service', () => {
     assert.deepEqual(confirmedIdentifiers(...captured({})), [])
   })
 
-  test('a correction stands while the operator still confirms something', () => {
+  test('a correction stands while the operator still confirms something', async () => {
+    const row = matchRow(operator)
+    const stands = (at: ReturnType<typeof captured>, known: typeof row | undefined = row) =>
+      correctionStands(client(known, [key]), ...at, known)
+
+    assert.isTrue(await stands(captured(ti)))
+    assert.isFalse(await stands(captured({})))
+    assert.isFalse(await stands(captured(ti), matchRow(examine)))
+    assert.isFalse(await correctionStands(client(undefined, []), ...captured(ti), undefined))
+    // The operator's own lot has no identity of Examine's to correct.
+    assert.isFalse(await stands(captured(ti, { lot: { origin: undefined } })))
+  })
+
+  test('on an existing Part a correction stands on what it was searched with', async () => {
+    const at = captured({}, { mode: 'set' })
     const row = matchRow(operator)
 
-    assert.isTrue(correctionStands(...captured(ti), row))
-    assert.isFalse(correctionStands(...captured({}), row))
-    assert.isFalse(correctionStands(...captured(ti), matchRow(examine)))
-    assert.isFalse(correctionStands(...captured(ti), undefined))
-    // The operator's own lot has no identity of Examine's to correct.
-    assert.isFalse(correctionStands(...captured(ti, { lot: { origin: undefined } }), row))
+    assert.isTrue(await correctionStands(client(row, [key]), ...at, row))
+    assert.deepEqual(await correctedIdentity(client(row, [key]), ...at, row), {
+      identity: operator,
+      changed: false,
+      keys: [key],
+      coreKeys: [key],
+    })
+    // A lapsed correction was searched with nothing, and Examine's identity corrects nothing.
+    assert.isFalse(await correctionStands(client(row, []), ...at, row))
+    // A lot searched by its bare name, before evidence made it Examine's, confirmed nothing.
+    const named: MatchKeyDto = { kind: 'mpn', mpn: 'Op-amp' }
+    assert.isFalse(await correctionStands(client(row, [named]), ...at, row))
+    const examined = matchRow(examine)
+    assert.isFalse(await correctionStands(client(examined, [key]), ...at, examined))
   })
 
   test("a draft that says what Examine's identity says corrects nothing", async () => {

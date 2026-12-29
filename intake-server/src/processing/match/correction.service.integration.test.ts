@@ -8,10 +8,14 @@ import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { wakePendingSessions } from '#/agents/session/session-execution.service.ts'
 import { applyPendingIdentityWork } from '#/processing/match/identity-work.service.ts'
 import { transaction } from '#/db/database.ts'
+import { matchGate } from '#/processing/match/gate.service.ts'
 import { requestDriftedSearches } from '#/processing/match/match.service.ts'
 import { proposalCurrentnessFacts } from '#/processing/read.service.ts'
 import { inventoryFake, type MatchFakeRecords } from '#test/fixtures/inventory-fake.ts'
+import { catalogue, ledLot } from '#test/support/field-figures.ts'
 import { formedBatch, settleMatch, type Fixture } from '#test/support/lot-pipeline.ts'
+import { result, tools } from '#test/support/stage-outputs.ts'
+import { running } from '#test/support/stage-sessions.ts'
 import {
   REEL,
   snapshot,
@@ -688,12 +692,126 @@ describe('the operator correcting an identity in Records', () => {
         },
       },
     })
-    // Its stages wait for Match, which searches it once Examine identifies it again: choosing
-    // another Part made its identity stale.
+    // Its stages wait for Match, which searches it for that Part by the identifiers the operator
+    // confirmed.
     assert.strictEqual((await matchBinding(fixture, reel.id)).drifted, true)
-    await requestDriftedSearches(fixture.api.pool, fixture.config)
+    const corrected = (await matchOf(fixture, batchId)).lots.find((lot) => lot.lot_id === reel.id)!
+    const { searched } = await requestDriftedSearches(fixture.api.pool, fixture.config)
+    // Both lots on that Part follow it.
+    assert.sameMembers(searched, [reel.id, other.id])
     const rebound = (await matchOf(fixture, batchId)).lots.find((lot) => lot.lot_id === reel.id)!
     assert.strictEqual(rebound.state, 'searching')
-    assert.deepEqual([...rebound.waits].sort(), ['images', 'research'])
+    assert.deepEqual(rebound.identity, corrected.identity)
+    assert.deepEqual(rebound.keys, corrected.keys)
+    for (const stage of ['research', 'images'] as const) {
+      assert.deepEqual(
+        await transaction(fixture.db.pool, (client) => matchGate(client, reel.id, stage)),
+        { allowed: false, reason: 'searching' },
+      )
+    }
+  })
+
+  test('a correction stands once its lot is on an existing Part, when checked again and when Examine republishes', async (t) => {
+    const batch = await formedBatch(t)
+    const { fixture, batchId } = batch
+    const led = await ledLot(batch)
+    const lotId = led.lot.id
+    const refs = await catalogue(batch)
+    const reader = await fakeReader(t, fixture, {
+      parts: [{ pk: 3104, name: 'LTST-C191KGKT' }],
+      manufacturerParts: [
+        {
+          pk: 5104,
+          part: 3104,
+          manufacturer: Number(refs.company.pk),
+          manufacturer_name: 'Lite-On',
+          mpn: 'LTST-C191KGKT',
+        },
+      ],
+    })
+    const examined = async () => {
+      const lead = await running(fixture, batch.leadAttempt)
+      const published = await result(
+        tools(batch).propose(lead, {
+          proposal: {
+            schema_version: 'examine-identity/2',
+            subject_id: lotId,
+            summary: 'Red LEDs.',
+            sources: [led.note],
+            relies_on: { fields: ['identity'], sources: led.sources },
+            markings: [
+              { observation_id: led.lot.evidence_observation_ids![0], text: ['LED 0603 red'] },
+            ],
+            candidates: [
+              {
+                mpn: 'LTST-C191KRKT',
+                manufacturer: 'Lite-On',
+                confidence: 'high',
+                sources: [led.reading],
+              },
+            ],
+          },
+        }),
+      )
+      assert.strictEqual(published.ok, true, JSON.stringify(published))
+    }
+    const mpns = (lot: ReturnType<typeof revisionOf>) =>
+      lot.keys.flatMap((key) => (key.kind === 'mpn' ? [key.mpn] : []))
+    const openQuestions = async () =>
+      (await matchOf(fixture, batchId)).questions.filter(
+        (item) => item.lot_id === lotId && item.state === 'open',
+      )
+
+    // Examine reads one MPN, and the operator's draft corrects it to one InvenTree has.
+    await examined()
+    await settleMatch(fixture, reader)
+    assert.deepEqual(mpns(revisionOf(await matchOf(fixture, batchId), lotId)), ['LTST-C191KRKT'])
+    await edit(fixture, batchId, {
+      kind: 'start_part',
+      label: 'Green LED',
+      lot_ids: [lotId],
+      spec: {
+        name: 'Green LED',
+        category: refs.category,
+        parameters: [],
+        manufacturer: { company: refs.company, mpn: 'LTST-C191KGKT' },
+        supplier: null,
+        tags: [],
+      },
+    })
+    await settleMatch(fixture, reader)
+    const [question] = await openQuestions()
+    const answered = await fixture.http(
+      `/batches/${batchId}/match/questions/${question.id}/answers`,
+      {
+        expected_question_revision: question.revision,
+        steps: [{ step_id: 'decision', value: { kind: 'choice', option_id: 'add_stock_1' } }],
+      },
+    )
+    assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
+    const decided = revisionOf(await matchOf(fixture, batchId), lotId)
+    assert.strictEqual(decided.state, 'decided')
+    assert.strictEqual((await matchBinding(fixture, lotId)).part_pk, '3104')
+
+    /** The lot is still the operator's correction, on the decision they made. */
+    const stands = async () => {
+      const now = revisionOf(await matchOf(fixture, batchId), lotId)
+      assert.deepEqual(now.identity, decided.identity)
+      assert.strictEqual(now.identity_revision, decided.identity_revision)
+      assert.deepEqual(now.keys, decided.keys)
+      assert.deepEqual(now.outcome, decided.outcome)
+      assert.strictEqual(now.state, 'decided')
+      assert.deepEqual(await openQuestions(), [])
+      return BigInt(now.generation)
+    }
+    const check = await fixture.http(`/batches/${batchId}/match/checks`, { lot_ids: [lotId] })
+    assert.strictEqual(check.status, 202, JSON.stringify(check.value))
+    await settleMatch(fixture, reader)
+    const checked = await stands()
+    assert.isTrue(checked > BigInt(decided.generation))
+
+    await examined()
+    await settleMatch(fixture, reader)
+    assert.isTrue((await stands()) > checked)
   })
 })

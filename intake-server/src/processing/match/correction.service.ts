@@ -19,6 +19,7 @@ import {
   decodeIdentity,
   decodeRequest,
   lockMatch,
+  operatorKeysOf,
   readMatch,
   requestSearch,
   requestKeysDigest,
@@ -30,17 +31,19 @@ import { selectRequestBytes } from './searches.repository.ts'
 type Lot = CaptureSnapshotDto['lots'][number]
 
 /**
- * The identifiers the operator confirmed on an Examine lot's draft Part: an MPN with the company
- * they chose or the manufacturer they drafted, and a SKU with its supplier. A draft's bare name
- * confirms nothing.
+ * Whether an operator's key confirms what the lot is: an MPN with the company they chose or the
+ * manufacturer they drafted, or a SKU with its supplier. A draft's bare name confirms nothing.
  */
-export function confirmedIdentifiers(snapshot: CaptureSnapshotDto, lot: Lot): MatchKeyDto[] {
-  return operatorKeys(snapshot, lot).filter(
-    (key) =>
-      (key.kind === 'mpn' &&
-        (key.manufacturer_pk !== undefined || key.manufacturer !== undefined)) ||
-      (key.kind === 'sku' && key.supplier_pk !== undefined),
+function confirms(key: MatchKeyDto) {
+  return (
+    (key.kind === 'mpn' && (key.manufacturer_pk !== undefined || key.manufacturer !== undefined)) ||
+    (key.kind === 'sku' && key.supplier_pk !== undefined)
   )
+}
+
+/** The identifiers the operator confirmed on an Examine lot's draft Part. */
+export function confirmedIdentifiers(snapshot: CaptureSnapshotDto, lot: Lot): MatchKeyDto[] {
+  return operatorKeys(snapshot, lot).filter(confirms)
 }
 
 /**
@@ -125,16 +128,34 @@ export async function confirmsMergedIdentity(
   return agrees(confirmed, merged) && confirmedSearched(confirmed, await requestedKeys(client, row))
 }
 
+/**
+ * The identifiers an Examine lot's correction rests on: those its draft confirms or, on an existing
+ * Part, which has no draft, those the correction was searched with.
+ */
+async function correctionKeys(
+  client: PoolClient,
+  snapshot: CaptureSnapshotDto,
+  lot: Lot,
+  row: MatchRow,
+) {
+  const part = snapshot.parts.find((item) => item.id === lot.part_subject_id)
+  if (part?.choice.mode !== 'set') {
+    return confirmedIdentifiers(snapshot, lot)
+  }
+  return (await operatorKeysOf(client, row.lotId, decodeIdentity(row))).filter(confirms)
+}
+
 /** Whether an Examine lot's identity is an operator correction that still stands. */
-export function correctionStands(
+export async function correctionStands(
+  client: PoolClient,
   snapshot: CaptureSnapshotDto,
   lot: Lot,
   row: MatchRow | undefined,
-): boolean {
-  if (!row || operatorLot(lot)) {
+): Promise<boolean> {
+  if (!row || operatorLot(lot) || decodeIdentity(row).kind !== 'operator') {
     return false
   }
-  return decodeIdentity(row).kind === 'operator' && confirmedIdentifiers(snapshot, lot).length > 0
+  return (await correctionKeys(client, snapshot, lot, row)).length > 0
 }
 
 /**
@@ -147,7 +168,7 @@ export async function correctedIdentity(
   lot: Lot,
   row: MatchRow,
 ) {
-  const confirmed = confirmedIdentifiers(snapshot, lot)
+  const confirmed = await correctionKeys(client, snapshot, lot, row)
   const known = decodeIdentity(row)
   const before = known.kind === 'operator' ? await keysOfIdentity(client, known, confirmed) : []
   const previous = await requestedKeys(client, row)
@@ -296,7 +317,7 @@ export async function followCorrections(client: PoolClient, after: CaptureSnapsh
       continue
     }
     const confirmed = confirmedIdentifiers(after, lot)
-    if (correctionStands(after, lot, row)) {
+    if (await correctionStands(client, after, lot, row)) {
       if (stillConfirms(confirmed, await requestedKeys(client, row))) {
         continue
       }
