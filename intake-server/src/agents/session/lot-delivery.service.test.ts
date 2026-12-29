@@ -491,10 +491,6 @@ describe('lot-delivery.service', () => {
       { weight: 3, arbitrary: fc.constant('read' as const) },
       { weight: 1, arbitrary: fc.constant('timeout' as const) },
     )
-    /** Whether a call is one a cancel can commit just before: no delivery holds the batch then. */
-    const unlocked = (statement: string) =>
-      ['connect', 'BEGIN'].includes(statement) || statement.includes('FOR SHARE OF b')
-
     test('through any brief failures, arrivals and cancel, a turn is given each item once and in order, and what it refused is given again', async () => {
       await check(
         'intake/brief-inbox-reads',
@@ -532,15 +528,20 @@ describe('lot-delivery.service', () => {
               let ends = false
               let made = 0
               let cancelled = false
+              // While a delivery holds the batch (`lockLineageBatch`), a cancel waits (`lockBatch`).
+              let locked = false
               // Counted, not asserted: the loop would report a throw here as the turn's failure.
               let lateReads = 0
               let lateItems = 0
               const faulty = faultyPool(pool, (statement) => {
                 made += 1
-                if (cancelAfter !== undefined && made > cancelAfter && unlocked(statement)) {
+                if (cancelAfter !== undefined && made > cancelAfter && !locked) {
                   cancel()
                   cancelled = true
                 }
+                locked =
+                  !['connect', 'COMMIT', 'ROLLBACK'].includes(statement) &&
+                  (locked || statement.includes('FOR SHARE OF b'))
                 // `transaction` drops the client when its rollback fails, and throws the first error.
                 if (statement === 'ROLLBACK') {
                   return 'none'
