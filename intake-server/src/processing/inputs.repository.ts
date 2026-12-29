@@ -98,7 +98,8 @@ export function selectObservationsOnRemovedMedia(client: PoolClient, batchId: st
  * set they cite, as its lot has it now, or for an identity the lots it was published on, as it kept
  * them.
  * A lot keeps an observation whose photo is removed, and the removal makes what rested on it stale,
- * so one still current was published from what was left.
+ * so one still current was published from what was left. Only what an identity kept (`kept`) is sure
+ * to be what it was published from.
  * TODO(#1525): misses an observation that left the lot before its photo was removed.
  */
 export function selectProposalsOnSetsHolding(
@@ -106,8 +107,10 @@ export function selectProposalsOnSetsHolding(
   proposalIds: readonly string[],
   observationIds: readonly string[],
 ) {
-  return client.query<{ id: string }>(
-    `SELECT p.id FROM public.processing_proposal p WHERE p.id=ANY($1::uuid[])
+  return client.query<{ id: string; kept: boolean }>(
+    `SELECT p.id,
+       EXISTS (SELECT 1 FROM public.processing_identity_basis b WHERE b.proposal_id=p.id) AS kept
+     FROM public.processing_proposal p WHERE p.id=ANY($1::uuid[])
        AND EXISTS (SELECT 1 FROM public.processing_proposal_stale s WHERE s.proposal_id=p.id)
        AND ((NOT EXISTS (SELECT 1 FROM public.processing_identity_basis b WHERE b.proposal_id=p.id)
              AND EXISTS (SELECT 1 FROM jsonb_array_elements(p.relies_on->'sources') source

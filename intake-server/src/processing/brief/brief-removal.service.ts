@@ -121,10 +121,12 @@ function withReliant(outputs: Outputs, found: Iterable<string>): ReadonlySet<str
   return all
 }
 
+const idsOf = (rows: readonly { id: string }[]) => rows.map((row) => row.id)
+
 interface OnRemoved {
   /** Citing or relying on removed evidence, by name or through a lot's set of observations. */
   deleted: ReadonlySet<string>
-  /** Those of them sure to: a set that has changed since may not have held it when it was cited. */
+  /** Those of them sure to: they name it, or are an identity that kept it. A lot's set now isn't proof. */
   known: ReadonlySet<string>
   /**
    * Those that may: on a set of observations that has changed since, whose earlier members aren't
@@ -149,13 +151,11 @@ async function outputsOnRemoved(
   const holding = await selectProposalsOnSetsHolding(client, all, [...removed.observations])
   const naming = all.filter((id) => namesRemoved(outputs.get(id)!.value, removed))
   // TODO(#1525): a set's earlier members aren't kept, so facts miss this and amendments guess.
-  const pastSets = removed.observations.size ? await selectProposalsOnPastSets(client, all) : null
-  const past = new Set(pastSets?.rows.map((row) => row.id))
-  const held = holding.rows.map((row) => row.id)
+  const past = removed.observations.size ? (await selectProposalsOnPastSets(client, all)).rows : []
   return {
-    deleted: withReliant(outputs, [...naming, ...held]),
-    known: withReliant(outputs, [...naming, ...held.filter((id) => !past.has(id))]),
-    unchecked: withReliant(outputs, past),
+    deleted: withReliant(outputs, [...naming, ...idsOf(holding.rows)]),
+    known: withReliant(outputs, [...naming, ...idsOf(holding.rows.filter((row) => row.kept))]),
+    unchecked: withReliant(outputs, idsOf(past)),
     messages: withReliant(
       outputs,
       all.filter((id) => outputs.get(id)!.message),

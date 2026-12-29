@@ -85,7 +85,10 @@ async function delivered(
         pastSets.filter((id) => (ids as string[]).includes(id)).map((id) => ({ id })),
     },
     // `selectProposalsOnSetsHolding`: those resting on the removed observation through a set
-    { match: "source->>'kind'='observation_set'", reply: () => onSets.map((id) => ({ id })) },
+    {
+      match: "source->>'kind'='observation_set'",
+      reply: () => onSets.map((id) => ({ id, kept: false })),
+    },
     // `selectNoteIds`
     { match: 'from "media_evidence_note"', reply: () => [[GONE.note]] },
     // `selectObservationsOnRemovedMedia` and `selectBatchRemovedVersions`
@@ -291,6 +294,8 @@ describe('brief-removal.service', () => {
           sources: [kept, relied],
         },
         resolution: 'resolved',
+        mpn: 'LM317T',
+        mpn_evidence: { confidence: 'high', sources: [kept] },
       }) as ResearchIdentityV1Dto
     const [first, second, other] = [1, 2, 3].map((n) => testId('7', n)) as [string, string, string]
     const outputs = {
@@ -305,7 +310,7 @@ describe('brief-removal.service', () => {
         lot_id: LOT,
         proposal_id,
         stale_reason: 'answer_received',
-        fields: ['resolution'],
+        fields: ['mpn'],
         proposal: outputs[proposal_id]!,
         withheld: null,
       }) satisfies BriefEntryDto
@@ -332,11 +337,9 @@ describe('brief-removal.service', () => {
     assert.deepEqual(unsure, [
       { ...dropped(other), proposal: null, withheld: 'evidence_unchecked' },
     ])
-    // Not even when the set holds it now, unless it is the set that was cited.
-    const { kept: joined } = await delivered([dropped(other)], true, [other], outputs, [other])
-    assert.deepEqual(joined, unsure)
+    // Nor when the set holds it now: it may have been deleted before the amendment was published.
     const { kept: held } = await delivered([dropped(other)], true, [other], outputs)
-    assert.deepEqual(held, [{ ...dropped(other), proposal: null, withheld: 'evidence_deleted' }])
+    assert.deepEqual(held, unsure)
     const { kept: nothingGone } = await delivered([dropped(other)], false, [], outputs, [other])
     assert.deepEqual(nothingGone, [dropped(other)])
     // Nor is what a message its session was sent repeats, for a pinned one that is stale as well.

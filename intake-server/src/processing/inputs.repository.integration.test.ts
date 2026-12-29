@@ -126,7 +126,7 @@ describe('inputs.repository identity basis', () => {
     await transaction(batch.fixture.db.pool, async (client) => {
       const holding = async (observation: string) => {
         const found = await selectProposalsOnSetsHolding(client, [identity], [observation])
-        return found.rows.map((row) => row.id)
+        return found.rows
       }
       const cites = await client.query(
         `SELECT 1 FROM processing_proposal WHERE id=$1 AND relies_on->'sources' @>
@@ -147,7 +147,7 @@ describe('inputs.repository identity basis', () => {
          VALUES ($1,$2,$3,1)`,
         [batch.batchId, lot.id, joined],
       )
-      assert.deepEqual(await holding(id), [identity])
+      assert.deepEqual(await holding(id), [{ id: identity, kept: true }])
       assert.deepEqual(await holding(joined), [])
     })
   })

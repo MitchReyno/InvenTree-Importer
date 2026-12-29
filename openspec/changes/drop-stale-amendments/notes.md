@@ -27,6 +27,8 @@ None.
 
 - **Round 5 (`d0d30e7f1`), nothing blocking, both fixed:** an observation that joined an identity's lot after it was published counted as evidence behind it (Pre-existing check, now used by this change); what the identity kept decides instead. The tests staled an amendment on its own by hand; they now answer a question about Research's work, which is how an operator does it.
 
+- **Round 6 (`0bbd4958c`), nothing blocking, both fixed:** an amendment citing a set that still held a photo deleted before it was published was told as deleted. Now only evidence an output names, or that an identity kept, counts as known to be deleted; a lot's present set only makes it unchecked. A test listed a field its amendment didn't give.
+
 ## Open items
 
 - [#1592](https://github.com/MitchReyno/InvenTree-Importer/issues/1592) (Low, Pre-existing): an unread identity notice still quotes an output whose photo was deleted.
