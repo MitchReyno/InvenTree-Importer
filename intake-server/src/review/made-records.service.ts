@@ -22,7 +22,7 @@ import type { SupportedState } from '#/execution/effects/effects-state.service.t
 import type { RecordClaimRow } from '#/execution/claims.repository.ts'
 import type { ManualConfig } from './authority.service.ts'
 import { plannedRecord } from './catalogue-material.ts'
-import { locationSpec } from './model.ts'
+import { locationSpec, type LocationDraft } from './model.ts'
 import { roundsOf, type Reader, type Round } from './round-outcomes.service.ts'
 
 type Named = Omit<MadeRecord, 'round'>
@@ -58,6 +58,11 @@ function recordRound(state: SupportedState, { ref }: Round): MadeRecord['round']
   return { ...ref, outcome, ...(state.remotePks.length === 1 ? { pk: state.remotePks[0] } : {}) }
 }
 
+function plannedLocation(value: LocationDraft) {
+  const spec = locationSpec(value)
+  return { name: spec.name, digest: recordSpecDigest(spec) }
+}
+
 /** Each draft Records lists, with its name and digest as a plan would hold it now. */
 function draftsOf(snapshot: CaptureSnapshotDto) {
   const location = defaultLocationDraft(snapshot)
@@ -68,14 +73,7 @@ function draftsOf(snapshot: CaptureSnapshotDto) {
   })
   return new Map([
     ...drafts,
-    ...(location
-      ? [
-          [
-            location.draftId,
-            { name: location.value.name, digest: recordSpecDigest(locationSpec(location.value)) },
-          ] as const,
-        ]
-      : []),
+    ...(location ? [[location.draftId, plannedLocation(location.value)] as const] : []),
   ])
 }
 

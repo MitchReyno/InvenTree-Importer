@@ -19,6 +19,8 @@ import {
   defaultLocationDraft as sharedDefaultLocationDraft,
   mappedPartSpec,
   resolveLotLocation,
+  storedPartSpec,
+  storedText,
   type LotLocationGroups,
   type LotLocationResolution,
   type AgentStock,
@@ -238,12 +240,12 @@ function currentDisposition(
 
 const unresolvedLocation = { mode: 'unknown' } as const
 
-type LocationDraft = NonNullable<ReturnType<typeof sharedDefaultLocationDraft>>['value']
+export type LocationDraft = NonNullable<ReturnType<typeof sharedDefaultLocationDraft>>['value']
 
 /** A new-location draft as a plan holds it. */
 export const locationSpec = ({ name, description, parent }: LocationDraft) => ({
-  name,
-  description,
+  name: storedText(name),
+  description: storedText(description),
   parent: parent?.pk ?? null,
 })
 
@@ -260,7 +262,7 @@ function defaultLocationDraft(
       draftId: draft.draftId,
       spec: locationSpec(draft.value),
     },
-    label: `${draft.value.name} (new location)`,
+    label: `${storedText(draft.value.name) || draft.value.name} (new location)`,
     parentValid: draft.parentValid,
   }
 }
@@ -281,8 +283,8 @@ function supplierDraft(snapshot: CaptureSnapshotDto): MaterialCompany | null {
   return {
     draftId,
     spec: {
-      name: draft.value.name,
-      description: draft.value.description,
+      name: storedText(draft.value.name),
+      description: storedText(draft.value.description),
       isManufacturer: draft.value.also_manufacturer,
     },
     logo: draft.value.logo,
@@ -704,7 +706,10 @@ export function materialize(
       for (const draft of neededDrafts(spec, snapshot.catalogue_drafts)) {
         useDraft(draft, lotId)
       }
-      newParts.set(part.id, spec)
+      const planned = storedPartSpec(spec)
+      newParts.set(part.id, planned)
+      // Preparation blocks a name cleaning empties, and its effect still needs a label.
+      const partLabel = planned.name || spec.name
       if (quantity.mode === 'set' && draftLocation?.parentValid) {
         usedLocationDrafts.set(draftLocation.location.draftId, draftLocation.location)
         effects.push({
@@ -712,7 +717,7 @@ export function materialize(
           lot_label: lot.label,
           part_id: null,
           part_operation_key: logicalEffectKey(part.id, 'create_part'),
-          part_label: part.choice.spec.name,
+          part_label: partLabel,
           quantity: quantity.value,
           location_id: null,
           location_label: draftLocation.label,
@@ -749,7 +754,7 @@ export function materialize(
             lot_label: lot.label,
             part_id: null,
             part_operation_key: logicalEffectKey(part.id, 'create_part'),
-            part_label: part.choice.spec.name,
+            part_label: partLabel,
             quantity: quantity.value,
             location_id: ref?.pk ?? null,
             location_label: observed?.label ?? 'No location',

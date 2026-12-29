@@ -616,11 +616,44 @@ A drafted name, unit or choice SHALL be planned as InvenTree 1.5.0 stores it, wi
 - **WHEN** a lot that uses it is reviewed
 - **THEN** the lot is blocked with `catalogue_draft_refused`, naming the draft and saying its name would be read as HTML.
 
+### Requirement: Part, location and supplier text is planned as InvenTree stores it
+
+A new Part's name, description, parameter values, MPN and SKU, and the name and description of a new location or supplier, SHALL be planned as InvenTree stores them, with their spaces trimmed and control characters removed. Text that InvenTree would refuse as HTML, or that cleaning leaves empty where InvenTree needs some, SHALL block preparation: with `part_text_unsupported` naming the lot and the field for a new Part, and with `batch_record_text_unsupported` naming the record and the field for the batch's new location or supplier. A Part an earlier round made SHALL NOT be blocked by its text, because nothing of it is sent again.
+
+#### Scenario: Invisible character in a name
+
+- **GIVEN** a new Part named "NE555" followed by a no-break space
+- **WHEN** its lot is prepared and applied
+- **THEN** the plan and the request hold "NE555", so InvenTree's answer matches what was sent.
+
+#### Scenario: Part name read as HTML
+
+- **GIVEN** a new Part named `If<Imax`
+- **WHEN** its lot is prepared
+- **THEN** it is blocked with `part_text_unsupported`, naming the lot and the Part's name, and nothing is planned.
+
+### Requirement: Parameter values their templates would refuse
+
+A new Part's parameter value SHALL block its lots with `catalogue_value_refused`, naming the value and the template, when the template would refuse or replace it: a value outside its choices, a value with no number where it has units, or a word a checkbox doesn't take. A template InvenTree already has SHALL be judged as preparation's own read shows it, and one whose rules that read doesn't give SHALL count as unread. On a `/5` deployment, a changed or filled value on an existing Part that holds no number where its template has units SHALL be blocked with `parameter_value_refused`.
+A value that holds a number is left to InvenTree, because only InvenTree knows which units it converts.
+
 #### Scenario: Value outside a drafted template's choices
 
 - **GIVEN** a template draft "Grade" with the choices "Commercial" and "Military", and a Part whose Grade is "Mil"
 - **WHEN** a lot of that Part is prepared
 - **THEN** the lot is blocked with `catalogue_value_refused`, naming the value and the draft.
+
+#### Scenario: Value outside an existing template's choices
+
+- **GIVEN** a new Part whose value for InvenTree's template "Range" is "Military", and "Range" takes only "Commercial" and "Industrial"
+- **WHEN** a lot of that Part is prepared
+- **THEN** the lot is blocked with `catalogue_value_refused`, naming the value and "Range".
+
+#### Scenario: Value with no number for a template with units
+
+- **GIVEN** a new Part whose "Forward voltage", measured in V, is "typical"
+- **WHEN** a lot of that Part is prepared
+- **THEN** the lot is blocked with `catalogue_value_refused`, saying the value has no number.
 
 ### Requirement: Existing-Part changes expect the value Review showed
 

@@ -79,6 +79,8 @@ describe('records-made', () => {
       parameters: [{ ...approved.parameters[0]!, value: '12 V' }],
     }
     assert.deepEqual(changes(revalued), [true, false, true])
+    // The round held it as InvenTree stores it.
+    assert.deepEqual(changes({ ...approved, name: 'NE555\u00a0' }), [false, false, false])
     // Without the agents' values, one the Part lacks may only be unread.
     const unread = { ...approved, manufacturer: null, parameters: [] }
     assert.isFalse(changes(unread, false)[0])

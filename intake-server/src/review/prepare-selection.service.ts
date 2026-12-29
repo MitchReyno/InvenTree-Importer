@@ -51,7 +51,6 @@ import {
   catalogueFor,
   knownCatalogueBindings,
   lotOfDraft,
-  draftedValueIssues,
   priorDraftIssues,
   partCategoryPk,
   repeatedDraftIssues,
@@ -103,6 +102,13 @@ import {
   type DeploymentBinding,
   type ReviewBinding,
 } from './authority.service.ts'
+import {
+  batchRecordTextIssues,
+  draftedValueIssues,
+  existingTemplateIssues,
+  partTextIssues,
+  type ReadTemplate,
+} from './new-record-issues.ts'
 import { evidenceWithinBounds, materializeWithMedia } from './media/media-material.service.ts'
 import {
   commandScope,
@@ -323,6 +329,7 @@ async function observePreparation(
     }
   }
   const issues: ManualIssueDto[] = []
+  const templates = new Map<string, ReadTemplate>()
   const bounded = [...requests.values()]
   for (let offset = 0; offset < bounded.length; offset += 3) {
     await Promise.all(
@@ -355,6 +362,12 @@ async function observePreparation(
             deadline,
             request.partIdentity?.tags !== undefined,
           )
+          if (request.model === 'parameter_template') {
+            if (!observed.templateValues) {
+              throw new Error('parameter_template_rules_missing')
+            }
+            templates.set(request.pk, { label: observed.label, values: observed.templateValues })
+          }
           label = observed.label
           mapping = observed.mapping
           if (request.partIdentity) {
@@ -410,7 +423,10 @@ async function observePreparation(
       }),
     )
   }
-  return issues
+  return [
+    ...issues,
+    ...existingTemplateIssues(context.material, context.parts, context.catalogue, templates),
+  ]
 }
 
 /**
@@ -541,6 +557,8 @@ export async function prepareSelection(
         const unusable = [
           ...priorDraftIssues(selected.material, refused),
           ...repeatedDraftIssues(selected.material, catalogue),
+          ...partTextIssues(selected.material, parts, selected.capture.snapshot),
+          ...batchRecordTextIssues(selected.material),
           ...draftedValueIssues(selected.material, parts, catalogue),
         ]
         if (unusable.length) {

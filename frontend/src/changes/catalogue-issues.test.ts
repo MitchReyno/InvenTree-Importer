@@ -62,6 +62,8 @@ test('a value its new parameter would refuse opens the draft and the Part that h
   ])
   expect(draftIssueLinks(withoutDrafts, valueIssue)).toEqual([part])
   expect(draftIssueLinks({ ...catalogueBatch, lots: [] }, valueIssue)).toHaveLength(1)
+  const text = { ...valueIssue, code: 'part_text_unsupported', catalogue: undefined }
+  expect(draftIssueLinks(catalogueBatch, text)).toEqual([part])
 })
 
 test('every issue with a change to an existing Part opens that Part in Records', () => {
