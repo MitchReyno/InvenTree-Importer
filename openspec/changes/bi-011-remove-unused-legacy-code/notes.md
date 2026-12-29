@@ -798,7 +798,7 @@ New row for the design's "Deferred spec deltas", for PR-Z:
 
 ## PR-I derivation (task 9.1)
 
-Made each field required in the contract, regenerated the clients and followed the type errors. Then searched for each field read by presence (`in`, `undefined`, `null`, `??`, `?.`, and a list used as true or false), and listed every test object cast to the snapshot type, which the compiler cannot check.
+Made each field required in the contract, regenerated the clients and followed the type errors. Then searched for each field read by presence (`in`, `undefined`, `null`, `??`, `?.`, and a list used as true or false), and looked for fixtures cast to the snapshot type, which the compiler cannot check. The first list missed two (rounds 1 and 2).
 
 | Field                                                                                                                              | Outcome                                                                                           |
 | ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
@@ -830,6 +830,10 @@ Made each field required in the contract, regenerated the clients and followed t
 - **Round 1** (Opus 5.6, `acf9c7075`): no fault in code. One blocking finding: two comments or guides still said a field is left out when empty, and the new README rule missed the observation fields. Fixed. Also taken: the size figures, the runner image note, leftover fallbacks and `undefined` parameters, a test title and fixture name that said "legacy", and full agent-lot fixtures that named no session, which now use `AGENT_LOT`. Not taken: pinning the exact field set in the migration `0014` test, which the strict contract and the empty-batch test cover. Test overrides that set only `origin: 'agent'` stay (Pre-existing; no test depends on the session).
 
 - **Before round 2.** Rerunning every contracts file that builds a snapshot found one support fixture still in the old shape (`tests/support/lot-fields.ts`), missed because it casts a variable, not an object. Fixed, and searched for other casts of that form. Checked each caller of the functions that no longer accept `undefined`.
+
+- **Round 2** (Opus 5.6, `741940282`): one blocking finding, a second fixture in the old shape: the Processing proof page's batch (`ProcessingProof.tsx`), whose six failing tests no local run had covered. Fixed.
+
+- **Before round 3.** Listed every shared fixture, support and proof file that names the snapshot type or a contribution key. Each one that builds a snapshot now starts from the shared constants or a fixture that does; the rest build other shapes or database rows. Ran the 6 proof and 70 intake unit files that use them.
 
 ## Open items
 
