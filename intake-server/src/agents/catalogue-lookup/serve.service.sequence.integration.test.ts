@@ -1,16 +1,16 @@
 import { assert, describe, test } from 'vitest'
 import { cleanupScope, executedTuples, runs } from '@invimport/test-kit'
-import { researchSession, type LookupRow } from '#test/support/category-lookups.ts'
+import { researchSession, type LookupRow } from '#test/support/catalogue-lookups.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
 import { citations, researchOutput, result } from '#test/support/stage-outputs.ts'
 import { observe } from '#test/support/stage-profile.ts'
-import { CATEGORY_LOOKUPS_PER_ATTEMPT, RESEARCH_OBSERVATION_CAPACITY } from './lookup-model.ts'
+import { CATALOGUE_LOOKUPS_PER_ATTEMPT, RESEARCH_OBSERVATION_CAPACITY } from './lookup-model.ts'
 import { inputOf } from '#test/support/stage-sessions.ts'
 
 useSystemClock()
 
-const SEEDS = Number(process.env.CATEGORY_LOOKUP_SEEDS ?? runs('intake/category-lookup'))
+const SEEDS = Number(process.env.CATALOGUE_LOOKUP_SEEDS ?? runs('intake/catalogue-lookup'))
 const STEPS = 30
 const EVENTS = [
   'search',
@@ -32,7 +32,20 @@ const EVENTS = [
   'propose',
 ] as const
 const NAMES = ['Memory', 'Memory cards', 'Diodes', 'Crystals']
-const SEARCHES = ['memory', 'diodes', 'crystals', 'cards', '"memory cards"', 'ics']
+const SEARCHES = [
+  ...['memory', 'diodes', 'crystals', 'cards', '"memory cards"', 'ics'].map((search) => ({
+    kind: 'category',
+    search,
+  })),
+  ...['National Semiconductor Corp', 'memory'].map((search) => ({ kind: 'company', search })),
+]
+const READS = [
+  ...['12', '34', '40', '5', '99'].map((pk) => ({ kind: 'category', pk })),
+  ...['62', '63', '99'].map((pk) => ({ kind: 'company', pk })),
+]
+/** What the operator reads here: this category, and companies above this ID. */
+const OPERATOR_CATEGORY = '77'
+const OPERATOR_COMPANIES = 1000
 
 type T = Parameters<typeof formedBatch>[0]
 type Settled = LookupRow & {
@@ -45,7 +58,7 @@ type Settled = LookupRow & {
  * One session's lookups against web processes that start, stall and restart, an InvenTree that
  * goes away, expiry, and an operator who reads records meanwhile. Each lands between the tool
  * call's own steps: its request, its wait and its answer. After every step no settled lookup
- * changes, the session stays within its limit, Research adds no category past its allowance, and
+ * changes, the session stays within its limit, Research adds no record past its allowance, and
  * each published mark is what the answered searches say.
  */
 async function run(t: T, seed: number, trace: string[]) {
@@ -64,28 +77,46 @@ async function run(t: T, seed: number, trace: string[]) {
   const { note } = citations(manifest)
 
   let web = session.web()
+  const webs = [web]
   let release = () => {}
   let companies = 0
   let made = 0
   const settled = new Map<string, string>()
-  const calls: { args: { category?: string }; answer: ReturnType<typeof session.look> }[] = []
+  const calls: { args: { pk?: string }; answer: ReturnType<typeof session.look> }[] = []
 
   const lookups = async () =>
-    (await db.query<Settled>('SELECT * FROM agent_category_lookup ORDER BY created_at,id')).rows
+    (await db.query<Settled>('SELECT * FROM agent_catalogue_lookup ORDER BY created_at,id')).rows
 
   const fill = async (length: number) => {
     const rows = Array.from({ length }, () => ({
       model: 'company',
-      pk: String(1000 + ++companies),
+      pk: String(OPERATOR_COMPANIES + ++companies),
       label: `Company ${companies}`,
       mapping: { kind: 'company', manufacturer: true, supplier: false },
     }))
     await observe(fixture, batchId, rows)
   }
 
+  /** Leaves the session room for only a few more lookups, of any kind. */
+  const nearLimit = async () => {
+    await steps.search()
+    await steps.expire()
+    const { rowCount } = await db.query(
+      `INSERT INTO agent_catalogue_lookup(id,attempt_id,batch_id,actor_id,target_id,
+         target_context_id,model,query,expires_at,state,settled_at)
+       SELECT gen_random_uuid(),attempt_id,batch_id,actor_id,target_id,target_context_id,
+         CASE n%2 WHEN 0 THEN 'category' ELSE 'company' END,'x',now(),'expired',now()
+       FROM agent_catalogue_lookup, generate_series(5,$1) AS n`,
+      [CATALOGUE_LOOKUPS_PER_ATTEMPT],
+    )
+    made += rowCount!
+  }
+
   /** A mark worked out here from the stored answers, apart from the code under test. */
   const expected = (rows: Settled[], name: string) => {
-    const answered = rows.filter(({ state, query }) => state === 'answered' && query !== null)
+    const answered = rows.filter(
+      ({ model, state, query }) => model === 'category' && state === 'answered' && query !== null,
+    )
     const lower = name.toLowerCase()
     if (
       answered.some(({ matches }) => matches!.some((found) => found.name.toLowerCase() === lower))
@@ -129,27 +160,27 @@ async function run(t: T, seed: number, trace: string[]) {
 
   const check = async () => {
     const rows = await lookups()
-    assert.isAtMost(rows.length, CATEGORY_LOOKUPS_PER_ATTEMPT)
+    assert.isAtMost(rows.length, CATALOGUE_LOOKUPS_PER_ATTEMPT)
     for (const row of rows.filter(({ state }) => state !== 'pending')) {
       const value = JSON.stringify([row.state, row.matches, row.total, row.observation_id])
       assert.strictEqual(settled.get(row.id) ?? value, value, `${row.id} changed once settled`)
       settled.set(row.id, value)
     }
     const observations = await session.observations()
-    const research = observations.flatMap(({ model }, at) => (model === 'category' ? [at] : []))
-    // Research saves nothing once the batch holds its allowance; operator reads here use pk 77.
-    const own = research.filter((at) => observations[at]!.pk !== '77')
+    const operators = ({ model, pk }: { model: string; pk: string }) =>
+      model === 'company' ? Number(pk) > OPERATOR_COMPANIES : pk === OPERATOR_CATEGORY
+    // Research saves nothing once the batch holds its allowance.
+    const own = observations.flatMap((item, at) => (operators(item) ? [] : [at]))
     assert.isTrue(own.every((at) => at < RESEARCH_OBSERVATION_CAPACITY))
   }
 
   const steps: Record<(typeof EVENTS)[number], () => unknown> = {
     search: async () => {
-      const args = { kind: 'category', search: pick(SEARCHES) }
-      calls.push({ args: {}, ...(await session.asking(args)) })
+      calls.push({ args: {}, ...(await session.asking(pick(SEARCHES))) })
       made += 1
     },
     read: async () => {
-      const args = { category: pick(['12', '34', '40', '5', '99']) }
+      const args = pick(READS)
       calls.push({ args, ...(await session.asking(args)) })
       made += 1
     },
@@ -170,12 +201,13 @@ async function run(t: T, seed: number, trace: string[]) {
     },
     expire: () =>
       db.query(
-        `UPDATE agent_category_lookup SET expires_at=clock_timestamp()-interval '1 second'
+        `UPDATE agent_catalogue_lookup SET expires_at=clock_timestamp()-interval '1 second'
          WHERE state='pending'`,
       ),
     // The earlier process may still settle what it had started, as one draining would.
     restart: () => {
       web = session.web()
+      webs.push(web)
     },
     inventree_down: () => {
       session.target.state.down = true
@@ -185,7 +217,12 @@ async function run(t: T, seed: number, trace: string[]) {
     },
     operator_reads: () =>
       observe(fixture, batchId, [
-        { model: 'category', pk: '77', label: 'Relays', mapping: { kind: 'category' } },
+        {
+          model: 'category',
+          pk: OPERATOR_CATEGORY,
+          label: 'Relays',
+          mapping: { kind: 'category' },
+        },
       ]),
     operator_fills: async () => {
       const held = (await session.observations()).length
@@ -196,45 +233,58 @@ async function run(t: T, seed: number, trace: string[]) {
     propose: () => propose(pick(NAMES)),
   }
 
-  if (index(3) === 0) {
-    await fill(RESEARCH_OBSERVATION_CAPACITY - 1)
-  }
-  for (let step = 0; step < STEPS; step += 1) {
-    const event = pick(EVENTS)
-    trace.push(event)
-    await steps[event]()
-    await check()
+  /** Ends every wait and joins every read, so none outlives the database. */
+  const settle = async () => {
+    await steps.release()
+    await steps.expire()
+    await Promise.allSettled(calls.map(({ answer }) => answer))
+    await Promise.all(webs.map((server) => server.idle()))
   }
 
-  await steps.release()
-  await steps.expire()
-  const rowsBefore = await lookups()
-  for (const { args, answer } of calls) {
-    const given = await answer
-    if (given.ok && args.category) {
-      const [entry] = given.vocabulary!.entries
-      const held = (await session.observations()).map(({ id }) => id)
-      assert.include(held, entry.reference.observation_id)
-    } else if (!given.ok) {
-      assert.include(
-        ['validation_failed', 'capacity_reached', 'tool_unavailable'],
-        given.error as string,
-      )
+  try {
+    if (index(3) === 0) {
+      await fill(RESEARCH_OBSERVATION_CAPACITY - 1)
     }
+    if (seed % 2 === 0) {
+      await nearLimit()
+    }
+    for (let step = 0; step < STEPS; step += 1) {
+      const event = pick(EVENTS)
+      trace.push(event)
+      await steps[event]()
+      await check()
+    }
+
+    await settle()
+    const rowsBefore = await lookups()
+    for (const { args, answer } of calls) {
+      const given = await answer
+      if (given.ok && args.pk) {
+        const [entry] = given.vocabulary!.entries
+        const held = (await session.observations()).map(({ id }) => id)
+        assert.include(held, entry.reference.observation_id)
+      } else if (!given.ok) {
+        assert.include(
+          ['validation_failed', 'capacity_reached', 'tool_unavailable'],
+          given.error as string,
+        )
+      }
+    }
+    await check()
+    assert.isAtMost(rowsBefore.length, made)
+    assert.isEmpty((await lookups()).filter(({ state }) => state === 'pending'))
+  } finally {
+    await settle()
   }
-  await web.idle()
-  await check()
-  assert.isAtMost(rowsBefore.length, made)
-  assert.isEmpty((await lookups()).filter(({ state }) => state === 'pending'))
 }
 
-describe('category-lookup-sequence', () => {
+describe('catalogue-lookup-sequence', () => {
   test(
     'a lookup settles once, within its limits, whatever lands during it',
     { timeout: process.env.TEST_PROFILE === 'deep' ? 1_800_000 : 300_000 },
     async (t) => {
       const trace: string[] = []
-      const executed = executedTuples('intake/category-lookup', 'one-session')
+      const executed = executedTuples('intake/catalogue-lookup', 'one-session')
       let seed = 0
       try {
         for (seed = 1; seed <= SEEDS; seed += 1) {

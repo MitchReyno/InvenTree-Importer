@@ -133,6 +133,14 @@ export function fakeLotClaim({
     },
     routes: [
       ...routes,
+      // `selectSearchedAmendments`: Research never amended these lots
+      { match: 'SELECT m.lot_id, merged.id FROM public.processing_match m', reply: () => [] },
+      // `selectLeadJobOfBatch`
+      {
+        match: "SELECT id FROM public.processing_job WHERE batch_id=$1 AND stage='examine' LIMIT 1",
+        reply: ([batch]) => work.find('processing_job', { batch_id: batch, stage: 'examine' }),
+      },
+      { match: "SELECT change->>'proposal_id' AS id", reply: () => [] },
       // `selectUnclaimedBatchStages`
       {
         match: 'SELECT j.batch_id, j.stage FROM public.processing_job j',

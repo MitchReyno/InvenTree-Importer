@@ -1,8 +1,9 @@
 import type { PoolClient } from 'pg'
 import type { CaptureObservationDto } from '@invimport/contracts'
+import { validate } from '@invimport/contracts'
 import { testId } from '@invimport/contracts/testing'
 import { beforeEach, assert, describe, test, vi } from 'vitest'
-import type { SettledLookup } from '#/agents/category-lookup/ask.service.ts'
+import type { SettledLookup } from '#/agents/catalogue-lookup/ask.service.ts'
 import { ToolRefusal } from './refusal.ts'
 import type { SessionToolContext } from './session-tool-context.ts'
 import { readVocabularyTool } from './vocabulary-tool.service.ts'
@@ -17,6 +18,8 @@ const held = vi.hoisted(() => ({
   settled: {} as unknown,
   /** Runs while the tool waits, outside its transactions. */
   meanwhile: () => {},
+  /** Runs after each read of the batch, as another session's commit can. */
+  afterRead: () => {},
 }))
 vi.mock('./session-envelope.service.ts', async (original) => ({
   ...(await original<object>()),
@@ -26,23 +29,44 @@ vi.mock('./session-envelope.service.ts', async (original) => ({
     _options: unknown,
     work: (client: PoolClient, principal: unknown) => Promise<unknown>,
   ) => {
-    try {
-      const manifest = { schema_version: 'bench-intake-input/7', stage: held.stage }
-      return { result: await work({} as PoolClient, { batchId: 'batch', manifest }) }
-    } catch (error) {
-      if (error instanceof ToolRefusal) {
-        return { result: { ok: false, error: error.code, message: error.message } }
+    const answer = async () => {
+      try {
+        const manifest = { schema_version: 'bench-intake-input/7', stage: held.stage }
+        return await work({} as PoolClient, { batchId: 'batch', manifest })
+      } catch (error) {
+        if (error instanceof ToolRefusal) {
+          // As `refusalOutput` in session-envelope.service.ts gives it.
+          const issues = error.listIssues()
+          return {
+            ok: false,
+            error: error.code,
+            message: error.message,
+            ...(issues ? { issues } : {}),
+            pending_inbox: 0,
+          }
+        }
+        throw error
       }
-      throw error
     }
+    const result = await answer()
+    validate('SessionToolResult', result)
+    return { result }
   },
-  ok: async (_client: unknown, _principal: unknown, extra: object = {}) => ({ ok: true, ...extra }),
+  ok: async (_client: unknown, _principal: unknown, extra: object = {}) => ({
+    ok: true,
+    pending_inbox: 0,
+    ...extra,
+  }),
 }))
 vi.mock('#/capture/capture.service.ts', async (original) => ({
   ...(await original<object>()),
-  observationsInTransaction: async () => held.observations,
+  observationsInTransaction: async () => {
+    const read = [...held.observations]
+    held.afterRead()
+    return read
+  },
 }))
-vi.mock('#/agents/category-lookup/ask.service.ts', () => ({
+vi.mock('#/agents/catalogue-lookup/ask.service.ts', () => ({
   requestLookup: async (_client: unknown, _config: unknown, _principal: unknown, ask: unknown) => {
     held.asked.push(ask)
     return held.limited ? null : 'lookup'
@@ -86,11 +110,12 @@ const read = async (args: object) =>
     ok: boolean
     error?: string
     message?: string
+    issues?: object[]
     vocabulary?: { entries: { reference: { observation_id: string } }[]; total: number }
-    categories?: unknown
+    inventree?: unknown
   }
 
-describe('reading the vocabulary, and InvenTree’s categories with it', () => {
+describe('reading the vocabulary, and InvenTree with it', () => {
   beforeEach(() => {
     Object.assign(held, {
       stage: 'research',
@@ -99,6 +124,7 @@ describe('reading the vocabulary, and InvenTree’s categories with it', () => {
       limited: false,
       settled: lookup({}),
       meanwhile: () => {},
+      afterRead: () => {},
     })
   })
 
@@ -107,23 +133,23 @@ describe('reading the vocabulary, and InvenTree’s categories with it', () => {
     assert.strictEqual((await read({ kind: 'category', search: 'x' })).error, 'tool_not_allowed')
   })
 
-  test('InvenTree is searched only for the first page of a category search', async () => {
+  test('InvenTree is searched only for the first page of a search of a kind it covers', async () => {
     held.settled = lookup({ state: 'unavailable' })
     for (const args of [
       {},
       { kind: 'category' },
       { search: 'x' },
-      { kind: 'company', search: 'x' },
+      { kind: 'parameter_template', search: 'x' },
     ]) {
-      assert.isUndefined((await read(args)).categories)
+      assert.isUndefined((await read(args)).inventree)
     }
     await read({ kind: 'category', search: 'x', page_token: 'later' })
     assert.deepEqual(held.asked, [])
-    assert.deepEqual((await read({ kind: 'category', search: ' mem ' })).categories, {
+    assert.deepEqual((await read({ kind: 'category', search: ' mem ' })).inventree, {
       state: 'not_searched',
       reason: 'unavailable',
     })
-    assert.deepEqual(held.asked, [{ query: 'mem' }])
+    assert.deepEqual(held.asked, [{ model: 'category', query: 'mem' }])
   })
 
   test('a match has its reference once the batch holds it, unless it is parent-only', async () => {
@@ -138,7 +164,7 @@ describe('reading the vocabulary, and InvenTree’s categories with it', () => {
     held.settled = lookup({ matches: [found('1'), found('2'), found('3', true)], total: 9 })
     // One the operator read during the search counts too.
     held.meanwhile = () => held.observations.push(observed(2, '2'))
-    const { categories, vocabulary } = await read({ kind: 'category', search: 'memory' })
+    const { inventree, vocabulary } = await read({ kind: 'category', search: 'memory' })
     const results = [
       { pk: '1', name: 'Memory', path: 'ICs/Memory 1', reference: testId('d', 1) },
       { pk: '2', name: 'Memory', path: 'ICs/Memory 2', reference: testId('d', 2) },
@@ -156,29 +182,81 @@ describe('reading the vocabulary, and InvenTree’s categories with it', () => {
           }
         : {}),
     }))
-    assert.deepEqual(categories, { state: 'searched', results, total: 9 })
+    assert.deepEqual(inventree, { state: 'searched', kind: 'category', results, total: 9 })
     assert.strictEqual(vocabulary?.total, 3)
   })
 
   test('a held category is given at once, its latest read when there are two', async () => {
     // The later read sorts first by ID and by name.
-    held.observations = [observed(2, '1', { label: 'Zeners' }), observed(1, '1')]
-    const { vocabulary } = await read({ category: '1' })
+    const later = '2026-12-27T00:00:01.000Z'
+    held.observations = [
+      observed(2, '1', { label: 'Zeners' }),
+      observed(1, '1', { observed_at: later }),
+    ]
+    const { vocabulary } = await read({ kind: 'category', pk: '1' })
     assert.strictEqual(vocabulary?.entries[0]?.reference.observation_id, testId('d', 1))
     assert.deepEqual(held.asked, [])
 
     const match = { pk: '1', name: 'Memory', path: 'ICs/Memory', structural: false }
     held.settled = lookup({ matches: [match], total: 1 })
-    const { categories } = await read({ kind: 'category', search: 'memory' })
-    const [found] = (categories as { results: { reference: { observation_id: string } }[] }).results
+    const { inventree } = await read({ kind: 'category', search: 'memory' })
+    const [found] = (inventree as { results: { reference: { observation_id: string } }[] }).results
     assert.strictEqual(found?.reference.observation_id, testId('d', 1))
+  })
+
+  test('a company match says when it is no manufacturer, and has its reference too', async () => {
+    held.observations = [
+      {
+        id: testId('d', 4),
+        model: 'company',
+        pk: '7',
+        target_context_id: context,
+        label: 'Rockby',
+        mapping: { kind: 'company', manufacturer: false, supplier: true },
+        observed_at: '2026-12-27T00:00:00.000Z',
+      },
+      // A category of the same ID is another record.
+      observed(5, '8'),
+    ]
+    held.settled = lookup({
+      matches: [
+        { pk: '7', name: 'Rockby', manufacturer: false },
+        { pk: '8', name: 'Rockwell', manufacturer: true },
+      ],
+      total: 2,
+    })
+    const { inventree } = await read({ kind: 'company', search: 'rock' })
+    assert.deepEqual(held.asked, [{ model: 'company', query: 'rock' }])
+    const reference = {
+      observation_id: testId('d', 4),
+      target_context_id: context,
+      model: 'company',
+      pk: '7',
+    }
+    const results = [
+      { pk: '7', name: 'Rockby', not_manufacturer: true, reference },
+      { pk: '8', name: 'Rockwell' },
+    ]
+    assert.deepEqual(inventree, { state: 'searched', kind: 'company', results, total: 2 })
+  })
+
+  test('both lists show the same records, whatever another session saves meanwhile', async () => {
+    const match = { pk: '2', name: 'Memory', path: 'ICs/Memory 2', structural: false }
+    held.settled = lookup({ matches: [match], total: 1 })
+    held.meanwhile = () => {
+      held.afterRead = () => held.observations.push(observed(2, '2'))
+    }
+    const { vocabulary, inventree } = await read({ kind: 'category', search: 'memory' })
+    const [found] = (inventree as { results: { reference?: object }[] }).results
+    assert.strictEqual(vocabulary?.total, 0)
+    assert.notProperty(found, 'reference')
   })
 
   test('one read from InvenTree is given with the reference saved for it', async () => {
     held.settled = lookup({ observationId: testId('d', 7) })
     held.meanwhile = () => held.observations.push(observed(7, '1'))
-    const { vocabulary } = await read({ category: '1' })
-    assert.deepEqual(held.asked, [{ categoryPk: '1' }])
+    const { vocabulary } = await read({ kind: 'category', pk: '1' })
+    assert.deepEqual(held.asked, [{ model: 'category', pk: '1' }])
     assert.strictEqual(vocabulary?.entries[0]?.reference.observation_id, testId('d', 7))
   })
 
@@ -186,13 +264,16 @@ describe('reading the vocabulary, and InvenTree’s categories with it', () => {
     const said = {
       not_found: ['validation_failed', /no category 1/],
       parent_only: ['validation_failed', /only subcategories/],
-      full: ['capacity_reached', /no room/],
+      full: [
+        'capacity_reached',
+        /InvenTree has category 1, .* name category 1 first in your reason/,
+      ],
       unavailable: ['tool_unavailable', /Carry on/],
       expired: ['tool_unavailable', /Carry on/],
     } as const
     for (const [state, [code, says]] of Object.entries(said)) {
       held.settled = lookup({ state: state as SettledLookup['state'] })
-      const answer = await read({ category: '1' })
+      const answer = await read({ kind: 'category', pk: '1' })
       assert.strictEqual(answer.error, code, state)
       assert.match(answer.message!, says)
     }
@@ -203,18 +284,53 @@ describe('reading the vocabulary, and InvenTree’s categories with it', () => {
     held.observations = [observed(1, '1')]
     const searched = await read({ kind: 'category', search: 'memory' })
     assert.strictEqual(searched.vocabulary?.total, 1)
-    assert.deepEqual(searched.categories, { state: 'not_searched', reason: 'limit_reached' })
-    assert.strictEqual((await read({ category: '2' })).error, 'capacity_reached')
+    assert.deepEqual(searched.inventree, { state: 'not_searched', reason: 'limit_reached' })
+    assert.strictEqual((await read({ kind: 'category', pk: '2' })).error, 'capacity_reached')
+  })
+
+  test('one saved by another session meanwhile is given, unless InvenTree refused it', async () => {
+    const outcome = async (state: SettledLookup['state']) => {
+      held.observations = []
+      held.settled = lookup({ state })
+      held.meanwhile = () => held.observations.push(observed(7, '1'))
+      const { vocabulary } = await read({ kind: 'category', pk: '1' })
+      return vocabulary?.entries[0]?.reference.observation_id
+    }
+    for (const state of ['full', 'unavailable', 'expired'] as const) {
+      assert.strictEqual(await outcome(state), testId('d', 7), state)
+    }
+    for (const state of ['not_found', 'parent_only'] as const) {
+      assert.isUndefined(await outcome(state), state)
+    }
+  })
+
+  test('a match whose reference can’t be got is still to be named', async () => {
+    for (const state of ['unavailable', 'expired'] as const) {
+      held.settled = lookup({ state })
+      assert.match(
+        (await read({ kind: 'company', pk: '7' })).message!,
+        /name it first in your reason/,
+      )
+    }
+    held.limited = true
+    assert.match(
+      (await read({ kind: 'company', pk: '7' })).message!,
+      /name it first in your reason/,
+    )
   })
 
   test('a call InvenTree can’t take is refused before it is asked', async () => {
     for (const args of [
-      { category: '1', kind: 'category' },
-      { category: '0' },
+      { pk: '1' },
+      { kind: 'category', pk: '1', search: 'memory' },
+      { kind: 'parameter_template', pk: '1' },
+      { kind: 'category', pk: '0' },
       { kind: 'category', search: '  ' },
       { kind: 'category', search: 'a\tb' },
     ]) {
-      assert.strictEqual((await read(args)).error, 'validation_failed', JSON.stringify(args))
+      const { error, issues } = await read(args)
+      assert.strictEqual(error, 'validation_failed', JSON.stringify(args))
+      assert.isNotEmpty(issues, JSON.stringify(args))
     }
     assert.deepEqual(held.asked, [])
   })

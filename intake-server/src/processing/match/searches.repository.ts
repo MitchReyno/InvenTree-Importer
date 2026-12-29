@@ -21,6 +21,29 @@ export function selectRequestOf(client: PoolClient, lotId: string, identity: Mat
   )
 }
 
+/**
+ * Each lot's amendments that its requests have searched since its identity last changed base, in the
+ * order they were merged. An operator identity's revisions start again after Examine's was in force.
+ */
+export function selectSearchedAmendments(client: PoolClient, lotIds: readonly string[]) {
+  return client.query<{ lot_id: string; id: string }>(
+    `SELECT m.lot_id, merged.id FROM public.processing_match m
+     JOIN public.processing_match_search s ON s.lot_id=m.lot_id
+     CROSS JOIN LATERAL (SELECT convert_from(m.identity_bytes,'UTF8')::jsonb AS value) now
+     CROSS JOIN LATERAL (SELECT convert_from(s.request_bytes,'UTF8')::jsonb->'identity' AS value) i
+     CROSS JOIN LATERAL jsonb_array_elements_text(i.value->'amendments')
+       WITH ORDINALITY AS merged(id, place)
+     WHERE m.lot_id=ANY($1::uuid[])
+       AND NOT EXISTS (
+         SELECT 1 FROM public.processing_match_search other
+         WHERE other.lot_id=m.lot_id AND other.generation>=s.generation
+           AND (convert_from(other.request_bytes,'UTF8')::jsonb->'identity') - 'amendments' - 'notes'
+             <>now.value - 'amendments' - 'notes')
+     GROUP BY m.lot_id, merged.id ORDER BY m.lot_id, min(s.generation), min(merged.place)`,
+    [[...lotIds]],
+  )
+}
+
 export function selectSearchResult(client: PoolClient, lotId: string, generation: string) {
   return client.query<{ result_bytes: Buffer | null; result_digest: Buffer | null }>(
     'SELECT result_bytes,result_digest FROM public.processing_match_search WHERE lot_id=$1 AND generation=$2',
