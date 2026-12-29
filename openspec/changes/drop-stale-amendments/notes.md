@@ -40,6 +40,8 @@ None.
   - **Paths that decide "finished" without it** (search: `'ready'` and `'finished'` in `agents/session` and `processing`): a turn that ends makes its job `ready` (`session-transition.service.ts`, `turn-claim.service.ts`), and the step counts and Match's waiting counts read that state (`steps.ts`, `match/work.service.ts`). Match's settlement of the drop corrects that state in the transaction that keeps the outcome. `selectInForceLotProposal` is read only by `finishedIn`; `selectLotProposals` and `selectCurrentLotProposals` ask whether an output still holds, which a drop at a kept revision doesn't change.
   - **It ends:** the new attempt is pinned to the identity as it is, so each drop restarts a stage once. A rerun that fails keeps the limit on retries: requeued once, then Failed until Start fresh. A lot whose group had already failed once therefore reads Failed when the drop comes before the recovery.
 
+- **Round 10 (`ab7d84f2d`):** nothing against `finishedIn`. A waiting amendment reached before the drop is superseded, while round 8's scenario promised it is always applied (Introduced by the spec; the behaviour is Pre-existing). The coordinator chose on 2026-12-30 to correct the spec rather than keep such work waiting: Research is told and publishes again, so nothing is lost. Also fixed: the tests end a turn through `setSessionState`, and a test type has a name.
+
 ## Open items
 
 - [#1592](https://github.com/MitchReyno/InvenTree-Importer/issues/1592) (Low, Pre-existing): an unread identity notice still quotes an output whose photo was deleted.

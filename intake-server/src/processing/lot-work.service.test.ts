@@ -2,7 +2,12 @@ import { testId } from '@invimport/contracts/testing'
 import { assert, describe, expect, test } from 'vitest'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { attempt, BATCH, GROUP, LOTS } from '#test/support/fake-lot-group.ts'
-import { EXAMINED, fakeLotWork, SEALED } from '#test/support/fake-lot-work.ts'
+import {
+  EXAMINED,
+  fakeLotWork,
+  SEALED,
+  type FakeLotWorkOptions,
+} from '#test/support/fake-lot-work.ts'
 import { lotGroupOf } from './lot-groups.service.ts'
 import { UNBOUND } from '#test/support/match-results.ts'
 import {
@@ -21,7 +26,7 @@ useSystemClock()
 const [FIRST, SECOND, THIRD] = LOTS as [(typeof LOTS)[0], (typeof LOTS)[0], (typeof LOTS)[0]]
 const NEXT = testId('a', 9)
 
-async function world(options: Parameters<typeof fakeLotWork>[0] = {}) {
+async function world(options: FakeLotWorkOptions = {}) {
   const fake = fakeLotWork(options)
   const client = await fake.pool.connect()
   const group = (await lotGroupOf(client, GROUP.attempt))!

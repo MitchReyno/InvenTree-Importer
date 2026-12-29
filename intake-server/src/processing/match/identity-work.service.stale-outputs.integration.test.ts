@@ -20,13 +20,16 @@ import { matchGate } from './gate.service.ts'
 import { requestDriftedSearches } from './match.service.ts'
 import { matchSearch } from './search.service.ts'
 import { settlePendingSearches } from './settle.service.ts'
+import { setSessionState } from '#/agents/session/session-transition.service.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { matchIdentityCurrent } from './validation.service.ts'
 import { decodeIdentity, readMatch } from './state.service.ts'
+import { finishedIn } from '#/processing/lot-work.service.ts'
 import { currentLotFacts } from '#/processing/stable-identity.service.ts'
 import { fakeMatchReader } from '#test/support/match-reader.ts'
 import { formedBatch, settleMatch } from '#test/support/lot-pipeline.ts'
 import { replace } from '#test/support/continuation.ts'
+import { wake } from '#test/support/identify-lots.ts'
 import { reliedNow } from '#test/support/relied-values.ts'
 import { running, inputOf, lotInputOf } from '#test/support/stage-sessions.ts'
 import { citations, result, revisions, tools } from '#test/support/stage-outputs.ts'
@@ -315,14 +318,16 @@ type Lot = Awaited<ReturnType<typeof researched>>
 
 /**
  * That lot with a second amendment saying the same, which no answer about Research's work stales,
- * and Research started again from both.
+ * and Research started again from both, unless it goes on in the session that gave them.
  */
-async function researchedTwice(t: TestContext) {
+async function researchedTwice(t: TestContext, { restarted = true } = {}) {
   const lot = await researched(t)
   const steady = await lot.merge(await lot.amend({ fields: ['identity'] }), 'keep')
   const { fixture, batchId, job } = lot
   const { pool } = fixture.db
-  assert.strictEqual(await replace(fixture, batchId, job.job_id, job.attempt_id), 'accepted')
+  if (restarted) {
+    assert.strictEqual(await replace(fixture, batchId, job.job_id, job.attempt_id), 'accepted')
+  }
 
   /** The Research job, its current attempt and what that is pinned to. */
   const now = async () => {
@@ -334,15 +339,15 @@ async function researchedTwice(t: TestContext) {
     const pins = attempt ? (await lotInputOf(fixture, attempt)).manifest.pinned_proposal_ids : []
     return { state, attempt, pins }
   }
-  /** Leaves the current attempt as the runner leaves one whose turn ended this way. */
-  const end = async (state: 'ready' | 'failed', session: 'finished' | 'failed') => {
-    const { attempt } = await now()
-    await pool.query('UPDATE processing_attempt SET state=$1 WHERE id=$2', [state, attempt])
-    await pool.query('UPDATE agent_session SET session_state=$1 WHERE attempt_id=$2', [
-      session,
-      attempt,
-    ])
-    await pool.query('UPDATE processing_job SET state=$1 WHERE id=$2', [state, job.job_id])
+  /** Ends a turn of the current attempt as the runner does (`setSessionState`). */
+  const end = async (state: 'finished' | 'failed') => {
+    const attempt = (await now()).attempt!
+    for (const next of ['running', state] as const) {
+      const settled = await transaction(fixture.runner.pool, (client) =>
+        setSessionState(client, attempt, job.job_id, next),
+      )
+      assert.strictEqual(settled, next)
+    }
   }
   /** The current attempt reads its inbox and publishes. */
   const publish = async (kind: string, fields: string[], said: object) => {
@@ -373,27 +378,26 @@ async function researchedTwice(t: TestContext) {
     steady,
     now,
     /** Research amends the identity with what it already says. */
-    amendAgain: async () => {
+    amendAgain: async (fields = ['identity', 'research']) => {
       const { attempt } = await now()
       const { note } = citations((await lotInputOf(fixture, attempt!)).manifest)
       const evidence = { confidence: 'high', sources: [note] }
-      const stored = await publish('research-identity/1', ['identity', 'research'], {
+      return publish('research-identity/1', fields, {
         resolution: 'resolved',
         mpn: '1N4148W-7-F',
         mpn_evidence: evidence,
         manufacturer: 'Diodes',
         manufacturer_evidence: evidence,
       })
-      await lot.applied()
-      return stored
     },
     /** Research publishes its output and its turn ends. */
     finish: async () => {
       const stored = await publish('research/1', ['identity'], {})
-      await end('ready', 'finished')
+      await end('finished')
       return stored
     },
-    fail: () => end('failed', 'failed'),
+    endTurn: () => end('finished'),
+    fail: () => end('failed'),
     /** The worker settles failed groups and claims what waits. */
     recover: async () => {
       await lot.batch.successors(lot.lotId)
@@ -939,11 +943,14 @@ describe('identity work beside stale outputs', () => {
         assert.notStrictEqual(again.attempt, attempt)
         assert.notInclude(again.pins, lot.amendment)
 
-        // A rerun that fails with nothing published is started once more at most.
+        // Two failures in a row leave it Failed, the one before the drop's rerun counted.
         await lot.fail()
-        await lot.recover()
-        await lot.fail()
-        const last = await lot.recover()
+        let last = await lot.recover()
+        if (first === 'the recovery') {
+          assert.notStrictEqual(last.attempt, again.attempt)
+          await lot.fail()
+          last = await lot.recover()
+        }
         assert.strictEqual(last.state, 'failed')
         await checkAgain(lot, 'keep')
         assert.deepEqual(await lot.recover(), last)
@@ -966,6 +973,64 @@ describe('identity work beside stale outputs', () => {
       String(waiting.id),
     ])
   })
+
+  for (const restarted of [true, false]) {
+    const session = restarted ? 'a session that began with both' : 'the session that gave both'
+    test(`an amendment superseded before the drop is told to ${session} and had finished, and is applied once published again`, async (t) => {
+      const lot = await researchedTwice(t, { restarted })
+      const { leadJob } = lot.batch
+      const { job_id: researchJob } = lot.job
+      // What it finished counts, with a third amendment from a later turn waiting.
+      const output = await lot.finish()
+      assert.strictEqual(output.ok, true, JSON.stringify(output))
+      const waiting = await lot.amendAgain(['identity'])
+      assert.strictEqual(waiting.ok, true, JSON.stringify(waiting))
+      await lot.endTurn()
+      const { attempt } = await lot.now()
+      const finished = await transaction(lot.fixture.db.pool, (client) =>
+        finishedIn(client, attempt!, lot.lotId),
+      )
+      assert.strictEqual(finished, true)
+
+      await staleAmendments(lot)
+      assert.deepEqual(await lot.applied(), ['superseded'])
+      await lot.settle()
+
+      // The first is dropped all the same, and both sessions are told.
+      assert.deepEqual(decodeIdentity(await lot.row()).amendments, [lot.steady])
+      for (const lineage of [researchJob, leadJob]) {
+        assert.deepEqual(
+          (await toldDropped(lot, lineage)).map(({ key }) => key.split(':').at(-1)),
+          [lot.amendment],
+        )
+      }
+
+      // Research gets a turn, whose inbox says the third wasn't applied.
+      const next = await lot.recover()
+      assert.strictEqual(next.attempt === attempt, !restarted)
+      await wake(lot.fixture)
+      const inbox = () =>
+        transaction(lot.fixture.db.pool, (client) =>
+          wakingSessionInbox(client, researchJob, next.attempt!),
+        )
+      assert.isAbove(await inbox(), 0)
+      const said = (await lot.told(researchJob)).map(({ reason }) => reason)
+      assert.lengthOf(
+        said.filter((reason) => reason.includes("could be applied, so it wasn't")),
+        1,
+      )
+      const turn = await runSessionTurn(lot.batch.deps, next.attempt!, new AbortController().signal)
+      assert.notInclude(['cancelled', 'queued'], turn)
+      assert.strictEqual(await inbox(), 0)
+
+      const again = await lot.amendAgain(['identity'])
+      await lot.merge(again, 'keep')
+      assert.sameMembers(decodeIdentity(await lot.row()).amendments ?? [], [
+        lot.steady,
+        String(again.id),
+      ])
+    })
+  }
 
   test('a stale amendment leaves the identity, its sessions are told once, and Research can give another', async (t) => {
     const lot = await researched(t)
@@ -1380,6 +1445,7 @@ describe('identity work beside stale outputs', () => {
           amend: async () => {
             if ((await live()) && (await lot.gate('research')) === 'allowed') {
               await lot.amendAgain()
+              await lot.applied()
             }
           },
           check: () =>
