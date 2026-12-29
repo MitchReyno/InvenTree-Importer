@@ -120,6 +120,24 @@ export function selectProposalsOnSetsHolding(
   )
 }
 
+/**
+ * Of these proposals, those citing a lot's set of observations at a version the lot has moved on
+ * from, but for an identity, whose basis keeps what its sets held.
+ */
+export function selectProposalsOnPastSets(client: PoolClient, proposalIds: readonly string[]) {
+  return client.query<{ id: string }>(
+    `SELECT p.id FROM public.processing_proposal p
+     WHERE p.id=ANY($1::uuid[])
+       AND NOT EXISTS (SELECT 1 FROM public.processing_identity_basis b WHERE b.proposal_id=p.id)
+       AND EXISTS (SELECT 1 FROM jsonb_path_query(
+                     convert_from(p.value_bytes,'UTF8')::jsonb, 'lax $.**.sources[*]') source
+                   LEFT JOIN public.capture_lot l ON l.id::text=source->>'lot_id'
+                   WHERE source->>'kind'='observation_set'
+                     AND l.observation_set_version::text IS DISTINCT FROM source->>'version')`,
+    [[...proposalIds]],
+  )
+}
+
 export function selectLineagesPinningProposals(
   client: PoolClient,
   batchId: string,

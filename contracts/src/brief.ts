@@ -417,8 +417,17 @@ export const BriefDroppedAmendmentEntry = object({
   stale_reason: ProposalStaleReason,
   /** What it gave the identity. */
   fields: Type.Array(AmendedIdentityField, { maxItems: 5, uniqueItems: true }),
-  /** The amendment as published; null when evidence it rests on was deleted. */
+  /** The amendment as published; null when `withheld` says why it is left out. */
   proposal: Type.Union([ResearchIdentityV1, Type.Null()]),
+  /**
+   * Why what it said is left out: evidence it rests on was deleted, or it couldn't be fully checked
+   * whether that evidence was.
+   */
+  withheld: Type.Union([
+    Type.Literal('evidence_deleted'),
+    Type.Literal('evidence_unchecked'),
+    Type.Null(),
+  ]),
 })
 
 export const BriefEntry = Type.Union([

@@ -22,8 +22,8 @@ export function selectRequestOf(client: PoolClient, lotId: string, identity: Mat
 }
 
 /**
- * Each lot's amendments that any of its requests searched on the base its identity has now, in the
- * order they were merged.
+ * Each lot's amendments that its requests have searched since its identity last changed base, in the
+ * order they were merged. An operator identity's revisions start again after Examine's was in force.
  */
 export function selectSearchedAmendments(client: PoolClient, lotIds: readonly string[]) {
   return client.query<{ lot_id: string; id: string }>(
@@ -34,7 +34,11 @@ export function selectSearchedAmendments(client: PoolClient, lotIds: readonly st
      CROSS JOIN LATERAL jsonb_array_elements_text(i.value->'amendments')
        WITH ORDINALITY AS merged(id, place)
      WHERE m.lot_id=ANY($1::uuid[])
-       AND i.value - 'amendments' - 'notes'=now.value - 'amendments' - 'notes'
+       AND NOT EXISTS (
+         SELECT 1 FROM public.processing_match_search other
+         WHERE other.lot_id=m.lot_id AND other.generation>=s.generation
+           AND (convert_from(other.request_bytes,'UTF8')::jsonb->'identity') - 'amendments' - 'notes'
+             <>now.value - 'amendments' - 'notes')
      GROUP BY m.lot_id, merged.id ORDER BY m.lot_id, min(s.generation), min(merged.place)`,
     [[...lotIds]],
   )

@@ -17,7 +17,7 @@ const WHY: Record<StaleReason, string> = {
   evidence_removed: 'evidence it relied on was deleted',
   answer_received: 'the operator answered a question about something it relied on',
   operator_correction: 'the operator corrected something it relied on',
-  lot_regrouped: 'an observation it relied on left the lot',
+  lot_regrouped: 'the observations it relied on changed',
 }
 
 /** Those of these amendments that no longer hold, in their order. */
@@ -134,7 +134,7 @@ export async function tellStaleAmendments(
         idempotencyKey,
         {
           fields: ['identity'],
-          reason: `Research's amendment to this lot's identity went stale because ${WHY[reason]}, so it no longer counts towards the identity. Your brief lists it as a dropped_amendment, with what it said unless its evidence was deleted. That is context only: don't cite it, and rest a new identity on current sources.`,
+          reason: `Research's amendment to this lot's identity went stale because ${WHY[reason]}, so it no longer counts towards the identity. Your brief lists it as a dropped_amendment, with what it said, or with withheld saying why that is left out. That is context only: don't cite it, and rest a new identity on current sources.`,
           changes: [
             {
               kind: 'identity',

@@ -2619,6 +2619,18 @@
     },
     {
       "file": "src/processing/inputs.repository.ts",
+      "fingerprint": "9b27ccb4d036e46f",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "capture_lot": "capture",
+        "processing_identity_basis": "processing",
+        "processing_proposal": "processing"
+      },
+      "reason": "Reads which outputs without a kept basis cite a lot's observation set at a version the lot has moved on from, so the brief withholds what it can't check against deleted evidence."
+    },
+    {
+      "file": "src/processing/inputs.repository.ts",
       "fingerprint": "5d3816f00e04385d",
       "count": 1,
       "access": "read",

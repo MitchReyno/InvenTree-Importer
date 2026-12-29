@@ -37,7 +37,13 @@ The brief filters removed evidence each time it is read, so a value whose eviden
 
 **Rejected:** the value in the item. An item is stored once, and would need its own filter for evidence deleted afterwards.
 
-Evidence is looked for in the amendment and in every output it relies on, at any depth, so the stored stale reason doesn't matter. That reason also covers an observation that only left the lot (`observationRemoved`); the sessions are then told that, and still given the value.
+Evidence is looked for in the amendment and in every output it relies on, at any depth, so the stored stale reason doesn't matter. Where a link can't be checked the value is withheld: an amendment citing a set of observations that has changed since, in a batch where an observation's evidence was deleted, since the set's earlier members aren't kept for amendments, or an amendment citing a message its session was sent, which can repeat what evidence showed. The entry then still gives the fields and the stale reason, and `withheld` says whether the evidence was deleted or couldn't be fully checked.
+
+The links that [`link-proposal-sources`](../link-proposal-sources/) adds don't make this exact: they record a set by its lot and version, as the proposal does, and a lot's membership rows are deleted when an observation leaves. Fewer amendments would be withheld if a set's members were kept too.
+
+**Rejected:** keeping each amendment's observations when it is published. That is exact, but needs a migration for a rare case.
+
+The stored reason `evidence_removed` also covers an observation that only left the lot (`observationRemoved`); the sessions are then told that the observations changed, and still given the value.
 
 When any evidence behind an amendment is deleted the whole amendment is withheld, not single fields, since its summary and other values may repeat what the evidence showed.
 
@@ -72,5 +78,7 @@ Core flows touched: None. No flow in the register covers a stale amendment, and 
 None needed. A lot held today by a stale amendment is released by the first sweep.
 
 ## Risks and open decisions
+
+- An amendment on a lot whose observations changed loses its value from the brief once any observation's photo in the batch is deleted, even an unrelated one. So does one citing a message, once any evidence in the batch is deleted. [#1525](https://github.com/MitchReyno/InvenTree-Importer/issues/1525) tracks keeping a set's earlier members.
 
 - The brief no longer lists a dropped amendment once Examine publishes a new identity or the operator corrects the lot, as the list belongs to one base.

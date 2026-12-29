@@ -1,8 +1,9 @@
 import { removedBatchVersions } from '#/media/reads.service.ts'
 import type { PoolClient } from 'pg'
-import type { BriefEntryDto, ResearchIdentityV1Dto } from '@invimport/contracts'
+import type { BriefEntryDto } from '@invimport/contracts'
 import { removedEvidenceAndNotes } from '#/media/removal/removal.service.ts'
 import {
+  selectProposalsOnPastSets,
   selectObservationsOnRemovedMedia,
   selectProposalsOnSetsHolding,
 } from '#/processing/inputs.repository.ts'
@@ -70,21 +71,31 @@ function outputsOf(entry: BriefEntryDto): string[] {
     : []
 }
 
-/** These outputs and every one they rely on, at any depth, each with those it names itself. */
+/** What an output names as a source, anywhere in its value. */
+function sourcesIn(value: unknown): Record<string, unknown>[] {
+  if (typeof value !== 'object' || value === null) {
+    return []
+  }
+  const within = Object.values(value).flatMap(sourcesIn)
+  return 'kind' in value ? [value as Record<string, unknown>, ...within] : within
+}
+
+/** These outputs and every one they name as a source, at any depth, each with those it names. */
 async function withRelied(client: PoolClient, ids: readonly string[]) {
-  const outputs = new Map<string, { value: unknown; relied: string[] }>()
+  const outputs = new Map<string, { value: unknown; relied: string[]; message: boolean }>()
   let next = [...new Set(ids)]
   while (next.length) {
     const rows = await selectProposalsWithStale(client, next)
     for (const row of rows.rows) {
-      const value = unseal(row.value_bytes, row.value_digest) as Pick<
-        ResearchIdentityV1Dto,
-        'relies_on'
-      >
-      const relied = value.relies_on.sources.flatMap((source) =>
-        source.kind === 'proposal' ? [source.proposal_id] : [],
-      )
-      outputs.set(row.id, { value, relied })
+      const value = unseal(row.value_bytes, row.value_digest)
+      const sources = sourcesIn(value)
+      outputs.set(row.id, {
+        value,
+        relied: sources
+          .filter((source) => source.kind === 'proposal')
+          .map((source) => String(source.proposal_id)),
+        message: sources.some((source) => source.kind === 'inbox_item'),
+      })
     }
     const named = rows.rows.flatMap((row) => outputs.get(row.id)!.relied)
     next = [...new Set(named)].filter((id) => !outputs.has(id))
@@ -92,58 +103,89 @@ async function withRelied(client: PoolClient, ids: readonly string[]) {
   return outputs
 }
 
-/**
- * Of these outputs, those citing or relying on removed evidence: by name, through a lot's set of
- * observations, or through an output they rely on.
- */
+type Outputs = Awaited<ReturnType<typeof withRelied>>
+
+/** These outputs and every one of `outputs` relying on them, at any depth. */
+function withReliant(outputs: Outputs, found: Iterable<string>): ReadonlySet<string> {
+  const all = new Set(found)
+  let before = -1
+  while (before !== all.size) {
+    before = all.size
+    for (const [id, { relied }] of outputs) {
+      if (relied.some((other) => all.has(other))) {
+        all.add(id)
+      }
+    }
+  }
+  return all
+}
+
+interface OnRemoved {
+  /** Citing or relying on removed evidence, by name or through a lot's set of observations. */
+  deleted: ReadonlySet<string>
+  /**
+   * Those that may: on a set of observations that has changed since, whose earlier members aren't
+   * kept, in a batch where an observation's evidence was removed.
+   */
+  unchecked: ReadonlySet<string>
+  /** Those citing a message its session was sent, which can repeat what evidence showed. */
+  messages: ReadonlySet<string>
+}
+
+/** Which of these outputs rest on removed evidence, themselves or through one they rely on. */
 async function outputsOnRemoved(
   client: PoolClient,
   ids: readonly string[],
   removed: Removed,
-): Promise<ReadonlySet<string>> {
+): Promise<OnRemoved> {
   const outputs = await withRelied(client, ids)
   if (!outputs.size) {
-    return new Set()
+    return { deleted: new Set(), unchecked: new Set(), messages: new Set() }
   }
-  const holding = await selectProposalsOnSetsHolding(
-    client,
-    [...outputs.keys()],
-    [...removed.observations],
-  )
-  const onRemoved = new Set(holding.rows.map((row) => row.id))
-  for (const [id, { value }] of outputs) {
-    if (namesRemoved(value, removed)) {
-      onRemoved.add(id)
-    }
+  const all = [...outputs.keys()]
+  const holding = await selectProposalsOnSetsHolding(client, all, [...removed.observations])
+  const naming = all.filter((id) => namesRemoved(outputs.get(id)!.value, removed))
+  // TODO(#1525): a set's earlier members aren't kept, so facts miss this and amendments guess.
+  const past = removed.observations.size ? (await selectProposalsOnPastSets(client, all)).rows : []
+  return {
+    deleted: withReliant(outputs, [...naming, ...holding.rows.map((row) => row.id)]),
+    unchecked: withReliant(
+      outputs,
+      past.map((row) => row.id),
+    ),
+    messages: withReliant(
+      outputs,
+      all.filter((id) => outputs.get(id)!.message),
+    ),
   }
-  // What relies on one of them does too, until a pass adds none.
-  let found = -1
-  while (found !== onRemoved.size) {
-    found = onRemoved.size
-    for (const [id, { relied }] of outputs) {
-      if (relied.some((other) => onRemoved.has(other))) {
-        onRemoved.add(id)
-      }
-    }
-  }
-  return onRemoved
 }
 
-/** Of these outputs of the batch, those resting on evidence since removed. */
+/** Of these outputs of the batch, those known to rest on evidence since removed. */
 export async function restingOnRemoved(
   client: PoolClient,
   batchId: string,
   ids: readonly string[],
 ): Promise<ReadonlySet<string>> {
   const removed = await removedMedia(client, batchId)
-  return removed ? outputsOnRemoved(client, ids, removed) : new Set()
+  return removed ? (await outputsOnRemoved(client, ids, removed)).deleted : new Set()
+}
+
+/**
+ * Why an amendment that left its lot's identity is given without what it said, or null when it may
+ * be given: only once everything behind it could be checked.
+ */
+function withholding(id: string, { deleted, unchecked, messages }: OnRemoved) {
+  if (deleted.has(id)) {
+    return 'evidence_deleted' as const
+  }
+  return unchecked.has(id) || messages.has(id) ? ('evidence_unchecked' as const) : null
 }
 
 /** The entry as it may still be delivered, or null when it is about removed evidence. */
 function deliverable(
   entry: BriefEntryDto,
   removed: Removed,
-  onRemoved: ReadonlySet<string>,
+  onRemoved: OnRemoved,
 ): BriefEntryDto | null {
   switch (entry.kind) {
     case 'evidence':
@@ -164,13 +206,18 @@ function deliverable(
     case 'correction':
       return removed.observations.has(entry.observation_id) ? null : entry
     case 'identity':
+      return onRemoved.deleted.has(entry.proposal_id) || onRemoved.unchecked.has(entry.proposal_id)
+        ? null
+        : entry
     case 'facts':
     case 'values':
       // An output resting on removed evidence is withheld whole, and so are the values from it.
-      return outputsOf(entry).some((id) => onRemoved.has(id)) ? null : entry
-    case 'dropped_amendment':
-      // Its session is still told what it lost, without what the evidence said.
-      return outputsOf(entry).some((id) => onRemoved.has(id)) ? { ...entry, proposal: null } : entry
+      return outputsOf(entry).some((id) => onRemoved.deleted.has(id)) ? null : entry
+    case 'dropped_amendment': {
+      // Its session is still told what it lost and why it isn't given what the amendment said.
+      const withheld = withholding(entry.proposal_id, onRemoved)
+      return withheld ? { ...entry, proposal: null, withheld } : entry
+    }
     case 'lot':
       return {
         ...entry,

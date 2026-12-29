@@ -15,7 +15,7 @@ When a stale amendment no longer counts towards a lot's identity, the lot's Rese
 
 ### Requirement: Briefs list dropped amendments as context only
 
-While the lot keeps the identity the amendment was merged into, the briefs of its Research and of the Examine lead SHALL list the amendment with what it said, marked as context only, including for a Research session that starts after the drop. A proposal citing it SHALL be refused. When evidence that the amendment, or an output it relies on, rests on has been deleted, before or after the drop, the brief SHALL name its fields and why it went stale without what it said.
+While the lot keeps the identity the amendment was merged into, the briefs of its Research and of the Examine lead SHALL list the amendment with what it said, marked as context only, including for a Research session that starts after the drop. A proposal citing it SHALL be refused. When evidence that the amendment, or an output it relies on, rests on has been deleted, before or after the drop, the brief SHALL name its fields and why it went stale without what it said. The same SHALL apply when the server can't fully check whether such evidence was deleted. Either way the brief SHALL say that what it said was left out, and which of the two is the reason.
 
 #### Scenario: Evidence deleted
 

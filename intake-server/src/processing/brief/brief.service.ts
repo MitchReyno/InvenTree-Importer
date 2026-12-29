@@ -724,6 +724,7 @@ export function projectBrief(
         fields: amendedFields(amendment.value),
         // `withoutRemovedMedia` takes it out where what it rests on was deleted.
         proposal: amendment.value,
+        withheld: null,
       })),
     ],
     observations: scopedObservations.map((observation) => ({ kind: 'observation', observation })),

@@ -13,6 +13,7 @@ import { wakingSessionInbox } from '#/agents/tools/inbox.service.ts'
 import { editMedia } from '#/media/edit.service.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { syntheticQuestion } from '#/agents/session/synthetic-turn.ts'
+import { selectProposalsOnPastSets } from '#/processing/inputs.repository.ts'
 import { applyPendingIdentityWork } from './identity-work.service.ts'
 import { matchGate } from './gate.service.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
@@ -62,6 +63,8 @@ interface Reliance {
   proposals?: string[]
   /** The lot's observation, as Capture has it now. */
   observation?: boolean
+  /** The lot's set of observations, at its version now. */
+  set?: boolean
 }
 
 /** A lot Research is identifying, with an empty InvenTree unless `seed` fills it. */
@@ -93,7 +96,8 @@ async function identifying(t: TestContext) {
     return { lot, observation, cited }
   }
   const publish = async (kind: string, rests: Reliance, said: object) => {
-    const { cited } = await lotNow()
+    const { lot, cited } = await lotNow()
+    const set = { kind: 'observation_set', lot_id: lotId, version: lot.observation_set_version }
     // A research/1 that relies on the quantity names the value it used.
     const counted = kind === 'research/1' && rests.fields?.includes('quantity')
     const values = counted ? [await reliedNow(batch, lotId, 'quantity')] : undefined
@@ -112,6 +116,7 @@ async function identifying(t: TestContext) {
               ...manifest.pinned_proposal_ids.map((id) => ({ kind: 'proposal', proposal_id: id })),
               ...(rests.proposals ?? []).map((id) => ({ kind: 'proposal', proposal_id: id })),
               ...(rests.observation ? [cited] : []),
+              ...(rests.set ? [set] : []),
             ],
           },
           ...said,
@@ -767,6 +772,7 @@ describe('identity work beside stale outputs', () => {
       stale_reason: 'evidence_removed',
       fields: ['mpn', 'manufacturer'],
       proposal: null,
+      withheld: 'evidence_deleted',
     })
   })
 
@@ -792,16 +798,33 @@ describe('identity work beside stale outputs', () => {
     assert.strictEqual(await lot.gate('images'), 'held')
   })
 
-  test('an amendment whose observation only left the lot is given with that as its reason', async (t) => {
+  test('an amendment whose observations only changed is given with that as its reason', async (t) => {
     const lot = await researched(t)
     // `observationRemoved` writes this reason for a move, with nothing deleted.
     await staleAmendment(lot, 'evidence_removed')
     await lot.settle()
     const [told] = await toldDropped(lot, lot.job.job_id)
-    assert.include(told.payload.reason, 'an observation it relied on left the lot')
+    assert.include(told.payload.reason, 'the observations it relied on changed')
     const [entry] = await droppedInBrief(lot, 'research')
     assert.strictEqual(entry.stale_reason, 'lot_regrouped')
     assert.strictEqual(entry.proposal?.mpn, '1N4148W-7-F')
+  })
+
+  test('an amendment on a set of observations is on a past one once the set changes', async (t) => {
+    const lot = await identifying(t)
+    const amendment = await lot.merge(await lot.amend({ set: true }), 'clear')
+    const past = async () => {
+      const found = await transaction(lot.fixture.db.pool, (client) =>
+        selectProposalsOnPastSets(client, [amendment]),
+      )
+      return found.rows.map((row) => row.id)
+    }
+    assert.deepEqual(await past(), [])
+    await lot.fixture.db.pool.query(
+      'UPDATE capture_lot SET observation_set_version=observation_set_version+1 WHERE id=$1',
+      [lot.lotId],
+    )
+    assert.deepEqual(await past(), [amendment])
   })
 
   test('evidence deleted after the drop takes what the amendment said out of the brief', async (t) => {
@@ -820,7 +843,11 @@ describe('identity work beside stale outputs', () => {
       change: { kind: 'remove', evidence_ids: media.rows.map((row) => row.evidence_id) },
     })
     const [entry] = await droppedInBrief(lot, 'lead')
-    assert.deepInclude(entry, { stale_reason: 'answer_received', proposal: null })
+    assert.deepInclude(entry, {
+      stale_reason: 'answer_received',
+      proposal: null,
+      withheld: 'evidence_deleted',
+    })
     assert.notInclude(JSON.stringify(entry), '1N4148')
   })
 

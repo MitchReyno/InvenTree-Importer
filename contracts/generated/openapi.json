@@ -62585,7 +62585,8 @@
                     "proposal_id",
                     "stale_reason",
                     "fields",
-                    "proposal"
+                    "proposal",
+                    "withheld"
                   ],
                   "properties": {
                     "kind": {
@@ -62665,6 +62666,21 @@
                       "anyOf": [
                         {
                           "$ref": "#/components/schemas/ResearchIdentityV1"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "withheld": {
+                      "anyOf": [
+                        {
+                          "const": "evidence_deleted",
+                          "type": "string"
+                        },
+                        {
+                          "const": "evidence_unchecked",
+                          "type": "string"
                         },
                         {
                           "type": "null"
@@ -65047,7 +65063,8 @@
                           "proposal_id",
                           "stale_reason",
                           "fields",
-                          "proposal"
+                          "proposal",
+                          "withheld"
                         ],
                         "properties": {
                           "kind": {
@@ -65127,6 +65144,21 @@
                             "anyOf": [
                               {
                                 "$ref": "#/components/schemas/ResearchIdentityV1"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "withheld": {
+                            "anyOf": [
+                              {
+                                "const": "evidence_deleted",
+                                "type": "string"
+                              },
+                              {
+                                "const": "evidence_unchecked",
+                                "type": "string"
                               },
                               {
                                 "type": "null"
@@ -67395,7 +67427,8 @@
                     "proposal_id",
                     "stale_reason",
                     "fields",
-                    "proposal"
+                    "proposal",
+                    "withheld"
                   ],
                   "properties": {
                     "kind": {
@@ -67475,6 +67508,21 @@
                       "anyOf": [
                         {
                           "$ref": "#/components/schemas/ResearchIdentityV1"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "withheld": {
+                      "anyOf": [
+                        {
+                          "const": "evidence_deleted",
+                          "type": "string"
+                        },
+                        {
+                          "const": "evidence_unchecked",
+                          "type": "string"
                         },
                         {
                           "type": "null"
@@ -69852,7 +69900,8 @@
                     "proposal_id",
                     "stale_reason",
                     "fields",
-                    "proposal"
+                    "proposal",
+                    "withheld"
                   ],
                   "properties": {
                     "kind": {
@@ -69932,6 +69981,21 @@
                       "anyOf": [
                         {
                           "$ref": "#/components/schemas/ResearchIdentityV1"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "withheld": {
+                      "anyOf": [
+                        {
+                          "const": "evidence_deleted",
+                          "type": "string"
+                        },
+                        {
+                          "const": "evidence_unchecked",
+                          "type": "string"
                         },
                         {
                           "type": "null"

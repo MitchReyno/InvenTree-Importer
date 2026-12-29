@@ -58,6 +58,12 @@ describe('searches.repository', () => {
     assert.deepEqual(await amendments(), [])
     await search(lot, { kind: 'operator', revision: '1', amendments: [THIRD] })
     assert.deepEqual(await amendments(), [{ lot_id: lot, id: THIRD }])
+
+    // A correction that lapsed and one made since can have the same revision.
+    await search(lot, examine)
+    assert.deepEqual(await amendments(), [])
+    await search(lot, { kind: 'operator', revision: '1' })
+    assert.deepEqual(await amendments(), [])
   })
 
   test('a request is pending until it settles, unless it was put off', async (t) => {

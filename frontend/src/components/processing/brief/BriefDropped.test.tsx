@@ -25,21 +25,31 @@ const dropped: Dropped = {
     mpn: '1N4148W-7-F',
     mpn_evidence: { confidence: 'high', sources: [citedPhoto] },
   },
+  withheld: null,
 }
 
-test('an amendment the identity lost shows what it said, unless its evidence was deleted', () => {
+test('an amendment the identity lost shows what it said, or which fields it gave and why that is left out', () => {
   const gone: Dropped = {
     ...dropped,
     proposal_id: H.observation2,
     stale_reason: 'evidence_removed',
     proposal: null,
+    withheld: 'evidence_deleted',
   }
-  render(<BriefDropped view={viewOf(dropped, gone)} />)
+  const unchecked: Dropped = {
+    ...gone,
+    proposal_id: H.observation,
+    stale_reason: 'lot_regrouped',
+    fields: ['mpn', 'manufacturer'],
+    withheld: 'evidence_unchecked',
+  }
+  render(<BriefDropped view={viewOf(dropped, gone, unchecked)} />)
 
   expect(screen.getByRole('list', { name: 'No longer in the identity' })).toBeVisible()
   expect(screen.getAllByRole('listitem').map((row) => row.textContent)).toEqual([
     'The reel is a 1N4148W-7-F · stale',
-    'An amendment whose evidence was deleted · stale',
+    'An amendment to MPN. What it said is left out because its evidence was deleted · stale',
+    'An amendment to MPN, manufacturer. What it said is left out because its evidence couldn’t be fully checked · stale',
   ])
 })
 

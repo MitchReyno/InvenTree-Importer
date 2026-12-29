@@ -49,6 +49,8 @@ async function delivered(
   onSets: string[] = [],
   /** Other outputs, by id, as published. */
   outputs: Readonly<Record<string, object>> = {},
+  /** Amendments citing a set of observations that has changed since. */
+  pastSets: string[] = [],
 ) {
   const { pool, queries } = fakePool([
     // `selectProposalsWithStale`: the outputs read off each photo
@@ -70,6 +72,12 @@ async function delivered(
     {
       match: 'from "media_evidence_removal"',
       reply: () => (removed ? [[GONE.evidence, true, '2', '2026-01-02 00:00:00+00']] : []),
+    },
+    // `selectProposalsOnPastSets`
+    {
+      match: 'IS DISTINCT FROM source',
+      reply: ([ids]) =>
+        pastSets.filter((id) => (ids as string[]).includes(id)).map((id) => ({ id })),
     },
     // `selectProposalsOnSetsHolding`: those resting on the removed observation through a set
     { match: "source->>'kind'='observation_set'", reply: () => onSets.map((id) => ({ id })) },
@@ -294,6 +302,7 @@ describe('brief-removal.service', () => {
         stale_reason: 'answer_received',
         fields: ['resolution'],
         proposal: outputs[proposal_id]!,
+        withheld: null,
       }) satisfies BriefEntryDto
     const pinned = (proposal_id: string): BriefEntryDto => ({
       kind: 'identity',
@@ -307,11 +316,31 @@ describe('brief-removal.service', () => {
 
     // A dropped one is still named to its session; a pinned one goes.
     assert.deepEqual(left, [
-      { ...dropped(first), proposal: null },
-      { ...dropped(second), proposal: null },
+      { ...dropped(first), proposal: null, withheld: 'evidence_deleted' },
+      { ...dropped(second), proposal: null, withheld: 'evidence_deleted' },
       dropped(other),
       pinned(other),
     ])
+
+    // What its set of observations held isn't known, so neither is whether the photo was in it.
+    const { kept: unsure } = await delivered([dropped(other)], true, [], outputs, [other])
+    assert.deepEqual(unsure, [
+      { ...dropped(other), proposal: null, withheld: 'evidence_unchecked' },
+    ])
+    const { kept: nothingGone } = await delivered([dropped(other)], false, [], outputs, [other])
+    assert.deepEqual(nothingGone, [dropped(other)])
+    // Nor is what a message its session was sent repeats.
+    const messaged = {
+      [other]: {
+        ...outputs[other]!,
+        mpn_evidence: {
+          confidence: 'high',
+          sources: [{ kind: 'inbox_item', inbox_item_id: testId('5', 1) }],
+        },
+      },
+    }
+    const { kept: message } = await delivered([dropped(other)], true, [], messaged)
+    assert.deepEqual(message, unsure)
   })
 
   test('a lot’s values go with the facts record they were read from, and the operator’s stay', async () => {
