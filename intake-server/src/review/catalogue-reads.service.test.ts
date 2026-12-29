@@ -175,7 +175,7 @@ describe('catalogue-reads.service', () => {
 
   describe('a new supplier', () => {
     const supplied = partBinding(suppliedSpec())
-    const company = { ...named(9, 'Rockby'), email: '', is_manufacturer: true }
+    const company = { ...named(9, 'Rockby'), email: '', is_manufacturer: true, is_supplier: false }
     const forParts = { onlyForParts: true } as const
     const check = (rows: Row[], binding: CompanyBinding) =>
       observed({ list_companies: { rows } }, [], plannedOf([], [binding], [supplied]))
