@@ -886,7 +886,7 @@ Each field the two kinds write, and what writes it now:
 
 - **Round 3** (`502660e72`, the two test fixes): nothing blocking. Its one point, typing the simulated batch's title and citing the server code, is done.
 
-- **Before round 4.** Merged `main` for #1587 and #1607. No conflict, and neither uses a removed kind, name or the default quantity. #1587 reads a lot's own quantity override, which is unchanged. The write contract is unchanged, so level 12 stands. Ran every non-functional test file the merge brings in.
+- **Before round 4.** Merged `main` for #1587 and #1607. No conflict, and neither uses a removed kind, name or the default quantity. #1587 drops Research's stale amendments from a lot's identity, which no quantity change makes stale, and reads no batch default. The write contract is unchanged, so level 12 stands. Ran every non-functional test file the merge brings in.
 
 ## Open items
 
