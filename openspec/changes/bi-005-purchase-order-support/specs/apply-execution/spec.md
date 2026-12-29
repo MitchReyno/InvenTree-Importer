@@ -70,7 +70,7 @@ Each planned line SHALL be created once, before the round's first receive, never
 
 ### Requirement: Apply receive
 
-A received lot's stock SHALL be made by one receive of its own line, carrying its `bi1:` key, in place of a stock create and a barcode link, with the quantity in packs. The key SHALL be scanned and the line read first. Either SHALL stop it when the key has an owner, the line shows anything received, or the line no longer equals the plan. The receive SHALL be confirmed only when InvenTree's reply, or a read of the item the key names, matches the plan. Tags, the note and photos SHALL follow only a confirmed receive.
+A received lot's stock SHALL be made by one receive of its own line, carrying its `bi1:` key, in place of a stock create and a barcode link, with the quantity in packs. The key SHALL be scanned and the line read first. An owned key, anything received, or a line that differs from the plan SHALL stop it. The receive SHALL be confirmed only when InvenTree's reply, or a read of the item the key names, matches the plan. Tags, the note and photos SHALL follow only a confirmed receive.
 
 #### Scenario: Received
 
