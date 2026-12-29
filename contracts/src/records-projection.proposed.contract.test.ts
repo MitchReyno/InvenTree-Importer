@@ -599,6 +599,8 @@ describe('the maker Match names, among the companies the batch has read', () => 
     assert.isUndefined(filled({ 72: agreed }, [], [agreed, other]))
     assert.isUndefined(filled({ 72: agreed }, [], [other, agreed]))
     assert.strictEqual(filled(both, [], [agreed, 'National Semiconductor Corp']), '72')
+    assert.isUndefined(filled({ 72: 'Acme' }, [], ['Acme Semiconductor', 'Acme Electronics']))
+    assert.strictEqual(filled({ 72: 'Acme' }, [], ['Acme Semiconductor', 'Acme']), '72')
   })
 
   test('it goes only with the MPN of a lot that names it', () => {

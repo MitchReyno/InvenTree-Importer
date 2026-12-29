@@ -1,6 +1,5 @@
-import { catalogueReader } from '#/capture/catalogue.ts'
 import { catalogueLookupServer } from '#/agents/catalogue-lookup/serve.service.ts'
-import { matchReader } from '#/inventory/match-reads.ts'
+import { lookupReaders } from '#/agents/catalogue-lookup/readers.service.ts'
 import type { ListOperation, MatchListOperation, ReadOperation } from '#/inventory/transport.ts'
 import type { Batch } from './lot-pipeline.ts'
 import { successorOf } from './stage-briefs.ts'
@@ -63,12 +62,14 @@ export function inventreeCatalogue(targetContextId: string) {
 
   const read = ({ kind, pk }: ReadOperation) =>
     answer(`${kind} ${pk}`, () => {
-      const rows: readonly { pk: number }[] = kind === 'get_company' ? COMPANIES : TREE
+      const [rows, model]: [readonly { pk: number }[], string] =
+        kind === 'get_company' ? [COMPANIES, 'Company'] : [TREE, 'PartCategory']
       const row = rows.find((item) => String(item.pk) === pk)
-      return row ? json(row) : json({ detail: 'Not found.' }, 404)
+      // `company_read_missing.json`; a category's differs only in the model's name.
+      return row ? json(row) : json({ detail: `No ${model} matches the given query.` }, 404)
     })
 
-  const catalogue = catalogueReader({
+  const readers = lookupReaders({
     targetContextId,
     list: ({ kind, search = '', limit }: ListOperation) =>
       answer(`${kind} ${search}`, () =>
@@ -77,10 +78,6 @@ export function inventreeCatalogue(targetContextId: string) {
           limit,
         ),
       ),
-    read,
-  })
-  const match = matchReader({
-    targetContextId,
     matchList: (operation: MatchListOperation) => {
       if (operation.kind !== 'list_companies') {
         throw new Error(`unexpected ${operation.kind}`)
@@ -95,7 +92,7 @@ export function inventreeCatalogue(targetContextId: string) {
     },
     read,
   })
-  return { asked, readers: { catalogue, match }, state }
+  return { asked, readers, state }
 }
 
 export interface LookupRow {

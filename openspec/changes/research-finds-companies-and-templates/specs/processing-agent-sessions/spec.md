@@ -33,6 +33,12 @@
 - **WHEN** Research searches templates for "access" and asks for it by ID
 - **THEN** its reference is returned, and a proposal whose parameter cites it without a link is accepted
 
+#### Scenario: A category InvenTree no longer has
+
+- **GIVEN** a category the batch holds, deleted from InvenTree since
+- **WHEN** Research lists its links
+- **THEN** the answer says InvenTree has no such category, and lists no other category's links
+
 #### Scenario: Asked for twice
 
 - **GIVEN** a category the batch already holds from the current InvenTree
@@ -104,6 +110,12 @@ When InvenTree can't be reached, doesn't answer in time or gives an unusable ans
 - **GIVEN** InvenTree is unreachable
 - **WHEN** Research searches for "diode" and then proposes "Diodes" as a new category
 - **THEN** the search answers within its bound, saying InvenTree wasn't searched, and the proposal is accepted
+
+#### Scenario: Something else answers for InvenTree
+
+- **GIVEN** a proxy that answers a company's address with its own 404 page
+- **WHEN** Research asks for that company by ID
+- **THEN** the answer says it isn't known whether InvenTree has the company
 
 #### Scenario: The answer comes too late
 
