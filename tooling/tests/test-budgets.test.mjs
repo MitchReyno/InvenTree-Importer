@@ -765,7 +765,7 @@ test('a new reference keeps the budgets as strict, and takes in new files', () =
   )
   assert.throws(
     () => nextReference('frontend', [{ files: files.slice(6) }], runSpeed, reference),
-    /too few of frontend's reference files/,
+    /too few of frontend component's reference files/,
   )
   assert.throws(() => nextReference('backend', [], runSpeed, reference), /no speed groups/)
 
@@ -901,6 +901,14 @@ test('a new reference takes in one group that changed, slower or quicker, and ke
       /use runs whose tests all passed/,
     )
   }
+  // So may one that passed, when a group skipped most of its files.
+  const skippedOne = whole.files.map((file) =>
+    file.file === group('b', 1)[0].file ? { ...file, seconds: 0 } : file,
+  )
+  assert.throws(
+    () => nextReference('a', [whole, { ...whole, files: skippedOne }], runSpeed, reference),
+    /too few of b unit's reference files/,
+  )
 })
 
 test('every speed group has a checked-in reference with files to spare', () => {

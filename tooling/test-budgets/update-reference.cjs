@@ -5,7 +5,7 @@
 //
 // Usage: node tooling/test-budgets/update-reference.cjs <package> <speed.json>...
 //
-// Each report is a job's `test-speed-*` artifact, from a job whose tests all passed. Give several, slow and fast, of every job that
+// Each report is a job's `test-speed-*` artifact, from a job whose timed tests all passed. Give several, slow and fast, of every job that
 // runs the package's speed groups. A run's times are divided by its speed under the present
 // reference, so the new one keeps the budgets as strict as they are.
 
@@ -36,18 +36,20 @@ function median(values) {
  * quicker then takes a new reference, and the others keep theirs.
  */
 function timesAtReferenceSpeed(run, packageName, runSpeed, reference) {
-  // Without every group, one that changed could pass for the runner's speed.
   if (!everyRunFinished(run)) {
     throw new Error('a run failed a test or left a report out; use runs whose tests all passed')
   }
   const speeds = runSpeedFactors(run, runSpeed, reference).groups[packageName]
-  if (speeds === undefined) {
+  const groups = runSpeed.groups[packageName]
+  // Without every group the job ran, one that changed could pass for the runner's speed.
+  const ran = new Set([...run.files.map(speedGroup), ...Object.keys(run.elapsed ?? {})])
+  const unmeasured = groups.filter((group) => ran.has(group) && speeds?.[group] === undefined)
+  if (speeds === undefined || unmeasured.length > 0) {
     throw new Error(
-      `a run has too few of ${packageName}'s reference files to tell its speed; use runs from before they were removed`,
+      `a run has too few of ${unmeasured[0] ?? packageName}'s reference files to tell its speed; use runs from before they were removed or skipped`,
     )
   }
   const speed = percentile(Object.values(speeds), 0.5)
-  const groups = runSpeed.groups[packageName]
   return {
     files: run.files
       .filter((file) => finished(file) && groups.includes(speedGroup(file)))

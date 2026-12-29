@@ -303,6 +303,7 @@ jobs:
         run: pnpm test:deployment
       # Every test file runs once, under the runner that owns it; the timings step reads the list.
       - name: Test file collection
+        if: ${{ !cancelled() }}
         run: node tooling/test-placement/node-collection.cjs --write "$RUNNER_TEMP/test-reports/node-collection.json"
       # Fails when a file of these packages is in no report, so this one is not best effort.
       - name: Every collected file ran, and the test timings
