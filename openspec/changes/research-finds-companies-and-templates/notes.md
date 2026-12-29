@@ -214,6 +214,14 @@ Blocking: as for task 1, and also a link saved without its template in the batch
 
 - **2026-12-30, impact check before round 6.** `heldRecord` now has one caller, after a read that succeeded. Every other end of a lookup is refused, so no partial result can matter. Checked the refusals' wording for all four kinds, and that `kind` alone makes no lookup.
 
+- **Round 6**, Codex gpt-6.3-astra on `d9c2aa302`: 3 blocking, 1 not. All fixed.
+  - A read by ID gave the batch's latest read of the record, not the one the lookup made. It now gives the observation the lookup settled with.
+  - A web process that stopped between saving and settling left its replacement the first save's answer, though InvenTree had changed. The command's key now binds everything read, so a changed repeat is refused and the lookup counts as unread.
+  - The design and delta still promised a record another session read during a lookup that timed out. The digest comments left out migration 0117.
+  - What remains of the class is an InvenTree edit inside a lookup's own seconds. That is a limit in the design's risks, not a blocking case from here on: no read can rule it out, and preparation checks again.
+
+- **2026-12-30, impact check before round 7.** `observe` keeps its key, as the operator's repeat should answer with the first read. Lookups are the only caller of `observeMissing`, each under its own key. Searched the change's documents for every promise of a held record after a failed lookup: two, both corrected.
+
 ## Open items
 
 - \#1616 (Introduced: already on main, but easier to reach once Research reads companies in): "Use Research's part" can fill in one of two companies with the same name when the page hasn't loaded the other. The operator still confirms it. Its fix is next after this change.

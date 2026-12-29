@@ -1787,6 +1787,14 @@ function checkNamedManufacturer(
 /** What an observation's command key binds: the record asked for. */
 const recordOf = ({ model, pk }: CaptureObservationDto) => ({ model, pk })
 
+/** What a read says of its record. */
+const readFacts = ({ label, mapping, path, structural }: CaptureObservationDto) => ({
+  label,
+  mapping: mapping ?? null,
+  path: path ?? null,
+  structural: structural ?? null,
+})
+
 /** The batch's latest observation of the same record, when it was read as it is now. */
 function heldAsRead(held: readonly CaptureObservationDto[], read: CaptureObservationDto) {
   const last = held.findLast(
@@ -1794,14 +1802,7 @@ function heldAsRead(held: readonly CaptureObservationDto[], read: CaptureObserva
       model === read.model && pk === read.pk && target_context_id === read.target_context_id,
   )
 
-  const facts = ({ label, mapping, path, structural }: CaptureObservationDto) => [
-    label,
-    mapping ?? null,
-    path ?? null,
-    structural ?? null,
-  ]
-
-  return last && isDeepStrictEqual(facts(last), facts(read)) ? last : undefined
+  return last && isDeepStrictEqual(readFacts(last), readFacts(read)) ? last : undefined
 }
 
 /** Saves the observations under the batch's lock, all of them or none, each under its own event. */
@@ -2014,7 +2015,8 @@ export function captureService(pool: Pool, config: Binding, hooks?: CaptureHooks
     /**
      * Saves those of a session's reads the batch doesn't already hold as they are, all or none, and
      * resolves the first as the batch holds it. Chosen under the batch's lock, so a record read
-     * meanwhile is neither saved twice nor counted against `capacity`.
+     * meanwhile is neither saved twice nor counted against `capacity`. The key binds what was read,
+     * so a repeat that finds a record changed is refused, not answered with the earlier read.
      */
     async observeMissing(
       id: string,
@@ -2022,7 +2024,8 @@ export function captureService(pool: Pool, config: Binding, hooks?: CaptureHooks
       observations: readonly [CaptureObservationDto, ...CaptureObservationDto[]],
       capacity: number,
     ) {
-      return command('capture_observe', id, key, recordOf(observations[0]), async (c) => {
+      const reads = observations.map((read) => ({ ...recordOf(read), ...readFacts(read) }))
+      return command('capture_observe', id, key, reads, async (c) => {
         let first = observations[0]
         await saveObservations(c, config, id, capacity, async () => {
           const held = await observationsInTransaction(c, config, id)

@@ -337,6 +337,8 @@ describe('reading the vocabulary, and InvenTree with it', () => {
     assert.deepEqual(await outcome({ observationId: testId('d', 1) }), [testId('d', 1)])
     const moved = observed(2, '1', { path: 'ICs/Memories' })
     assert.deepEqual(await outcome({ observationId: moved.id }, [moved]), [testId('d', 2)])
+    // A slower read by the operator, saved later, says something else.
+    assert.deepEqual(await outcome({ observationId: testId('d', 1) }, [moved]), [testId('d', 1)])
     const others = ['full', 'not_found', 'parent_only', 'unavailable', 'expired'] as const
     for (const state of others) {
       assert.isUndefined(await outcome({ state }), state)

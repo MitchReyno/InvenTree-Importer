@@ -288,7 +288,19 @@ describe('capture.service', () => {
       ).rejects.toMatchObject({ code: 'capture_capacity' })
       assert.lengthOf(tables.capture_observation!, before)
       assert.lengthOf(events(), 0)
-      await service.observeMissing(BATCH, testId('8', 1), pair, before + 2)
+      const saved = await service.observeMissing(BATCH, testId('8', 1), pair, before + 2)
+      assert.lengthOf(tables.capture_observation!, before + 2)
+
+      // A repeat answers the same, but not once either record has changed.
+      const again = [{ ...link, id: testId('e', 8) }, template(2)] as const
+      assert.deepEqual(
+        await service.observeMissing(BATCH, testId('8', 1), again, before + 2),
+        saved,
+      )
+      const renamed = [link, template(3, { label: 'Speed' })] as const
+      await expect(
+        service.observeMissing(BATCH, testId('8', 1), renamed, before + 3),
+      ).rejects.toThrow('payload_conflict')
       assert.lengthOf(tables.capture_observation!, before + 2)
     })
   })

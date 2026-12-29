@@ -92,15 +92,18 @@ function heldRecords(
 }
 
 /**
- * The record asked for, as the batch holds it, or nothing. A link comes with its template, which a
+ * The record a lookup read, by the observation it settled with, or nothing. A link comes with its template, which a
  * parameter cites beside it, so one without the other isn't the whole answer.
  */
-function heldRecord(
+function lookedUpRecord(
   observations: readonly CaptureObservationDto[],
   targetContextId: string,
-  { model, pk }: { model: VocabularyKindDto; pk: string },
+  observationId: string | null,
 ) {
-  const entry = heldRecords(observations, targetContextId, model).get(pk)
+  const [entry] = catalogueVocabulary(
+    observations.filter(({ id }) => id === observationId),
+    targetContextId,
+  )
   if (entry?.mapping?.kind !== 'category_parameter') {
     return entry ? onlyEntries(entry) : undefined
   }
@@ -342,7 +345,7 @@ export async function readVocabularyTool(
       // Only this read says the record is still as the batch has it.
       const held =
         lookup.state === 'answered'
-          ? heldRecord(observations, config.targetContextId, asked)
+          ? lookedUpRecord(observations, config.targetContextId, lookup.observationId)
           : undefined
       const { code, says } = REFUSALS[lookup.state]
       return held ? ok(client, principal, held) : refuse(code, says(asked))
