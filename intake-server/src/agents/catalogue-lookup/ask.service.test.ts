@@ -5,7 +5,7 @@ import { assert, describe, test } from 'vitest'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { checkNewCategory, requestLookup, settledLookup } from './ask.service.ts'
-import { CATALOGUE_LOOKUPS_PER_ATTEMPT } from './lookup-model.ts'
+import { CATALOGUE_LOOKUPS_PER_ATTEMPT, type FoundCategory } from './lookup-model.ts'
 
 useSystemClock()
 
@@ -117,9 +117,13 @@ describe('waiting for a lookup', () => {
 
 describe('checking a new category', () => {
   test('it goes by what the attempt’s searches found', async () => {
-    const { pool, queries } = fakePool([
-      { match: /^select/i, reply: () => [['mem', [{ name: 'Memory' }], 1]] },
-    ])
+    const memory: FoundCategory = {
+      pk: '12',
+      name: 'Memory',
+      path: 'ICs/Memory',
+      structural: false,
+    }
+    const { pool, queries } = fakePool([{ match: /^select/i, reply: () => [['mem', [memory], 1]] }])
     const client = await pool.connect()
     assert.strictEqual(await checkNewCategory(client, attempt, 'memory'), 'name_exists')
     assert.strictEqual(await checkNewCategory(client, attempt, 'Memory cards'), 'checked')
