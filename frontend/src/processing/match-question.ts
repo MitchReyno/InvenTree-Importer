@@ -85,7 +85,8 @@ export function matchAnswerRefusal(failure: unknown) {
   if (failure.status === 409 && failure.code === 'match_waiting') {
     return {
       kind: 'retry' as const,
-      message: 'Match is searching again for this lot. Send your answer once it finishes.',
+      message:
+        'Match has to search this lot again before it can take an answer. Send yours once a search finishes.',
     }
   }
   if (failure.status === 422 && failure.code === 'invalid_match_answer') {
@@ -159,7 +160,7 @@ export function matchCommandFailure(failure: unknown, unanswered = false) {
   if (failure instanceof IntakeRequestError) {
     switch (failure.code) {
       case 'match_waiting':
-        return 'Match is still searching or waiting for your answer for this lot.'
+        return 'Match can’t do that for this lot yet: it is still searching, waiting for your answer, or couldn’t search InvenTree.'
       case 'match_not_searchable':
         return 'Match has nothing to search InvenTree with for a lot yet.'
       case 'stale_question':

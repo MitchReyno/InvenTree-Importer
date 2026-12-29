@@ -305,7 +305,9 @@ test('retained provenance and media blockers stay visible without replacing a pi
   validate('ProcessingSnapshot', withMedia)
   client.read.mockResolvedValue(withMedia)
   mount(client)
-  expect(await screen.findByText(/Relevant media is still being prepared/)).toBeInTheDocument()
+  expect(
+    await screen.findByText(/A photo or document this work uses isn’t ready/),
+  ).toBeInTheDocument()
   // Source identities are internal and show only in debug mode.
   expect(screen.queryByRole('list', { name: 'Retained candidate sources' })).toBeNull()
   setDebugMode(true)
@@ -374,6 +376,28 @@ test('only live lots are offered for a new attempt', async () => {
   const choices = await screen.findByRole('group', { name: /Select saved subjects/ })
   expect(within(choices).getByRole('checkbox', { name: 'Packet A' })).toBeEnabled()
   expect(within(choices).queryByRole('checkbox', { name: 'A Part' })).toBeNull()
+})
+
+test('more lots than one start may name can’t be queued, and it says how many can', async () => {
+  const user = userEvent.setup()
+  const lots = Array.from({ length: 21 }, (_, index) => ({
+    ...batch.lots[0],
+    id: `a0000000-0000-4000-8000-0000000001${String(index).padStart(2, '0')}`,
+    label: `Lot ${index}`,
+  }))
+  const client = clientFixture()
+  mount(client, undefined, { ...batch, lots })
+  const boxes = await screen.findAllByRole('checkbox', { name: /^Lot \d+$/ })
+  boxes.forEach((box) => fireEvent.click(box))
+  const queue = screen.getByRole('button', { name: 'Queue new processing attempts' })
+  await waitFor(() =>
+    expect(queue).toHaveAccessibleDescription('Choose at most 20 lots at a time.'),
+  )
+  await user.click(queue)
+  expect(client.start).not.toHaveBeenCalled()
+
+  await user.click(boxes[0])
+  await waitFor(() => expectAvailable(queue))
 })
 
 test('a start blocked by an update says so, unless an earlier send of it got no answer', async () => {

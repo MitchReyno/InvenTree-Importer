@@ -470,7 +470,7 @@ describe('Processing › Match', () => {
     await whenAvailable(send)
     await user.click(send)
 
-    expect(await within(form).findByText(/Match is searching again/)).toBeInTheDocument()
+    expect(await within(form).findByText(/Match has to search this lot again/)).toBeInTheDocument()
     expect(option).toBeChecked()
     await whenAvailable(within(form).getByRole('button', { name: 'Send answer' }))
     await user.click(within(form).getByRole('button', { name: 'Send answer' }))
@@ -710,7 +710,9 @@ describe('Processing › Match', () => {
     await whenAvailable(change)
     await user.click(change)
     expect(
-      await screen.findByText('Match is still searching or waiting for your answer for this lot.'),
+      await screen.findByText(
+        'Match can’t do that for this lot yet: it is still searching, waiting for your answer, or couldn’t search InvenTree.',
+      ),
     ).toBeInTheDocument()
   })
 

@@ -23,6 +23,7 @@ import { useRestoredSnapshot, useSnapshotWriter } from '#/queries/useSnapshot'
 import {
   AGENT_SETTINGS_STAGES,
   type AgentSettingsStage,
+  MAX_START_SUBJECTS,
   questionView,
   type BatchAttentionDto,
   type CaptureSnapshotDto,
@@ -1175,6 +1176,10 @@ export function ProcessingWorkspace({
       onRetry={client.batchActivity ? () => void activityRead.refetch() : undefined}
     />
   )
+  const tooMany =
+    selected.length > MAX_START_SUBJECTS
+      ? `Choose at most ${MAX_START_SUBJECTS} lots at a time.`
+      : undefined
   const queue = snapshot && (
     <details>
       <Summary>Queue work for selected saved subjects</Summary>
@@ -1207,7 +1212,7 @@ export function ProcessingWorkspace({
             (runnerDisabled || !selected.length || snapshot.capture_revision !== batch.revision)
           }
           reasonDisplay="quiet"
-          disabledReason={waitReason}
+          disabledReason={waitReason ?? tooMany}
           onClick={start}
         >
           Queue new processing attempts

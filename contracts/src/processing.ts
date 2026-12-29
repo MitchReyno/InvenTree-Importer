@@ -55,10 +55,13 @@ export const SessionState = Type.Union(
     ] as const
   ).map((state) => Type.Literal(state)),
 )
+/** The most subjects one Start may name. */
+export const MAX_START_SUBJECTS = 20
+
 export const ProcessingStart = object({
   schema_version: Type.Literal('bench-intake-processing/1'),
   expected_capture_revision: Revision,
-  subject_ids: Type.Array(Id, { minItems: 1, maxItems: 20, uniqueItems: true }),
+  subject_ids: Type.Array(Id, { minItems: 1, maxItems: MAX_START_SUBJECTS, uniqueItems: true }),
   stages: Type.Array(ProcessingStage, { minItems: 1, maxItems: 2, uniqueItems: true }),
 })
 export const ProcessingCommandV5 = object({

@@ -7,7 +7,10 @@ import {
 } from '#/operator/command-failure'
 import { startFreshRefusal } from './start-fresh'
 
-/** What Processing's start, cancel and Start fresh refusals mean here. */
+/**
+ * What Processing's start, cancel and Start fresh refusals mean here. Each must be true for every
+ * state the server gives its code for.
+ */
 const REASONS: Record<string, string> = {
   subject_retired: 'A selected lot was split or merged. Choose its successor lots instead.',
   revision_conflict:
@@ -19,10 +22,11 @@ const REASONS: Record<string, string> = {
   match_waiting:
     'Nothing selected can start now, so nothing was started. Check what Match says for each lot.',
   media_not_ready:
-    'Photos or documents for what you selected are still being prepared, so nothing was started. Try again once they finish.',
+    'A photo or document for a selected lot isn’t ready, so nothing was started. Wait for it if it is still being prepared; replace or unlink it in Capture if it couldn’t be read.',
   media_input_capacity:
     'What you selected has more photos or documents than a session can take, so nothing was started.',
-  processing_capacity: 'This batch already has as many sessions as it can, so nothing was started.',
+  processing_capacity:
+    'That would be more work than one batch can hold, so nothing was started. Choose fewer lots.',
   batch_archived: 'The batch is archived, so nothing was changed. Resume it first.',
 }
 
