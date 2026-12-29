@@ -3,14 +3,18 @@ import { setImmediate as nextTurn } from 'node:timers/promises'
 import { assert, describe, test } from 'vitest'
 import { manualClock, withClock } from '#test/support/clocks.ts'
 import { startLogCapture } from '#test/support/logs.ts'
+import { sleep } from '#/time/clock.ts'
 import { watchAttempt } from './attempt-watch.ts'
 
 // The agent sessions spec's limits, stated here so changing the code's fails.
 const LASTING_FAILURE_MS = 60_000
 const LONGEST_CANCEL_MS = 91_000
 const STEP_MS = 500
+/** Past the read's limit, so its answer comes during a later poll or between two. */
+const LATE_MS = 10_200
+const VERY_LATE_MS = 65_000
 
-type Outcome = 'answers' | 'timeout' | 'stalls' | 'refused'
+type Outcome = 'answers' | 'timeout' | 'stalls' | 'refused' | 'late' | 'veryLate' | 'lateRefused'
 
 /**
  * Watches an attempt whose reads go as `outcomes` says, then as `last` does, and which is cancelled
@@ -36,16 +40,24 @@ async function watched(
     out += 1
     mostOut = Math.max(mostOut, out)
     const outcome = left.shift() ?? last
-    if (outcome === 'stalls') {
-      failingSince ??= time.clock.now()
-      await new Promise(() => {})
-    }
-    out -= 1
+    // What the database saw, however late its answer comes.
+    const state = time.clock.now() >= cancelAt ? 'cancelled' : 'running'
     if (outcome === 'answers') {
+      out -= 1
       failingSince = undefined
-      return [{ state: time.clock.now() >= cancelAt ? 'cancelled' : 'running' }]
+      return [{ state }]
     }
     failingSince ??= time.clock.now()
+    if (outcome === 'stalls') {
+      await new Promise(() => {})
+    }
+    if (outcome === 'late' || outcome === 'veryLate' || outcome === 'lateRefused') {
+      await sleep(outcome === 'veryLate' ? VERY_LATE_MS : LATE_MS)
+    }
+    out -= 1
+    if (outcome === 'late' || outcome === 'veryLate') {
+      return [{ state }]
+    }
     const code = outcome === 'timeout' ? '57014' : '42501'
     throw Object.assign(new Error('database said no'), { code })
   }
@@ -85,7 +97,7 @@ describe('attempt-watch', () => {
     assert.isAtMost(seen.at, 1_000 + STEP_MS)
   })
 
-  test('one brief failure or one stalled read leaves the turn running', async () => {
+  test('brief failures and a stalled read that recovers leave the turn running', async () => {
     const failed = await watched(['timeout', 'answers', 'timeout'], { forMs: 120_000 })
     assert.isFalse(failed.stopped)
     assert.deepEqual(failed.events, [
@@ -94,6 +106,26 @@ describe('attempt-watch', () => {
       'session_attempt_read_retrying',
       'session_attempt_read_recovered',
     ])
+
+    const stalled = await watched(['late', 'answers', 'veryLate'], { forMs: 60_000 })
+    assert.isFalse(stalled.stopped)
+    assert.deepEqual(stalled.events, [
+      'session_attempt_read_retrying',
+      'session_attempt_read_recovered',
+      'session_attempt_read_retrying',
+    ])
+    assert.strictEqual(stalled.mostOut, 1)
+  })
+
+  test('an answer from before the cancel that comes late does not put the stop off', async () => {
+    const seen = await watched(['veryLate'], { last: 'stalls', cancelAt: STEP_MS + 1 })
+    assert.isTrue(seen.stopped)
+    assert.isAtMost(seen.at - STEP_MS, LONGEST_CANCEL_MS)
+  })
+
+  test('a lasting error that comes late, between two polls, still stops the turn', async () => {
+    const seen = await watched(['lateRefused'])
+    assert.strictEqual((seen.stops[0]?.error as { code?: string }).code, '42501')
   })
 
   test('a read that fails for any other reason stops the turn, and says why', async () => {
@@ -122,6 +154,7 @@ describe('attempt-watch', () => {
   const OUTCOME = fc.oneof(
     { weight: 3, arbitrary: fc.constant<Outcome>('answers') },
     { weight: 8, arbitrary: fc.constant<Outcome>('timeout') },
+    { weight: 2, arbitrary: fc.constantFrom<Outcome>('late', 'veryLate') },
   )
 
   test('through any failures, a cancel stops the turn in time and nothing brief does', async () => {
@@ -130,7 +163,7 @@ describe('attempt-watch', () => {
       'default',
       [
         fc.array(OUTCOME, { maxLength: 40 }),
-        fc.constantFrom<Outcome>('answers', 'timeout', 'stalls', 'refused'),
+        fc.constantFrom<Outcome>('answers', 'timeout', 'stalls', 'refused', 'lateRefused'),
         fc.nat({ max: 30_000 }),
       ],
       async (outcomes, last, cancelAt) => {

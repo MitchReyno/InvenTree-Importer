@@ -22,6 +22,7 @@ import { memberRunnable, memberWork, type MemberWork } from './group/group-turn.
 import { jobSubject, anyFreshProposal, watchedAttemptState } from '#/processing/reads.service.ts'
 import { TurnAttemptNotRunning } from './slots.service.ts'
 import {
+  selectGroupLaneCursor,
   selectLaneItems,
   selectLanePendingCount,
   selectWithdrawnOnly,
@@ -279,8 +280,8 @@ export class TurnDeliveries {
   }
 
   /**
-   * Each lineage's acknowledgement point: its accepted prefix of what this turn gave. Items up to
-   * a lineage's cursor in `cursors` count as accepted, as the agent read them for itself.
+   * Each lane's acknowledgement point: its accepted prefix of what this turn gave. Items up to
+   * a lane's cursor in `cursors` count as accepted, as the agent read them for itself.
    */
   acknowledged(cursors: ReadonlyMap<string, bigint> = new Map()) {
     const accepted = new Map<string, Set<bigint>>()
@@ -327,7 +328,7 @@ function itemText(row: { id: string; seq: bigint; kind: string }, payload: unkno
 /**
  * The next item for the turn. It counts as given only once its transaction has committed, so a
  * read that fails, or whose commit's answer is lost, gives the same item again. A turn whose
- * attempt no longer runs is given nothing: `TurnAttemptNotRunning`.
+ * attempt no longer runs is read nothing: `TurnAttemptNotRunning`.
  */
 export async function nextTurnDelivery(
   pool: Pool,
@@ -336,7 +337,7 @@ export async function nextTurnDelivery(
 ) {
   const next = await transaction(pool, async (client) => {
     // Under the batch's share lock, so an ungroup either withdraws an item first or keeps it, and
-    // a cancel, which locks the batch, is either seen here or waits until the item is given.
+    // a cancel, which locks the batch, is either seen here or waits until the item is read.
     await lockLineageBatch(client, session.group?.lineageId ?? session.jobId)
     const [attempt] = await watchedAttemptState(client, session.attemptId)
     if (attempt?.state !== 'running') {
@@ -388,6 +389,23 @@ async function nextGroupItem(
   return undefined
 }
 
+/** How far each lane is acknowledged already, as by `read_inbox` during the turn. */
+async function laneCursors(client: PoolClient, session: DeliverySession, lanes: string[]) {
+  const cursors = new Map<string, bigint>()
+  const lineages = lanes.filter((lane) => lane !== CONTROLS)
+  if (lineages.length > 0) {
+    const { rows } = await selectAckedSeqs(client, lineages)
+    for (const row of rows) {
+      cursors.set(row.session_lineage_id, BigInt(row.acked_seq))
+    }
+  }
+  if (session.group && lanes.includes(CONTROLS)) {
+    const { rows } = await selectGroupLaneCursor(client, session.group.lineageId)
+    cursors.set(CONTROLS, BigInt(rows[0]?.acked_seq ?? 0))
+  }
+  return cursors
+}
+
 /**
  * Acknowledges what the CLI took of the items a finished turn gave. An item it refused, and those
  * after it in the same inbox, stay pending for a later turn.
@@ -398,11 +416,7 @@ export async function acknowledgeDeliveries(
   deliveries: TurnDeliveries,
 ) {
   const { attemptId, group } = session
-  const lineages = deliveries.lanes().filter((lane) => lane !== CONTROLS)
-  const cursors = lineages.length ? (await selectAckedSeqs(client, lineages)).rows : []
-  const points = deliveries.acknowledged(
-    new Map(cursors.map((row) => [row.session_lineage_id, BigInt(row.acked_seq)])),
-  )
+  const points = deliveries.acknowledged(await laneCursors(client, session, deliveries.lanes()))
   if (!group) {
     for (const [lineageId, upTo] of points) {
       await acknowledgeSessionInbox(client, lineageId, attemptId, upTo)

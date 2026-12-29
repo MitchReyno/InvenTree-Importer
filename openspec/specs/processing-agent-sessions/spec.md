@@ -2534,7 +2534,7 @@ A host inbox read, or a step of the session worker's loop that doesn't handle it
 
 ### Requirement: A cancelled turn stops even when the database can't be read
 
-A running turn SHALL stop once its attempt is read as no longer running. A state read that fails with a database timeout, a lost connection or a conflict, or that has no answer within 10 seconds, SHALL be tried again, and SHALL stop the turn only once such failures have come five in a row over at least a minute. Any other failure SHALL stop the turn at once. A cancelled turn SHALL be told to stop within 91 seconds of its cancel, and from the cancel on SHALL be given no inbox item, publish nothing and acknowledge nothing. A turn stopped because its state couldn't be read SHALL log the error and settle as `agent_cancelled` with a cause.
+A running turn SHALL stop once its attempt is read as no longer running. A state read that fails with a database timeout, a lost connection or a conflict, or that has no answer within 10 seconds, SHALL be tried again, and SHALL stop the turn only once such failures have come five in a row over at least a minute. Any other failure SHALL stop the turn at once. A cancelled turn SHALL be told to stop within 91 seconds of its cancel, and from the cancel on SHALL have no inbox item read for it, publish nothing and acknowledge nothing. An item already read when the cancel commits MAY still reach the CLI, and stays unacknowledged. A turn stopped because its state couldn't be read SHALL log the error and settle as `agent_cancelled` with a cause.
 
 #### Scenario: One slow state read
 

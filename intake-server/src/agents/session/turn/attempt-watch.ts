@@ -18,23 +18,33 @@ type AttemptRead = () => Promise<readonly { state: string }[]>
 
 /**
  * The read, failing once it has waited `READ_LIMIT_MS`. The next call waits on a read that is still
- * out instead of starting another, so a stalled database holds one connection.
+ * out instead of starting another, so a stalled database holds one connection. An answer that came
+ * too late may be from before a cancel, so it is read again; a late error is still the read's.
  */
 function limitedRead(read: AttemptRead, signal: AbortSignal): AttemptRead {
-  let out: ReturnType<AttemptRead> | undefined
+  let out: { answer: ReturnType<AttemptRead>; late: boolean } | undefined
   return async () => {
-    out ??= read().finally(() => {
-      out = undefined
-    })
     const answered = new AbortController()
-    const limit = sleep(READ_LIMIT_MS, { signal: AbortSignal.any([signal, answered.signal]) })
+    const limit = sleep(READ_LIMIT_MS, { signal: AbortSignal.any([signal, answered.signal]) }).then(
+      () => 'stalled' as const,
+    )
     try {
-      return await Promise.race([
-        out,
-        limit.then(() => {
+      for (;;) {
+        out ??= { answer: read(), late: false }
+        const current = out
+        const rows = await Promise.race([current.answer, limit]).catch((error: unknown) => {
+          out = undefined
+          throw error
+        })
+        if (rows === 'stalled') {
+          current.late = true
           throw new AttemptReadStalled('attempt_read_stalled')
-        }),
-      ])
+        }
+        out = undefined
+        if (!current.late) {
+          return rows
+        }
+      }
     } finally {
       answered.abort()
     }

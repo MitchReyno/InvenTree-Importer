@@ -190,6 +190,12 @@ async function world() {
           return []
         },
       },
+      // `selectGroupLaneCursor`
+      {
+        match: 'SELECT acked_seq::text FROM public.processing_group_control_cursor',
+        reply: () =>
+          cursors.has('controls') ? [{ acked_seq: String(cursors.get('controls')) }] : [],
+      },
       // `upsertGroupLaneCursor`
       {
         match: 'INSERT INTO public.processing_group_control_cursor',
@@ -677,6 +683,20 @@ describe('lot-delivery.service', () => {
 
       await acknowledgeDeliveries(client, ownSession, given)
       assert.strictEqual(cursorOf(FIRST.job), '2')
+    })
+
+    test('a refused control the agent read for itself holds no later control back', async () => {
+      const { add, client, pool } = await world()
+      add(GROUP.lineage, HOLD)
+      const given = new TurnDeliveries()
+      await nextTurnDelivery(pool, groupSession, given)
+      await acknowledgeGroupLane(client, group, 'controls', 1n, true)
+      add(GROUP.lineage, HOLD)
+      const next = await nextTurnDelivery(pool, groupSession, given)
+      given.accept(next!.seq)
+
+      await acknowledgeDeliveries(client, groupSession, given)
+      assert.isUndefined(await nextTurnDelivery(pool, groupSession, new TurnDeliveries()))
     })
 
     test('a turn whose attempt was cancelled is given nothing', async () => {
