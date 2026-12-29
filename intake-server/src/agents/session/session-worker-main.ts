@@ -532,6 +532,7 @@ async function main() {
         // Unclaimed lots are grouped into sessions here, after Match has had its say.
         await claimLotGroups(writer.pool, config, claimRuns)
       }
+      // TODO(#1552): one database timeout here stops the worker and every running turn.
       await dispatchProcessingCommands(db.pool, scheduler, config)
       // A failed relay pass is retried next pass; it must not stop dispatch or wake-ups.
       await deliverMissingInstructions(db.pool, config).then(
