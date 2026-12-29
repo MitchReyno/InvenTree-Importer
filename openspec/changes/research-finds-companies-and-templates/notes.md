@@ -105,7 +105,13 @@ Blocking: something a normal Research session or operator can reach that writes 
   - Two lookups at once is per web process, and processes can overlap in a restart (Pre-existing). The design now says so.
   - The wide company test held 61 rows of a 100-row page. It now fills the page.
 
-- **2026-12-30T05:16+11:00, impact check before round 12.** The guide text changed in migration 0116, so both profiles' guide digests did too, computed from migrated rows. The section is 1896 of 1900 bytes, so task 2 needs a section of its own. The three refusals share one sentence.
+- **2026-12-30T05:16+11:00, impact check before round 12.** The guide text changed in migration 0116, so both profiles' guide digests did too, computed from migrated rows. The section is nearly at its 1900 bytes, so task 2 needs a section of its own. The three refusals share one sentence.
+
+- **Round 12**, Codex gpt-6.3-astra on `7c76d3f0b`: 2 blocking.
+  - A read refused as full, late or failed ignored a record another session saved meanwhile (Pre-existing for categories). The tool now gives any held reference, unless InvenTree said the record is missing or holds only subcategories.
+  - The guide called a company that isn't a manufacturer a supplier or customer, which the search doesn't show. It now says only what is known.
+
+- **2026-12-30T05:23+11:00, impact check before round 13.** Checked each lookup state against a record saved meanwhile. The guide's digests were computed again.
 
 ## Open items
 
