@@ -86,6 +86,14 @@ Blocking: something a normal Research session or operator can reach that writes 
 
 - **2026-12-30T04:52+11:00, impact check before round 9.** Only documents, a type and the test's InvenTree changed. Searched the change for "every match", "all matches" and "always".
 
+- **Round 9**, Codex gpt-6.3-astra on `4048c5ed9`: 1 blocking, 3 not.
+  - The tool read the batch twice for one answer, so a record saved in between had a reference in one list and not the other (Pre-existing for categories). It now reads once per transaction, and `vocabularyPage` takes what was read.
+  - The company test's fake ignored the page size. It now honours it, so a smaller page would fail the test.
+  - Task 2's plan read the category before its links, which a deletion in between defeats. It now reads it after.
+  - A test's answered lookup had no matches (Pre-existing). It now has them.
+
+- **2026-12-30T04:58+11:00, impact check before round 10.** `vocabularyPage` and `heldRecords` have one caller, the tool, and no longer read the database. A page token still goes stale when the records change. Tried a record saved between the two old reads, and a page of 25 in place of 100: each fails its test.
+
 ## Open items
 
 - \#1531 (Pre-existing): Records' company and template pickers list only what the batch has read. Left there.

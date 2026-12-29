@@ -69,7 +69,10 @@ describe('asking the web process to look a record up', () => {
 })
 
 describe('waiting for a lookup', () => {
-  /** A row that reads as each state in turn, then stays at the last; expiring sets `expired`. */
+  /**
+   * A search that reads as each state in turn, then stays at the last; expiring sets `expired`.
+   * Only an answered one has matches and a total (`0108_category_lookup.sql`).
+   */
   function lookups(states: { state: string; late?: boolean }[]) {
     const left = [...states]
     let expired = false
@@ -85,7 +88,9 @@ describe('waiting for a lookup', () => {
         match: /^select/i,
         reply: () => {
           const now = left.length > 1 ? left.shift()! : left[0]
-          return now ? [[expired ? 'expired' : now.state, null, null, null, now.late ?? false]] : []
+          const state = expired ? 'expired' : now?.state
+          const found = state === 'answered' ? [[], 0] : [null, null]
+          return now ? [[state, ...found, null, now.late ?? false]] : []
         },
       },
     ])

@@ -49,7 +49,7 @@ A parameter cites a template and its link to the Part's exact category. So `kind
 
 Links of a parent category aren't used: `assessCatalogue` needs the exact category.
 
-InvenTree lists every link when asked for a category it doesn't have (`intake-server/tests/fixtures/README.md`). So a listing reads the category first, and if InvenTree no longer has it, the answer says so. It then keeps only the exact category's links. The order matters: the list of every link can be too long to read at all.
+InvenTree lists every link when asked for a category it doesn't have (`intake-server/tests/fixtures/README.md`). So a listing keeps only the exact category's links, and then reads the category, whatever the list gave. If InvenTree no longer has it, the answer says so. Read after the list, it covers a category deleted at any point before; `observeCatalogueClashes` relies on the same order. A list too long to read then counts as not searched only if the category is there.
 
 Rejected: saving all of a category's links at once. A category can have 100, and most go unused.
 
