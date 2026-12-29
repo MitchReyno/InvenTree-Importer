@@ -382,9 +382,13 @@ describe('useIdentityAnswer', () => {
   it('drafts a manufacturer the catalogue lacks, then starts the Part on the batch that holds it', async () => {
     const { save, report } = await answerWithNewMaker(async () => true)
     await waitFor(() => expect(save).toHaveBeenCalledTimes(2))
-    // The draft goes alone, with no basis: it answers nothing.
+    // The draft goes alone, checked as the answer is, so a name needing a choice drafts nothing.
     const [draftEdit, basisOfDraft] = save.mock.calls[0]
-    expect(basisOfDraft).toBeUndefined()
+    expect(basisOfDraft).toEqual({
+      lot_id: lotId,
+      basis: identityBasis,
+      manufacturer_name: 'Kingbright',
+    })
     const { draft_id } = (draftEdit as { drafts: { draft_id: string }[] }).drafts[0]
     // The start follows at the revision the draft was saved at, not the one on screen.
     expect(save.mock.calls[1]).toEqual([
@@ -401,6 +405,41 @@ describe('useIdentityAnswer', () => {
       '10',
     ])
     expect(report).toHaveBeenLastCalledWith(false)
+  })
+
+  /** Answers with a manufacturer drafted already, whose save is answered with `saved`. */
+  async function answerWithDraft(draftId: string, saved: CaptureSnapshotDto) {
+    const user = userEvent.setup()
+    // The page knows of the draft, so it plans the start alone.
+    const shown = show(withMaker(draftId), questions, IDENTITY_IDS.category)
+    shown.save.mockResolvedValueOnce(saved)
+    await user.click(within(shown.lines).getByRole('button', { name: 'Keep LTST-C191KRKT' }))
+    await user.click(within(shown.lines).getByRole('button', { name: 'Kingbright' }))
+    await user.click(within(shown.lines).getByRole('button', { name: 'Confirm identity' }))
+    return shown
+  }
+
+  it('starts the Part when a retry is answered for a manufacturer draft sent before it', async () => {
+    const draftId = identityId(700)
+    const { save } = await answerWithDraft(draftId, { ...withMaker(draftId), revision: '11' })
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(2))
+    expect(save.mock.calls[1]).toEqual([
+      expect.objectContaining({ kind: 'start_part' }),
+      expect.anything(),
+      '11',
+    ])
+  })
+
+  it('keeps the answer when that save shows a Part another session gave another MPN', async () => {
+    const draftId = identityId(700)
+    const manufacturer = { company: { draft_id: draftId, kind: 'manufacturer' }, mpn: 'OTHER-1' }
+    const spec = { name: 'Red LED', parameters: [], supplier: null, manufacturer }
+    const { parts, lots } = identityBatch({ mode: 'create', spec })
+    const saved = { ...withMaker(draftId), parts, lots, revision: '11' }
+    const { save, report } = await answerWithDraft(draftId, saved)
+    save.mockResolvedValue(false)
+    await waitFor(() => expect(report).toHaveBeenLastCalledWith(true))
+    expect(screen.getByRole('textbox', { name: 'MPN' })).toHaveValue('LTST-C191KRKT')
   })
 
   it('keeps the answer when the Part can’t be started after its manufacturer was drafted', async () => {

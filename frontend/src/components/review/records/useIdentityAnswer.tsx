@@ -17,7 +17,11 @@ import {
   useSentAnswer,
   type OpenAnswer,
 } from '#/records/sent-answers'
-import { identityAnswerEdits, identityAnswerKind } from '#/records/identity-answer'
+import {
+  identityAnswered,
+  identityAnswerEdits,
+  identityAnswerKind,
+} from '#/records/identity-answer'
 import { space } from '#/theme/generated/tokens'
 import { useReportDirty } from '#/navigation/useReportDirty'
 import { SaveRow, useRecordSave, type Save } from './draft'
@@ -159,19 +163,9 @@ export function useIdentityAnswer({
       }
       const [change, then] = planned.edits
       last = !then
-      // Only the edit that sets the identity answers the question.
-      return {
-        change,
-        ...(last
-          ? {
-              field_basis: {
-                lot_id: lotId,
-                basis,
-                manufacturer_name: planned.manufacturerName,
-              },
-            }
-          : {}),
-      }
+      // A manufacturer's draft carries it too, so nothing is drafted for a name that needs a choice.
+      const field_basis = { lot_id: lotId, basis, manufacturer_name: planned.manufacturerName }
+      return { change, field_basis }
     }
 
     const step = async (on: CaptureSnapshotDto, after?: string) => {
@@ -183,11 +177,15 @@ export function useIdentityAnswer({
       return send(next.change, next.field_basis, after, plan)
     }
 
+    // A retry can be answered for an edit planned earlier, so the saved batch says what was done.
+    const done = (saved: CaptureSnapshotDto | boolean) =>
+      typeof saved === 'object' ? identityAnswered(saved, lotId, draft) : saved && last
+
     const saved = await step(batch)
-    if (last || typeof saved !== 'object') {
-      return last && Boolean(saved)
+    if (typeof saved !== 'object' || done(saved)) {
+      return done(saved)
     }
-    return Boolean(await step(saved, saved.revision)) && last
+    return done(await step(saved, saved.revision))
   }
 
   const confirm = async () => {

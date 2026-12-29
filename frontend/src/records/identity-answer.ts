@@ -32,14 +32,34 @@ export function identityAnswerKind(batch: CaptureSnapshotDto, lotId: string) {
   return part.choice.mode === 'unset' ? ('create' as const) : undefined
 }
 
+/** Whether the lot's new Part has the MPN and manufacturer the operator gave. */
+export function identityAnswered(
+  batch: CaptureSnapshotDto,
+  lotId: string,
+  { mpn, manufacturer, manufacturerPk }: IdentityAnswer,
+) {
+  const lot = batch.lots.find((item) => item.id === lotId)
+  const part = batch.parts.find((item) => item.id === lot?.part_subject_id)
+  const saved = part?.choice.mode === 'create' ? part.choice.spec.manufacturer : null
+  if (saved?.mpn !== mpn.trim()) {
+    return false
+  }
+  const named = manufacturerNamed(batch, manufacturer.trim(), () => '', manufacturerPk)
+  const wanted = 'several' in named ? named.several : [named.company]
+  return wanted.some((company) =>
+    'draft_id' in company
+      ? 'draft_id' in saved.company && company.draft_id === saved.company.draft_id
+      : 'pk' in saved.company && company.pk === saved.company.pk,
+  )
+}
+
 /**
  * The edits an identity answer sends (design D6). A started Part's `set_mpn` is one edit, a draft
  * create applying it when the manufacturer is new. A Part start or create can't follow a draft in
  * one edit (a draft's `then` takes only a record change), so a new manufacturer is drafted first
- * and the start is planned again once the batch holds the draft. Only the edit setting the identity
- * answers the question, so only it carries the basis. A `set_mpn` is made from the manufacturer the
- * Part had in `seen`, so one saved since is refused. `manufacturerName` is what the server checks
- * the company against, and null when the operator chose the company itself.
+ * and the start is planned again once the batch holds the draft. A `set_mpn` is made from the
+ * manufacturer the Part had in `seen`, so one saved since is refused. `manufacturerName` is what the
+ * server checks the company against, and null when the operator chose the company itself.
  */
 export function identityAnswerEdits(
   batch: CaptureSnapshotDto,

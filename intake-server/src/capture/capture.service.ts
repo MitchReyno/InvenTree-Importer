@@ -1923,7 +1923,9 @@ export function captureService(pool: Pool, config: Binding, hooks?: CaptureHooks
         } else if (settings?.purchase_order) {
           fail('purchase_order_unavailable', 409)
         }
-        return applyEdit(c, id, key, locked, input, input.field_basis ? IDENTITY_FIELDS : [])
+        // A manufacturer drafted ahead of the answer carries its basis but answers nothing yet.
+        const answers = input.field_basis && editedManufacturer(change)
+        return applyEdit(c, id, key, locked, input, answers ? IDENTITY_FIELDS : [])
       })
     },
     /** A field question's answer, sent as the capture edit Review's Confirm sends for it. */

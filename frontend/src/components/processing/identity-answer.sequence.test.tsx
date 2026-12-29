@@ -30,7 +30,7 @@ import { ExamineView } from './ExamineView'
  * server refuses an identity whose question closed or changed since (`checkFieldBasis`, called in
  * intake-server `capture.service.ts`), and one whose manufacturer isn't the only one its name could
  * be (`checkNamedManufacturer`, there too), so only a save it could accept is accepted here. A
- * company a session reads joins the server's batch with no new revision (`observe`, there too), and
+ * company a session reads joins the server's batch with an event and no new revision (`observe`, there too), and
  * `Batch.tsx` takes what was read since once an answer needs a choice (`takeObservations`). Agents'
  * publishes move the batch's revision on while the page keeps the one it opened with; the server
  * refuses a save naming an older one (`lockCaptureForEdit`), and `Batch.tsx` has it planned again.
@@ -146,6 +146,29 @@ const whichMaker = () =>
 
 const canPress = (name: string | RegExp) => button(name)?.disabled === false
 
+/** The MPN of the edit that sets the identity, which may follow a manufacturer's draft. */
+function sentMpn(change: Parameters<CaptureEdit>[0]) {
+  const edit = change.kind === 'catalogue_draft' && change.op === 'create' ? change.then : change
+  if (edit?.kind === 'record') {
+    return edit.operation.op === 'set_mpn' ? edit.operation.mpn : undefined
+  }
+  return edit?.kind === 'start_part' ? edit.spec?.manufacturer?.mpn : undefined
+}
+
+/** The batch once the lot's Part has the identity saved. */
+function withIdentity(batch: CaptureSnapshotDto, manufacturer: object) {
+  const category = identityRef(IDENTITY_IDS.category, 'category', '81')
+  const spec = { name: 'Red LED', category, parameters: [], supplier: null, tags: [] }
+  const choice = { mode: 'create', spec: { ...spec, manufacturer } }
+  return {
+    ...batch,
+    parts: [{ id: IDENTITY_IDS.part, label: 'Red LED', revision: '1', choice }],
+    lots: batch.lots.map((lot) =>
+      lot.id === lotId ? { ...lot, part_subject_id: IDENTITY_IDS.part } : lot,
+    ),
+  } as CaptureSnapshotDto
+}
+
 const LIKELY = new Set([
   'type an MPN',
   'type a manufacturer',
@@ -193,13 +216,12 @@ async function run(seed: number, steps: number) {
   }
 
   const checked = (change: Parameters<CaptureEdit>[0], basis?: { lot_id: string }) => {
-    if (change.kind === 'start_part') {
-      expect(change.spec?.manufacturer?.mpn, 'the MPN sent').toBe(answer!.mpn)
-      expect(basis?.lot_id, 'the lot answered').toBe(lotId)
+    if (editedManufacturer(change)) {
+      expect(sentMpn(change), 'the MPN sent').toBe(answer!.mpn)
     } else {
       expect(change.kind).toBe('catalogue_draft')
-      expect(basis, 'a draft answers nothing').toBeUndefined()
     }
+    expect(basis?.lot_id, 'the lot answered').toBe(lotId)
     return change
   }
 
@@ -216,9 +238,16 @@ async function run(seed: number, steps: number) {
     return out.reply.promise
   }
 
+  // Every change to the batch is an event; only an edit raises its revision too.
+  const nextCursor = () => ({
+    ...server.cursor,
+    sequence: String(Number(server.cursor.sequence) + 1),
+  })
+
   const movedOn = (drafts: readonly object[]) =>
     ({
       ...server,
+      cursor: nextCursor(),
       revision: String(Number(server.revision) + 1),
       catalogue_drafts: [...server.catalogue_drafts, ...drafts],
     }) as CaptureSnapshotDto
@@ -327,10 +356,12 @@ async function run(seed: number, steps: number) {
           change.kind === 'catalogue_draft' && change.op === 'create' ? change.drafts : []
         server = movedOn(drafts)
         batch = server
-        if (!drafts.length) {
-          const given = editedManufacturer(change)
+        const given = editedManufacturer(change)
+        if (given) {
+          server = withIdentity(server, { company: given, mpn: sentMpn(change)! })
+          batch = server
           const pks = manufacturersNamed(server, answer!.maker).map(({ pk }) => pk)
-          const pk = given && !isDraftReference(given) ? given.pk : undefined
+          const pk = isDraftReference(given) ? undefined : given.pk
           expect(pk, 'the company saved').toBe(pks.length > 1 ? chosen : pks[0])
           // The identity is set, which answers its question.
           answer = null
@@ -390,7 +421,8 @@ async function run(seed: number, steps: number) {
         ])
         const read = { ...company, id: identityId(800 + Number(pk)), pk, label }
         if (!server.observations.some(({ id }) => id === read.id)) {
-          server = { ...server, observations: [...server.observations, read] }
+          const observations = [...server.observations, read]
+          server = { ...server, observations, cursor: nextCursor() }
         }
       },
     },

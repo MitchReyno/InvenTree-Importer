@@ -42,6 +42,7 @@ export function identityBatch(part?: { mode: 'unset' } | { mode: 'create'; spec:
     id: identityId(1),
     title: 'Bench drawer',
     revision: '9',
+    cursor: { stream_id: identityId(2), sequence: '9' },
     archived: false,
     target_context_id: context,
     defaults: { quantity: { mode: 'unset' }, location: { mode: 'unset' } },

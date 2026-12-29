@@ -460,6 +460,11 @@ test('a dirty Review subject editor fences sibling lot commands that would remou
   expect(screen.getByRole('button', { name: 'Add shared Part proposal' })).toBeDisabled()
 })
 
+/** The manufacturer of the batch's new Part, once it has one. */
+function makerOf({ parts: [{ choice }] }: CaptureSnapshotDto) {
+  return choice.mode === 'create' ? choice.spec.manufacturer : null
+}
+
 /** A lot whose quantity, or other `field`, is asked and holds approval, until it is answered. */
 function askedQuantityServer(field: 'quantity' | 'manufacturer' = 'quantity') {
   const server = batchServer(
@@ -476,7 +481,12 @@ function askedQuantityServer(field: 'quantity' | 'manufacturer' = 'quantity') {
   /** A send that reaches the server but gets no usable reply. */
   const lost = { next: false, sends: [] as unknown[] }
 
-  const answered = () => answers.length > 0
+  // A manufacturer's question ends once the Part has one.
+  const answered = () =>
+    field === 'manufacturer' ? makerOf(server.batch) !== null : answers.length > 0
+
+  // An asked identity holds the lot's stages, and its other fields only approval (`fieldLine`).
+  const line = field === 'manufacturer' ? 'holds_stages' : 'holds_approval'
 
   const message = 'Answer the question about this lot’s quantity before approving it.'
   server.on('GET /api/v1/batches/{id}/manual', () => {
@@ -498,7 +508,7 @@ function askedQuantityServer(field: 'quantity' | 'manufacturer' = 'quantity') {
       ...read,
       records: read.records.map((record) =>
         record.type === 'stock_item' && !answered()
-          ? { ...record, asked: [{ field, line: 'holds_approval' }] }
+          ? { ...record, asked: [{ field, line }] }
           : record,
       ),
     }
@@ -641,10 +651,7 @@ test.each([
     )
     const basis = 'a'.repeat(64)
 
-    const saved = () => {
-      const [{ choice }] = server.batch.parts
-      return choice.mode === 'create' ? choice.spec.manufacturer : null
-    }
+    const saved = () => makerOf(server.batch)
 
     server.on('GET /api/v1/batches/{id}/field-questions', () => ({
       batch_id: batchId,

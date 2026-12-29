@@ -1,6 +1,7 @@
 import type { CaptureEditDto } from '@invimport/contracts'
 import { testId } from '@invimport/contracts/testing'
-import { assert, describe, expect, test } from 'vitest'
+import { assert, describe, expect, test, vi } from 'vitest'
+import { valueNotices } from '#/processing/value-notices.service.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { STOCK_PLAN } from '#test/support/fake-executor.ts'
 import { BATCH, PART, STREAM } from '#test/support/fake-manual-run.ts'
@@ -15,6 +16,8 @@ import {
   observationsInTransaction,
 } from './capture.service.ts'
 import { FIRST, SECOND, SPEC, capture, set } from '#test/support/fake-capture.ts'
+
+vi.mock('#/processing/value-notices.service.ts', { spy: true })
 
 useSystemClock()
 
@@ -307,10 +310,29 @@ describe('capture.service', () => {
           { pk: '7', name: 'MAKER' },
         ],
       })
+      // Nor is anything drafted for the name first, before the edit that uses it.
+      const drafted = (name: string) =>
+        edit(
+          {
+            kind: 'catalogue_draft',
+            op: 'create',
+            drafts: [{ draft_id: testId('d', 1), kind: 'manufacturer', value: { name } }],
+          },
+          `draft ${name}`,
+          { field_basis: { lot_id: FIRST, basis: answer.basis, manufacturer_name: name } },
+        )
+      await expect(drafted('Maker')).rejects.toMatchObject({ code: 'manufacturer_ambiguous' })
+      tables.capture_observation!.pop()
+      await expect(drafted('MAKER')).rejects.toMatchObject(conflict)
       assert.lengthOf(events(), 0)
+      vi.mocked(valueNotices).mockClear()
+      const told = () => vi.mocked(valueNotices).mock.lastCall![2].answered
+      assert.lengthOf((await drafted('Kingbright')).catalogue_drafts, 1)
+      assert.deepEqual(told(), [], 'a draft answers nothing yet')
 
       // The operator chose the company itself.
       const after = await start(null)
+      assert.deepEqual(told(), ['mpn', 'manufacturer'])
       const made = after.parts.find((part) => part.id === PART)!
       assert(made.choice.mode === 'create')
       assert.deepEqual(made.choice.spec.manufacturer, SPEC.manufacturer)
