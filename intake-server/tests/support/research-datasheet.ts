@@ -1,6 +1,7 @@
-import { randomUUID } from 'node:crypto'
-import { validate } from '@invimport/contracts'
+import { createHash, randomUUID } from 'node:crypto'
+import { validate, type StageProposalDto } from '@invimport/contracts'
 import type { PoolClient } from 'pg'
+import { addProposal } from '#/processing/writes.service.ts'
 import { matchOf, type StageFixture } from './stage-preparation.ts'
 
 /** Each lot's representative Research attempt and its last message sequence. */
@@ -62,10 +63,13 @@ export async function researchDatasheet(
      VALUES($1,$2,$3,'\\x7b7d',sha256('\\x7b7d'),'accepted')`,
       [ids.message, ids.attempt, attempt.sequence],
     )
-    await client.query(
-      'INSERT INTO processing_proposal(id,attempt_id,message_id,value_bytes,value_digest) VALUES($1,$2,$3,$4,sha256($4))',
-      [ids.proposal, ids.attempt, ids.message, value],
-    )
+    await addProposal(client, research as StageProposalDto, {
+      id: ids.proposal,
+      attemptId: ids.attempt,
+      messageId: ids.message,
+      valueBytes: value,
+      valueDigest: createHash('sha256').update(value).digest(),
+    })
     await client.query(
       `INSERT INTO processing_proposal_match(proposal_id,lot_id,outcome_revision,identity_revision,binding)
      VALUES($1,$2,$3,$4,'{}')`,

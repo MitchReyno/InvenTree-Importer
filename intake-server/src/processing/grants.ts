@@ -32,7 +32,7 @@ export async function grantProcessing(
   }
   await pool.query(`GRANT SELECT ON agent_attempt_credential,agent_credential_owner,agent_credential_hold,agent_credential_check_list,agent_credential_in_use,agent_credential_observed_default,
     schema_migration,agent_settings,agent_provider_settings,agent_session,
-    agent_session_outbox,agent_session_inbox,agent_session_cursor,agent_session_ack,agent_slot,agent_session_failure,processing_proposal_stale,
+    agent_session_outbox,agent_session_inbox,agent_session_cursor,agent_session_ack,agent_slot,agent_session_failure,processing_proposal_stale,processing_proposal_link,
     agent_batch_pause,processing_question_replacement,processing_question_figure,processing_figure_render,
     processing_stage_instructions,processing_stage_guide,processing_input_page,processing_brief_view,agent_session_inbox_withdrawal,
     agent_session_inbox_release,agent_session_inbox_handover,agent_session_resume,processing_question_basis,processing_identity_basis,agent_model_catalog,agent_vm_model_catalog,
@@ -143,7 +143,7 @@ export async function grantProcessing(
   }
   await pool.query(`GRANT SELECT ON processing_profile,processing_input,processing_job,processing_attempt,
     processing_message,processing_proposal,processing_question,processing_answer,processing_transition TO ${role};
-    GRANT INSERT ON processing_message,processing_proposal,processing_question TO ${role};
+    GRANT INSERT ON processing_message,processing_proposal,processing_proposal_link,processing_question TO ${role};
     GRANT UPDATE(state,revision) ON processing_job TO ${role};
     GRANT UPDATE(state,last_sequence) ON processing_attempt TO ${role};
     GRANT UPDATE(state,revision) ON processing_question TO ${role};`)
@@ -206,7 +206,7 @@ export async function grantAgentWriter(pool: Pool, role: string) {
   await grantMedia(pool, role, 'processing')
   await pool.query(`REVOKE ALL ON processing_lane FROM ${role}`)
   await pool.query(`GRANT SELECT ON schema_migration,command,agent_settings,agent_provider_settings,agent_session,agent_session_outbox,
-      agent_session_inbox,agent_session_cursor,agent_session_ack,agent_slot,processing_proposal_stale,processing_profile,processing_input,
+      agent_session_inbox,agent_session_cursor,agent_session_ack,agent_slot,processing_proposal_stale,processing_proposal_link,processing_profile,processing_input,
       processing_job,processing_attempt,processing_message,processing_proposal,
       processing_question,processing_answer,processing_transition,agent_batch_pause,processing_question_replacement,processing_lot_flag,
       processing_question_figure,processing_figure_render,processing_stage_instructions,processing_stage_guide,processing_input_page,
@@ -236,7 +236,7 @@ export async function grantAgentWriter(pool: Pool, role: string) {
     GRANT UPDATE(state,closed_at,binding) ON processing_match_question TO ${role};
     GRANT EXECUTE ON FUNCTION processing_match_binding(uuid) TO ${role};
     GRANT EXECUTE ON FUNCTION processing_match_part_identifiers(jsonb) TO ${role};
-    GRANT INSERT ON processing_proposal,processing_proposal_stale,processing_message,agent_session_outbox,
+    GRANT INSERT ON processing_proposal,processing_proposal_link,processing_proposal_stale,processing_message,agent_session_outbox,
       processing_question,processing_question_figure,processing_figure_render,processing_identity_basis,
       processing_proposal_figure TO ${role};
     GRANT UPDATE(state,revision) ON processing_job TO ${role};

@@ -1,0 +1,26 @@
+# Implementation notes
+
+PR-A records what each proposal rests on, in `processing_proposal_link`. Nothing reads the table yet: PR-B moves the staleness queries onto it.
+
+## Changes to the plan
+
+- **2026-12-29T17:46+11:00, task 1 (PR-A):** The description of what a proposal keeps is in `intake-server/src/processing/ARCHITECTURE.md`, not the server guide the task named. The ownership map is `table-ownership.json`.
+
+## Unexpected challenges
+
+- **2026-12-29T17:46+11:00, task 1:** The check that lists every place an output's contract can name a source also found `observation_id` in InvenTree references. That is an observation of a catalogue record, not evidence, so the check names the reference fields it leaves out. It also leaves out the pictures an Images recipe or a question shows, and the lot values a Research output relies on by reference.
+
+## Decisions made during implementation
+
+- **2026-12-29T17:46+11:00, task 1:** The API, runner and agent-writer roles can all publish a proposal, so all of them can write its links. The grants test checks that the two privileges match for each role, and that no role changes a link.
+- **2026-12-29T17:46+11:00, task 1:** The `0111` migration test keeps a proposal through its migration, so it now stops before this one.
+
+### Impact check and adversarial pass before round 1
+
+- **Every insert of a proposal** (`git grep` for `INTO processing_proposal(` and `addProposal(`): one in the app, `handlers.service.ts`. Three test inserts stay raw, because their values are older or invalid shapes and no staleness query reads them: `job-rows.ts`, `agents/schema.integration.test.ts` and `records/fills.service.integration.test.ts`. `research-datasheet.ts` moved to the shared insert.
+- **Order:** the proposal and its links are written by one call on the caller's transaction, so neither can be kept without the other. The links go in before the stale and match rows, as nothing reads them.
+- **A citation repeated** in one output, or named both as relied on and cited, gives one row for each relation. The unique key would otherwise refuse the publish.
+- **An empty list of links** can't happen: the contract requires at least one relied-on source, and none of those is a web page.
+- **Statement size:** an insert has five parameters a row, and PostgreSQL takes 65,535. The tool server takes 1 MiB a call, and the shortest source is about 145 bytes, so at most about 7,200 rows and 36,000 parameters.
+- **Wipe:** the plan `pnpm dev:wipe-batches` makes for a migrated database includes the table, with no conflict.
+- **Migration number:** #1565 also adds an `0112`. The later of the two to merge takes the next number.
