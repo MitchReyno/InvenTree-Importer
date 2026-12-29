@@ -30,7 +30,7 @@ Recorded on 2026-12-29 from the local InvenTree 1.7.8, on records made for it an
 | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
 | Text read as HTML is refused in an order's description and supplier number: a tag, an entity, `<` before a letter, a no-break space. Other uses of `<` and `&` are kept | D3: uses `storedText` and `readsAsHtml`, and stops a number that can't be sent |
 | A duplicate has the tag and number only when the request sends them. InvenTree's page does send them                                                                    | D2: a duplicate made there shares both                                         |
-| An edit of a line must name its order and supplier part                                                                                                                 | D4: one more reason not to edit lines                                          |
+| An edit of a line must name its supplier part                                                                                                                           | D4: one more reason not to edit lines                                          |
 | A cancelled order still takes a line                                                                                                                                    | D4: the app reads the order first                                              |
 | Asking for a deleted order's lines answers 400, and its own read 404                                                                                                    | D4: the order is read before its lines                                         |
 | A create echoes a quantity it then rounds to 5 decimals                                                                                                                 | D4: a line is compared by a read                                               |
@@ -41,7 +41,10 @@ Recorded on 2026-12-29 from the local InvenTree 1.7.8, on records made for it an
 
 **Read from the source only**
 
-- InvenTree's Duplicate form fills in the order's fields and tags (`PurchaseOrderDetail.tsx`, `PurchaseOrderForms.tsx` and `ApiForm.tsx`). The recorded request was built to match, and not captured from a browser.
+- InvenTree's Duplicate form fills in the order's fields and tags (`PurchaseOrderDetail.tsx`, `PurchaseOrderForms.tsx` and `ApiForm.tsx`). The recorded request was built from that, and not captured from a browser. It also sends the date, which the form doesn't, so a real duplicate is dated the day it is made.
+- An edit of a line must name its order as well as its supplier part. Only the refusal for the supplier part is recorded.
+- `PURCHASEORDER_AUTO_COMPLETE` is on by default.
+- A receive is the only request that raises a line's received count. `received` is read-only on the line.
 - An edit of a line that leaves out `auto_pricing` reprices it when its supplier part has price breaks (`order/api.py` `perform_update`). The recorded one had none, and kept its price.
 - `PURCHASEORDER_EDIT_COMPLETED_ORDERS`, off by default, lets a completed order take lines. It was off throughout.
 - A deleted order's number is used again, since the next number follows the highest one there is.
@@ -79,3 +82,5 @@ Recorded on 2026-12-29 from the local InvenTree 1.7.8, on records made for it an
 - Found while recording: D4 said any edit overwrites a line's price. It does only with price breaks.
 
 **Own pass before round 2.** Read every changed statement against the new files. Checked by script that no order number is held by two orders across them, and that the refused texts are those `storedText` or `readsAsHtml` catches.
+
+**Round 2 (`9619546c5`, Claude Opus 5.6).** Nothing blocks, and every round 1 finding is resolved. Three minor points on wording, fixed in the text: the page's duplicate form has no date, only half of what an edited line must name is recorded, and two facts were missing from the source-only list.

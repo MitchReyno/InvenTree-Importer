@@ -1,5 +1,5 @@
 {
-  "source": "Recorded from the local InvenTree 1.7.8 (API 570, image sha256:01d8279b07bf) on 2026-12-29 UTC for bi-005-purchase-order-support task 1, with automatic completion off unless said otherwise. No origin or token appears. Duplicate a tagged order naming only its supplier, read the copy's tags, and look the tag up. Then duplicate it with the fields its page fills in, tags included (read from the page's source, not captured from a browser), look the tag up, and list the orders with its supplier number.",
+  "source": "Recorded from the local InvenTree 1.7.8 (API 570, image sha256:01d8279b07bf) on 2026-12-29 UTC for bi-005-purchase-order-support task 1, with automatic completion off unless said otherwise. No origin or token appears. Duplicate a tagged order naming only its supplier, read the copy's tags, and look the tag up. Then duplicate it with the fields its page fills in, tags included (read from the page's source, not captured from a browser), and with a date, which the page doesn't send, look the tag up, and list the orders with its supplier number.",
   "name": "sequence_order_duplicate",
   "steps": [
     {

@@ -100,7 +100,7 @@ describe('inventree-1.7.8-order-recordings', () => {
     assert.deepEqual(numbers, ['OR-1001', 'OR-1001'])
   })
 
-  test("an order's date stays as made, and an edited line needs its order and part", () => {
+  test("an order's date stays as made, and an edited line must name its part", () => {
     const steps = stepsOf('sequence_order_edit', [
       'order',
       'redate',
