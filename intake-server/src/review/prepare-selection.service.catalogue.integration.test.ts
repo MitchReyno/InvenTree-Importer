@@ -1,6 +1,13 @@
+import { randomUUID } from 'node:crypto'
 import { useSystemClock } from '#test/support/clocks.ts'
-import { RECORD_PROMISES, type BatchRecordsDto, type RecordPromise } from '@invimport/contracts'
+import {
+  RECORD_PROMISES,
+  type BatchRecordsDto,
+  type CapturePartSpecDto,
+  type RecordPromise,
+} from '@invimport/contracts'
 import { assert, describe, test, type TestContext } from 'vitest'
+import { observe } from '#test/support/batch-routes.ts'
 import { catalogueBatch, COMPONENTS } from '#test/support/catalogue-batch.ts'
 
 useSystemClock()
@@ -63,6 +70,38 @@ const KEPT: Record<RecordPromise, (t: TestContext) => Promise<void>> = {
 }
 
 describe('catalogue drafts through review, preparation and apply', () => {
+  test('a Part that names a template by its draft and as the record a round made is stopped', async (t) => {
+    const { capture, fixture, ids, edit, prepared, applied, issues, sent } = await catalogueBatch(t)
+    await applied(await prepared())
+    const [{ template: pk }] = (await sent('/api/parameter/')) as [Record<string, unknown>]
+    const template = await observe(fixture, capture.batch.id, 'parameter_template', String(pk))
+    const link = { draft_id: randomUUID(), kind: 'category_parameter' as const }
+    const memory = { draft_id: ids.memory, kind: 'category' as const }
+    await edit({
+      kind: 'catalogue_draft',
+      op: 'create',
+      drafts: [{ ...link, value: { category: memory, template } }],
+    })
+    const other = capture.batch.lots.find(({ id }) => id === capture.b.id)!.part_subject_id!
+    const { choice } = capture.batch.parts.find(({ id }) => id === other)!
+    const { spec } = choice as { spec: CapturePartSpecDto }
+    const drafted = {
+      template: { draft_id: ids.grade, kind: 'parameter_template' as const },
+      category_mapping: { draft_id: ids.gradeLink, kind: 'category_parameter' as const },
+      value: 'Military',
+    }
+    const observed = { template, category_mapping: link, value: 'Commercial' }
+    const give = (parameters: CapturePartSpecDto['parameters']) =>
+      edit({ kind: 'part', id: other, choice: { mode: 'create', spec: { ...spec, parameters } } })
+    await give([drafted, observed])
+    assert.deepEqual(
+      (await issues([capture.b.id])).map(({ code, lot_id }) => [code, lot_id]),
+      [['part_parameter_repeated', capture.b.id]],
+    )
+    await give([drafted])
+    await applied(await prepared([capture.b.id]))
+  })
+
   for (const [key, promise] of Object.entries(RECORD_PROMISES)) {
     test(promise, KEPT[key as RecordPromise])
   }
