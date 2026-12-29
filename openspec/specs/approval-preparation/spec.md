@@ -644,8 +644,8 @@ A new supplier that InvenTree would refuse, because it already has a company of 
 
 #### Scenario: Supplier made while another lot is prepared
 
-- **GIVEN** lots A and B both use the new supplier "Rockby", and lot A's approved run hasn't created it
-- **WHEN** that run creates it after lot B's preparation looked for the name, and before lot B is prepared
+- **GIVEN** lots A and B both use the new supplier "Rockby", and lot A is prepared
+- **WHEN** lot A is approved and its run creates the supplier after lot B's preparation looked for the name, and before that preparation is stored
 - **THEN** lot B's preparation plans the supplier as new and can still be read, and its approval is refused with `stale_preparation`
 - **AND** preparing lot B again uses the company the run created.
 

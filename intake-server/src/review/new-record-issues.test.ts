@@ -140,13 +140,20 @@ describe('new-record-issues', () => {
     assert(!('draft_id' in observed))
     /** The template a round made of the draft `Grade`, as someone has since renamed it. */
     const made = { ...EXISTING!, template: { ...observed, pk: PRIOR.pk }, value: 'Military' }
-    const said = (records: CatalogueRecords, name = 'Class') => {
+    const said = (records: CatalogueRecords, drafted = 'Grade', renamed = 'Class') => {
       const { draftId: draft_id, kind, spec } = DRAFTS.grade
+      const at = '2026-12-01T00:00:00.000Z'
+      const { observation_id, ...record } = made.template
+      const observation = { id: observation_id, ...record, label: renamed, observed_at: at }
+      const value = { ...spec, choices: [...spec.choices], name: drafted }
+      const draft = { draft_id, kind, value, version: '1', actor_id: id(900), created_at: at }
+      validate('CaptureObservation', observation)
+      validate('CaptureCatalogueDraftRecord', draft)
       const issues = repeatedParameterIssues(...newPart(records), {
-        observations: [{ id: observed.observation_id, label: name }],
-        catalogue_drafts: [{ draft_id, kind, value: { ...spec, name } }],
+        observations: [observation],
+        catalogue_drafts: [draft],
         reference_drafts: [],
-      } as unknown as Parameters<typeof repeatedParameterIssues>[3])
+      })
       return messages(issues, 'part_parameter_repeated')
     }
     const MADE = { grade: PRIOR, gradeLink: { ...PRIOR, pk: '620' } }
@@ -160,7 +167,7 @@ describe('new-record-issues', () => {
     test('by its draft and by the template a round made of it is named', () => {
       const [message, ...others] = said({ ...twice, priors: MADE })
       assert.isEmpty(others)
-      assert.include(message, '“Class (new)” and “Class” are the same template')
+      assert.include(message, '“Grade (new)” and “Class” are the same template')
     })
 
     test('is no repeat while the templates differ, or once an earlier run made the Part', () => {
@@ -170,7 +177,7 @@ describe('new-record-issues', () => {
     })
 
     test('fits an issue however long the names', () => {
-      assert.lengthOf(said({ ...twice, priors: MADE }, LONG_NAME), 1)
+      assert.lengthOf(said({ ...twice, priors: MADE }, LONG_NAME, LONG_NAME), 1)
     })
   })
 
