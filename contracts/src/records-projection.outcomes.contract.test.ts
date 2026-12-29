@@ -7,6 +7,7 @@ import {
   type AgentDecisionSettingsDto,
   type BatchRecordDto,
   type CaptureSnapshotDto,
+  type LotPartRounds,
   type ProcessingSnapshotDto,
 } from './index.ts'
 import {
@@ -43,6 +44,7 @@ function stockRecord(
   matchShape: Parameters<typeof match>[0] = {},
   jobs: object[] = [],
   approved?: boolean,
+  claimed: LotPartRounds['claimed_by'] = null,
 ): BatchRecordDto {
   const read: ProcessingSnapshotDto = processing([
     examineJob(proposal(600, identity), proposal(640, facts)),
@@ -56,7 +58,7 @@ function stockRecord(
     settings,
     ...(approved === undefined
       ? {}
-      : { lotRounds: [{ lot_id: lot, approved, claimed_by: null, steps: [] }] }),
+      : { lotRounds: [{ lot_id: lot, approved, claimed_by: claimed, steps: [] }] }),
   })
   validate('BatchRecords', result)
   const record = result.records.find((item) => item.key === `stock_item:${lot}`)
@@ -139,6 +141,15 @@ describe('a /7 lot’s quantity', () => {
       assert.isDefined(released.asked)
       assert.isNotNull(released.decision)
     }
+  })
+
+  test('a lot its round added shows Exists, though a field was left undecided', () => {
+    const low = examineFacts(quantity('low', { question: material }))
+    const made = { round_number: '1', run_id: id(980), outcome: 'made', live: true } as const
+    const added = stockRecord(low, HOLDING, onPart(), examineIdentity({}), {}, [], true, made)
+    assert.strictEqual(added.state, 'exists')
+    assert.isNull(added.decision)
+    assert.isUndefined(added.asked)
   })
 
   test('an undetermined quantity is held when it matters and blank when it doesn’t', () => {
