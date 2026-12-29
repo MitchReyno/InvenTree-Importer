@@ -239,6 +239,10 @@ Blocking: as for task 1, and also a link saved without its template in the batch
 
 - **2026-12-30, impact check before round 10.** Read every sentence about references in the delta, the design's D4, D5 and risks, `stages.md` and the tool's comments against `unconfirmed`, `agrees`, `lookedUp` and `prepare-selection.service.ts`.
 
+- **Round 10**, Codex gpt-6.3-astra on `4983bf6f5`: none blocking, 2 not. Both fixed. A template with a blank model, which InvenTree hasn't been seen to send, counted as one for any model and now counts as unusable. The listing's test replies are now typed as the readers' own.
+
+- **2026-12-30, impact check before round 11.** `model_type` is read by `usableForParts` and the saved mapping only. Blank units still mean none.
+
 ## Open items
 
 - \#1616 (Introduced: already on main, but easier to reach once Research reads companies in): "Use Research's part" can fill in one of two companies with the same name when the page hasn't loaded the other. The operator still confirms it. Its fix is next after this change.

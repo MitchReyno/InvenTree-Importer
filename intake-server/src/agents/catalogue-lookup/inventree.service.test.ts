@@ -1,5 +1,7 @@
 import { assert, describe, test } from 'vitest'
 import type { CatalogueReader } from '#/capture/catalogue.ts'
+import type { CatalogueRecordLookup } from '#/capture/catalogue.ts'
+import type { MatchRecordResult } from '#/inventory/read-replies.ts'
 import type { LinkedTemplate, ListedTemplate, MatchCompany } from '#/inventory/match-reads.ts'
 import { inventreeLookups, type LookupReaders } from './inventree.service.ts'
 import type { FoundCompany, FoundRecord } from './lookup-model.ts'
@@ -147,22 +149,28 @@ describe('searching InvenTree for a parameter template', () => {
 })
 
 describe('listing a category’s template links', () => {
-  /** The lists answer in turn with what is read of the category, and record the order. */
-  function listing(rows: LinkedTemplate[] | null, category: unknown = { status: 'found' }) {
-    const asked: string[] = []
-    const record = {
+  const MEMORY: CatalogueRecordLookup = {
+    status: 'found',
+    record: {
       kind: 'category',
       pk: '12',
       name: 'Memory',
+      description: '',
       path: 'ICs/Memory',
+      parent_pk: null,
       structural: false,
-    }
+    },
+  }
+
+  /** The lists answer in turn with what is read of the category, and record the order. */
+  function listing(rows: LinkedTemplate[] | null, category: CatalogueRecordLookup = MEMORY) {
+    const asked: string[] = []
     const lookups = inventreeLookups({
       ...unused,
       catalogue: {
         record: async () => {
           asked.push('category')
-          return { record, ...(category as object) }
+          return category
         },
       } as never,
       match: {
@@ -204,7 +212,7 @@ describe('listing a category’s template links', () => {
   })
 
   test('says a category is missing, whether or not its list could be read', async () => {
-    const missing = { status: 'not_found' }
+    const missing = { status: 'not_found' } as const
     assert.strictEqual(await listing([link(1, '40')], missing).links(), 'not_found')
     assert.strictEqual(await listing(null, missing).links(), 'not_found')
   })
@@ -218,12 +226,13 @@ describe('listing a category’s template links', () => {
 })
 
 describe('reading a link into the batch', () => {
-  const reading = (found: ListedTemplate | 'not_found' | 'unavailable') =>
+  const found = (value: ListedTemplate) => ({ kind: 'found', value }) as const
+
+  const reading = (answer: MatchRecordResult<ListedTemplate>) =>
     inventreeLookups({
       ...unused,
       match: {
-        listedTemplate: async () =>
-          typeof found === 'string' ? { kind: found } : { kind: 'found', value: found },
+        listedTemplate: async () => answer,
       } as never,
       link: async () => ({
         label: 'Category 12 / template 71',
@@ -232,7 +241,7 @@ describe('reading a link into the batch', () => {
     }).read('category_parameter', '81')
 
   test('brings its template with it', async () => {
-    const read = await reading(template('71'))
+    const read = await reading(found(template('71')))
     assert.deepEqual(typeof read !== 'string' && read.map(({ model, pk }) => [model, pk]), [
       ['category_parameter', '81'],
       ['parameter_template', '71'],
@@ -240,13 +249,19 @@ describe('reading a link into the batch', () => {
   })
 
   test('is refused when no Part can use the template, or it is gone', async () => {
-    assert.strictEqual(await reading(template('71', { enabled: false })), 'unusable')
-    assert.strictEqual(await reading(template('71', { model_type: 'build.build' })), 'unusable')
-    assert.strictEqual(await reading('not_found'), 'not_found')
+    assert.strictEqual(await reading(found(template('71', { enabled: false }))), 'unusable')
+    assert.strictEqual(
+      await reading(found(template('71', { model_type: 'build.build' }))),
+      'unusable',
+    )
+    assert.strictEqual(await reading(found(template('71', { model_type: '' }))), 'unusable')
+    assert.strictEqual(await reading({ kind: 'not_found' }), 'not_found')
   })
 
   test('is not made when its template can’t be read', async () => {
-    const failed = await reading('unavailable').catch((error: Error) => error)
+    const failed = await reading({ kind: 'unavailable', reason: 'malformed' }).catch(
+      (error: Error) => error,
+    )
     assert.propertyVal(failed, 'message', 'template_read_unavailable')
   })
 })

@@ -454,6 +454,19 @@ describe('match-reads', () => {
     assert.strictEqual(reader.targetContextId, CONTEXT)
   })
 
+  test('a template with a blank model is not one for any model', async () => {
+    const { body } = caseNamed('template_search_other_case').response as {
+      body: { results: object[] }
+    }
+    const models = async (model_type: string | null) => {
+      const rows = [{ ...body.results[0]!, model_type }]
+      const found = await stubReader(async () => page(rows)).templates('resistance', 25)
+      return found.kind === 'found' && found.rows.map((row) => row.model_type)
+    }
+    assert.deepEqual(await models(''), [''])
+    assert.deepEqual(await models(null), [null])
+  })
+
   test('the lists a new catalogue record is checked against keep only what is read of them', async () => {
     const first = { limit: 100, offset: 0 }
     const rowOf = (name: string) => {

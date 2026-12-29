@@ -347,7 +347,8 @@ function projectListedTemplate(value: unknown): ListedTemplate {
     ...projectTemplate(value),
     units: blankAsNull(row.units),
     enabled: flag(row.enabled),
-    model_type: blankAsNull(row.model_type),
+    // Only null means any model: a blank one is no model InvenTree has.
+    model_type: nullableText(row.model_type),
   }
 }
 
