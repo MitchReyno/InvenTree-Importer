@@ -56,6 +56,7 @@ function changedBy(write: ValueWrite, broken: readonly BrokenReliance[]) {
 /**
  * What a lineage is told: the values its own outputs named, each once. One that named none only
  * relied on such an output, so it is told no value; the asker of an answer gets it from the answer.
+ * Any other session gets the answer that set the value, one built on such an output included.
  */
 export function relianceNotice(
   write: ValueWrite,
@@ -63,8 +64,10 @@ export function relianceNotice(
   lineage: string,
 ): { reason: string; changes: RevisionChangeDto[] } | undefined {
   const named = broken.filter((item) => item.lineage === lineage)
+  const answered = broken.some((item) => write.answered?.includes(item.now.field))
+  const answer = write.answer && answered && lineage !== write.asker ? [write.answer] : []
   if (!named.length) {
-    return { reason: RELIED_OUTPUT_STALE, changes: [] }
+    return { reason: RELIED_OUTPUT_STALE, changes: answer }
   }
   const untold = named.filter(
     (item) => lineage !== write.asker || !write.answered?.includes(item.now.field),
@@ -83,26 +86,30 @@ export function relianceNotice(
   }))
   return {
     reason: valueReason(values),
-    changes: values.map(({ lotId, field, to, ref }) => ({
-      kind: 'value',
-      lot_id: lotId,
-      field,
-      to,
-      ref,
-    })),
+    changes: [
+      ...answer,
+      ...values.map(({ lotId, field, to, ref }) => ({
+        kind: 'value' as const,
+        lot_id: lotId,
+        field,
+        to,
+        ref,
+      })),
+    ],
   }
 }
 
 /**
  * Makes stale each output that named a value no longer in force on these lots, and tells its
  * session the value now, in one item. A stale output names nothing current, so a later call finds
- * nothing left to tell. Says whether it made any stale.
+ * nothing left to tell. Says whether it made any stale, and which sessions it sent the answer.
  */
 // TODO(#1569): an output that used a value without naming it isn't found.
 export async function staleBrokenReliance(client: PoolClient, write: ValueWrite) {
   const broken = await brokenReliances(client, write)
+  const answered: string[] = []
   if (!broken.length) {
-    return false
+    return { stale: false, answered }
   }
   const { capture } = write
   const { origin, reason } = changedBy(write, broken)
@@ -123,6 +130,9 @@ export async function staleBrokenReliance(client: PoolClient, write: ValueWrite)
       { fields: ['quantity'], reason: notice.reason, changes: [...notice.changes, ...stale] },
       context,
     )
+    if (write.answer && notice.changes.includes(write.answer)) {
+      answered.push(lineage)
+    }
   }
-  return true
+  return { stale: true, answered }
 }

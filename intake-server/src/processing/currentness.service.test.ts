@@ -6,6 +6,7 @@ import { BATCH, OWNER } from '#test/support/fake-lot-group.ts'
 import {
   EVIDENCE,
   fakeDependents,
+  type FakeProposal,
   IMAGES,
   LEAD,
   LOT,
@@ -54,7 +55,7 @@ const ANSWERED = {
  * The lead identified the lot from its photo, Research built on that and Images on Research. The
  * facts record and the other lot's Research rest on another photo.
  */
-async function world() {
+async function world(more: readonly FakeProposal[] = []) {
   const fake = fakeDependents([
     {
       id: IDENTITY,
@@ -75,6 +76,7 @@ async function world() {
       kind: 'examine-facts/1',
     },
     { id: OTHER_FOUND, by: OTHER_RESEARCH, on: [OTHER_PHOTO], fields: ['identity'] },
+    ...more,
   ])
   fake.state.lots = { [PHOTO]: LOT, [OTHER_PHOTO]: OTHER_LOT }
   const client = await fake.pool.connect()
@@ -142,6 +144,36 @@ describe('currentness.service', () => {
 
       await fieldsSuperseded(client, { ...counted, quantityUnset: true })
       assert.deepEqual(staled(), { [FACTS]: 'answer_received' })
+    })
+
+    test('is told to each session naming a value it was about, once, and not twice', async () => {
+      const steps: RevisionChangeDto = {
+        kind: 'answer',
+        question_id: testId('5', 1),
+        answer_id: testId('5', 2),
+        steps: [{ step_id: 'left', value: { kind: 'number', value: '480', basis: 'counted' } }],
+      }
+      const about = { ...ANSWERED, changes: [steps], about: ['quantity' as const] }
+      const named = { id: testId('7', 6), by: RESEARCH, on: [], names: ['quantity' as const] }
+      const kinds = (fake: Awaited<ReturnType<typeof world>>) =>
+        fake
+          .items(RESEARCH)
+          .map(({ changes }) => (changes as RevisionChangeDto[]).map(({ kind }) => kind))
+
+      const confirmed = await world([named])
+      await fieldsSuperseded(confirmed.client, { ...about, fields: ['quantity'] })
+      assert.deepEqual(kinds(confirmed), [['answer']])
+      assert.deepEqual(confirmed.staled(), {})
+
+      const other = await world([{ ...named, names: ['packaging'] }])
+      await fieldsSuperseded(other.client, { ...about, fields: ['quantity'] })
+      assert.deepEqual(kinds(other), [])
+
+      const already = await world([named])
+      await fieldsSuperseded(already.client, { ...about, fields: ['quantity'], told: [RESEARCH] })
+      assert.deepEqual(kinds(already), [])
+      await fieldsSuperseded(already.client, { ...about, told: [RESEARCH] })
+      assert.deepEqual(kinds(already), [['proposal']], 'only what else goes stale')
     })
 
     test('nothing relies on changes nothing', async () => {

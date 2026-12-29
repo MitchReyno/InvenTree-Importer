@@ -1,4 +1,4 @@
-import type { ProcessingAnswerDto, SessionAskArgsV2Dto } from '@invimport/contracts'
+import { valueRef, type ProcessingAnswerDto, type SessionAskArgsV2Dto } from '@invimport/contracts'
 import { testId } from '@invimport/contracts/testing'
 import { lockCaptureForEdit } from '#/capture/capture.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
@@ -58,6 +58,8 @@ export function fakeQuestion({ about, asker }: { about: string | null; asker: st
     relied: null as string | null,
     /** The session whose work that is. */
     owner: RELYING,
+    /** The quantity of that subject the work names, if it names it. */
+    named: null as string | null,
   }
   const manifest = asker
     ? lotInput(asker)
@@ -180,11 +182,32 @@ export function fakeQuestion({ about, asker }: { about: string | null; asker: st
       // What `fieldsSuperseded` asks: the other session's proposal rests on one subject's fields
       { match: 'has_table_privilege', reply: () => [{ visible: true, match: false }] },
       {
+        // `selectProposalsOnFields`: work naming each value that changed isn't found by the field
         match: 'WITH direct AS',
-        reply: ([, subject, fields], text) => {
+        reply: ([, subject, fields, changed], text) => {
           superseded.push({ subject, fields, countsFacts: !text.includes("- 'quantity'") })
-          return subject === state.relied ? [{ id: RELIED_ON, lineage: state.owner }] : []
+          const named = state.named !== null && changed !== '[]'
+          const rests = subject === state.relied && !named && !staled.includes(RELIED_ON)
+          return rests ? [{ id: RELIED_ON, lineage: state.owner }] : []
         },
+      },
+      {
+        // `selectReliedValues`
+        match: "jsonb_to_recordset(p.relies_on->'values')",
+        reply: ([, lots]) =>
+          state.named !== null &&
+          (lots as unknown[]).includes(state.relied) &&
+          !staled.includes(RELIED_ON)
+            ? [
+                {
+                  id: RELIED_ON,
+                  lineage: state.owner,
+                  lot_id: state.relied,
+                  field: 'quantity',
+                  ref: valueRef(state.relied!, 'quantity', state.named),
+                },
+              ]
+            : [],
       },
       {
         match: 'INSERT INTO public.processing_proposal_stale',

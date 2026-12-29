@@ -84,6 +84,51 @@ describe('session-answers.service', () => {
     })
   })
 
+  describe('another session whose work names the quantity', () => {
+    const toldOf = async (
+      count: typeof COUNTED | typeof inWords,
+      named: string,
+      owner = RELYING,
+    ) => {
+      const setup = byLot()
+      Object.assign(setup.state, { relied: LOT, named, owner })
+      await setup.answer([count, PLACED])
+      return {
+        staled: setup.staled,
+        kinds: setup
+          .told(RELYING)
+          .map(({ changes }) => (changes as RevisionChangeDto[]).map(({ kind }) => kind)),
+        first: (setup.told(RELYING)[0]?.changes as RevisionChangeDto[] | undefined)?.[0],
+        asker: setup.told(ASKER).length,
+      }
+    }
+
+    test('is told every step beside its new value, once', async () => {
+      const { first, ...rest } = await toldOf(COUNTED, '10')
+
+      assert.deepInclude(first, { kind: 'answer', steps: [COUNTED, PLACED] })
+      assert.deepEqual(rest, {
+        staled: [RELIED_ON],
+        kinds: [['answer', 'value', 'proposal']],
+        asker: 1,
+      })
+    })
+
+    test('is told every step of an answer that confirms it, its work still current', async () => {
+      const { first, ...rest } = await toldOf(COUNTED, '12')
+
+      assert.deepInclude(first, { kind: 'answer', steps: [COUNTED, PLACED] })
+      assert.deepEqual(rest, { staled: [], kinds: [['answer', 'field']], asker: 1 })
+    })
+
+    test('is told nothing more when it is the one that asked', async () => {
+      for (const named of ['10', '12']) {
+        const { kinds, asker } = await toldOf(COUNTED, named, ASKER)
+        assert.deepEqual([kinds, asker], [[], 1], named)
+      }
+    })
+  })
+
   test('what rests on the answered fields is stale, the asker’s own work too, untold', async () => {
     const setup = byLot()
     Object.assign(setup.state, { relied: LOT, owner: ASKER })

@@ -116,6 +116,16 @@ async function requireInboxPayloadFits(client: PoolClient, payload: SessionAnswe
 const givesNumber = ({ steps }: SessionAnswerPayloadDto) =>
   steps.some(({ value }) => value.kind === 'number')
 
+/** The answer itself, step by step as the operator gave it, as another session is told of it. */
+function answerChange({ question_id, answer_id, steps }: SessionAnswerPayloadDto) {
+  return {
+    kind: 'answer' as const,
+    question_id,
+    answer_id,
+    steps: steps.map(({ step_id, value }) => ({ step_id, value })),
+  }
+}
+
 /**
  * What an answer changed, as a session is told (Mitch's decision): the answer itself, step by
  * step as the operator gave it, and a field change only where it changed Capture: the lot's
@@ -128,13 +138,7 @@ function answeredChanges(
   before: CaptureSnapshotDto,
   after: CaptureSnapshotDto,
 ): RevisionChangeDto[] {
-  const steps = delivered.steps.map((step) => ({ step_id: step.step_id, value: step.value }))
-  const answer: RevisionChangeDto = {
-    kind: 'answer',
-    question_id: delivered.question_id,
-    answer_id: delivered.answer_id,
-    steps,
-  }
+  const answer = answerChange(delivered)
   if (!givesNumber(delivered) || !subjectId) {
     return [answer]
   }
@@ -210,17 +214,17 @@ export async function answerSessionQuestion(
   })
   await updateQuestionState(client, 'answered', questionId)
 
-  const tellValues = () =>
+  const tellValues = (answer?: RevisionChangeDto) =>
     valueNotices(client, config, {
       capture: after.snapshot,
       lotIds: changedLots(before.snapshot, after.snapshot),
       origin: { by: 'operator' },
       answered: ['quantity'],
+      answer,
       asker: job.id,
     })
 
-  // TODO(#1580): a session that named the quantity isn't sent the answer's other steps.
-  await tellValues()
+  const told = await tellValues(answerChange(plan.inboxPayload))
   await appendSessionInbox(
     client,
     {
@@ -233,7 +237,9 @@ export async function answerSessionQuestion(
     },
     { publish: false },
   )
-  // Every other session relying on the answered fields is told, and their proposals are stale.
+  const about = ask.fields.includes('quantity') ? (['quantity'] as const) : []
+  // Every other session relying on the answered fields is told. Their proposals are stale, but for
+  // one that names a value the answer confirmed.
   await fieldsSuperseded(client, {
     batchId,
     subjectId,
@@ -245,6 +251,8 @@ export async function answerSessionQuestion(
     changes: answeredChanges(plan.inboxPayload, subjectId, before.snapshot, after.snapshot),
     // An answer in words says something of the quantity that no value holds.
     changed: givesNumber(plan.inboxPayload) ? ['quantity'] : [],
+    about,
+    told,
     quantityUnset: !quantityIsSet(after.snapshot, subjectId),
     context: { origin: { by: 'operator' }, briefRevision: snapshot.revision },
   })
@@ -263,11 +271,13 @@ export async function answerSessionQuestion(
         key: `answer:${questionId}:${lot.id}`,
         except: job.id,
         changes: answeredChanges(plan.inboxPayload, lot.id, before.snapshot, after.snapshot),
+        about,
         quantityUnset: !quantityIsSet(after.snapshot, lot.id),
         context: { origin: { by: 'operator' }, briefRevision: snapshot.revision },
       })
     }
   }
+  // Everyone relying on the quantity has the answer by now.
   await tellValues()
   await capture.publish()
   await appendEvent(client, capture.streamId, 'processing_changed', { batch_id: batchId })
