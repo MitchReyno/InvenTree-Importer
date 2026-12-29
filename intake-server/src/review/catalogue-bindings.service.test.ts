@@ -1,12 +1,14 @@
 import type { PoolClient } from 'pg'
-import { validate } from '@invimport/contracts'
+import { validate, type ManualIssueDto } from '@invimport/contracts'
 import { assert, describe, expect, test } from 'vitest'
 import {
   cataloguePlan,
   draftBindings,
   DRAFTS,
   draftedPart,
+  draftReference,
   lotEffect,
+  partBinding,
   SMALL,
   type CatalogueRecords,
 } from '#test/support/catalogue-plan.ts'
@@ -17,6 +19,7 @@ import { RUN } from '#test/support/fake-executor.ts'
 import { everyChange } from '#test/support/existing-part-changes.ts'
 import { onCreate, type Instead } from '#test/support/fake-inventory.ts'
 import { SUPPLIER, supplierBinding, suppliedPlan } from '#test/support/new-supplier.ts'
+import { catalogueSpecDigest } from '#/execution/effects/catalogue-plan.ts'
 import { type PartBinding } from '#/execution/effects/effects-plan.ts'
 import {
   approvedCatalogueBindings,
@@ -35,6 +38,9 @@ import type { ManualMaterial } from './model.ts'
 useSystemClock()
 
 const LOTS = [id(101), id(102)]
+
+/** What of Review's material says which lots use a draft. */
+type DraftUsers = Pick<ManualMaterial, 'effects' | 'partChanges'>
 
 /** The drafts as Review reads them from the batch. */
 function material(
@@ -182,7 +188,7 @@ describe('catalogue-bindings.service', () => {
     const lot = (
       draft: { draftId: string },
       parts = [made, needs],
-      material: Parameters<typeof lotOfDraft>[0] = { effects, partChanges: new Map() },
+      material: DraftUsers = { effects, partChanges: new Map() },
     ) => lotOfDraft(material, parts, catalogue, draft.draftId)
 
     for (const draft of [DRAFTS.eprom, DRAFTS.memory, DRAFTS.gradeLink, DRAFTS.acme]) {
@@ -193,7 +199,7 @@ describe('catalogue-bindings.service', () => {
     const changed = {
       effects: [existingEffect(LOTS[0]!), effects[1]!],
       partChanges: new Map([[LOTS[0]!, { companies: [{ role: 'manufacturer', company }] }]]),
-    } as unknown as Parameters<typeof lotOfDraft>[0]
+    } as unknown as DraftUsers
     assert.strictEqual(lot(DRAFTS.acme, [needs], changed), LOTS[0], 'its existing Part needs it')
   })
 
@@ -209,7 +215,7 @@ describe('catalogue-bindings.service', () => {
 
   test('a new parameter a staff user must create is named, unless it has an issue already', () => {
     const { grade } = DRAFTS
-    const issues = (records: CatalogueRecords, found: Parameters<typeof staffTemplateIssues>[3]) =>
+    const issues = (records: CatalogueRecords, found: ManualIssueDto[]) =>
       staffTemplateIssues(
         material(records),
         [draftedPart(records).binding],
@@ -250,16 +256,34 @@ describe('catalogue-bindings.service', () => {
     // InvenTree keeps one company of a name, so two new suppliers of it can't both be made.
     const twice = issues({ drafts: { acme: { ...acme, spec: { name: 'Zeta' } } } }, ['A', 'B', 'A'])
     assert.deepEqual(twice, [['supplier_draft_repeated', undefined, null]])
-    // `Memory` was made, so a category drafted beside it by its PK is the same place as inside it.
+  })
+
+  test('a category drafted beside one inside a made parent is that one again', () => {
+    // `Memory` was made, so a category drafted in it by its PK is the same place as inside it.
     const memory = { runId: id(901), intentId: id(902), pk: '610' }
-    const beside = {
-      ...DRAFTS.gradeLink,
-      kind: 'category',
-      spec: { name: 'EPROM', parent: { pk: '610' } },
-    } as const
+    const spec = { name: 'EPROM', parent: { pk: '610' } }
+    const beside = { draftId: id(809), kind: 'category', spec } as const
+    const { binding: inside } = draftedPart()
+    const other = partBinding(
+      { ...inside.spec, ...SMALL.memory.spec, category: draftReference(beside) },
+      null,
+      id(402),
+    )
+    const issues = repeatedDraftIssues(
+      {
+        companies: [],
+        effects: [lotEffect(LOTS[0]!, inside), lotEffect(LOTS[1]!, other)],
+        partChanges: new Map(),
+      },
+      [inside, other],
+      [
+        ...draftBindings({ priors: { memory } }).values(),
+        { ...beside, specDigest: catalogueSpecDigest(spec), prior: null },
+      ],
+    )
     assert.deepEqual(
-      issues({ priors: { memory }, drafts: { gradeLink: beside } }),
-      repeated(beside.draftId),
+      issues.map(({ code, catalogue, lot_id }) => [code, catalogue?.draft_id, lot_id]),
+      [['catalogue_draft_repeated', beside.draftId, LOTS[1]]],
     )
   })
 })
