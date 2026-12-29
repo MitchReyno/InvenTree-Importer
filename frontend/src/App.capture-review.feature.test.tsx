@@ -15,7 +15,12 @@ import { BatchCommandsProvider } from './context'
 import { batchCommands } from './test/batch-commands'
 import { snapshots } from './queries/snapshots'
 import type { CaptureEditDto, CaptureSnapshotDto, FieldAnswerDto } from '@invimport/contracts'
-import { DEFAULT_DECISION_SETTINGS, editedManufacturer, projectRecords } from '@invimport/contracts'
+import {
+  DEFAULT_DECISION_SETTINGS,
+  editedManufacturer,
+  manufacturersNamed,
+  projectRecords,
+} from '@invimport/contracts'
 import {
   captureSnapshot,
   examineFacts,
@@ -690,13 +695,15 @@ test.each([
         edit.change.kind === 'record' && edit.change.operation.op === 'set_mpn'
           ? edit.change.operation.mpn
           : null
-      if (edit.field_basis?.manufacturer_name !== null || !company || !mpn) {
+      const name = edit.field_basis?.manufacturer_name
+      const named = name ? manufacturersNamed(server.batch, name) : []
+      if (named.length > 1) {
         const refused = fail(409, 'manufacturer_ambiguous', 'none')
-        const companies = [
-          { pk: '61', name: 'Lite-On' },
-          { pk: '62', name: 'LITE-ON' },
-        ]
+        const companies = named.map(({ pk, label }) => ({ pk, name: label }))
         return { ...refused, body: { ...(refused.body as object), companies } }
+      }
+      if (!company || !mpn) {
+        throw new Error('only an identity is sent here')
       }
       server.batch = nextCapture(
         server.batch,
@@ -736,6 +743,7 @@ test.each([
     await waitFor(() =>
       expect(saved()).toEqual({ company: reference(3, 'company', '62'), mpn: 'LTST-C191KRKT' }),
     )
+    expect(sent[0].field_basis).toEqual({ lot_id: lotId, basis, manufacturer_name: 'Lite-On' })
     expect(sent.at(-1)!.field_basis).toEqual({ lot_id: lotId, basis, manufacturer_name: null })
     // Its question ends with it.
     await waitFor(() =>

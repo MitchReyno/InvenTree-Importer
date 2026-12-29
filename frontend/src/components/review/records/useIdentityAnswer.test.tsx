@@ -432,11 +432,20 @@ describe('useIdentityAnswer', () => {
   }
 
   it('starts the Part when a retry is answered for a manufacturer draft sent before it', async () => {
-    const draftId = identityId(700)
-    const { save } = await answerWithDraft(draftId, withMaker(draftId, '11'))
+    // The draft the page knows was removed, and a new one was sent in its place.
+    const redrafted = identityId(701)
+    const { save } = await answerWithDraft(identityId(700), withMaker(redrafted, '11'))
     await waitFor(() => expect(save).toHaveBeenCalledTimes(2))
     expect(save.mock.calls[1]).toEqual([
-      expect.objectContaining({ kind: 'start_part' }),
+      expect.objectContaining({
+        kind: 'start_part',
+        spec: expect.objectContaining({
+          manufacturer: {
+            company: { draft_id: redrafted, kind: 'manufacturer' },
+            mpn: 'LTST-C191KRKT',
+          },
+        }),
+      }),
       expect.anything(),
       '11',
     ])
