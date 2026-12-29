@@ -15648,7 +15648,7 @@ export interface components {
             from: string;
             /** Format: int64 */
             to: string;
-            fields: ("mpn" | "manufacturer" | "aliases" | "cross_references" | "resolution")[];
+            fields: ("mpn" | "manufacturer" | "aliases" | "cross_references" | "resolution" | "match_notes")[];
         } | {
             /** @constant */
             kind: "override";
@@ -16686,6 +16686,17 @@ export interface components {
                 /** @constant */
                 kind: "match";
                 match: components["schemas"]["MatchLot"];
+            } | {
+                /** @constant */
+                kind: "dropped_amendment";
+                /** @constant */
+                use: "context_only";
+                lot_id: string;
+                proposal_id: string;
+                stale_reason: "source_superseded" | "evidence_removed" | "answer_received" | "operator_correction" | "lot_regrouped" | "subject_retired";
+                fields: ("mpn" | "manufacturer" | "aliases" | "cross_references" | "resolution" | "match_notes")[];
+                proposal: components["schemas"]["ResearchIdentityV1"] | null;
+                withheld: "evidence_deleted" | "evidence_unchecked" | null;
             })[];
         };
         SealedBrief: {
@@ -17128,6 +17139,17 @@ export interface components {
                     /** @constant */
                     kind: "match";
                     match: components["schemas"]["MatchLot"];
+                } | {
+                    /** @constant */
+                    kind: "dropped_amendment";
+                    /** @constant */
+                    use: "context_only";
+                    lot_id: string;
+                    proposal_id: string;
+                    stale_reason: "source_superseded" | "evidence_removed" | "answer_received" | "operator_correction" | "lot_regrouped" | "subject_retired";
+                    fields: ("mpn" | "manufacturer" | "aliases" | "cross_references" | "resolution" | "match_notes")[];
+                    proposal: components["schemas"]["ResearchIdentityV1"] | null;
+                    withheld: "evidence_deleted" | "evidence_unchecked" | null;
                 })[];
             }[];
         };
@@ -17559,6 +17581,17 @@ export interface components {
                 /** @constant */
                 kind: "match";
                 match: components["schemas"]["MatchLot"];
+            } | {
+                /** @constant */
+                kind: "dropped_amendment";
+                /** @constant */
+                use: "context_only";
+                lot_id: string;
+                proposal_id: string;
+                stale_reason: "source_superseded" | "evidence_removed" | "answer_received" | "operator_correction" | "lot_regrouped" | "subject_retired";
+                fields: ("mpn" | "manufacturer" | "aliases" | "cross_references" | "resolution" | "match_notes")[];
+                proposal: components["schemas"]["ResearchIdentityV1"] | null;
+                withheld: "evidence_deleted" | "evidence_unchecked" | null;
             })[];
         };
         SessionBriefPage: {
@@ -17998,6 +18031,17 @@ export interface components {
                 /** @constant */
                 kind: "match";
                 match: components["schemas"]["MatchLot"];
+            } | {
+                /** @constant */
+                kind: "dropped_amendment";
+                /** @constant */
+                use: "context_only";
+                lot_id: string;
+                proposal_id: string;
+                stale_reason: "source_superseded" | "evidence_removed" | "answer_received" | "operator_correction" | "lot_regrouped" | "subject_retired";
+                fields: ("mpn" | "manufacturer" | "aliases" | "cross_references" | "resolution" | "match_notes")[];
+                proposal: components["schemas"]["ResearchIdentityV1"] | null;
+                withheld: "evidence_deleted" | "evidence_unchecked" | null;
             })[];
             next_page_token: string | null;
             newer: {

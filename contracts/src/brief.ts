@@ -9,7 +9,13 @@ import {
   EvidenceReadings,
   EvidenceRegion,
 } from './evidence-observations.ts'
-import { ExamineFactsV1, ExamineIdentityV2, ResearchIdentityV1 } from './processing.ts'
+import {
+  AmendedIdentityField,
+  ExamineFactsV1,
+  ExamineIdentityV2,
+  ProposalStaleReason,
+  ResearchIdentityV1,
+} from './processing.ts'
 import { SEAL_STATES, StockBatch, StockCondition, StockPackaging } from './capture-stock.ts'
 import type { ValueUse } from './value-outcome.ts'
 import { StepInstructionsText } from './step-instructions.ts'
@@ -21,7 +27,7 @@ const object = <T extends TProperties>(properties: T) =>
 /**
  * A session's brief: what it is given before it starts, sealed into its input. The shared
  * sections come first, then its stage's. The Match section holds the lot's Match state, or every
- * lot's for Examine.
+ * lot's for Examine, and for Examine and Research the amendments that left their identities.
  */
 export const BRIEF_SHARED_SECTIONS = ['batch', 'human', 'asked', 'evidence', 'match'] as const
 export const BRIEF_STAGE_SECTIONS = {
@@ -399,6 +405,32 @@ export const BriefVocabularyEntry = object({
 /** A lot's Match state: what it was searched with, what was found and what runs in which mode. */
 export const BriefMatchEntry = object({ kind: Type.Literal('match'), match: MatchLot })
 
+/**
+ * Examine and Research: an amendment Research made to a lot's identity that went stale, so it no
+ * longer counts towards it. Context for the next identity, never a source: nothing may cite it.
+ */
+export const BriefDroppedAmendmentEntry = object({
+  kind: Type.Literal('dropped_amendment'),
+  use: Type.Literal('context_only'),
+  lot_id: Id,
+  proposal_id: Id,
+  /** `evidence_removed` also covers an observation that left the lot. */
+  stale_reason: ProposalStaleReason,
+  /** What it gave the identity. */
+  fields: Type.Array(AmendedIdentityField, { maxItems: 6, uniqueItems: true }),
+  /** The amendment as published; null when `withheld` says why it is left out. */
+  proposal: Type.Union([ResearchIdentityV1, Type.Null()]),
+  /**
+   * Why what it said is left out: evidence it rests on was deleted, or it couldn't be fully checked
+   * whether that evidence was.
+   */
+  withheld: Type.Union([
+    Type.Literal('evidence_deleted'),
+    Type.Literal('evidence_unchecked'),
+    Type.Null(),
+  ]),
+})
+
 export const BriefEntry = Type.Union([
   BriefBatchEntry,
   BriefInstructionEntry,
@@ -419,6 +451,7 @@ export const BriefEntry = Type.Union([
   BriefVocabularyEntry,
   BriefKeepOutEntry,
   BriefMatchEntry,
+  BriefDroppedAmendmentEntry,
 ])
 
 export const BriefSections = Type.Array(

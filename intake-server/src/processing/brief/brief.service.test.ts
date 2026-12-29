@@ -45,6 +45,7 @@ describe('brief.service', () => {
       labels: new Map(media.evidence.map((item) => [item.id, item.label])),
       identities: [],
       matches: [],
+      dropped: [],
       targetContextId: capture.target_context_id,
     }
 
@@ -205,6 +206,7 @@ describe('brief.service', () => {
     labels: new Map([[IDS.ev1, 'Top photo']]),
     identities: [],
     matches: [],
+    dropped: [],
     targetContextId: IDS.ctx,
   })
 
