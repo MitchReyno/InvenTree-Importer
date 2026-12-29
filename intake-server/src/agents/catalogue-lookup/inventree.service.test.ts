@@ -140,6 +140,14 @@ describe('searching InvenTree for a parameter template', () => {
     assert.strictEqual(found.total, 4)
   })
 
+  test('is unusable when it lists one record twice, as another is then missing', async () => {
+    const failed = await searching([template('1'), template('1')]).catch((error: Error) => error)
+    assert.propertyVal(failed, 'message', 'lookup_list_repeats_a_record')
+    const { search } = companies({ Zilog: { rows: [company(1, 'Zilog'), company(1, 'Zilog')] } })
+    const twice = await search('Zilog').catch((error: Error) => error)
+    assert.propertyVal(twice, 'message', 'lookup_list_repeats_a_record')
+  })
+
   test('is unusable when a name or its units are longer than an answer holds', async () => {
     for (const more of [{ name: 'x'.repeat(257) }, { units: 'x'.repeat(257) }]) {
       const failed = await searching([template('1', more)]).catch((error: Error) => error)
@@ -157,7 +165,7 @@ describe('listing a category’s template links', () => {
       name: 'Memory',
       description: '',
       path: 'ICs/Memory',
-      parent_pk: null,
+      parent_pk: '5',
       structural: false,
     },
   }
@@ -220,6 +228,9 @@ describe('listing a category’s template links', () => {
   test('is not made when the list or the category can’t be read', async () => {
     const failure = (outcome: Promise<unknown>) => outcome.catch((error: Error) => error.message)
     assert.strictEqual(await failure(listing(null).links()), 'link_list_unavailable')
+    // As the fake's `list_duplicate_first` fault answers: one record twice, another lost.
+    const repeated = listing([link(1, '12'), link(1, '12')])
+    assert.strictEqual(await failure(repeated.links()), 'lookup_list_repeats_a_record')
     const unread = listing([link(1, '12')], { status: 'unavailable' })
     assert.strictEqual(await failure(unread.links()), 'category_read_unavailable')
   })

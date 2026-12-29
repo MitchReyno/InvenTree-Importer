@@ -56,6 +56,14 @@ const foundTemplate = (template: ListedTemplate): FoundTemplate => ({
   model_type: template.model_type,
 })
 
+/** A list that repeats a record has lost another, so it can't be given as the whole answer. */
+function unrepeated(found: Found): Found {
+  if (new Set(found.matches.map(({ pk }) => pk)).size < found.matches.length) {
+    throw new Error('lookup_list_repeats_a_record')
+  }
+  return found
+}
+
 /** Enough of a short name's matches to put those that agree with the full name first. */
 const WIDER_PAGE = 100
 
@@ -224,17 +232,18 @@ export function inventreeLookups({ catalogue, match, link }: LookupReaders) {
       template: foundTemplate(row.template),
       inherited: row.category !== category,
     }))
-    return {
+    return unrepeated({
       matches: [
         ...matches.filter(({ inherited }) => !inherited),
         ...matches.filter(({ inherited }) => inherited),
       ],
       total: listed.count,
-    }
+    })
   }
 
   return {
-    search: (kind: CatalogueSearchKindDto, query: string) => searches[kind](query),
+    search: async (kind: CatalogueSearchKindDto, query: string) =>
+      unrepeated(await searches[kind](query)),
     read: (kind: VocabularyKindDto, pk: string) => reads[kind](pk),
     links,
   }
