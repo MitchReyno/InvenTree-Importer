@@ -5,10 +5,12 @@ import {
   catalogueDraftTwin,
   companyDraftKey,
   isDraftReference,
+  manufacturersNamed,
   sameReference,
   sameValue,
   specReferenceLabel,
   type BatchRecordDto,
+  type CaptureObservationDto,
   type CaptureCatalogueDraftRecordDto,
   type CaptureEditDto,
   type CaptureReferenceDraftDto,
@@ -26,7 +28,7 @@ import {
 } from '@invimport/contracts'
 import { referenceChoice } from '#/capture/editor-model'
 import { batchHref } from '#/navigation/batch-route'
-import { companiesFor, mappingsFor, observed, partTemplates, referenceTo } from './model'
+import { mappingsFor, observed, partTemplates, referenceTo, type Observed } from './model'
 
 type Draft = CaptureCatalogueDraftRecordDto
 type Change = CaptureEditDto['change']
@@ -593,19 +595,23 @@ export function offerChange(
 /**
  * The manufacturer named `name` as a spec can reference it: an observed company, the batch's own
  * draft, or a new draft with the edit that creates it, sent on its own before the change using it.
+ * `pk` is the company the operator chose when several have the name.
  */
 export function manufacturerNamed(
   batch: CaptureSnapshotDto,
   name: string,
   newId: () => string,
-): { company: NonNullable<Spec['manufacturer']>['company']; create?: Change } {
-  // An agent's name may differ in case from the company InvenTree has, which it then is.
-  const key = name.trim().toLocaleLowerCase()
-  const known = companiesFor(batch, 'manufacturer').find(
-    (item) => item.label.trim().toLocaleLowerCase() === key,
-  )
-  if (known) {
-    return { company: referenceTo(known) }
+  pk?: string,
+):
+  | { company: NonNullable<Spec['manufacturer']>['company']; create?: Change; chosen?: true }
+  | { several: CaptureObservationDto[] } {
+  const named = manufacturersNamed(batch, name) as Observed<'company'>[]
+  if (named.length > 1) {
+    const chosen = named.find((item) => item.pk === pk)
+    return chosen ? { company: referenceTo(chosen), chosen: true } : { several: named }
+  }
+  if (named.length) {
+    return { company: referenceTo(named[0]) }
   }
   const planner = draftPlanner(batch, newId)
   const company = planner.use({ kind: 'manufacturer', value: { name } })

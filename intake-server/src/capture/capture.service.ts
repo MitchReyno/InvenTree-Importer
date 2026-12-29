@@ -59,7 +59,9 @@ import {
 import {
   RecordEditError,
   applyRecordChange,
+  editedManufacturer,
   isDraftReference,
+  manufacturersNamed,
   partSpecSupplierDraftId,
   pkOf,
   referenceKey,
@@ -82,7 +84,7 @@ import {
 import { requireCurrentTargetContext } from './target-context.service.ts'
 import type { CreationDefaults } from './batch-defaults.service.ts'
 import { canonical, canonicalRecord } from '@invimport/contracts/json'
-import { fail, type CaptureBinding } from './model.ts'
+import { ManufacturerAmbiguousError, fail, type CaptureBinding } from './model.ts'
 import { transaction } from '#/db/database.ts'
 import type { AnsweredFields } from '#/processing/value-notices.ts'
 import { validatePartSpec, PartSpecError } from './part-spec.ts'
@@ -1757,6 +1759,30 @@ export interface CaptureHooks {
   orderSettings?: OrderSettingsHook
 }
 
+/**
+ * The company an identity answer's name means, worked out again under the lock: a page can hold
+ * the batch without a company read since, as a read doesn't raise its revision.
+ */
+function checkNamedManufacturer(
+  capture: CaptureSnapshotDto,
+  { manufacturer_name: name }: FieldBasisDto,
+  change: CaptureEditDto['change'],
+) {
+  if (name === null) {
+    return
+  }
+  const named = manufacturersNamed(capture, name)
+  if (named.length > 1) {
+    throw new ManufacturerAmbiguousError(named.map(({ pk, label }) => ({ pk, name: label })))
+  }
+  const given = editedManufacturer(change)
+  const pk = given && !isDraftReference(given) ? given.pk : undefined
+  if (pk !== named[0]?.pk) {
+    // The page plans the answer again on the batch as it is now.
+    fail('revision_conflict', 412)
+  }
+}
+
 export function captureService(pool: Pool, config: Binding, hooks?: CaptureHooks) {
   const command = (
     action: string,
@@ -1789,6 +1815,7 @@ export function captureService(pool: Pool, config: Binding, hooks?: CaptureHooks
         fail('field_answers_unavailable', 409)
       }
       await hooks.checkFieldBasis(c, locked.snapshot, input.field_basis)
+      checkNamedManufacturer(locked.snapshot, input.field_basis, input.change)
     }
     const applied = await locked.apply(input)
     await tellValues(c, config, locked.snapshot, applied, answered)
@@ -1896,7 +1923,9 @@ export function captureService(pool: Pool, config: Binding, hooks?: CaptureHooks
         } else if (settings?.purchase_order) {
           fail('purchase_order_unavailable', 409)
         }
-        return applyEdit(c, id, key, locked, input, input.field_basis ? IDENTITY_FIELDS : [])
+        // A manufacturer drafted ahead of the answer carries its basis but answers nothing yet.
+        const answers = input.field_basis && editedManufacturer(change)
+        return applyEdit(c, id, key, locked, input, answers ? IDENTITY_FIELDS : [])
       })
     },
     /** A field question's answer, sent as the capture edit Review's Confirm sends for it. */

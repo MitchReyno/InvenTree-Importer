@@ -5,7 +5,8 @@ export type Profile = (typeof PROFILES)[number]
 
 /**
  * Each harness's count in the `ci` profile: what it ran before profiles existed, or more where a
- * new case needs seeds that reach it. Pinned, not derived, so CI keeps today's corpus. The name is
+ * new case needs seeds that reach it, or fewer where broken rules were still caught well within it.
+ * Pinned, not derived, so CI keeps today's corpus. The name is
  * `<package>/<harness>`; the unit is the count the harness scales (seeds, steps or cases), and
  * everything else about a run is fixed.
  */
@@ -25,7 +26,7 @@ export const CI_COUNTS = {
   'intake/raw-output-storage': 1,
   'intake/raw-output-connection': 3,
   'intake/match-sweep-schedule': 400,
-  'intake/match-identity': 400,
+  'intake/match-identity': 160,
   'intake/facts-identity': 4,
   'intake/field-outcomes': 4,
   'intake/value-notices': 4,

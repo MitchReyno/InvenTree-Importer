@@ -444,7 +444,7 @@ async function run(batch: Batch, events: Event[], trace: string[]) {
               tags: [],
             },
           },
-          { field_basis: { lot_id: lot.id, basis } },
+          { field_basis: { lot_id: lot.id, basis, manufacturer_name: null } },
         )
         const code = (sent.value as { code?: string }).code
         trace.push(`  ${sent.status} ${code ?? ''}`)
