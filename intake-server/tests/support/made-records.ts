@@ -24,6 +24,7 @@ export async function newRecordsBatch(records: NewRecords, instead?: Instead) {
   const [location] = plan.locations!
   const { name, description } = location!.spec
   /** The batch that plan was made from, with the location it drafts called `named`. */
+  // TODO(#1620): the snapshot contract would refuse this batch's settings and drafts.
   const batch = (named = name) =>
     ({
       ...captureSnapshot(),

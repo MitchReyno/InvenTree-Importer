@@ -33,48 +33,23 @@ const SCHEMA_KEYWORDS = [
 ]
 
 /** Keywords that resolve against a schema resource, or depend on evaluation across references. */
-const UNSUPPORTED_KEYWORDS = new RegExp(
-  `"(?:${[
-    '$ref',
-    '$id',
-    '$defs',
-    '$anchor',
-    '$dynamicRef',
-    '$dynamicAnchor',
-    '$recursiveRef',
-    '$recursiveAnchor',
-    '$vocabulary',
-    'definitions',
-    'unevaluatedProperties',
-    'unevaluatedItems',
-  ]
-    .map((keyword) => keyword.replace('$', '\\$'))
-    .join('|')})":`,
-)
+const UNSUPPORTED_KEYWORDS = [
+  '$ref',
+  '$id',
+  '$defs',
+  '$anchor',
+  '$dynamicRef',
+  '$dynamicAnchor',
+  '$recursiveRef',
+  '$recursiveAnchor',
+  '$vocabulary',
+  'definitions',
+  'unevaluatedProperties',
+  'unevaluatedItems',
+]
 
 function isSchemaObject(value: unknown): value is SchemaNode {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-/** Whether any direct sub-schema passes, told its keyword. Nothing is copied. */
-function someSubschema(schema: SchemaNode, test: (child: unknown, keyword: string) => boolean) {
-  const read = (keyword: string) =>
-    Object.prototype.propertyIsEnumerable.call(schema, keyword) ? schema[keyword] : undefined
-
-  return (
-    SCHEMA_MAP_KEYWORDS.some((keyword) => {
-      const members = read(keyword)
-      return isSchemaObject(members) && Object.values(members).some((child) => test(child, keyword))
-    }) ||
-    SCHEMA_LIST_KEYWORDS.some((keyword) => {
-      const members = read(keyword)
-      return Array.isArray(members) && members.some((child) => test(child, keyword))
-    }) ||
-    SCHEMA_KEYWORDS.some((keyword) => {
-      const child = read(keyword)
-      return isSchemaObject(child) && test(child, keyword)
-    })
-  )
 }
 
 /** A copy of `schema` with `change` applied to each direct sub-schema, told its keyword and parent. */
@@ -111,20 +86,13 @@ const PRIMITIVE_VALUE_OF: ((this: object) => unknown)[] = [
   String.prototype.valueOf,
   BigInt.prototype.valueOf,
 ]
-const BOXED_TAGS = ['[object Boolean]', '[object Number]', '[object String]']
 
 /**
  * True for a boxed boolean, number, string or bigint, whatever its prototype: `JSON.stringify`
- * reads the boxed value from an internal slot. `Object.prototype.toString` tells the first three by
- * that slot, unless a `toStringTag` hides it, and only `valueOf` tells a bigint. Each `valueOf`
- * throws for every other object, which is slow, so the first three are asked only when hidden.
+ * reads the boxed value from an internal slot, which only that type's `valueOf` accepts.
  */
 function isBoxedPrimitive(value: object) {
-  const hidden = Symbol.toStringTag in value
-  if (!hidden && BOXED_TAGS.includes(Object.prototype.toString.call(value))) {
-    return true
-  }
-  return (hidden ? PRIMITIVE_VALUE_OF : [BigInt.prototype.valueOf]).some((valueOf) => {
+  return PRIMITIVE_VALUE_OF.some((valueOf) => {
     try {
       valueOf.call(value)
       return true
@@ -134,12 +102,19 @@ function isBoxedPrimitive(value: object) {
   })
 }
 
-/** Whether objects inherit a `toJSON` or a sub-schema keyword, which could change any schema read. */
-function inheritsSchemaKeys() {
-  const keywords = [...SCHEMA_MAP_KEYWORDS, ...SCHEMA_LIST_KEYWORDS, ...SCHEMA_KEYWORDS]
-  return (
-    'toJSON' in Array.prototype || ['toJSON', ...keywords].some((key) => key in Object.prototype)
-  )
+/** Objects already found plain in one rewrite. */
+interface PlainCache {
+  has(value: object): boolean
+  add(value: object): unknown
+}
+
+/**
+ * Whether `Object.prototype` or `Array.prototype` has a `toJSON`, found without calling it. Only
+ * `JSON.stringify` honours such a hook, and the hook may differ from call to call, so neither
+ * cache can be trusted while one is present.
+ */
+function inheritedToJson() {
+  return 'toJSON' in Object.prototype || 'toJSON' in Array.prototype
 }
 
 /**
@@ -149,11 +124,7 @@ function inheritsSchemaKeys() {
  * would serialise like `{}` and `Array(1)` like `[null]` while validating differently, and a cycle, such as an example that refers to its
  * parent, could not be walked at all.
  */
-function isJsonData(
-  value: unknown,
-  plain: WeakSet<object>,
-  path: Set<object> = new Set(),
-): boolean {
+function isJsonData(value: unknown, plain: PlainCache, path: Set<object> = new Set()): boolean {
   if (value === null || typeof value === 'string' || typeof value === 'boolean') {
     return true
   }
@@ -170,8 +141,7 @@ function isJsonData(
   const isArray = Array.isArray(value)
   if (
     Object.getPrototypeOf(value) !== (isArray ? Array.prototype : Object.prototype) ||
-    // An array has no such slot.
-    (!isArray && isBoxedPrimitive(value))
+    isBoxedPrimitive(value)
   ) {
     return false
   }
@@ -208,9 +178,13 @@ function isJsonData(
  * must not change while one rewrite runs. TypeBox reuses objects across contracts, and each
  * nested fragment would otherwise be serialised again at every enclosing level. It reads the
  * data directly, so it assumes ordinary objects: a proxy could expose a `toJSON` through its
- * `get` trap that only `JSON.stringify` would call.
+ * `get` trap that only `JSON.stringify` would call. With an inherited `toJSON` (`hooked`), it is
+ * `JSON.stringify` itself.
  */
-function serialiser(): (value: unknown) => string {
+function serialiser(hooked: boolean): (value: unknown) => string {
+  if (hooked) {
+    return (value) => JSON.stringify(value)
+  }
   const forms = new WeakMap<object, string>()
 
   function serialise(value: unknown): string {
@@ -244,26 +218,22 @@ function serialiser(): (value: unknown) => string {
   return serialise
 }
 
-/** What one rewrite has found of each schema. */
-class Findings {
-  readonly plain = new WeakSet<object>()
-  readonly serialise = serialiser()
-  readonly nodeKeywords = new WeakMap<SchemaNode, boolean>()
-  readonly structured = new WeakMap<SchemaNode, boolean>()
-  readonly walks = new WeakMap<SchemaNode, number>()
-}
-
 /**
  * Whether a contract can be rewritten: it is plain JSON data, and avoids every keyword whose
  * meaning could change once a fragment moves.
  */
-function supported(schema: unknown, findings: Findings): boolean {
-  if (!isJsonData(schema, findings.plain)) {
+function supported(
+  schema: unknown,
+  plain: PlainCache,
+  serialise: (value: unknown) => string,
+): boolean {
+  if (!isJsonData(schema, plain)) {
     return false
   }
+  const serialised = serialise(schema)
   return (
-    !UNSUPPORTED_KEYWORDS.test(findings.serialise(schema)) &&
-    !usesNodeKeyword(schema as SchemaNode, findings)
+    UNSUPPORTED_KEYWORDS.every((keyword) => !serialised.includes(`"${keyword}":`)) &&
+    !usesNodeKeyword(schema as SchemaNode)
   )
 }
 
@@ -274,14 +244,17 @@ function supported(schema: unknown, findings: Findings): boolean {
  */
 const NODE_KEYWORDS = ['dependencies', '$schema']
 
-function usesNodeKeyword(schema: SchemaNode, findings: Findings): boolean {
-  let found = findings.nodeKeywords.get(schema)
-  if (found === undefined) {
-    found =
-      NODE_KEYWORDS.some((keyword) => Object.hasOwn(schema, keyword)) ||
-      someSubschema(schema, (child) => isSchemaObject(child) && usesNodeKeyword(child, findings))
-    findings.nodeKeywords.set(schema, found)
+function usesNodeKeyword(schema: SchemaNode): boolean {
+  if (NODE_KEYWORDS.some((keyword) => Object.hasOwn(schema, keyword))) {
+    return true
   }
+  let found = false
+  mapSubschemas(schema, (child) => {
+    if (!found && isSchemaObject(child) && usesNodeKeyword(child)) {
+      found = true
+    }
+    return child
+  })
   return found
 }
 
@@ -302,6 +275,8 @@ const BRANCH_KEYWORDS = new Set([
   'propertyNames',
 ])
 
+const structuredData = new WeakMap<SchemaNode, boolean>()
+
 function isStructured(value: unknown): boolean {
   return typeof value === 'object' && value !== null
 }
@@ -311,17 +286,18 @@ function isStructured(value: unknown): boolean {
  * compares those by deep equality, which an identical object passes at once but an equal copy
  * from another fragment may not, so such fragments are never merged.
  */
-function holdsStructuredData(schema: SchemaNode, findings: Findings): boolean {
-  let found = findings.structured.get(schema)
+function holdsStructuredData(schema: SchemaNode): boolean {
+  let found = structuredData.get(schema)
   if (found === undefined) {
     found =
-      isStructured(schema.const) ||
-      (Array.isArray(schema.enum) && schema.enum.some(isStructured)) ||
-      someSubschema(
-        schema,
-        (child) => isSchemaObject(child) && holdsStructuredData(child, findings),
-      )
-    findings.structured.set(schema, found)
+      isStructured(schema.const) || (Array.isArray(schema.enum) && schema.enum.some(isStructured))
+    mapSubschemas(schema, (child) => {
+      if (!found && isSchemaObject(child) && holdsStructuredData(child)) {
+        found = true
+      }
+      return child
+    })
+    structuredData.set(schema, found)
   }
   return found
 }
@@ -341,17 +317,12 @@ function definesWhatItRequires(schema: SchemaNode): boolean {
  * describe other values, can still be shared. Ajv also picks how to
  * compare `uniqueItems` from the item schema's type, so `items` under it stays inline.
  */
-function shareableAt(
-  schema: SchemaNode,
-  keyword: string,
-  parent: SchemaNode,
-  findings: Findings,
-): boolean {
+function shareableAt(schema: SchemaNode, keyword: string, parent: SchemaNode): boolean {
   if (
     !('type' in schema) ||
     'patternProperties' in schema ||
     !definesWhatItRequires(schema) ||
-    holdsStructuredData(schema, findings)
+    holdsStructuredData(schema)
   ) {
     return false
   }
@@ -361,36 +332,28 @@ function shareableAt(
   return !(keyword === 'items' && parent.uniqueItems === true)
 }
 
-/**
- * How often each shareable sub-schema appears, keyed by its serialised form, exact only up to two.
- * Contracts share sub-schema objects, and a third walk of one would count what two have.
- */
-function countShareable(schemas: SchemaNode[], findings: Findings): Map<string, number> {
-  const { serialise, walks } = findings
+/** How often each shareable sub-schema appears, keyed by its serialised form. */
+function countShareable(
+  schemas: SchemaNode[],
+  serialise: (value: unknown) => string,
+): Map<string, number> {
   const counts = new Map<string, number>()
 
-  function visit(parent: SchemaNode) {
-    const walked = walks.get(parent) ?? 0
-    if (walked === 2) {
-      return
+  function visit(schema: unknown, keyword: string, parent: SchemaNode): unknown {
+    if (!isSchemaObject(schema)) {
+      return schema
     }
-    walks.set(parent, walked + 1)
-    someSubschema(parent, (schema, keyword) => {
-      if (isSchemaObject(schema)) {
-        const key = serialise(schema)
-        if (
-          key.length >= MIN_SHARED_SCHEMA_CHARACTERS &&
-          shareableAt(schema, keyword, parent, findings)
-        ) {
-          counts.set(key, (counts.get(key) ?? 0) + 1)
-        }
-        visit(schema)
-      }
-      return false
-    })
+    const key = serialise(schema)
+    if (key.length >= MIN_SHARED_SCHEMA_CHARACTERS && shareableAt(schema, keyword, parent)) {
+      counts.set(key, (counts.get(key) ?? 0) + 1)
+    }
+    mapSubschemas(schema, visit)
+    return schema
   }
 
-  schemas.forEach(visit)
+  for (const schema of schemas) {
+    mapSubschemas(schema, visit)
+  }
   return counts
 }
 
@@ -406,16 +369,14 @@ function countShareable(schemas: SchemaNode[], findings: Findings): Map<string, 
  * from the inlined schema.
  */
 export function sharedValidationSchemas(schemas: Record<string, unknown>): SharedValidationSchemas {
-  if (inheritsSchemaKeys()) {
-    return { schemas: {}, shared: [] }
-  }
-  const findings = new Findings()
-  const { serialise } = findings
+  const hooked = inheritedToJson()
+  const plain: PlainCache = hooked ? { has: () => false, add: (value) => value } : new WeakSet()
+  const serialise = serialiser(hooked)
   // A contract registered under two names is compiled, and so counted, once for each.
   const eligible = Object.values(schemas).filter(
-    (schema): schema is SchemaNode => isSchemaObject(schema) && supported(schema, findings),
+    (schema): schema is SchemaNode => isSchemaObject(schema) && supported(schema, plain, serialise),
   )
-  const counts = countShareable(eligible, findings)
+  const counts = countShareable(eligible, serialise)
   const rewritable = new Set(eligible)
   // Keyed by serialised form; ids are numbered in discovery order, which is deterministic for a
   // given registry and needs no hashing, so the module also runs in the browser.
@@ -437,7 +398,7 @@ export function sharedValidationSchemas(schemas: Record<string, unknown>): Share
       return schema
     }
     const serialised = serialise(schema)
-    if ((counts.get(serialised) ?? 0) > 1 && shareableAt(schema, keyword, parent, findings)) {
+    if ((counts.get(serialised) ?? 0) > 1 && shareableAt(schema, keyword, parent)) {
       return share(schema, serialised)
     }
     return mapSubschemas(schema, rewrite)

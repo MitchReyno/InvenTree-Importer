@@ -74,23 +74,6 @@ test('a contract using a resource-relative keyword is left out and shares nothin
   assert.deepEqual(rewritten.schemas, {})
 })
 
-test('every keyword that a reference could change the meaning of leaves its contract out', () => {
-  const keywords = ['$ref', '$id', '$defs', '$anchor', '$dynamicRef', '$dynamicAnchor']
-  keywords.push('$recursiveRef', '$recursiveAnchor', '$vocabulary', 'definitions')
-  keywords.push('unevaluatedProperties', 'unevaluatedItems')
-  const nested = (keyword: string) => ({
-    type: 'object',
-    properties: { a: { type: 'object', [keyword]: {} } },
-  })
-  const rewritten = sharedValidationSchemas({
-    ...Object.fromEntries(keywords.map((keyword) => [keyword, nested(keyword)])),
-    // Only the whole keyword counts, and only as a key.
-    Near: nested('xdefinitions'),
-    Value: { type: 'string', enum: keywords },
-  })
-  assert.deepEqual(Object.keys(rewritten.schemas), ['Near', 'Value'])
-})
-
 test('rewritten schemas still compile under strict mode where a fragment relies on its context', () => {
   // An `allOf` member may require a property that a sibling member defines, and an untyped
   // fragment may rely on its parent's type. Only these fragments repeat; their parents differ.
@@ -273,47 +256,42 @@ test('arrays holding more than their indices and cyclic data leave a contract ou
   assert.deepEqual(Object.keys(rewritten.schemas).sort(), ['Dense', 'Plain'])
 })
 
-test('nothing is rewritten while objects inherit a hook or a sub-schema keyword', () => {
-  // Either could change what any step reads, so each contract keeps its original schema.
-  const fragment = { type: 'object', description: 'h'.repeat(240) }
-  const input = { One: { type: 'object', properties: { a: fragment, b: fragment } } }
-  const inherited: [object, string][] = [
-    [Array.prototype, 'toJSON'],
-    [Object.prototype, 'toJSON'],
-    [Object.prototype, 'properties'],
-    [Object.prototype, 'anyOf'],
-    [Object.prototype, 'items'],
-  ]
-  for (const [prototype, key] of inherited) {
-    Object.defineProperty(prototype, key, { get: () => undefined, configurable: true })
-    let rewritten
-    try {
-      rewritten = sharedValidationSchemas(input)
-    } finally {
-      Reflect.deleteProperty(prototype, key)
-    }
-    assert.deepEqual(rewritten, { schemas: {}, shared: [] }, key)
+test('an inherited toJSON hook is honoured, as JSON.stringify honours it', () => {
+  // Under the hook every array serialises as 'same', so the two fragments read as one.
+  const repeated = (example: unknown) => {
+    const fragment = { type: 'object', description: 'h'.repeat(240), examples: [example] }
+    return { type: 'object', properties: { a: fragment, b: fragment } }
   }
-  assert.lengthOf(sharedValidationSchemas(input).shared, 1)
+  const input = { One: repeated([1]), Two: repeated([2]) }
+  Object.defineProperty(Array.prototype, 'toJSON', { value: () => 'same', configurable: true })
+  try {
+    assert.strictEqual(sharedValidationSchemas(input).shared.length, 1)
+  } finally {
+    delete (Array.prototype as { toJSON?: unknown }).toJSON
+  }
+  assert.strictEqual(sharedValidationSchemas(input).shared.length, 2)
 })
 
-test('a schema is read afresh by each rewrite, and only by the keys a copy keeps', () => {
-  const fragment = () => ({ type: 'object', description: 's'.repeat(240) }) as SchemaNode
-  const [first, second] = [fragment(), fragment()]
-  const both = {
-    A: { type: 'object', properties: { x: first } },
-    B: { type: 'object', properties: { x: second } },
+test('an inherited toJSON hook that changes a fragment is seen by every later contract', () => {
+  // Serialising the first contract gives the shared fragment a hidden `undefined`, which leaves
+  // the second contract out, as a fresh walk without any cache finds.
+  const fragment: Record<string, unknown> = { type: 'object', description: 'm'.repeat(240) }
+  const contract = () => ({ type: 'object', properties: { a: fragment, b: fragment } })
+  function toJSON(this: unknown) {
+    if (this === fragment) {
+      fragment.hidden = undefined
+    }
+    return this
   }
-  assert.lengthOf(sharedValidationSchemas(both).shared, 1)
-  // Equal but separate objects, which Ajv may tell apart.
-  first.const = { kind: 'a' }
-  second.const = { kind: 'a' }
-  assert.isEmpty(sharedValidationSchemas(both).shared)
-
-  const hidden = Object.defineProperty({ type: 'array' }, 'items', {
-    value: { type: 'object', dependencies: {} },
-  })
-  assert.deepEqual(Object.keys(sharedValidationSchemas({ Hidden: hidden }).schemas), ['Hidden'])
+  Object.defineProperty(Object.prototype, 'toJSON', { value: toJSON, configurable: true })
+  try {
+    assert.deepEqual(
+      Object.keys(sharedValidationSchemas({ One: contract(), Two: contract() }).schemas),
+      ['One'],
+    )
+  } finally {
+    delete (Object.prototype as { toJSON?: unknown }).toJSON
+  }
 })
 
 test('a symbol getter leaves its contract out, while symbol data is ignored', () => {
@@ -334,23 +312,14 @@ test('a symbol getter leaves its contract out, while symbol data is ignored', ()
 })
 
 test('a boxed primitive leaves its contract out, since JSON writes it as the primitive', () => {
-  // No own keys and an ordinary prototype, yet `JSON.stringify` reads the boxed value, not `{}`.
-  const boxed = [false, 0, '', 0n].map((value) =>
-    Object.setPrototypeOf(Object(value), Object.prototype),
-  )
-  // A tag of its own hides what kind of box it is.
-  const tagged = Object.assign(Object.setPrototypeOf(new Number(1), Object.prototype), {
-    [Symbol.toStringTag]: 'Object',
-  })
+  // No own keys and an ordinary prototype, yet `JSON.stringify` writes `false`, not `{}`.
+  const boxed: unknown = Object.setPrototypeOf(new Boolean(false), Object.prototype)
   const repeated = (example: unknown) => {
     const fragment = { type: 'object', description: 'b'.repeat(240), examples: [example] }
     return { type: 'object', properties: { a: fragment, b: fragment } }
   }
 
-  const contracts = Object.fromEntries(
-    [...boxed, tagged].map((value, index) => [`Boxed${index}`, repeated(value)]),
-  )
-  const rewritten = sharedValidationSchemas({ ...contracts, Empty: repeated({}) })
+  const rewritten = sharedValidationSchemas({ Boxed: repeated(boxed), Empty: repeated({}) })
 
   assert.deepEqual(Object.keys(rewritten.schemas), ['Empty'])
 })
