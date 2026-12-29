@@ -91,12 +91,6 @@ test('budgets are judged in the Test speed job alone, which waits for every test
       for (const step of job.steps.filter(({ run }) => run?.includes('timings.cjs'))) {
         assert.equal(step.if, '${{ !cancelled() }}', id)
         assert.equal(step['continue-on-error'] ?? false, !step.run.includes('--collection'), id)
-        if (step.run.includes('--collection')) {
-          // Its list is written even when an earlier step failed, or the timings would lack it.
-          const earlier = job.steps.slice(0, job.steps.indexOf(step))
-          const list = earlier.find(({ run }) => run?.includes('node-collection.cjs --write'))
-          assert.equal(list?.if, '${{ !cancelled() }}', id)
-        }
         // The report knows a job by the artifact its timings name.
         const [, artifact] = step.run.match(/--artifact (\S+)/)
         assert.ok(

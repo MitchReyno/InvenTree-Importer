@@ -372,6 +372,7 @@ const {
   planRuns,
   projectArguments,
   selectedRuns,
+  timeProjects,
 } = require('../test-budgets/vitest-projects.cjs')
 const { PROJECTS } = require('../test-placement/vitest-collection.cjs')
 
@@ -477,7 +478,10 @@ test('a frontend project whose run ended without a report is named', (t) => {
   const paths = writeInputs(t, {
     'vitest.json': { testResults: [VITEST.testResults[1]] },
     'projects.json': [...VITEST_PROJECTS, { file: 'src/a.test.tsx', projectName: 'component' }],
-    'elapsed.json': { 'frontend unit-dom': 3, 'frontend feature': 20 },
+    'elapsed.json': {
+      elapsed: { 'frontend unit-dom': 3, 'frontend feature': 20 },
+      failed: ['frontend unit-dom'],
+    },
   })
   const { missing } = timingsOf([
     ...['--vitest', `frontend=${paths['vitest.json']}`],
@@ -492,7 +496,7 @@ test('the command writes every file and test, and fails only for a collected fil
   const paths = writeInputs(t, {
     'collection.json': COLLECTION,
     'test-kit.json': vitestReport([[`test-kit/${VITEST_FILE}`, 500]]),
-    'elapsed.json': { 'test-kit test:unit': 900 },
+    'elapsed.json': { elapsed: { 'test-kit test:unit': 900 }, failed: ['test-kit test:unit'] },
   })
   // As when a job failed before it made its report directory.
   const output = join(dirname(paths['elapsed.json']), 'reports/speed.json')
@@ -517,6 +521,7 @@ test('the command writes every file and test, and fails only for a collected fil
   assert.equal(slow.status, 0, slow.stderr)
   assert.equal(read().artifact, 'test-speed-a')
   assert.deepEqual(read().elapsed, { 'test-kit test:unit': 900 })
+  assert.deepEqual(read().failedRuns, ['test-kit test:unit'])
   assert.deepEqual(read().files[0].tests, [{ name: 'a case', seconds: 500 }])
 
   const short = command(
@@ -722,10 +727,10 @@ test('a package is as slow as its slowest-changing group, so one slowed group lo
     'b unit': 3,
     'c test:unit': 2.5,
   })
-  // So is a whole run in a job that lacks a report, since one that ended early has a short time.
-  const short = evaluate(group('a', 2), { 'c test:unit': 0.3 }, GROUPED_BUDGETS, [], reference, {
-    missing: ['reports/c.xml'],
-  })
+  // So is a whole run that failed, since one that ended early has a short time.
+  const short = evaluate(group('a', 2), { 'c test:unit': 0.3 }, GROUPED_BUDGETS, [], reference, [
+    'c test:unit',
+  ])
   assert.equal(short.runSpeed.a, 2)
 })
 
@@ -765,7 +770,7 @@ test('a new reference keeps the budgets as strict, and takes in new files', () =
   )
   assert.throws(
     () => nextReference('frontend', [{ files: files.slice(6) }], runSpeed, reference),
-    /too few of frontend component's reference files/,
+    /too few of frontend component's reference times/,
   )
   assert.throws(() => nextReference('backend', [], runSpeed, reference), /no speed groups/)
 
@@ -786,13 +791,14 @@ test('a job whose test kit run ended early is not judged by that run’s time', 
   const { files } = packagesRun(1)
   // Its Vitest run failed, so its node:test run never started.
   const elapsed = { 'test-kit test:unit': 0.8, [CONTRACTS_GATE]: 64 }
-  const job = (absent) => ({ 'test-speed-intake-packages': { files, elapsed, ...absent } })
-  const over = (absent) =>
-    reportOn(t, job(absent), { suites: ['intake'], ...CHECKED_IN }).violations
-  assert.deepEqual(over({ missing: ['test-reports/test-kit.xml'] }), [])
-  // As when a report was written without one of the files collected for it.
-  assert.deepEqual(over({ unreported: ['test-kit/src/owned.test.ts: no row'] }), [])
-  assert.equal(over({}).length, 1)
+  const over = (failedRuns) =>
+    reportOn(
+      t,
+      { 'test-speed-intake-packages': { files, elapsed, failedRuns } },
+      { suites: ['intake'], ...CHECKED_IN },
+    ).violations
+  assert.deepEqual(over(['test-kit test:unit']), [])
+  assert.equal(over([]).length, 1)
 })
 
 test('a file that failed tells no speed, whichever runner reports it', () => {
@@ -816,8 +822,7 @@ test('a file that failed tells no speed, whichever runner reports it', () => {
   const features = readVitest(report, 'frontend', projects)
   assert.ok(features.every((file) => file.failed))
   const others = ['frontend unit', 'frontend unit-dom'].flatMap((group) => filesOf(group, 1.5))
-  // The scripts run is left out as well: the job had a failure, and its time may be short.
-  const result = judge([...others, ...features], { 'frontend unit': 9.4, 'frontend scripts': 0.4 })
+  const result = judge([...others, ...features], { 'frontend unit': 9.4 })
   assert.deepEqual(Object.keys(result.speedGroups.frontend), ['frontend unit', 'frontend unit-dom'])
   assert.deepEqual(result.violations, [])
 
@@ -891,27 +896,53 @@ test('a new reference takes in one group that changed, slower or quicker, and ke
     assert.deepEqual(nextReference('a', runs, runSpeed, reference), expected)
   }
 
-  // A job that failed may lack a group, and one that changed would then pass for the runner's speed.
+  // Without a group the job ran, one that changed would pass for the runner's speed.
   const whole = { files: [...group('a', 1), ...group('b', 1)], elapsed: { 'c test:unit': 2 } }
-  const [first, ...rest] = whole.files
-  for (const incomplete of [
-    { ...whole, missing: ['reports/c.xml'] },
-    { ...whole, unreported: ['c/src/a.test.ts: no row'] },
-    { ...whole, files: [{ ...first, failed: true }, ...rest] },
-  ]) {
+  for (const absent of [{ failedRuns: ['c test:unit'] }, { missing: ['reports/b.json'] }]) {
     assert.throws(
-      () => nextReference('a', [whole, incomplete], runSpeed, reference),
-      /use runs whose tests all passed/,
+      () => nextReference('a', [whole, { ...whole, ...absent }], runSpeed, reference),
+      /a run did not finish (c test:unit|reports\/b\.json); use runs that passed/,
     )
   }
-  // So may one that passed, when a group skipped most of its files.
   const skippedOne = whole.files.map((file) =>
     file.file === group('b', 1)[0].file ? { ...file, seconds: 0 } : file,
   )
   assert.throws(
     () => nextReference('a', [whole, { ...whole, files: skippedOne }], runSpeed, reference),
-    /too few of b unit's reference files/,
+    /too few of b unit's reference times/,
   )
+})
+
+test('a group that became quick keeps its files in a new reference', () => {
+  const group = (pkg, seconds) =>
+    timedFiles(pkg, 5, seconds).map((file) => ({ ...file, kind: 'unit' }))
+  const reference = {
+    ...referenceAt(0.3, group('a', 1), 'a unit'),
+    ...referenceAt(1, group('b', 1), 'b unit'),
+    'c test:unit': 2,
+  }
+  const quickNew = { ...group('a', 0.05)[0], file: 'a/src/new.test.ts' }
+  const run = {
+    files: [...group('a', 0.05), quickNew, ...group('b', 1)],
+    elapsed: { 'c test:unit': 2 },
+  }
+  const next = nextReference('a', [run], GROUPED_BUDGETS.runSpeed, reference)
+  assert.deepEqual(next['a unit'], referenceAt(0.05, group('a', 1), 'a unit')['a unit'])
+})
+
+test('each frontend project is timed, and named when its command failed or left no report', (t) => {
+  const paths = writeInputs(t, { 'whole.json': { testResults: [] } })
+  const outcomes = {
+    unit: { status: 0, reportFile: paths['whole.json'] },
+    // A worker that crashed may still leave a report, without the files it never reached.
+    scripts: { status: 1, reportFile: paths['whole.json'] },
+    policy: { status: 0, reportFile: '/nonexistent/report.json' },
+  }
+  const planned = Object.keys(outcomes).map((project) => [project])
+  const { elapsed, failed, reports } = timeProjects(planned, ([project]) => outcomes[project])
+  assert.deepEqual(Object.keys(elapsed), ['frontend unit', 'frontend scripts', 'frontend policy'])
+  assert.deepEqual(failed, ['frontend scripts', 'frontend policy'])
+  assert.equal(reports.length, 2)
 })
 
 test('renaming moved files in the reference lets it be refreshed', () => {

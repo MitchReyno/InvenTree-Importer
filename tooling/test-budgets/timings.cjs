@@ -16,7 +16,8 @@
 //                                               every file the list gives a named package must have
 //                                               a row in that package's report from its own runner;
 //                                               the list is node-collection.cjs's
-//     [--elapsed-file <elapsed.json>]           whole runs, start to finish, as { gate: seconds }
+//     [--elapsed-file <elapsed.json>]           whole runs, start to finish, as
+//                                               { elapsed: { gate: seconds }, failed: [gate] }
 //
 // Fails only for a collected file of a named package that no report of its runner lists.
 
@@ -317,8 +318,10 @@ function measure(options) {
       ? unreportedFiles(readCollection(options.collection), options.packages, files, reportsRead)
       : ['no collection list, so no file can be shown to have run']
   }
-  const elapsed =
-    options.elapsedFile && existsSync(options.elapsedFile) ? readJson(options.elapsedFile) : {}
+  const { elapsed, failed: failedRuns } =
+    options.elapsedFile && existsSync(options.elapsedFile)
+      ? readJson(options.elapsedFile)
+      : { elapsed: {}, failed: [] }
   const unfinished = Object.entries(options.vitestProjects)
     .filter(([, path]) => existsSync(path))
     .flatMap(([packageName, path]) =>
@@ -328,6 +331,7 @@ function measure(options) {
     artifact: options.artifact,
     files,
     elapsed,
+    failedRuns,
     missing: [...missing.map(reportName), ...unfinished],
     unreported,
   }

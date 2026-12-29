@@ -60,11 +60,6 @@ function finished(file) {
   return !file.failed && file.seconds > 0
 }
 
-/** Whether every run of a job finished: it left every report and file, and failed none. */
-function everyRunFinished({ files, missing = [], unreported = [] }) {
-  return missing.length + unreported.length === 0 && !files.some((file) => file.failed)
-}
-
 /**
  * How many times slower than the reference each group ran, for the groups with enough to go by.
  *
@@ -73,17 +68,14 @@ function everyRunFinished({ files, missing = [], unreported = [] }) {
  * number is a whole run's elapsed time over that number, which start-up dominates in a run of a few
  * quick tests.
  *
- * Only finished work tells a speed: a file must have passed, and a whole run counts only in a job
- * that left every report and file, and failed none.
+ * Only finished work tells a speed, so a file or a whole run that failed does not count.
  */
-function groupSpeeds(groups, timings, reference, minimumFiles) {
+function groupSpeeds(groups, { files, elapsed = {}, failedRuns = [] }, reference, minimumFiles) {
   const speeds = {}
-  const { files, elapsed = {} } = timings
-  const wholeRunsCount = everyRunFinished(timings)
   for (const group of groups) {
     const base = reference[group]
     if (typeof base === 'number') {
-      if (wholeRunsCount && elapsed[group] !== undefined) {
+      if (elapsed[group] !== undefined && !failedRuns.includes(group)) {
         speeds[group] = elapsed[group] / base
       }
       continue
@@ -147,15 +139,15 @@ function elapsedLimit(gate, budgets, runSpeed) {
 }
 
 /**
- * Evaluates files and gates against budgets; returns rows, violations and summaries. `absent`
- * holds the job's `missing` reports and `unreported` files, when it has any.
+ * Evaluates files and gates against budgets; returns rows, violations and summaries. `failedRuns`
+ * names the elapsed runs whose command failed.
  */
-function evaluate(files, elapsed, budgets, allow, reference, absent = {}) {
+function evaluate(files, elapsed, budgets, allow, reference, failedRuns = []) {
   const violations = []
   const notices = []
   const enforced = new Set(budgets.enforced ?? [])
   const { factors: runSpeed, groups: speedGroups } = runSpeedFactors(
-    { files, elapsed, ...absent },
+    { files, elapsed, failedRuns },
     budgets.runSpeed,
     reference,
   )
@@ -381,14 +373,14 @@ function run(argv) {
       absent.push(`${job}: no timings could be read; see that job for why`)
       continue
     }
-    const { files, elapsed, missing, unreported } = own
+    const { files, elapsed, failedRuns, missing } = own
     absent.push(...missing.map((name) => `${job}: no report for \`${name}\``))
     // Each job had a runner of its own, so its speed is told from its own files alone.
     jobs.push({
       job,
       files,
       elapsed,
-      result: evaluate(files, elapsed, budgets, allow, reference, { missing, unreported }),
+      result: evaluate(files, elapsed, budgets, allow, reference, failedRuns),
     })
   }
   const violations = jobs.flatMap(({ result }) => result.violations)
@@ -412,7 +404,6 @@ function run(argv) {
 module.exports = {
   SUITES,
   evaluate,
-  everyRunFinished,
   finished,
   percentile,
   run,

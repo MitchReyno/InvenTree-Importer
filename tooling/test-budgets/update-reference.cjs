@@ -5,24 +5,21 @@
 //
 // Usage: node tooling/test-budgets/update-reference.cjs <package> <speed.json>...
 //
-// Each report is a job's `test-speed-*` artifact, from a job whose timed tests all passed. Give several, slow and fast, of every job that
-// runs the package's speed groups. A run's times are divided by its speed under the present
+// Each report is a job's `test-speed-*` artifact, from a job whose tests passed. Give several, slow
+// and fast, of every job that runs the package's speed groups. A run's times are divided by its speed under the present
 // reference, so the new one is at the same scale: a group that changed no longer sets
 // the limits of the others.
 
 const { existsSync, readFileSync, writeFileSync } = require('node:fs')
 const { join } = require('node:path')
-const {
-  everyRunFinished,
-  finished,
-  percentile,
-  runSpeedFactors,
-  speedGroup,
-} = require('./report.cjs')
+const { finished, percentile, runSpeedFactors, speedGroup } = require('./report.cjs')
 
 const REFERENCE = join(__dirname, 'reference.json')
 const BUDGETS = join(__dirname, 'budgets.json')
-/** A quicker file's time says more of the machine's jitter than of its speed. */
+/**
+ * A quicker file's time says more of the machine's jitter than of its speed. One already in the
+ * reference stays, so a change that makes a group quicker does not leave it too few files.
+ */
 const MINIMUM_SECONDS = 0.1
 
 const inRepository = (file) => existsSync(join(__dirname, '../..', file))
@@ -37,8 +34,9 @@ function median(values) {
  * quicker then takes a new reference, and the others keep theirs.
  */
 function timesAtReferenceSpeed(run, packageName, runSpeed, reference) {
-  if (!everyRunFinished(run)) {
-    throw new Error('a run failed a test or left a report out; use runs whose tests all passed')
+  const unfinished = [...(run.failedRuns ?? []), ...(run.missing ?? [])]
+  if (unfinished.length > 0) {
+    throw new Error(`a run did not finish ${unfinished[0]}; use runs that passed`)
   }
   const speeds = runSpeedFactors(run, runSpeed, reference).groups[packageName]
   const groups = runSpeed.groups[packageName]
@@ -47,7 +45,7 @@ function timesAtReferenceSpeed(run, packageName, runSpeed, reference) {
   const unmeasured = groups.filter((group) => ran.has(group) && speeds?.[group] === undefined)
   if (speeds === undefined || unmeasured.length > 0) {
     throw new Error(
-      `a run has too few of ${unmeasured[0] ?? packageName}'s reference files to tell its speed; use runs from before they were removed or skipped`,
+      `a run has too few of ${unmeasured[0] ?? packageName}'s reference times to tell its speed; use runs from before they were removed or skipped`,
     )
   }
   const speed = percentile(Object.values(speeds), 0.5)
@@ -105,7 +103,10 @@ function nextReference(packageName, runs, runSpeed, reference, exists = inReposi
       [...times]
         .map(([file, seconds]) => [file, median(seconds)])
         .concat(unfinished)
-        .filter(([, seconds]) => seconds >= MINIMUM_SECONDS)
+        .filter(
+          ([file, seconds]) =>
+            seconds >= MINIMUM_SECONDS || (seconds > 0 && reference[group][file] !== undefined),
+        )
         .sort(([a], [b]) => (a < b ? -1 : 1)),
     )
   }
