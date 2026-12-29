@@ -2091,6 +2091,14 @@
     },
     {
       "file": "src/agents/tools/inbox.repository.ts",
+      "fingerprint": "1ee56bd9283de295",
+      "count": 1,
+      "access": "read",
+      "tables": { "agent_session_inbox": "agents", "processing_job": "processing" },
+      "reason": "Reads what the batch's Examine lead and these lots' Research were told went stale about these lots, finding their jobs in the same statement so the browser's reads stay within their query limit."
+    },
+    {
+      "file": "src/agents/tools/inbox.repository.ts",
       "fingerprint": "2ac6ed120a1938ab",
       "count": 1,
       "access": "lock",
@@ -2105,14 +2113,6 @@
       "access": "read",
       "tables": { "agent_session_lineage": "processing", "capture_batch": "capture" },
       "reason": "Reads the batch a lineage belongs to with its scope, stream and archived flag, so an inbox append is refused for another account or an archived batch."
-    },
-    {
-      "file": "src/agents/tools/inbox.repository.ts",
-      "fingerprint": "e49429ae6bdaa829",
-      "count": 1,
-      "access": "read",
-      "tables": { "agent_session_inbox": "agents", "processing_job": "processing" },
-      "reason": "Reads what the batch's Examine lead and these lots' Research were told went stale, finding their jobs in the same statement so the browser's reads stay within their query limit."
     },
     {
       "file": "src/agents/tools/inbox.repository.ts",

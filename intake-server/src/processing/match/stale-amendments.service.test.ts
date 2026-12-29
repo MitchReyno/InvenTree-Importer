@@ -23,12 +23,15 @@ const examine: MatchIdentityDto = { kind: 'examine', proposal_id: PROPOSAL }
 const NOTE = { kind: 'note', note_id: testId('5', 1), text_sha256: 'a'.repeat(64) } as const
 
 /** What Research read more of on the lot's label. */
-const amendment = (lot: string): ResearchIdentityV1Dto => ({
+const amendment = (
+  lot: string,
+  reliesOn: ResearchIdentityV1Dto['relies_on']['sources'] = [NOTE],
+): ResearchIdentityV1Dto => ({
   schema_version: 'research-identity/1',
   subject_id: lot,
   summary: 'Read more of the label.',
   sources: [NOTE],
-  relies_on: { fields: ['identity'], sources: [NOTE] },
+  relies_on: { fields: ['identity'], sources: reliesOn },
   resolution: 'resolved',
   mpn: 'LM317T',
   mpn_evidence: { confidence: 'high', sources: [NOTE] },
@@ -102,15 +105,21 @@ describe('stale-amendments.service', () => {
     ])
   })
   test('a drop is told once to each session that can propose an identity, with why', async () => {
-    const { bytes } = sealed(amendment(LOT))
+    const observation = testId('d', 9)
+    const { bytes } = sealed(
+      amendment(LOT, [
+        NOTE,
+        { kind: 'evidence_observation', evidence_observation_id: observation, revision: '1' },
+      ]),
+    )
     const fake = fakeDependents(
-      [{ id: STALE, by: RESEARCH, on: [], kind: 'research-identity/1' }],
+      [{ id: STALE, by: RESEARCH, on: [observation], kind: 'research-identity/1' }],
       {
         routes: [
           // `selectResearchJobOfLot` and `selectLeadJobOfBatch`
           { match: "stage='research' LIMIT 1", reply: () => [{ id: RESEARCH }] },
           { match: "stage='examine' LIMIT 1", reply: () => [{ id: LEAD }] },
-          // No evidence was deleted; an observation left the lot
+          // No evidence was deleted; the observation left the lot
           { match: 'from "media_evidence_removal"', reply: () => [] },
           // `selectStaleReasons`
           {

@@ -105,7 +105,10 @@ export function selectAckedSeqText(client: PoolClient, jobId: string) {
   )
 }
 
-/** The proposals that items of these lineages under a key like one of these call stale, and why. */
+/**
+ * The proposals that items about these lots' identities, keyed like one of these, call stale, and
+ * why. The items are the batch lead's and the lots' Research's.
+ */
 export function selectToldStale(
   client: PoolClient,
   batchId: string,
@@ -121,6 +124,8 @@ export function selectToldStale(
            AND (j.stage='examine' OR (j.stage='research' AND j.subject_id=ANY($2::uuid[]))))
        AND i.idempotency_key LIKE ANY($3::text[])
        AND change->>'kind'='proposal' AND change->>'state'='stale'
+       AND EXISTS (SELECT 1 FROM jsonb_array_elements(i.payload->'changes') about
+         WHERE about->>'kind'='identity' AND (about->>'lot_id')::uuid=ANY($2::uuid[]))
      ORDER BY i.session_lineage_id, i.seq`,
     [batchId, [...lotIds], [...keys]],
   )

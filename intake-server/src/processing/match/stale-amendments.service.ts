@@ -175,12 +175,10 @@ export async function droppedAmendments(
   }
   const reasons = await reasonsOf(client, stale)
   const amendments = await amendmentsOf(client, stale)
-  return amendments
-    .filter(({ value }) => lotIds.includes(value.subject_id))
-    .map(({ id, value }) => ({
-      lotId: value.subject_id,
-      proposalId: id,
-      reason: told.get(id) ?? reasons.get(id)!,
-      value,
-    }))
+  return amendments.map(({ id, value }) => ({
+    lotId: value.subject_id,
+    proposalId: id,
+    reason: told.get(id) ?? reasons.get(id)!,
+    value,
+  }))
 }

@@ -195,8 +195,8 @@ export async function revisionSent(client: PoolClient, lineageId: string, idempo
 }
 
 /**
- * What items keyed `<prefix>:<id>` called stale, with the reason told, to the batch's lead or to
- * these lots' Research.
+ * What items keyed `<prefix>:<id>` about these lots' identities called stale, with the reason told,
+ * to the batch's lead or to the lots' Research.
  */
 export async function toldStale(
   client: PoolClient,

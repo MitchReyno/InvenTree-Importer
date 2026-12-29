@@ -11,7 +11,7 @@ import type {
   SessionRevisionV2Dto,
 } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
-import { wakingSessionInbox } from '#/agents/tools/inbox.service.ts'
+import { toldStale, wakingSessionInbox } from '#/agents/tools/inbox.service.ts'
 import { editMedia } from '#/media/edit.service.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { syntheticQuestion } from '#/agents/session/synthetic-turn.ts'
@@ -1244,6 +1244,14 @@ describe('identity work beside stale outputs', () => {
     }
     // The lead hears of it in its next turn, which this doesn't start.
     assert.strictEqual(await wakingLead(), waking)
+
+    // The lead was told of it too, but it is only about this lot.
+    const toldOf = (lotId: string) =>
+      transaction(fixture.db.pool, (client) =>
+        toldStale(client, batchId, [lotId], ['dropped_amendment', 'context:dropped_amendment']),
+      )
+    assert.deepEqual([...(await toldOf(lot.lotId))], [[lot.amendment, 'answer_received']])
+    assert.deepEqual([...(await toldOf(randomUUID()))], [])
 
     // What it said is in both briefs, and nothing may rest on it.
     for (const by of ['research', 'lead'] as const) {

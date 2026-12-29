@@ -61,6 +61,8 @@ None.
 - **CI on `796c09224`, Introduced and fixed:** a brief asked for the lead's job, its lots' Research jobs and what they were told in three statements, which took the browser's reads over their query limit. `toldStale` now finds the jobs itself, in one joined read listed in `table-ownership.json`. The unit tests also ran too little of `stale-amendments.service.ts`, so telling the sessions has one now.
   - **Readers of `toldStale`** (search: `git grep -i toldStale`): only `droppedAmendments`.
 
+- **Round 16 (`a967ed385`):** nothing meets the bar; three others, all Introduced and fixed. A Research brief also looked up the drops the lead was told of for other lots, before leaving them out. A test gave an amendment that cites no observation the reason of one that left the lot. Processing said evidence "left the lot" when it was deleted; the shared wording in `examine-fields.ts` now covers both, as the server's does. A feature test now opens a session's brief with one amendment given and one withheld.
+
 ## Open items
 
 - [#1604](https://github.com/MitchReyno/InvenTree-Importer/issues/1604) (Medium, Pre-existing): a notice to a finished lot whose group then failed goes unread.
