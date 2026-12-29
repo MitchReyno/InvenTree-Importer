@@ -12488,6 +12488,13 @@ export interface components {
             replaced_by?: string;
             /** @constant */
             blocks_approval?: true;
+            /** Format: int64 */
+            identity_revision?: string;
+            closure?: {
+                reason: "answered_by_change" | "invalid" | "redundant";
+                note: string | null;
+                closed_at: string;
+            };
             /** @constant */
             schema_version: "bench-intake-question/2";
             fields: components["schemas"]["ProcessingField"][];
@@ -12634,6 +12641,8 @@ export interface components {
                 message_id: string;
                 value: components["schemas"]["StageProposal"];
                 category_check?: "checked" | "name_exists" | "unchecked";
+                kept_from?: string;
+                patched_fields?: string[];
                 currentness?: {
                     /** @constant */
                     state: "current";
@@ -14059,6 +14068,8 @@ export interface components {
                         proposal_id: string;
                         proposal: components["schemas"]["StageProposal"];
                         category_check?: "checked" | "name_exists" | "unchecked";
+                        kept_from?: string;
+                        patched_fields?: string[];
                         currentness: {
                             /** @constant */
                             state: "current";
@@ -14084,6 +14095,13 @@ export interface components {
                         question_id: string;
                         question: components["schemas"]["SessionAskArgsV2"];
                         state: "open" | "answered" | "superseded";
+                        /** Format: int64 */
+                        identity_revision?: string;
+                        closure?: {
+                            reason: "answered_by_change" | "invalid" | "redundant";
+                            note: string | null;
+                            closed_at: string;
+                        };
                     } | {
                         /** @constant */
                         kind: "reply";
@@ -14159,7 +14177,7 @@ export interface components {
                             /** @constant */
                             kind: "app";
                         };
-                        change_kinds?: ("field" | "reading" | "reading_in_brief" | "answer" | "answer_in_brief" | "region" | "count" | "same_item" | "observation" | "evidence" | "proposal" | "match" | "match_hold" | "lot_left" | "identity" | "override" | "value")[];
+                        change_kinds?: ("field" | "reading" | "reading_in_brief" | "answer" | "answer_in_brief" | "region" | "count" | "same_item" | "observation" | "evidence" | "proposal" | "match" | "match_hold" | "identity_hold" | "lot_left" | "identity" | "override" | "value")[];
                     };
                 } | {
                     id: string;
@@ -14288,6 +14306,8 @@ export interface components {
                         proposal_id: string;
                         proposal: components["schemas"]["StageProposal"];
                         category_check?: "checked" | "name_exists" | "unchecked";
+                        kept_from?: string;
+                        patched_fields?: string[];
                         currentness: {
                             /** @constant */
                             state: "current";
@@ -14313,6 +14333,13 @@ export interface components {
                         question_id: string;
                         question: components["schemas"]["SessionAskArgsV2"];
                         state: "open" | "answered" | "superseded";
+                        /** Format: int64 */
+                        identity_revision?: string;
+                        closure?: {
+                            reason: "answered_by_change" | "invalid" | "redundant";
+                            note: string | null;
+                            closed_at: string;
+                        };
                     } | {
                         /** @constant */
                         kind: "reply";
@@ -14388,7 +14415,7 @@ export interface components {
                             /** @constant */
                             kind: "app";
                         };
-                        change_kinds?: ("field" | "reading" | "reading_in_brief" | "answer" | "answer_in_brief" | "region" | "count" | "same_item" | "observation" | "evidence" | "proposal" | "match" | "match_hold" | "lot_left" | "identity" | "override" | "value")[];
+                        change_kinds?: ("field" | "reading" | "reading_in_brief" | "answer" | "answer_in_brief" | "region" | "count" | "same_item" | "observation" | "evidence" | "proposal" | "match" | "match_hold" | "identity_hold" | "lot_left" | "identity" | "override" | "value")[];
                     };
                 };
                 agent_note: components["schemas"]["SessionLatestStatus"] | null;
@@ -14614,6 +14641,8 @@ export interface components {
                     proposal_id: string;
                     proposal: components["schemas"]["StageProposal"];
                     category_check?: "checked" | "name_exists" | "unchecked";
+                    kept_from?: string;
+                    patched_fields?: string[];
                     currentness: {
                         /** @constant */
                         state: "current";
@@ -14639,6 +14668,13 @@ export interface components {
                     question_id: string;
                     question: components["schemas"]["SessionAskArgsV2"];
                     state: "open" | "answered" | "superseded";
+                    /** Format: int64 */
+                    identity_revision?: string;
+                    closure?: {
+                        reason: "answered_by_change" | "invalid" | "redundant";
+                        note: string | null;
+                        closed_at: string;
+                    };
                 } | {
                     /** @constant */
                     kind: "reply";
@@ -14714,7 +14750,7 @@ export interface components {
                         /** @constant */
                         kind: "app";
                     };
-                    change_kinds?: ("field" | "reading" | "reading_in_brief" | "answer" | "answer_in_brief" | "region" | "count" | "same_item" | "observation" | "evidence" | "proposal" | "match" | "match_hold" | "lot_left" | "identity" | "override" | "value")[];
+                    change_kinds?: ("field" | "reading" | "reading_in_brief" | "answer" | "answer_in_brief" | "region" | "count" | "same_item" | "observation" | "evidence" | "proposal" | "match" | "match_hold" | "identity_hold" | "lot_left" | "identity" | "override" | "value")[];
                 };
             } | {
                 id: string;
@@ -14843,6 +14879,8 @@ export interface components {
                     proposal_id: string;
                     proposal: components["schemas"]["StageProposal"];
                     category_check?: "checked" | "name_exists" | "unchecked";
+                    kept_from?: string;
+                    patched_fields?: string[];
                     currentness: {
                         /** @constant */
                         state: "current";
@@ -14868,6 +14906,13 @@ export interface components {
                     question_id: string;
                     question: components["schemas"]["SessionAskArgsV2"];
                     state: "open" | "answered" | "superseded";
+                    /** Format: int64 */
+                    identity_revision?: string;
+                    closure?: {
+                        reason: "answered_by_change" | "invalid" | "redundant";
+                        note: string | null;
+                        closed_at: string;
+                    };
                 } | {
                     /** @constant */
                     kind: "reply";
@@ -14943,7 +14988,7 @@ export interface components {
                         /** @constant */
                         kind: "app";
                     };
-                    change_kinds?: ("field" | "reading" | "reading_in_brief" | "answer" | "answer_in_brief" | "region" | "count" | "same_item" | "observation" | "evidence" | "proposal" | "match" | "match_hold" | "lot_left" | "identity" | "override" | "value")[];
+                    change_kinds?: ("field" | "reading" | "reading_in_brief" | "answer" | "answer_in_brief" | "region" | "count" | "same_item" | "observation" | "evidence" | "proposal" | "match" | "match_hold" | "identity_hold" | "lot_left" | "identity" | "override" | "value")[];
                 };
             })[];
             briefs?: components["schemas"]["SessionHistoryBriefRef"][];
@@ -15302,6 +15347,25 @@ export interface components {
             text?: string;
             withdraw?: string;
         };
+        SessionKeepOutputArgs: {
+            proposal_id: string;
+            patch?: ({
+                /** @constant */
+                op: "set";
+                path: (string | number)[];
+                value: unknown;
+            } | {
+                /** @constant */
+                op: "remove";
+                path: (string | number)[];
+            })[];
+            relies_on?: components["schemas"]["ProcessingReliance"];
+        };
+        SessionCloseQuestionArgs: {
+            question_id: string;
+            reason: "answered_by_change" | "invalid" | "redundant";
+            note?: string;
+        };
         LotFlags: {
             batch_id: string;
             flags: {
@@ -15440,6 +15504,10 @@ export interface components {
             lot_id: string;
         } | {
             /** @constant */
+            kind: "identity_hold";
+            lot_id: string;
+        } | {
+            /** @constant */
             kind: "lot_left";
             lot_id: string;
             why: "released" | "finished" | "cancelled";
@@ -15485,6 +15553,14 @@ export interface components {
                 sha256: string;
             };
             id?: string;
+            /** @constant */
+            unchanged?: true;
+            kept_from?: string;
+            closure?: {
+                reason: "answered_by_change" | "invalid" | "redundant";
+                note: string | null;
+                closed_at: string;
+            };
             items?: components["schemas"]["SessionInboxItem"][];
             read_token?: string;
             pages?: {
@@ -19009,6 +19085,8 @@ export type SessionProposeImagesArgs = components['schemas']['SessionProposeImag
 export type SessionToolImage = components['schemas']['SessionToolImage']
 export type SessionStageAskArgs = components['schemas']['SessionStageAskArgs']
 export type SessionFlagArgs = components['schemas']['SessionFlagArgs']
+export type SessionKeepOutputArgs = components['schemas']['SessionKeepOutputArgs']
+export type SessionCloseQuestionArgs = components['schemas']['SessionCloseQuestionArgs']
 export type LotFlags = components['schemas']['LotFlags']
 export type FlagResolution = components['schemas']['FlagResolution']
 export type FlagResolutionReceipt = components['schemas']['FlagResolutionReceipt']

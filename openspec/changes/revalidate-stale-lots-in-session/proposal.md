@@ -70,12 +70,11 @@ Non-goals:
 
 - A Capture binding change that Match's `bindingContinues` refuses (the lot moved to another draft Part with other identifiers) still queues the stage again, as today. So do a regroup (`processing/regroup.service.ts:27`), Start fresh, cancellation, retirement and a session's failure.
 - A stage the new outcome skips still ends the lot's work as finished (`finishLotWork`).
-- Keeping an output other than `research/1` and `images/1`. A stale amendment is published again if it still holds, since the app merges it into the identity afresh. A stale match note stops nothing: its keys stand until the identity revision or Capture binding changes (BI-072 design D13).
+- Keeping an output other than `research/1` and `images/1`. A stale amendment cannot be kept; it leaves the lot's identity and can be published again (RV-8, design D14). A stale match note stops nothing: its keys stand until the identity revision or Capture binding changes (BI-072 design D13).
 - Per-value currentness of an earlier output (RV-2 option C).
 - Closing or rewording questions automatically on an identity change (RV-5).
 - Waking an idle session for an unchanged identity.
 - A lot joining a running session (BI-068).
-- Earlier inputs than `/7`, which keep today's notices.
 
 Compatibility: Research's and Images' packs change, so batches sealed before the change are removed at each cutover, as in BI-070 to BI-072 ([AGENTS.md](../../../AGENTS.md#database-contents)). Configuration is kept. The meaning of `processing_match.identity_revision` changes for new revisions only; no row is rewritten.
 

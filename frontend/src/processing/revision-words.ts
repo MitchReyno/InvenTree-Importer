@@ -56,6 +56,8 @@ function changeWords(kind: RevisionChangeKindDto, fields: Revision['fields']): s
       return ['Match outcome']
     case 'match_hold':
       return ['lot held for Match']
+    case 'identity_hold':
+      return ['lot held for its new identity']
     case 'lot_left':
       return ['lot left the session']
     case 'identity':

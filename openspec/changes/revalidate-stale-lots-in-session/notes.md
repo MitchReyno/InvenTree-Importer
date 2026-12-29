@@ -1,6 +1,6 @@
 # Notes: revalidate stale lots in session
 
-Planning only so far: no implementation has started. This file holds Mitch's decisions (none is open), what planning found in the code, and the adversarial pass before the first review round.
+This file holds Mitch's decisions (none is open), what planning found in the code, and the adversarial pass before the first review round.
 
 ## Decisions
 
@@ -80,6 +80,19 @@ The operator can answer a session's question after the lot's identity changed an
 - **C. The answer is refused until the session keeps or closes the question.** Needs a "keep" for questions too, and holds the operator on the session, which may be idle until the lot runs again.
 
 Design D8. Task 5.
+
+### RV-8. How a lot whose Research amendment went stale is released
+
+Status: decided 2026-12-29 — A, with a condition. Raised by the re-evaluation. Mitch answered in the session that owns #1282, which passed the answer on.
+
+Mitch's words: "Can we drop it, but ensure that each agent who then may propose any new identity is informed of the drop as a result of the stale state, the stale value, and why it went stale? It would help provide context to the other agent to make a better-informed call on proposing the new identity."
+
+- **A. The stale amendment leaves the lot's identity, and Match searches again without it (chosen).**
+- B. The lot stays held until Research publishes a replacement, which the app then lets replace the stale one.
+
+Two limits come from the #1282 session, not from Mitch: a value from deleted evidence is not sent, and a dropped value can't be cited.
+
+Design D14.
 
 ## Planning
 
@@ -548,12 +561,38 @@ BI-072 design D13 (NS-9) decided that a stale `research/1` that only gave a sear
 
 BI-072 design D15 (NS-10) decided that a lot's match notes stand until its identity revision or Capture binding changes. D1 keeps the revision for an equal identity, but `onLeadIdentity` requests the search with no notes, so the lot would have lost them. D1, task 2's cases and the `processing-match` requirement now say that a kept revision keeps the notes.
 
+## Re-evaluation against main (2026-12-29)
+
+Checked at `6648a6699`, 186 commits after the plan's own check. Read from the code; no test was run for it.
+
+**Still right.** Both release paths, the claim's release before a first turn and the revision that counts proposals are all still there, so the problem stands. RV-1 to RV-7 and the PR order stand. BI-071 is archived and BI-072's PR-A to PR-E are merged, so PR-A and PR-B can start.
+
+**Corrected in the plan:**
+
+- A stale amendment has no way out, so a hold could go unanswered. Raised as RV-8 (design D14), before PR-C.
+- Undetermined fields are on Examine's proposal and not in the merged identity (design D1).
+- `native-agent/3` also runs Research and Images, so its packs change too (design D12, tasks 6 and 10).
+- `LOT_ONLY` and the session runner's tool lists replace `STAGE_LOT_ONLY` and `STAGE_ONLY`. A new tool must be in both files.
+- A patch path's index goes to 99, not 63: `sources` holds up to 100 entries.
+- The `/6` pipeline is gone, so the non-goal about earlier inputs is removed. The `processing-coordination` delta keeps the main spec's words about them; BI-011 owns removing those.
+- `RESPONSE_GUIDANCE` and "override judgement" were BI-072's planned names. The code has `valueNotices`, which a kept output must reach through `publish`'s shared store. Task 4.1 finds the notices' current response wording.
+
+**Answered since the plan was written:** a message that arrives after a turn's last tool call is not lost (BI-072's live check, with a chat message on Claude; Codex was not checked).
+
+**Overlaps:** `link-proposal-sources` moves the queries that `groupMemberPinFailuresSql` is built from, and whichever merges second rebases. BI-079's PR-B waits for this change's PR-C.
+
+## Implementation
+
+### PR-A (task 1)
+
+- **2026-12-29T17:40+11:00, readers (1.1).** Only `changeWords` (`frontend/src/processing/revision-words.ts`) switches over every change kind. The control lane's SQL (`group-lanes.repository.ts`, `session-reads.repository.ts`) and the group prompt (`session-runner.service.ts`) name `match_hold` themselves and learn `identity_hold` in task 4. Tools are declared in `TOOLS` (`agents/tools/server.ts`) and offered by the lists in `session-runner.service.ts`.
+- **2026-12-29T17:40+11:00, departures.** The applier refuses a protected path, not the schema (design D6). No fixture builders, since nothing would call one yet. The kept and closure fields are on session history's entries as well as the Processing read, because task 9 shows them in both. `closure` carries the reason, the note and the time; the closing attempt and revision stay in the table.
+- **2026-12-29T17:40+11:00, impact check.** Every new field is optional and no server code writes one, so today's replies are unchanged. A test walks both output schemas and fails if a later field is out of a patch path's reach. Tried on the applier: inherited member names, an index on an object, a member name on a list, an index past the end, and a value shared between the patch and the result.
+
 ## Open items
 
 - The Examine lead's open questions on a lot are not listed in any notice after an identity change (design D5); Review marks them and the lead can close them. A deliberate limit of this change; a later change that sends the lead a decision notice would own it.
-- RV-1 to RV-7 were decided on 2026-12-21.
+- PR-C waits for [#1282](https://github.com/MitchReyno/InvenTree-Importer/issues/1282) (Pre-existing), which delivers RV-8 in its own PR.
 - Not verified: where a group session's question about a lot is stored, and `close_question`'s lock order (task 5.1).
-- Not verified: where BI-071 records an undetermined identity field (task 2.1).
-- Not verified: whether a hold steered as a turn ends is lost; BI-072 task 12's (b) answers it for every steered item, and design D3 makes a lost hold harmless.
 - The three MODIFIED blocks drafted from BI-072's delta are re-copied from the main specs at PR-Z (task 13.2); until BI-072 is archived, `openspec validate` notes that archive would refuse "A session can ask a question that blocks approval".
 - BI-068's open question "whether a released lot may rejoin the session it left" now arises only from Start fresh and failures; its plan should say so.

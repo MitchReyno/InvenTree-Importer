@@ -45,6 +45,7 @@ describe('revisionWords', () => {
     ['proposal', 'proposal'],
     ['match', 'Match outcome'],
     ['match_hold', 'lot held for Match'],
+    ['identity_hold', 'lot held for its new identity'],
     ['lot_left', 'lot left the session'],
     ['identity', 'lot identity'],
     ['override', 'a value it gave'],

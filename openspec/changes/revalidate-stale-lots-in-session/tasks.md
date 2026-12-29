@@ -6,7 +6,7 @@
 - Related changes: [`bi-072-notify-sessions-of-overrides`](../bi-072-notify-sessions-of-overrides/) (BI-072), whose interim release this replaces and whose bundles PR-A to PR-E come first; [`bi-071-decide-fields-from-confidence`](../archive/2026-12-24-bi-071-decide-fields-from-confidence/) (BI-071), whose PR-B gives the identity's `undetermined` fields and the review rule; [`bi-068-join-running-lot-group-sessions`](../bi-068-join-running-lot-group-sessions/) (BI-068), which follows this change.
 - Artifacts: [proposal.md](proposal.md), [design.md](design.md) and the deltas under [specs/](specs/) for `processing-agent-sessions`, `processing-stage-pipeline`, `processing-match`, `processing-coordination` and `processing-workspace`.
 - Reuse decision: no package. Today's `match` item continuation, `effectiveMatch`, `memberBlock` and the control lane carry the lot through an identity change; two new tools and two tables let a session keep or patch an output and close its own questions; the patch applier is about forty lines over the kind's own schema, so no JSON Patch package.
-- RV-1 to RV-7 were decided by Mitch on 2026-12-21 ([notes.md](notes.md#decisions)); RV-7 means an answer to a question asked before an identity change needs no confirmation.
+- RV-8 (a stale amendment leaves the lot's identity, [design D14](design.md#d14-a-stale-amendment-leaves-the-identity-rv-8)) was decided on 2026-12-29 and is delivered by #1282's own PR before PR-C. RV-1 to RV-7 were decided by Mitch on 2026-12-21 ([notes.md](notes.md#decisions)); RV-7 means an answer to a question asked before an identity change needs no confirmation.
 
 ## Completion and commit ordering
 
@@ -47,25 +47,25 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Outcome: the `identity_hold` change kind, `SessionKeepOutputArgs` with its `OutputPatch` and its result, `SessionCloseQuestionArgs` and its result, an optional `unchanged` on the publish result, an optional `kept_from` and `patched_fields` on the retained proposal, and an optional `identity_revision` and `closure` on the retained question exist with vectors. Nothing reads them yet.
 
-- Scope and approach: `contracts/src/sessions.ts` (`RevisionChange`, the publish result, the keep and close tools' shapes and their names where the session tool list is declared), `contracts/src/processing.ts` (`RetainedSessionProposal`, the retained question), a pure `applyOutputPatch(value, patch)` beside the shapes, so the server and the tests share one applier, and the builders in `@invimport/contracts/testing`. Every exhaustive `switch` over `RevisionChange` in other packages gets `identity_hold` as a no-op, so the server and frontend build unchanged. The existing `identity` change already allows `from` equal to `to` and an empty `fields`; a vector pins that.
+- Scope and approach: `contracts/src/sessions.ts` (`RevisionChange`, the publish result, the keep and close tools' shapes and their names where the session tool list is declared), `contracts/src/processing.ts` (`RetainedSessionProposal`, the retained question), a pure `applyOutputPatch(value, patch)` beside the shapes, so the server and the tests share one applier. No builder: nothing would call one until PR-C and PR-D, which add any their tests need. Every exhaustive `switch` over `RevisionChange` in other packages gets `identity_hold` as a no-op, so the server and frontend build unchanged. The existing `identity` change already allows `from` equal to `to` and an empty `fields`; a vector pins that.
 
 - Prerequisites: BI-072 PR-A merged.
 
 - Acceptance: design D5's, D6's and D8's shapes; the applier's vectors.
 
-- TDD approach: RED schema cases, each refusal beside a valid control: `identity_hold` without a lot; `keep_output` without `proposal_id`, with extra properties, with a `relies_on` over the contract's limits, with 65 operations, a path of nine segments, a segment with a capital letter, a segment `contrast_clip_permille` accepted (control) and a first segment of `schema_version`, `subject_id` or `relies_on`; `close_question` with an unknown reason and with a 501-character note; the applier's set, replace, append at the length, remove with later elements moving up, and its refusals of a missing parent and an index past the length, with expected values written out; `unchanged` only as `true`; an `identity` change with equal revisions and no fields accepted; an `identity` change naming `aliases` (an operator's SKU change) and `mpn` (an MPN newly marked undetermined) accepted, and one naming `other_identifiers` refused, pinning that D1's content maps onto today's field list. They fail because the shapes don't exist; GREEN by adding them.
+- TDD approach: RED schema cases, each refusal beside a valid control: `identity_hold` without a lot; `keep_output` without `proposal_id`, with extra properties, with a `relies_on` over the contract's limits, with 65 operations, a path of nine segments, a segment with a capital letter, an index of 100, and a segment `contrast_clip_permille` accepted (control); every member name, depth and array length of `research/1` and `images/1` fitting the path's limits; `close_question` with an unknown reason and with a 501-character note; the applier's set, replace, append at the length, remove with later elements moving up, and its refusals of a missing parent, an index past the length and a path starting at `schema_version`, `subject_id` or `relies_on`, with expected values written out; `unchanged` only as `true`; an `identity` change with equal revisions and no fields accepted; an `identity` change naming `aliases` (an operator's SKU change) and `mpn` (an MPN newly marked undetermined) accepted, and one naming `other_identifiers` refused, pinning that D1's content maps onto today's field list. They fail because the shapes don't exist; GREEN by adding them.
 
 - Verification: `pnpm contracts:check`, `pnpm typecheck`.
 
 - Risks and decisions: none.
 
-- [ ] 1.1 List every exhaustive reader of `RevisionChange` (`grep -rn "case 'match_hold'"` and the typed-rule failures after adding the kind) and where the session tool names are declared; record them in notes.md.
+- [x] 1.1 List every exhaustive reader of `RevisionChange` (`grep -rn "case 'match_hold'"` and the typed-rule failures after adding the kind) and where the session tool names are declared; record them in notes.md.
 
-- [ ] 1.2 RED: add the vectors and schema cases above, and run them failing.
+- [x] 1.2 RED: add the vectors and schema cases above, and run them failing.
 
-- [ ] 1.3 GREEN: add the kind, the shapes, the builders and the no-op cases.
+- [x] 1.3 GREEN: add the kind, the shapes and the no-op cases.
 
-- [ ] 1.4 Verify the contract, typecheck and build gates.
+- [x] 1.4 Verify the contract, typecheck and build gates.
 
 ## 2. The identity revision follows content; an identical identity is not stored
 
@@ -83,7 +83,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Verification: the cases through `pnpm db:intake test:files`, `intake-server/src/processing/match/settle.service.integration.test.ts` and `stable-identity.service.integration.test.ts`; `pnpm test`; `pnpm test:obligations`. Flow: `processing-match` (`match/settle.service.integration.test.ts`, extended with an equal identity keeping its revision and outcome).
 
-- Risks and decisions: where BI-071 records an undetermined identity field is confirmed in 2.1; if it is not in the merged identity, the content reads it from the base proposal. The PR has no cutover: existing batches stay, and the PR says why (a null digest advances once).
+- Risks and decisions: the undetermined fields are read from the base proposal (design D1). The PR has no cutover: existing batches stay, and the PR says why (a null digest advances once).
 
 - [ ] 2.1 Confirm `mergeIdentity`'s output, where BI-071 puts `undetermined`, every caller of `nextIdentityRevision` and of `requestSearch` with the keys each passes (an operator identity's from `operatorIdentity`, `processing/match/match.service.ts`, and `correctedIdentity`, `processing/stable-identity.service.ts`), every reader of `processing_match.identity_revision` (`grep -rn "identityRevision\|identity_revision" intake-server/src`); record them in notes.md.
 
@@ -101,7 +101,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Scope and approach: the helper in `processing/stable-identity.service.ts`, and each reader in design D3's table: `publish` and `requireDeliveredSources` (`agents/tools/handlers.service.ts`), `memberBlock`, `memberClaim` and `claimPinnedIdentity` (`agents/session/group/group-turn.service.ts`, `processing/stable-identity.service.ts`), `groupNeedsWake` (`agents/session/lot-delivery.service.ts`), `claimGate` (`agents/session/claim-gate.service.ts`), Start fresh (`processing/start-fresh-eligibility.service.ts`, `processing/sessions/session-replacement.service.ts`), `restartIdentity` (`processing/match/modes.service.ts`), the synthetic sessions' citations (`agents/session/synthetic-turn.ts`), `lookAtPin` (`agents/session/group/group-turn.service.ts`), `attemptNotHeld` (`processing/match/held.repository.ts`) through `lotMayRunSql` replacing `groupMemberPinFailuresSql` (`processing/inputs.repository.ts`), and `addPinned` (`processing/currentness.service.ts`) reading each lot session's lot's current identity sources instead of `selectLineagesPinningProposals`' sealed pins. `memberClaim` runs `lotMayRun` before `memberBlock`.
 
-- Prerequisites: 2; BI-072 PR-D merged.
+- Prerequisites: 2; RV-8 delivered (#1282); BI-072 PR-D merged.
 
 - Acceptance: "Sessions work under an identity revision", and the "Identity changes during a running lot's turn" scenario of "Evidence-based currentness".
 
@@ -137,7 +137,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: the agent writer role's grants for the inbox writes on Examine's publish path are confirmed in 4.1.
 
-- [ ] 4.1 Confirm every path that ends a membership or requeues a lot stage (`grep -rn "supersedeJobAttempts(\|queueLotWork(\|leaveGroup(\|endGroupMembership(" intake-server/src`), say for each whether an identity change reaches it, confirm the hold rule (design D5) and the order inside `requestSearch` (holds first, then same-revision items), confirm the callers of `holdStoppedLots` with `grep -rn "cascadeAll(\|requestSearch(\|claimPinnedIdentity(" intake-server/src`, the lock order of the hold and the decision item in `requestSearch` and the writer's grants, and confirm the decision notice's changes fit `notifyRevision`'s split; record them in notes.md.
+- [ ] 4.1 Confirm every path that ends a membership or requeues a lot stage (`grep -rn "supersedeJobAttempts(\|queueLotWork(\|leaveGroup(\|endGroupMembership(" intake-server/src`), say for each whether an identity change reaches it, confirm the hold rule (design D5) and the order inside `requestSearch` (holds first, then same-revision items), confirm the callers of `holdStoppedLots` with `grep -rn "cascadeAll(\|requestSearch(\|claimPinnedIdentity(" intake-server/src`, the lock order of the hold and the decision item in `requestSearch` and the writer's grants, confirm the decision notice's changes fit `notifyRevision`'s split, and find the response wording BI-072's notices use now; record them in notes.md.
 
 - [ ] 4.2 RED: add the cases above and run them failing for the intended reason.
 
@@ -153,7 +153,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Outcome: an identity change closes no question; `ask` records, on each `/7` question about a lot, the asking session's effective identity revision (the lead: the Match row's), and a Research or Images session's `ask` and `flag` about a lot are refused while its identity check for that lot fails; `close_question` lets a session's current attempt close its own open question with a reason; the decision notice lists the session's open questions on the lot; an answer to a question asked under an earlier revision commits as today and tells the session both revisions (design D8).
 
-- Scope and approach: a migration adding `processing_question.identity_revision` (nullable) and `processing_question_closure` (`question_id` primary key referencing `processing_question`, `reason`, `note`, `attempt_id`, `identity_revision`, `created_at`), its `reject_authority_change` trigger, its grants and its `intake-server/table-ownership.json` entry; `ask`'s insert reading the session's effective revision (`effectiveMatch`; the lead's from the Match row), and the refusal of `ask` and BI-072's `flag` about a lot while `identityPinCurrent` fails, beside `publish`'s; the handler beside `replaceQuestion` in `agents/tools/handlers.service.ts`, locking the question as `answerSessionQuestion` does, and the tool in `STAGE_ONLY` (`agents/tools/server.ts`); the answer item's revision lines in `processing/sessions/session-answers.service.ts`; the decision notice's question and flag lines; the retained question's `identity_revision` and `closure`.
+- Scope and approach: a migration adding `processing_question.identity_revision` (nullable) and `processing_question_closure` (`question_id` primary key referencing `processing_question`, `reason`, `note`, `attempt_id`, `identity_revision`, `created_at`), its `reject_authority_change` trigger, its grants and its `intake-server/table-ownership.json` entry; `ask`'s insert reading the session's effective revision (`effectiveMatch`; the lead's from the Match row), and the refusal of `ask` and BI-072's `flag` about a lot while `identityPinCurrent` fails, beside `publish`'s; the handler beside `replaceQuestion` in `agents/tools/handlers.service.ts`, locking the question as `answerSessionQuestion` does, and the tool in `TOOLS` (`agents/tools/server.ts`) and `SESSION_TOOLS` (`agents/session/session-runner.service.ts`); the answer item's revision lines in `processing/sessions/session-answers.service.ts`; the decision notice's question and flag lines; the retained question's `identity_revision` and `closure`.
 
 - Prerequisites: 4; BI-072 PR-C merged (`blocks_approval`, `processing_lot_flag`).
 
@@ -179,7 +179,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Outcome: Research's and Images' pack and guide rows explain `identity_hold`, the stale notice, the decision notice, closing the session's own questions with `close_question`, and a partial redo as a revised publish until PR-D adds the patch (design D12); the docs no longer say an identity change releases a lot.
 
-- Scope and approach: a migration replacing the rows in place, starting from BI-072's text and digests; the pinned digests in `stage-policy.service.ts`; the synthetic Research and Images turns stopping work on a held lot, publishing again and closing one question on a decision notice. Docs: `docs/agent-sessions.md` ("Handle operator changes"), `intake-server/src/processing/ARCHITECTURE.md` (membership), `intake-server/src/agents/stages.md` (turns), and the sentences BI-072 task 2 added about the interim release.
+- Scope and approach: a migration replacing the rows of `shared-vm-agent/4` and `native-agent/3` in place, starting from BI-072's text and digests, its live check's included (#1565); the pinned digests in `stage-policy.service.ts`; the synthetic Research and Images turns stopping work on a held lot, publishing again and closing one question on a decision notice. Docs: `docs/agent-sessions.md` ("Handle operator changes"), `intake-server/src/processing/ARCHITECTURE.md` (membership), `intake-server/src/agents/stages.md` (turns), and the sentences BI-072 task 2 added about the interim release.
 
 - Prerequisites: 4, 5; BI-072 PR-E merged, since its pack migration replaces the same Research rows.
 
@@ -227,7 +227,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Outcome: a `/7` Research or Images session keeps an earlier `research/1` or `images/1` of its lot's lineage under the lot's current identity, whole or with a patch, through every check `publish` makes (design D6, D7).
 
-- Scope and approach: a migration adding `processing_proposal_kept` (`proposal_id` primary key referencing `processing_proposal`, `kept_from`, `lot_id`, `patch_bytes`, `patch_digest`), its `reject_authority_change` trigger, its grants and its entry in `intake-server/table-ownership.json` (owner `processing`); a repository beside `processing/proposals.repository.ts`; the handler in `agents/tools/handlers.service.ts`, with `publish`'s checks and store extracted into one function both call, so a patched value meets the same checks in the same order; the contracts' `applyOutputPatch`; the tool offered in `STAGE_LOT_ONLY` (`agents/tools/server.ts`) with its description; `kept_from` and `patched_fields` (the sorted distinct first path segments of the stored patch, worked out at read) on the retained proposal read.
+- Scope and approach: a migration adding `processing_proposal_kept` (`proposal_id` primary key referencing `processing_proposal`, `kept_from`, `lot_id`, `patch_bytes`, `patch_digest`), its `reject_authority_change` trigger, its grants and its entry in `intake-server/table-ownership.json` (owner `processing`); a repository beside `processing/proposals.repository.ts`; the handler in `agents/tools/handlers.service.ts`, with `publish`'s checks and store extracted into one function both call, so a patched value meets the same checks in the same order; the contracts' `applyOutputPatch`; the tool in `TOOLS` and `LOT_ONLY` (`agents/tools/server.ts`) and `STAGE_LOT_SESSION_TOOLS` (`agents/session/session-runner.service.ts`) with its description; `kept_from` and `patched_fields` (the sorted distinct first path segments of the stored patch, worked out at read) on the retained proposal read.
 
 - Prerequisites: 7; BI-072 PR-E merged.
 
@@ -277,7 +277,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Outcome: Research's and Images' packs say when to keep whole, when to patch and when to publish anew, and how to restate `relies_on` (design D12).
 
-- Scope and approach: a migration replacing the rows again, from task 6's text and digests; the synthetic turns keeping one output whole and patching another on a decision notice.
+- Scope and approach: a migration replacing the rows of both profiles again, from task 6's text and digests; the synthetic turns keeping one output whole and patching another on a decision notice.
 
 - Prerequisites: 8.
 

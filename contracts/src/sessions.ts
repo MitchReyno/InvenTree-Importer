@@ -30,10 +30,16 @@ import {
   ImagesV1,
   ProposalStaleReason,
   ProcessingReliance,
+  QuestionClosure,
+  QuestionClosureNote,
+  QuestionClosureReason,
+  keptOutputFields,
+  questionIdentityFields,
   WebPageSource,
   StartFreshEligibility,
   statusLine,
 } from './processing.ts'
+import { OutputPatch } from './output-patch.ts'
 import { ContractValidationIssue } from './validation-issues.ts'
 import {
   DECODER_LABEL_MAX_CHARACTERS,
@@ -178,6 +184,21 @@ export const LotFlags = object({
 /** Resolves a problem, which needs a reason, or dismisses a suggestion. */
 export const FlagResolution = object({ reason: Type.Optional(flagText) })
 export const FlagResolutionReceipt = object({ flag_id: Id, state: Type.Literal('resolved') })
+/**
+ * `keep_output`: keep an earlier output of the lot under its identity now, whole or with a patch.
+ * `relies_on` replaces what the earlier output relied on; left out, only its cited identity moves.
+ */
+export const SessionKeepOutputArgs = object({
+  proposal_id: Id,
+  patch: Type.Optional(OutputPatch),
+  relies_on: Type.Optional(ProcessingReliance),
+})
+/** `close_question`: close an open question this session asked, and say why. */
+export const SessionCloseQuestionArgs = object({
+  question_id: Id,
+  reason: QuestionClosureReason,
+  note: Type.Optional(QuestionClosureNote),
+})
 export const SessionReplyArgs = object({ inbox_item_id: Id, text: message })
 /** An opaque position in a lot group's inboxes, which `read_inbox` returns with its items. */
 export const InboxReadToken = Type.String({
@@ -569,6 +590,11 @@ export const RevisionChange = Type.Union([
    */
   object({ kind: Type.Literal('match_hold'), lot_id: Id }),
   /**
+   * One lot's identity is no longer current: stop work on it at the end of the turn and keep
+   * working on the others; a later `match` or `identity` change says when it can run again.
+   */
+  object({ kind: Type.Literal('identity_hold'), lot_id: Id }),
+  /**
    * A lot left the group: released (its identity changed, or Start fresh moved it to another
    * session), finished (Match skips its stage) or cancelled. Publish nothing more for it.
    */
@@ -694,6 +720,12 @@ export const SessionToolResult = Type.Union([
     source: Type.Optional(ProcessingMediaSource),
     /** The proposal, question or outbox item a write created. */
     id: Type.Optional(Id),
+    /** propose: the lot's identity already says exactly this, so nothing was stored. */
+    unchanged: Type.Optional(Type.Literal(true)),
+    /** keep_output: the earlier output that `id` was kept from. */
+    kept_from: keptOutputFields.kept_from,
+    /** close_question: how the question closed. */
+    closure: Type.Optional(QuestionClosure),
     items: Type.Optional(Type.Array(SessionInboxItem, { maxItems: 20 })),
     /** read_inbox in a lot group: pass it to the next read_inbox to acknowledge these items. */
     read_token: Type.Optional(InboxReadToken),
@@ -1060,6 +1092,7 @@ export const SessionHistoryDetails = Type.Union([
     proposal: StageProposal,
     /** Research's new category only; absent on one published before this was recorded. */
     category_check: Type.Optional(CategoryCheck),
+    ...keptOutputFields,
     currentness: Type.Union([
       object({ state: Type.Literal('current') }),
       object({ state: Type.Literal('provisional'), question_ids: Type.Array(Id, { minItems: 1 }) }),
@@ -1075,6 +1108,7 @@ export const SessionHistoryDetails = Type.Union([
     question_id: Id,
     question: SessionAskArgsV2,
     state: HistoryQuestionState,
+    ...questionIdentityFields,
   }),
   object({ kind: Type.Literal('reply'), inbox_item_id: Id, text: message }),
   object({
@@ -1365,6 +1399,8 @@ export const sessionSchemas = {
   SessionToolImage,
   SessionStageAskArgs,
   SessionFlagArgs,
+  SessionKeepOutputArgs,
+  SessionCloseQuestionArgs,
   LotFlags,
   FlagResolution,
   FlagResolutionReceipt,
@@ -1398,6 +1434,8 @@ export type SessionReadInboxArgsDto = Static<typeof SessionReadInboxArgs>
 export type SessionFetchEvidenceArgsDto = Static<typeof SessionFetchEvidenceArgs>
 export type SessionStageProposeArgsDto = Static<typeof SessionStageProposeArgs>
 export type SessionStageAskArgsDto = Static<typeof SessionStageAskArgs>
+export type SessionKeepOutputArgsDto = Static<typeof SessionKeepOutputArgs>
+export type SessionCloseQuestionArgsDto = Static<typeof SessionCloseQuestionArgs>
 export type SessionFlagArgsDto = Static<typeof SessionFlagArgs>
 export type SessionFlagDto = Static<typeof SessionFlag>
 export type LotFlagDto = Static<typeof LotFlag>

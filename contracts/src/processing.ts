@@ -1,6 +1,7 @@
 import { Type, type Static, type TProperties, type TSchema } from '@sinclair/typebox'
 import { ASKING_FIELDS, AskingFieldName } from './asking-fields.ts'
 import { CursorSequence, Digest, Id, IsoTime, Quantity, Revision } from './scalars.ts'
+import { OUTPUT_PATCH_MAX_OPERATIONS } from './output-patch.ts'
 import { CategoryCheck } from './category-check.ts'
 import { mappedReference } from './effects.ts'
 import { Confidence, ValueSourceReference, valueEvidence } from './value-evidence.ts'
@@ -860,6 +861,37 @@ export const ProcessingAnswerSummary = Type.Union([
   }),
 ])
 
+export const QUESTION_CLOSURE_NOTE_MAX_CHARACTERS = 500
+/** Why a session closed its own question: a change answered it, made it invalid or redundant. */
+export const QuestionClosureReason = Type.Union(
+  (['answered_by_change', 'invalid', 'redundant'] as const).map((reason) => Type.Literal(reason)),
+)
+export const QuestionClosureNote = shownText(QUESTION_CLOSURE_NOTE_MAX_CHARACTERS)
+/** How the session that asked a question closed it; the question's state is `superseded`. */
+export const QuestionClosure = object({
+  reason: QuestionClosureReason,
+  note: Type.Union([QuestionClosureNote, Type.Null()]),
+  closed_at: IsoTime,
+})
+/** What a retained question adds for a lot whose identity can change while it is open. */
+export const questionIdentityFields = {
+  /** The lot's identity revision the asking session worked under; absent before it had one. */
+  identity_revision: Type.Optional(Revision),
+  closure: Type.Optional(QuestionClosure),
+}
+/** What a retained output adds when its session kept an earlier one for a new identity. */
+export const keptOutputFields = {
+  /** The earlier output this one was kept from. */
+  kept_from: Type.Optional(Id),
+  /** The output's own members the patch changed, sorted; none when it was kept whole. */
+  patched_fields: Type.Optional(
+    Type.Array(Type.String({ minLength: 1, maxLength: 64 }), {
+      maxItems: OUTPUT_PATCH_MAX_OPERATIONS,
+      uniqueItems: true,
+    }),
+  ),
+}
+
 const questionBase = {
   id: Id,
   job_id: Id,
@@ -879,6 +911,7 @@ const questionBase = {
   replaced_by: Type.Optional(Id),
   /** The lot can't be approved while this question is open. */
   blocks_approval: Type.Optional(Type.Literal(true)),
+  ...questionIdentityFields,
 }
 /**
  * A question's picture as the read shows it. `ready` pictures are served by the figure route;
@@ -1018,6 +1051,7 @@ export const ProcessingJob = object({
       value: StageProposal,
       /** Research's new category only; absent on one published before this was recorded. */
       category_check: Type.Optional(CategoryCheck),
+      ...keptOutputFields,
       /**
        * Session proposals only. Stale when a source it relies on changed; provisional while a
        * question about one of its fields is open.
@@ -1233,6 +1267,7 @@ export const processingSchemas = {
   FieldAnswer,
   FieldQuestionChanged,
 }
+export type QuestionClosureDto = Static<typeof QuestionClosure>
 export type ProcessingStartDto = Static<typeof ProcessingStart>
 export type ProcessingCancellationDto = Static<typeof ProcessingCancellation>
 export type ProcessingAnswerDto = Static<typeof ProcessingAnswer>

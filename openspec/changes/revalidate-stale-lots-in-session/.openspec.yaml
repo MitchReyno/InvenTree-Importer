@@ -5,12 +5,11 @@ x-planning:
   type: Feature
   priority: High
   size: L
-  decision: Proposed
+  decision: In progress
   conditions: BI-072 (`bi-072-notify-sessions-of-overrides`) PR-A to PR-E merged
     in step with this change's bundles (PR-E before this change's PR-C, since
     both replace Research's pack rows), and BI-072 archived before this change's
-    PR-Z; BI-071 (`bi-071-decide-fields-from-confidence`) PR-B merged before
-    PR-B.
+    PR-Z; RV-8 (#1282) delivered before PR-C.
   evidence: Proposed — plan drafted 2026-12-21; Mitch decided RV-1 to RV-7 the same day.
   prerequisites:
     - bi-072-notify-sessions-of-overrides
