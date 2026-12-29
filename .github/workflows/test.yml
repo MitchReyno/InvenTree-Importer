@@ -235,6 +235,9 @@ jobs:
       TEST_PROFILE: ci
     steps:
       - uses: actions/checkout@v5
+        with:
+          # The commit under test and its first parent, which the ledger check compares with.
+          fetch-depth: 2
       - uses: actions/setup-node@v6
         with:
           node-version-file: .node-version
@@ -243,6 +246,9 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Contract generation drift
         run: pnpm --filter @invimport/contracts check:generated
+      # The tests can't tell a new ledger entry from an edited one.
+      - name: Check that ledgers only grow
+        run: node tooling/ci/check-ledgers.cjs --comparison first-parent
       - name: Typecheck contracts
         run: pnpm --filter @invimport/contracts typecheck
       - name: Typecheck media decoder

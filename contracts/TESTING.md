@@ -38,7 +38,27 @@ A `*.deep.test.ts` file is a contract test: the suffix takes the place of `.cont
 - **Validators.** Each schema's validator accepts a valid value and refuses each way it can be wrong. Keep a valid control beside every refusal.
 - **Bytes and digests.** Canonical JSON, attribution and digest tests compare with independent expected bytes and SHA-256 values, never with the output of the serializer under test.
 - **Generated clients.** `tests/client-types.ts`, `client-media-types.ts` and `client-processing-types.ts` are compile-only cases: a changed API must stop an incompatible caller from type-checking.
+- **The client level.** `src/client-level.contract.test.ts` compares `CLIENT_LEVEL` and a digest of what every browser write accepts and answers, `ErrorDto` included, with the last entry of `tests/fixtures/client-write-levels.json`.
+  It also compares the inbox request and receipt with their frozen copies. When either fails, follow [Changing a browser write](#changing-a-browser-write).
 - **Fixtures.** `tests/fixtures/` holds recorded documents, such as a capture snapshot in an older form, that a reader must still accept.
+
+## Changing a browser write
+
+Any change to what a write accepts or answers needs a new client level, an added response field included. Rewording a description or registering a nested schema doesn't.
+Follow these steps in order, whichever check failed:
+
+1. Fetch and merge `main`, then take its copies of the recorded history, dropping any entry this branch added:
+   `git checkout origin/main -- contracts/tests/fixtures/client-write-levels.json contracts/tests/fixtures/inbox-replay-request.json contracts/tests/fixtures/inbox-receipt-response.json`.
+   Run `pnpm contracts:generate`.
+2. Run `pnpm exec vitest run --project contract src/client-level.contract.test.ts` in `contracts`. If the frozen inbox case fails, undo that change to the inbox and return to step 1.
+   If every case passes and no write changed its meaning, stop.
+   A committed receipt is replayed to tabs of every level, so a new level can't protect it. A change there needs a versioned replay first, designed in a change of its own.
+3. Set `CLIENT_LEVEL` to one above the last entry's level, and say in its comment what the new level sends or reads.
+   If the actual digest is the last entry's and no write changed its meaning, set `CLIENT_LEVEL` to that entry's level instead and stop.
+4. Run the test again and append `{ "level": <CLIENT_LEVEL>, "digest": "<the actual digest>" }` to `client-write-levels.json`, on a line of its own. The digest may equal the one before.
+5. Run the test once more. It passes. Commit, then run `node tooling/ci/check-ledgers.cjs` from the root, which refuses a change to an entry or a frozen file that `main` has.
+
+A new level doesn't protect the routes the server exempts from it, such as signing in and out under `/api/v1/session/`: older tabs still use them, so keep those shapes readable to them.
 
 ## Builders and vectors
 
