@@ -69,7 +69,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Prerequisites: 1.
 
-- Acceptance: "A late lot joins an existing session between turns"; "A late lot waits for a session's turn to end", except its shown reason; "Finished sessions take late lots by setting", except its control; the three modified requirements.
+- Acceptance: "A late lot joins an existing session between turns"; "Which sessions can take a late lot"; "A late lot waits for a session's turn to end", except its shown reason; "Finished sessions take late lots by setting", except its control; the three modified requirements.
 
 - TDD approach: RED: a decision table for the choice (each state, room, each compared field, the setting's three values either side of an hour, a lot that was there before, failed before or was started fresh); PostgreSQL cases for the writes, for a set-aside lot not blocking lots with other terms, and for joining a queued session with no slot free. Then the seeded sequence test (design, "Verification strategy").
 

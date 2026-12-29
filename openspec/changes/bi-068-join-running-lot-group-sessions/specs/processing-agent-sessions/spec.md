@@ -4,20 +4,17 @@
 
 ### Requirement: A late lot joins an existing session between turns
 
-A queued Research or Images lot SHALL join a session of its batch and stage that can take it, before a new session is formed: a queued one first, then one waiting for an answer or finished, and the oldest of several. A session can take it when:
-
-- it is queued, waiting for an answer, or finished and allowed by the finished-session setting;
-- it was sealed with the same provider, sign-in method, model, effort, instructions, description style, web settings and Match mode as the lot would be;
-- it has served fewer lots, including those done or gone, than its room allows;
-- the lot has not been in it before.
-
-A lot queued by Start fresh, or after its session failed, SHALL get a new session.
+A queued Research or Images lot SHALL join a session of its batch and stage that can take it, before a new session is formed: a queued one first, then one waiting for an answer or finished, and the oldest of several.
 
 #### Scenario: A lot arrives after the session finished
 
 - **GIVEN** a finished Research session that served one lot under a cap of 5, with the finished-session setting on Always
 - **WHEN** a second lot of the batch becomes ready 10 minutes later with a slot to spare
 - **THEN** it joins that session after the quiet period, and no session is created.
+
+### Requirement: Which sessions can take a late lot
+
+A session can take a late lot only when it was sealed with the provider, sign-in method, model, effort, instructions, description style, web settings and Match mode the lot would be, has served fewer lots than its room allows, counting those done or gone, and has never held that lot. A finished session SHALL also need the finished-session setting to allow it. A lot queued by Start fresh, or after its session failed, SHALL get a new session.
 
 #### Scenario: Settings changed since the session was formed
 
