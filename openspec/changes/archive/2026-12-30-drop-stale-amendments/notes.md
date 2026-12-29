@@ -71,6 +71,8 @@ None.
 
 - **PR-Z round 2 (`9310fb112`), in the spec, Introduced and fixed:** the scenario for a waiting amendment didn't say that the drop has to change what the identity says. The next scenario covers a drop that doesn't. Four more were in the feature test's brief, all fixed: Match's generation and merged fields, the values' references, the time it was queued, and a photo's second observation. As both rounds found ways that one hand-written brief differs from the server's, the coordinator narrowed the bar for a fixture on 2026-12-30: it blocks only if it breaks the contract, counts its sections wrongly or could hide a display defect.
 
+- **PR-Z round 3 (`b1acda8da`), Introduced and fixed:** the answer scenario said the lead stays idle without saying that Examine's work didn't rely on the question. Every new scenario was then checked for a missing condition: two more assumed that only the amendment went stale, and now say so.
+
 ## Open items
 
 All are in merged behaviour, none was introduced by this change, and each issue owns its fix.

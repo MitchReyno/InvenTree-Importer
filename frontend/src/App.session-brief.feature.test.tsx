@@ -1,7 +1,7 @@
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, expect, test } from 'vitest'
-import { valueRef, type BriefEntryDto } from '@invimport/contracts'
+import { valueRef, type BriefEntryDto, type ReliedField } from '@invimport/contracts'
 import {
   captureLot,
   captureSnapshot,
@@ -80,11 +80,13 @@ const lotMatch: BriefEntryDto = {
       { field: 'manufacturer', value: 'Microchip', stage: 'examine', proposal_id: H.proposal },
     ],
     keys: [{ kind: 'mpn', mpn: 'ATmega328P-AU', manufacturer: 'Microchip' }],
+    verdict: 'none',
+    searched_at: at(3),
     outcome: matchOutcome({ lot_id: H.lot }),
   }),
 }
 
-function blank<F extends Parameters<typeof valueRef>[1]>(field: F) {
+function blank<F extends ReliedField>(field: F) {
   return {
     field,
     value: null,

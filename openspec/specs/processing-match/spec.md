@@ -612,13 +612,13 @@ When an amendment merged into a lot's identity goes stale while the identity it 
 #### Scenario: One of two amendments goes stale
 
 - **GIVEN** a lot whose identity has two amendments, neither relying on the other
-- **WHEN** the first goes stale
+- **WHEN** the first alone goes stale
 - **THEN** the lot is matched again with the second still merged.
 
 #### Scenario: Stale during a search
 
 - **GIVEN** a Check again in flight on a lot
-- **WHEN** its amendment goes stale before the search settles
+- **WHEN** its amendment alone goes stale before the search settles
 - **THEN** the lot is matched again without the amendment.
 
 ### Requirement: A lot waits until it is matched without its stale amendment

@@ -9,7 +9,7 @@ When a stale amendment no longer counts towards a lot's identity, the lot's Rese
 #### Scenario: The operator answers a question an amendment relied on
 
 - **GIVEN** a lot whose Research amendment gave the MPN 1N4148W-7-F, and an idle Examine lead
-- **WHEN** an answer from the operator makes the amendment stale
+- **WHEN** the operator answers a question that the amendment relied on and Examine's work didn't, which makes the amendment stale
 - **THEN** Research is woken and told that the MPN was dropped and why, and its brief gives 1N4148W-7-F as context only
 - **AND** the lead stays idle, and is told the same in its next turn.
 
