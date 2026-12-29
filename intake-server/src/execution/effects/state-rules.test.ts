@@ -63,10 +63,17 @@ describe('state-rules', () => {
 
   const MAKER: TargetRecord = { model: 'ManufacturerPart', pk: '9102' }
   const DRAWER: TargetRecord = { model: 'StockLocation', pk: '12001' }
+  const SELLER: TargetRecord = { model: 'Company', pk: '9103' }
 
   test('a create later effects need made its one record, and no other effect made one', () => {
-    const records = { create_part: PART, create_stock: ITEM, manufacturer: MAKER }
-    for (const [kind, record] of Object.entries({ ...records, create_location: DRAWER })) {
+    const records = {
+      create_part: PART,
+      create_stock: ITEM,
+      manufacturer: MAKER,
+      create_location: DRAWER,
+      create_company: SELLER,
+    }
+    for (const [kind, record] of Object.entries(records)) {
       assert.deepEqual(createdRecord({ kind, remotePks: [record.pk] }), record)
     }
     for (const remotePks of [[], ['900', '901']]) {
@@ -74,7 +81,7 @@ describe('state-rules', () => {
       assert.strictEqual(createdRecord({ kind: 'create_stock', remotePks }), null)
     }
     for (const kind of new Set(plan.effects.map((effect) => effect.kind))) {
-      if (!['create_part', 'manufacturer', 'create_location'].includes(kind)) {
+      if (!Object.hasOwn(records, kind)) {
         assert.strictEqual(createdRecord({ kind, remotePks: ['900'] }), null, kind)
       }
     }

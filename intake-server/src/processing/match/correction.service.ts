@@ -31,8 +31,8 @@ import { selectRequestBytes } from './searches.repository.ts'
 type Lot = CaptureSnapshotDto['lots'][number]
 
 /**
- * The identifiers the operator confirmed on an Examine lot's draft Part: an MPN with the company
- * they chose or the manufacturer they drafted, and a SKU with its supplier. A draft's bare name
+ * The identifiers the operator confirmed on an Examine lot's draft Part: an MPN with the
+ * manufacturer they chose or drafted, and a SKU with its supplier, likewise. A draft's bare name
  * confirms nothing.
  */
 export function confirmedIdentifiers(snapshot: CaptureSnapshotDto, lot: Lot): MatchKeyDto[] {
@@ -40,7 +40,7 @@ export function confirmedIdentifiers(snapshot: CaptureSnapshotDto, lot: Lot): Ma
     (key) =>
       (key.kind === 'mpn' &&
         (key.manufacturer_pk !== undefined || key.manufacturer !== undefined)) ||
-      (key.kind === 'sku' && key.supplier_pk !== undefined),
+      (key.kind === 'sku' && (key.supplier_pk !== undefined || key.supplier !== undefined)),
   )
 }
 

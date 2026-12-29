@@ -44,10 +44,14 @@ export function shortened(text: string, most = 60) {
   return letters.length > most ? `${letters.slice(0, most - 1).join('')}…` : text
 }
 
-/** `the new category “Memory”`. */
-export function draftName(record: CatalogueRecord) {
-  const shown = 'name' in record.spec ? shortened(record.spec.name) : ''
-  return `the new ${KIND_NAMES[record.kind]}${shown ? ` “${shown}”` : ''}`
+/** What to use in place of a draft. Typing a supplier's name again finds the same draft. */
+export const insteadOf = ({ kind }: { draftId: string; kind?: CatalogueDraftKind }) =>
+  kind ? 'draft a new one' : 'choose another supplier'
+
+/** `the new category “Memory”`. A draft with no kind is a supplier. */
+export function draftName(record: { kind?: CatalogueDraftKind; spec: object }) {
+  const shown = 'name' in record.spec ? shortened(String(record.spec.name)) : ''
+  return `the new ${record.kind ? KIND_NAMES[record.kind] : 'supplier'}${shown ? ` “${shown}”` : ''}`
 }
 
 /** An issue about one draft, which the interface links to it. */

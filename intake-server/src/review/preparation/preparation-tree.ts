@@ -112,16 +112,6 @@ export function preparationTree(
   for (const { detail, ...node } of tree.nodes()) {
     add({ ...node, detail: detail && clip(detail) })
   }
-  for (const binding of bindings) {
-    add({ ...tree.named('category', binding.spec.category), kind: 'category', state: 'exists' })
-  }
-  for (const binding of bindings) {
-    for (const company of [binding.spec.manufacturer?.company, binding.spec.supplier?.company]) {
-      if (company) {
-        add({ ...tree.named('manufacturer', company), kind: 'company', state: 'exists' })
-      }
-    }
-  }
   // A record made by an earlier run is used by its pk, so it is keyed by that pk.
   for (const company of (isEffectsPlan(plan) && plan.companies) || []) {
     add({
@@ -138,7 +128,17 @@ export function preparationTree(
           ]),
     })
   }
-
+  for (const binding of bindings) {
+    add({ ...tree.named('category', binding.spec.category), kind: 'category', state: 'exists' })
+  }
+  // The plan's own drafts are shown above, so a drafted company left here was made already.
+  for (const binding of bindings) {
+    for (const company of [binding.spec.manufacturer?.company, binding.spec.supplier?.company]) {
+      if (company) {
+        add({ ...tree.named('manufacturer', company), kind: 'company', state: 'exists' })
+      }
+    }
+  }
   const newLocations = (isEffectsPlan(plan) && plan.locations) || []
 
   const locationKey = (operation: ExecutablePlan['operations'][number]) => {

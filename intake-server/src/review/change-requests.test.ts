@@ -33,7 +33,7 @@ function reads(
   }
   const catalogue = [...draftBindings({ priors }).values()]
   const scope = {
-    catalogue,
+    drafts: catalogue,
     madeBefore: () => NOTHING_MADE,
     changesExistingParts: true,
     ...(datasheetLots ? { datasheetLots } : {}),
@@ -63,7 +63,7 @@ describe('change-requests', () => {
     const made = { runId: testId('b', 1), round: '1', confirmedSince: false }
     const read = (changesExistingParts: boolean, round: typeof made | undefined = made) =>
       changeReads(material, standings, {
-        catalogue: [],
+        drafts: [],
         madeBefore: () => ({
           parameter: (part, template, value) =>
             part === '144' && template === '13' && value === '5 V' ? round : undefined,

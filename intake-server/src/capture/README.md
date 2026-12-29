@@ -54,6 +54,7 @@ Deploy compatible generated clients with consumers, preserve drafts and do not r
 Migration `0014_capture_settings_intent.sql` adds append-only `capture_settings_intent`, `capture_setting_note`, `capture_reference_draft_identity` and `capture_reference_draft` records, owned by `capture/settings-intent.service.ts`.
 The complete-state `batch_settings` edit writes title, the Default location selection, supplier/order/tag intent, batch and order notes and the active new-record draft set under one revision, using the existing batch lock, expected revision and payload-bound idempotency.
 Only facts that differ from retained state receive a new version.
+A draft left out of that set is retired, except a new supplier that a Part or a supplier part choice still names.
 
 Intent is human request, not an effect. Supplier absence is separate from its selection so it can be restored. Order reference and purchase date are Auto, None or Manual; Manual keeps exact text and calendar strings.
 Shared tags keep manual values and an independent Auto flag. Batch and order notes are distinct scopes; Remove writes a `null` tombstone and earlier text stays in history.

@@ -8184,6 +8184,10 @@ export interface components {
                     model: "company";
                     /** Format: int64 */
                     pk: string;
+                } | {
+                    draft_id: string;
+                    /** @constant */
+                    kind: "company";
                 };
                 sku: string;
             };
@@ -8609,6 +8613,10 @@ export interface components {
                         draft_id: string;
                         /** @constant */
                         kind: "manufacturer";
+                    } | {
+                        draft_id: string;
+                        /** @constant */
+                        kind: "company";
                     };
                     number: string;
                 } | null;
@@ -8624,6 +8632,10 @@ export interface components {
                         draft_id: string;
                         /** @constant */
                         kind: "manufacturer";
+                    } | {
+                        draft_id: string;
+                        /** @constant */
+                        kind: "company";
                     };
                     number: string;
                 } | null;
@@ -9059,6 +9071,10 @@ export interface components {
                 model: "company";
                 /** Format: int64 */
                 pk: string;
+            } | {
+                draft_id: string;
+                /** @constant */
+                kind: "company";
             };
             sku: string;
             base?: null | {
@@ -9069,6 +9085,10 @@ export interface components {
                     model: "company";
                     /** Format: int64 */
                     pk: string;
+                } | {
+                    draft_id: string;
+                    /** @constant */
+                    kind: "company";
                 };
                 sku: string;
             };
@@ -9374,6 +9394,9 @@ export interface components {
                 draft_id: string;
                 kind: "category" | "parameter_template" | "category_parameter" | "manufacturer";
             };
+            supplier_draft?: {
+                draft_id: string;
+            };
             /** @constant */
             catalogue_unapplied?: true;
             mapped?: components["schemas"]["RecordMapped"];
@@ -9580,6 +9603,10 @@ export interface components {
                         draft_id: string;
                         /** @constant */
                         kind: "manufacturer";
+                    } | {
+                        draft_id: string;
+                        /** @constant */
+                        kind: "company";
                     };
                     number: string;
                 };

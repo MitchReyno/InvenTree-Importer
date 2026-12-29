@@ -2,6 +2,7 @@ import { canonical } from '@invimport/contracts/json'
 import type { InventoryPartSpecDto } from '@invimport/contracts'
 import {
   OPERATION_KEY_SUFFIX,
+  planDrafts,
   referencePk,
   resolvedPartSpec,
   type CatalogueBinding,
@@ -31,7 +32,7 @@ export function attributedCreatePks(states: readonly SupportedState[]): CreatedP
 }
 
 function pkOf(plan: EffectsPlan, reference: CatalogueRef, created: CreatedPk) {
-  return referencePk(plan.catalogue ?? [], reference, created)
+  return referencePk(planDrafts(plan), reference, created)
 }
 
 /** A Part's spec with each draft replaced by the record it became; null while one has no PK. */

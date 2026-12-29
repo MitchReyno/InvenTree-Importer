@@ -266,6 +266,7 @@ describe('keys', () => {
           catalogue_drafts: [
             { draft_id: 'draft', kind: 'manufacturer', value: { name: 'New Maker' } },
           ],
+          reference_drafts: [{ draft_id: 'seller', kind: 'company', value: { name: 'New Shop' } }],
         } as unknown as CaptureSnapshotDto,
         lot,
       )
@@ -286,6 +287,11 @@ describe('keys', () => {
     assert.deepEqual(keys({ manufacturer: { mpn: 'LM358P', company: { draft_id: 'draft' } } }), [
       { kind: 'mpn', mpn: 'LM358P', manufacturer: 'New Maker' },
     ])
+    assert.deepEqual(keys({ supplier: { sku: 'S-1', company: { draft_id: 'seller' } } })[0], {
+      kind: 'sku',
+      sku: 'S-1',
+      supplier: 'New Shop',
+    })
     // The name stands in for the part number only when there is nothing better.
     assert.deepEqual(keys({}), [{ kind: 'mpn', mpn: 'LM358 op-amp' }])
     assert.deepEqual(keys({}, 'existing'), [])

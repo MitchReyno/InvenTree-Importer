@@ -17,8 +17,11 @@ import {
   agentIssues,
   type LotAgentUse,
   defaultLocationDraft as sharedDefaultLocationDraft,
+  batchSupplierDraftId,
   mappedPartSpec,
+  partSpecSupplierDraftId,
   resolveLotLocation,
+  supplierDraft,
   storedPartSpec,
   storedText,
   type LotLocationGroups,
@@ -80,6 +83,8 @@ export interface MaterialCompany {
   logo: { evidence_id: string; version_id: string } | null
   /** The ready logo version, then its original when it is a crop; set only with media. */
   logoVersions?: MediaInputVersion[]
+  /** Parts name it and the batch's settings don't. */
+  onlyForParts?: true
 }
 
 /**
@@ -267,17 +272,10 @@ function defaultLocationDraft(
   }
 }
 
-/** A new-supplier draft is created once per run when the batch supplier selects it. */
-function supplierDraft(snapshot: CaptureSnapshotDto): MaterialCompany | null {
-  const supplier = snapshot.settings_intent?.value.supplier
-  if (!supplier || supplier.absent || supplier.selection.mode !== 'draft') {
-    return null
-  }
-  const draftId = supplier.selection.draft_id
-  const draft = snapshot.reference_drafts.find(
-    (record) => record.draft_id === draftId && record.kind === 'company',
-  )
-  if (!draft || draft.kind !== 'company') {
+/** A new supplier as a plan holds it, once per run whatever names it. */
+function newSupplier(snapshot: CaptureSnapshotDto, draftId: string | null): MaterialCompany | null {
+  const draft = draftId === null ? undefined : supplierDraft(snapshot, draftId)
+  if (draftId === null || !draft) {
     return null
   }
   return {
@@ -367,6 +365,7 @@ function partSpecIssue(snapshot: CaptureSnapshotDto, spec: CapturePartSpecDto, l
       snapshot.target_context_id,
       snapshot.observations,
       snapshot.catalogue_drafts,
+      snapshot,
     )
     return null
   } catch (error) {
@@ -404,7 +403,8 @@ export function materialize(
   const snapshot = withAgentSpecs(captured, partUses)
   const selected = [...selectedIds].sort()
   const locationDraft = defaultLocationDraft(snapshot)
-  const supplier = supplierDraft(snapshot)
+  const supplier = newSupplier(snapshot, batchSupplierDraftId(snapshot.settings_intent?.value))
+  const partSuppliers = new Map<string, MaterialCompany>()
   const usedLocationDrafts = new Map<string, MaterialLocation>()
   const issues: ManualIssueDto[] = []
   const effects: ManualEffectDto[] = []
@@ -468,11 +468,23 @@ export function materialize(
     }
   }
 
-  /** A lot's changes to its existing Part, with the manufacturer they draft. */
+  /** Adds a new supplier a Part names, unless the batch's own create makes it. */
+  function useSupplier(draftId: string | null) {
+    const named = newSupplier(snapshot, draftId)
+    if (named && named.draftId !== supplier?.draftId) {
+      partSuppliers.set(named.draftId, { ...named, onlyForParts: true })
+    }
+    return named !== null
+  }
+
+  /** A lot's changes to its existing Part, with the companies they draft. */
   function useChanges(lotId: string, changes: LotPartChanges) {
     partChanges.set(lotId, changes)
-    for (const { company } of changes.companies) {
+    for (const { role, company } of changes.companies) {
       if ('pk' in company) {
+        continue
+      }
+      if (role === 'supplier' && createsCatalogue && useSupplier(company.draft_id)) {
         continue
       }
       const draft = manufacturerDraft(company.draft_id, snapshot.catalogue_drafts)
@@ -482,7 +494,7 @@ export function materialize(
         issues.push(
           issue(
             'catalogue_draft_unplanned',
-            'This lot’s manufacturer part uses a new manufacturer, which this deployment can’t create yet.',
+            `This lot’s ${role} part uses a new ${role}, which this deployment can’t create yet.`,
             lotId,
           ),
         )
@@ -617,6 +629,10 @@ export function materialize(
         part.choice.mode === 'create'
           ? reviewedDrafts(part.choice.spec, snapshot.catalogue_drafts)
           : []
+      const partSupplier =
+        part.choice.mode === 'create'
+          ? newSupplier(snapshot, partSpecSupplierDraftId(part.choice.spec))
+          : null
       const partFacts = {
         version: 'manual-part-review/2',
         captureContext: captureContextRecords(snapshot, null),
@@ -627,6 +643,7 @@ export function materialize(
         // The Part as captured; the agent values it uses, and any it is planned with, by digest.
         part: captured.parts.find((value) => value.id === part.id),
         ...(drafts.length ? { catalogueDrafts: drafts } : {}),
+        ...(partSupplier ? { supplierDraft: partSupplier } : {}),
         ...(use
           ? { agentSha256: digestOf({ values: use.values, spec: use.filled?.spec ?? null }) }
           : {}),
@@ -644,6 +661,14 @@ export function materialize(
     stockDetails.set(lotId, lotStock)
     const boundDetails = reviewedStockDetails(lotStock.details)
     const added = lotStock.details ? { stock_details: lotStock.details } : {}
+    // A supplier part for the existing Part binds its new supplier here, which only its name shows in.
+    const chosenSupplier = stageInputs
+      .get(lotId)
+      ?.changes?.companies.find((item) => item.role === 'supplier')?.company
+    const changedSupplier =
+      chosenSupplier && 'draft_id' in chosenSupplier
+        ? newSupplier(snapshot, chosenSupplier.draft_id)
+        : null
     const lotFacts = {
       version: 'manual-lot-review/3',
       captureContext: captureContextRecords(snapshot, lotId),
@@ -660,6 +685,7 @@ export function materialize(
       ...(draftLocation ? { locationDraft: draftLocation.location } : {}),
       // A selected supplier draft is created for every lot's run, so its content binds review.
       supplierDraft: supplier,
+      ...(changedSupplier ? { changedSupplier } : {}),
       ...(boundDetails ? { stockDetails: boundDetails } : {}),
       locationSource: locationSourceFact(resolution),
       partDigest: part ? subjects.get(part.id)!.digest.toString('hex') : null,
@@ -706,6 +732,7 @@ export function materialize(
       for (const draft of neededDrafts(spec, snapshot.catalogue_drafts)) {
         useDraft(draft, lotId)
       }
+      useSupplier(partSpecSupplierDraftId(spec))
       const planned = storedPartSpec(spec)
       newParts.set(part.id, planned)
       // Preparation blocks a name cleaning empties, and its effect still needs a label.
@@ -868,8 +895,9 @@ export function materialize(
     ]),
   )
   const locations = [...usedLocationDrafts.values()]
-  const company = effects.length ? supplier : null
-  const companies = company ? [company] : []
+  const companies = effects.length
+    ? [...(supplier ? [supplier] : []), ...partSuppliers.values()]
+    : []
   const bytes = Buffer.from(
     canonical({
       version: 'manual-selection/3',

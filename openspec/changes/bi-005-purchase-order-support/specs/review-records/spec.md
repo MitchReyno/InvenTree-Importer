@@ -26,13 +26,19 @@ When a lot on an order can't be tied to one of its Part's supplier parts, Record
 
 ### Requirement: A new supplier can be chosen for a Part
 
-A supplier drafted in the batch SHALL be offered wherever one of its Parts chooses a supplier, marked as new, and SHALL be listed under Companies. Once a round has made it, both SHALL show it as created.
+A supplier drafted in the batch SHALL be offered wherever one of its Parts chooses a supplier, marked as new, and SHALL be listed under Companies. The batch SHALL keep it while a Part names it, even when its settings choose another. Once a round has made it, its record and the Part's own SHALL show it as created.
 
 #### Scenario: Chosen for a new Part
 
 - **GIVEN** a supplier typed in Capture and a new Part
 - **WHEN** the operator opens the Part's supplier picker
 - **THEN** the new supplier is offered, and choosing it lets a supplier part number be entered
+
+#### Scenario: Settings changed since
+
+- **GIVEN** a new Part whose supplier is the batch's new one
+- **WHEN** Capture's settings are changed to an existing supplier
+- **THEN** the Part keeps the new supplier, and a round that adds it makes that supplier
 
 #### Scenario: After the round
 

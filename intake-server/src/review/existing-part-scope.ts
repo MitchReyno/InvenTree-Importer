@@ -1,9 +1,9 @@
 import type { CaptureSnapshotDto, ManualIssueDto } from '@invimport/contracts'
 import { canonical } from '@invimport/contracts/json'
 import type {
-  CatalogueBinding,
   CatalogueRef,
   CatalogueTarget,
+  DraftBinding,
 } from '#/execution/effects/catalogue-plan.ts'
 import {
   existingPartChangeKey,
@@ -231,14 +231,11 @@ function companyIssue(
 }
 
 /** What a company part names as its company: the record, or the draft while it isn't made. */
-function companyRef(
-  { company }: CompanyChoice,
-  catalogue: readonly CatalogueBinding[],
-): CatalogueRef {
+function companyRef({ company }: CompanyChoice, drafts: readonly DraftBinding[]): CatalogueRef {
   if ('pk' in company) {
     return company
   }
-  const prior = catalogue.find((item) => item.draftId === company.draft_id)?.prior
+  const prior = drafts.find((item) => item.draftId === company.draft_id)?.prior
   return prior ? { pk: prior.pk } : { draftId: company.draft_id }
 }
 
@@ -250,7 +247,7 @@ interface PlannedCompany {
   /** One company, whichever lot, observation or draft named it. */
   key: string
   company: CatalogueRef
-  /** The plan names a drafted maker by its draft, even once an earlier run made it. */
+  /** The plan names a drafted company by its draft, even once an earlier run made it. */
   draftId: string | null
   number: string
   /** The company part InvenTree has already, which is planned as nothing. */
@@ -262,14 +259,14 @@ interface PlannedCompany {
 
 function plannedCompanies(
   { lotId, partSubjectId, changes, facts, made = NOTHING_MADE }: LotChanges,
-  catalogue: readonly CatalogueBinding[],
+  drafts: readonly DraftBinding[],
 ) {
   const issues: ManualIssueDto[] = []
   const planned: PlannedCompany[] = []
   const part = changes.part_pk
 
   const keyOf = (choice: CompanyChoice) =>
-    canonical({ part, role: choice.role, company: companyRef(choice, catalogue) })
+    canonical({ part, role: choice.role, company: companyRef(choice, drafts) })
 
   const maker = changes.companies.find(({ role }) => role === 'manufacturer')
   for (const choice of changes.companies) {
@@ -291,7 +288,7 @@ function plannedCompanies(
       part,
       role: choice.role,
       key: keyOf(choice),
-      company: companyRef(choice, catalogue),
+      company: companyRef(choice, drafts),
       draftId: 'draft_id' in choice.company ? choice.company.draft_id : null,
       number: choice.number,
       row: fact?.row ?? null,
@@ -309,6 +306,9 @@ export function grouped<T>(items: readonly T[], keyOf: (item: T) => string) {
   }
   return [...groups.values()]
 }
+
+const plannedRef = ({ company, draftId }: PlannedCompany): CatalogueRef =>
+  draftId === null ? company : { draftId }
 
 /** The row InvenTree has already, whichever lot's read found it. */
 function heldRow(group: readonly PlannedCompany[]) {
@@ -354,7 +354,7 @@ function companyAdditions(planned: readonly PlannedCompany[]) {
       kind: 'add_manufacturer_part',
       partSubjectId: first.partSubjectId,
       part: first.part,
-      company: first.draftId === null ? first.company : { draftId: first.draftId },
+      company: plannedRef(first),
       mpn: first.number,
       expected: { row: null },
     }
@@ -363,15 +363,16 @@ function companyAdditions(planned: readonly PlannedCompany[]) {
   }
   for (const group of agreed.filter(([first]) => first!.role === 'supplier')) {
     const first = group[0]!
-    if (heldRow(group) !== null || !('pk' in first.company)) {
+    if (heldRow(group) !== null) {
       continue
     }
+    const company = plannedRef(first)
     const key = group.find(({ maker }) => maker !== null)?.maker
     additions.push({
       kind: 'add_supplier_part',
       partSubjectId: first.partSubjectId,
       part: first.part,
-      supplier: first.company.pk,
+      supplier: 'pk' in company ? company.pk : company,
       sku: first.number,
       manufacturerPart: makerTarget(key ? makers.get(key) : undefined),
       expected: { row: null },
@@ -480,11 +481,11 @@ export function parameterChoiceIssue(
 export function existingPartScope(
   lots: readonly LotChanges[],
   fills: readonly LotFill[],
-  catalogue: readonly CatalogueBinding[],
+  drafts: readonly DraftBinding[],
   nameOf: TemplateNames,
 ): { changes: ExistingPartChange[]; issues: ManualIssueDto[]; makers: LotMaker[] } {
   const values = changedValues(lots, fills, nameOf)
-  const companies = lots.map((lot) => plannedCompanies(lot, catalogue))
+  const companies = lots.map((lot) => plannedCompanies(lot, drafts))
   const parts = companyAdditions(companies.flatMap(({ planned }) => planned))
   return {
     changes: [...values.planned, ...parts.additions],

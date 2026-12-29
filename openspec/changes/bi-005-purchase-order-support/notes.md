@@ -58,13 +58,23 @@ Recorded on 2026-12-29 from the local InvenTree 1.7.8, on records made for it an
 ## Departures
 
 - Task 1 ran on the existing local InvenTree, as Mitch chose, and not on a throwaway one. Its settings and record counts matched the start afterwards. Its internal record IDs have moved on.
+
 - Task 2 leaves `RECORD_FILE_MODELS` alone. Adding an order there would let a provenance file be planned that the database refuses.
+
 - The transport can also read one order line by its primary key. The step that confirms any created record reads it back that way. The spec now says so.
+
+- **Task 3 is split.** The choice between a Part's supplier parts and the placeholder rule do nothing until an order is planned, so they move to a new task 9, delivered by PR-I after task 4. PR-C is only the new supplier, which fixes #1529 by itself.
+
+- **A new supplier outlives the settings that added it.** The settings page sends only what it uses, so changing the supplier would have removed the one a Part names. The server now keeps it. The spec says so.
+
+- **A picker still marks a made supplier as new.** Its record and the Part's say created. Pickers do the same for a manufacturer, so the spec now asks for it only of the records.
 
 ## Open items
 
 - **An order with over 100 lines.** The app takes a list as complete only when one page holds it all. An order kept open over many rounds could pass that. Task 4 decides how a lot's line is then found, for instance by searching for its key, or stops the lot.
 - **An order's own provenance file.** The transport sends an order's file, and the database doesn't yet allow a record file on an order. Task 5 widens that check.
+- **Pre-existing, #1603:** an issue about a new category, template or manufacturer can name a lot whose Part is already made. Found in PR-C's review, which fixed the same for suppliers.
+- **Introduced, #1378:** its case, a new supplier InvenTree already has, can now also be reached through a Part. Its own fix waits for PR-C.
 
 ## Review rounds
 
@@ -107,3 +117,30 @@ Recorded on 2026-12-29 from the local InvenTree 1.7.8, on records made for it an
 - Not changed: a description with half of a surrogate pair passes the check all stored text shares. Normal input can't hold one.
 
 **Round 2 (`9b6757744`, the same reviewer).** Nothing blocks. With the new fault, a repeat of the receipt that completed an order was refused for the order's status. InvenTree loaded the order before that receipt, so it refuses the barcode instead. Fixed, with a test. The commit's impact record says a fault clears itself after one request. It doesn't; each test clears it first.
+
+**PR-C, own pass before round 1.** Walked the whole flow in a browser on the fake InvenTree, at 1440 and 390 px, and tried to lose, double or misplace a new supplier.
+
+- An existing Part's new supplier was refused in a batch with no catalogue draft, since the server only asked whether it may create records when there was one. It now asks for a new supplier too.
+- Kept suppliers counted towards nothing, so a batch could pass its limit of 16 new records and then fail to load. A save over the limit is refused.
+- After a round made the supplier, its record still said to change it in Capture. It no longer does.
+- A round can now make several suppliers, and Added called them all "Create new supplier company". Each now has its name.
+- Typing the name of a supplier the batch still holds made a second one, which stops the preparation. It now chooses the one held, which is also how one that only Parts use is edited.
+- The plan digest tests pass unchanged, so a plan without such a supplier keeps its bytes.
+- Not changed: a browser page left open from an older build can't read a batch once a Part names a new supplier, as with new categories and manufacturers. It needs a reload.
+
+**Round 1 (`3ea17308a`, a fresh Opus reviewer).** No way found to write a supplier twice, to the wrong record or without approval. One finding met the bar, and all five are fixed, each but the wording with a test.
+
+- **Fixed, met the bar:** a supplier that only an existing Part's supplier part names was kept and made, but Records didn't list it and no other Part could choose it. Those choices aren't in the batch snapshot, so the rule missed them. The pickers now offer every new supplier the batch has, and Records also counts those choices.
+- **Fixed:** a supplier only Parts name that couldn't be used again stopped the whole request, naming neither it nor a lot. It is now an issue on a lot that needs it.
+- **Fixed:** such a supplier from an earlier round, later found missing, held every line's stock. Each supplier part create reads its company first, so stock no longer checks it.
+- **Fixed, wording:** "draft a new one" can't be followed for a supplier, because typing its name finds the same draft. It says to choose another. A name taken by a new supplier no longer says it is in Batch settings, where it may not be.
+- **Taken from `main` (#1597):** a new supplier's text is planned, and compared in Records, as InvenTree stores it, whichever way it is named. The refusal of its text says "that Parts use" when it isn't in the settings.
+- **Checked before round 2:** every reader of `refused`, of the supplier lists and of `reusedRecordsUsable`. Limiting the repeated-name check to suppliers still to be made would have missed a twin of one a made Part names, so it still covers all of them.
+
+**Round 2 (`6c1c5e741`, the same reviewer).** Nothing blocks. Three small findings, all from this change and all fixed.
+
+- The issue for a supplier that can't be used again could name a lot whose Part an earlier round had already made. It now names the first lot that needs the supplier, by the same rule as the one for a deleted record.
+- `effects.md` still said stock waits for every reused supplier.
+- That issue had no link. It opens the Part that chose the supplier.
+
+**Round 3 (`93eb56a28`, the same reviewer).** Nothing new.

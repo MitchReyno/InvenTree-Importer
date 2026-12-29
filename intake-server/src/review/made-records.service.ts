@@ -1,9 +1,11 @@
 import type { PoolClient } from 'pg'
 import {
   defaultLocationDraft,
+  supplierDrafts,
   templateOf,
   type CaptureSnapshotDto,
   type MadeRecord,
+  type SupplierDraftRecord,
 } from '@invimport/contracts'
 import {
   claimsReader,
@@ -11,6 +13,7 @@ import {
   type Claim,
   type ClaimsReader,
 } from '#/execution/claims.service.ts'
+import { storedText } from '#/inventory/stored-text.ts'
 import { catalogueSpecDigest } from '#/execution/effects/catalogue-plan.ts'
 import {
   isEffectsPlan,
@@ -58,34 +61,66 @@ function recordRound(state: SupportedState, { ref }: Round): MadeRecord['round']
   return { ...ref, outcome, ...(state.remotePks.length === 1 ? { pk: state.remotePks[0] } : {}) }
 }
 
-function plannedLocation(value: LocationDraft) {
-  const spec = locationSpec(value)
-  return { name: spec.name, digest: recordSpecDigest(spec) }
+/** A draft as it is now: its name, and whether a plan made with it would hold the same. */
+interface DraftNow {
+  name: string | null
+  same: (claim: Claim<RecordClaimRow>) => boolean
 }
 
-/** Each draft Records lists, with its name and digest as a plan would hold it now. */
-function draftsOf(snapshot: CaptureSnapshotDto) {
+const digested = (digest: string) => (claim: Claim<RecordClaimRow>) =>
+  claim.row.specDigest.toString('hex') === digest
+
+function locationNow(value: LocationDraft): DraftNow {
+  const spec = locationSpec(value)
+  return { name: spec.name, same: digested(recordSpecDigest(spec)) }
+}
+
+/** A supplier's digest holds its logo's file, so the logo is compared by the version it names. */
+function supplierNow({ draft_id: draftId, value }: SupplierDraftRecord): DraftNow {
+  const { also_manufacturer: isManufacturer, logo } = value
+  const name = storedText(value.name)
+  const description = storedText(value.description)
+  return {
+    name,
+    same: ({ plan }) => {
+      const made = isEffectsPlan(plan)
+        ? plan.companies?.find((company) => company.draftId === draftId)?.spec
+        : undefined
+      return (
+        made !== undefined &&
+        made.name === name &&
+        made.description === description &&
+        made.isManufacturer === isManufacturer &&
+        (made.logo?.versionId ?? null) === (logo?.version_id ?? null)
+      )
+    },
+  }
+}
+
+/** Each draft Records can list, as a plan would hold it now. */
+function draftsOf(snapshot: CaptureSnapshotDto): Map<string, DraftNow> {
   const location = defaultLocationDraft(snapshot)
   const drafts = (snapshot.catalogue_drafts ?? []).map((draft) => {
     const { draftId, spec } = plannedRecord(draft)
     const name = 'name' in spec ? spec.name : null
-    return [draftId, { name, digest: catalogueSpecDigest(spec) }] as const
+    return [draftId, { name, same: digested(catalogueSpecDigest(spec)) }] as const
   })
-  return new Map([
+  return new Map<string, DraftNow>([
     ...drafts,
-    ...(location ? [[location.draftId, plannedLocation(location.value)] as const] : []),
+    ...supplierDrafts(snapshot).map((draft) => [draft.draft_id, supplierNow(draft)] as const),
+    ...(location ? [[location.draftId, locationNow(location.value)] as const] : []),
   ])
 }
 
 /** How a draft differs from what its round made of it, as preparing the batch again compares them. */
-function draftChange(
-  { row, plan }: Claim<RecordClaimRow>,
-  now: { name: string | null; digest: string },
-) {
-  if (row.specDigest.toString('hex') === now.digest) {
+function draftChange(claim: Claim<RecordClaimRow>, now: DraftNow) {
+  const { row, plan } = claim
+  if (now.same(claim)) {
     return {}
   }
-  const bindings = isEffectsPlan(plan) ? [...(plan.catalogue ?? []), ...(plan.locations ?? [])] : []
+  const bindings = isEffectsPlan(plan)
+    ? [...(plan.catalogue ?? []), ...(plan.companies ?? []), ...(plan.locations ?? [])]
+    : []
   const approved = bindings.find((binding) => binding.draftId === row.draftId)?.spec
   const name = approved && 'name' in approved ? approved.name : null
   return {

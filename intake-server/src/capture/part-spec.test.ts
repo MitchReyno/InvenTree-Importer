@@ -53,11 +53,14 @@ function refusal(
   changes: Partial<CapturePartSpecDto> = {},
   replaced: CaptureObservationDto[] = [],
   drafts: CaptureCatalogueDraftRecordDto[] = [],
+  suppliers: string[] = [],
 ) {
   const ids = new Set(replaced.map((item) => item.id))
   const used = [...observations.filter((item) => !ids.has(item.id)), ...replaced]
   try {
-    validatePartSpec({ ...spec, ...changes }, CONTEXT, used, drafts)
+    validatePartSpec({ ...spec, ...changes }, CONTEXT, used, drafts, {
+      reference_drafts: suppliers.map((draft_id) => ({ draft_id, kind: 'company' }) as never),
+    })
     return null
   } catch (error) {
     assert.instanceOf(error, PartSpecError)
@@ -142,6 +145,12 @@ describe('part-spec', () => {
     } as unknown as CapturePartSpecDto['supplier']
     assert.strictEqual(refusal({ supplier: both }), 'company_role_incompatible')
     assert.isNull(refusal({ supplier: both }, [company('4', true, true)]))
+  })
+
+  test('a new supplier needs only to be one the batch still has', () => {
+    const supplier = { company: { draft_id: 'new', kind: 'company' as const }, sku: 'S' }
+    assert.isNull(refusal({ supplier }, [], [], ['new']))
+    assert.strictEqual(refusal({ supplier }, [], [], ['other']), 'supplier_draft_missing')
   })
 
   test('a draft reference that names no active draft is refused, not looked up', () => {

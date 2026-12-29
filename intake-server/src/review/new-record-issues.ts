@@ -6,7 +6,11 @@ import {
   type ManualIssueDto,
 } from '@invimport/contracts'
 import type { CatalogueBinding } from '#/execution/effects/catalogue-plan.ts'
-import { logicalEffectKey, type PartBinding } from '#/execution/effects/effects-plan.ts'
+import {
+  logicalEffectKey,
+  type CompanyBinding,
+  type PartBinding,
+} from '#/execution/effects/effects-plan.ts'
 import { newValueRefusal, type TemplateValues } from '#/inventory/parameter-values.ts'
 import { readsAsHtml } from '#/inventory/stored-text.ts'
 import { draftIssue, draftName, shortened } from './catalogue-material.ts'
@@ -43,7 +47,7 @@ function textRefusal(text: string, optional = false) {
 export function partTextIssues(
   material: Effects,
   parts: readonly PartBinding[],
-  snapshot: Pick<CaptureSnapshotDto, 'observations' | 'catalogue_drafts'>,
+  snapshot: Pick<CaptureSnapshotDto, 'observations' | 'catalogue_drafts' | 'reference_drafts'>,
 ): ManualIssueDto[] {
   const valueOf = ({ template }: Parameter) =>
     `value for “${shortened(specReferenceLabel(snapshot, template) ?? 'a parameter', 40)}”`
@@ -67,28 +71,28 @@ export function partTextIssues(
   })
 }
 
-/** The text of the batch's new location and supplier that InvenTree would refuse. */
-export function batchRecordTextIssues({
-  locations,
-  companies,
-}: Pick<ManualMaterial, 'locations' | 'companies'>): ManualIssueDto[] {
+/** The text of the batch's new location and suppliers that InvenTree would refuse. */
+export function batchRecordTextIssues(
+  { locations }: Pick<ManualMaterial, 'locations'>,
+  companies: readonly Pick<CompanyBinding, 'spec' | 'onlyForParts'>[],
+): ManualIssueDto[] {
+  const inSettings = (kind: string) => `The new ${kind} in Batch settings`
+
   const records = [
-    ...locations.map(({ spec }) => ({ kind: 'location', spec })),
-    ...companies.map(({ spec }) => ({ kind: 'supplier', spec })),
+    ...locations.map(({ spec }) => ({ called: inSettings('location'), spec })),
+    ...companies.map(({ spec, onlyForParts }) => ({
+      called: onlyForParts
+        ? `The new supplier “${shortened(spec.name, 40)}” that Parts use`
+        : inSettings('supplier'),
+      spec,
+    })),
   ]
-  return records.flatMap(({ kind, spec }) =>
+  return records.flatMap(({ called, spec }) =>
     [
       { field: 'name', reason: textRefusal(spec.name) },
       { field: 'description', reason: textRefusal(spec.description, true) },
     ].flatMap(({ field, reason }) =>
-      reason
-        ? [
-            issue(
-              'batch_record_text_unsupported',
-              `The new ${kind} in Batch settings: its ${field} ${reason}`,
-            ),
-          ]
-        : [],
+      reason ? [issue('batch_record_text_unsupported', `${called}: its ${field} ${reason}`)] : [],
     ),
   )
 }

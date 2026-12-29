@@ -11,6 +11,7 @@ import { id } from '#test/support/effects-run-plan.ts'
 import { logicalEffectKey } from '#/execution/effects/effects-plan.ts'
 import type { TemplateValues } from '#/inventory/parameter-values.ts'
 import type { ManualMaterial } from './model.ts'
+import { SUPPLIER, supplierBinding } from '#test/support/new-supplier.ts'
 import {
   batchRecordTextIssues,
   draftedValueIssues,
@@ -66,6 +67,7 @@ describe('new-record-issues', () => {
         },
       ],
       catalogue_drafts: [],
+      reference_drafts: [],
     }
     const said = (spec: Partial<CapturePartSpecDto>, observations = snapshot.observations) => {
       const [material, parts] = newPart()
@@ -107,19 +109,15 @@ describe('new-record-issues', () => {
   })
 
   test('the text of the batch’s new location and supplier is checked', () => {
-    const issues = (location: object, company: object = {}) =>
-      batchRecordTextIssues({
-        locations: [
-          { draftId: id(1), spec: { name: 'Shelf', description: '', parent: null, ...location } },
-        ],
-        companies: [
-          {
-            draftId: id(2),
-            spec: { name: 'Acme', description: '', isManufacturer: false, ...company },
-            logo: null,
-          },
-        ],
-      }).map((issue) => {
+    const issues = (location: object, company: object = {}, fields: object = {}) =>
+      batchRecordTextIssues(
+        {
+          locations: [
+            { draftId: id(1), spec: { name: 'Shelf', description: '', parent: null, ...location } },
+          ],
+        },
+        [supplierBinding({ spec: { ...SUPPLIER.spec, ...company }, ...fields })],
+      ).map((issue) => {
         validate('ManualIssue', issue)
         assert.strictEqual(issue.code, 'batch_record_text_unsupported')
         return issue.message
@@ -130,6 +128,10 @@ describe('new-record-issues', () => {
     const [description, ...others] = issues({}, { description: '&copy;' })
     assert.isEmpty(others)
     assert.include(description, 'The new supplier in Batch settings: its description would')
+    const [forParts] = issues({}, { description: '&copy;' }, { onlyForParts: true })
+    assert.include(forParts, 'The new supplier “Rockby” that Parts use: its description would')
+    const longest = { name: '<b'.repeat(50) }
+    assert.lengthOf(issues({}, longest, { onlyForParts: true }), 1)
   })
 
   describe('the value of a new parameter', () => {

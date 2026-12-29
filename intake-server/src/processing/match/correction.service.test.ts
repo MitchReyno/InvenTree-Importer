@@ -33,6 +33,7 @@ function captured(spec: object | null, { lot = {} }: { lot?: object } = {}) {
       { id: 'existing', label: 'LM358' },
     ],
     catalogue_drafts: [{ draft_id: 'draft', kind: 'manufacturer', value: { name: 'New Maker' } }],
+    reference_drafts: [{ draft_id: 'seller', kind: 'company', value: { name: 'New Shop' } }],
   } as unknown as CaptureSnapshotDto
   return [snapshot, snapshot.lots[0]!] as const
 }
@@ -95,6 +96,10 @@ describe('correction.service', () => {
     // A new manufacturer has a name to search by and no PK yet.
     assert.isString((fromDraft as { manufacturer?: string }).manufacturer)
     assert.notProperty(fromDraft, 'manufacturer_pk')
+    const supplied = { supplier: { sku: 'S1', company: { draft_id: 'seller' } } }
+    assert.deepEqual(confirmedIdentifiers(...captured(supplied)), [
+      { kind: 'sku', sku: 'S1', supplier: 'New Shop' },
+    ])
     assert.deepEqual(confirmedIdentifiers(...captured({})), [])
   })
 

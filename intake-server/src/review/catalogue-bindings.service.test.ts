@@ -14,6 +14,8 @@ import { effectsRun } from '#test/support/effects-run.ts'
 import { RUN } from '#test/support/fake-executor.ts'
 import { everyChange } from '#test/support/existing-part-changes.ts'
 import { onCreate, type Instead } from '#test/support/fake-inventory.ts'
+import { SUPPLIER, supplierBinding, suppliedPlan } from '#test/support/new-supplier.ts'
+import { logicalEffectKey, type PartBinding } from '#/execution/effects/effects-plan.ts'
 import {
   approvedCatalogueBindings,
   catalogueFor,
@@ -21,6 +23,7 @@ import {
   lotOfDraft,
   partCategoryPk,
   priorDraftIssues,
+  priorSupplierIssues,
   repeatedDraftIssues,
   staffTemplateIssues,
 } from './catalogue-bindings.service.ts'
@@ -133,6 +136,39 @@ describe('catalogue-bindings.service', () => {
     }
   })
 
+  test('a supplier only Parts name that can’t be used again is named on a lot that needs it', () => {
+    const { parts } = suppliedPlan().plan
+    const [needs] = parts
+    const prior = { pk: '8101', runId: RUN.runId, intentId: id(403) }
+    const made: PartBinding = { ...needs!, subjectId: id(402), prior }
+    const createKey = ({ subjectId }: PartBinding) => logicalEffectKey(subjectId, 'create_part')
+    // The first lot is of a Part an earlier round made, with its supplier part.
+    const effects = [
+      { lot_id: LOTS[0], part_operation_key: createKey(made) },
+      { lot_id: LOTS[1], part_operation_key: createKey(needs!) },
+    ] as ManualMaterial['effects']
+    const binding = supplierBinding({ onlyForParts: true })
+    const code = 'prior_record_spec_changed' as const
+    const issues = (of: Partial<ManualMaterial>, own = binding) =>
+      priorSupplierIssues(
+        { effects, partChanges: new Map(), ...of },
+        [made, needs!],
+        [{ binding: own, code }],
+      )
+
+    const [issue, ...others] = issues({})
+    validate('ManualIssue', issue)
+    assert.isEmpty(others)
+    assert.deepInclude(issue, { code, lot_id: LOTS[1] })
+    assert.match(issue!.message, /^The new supplier “Rockby” was changed .*choose another supplier/)
+    const company = { draft_id: SUPPLIER.draftId, kind: 'company' }
+    const partChanges = new Map([
+      [LOTS[0]!, { companies: [{ role: 'supplier', company }] }],
+    ]) as unknown as ManualMaterial['partChanges']
+    assert.strictEqual(issues({ partChanges })[0]!.lot_id, LOTS[0], 'its existing Part needs it')
+    assert.isEmpty(issues({}, supplierBinding()), 'the batch’s own')
+  })
+
   test('a Part an earlier run made must have its category', () => {
     const [part] = cataloguePlan().plan.parts
     assert.throws(
@@ -173,6 +209,9 @@ describe('catalogue-bindings.service', () => {
     const repeated = (draftId: string) => [['catalogue_draft_repeated', draftId, LOTS[0]]]
     assert.deepEqual(issues({ drafts: { grade: twin } }), repeated(grade.draftId))
     assert.deepEqual(issues({}, ['Acme']), repeated(acme.draftId))
+    // InvenTree keeps one company of a name, so two new suppliers of it can't both be made.
+    const twice = issues({ drafts: { acme: { ...acme, spec: { name: 'Zeta' } } } }, ['A', 'B', 'A'])
+    assert.deepEqual(twice, [['supplier_draft_repeated', undefined, null]])
     // `Memory` was made, so a category drafted beside it by its PK is the same place as inside it.
     const memory = { runId: id(901), intentId: id(902), pk: '610' }
     const beside = {

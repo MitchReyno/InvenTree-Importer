@@ -18,7 +18,13 @@ describe('existing-part-choices.repository', () => {
       observation_id: string
     }
     const owned = { batchId, lotId: a, partPk: '144', actorId: fixture.identity.actor }
-    const bought = { ...owned, role: 'supplier' as const, observationId, draftId: null }
+    const bought = {
+      ...owned,
+      role: 'supplier' as const,
+      observationId,
+      draftId: null,
+      supplierDraftId: null,
+    }
 
     await transaction(fixture.api.pool, async (client) => {
       assert.deepEqual(
@@ -61,6 +67,7 @@ describe('existing-part-choices.repository', () => {
       role: 'supplier' as const,
       observationId,
       draftId: null as string | null,
+      supplierDraftId: null as string | null,
       number: 'SKU-1' as string | null,
       revision: '90',
     }
@@ -69,6 +76,8 @@ describe('existing-part-choices.repository', () => {
       { ...row, observationId: null },
       { ...row, draftId: randomUUID() },
       { ...row, observationId: null, draftId: randomUUID() },
+      { ...row, supplierDraftId: randomUUID() },
+      { ...row, observationId: null, supplierDraftId: randomUUID() },
       { ...row, partPk: '0' },
     ]) {
       const kept = await transaction(fixture.api.pool, (client) =>

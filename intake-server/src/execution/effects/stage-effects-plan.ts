@@ -146,10 +146,10 @@ export function buildRealServerPlan(
     effects: [
       ...recordEffects(input.locations, input.companies),
       ...catalogueCreates(catalogue),
-      ...input.parts.flatMap((part) => partEffects(part, catalogue)),
+      ...input.parts.flatMap((part) => partEffects(part, catalogue, input.companies)),
       ...partTransferEffects(partAttachments),
       ...stageEffects(input.partImages, input.gapsFills),
-      ...existingPartEffects(existingPartChanges, catalogue),
+      ...existingPartEffects(existingPartChanges, catalogue, input.companies),
       ...manufacturerDatasheetEffects(manufacturerDatasheets),
       ...stockSteps(operations, input.attachments),
     ],

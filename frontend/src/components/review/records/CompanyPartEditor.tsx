@@ -117,7 +117,7 @@ function heldNote(
 
 /**
  * The manufacturer or supplier part one approval adds to an existing Part: a company the batch has
- * read, or a manufacturer it drafted, and its number.
+ * read or drafted for that role, and its number.
  */
 export function CompanyPartEditor({
   batch,
