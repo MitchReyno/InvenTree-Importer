@@ -133,7 +133,7 @@ If the lot has a number but its Part has no supplier part with that supplier, an
 
 Otherwise the lot stops with `order_supplier_part_unclear`, and Records lists the Part's supplier parts to choose from. In both cases the operator can instead say that the lot has no number, for a label that was misread, and the rules for such a lot apply. This covers a cut-tape number on a Part that has only the reel's, where guessing would record the wrong product and pack. A number the Part doesn't have yet is added in InvenTree, because the app adds one supplier part for each supplier.
 
-The same check covers a new Part shared by several lots. A lot whose own number differs from the one planned is unclear too, and can choose the planned one. When a supplier part appeared in InvenTree since Review, `company_part_present` tells the operator to clear the confirmed number. A lot on an order gets `order_supplier_part_unclear` instead and keeps its number, so clearing it can't hide the difference.
+The same check covers a new Part shared by several lots. A lot whose own number differs from the one planned is unclear too, and can choose the planned one. When a supplier part appeared in InvenTree since Review, `company_part_present` tells the operator to clear the confirmed number. A lot on an order gets `order_supplier_part_unclear` instead and keeps its number, so clearing it can't hide the difference. Once the operator chooses an existing supplier part, the confirmed number is no longer planned as an addition.
 
 If a supplier part that a line needs is refused or stopped by a conflict, its lot isn't added in that round and can be prepared again. Today such a lot's stock is still added, and it still is when no line needs it.
 
