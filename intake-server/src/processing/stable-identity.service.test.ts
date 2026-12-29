@@ -1,6 +1,7 @@
 import {
   validate,
   type CaptureSnapshotDto,
+  type SealedMatchDto,
   type StageProposalDto,
   type RevisionChangeDto,
 } from '@invimport/contracts'
@@ -13,8 +14,10 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { fakeLotClaim } from '#test/support/fake-lot-claim.ts'
 import { BATCH, GROUP, LOTS } from '#test/support/fake-lot-group.ts'
 import { lotInput } from '#test/support/fake-lot-work.ts'
-import { matchResult } from '#test/support/match-results.ts'
+import { matchResult, partCandidate, UNBOUND } from '#test/support/match-results.ts'
 import { identityContent } from './match/identity.service.ts'
+import { decisionModes, outcomeRecord } from './match/outcome.ts'
+import { keysDigest } from './match/state.service.ts'
 import {
   builtOn,
   claimPinnedIdentity,
@@ -56,10 +59,12 @@ function identityOn(version: string, change: object = {}) {
   return proposal as StageProposalDto
 }
 
-/** The lot on a Part InvenTree has, where the operator's correction keeps what it searched. */
+const PART_ID = testId('9', 1)
+
+/** Capture with the lot on Part 144, where the operator's correction keeps what it searched. */
 function onExistingPart(snapshot: CaptureSnapshotDto): CaptureSnapshotDto {
   const part: CaptureSnapshotDto['parts'][number] = {
-    id: testId('9', 1),
+    id: PART_ID,
     label: 'Resistor',
     revision: '1',
     choice: {
@@ -81,10 +86,49 @@ function onExistingPart(snapshot: CaptureSnapshotDto): CaptureSnapshotDto {
 }
 
 /**
- * A lot whose Research a group is running: on an identity Examine published before, or, when
- * `corrected`, on what the operator said the lot is.
+ * Match searched the operator's identifiers, and they chose to fill in what Part 144 lacks. The
+ * lot's Research was sealed with that and with `pins`.
  */
-async function world({ started = true, corrected = false } = {}) {
+function fillExistingPart(
+  { conclude, find }: Pick<ReturnType<typeof fakeLotClaim>, 'conclude' | 'find'>,
+  pins: readonly string[],
+) {
+  const { keys } = matchResult()
+  const binding = { ...UNBOUND, part_subject_id: PART_ID, part_pk: '144' }
+  const [match] = find('processing_match', { lot_id: LOT })
+  match!.binding = binding
+  match!.identity_content_digest = sha256(
+    Buffer.from(identityContent(OPERATOR, { amendments: [], notes: [] }, keys)),
+  )
+  for (const table of ['processing_match_search', 'processing_match_outcome']) {
+    find(table, { lot_id: LOT }).forEach((row) => (row.keys_digest = keysDigest(keys)))
+  }
+
+  const basis = { kind: 'decision', decision: 'fill_gaps' } as const
+  const part = partCandidate({ missing: [{ kind: 'datasheet' }] })
+  const outcome = outcomeRecord(LOT, 2n, basis, decisionModes('fill_gaps', part))
+  conclude(outcome, part)
+
+  const sealed: SealedMatchDto = {
+    outcome: { revision: '2', basis },
+    mode: { stage: 'research', mode: 'gaps', fields: ['datasheet'] },
+    binding,
+    identity_revision: '1',
+  }
+  const { bytes, digest } = lotInput(LOT, undefined, sealed, pins)
+  const [input] = find('processing_input', { id: LOTS[0]!.input })
+  Object.assign(input!, { manifest_bytes: bytes, manifest_digest: digest })
+}
+
+/**
+ * A lot whose Research a group is running: on an identity Examine published before, or, when
+ * `corrected`, on the Part Match found for what the operator said the lot is.
+ */
+async function world({
+  started = true,
+  corrected = false,
+  pins = [],
+}: { started?: boolean; corrected?: boolean; pins?: readonly string[] } = {}) {
   const state = {
     /** Which proposals rest on each, by the one they rest on. */
     resting: { [EARLIER]: [FOUND], [FOUND]: [CROPS] } as Record<string, string[]>,
@@ -210,9 +254,7 @@ async function world({ started = true, corrected = false } = {}) {
     ],
   })
   if (corrected) {
-    const said = identityContent(OPERATOR, { amendments: [], notes: [] }, matchResult().keys)
-    const [match] = fake.find('processing_match', { lot_id: LOT })
-    match!.identity_content_digest = sha256(Buffer.from(said))
+    fillExistingPart(fake, pins)
   } else {
     fake.examine(LOT, EARLIER)
   }
@@ -235,9 +277,11 @@ async function world({ started = true, corrected = false } = {}) {
   const attempt = fake.find('processing_attempt', { id: GROUP.attempt })[0]!
   attempt.state = started ? 'running' : 'queued'
   const client = await fake.pool.connect()
-  const { snapshot } = await captureInTransaction(client, fake.config, BATCH)
-  const publish = (proposal = identityOn(VERSION), of: CaptureSnapshotDto = snapshot) =>
-    onLeadIdentity(client, of, proposal, PUBLISHED)
+  const taken = await captureInTransaction(client, fake.config, BATCH)
+  const snapshot = corrected ? onExistingPart(taken.snapshot) : taken.snapshot
+  const publish = (proposal = identityOn(VERSION)) =>
+    onLeadIdentity(client, snapshot, proposal, PUBLISHED)
+  const searched = fake.find('processing_match_search', { lot_id: LOT }).length
   /** What the lot's Research session was told of proposals: each with its new state. */
   const toldOf = (lineage: string) =>
     fake
@@ -251,7 +295,7 @@ async function world({ started = true, corrected = false } = {}) {
   const searches = () =>
     fake
       .find('processing_match_search', { lot_id: LOT })
-      .slice(1)
+      .slice(searched)
       .map(
         ({ request_bytes }) =>
           strictJson(String(request_bytes)) as { reason: string; identity: object },
@@ -260,7 +304,6 @@ async function world({ started = true, corrected = false } = {}) {
     ...fake,
     attempt,
     client,
-    snapshot,
     publish,
     searches,
     session,
@@ -337,12 +380,12 @@ describe('stable-identity.service', () => {
 
   describe('an identity published over an operator’s correction that stands', () => {
     test('leaves work resting on the correction alone, and Match searches the correction again', async () => {
-      const { facts, find, members, publish, searches, snapshot, stale, toldOf } = await world({
+      const { facts, find, members, publish, searches, stale, toldOf } = await world({
         corrected: true,
       })
       facts.resting = {}
 
-      assert.strictEqual(await publish(identityOn(VERSION), onExistingPart(snapshot)), 'searching')
+      assert.strictEqual(await publish(), 'searching')
 
       assert.strictEqual(members()[0], 'active')
       assert.deepEqual(stale(), [EARLIER])
@@ -354,22 +397,19 @@ describe('stable-identity.service', () => {
     })
 
     test('stops work that published something resting on the identity before', async () => {
-      const { members, publish, snapshot, stale } = await world({ corrected: true })
+      const { members, publish, stale } = await world({ corrected: true })
 
-      await publish(identityOn(VERSION), onExistingPart(snapshot))
+      await publish()
 
       assert.strictEqual(members()[0], 'released')
       assert.deepEqual([...stale()].sort(), [EARLIER, FOUND, CROPS].sort())
     })
 
     test('stops work sealed with the identity before', async () => {
-      const { facts, members, publish, snapshot, tables } = await world({ corrected: true })
+      const { facts, members, publish } = await world({ corrected: true, pins: [EARLIER] })
       facts.resting = {}
-      const [input] = tables.processing_input!
-      const { bytes, digest } = lotInput(LOT, 'Prefer the datasheet.', undefined, [EARLIER])
-      Object.assign(input!, { manifest_bytes: bytes, manifest_digest: digest })
 
-      await publish(identityOn(VERSION), onExistingPart(snapshot))
+      await publish()
 
       assert.strictEqual(members()[0], 'released')
     })
