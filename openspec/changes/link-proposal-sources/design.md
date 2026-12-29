@@ -51,13 +51,13 @@ About twenty queries repeat the same `NOT EXISTS` on `processing_proposal_stale`
 
 ## State, authority and failure behavior
 
-| Field | Meaning | Set by | Cleared by | Read by | Invariant |
-| --- | --- | --- | --- | --- | --- |
-| `proposal_id` | The proposal that names the source | `addProposal` | Never; removed only with the batch | Every link query | Its proposal exists |
-| `relation` | `relied`, `cited` or `marked` | `addProposal` | Never | Each query names the ones it asks about | Matches where the sealed value names it |
-| `kind` | `evidence_observation`, `media_version`, `note`, `inbox_item`, `proposal` or `observation_set` | `addProposal` | Never | Every link query | One of the source kinds in the contract, web pages excepted |
-| `source_id` | The id the source names; for an observation set, its lot | `addProposal` | Never | Every link query | As in the sealed value |
-| `version` | The observation set's version; null for other kinds | `addProposal` | Never | The broken-basis check | Set exactly when `kind` is `observation_set` |
+| Field         | Meaning                                                                                        | Set by        | Cleared by                         | Read by                                 | Invariant                                                   |
+| ------------- | ---------------------------------------------------------------------------------------------- | ------------- | ---------------------------------- | --------------------------------------- | ----------------------------------------------------------- |
+| `proposal_id` | The proposal that names the source                                                             | `addProposal` | Never; removed only with the batch | Every link query                        | Its proposal exists                                         |
+| `relation`    | `relied`, `cited` or `marked`                                                                  | `addProposal` | Never                              | Each query names the ones it asks about | Matches where the sealed value names it                     |
+| `kind`        | `evidence_observation`, `media_version`, `note`, `inbox_item`, `proposal` or `observation_set` | `addProposal` | Never                              | Every link query                        | One of the source kinds in the contract, web pages excepted |
+| `source_id`   | The id the source names; for an observation set, its lot                                       | `addProposal` | Never                              | Every link query                        | As in the sealed value                                      |
+| `version`     | The observation set's version; null for other kinds                                            | `addProposal` | Never                              | The broken-basis check                  | Set exactly when `kind` is `observation_set`                |
 
 The links are a projection of an immutable value, as `relies_on` already is, so they can't go stale. `proposal_id` is `REFERENCES processing_proposal(id) ON DELETE RESTRICT`; `pnpm dev:wipe-batches` finds the tables to clear by their foreign keys, so without it the links would be left behind. The table is append-only, with the same trigger as `processing_identity_basis`. Unique on all five columns, with nulls equal. A second index on `(kind, source_id)` serves "what names this?".
 
@@ -87,4 +87,4 @@ Between the two merges the table is written and not read, so PR-B can be reverte
 - **Existing tests hold proposals the migration refuses.** `earlier-inputs-migration.integration.test.ts` migrates a database with a proposal to the latest version. PR-A stops it at its own migration, as `dead-state-migration.integration.test.ts` does.
 - **Four fixtures insert a proposal with SQL**, so it has no links. `tests/support/research-datasheet.ts` holds a real proposal and moves to the shared insert. `tests/support/job-rows.ts` seeds schemas older than the table, and the values in `agents/schema.integration.test.ts` and `records/fills.service.integration.test.ts` name no source. Those three stay as they are.
 - **`revalidate-stale-lots-in-session` PR-C replaces a caller of `failingSql`.** Whichever merges second rebases onto the other. Each PR starts from the latest `main`, and PR-B lists the queries again before moving them.
-- **`bi-072-notify-sessions-of-overrides` still has a live run to record.** It makes batches, so the wipe for PR-A waits until its evidence is recorded if both use the same database.
+- **`bi-072-notify-sessions-of-overrides` has recorded its live run** (#1565), so the wipe for PR-A doesn't wait for it.

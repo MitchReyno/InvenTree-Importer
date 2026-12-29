@@ -11,7 +11,7 @@ Planned fix for [#1218](https://github.com/MitchReyno/InvenTree-Importer/issues/
 ## Change identity and linked items
 
 - Canonical change name: `link-proposal-sources`.
-- Related changes: [`bi-072-notify-sessions-of-overrides`](../bi-072-notify-sessions-of-overrides/proposal.md) added the per-value reliance this change leaves where it is. [`revalidate-stale-lots-in-session`](../revalidate-stale-lots-in-session/proposal.md) adds readers of the same links. [`bi-073-read-proposals-per-lot`](../bi-073-read-proposals-per-lot/README.md) changes how values are read, not what they rest on.
+- Related changes: [`bi-072-notify-sessions-of-overrides`](../archive/2026-12-29-bi-072-notify-sessions-of-overrides/proposal.md) added the per-value reliance this change leaves where it is. [`revalidate-stale-lots-in-session`](../revalidate-stale-lots-in-session/proposal.md) adds readers of the same links. [`bi-073-read-proposals-per-lot`](../bi-073-read-proposals-per-lot/README.md) changes how values are read, not what they rest on.
 
 ## Current behavior and evidence
 
@@ -39,11 +39,11 @@ Out of scope:
 
 No package fits: this is a few SQL queries over one application's own rows. Three ways to build it from what exists:
 
-| Option | Goal fit and strengths | Limitations and cost |
-| --- | --- | --- |
+| Option                                         | Goal fit and strengths                                                             | Limitations and cost                                                                                     |
+| ---------------------------------------------- | ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
 | **One table, filled at publish (recommended)** | One definition, in the language the publish checks already use. Indexed both ways. | A migration, and a wipe of development batches. A direct insert that skips the function leaves no links. |
-| Shared SQL fragments | No migration. | Keeps the TypeScript and SQL definitions apart, which is the problem. Every query still parses JSON. |
-| A trigger that fills the table | No insert can skip it. | Moves the definition into SQL, so the publish checks need a second one again. |
+| Shared SQL fragments                           | No migration.                                                                      | Keeps the TypeScript and SQL definitions apart, which is the problem. Every query still parses JSON.     |
+| A trigger that fills the table                 | No insert can skip it.                                                             | Moves the definition into SQL, so the publish checks need a second one again.                            |
 
 ## Capabilities
 
