@@ -3,6 +3,7 @@ import { caseNamed } from '#test/support/inventree-recordings.ts'
 import {
   holdsValue,
   populatedValue,
+  newValueRefusal,
   storesExactly,
   templateValues,
   validChangedValue,
@@ -17,6 +18,7 @@ describe('parameter-values', () => {
     assert.deepEqual(recorded('template_create_choices'), {
       checkbox: false,
       choices: ['Commercial', 'Industrial', 'Military'],
+      units: null,
       selectionList: false,
     })
     assert.isTrue(recorded('template_create_checkbox').checkbox)
@@ -24,11 +26,12 @@ describe('parameter-values', () => {
   })
 
   test('a template that does not state its rules has none to check', () => {
-    const row = { checkbox: false, choices: '', selectionlist: null }
+    const row = { checkbox: false, choices: '', units: '', selectionlist: null }
     assert.isNotNull(templateValues(row))
     assert.isNull(templateValues({ ...row, checkbox: 'false' }))
     assert.isNull(templateValues({ ...row, choices: 3 }))
-    assert.isNull(templateValues({ checkbox: false, choices: '' }))
+    assert.isNull(templateValues({ checkbox: false, choices: '', units: '' }))
+    assert.isNull(templateValues({ ...row, units: undefined }))
     assert.deepEqual(templateValues({ ...row, choices: null })!.choices, [])
   })
 
@@ -48,6 +51,29 @@ describe('parameter-values', () => {
     }
   })
 
+  test('a value with no number is refused by a template with units', () => {
+    const volts = recorded('template_create_units')
+    assert.strictEqual(volts.units, 'ohm')
+    for (const refusal of [valueRefusal, newValueRefusal]) {
+      assert.strictEqual(refusal(volts, 'typical'), 'units')
+      for (const value of ['5', '4k7', '10 kΩ', '½ ohm']) {
+        assert.isNull(refusal(volts, value), value)
+      }
+      const listed = { ...volts, choices: ['Low', '10'] }
+      assert.strictEqual(refusal(listed, 'High'), 'choices')
+      assert.strictEqual(refusal(listed, 'Low'), 'units')
+      assert.isNull(refusal(listed, '10'))
+    }
+  })
+
+  test('a new checkbox takes any word InvenTree reads, and no other', () => {
+    const checkbox = recorded('template_create_checkbox')
+    for (const value of ['True', 'yes', 'OFF', '0']) {
+      assert.isNull(newValueRefusal(checkbox, value), value)
+    }
+    assert.strictEqual(newValueRefusal(checkbox, 'maybe'), 'checkbox')
+  })
+
   test('a checkbox holds a word sent for the value InvenTree stored', () => {
     const holds = (data: unknown, sent: string, checkbox = true) =>
       holdsValue({ data, template_detail: { checkbox } }, sent)
@@ -65,7 +91,7 @@ describe('parameter-values', () => {
   })
 
   test('a selection list cannot be checked, whatever the value', () => {
-    const listed = templateValues({ checkbox: false, choices: '', selectionlist: 4 })!
+    const listed = templateValues({ checkbox: false, choices: '', units: '', selectionlist: 4 })!
     assert.strictEqual(valueRefusal(listed, 'Military'), 'selection_list')
   })
 

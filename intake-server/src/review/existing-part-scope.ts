@@ -141,7 +141,7 @@ export function parameterStateIssues(
     issues.push(
       issue(
         'parameter_value_refused',
-        `InvenTree wouldn’t keep the value confirmed for ${named(refused)} as it is. Use one of its choices, or change it in InvenTree.`,
+        `InvenTree wouldn’t keep the value confirmed for ${named(refused)} as it is. Use one of its choices, or a number if it has units, or change it in InvenTree.`,
         lotId,
       ),
     )

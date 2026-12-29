@@ -444,6 +444,12 @@ test('the suppliers in use are the one the settings choose and those the Parts n
   assert.deepEqual(inUse({ ...using(), settings_intent: settings({ mode: 'unset' }) }), [])
   // One no longer kept is not offered.
   assert.deepEqual(inUse({ ...using(63), settings_intent: null }), [])
+  // An existing Part's supplier part is chosen outside the snapshot.
+  const forExisting = supplierDraftsInUse({ ...using(61), settings_intent: null }, [id(60), id(61)])
+  assert.deepEqual(
+    forExisting.map(({ draft_id }) => draft_id),
+    [id(61), id(60)],
+  )
 })
 
 test('a draft category carries the Part’s draft parameters across with their links', () => {

@@ -1,7 +1,7 @@
 import type { ManualIssueDto } from '@invimport/contracts'
 import type { CatalogueRecord } from '#/execution/effects/catalogue-plan.ts'
 import type { CompanyBinding } from '#/execution/effects/effects-plan.ts'
-import { draftIssue, draftName, shortened } from './catalogue-material.ts'
+import { draftIssue, draftName, insteadOf, shortened } from './catalogue-material.ts'
 import { issue } from './model.ts'
 
 const codeOf = (found: boolean) => (found ? 'target_choice_changed' : 'inventory_read_unavailable')
@@ -23,8 +23,8 @@ export function madeRecordIssue(
   found: boolean,
 ): ManualIssueDto {
   const message = problem(`The record an earlier round made for ${draftName(record)}`, found, {
-    changed: 'can no longer be used. Look at it in InvenTree, or draft a new one.',
-    deleted: 'draft a new one.',
+    changed: `can no longer be used. Look at it in InvenTree, or ${insteadOf(record)}.`,
+    deleted: `${insteadOf(record)}.`,
   })
   return 'kind' in record
     ? draftIssue(codeOf(found), message, record, lotId)

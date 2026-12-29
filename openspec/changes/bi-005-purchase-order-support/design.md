@@ -155,9 +155,9 @@ The digits come from the new Part's own ID in the app, or from the existing Part
 
 A supplier part can name a supplier drafted in the batch, by its create, as a manufacturer already can. This also fixes #1529.
 
-- **What is offered:** the new supplier the batch's settings choose, and any a Part already names.
+- **What is offered:** every new supplier the batch still has. Records lists those its settings choose or a Part names, including one chosen only for an existing Part.
 - **How long it is kept:** a settings save drops a new supplier only when neither the settings nor a Part names it. Two of one name stop the preparation, since InvenTree keeps one company per name.
-- **What waits for it:** the batch's own supplier is still made before any of the round's stock. One that only Parts name is made only when a selected lot's Part needs it, and only those lots wait for it. The plan marks it `onlyForParts`, so a plan without one keeps its bytes.
+- **What waits for it:** the batch's own supplier is still made before any of the round's stock. One that only Parts name is made only when a selected lot's Part needs it, and only those lots wait for it. The plan marks it `onlyForParts`, so a plan without one keeps its bytes. If an earlier round's can't be used again, preparation says so on a lot that needs it, where the batch's own stops the whole request.
 
 A lot whose own supplier differs from the batch's isn't on the order. Preparation names it.
 

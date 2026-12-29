@@ -22,6 +22,8 @@ import {
   partSpecSupplierDraftId,
   resolveLotLocation,
   supplierDraft,
+  storedPartSpec,
+  storedText,
   type LotLocationGroups,
   type LotLocationResolution,
   type AgentStock,
@@ -83,6 +85,8 @@ export interface MaterialCompany {
   logoVersions?: MediaInputVersion[]
   /** Parts name it and the batch's settings don't. */
   onlyForParts?: true
+  /** With `onlyForParts`, the selected lots whose Parts name it. */
+  lotIds?: string[]
 }
 
 /**
@@ -243,12 +247,12 @@ function currentDisposition(
 
 const unresolvedLocation = { mode: 'unknown' } as const
 
-type LocationDraft = NonNullable<ReturnType<typeof sharedDefaultLocationDraft>>['value']
+export type LocationDraft = NonNullable<ReturnType<typeof sharedDefaultLocationDraft>>['value']
 
 /** A new-location draft as a plan holds it. */
 export const locationSpec = ({ name, description, parent }: LocationDraft) => ({
-  name,
-  description,
+  name: storedText(name),
+  description: storedText(description),
   parent: parent?.pk ?? null,
 })
 
@@ -265,7 +269,7 @@ function defaultLocationDraft(
       draftId: draft.draftId,
       spec: locationSpec(draft.value),
     },
-    label: `${draft.value.name} (new location)`,
+    label: `${storedText(draft.value.name) || draft.value.name} (new location)`,
     parentValid: draft.parentValid,
   }
 }
@@ -279,8 +283,8 @@ function newSupplier(snapshot: CaptureSnapshotDto, draftId: string | null): Mate
   return {
     draftId,
     spec: {
-      name: draft.value.name,
-      description: draft.value.description,
+      name: storedText(draft.value.name),
+      description: storedText(draft.value.description),
       isManufacturer: draft.value.also_manufacturer,
     },
     logo: draft.value.logo,
@@ -467,10 +471,11 @@ export function materialize(
   }
 
   /** Adds a new supplier a Part names, unless the batch's own create makes it. */
-  function useSupplier(draftId: string | null) {
+  function useSupplier(draftId: string | null, lotId: string) {
     const named = newSupplier(snapshot, draftId)
     if (named && named.draftId !== supplier?.draftId) {
-      partSuppliers.set(named.draftId, { ...named, onlyForParts: true })
+      const lotIds = [...(partSuppliers.get(named.draftId)?.lotIds ?? []), lotId]
+      partSuppliers.set(named.draftId, { ...named, onlyForParts: true, lotIds })
     }
     return named !== null
   }
@@ -482,7 +487,7 @@ export function materialize(
       if ('pk' in company) {
         continue
       }
-      if (role === 'supplier' && createsCatalogue && useSupplier(company.draft_id)) {
+      if (role === 'supplier' && createsCatalogue && useSupplier(company.draft_id, lotId)) {
         continue
       }
       const draft = manufacturerDraft(company.draft_id, snapshot.catalogue_drafts)
@@ -730,8 +735,11 @@ export function materialize(
       for (const draft of neededDrafts(spec, snapshot.catalogue_drafts)) {
         useDraft(draft, lotId)
       }
-      useSupplier(partSpecSupplierDraftId(spec))
-      newParts.set(part.id, spec)
+      useSupplier(partSpecSupplierDraftId(spec), lotId)
+      const planned = storedPartSpec(spec)
+      newParts.set(part.id, planned)
+      // Preparation blocks a name cleaning empties, and its effect still needs a label.
+      const partLabel = planned.name || spec.name
       if (quantity.mode === 'set' && draftLocation?.parentValid) {
         usedLocationDrafts.set(draftLocation.location.draftId, draftLocation.location)
         effects.push({
@@ -739,7 +747,7 @@ export function materialize(
           lot_label: lot.label,
           part_id: null,
           part_operation_key: logicalEffectKey(part.id, 'create_part'),
-          part_label: part.choice.spec.name,
+          part_label: partLabel,
           quantity: quantity.value,
           location_id: null,
           location_label: draftLocation.label,
@@ -776,7 +784,7 @@ export function materialize(
             lot_label: lot.label,
             part_id: null,
             part_operation_key: logicalEffectKey(part.id, 'create_part'),
-            part_label: part.choice.spec.name,
+            part_label: partLabel,
             quantity: quantity.value,
             location_id: ref?.pk ?? null,
             location_label: observed?.label ?? 'No location',

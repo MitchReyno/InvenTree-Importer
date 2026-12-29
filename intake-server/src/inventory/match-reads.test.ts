@@ -765,7 +765,13 @@ describe('match-reads', () => {
   test('a change reads the Part’s flags, the template’s rules and the company’s roles', async () => {
     const answers: Record<string, unknown> = {
       get_part: { pk: 1, name: 'Part', locked: true, purchaseable: false },
-      get_parameter_template: { pk: 1, checkbox: false, choices: 'a, b', selectionlist: null },
+      get_parameter_template: {
+        pk: 1,
+        checkbox: false,
+        choices: 'a, b',
+        units: 'V',
+        selectionlist: null,
+      },
       get_company: { pk: 1, name: 'Yageo', is_manufacturer: true, is_supplier: false },
     }
     const readerOf = (rows: Record<string, unknown>) =>
@@ -780,7 +786,10 @@ describe('match-reads', () => {
     })
     assert.deepEqual(await reader.template('1'), {
       kind: 'found',
-      value: { pk: '1', values: { checkbox: false, choices: ['a', 'b'], selectionList: false } },
+      value: {
+        pk: '1',
+        values: { checkbox: false, choices: ['a', 'b'], units: 'V', selectionList: false },
+      },
     })
     assert.deepEqual(await reader.company('1'), {
       kind: 'found',

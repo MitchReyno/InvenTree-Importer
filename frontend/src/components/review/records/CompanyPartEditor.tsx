@@ -145,7 +145,7 @@ export function CompanyPartEditor({
   const draft = useFieldDraft<Draft>(chosen ?? NONE, report, { normalize: trimmed })
   const { value, dirty, changed } = draft
   const { send, problem, busy, retry } = useRecordSave(batch, save)
-  const choices = companyChoices(batch, role, chosen?.company)
+  const choices = companyChoices(batch, role)
   const picked = companyChoiceValue(value.company)
   const known = choices.some((item) => item.value === picked)
   const offered = companyNamed(choices, proposed?.company)

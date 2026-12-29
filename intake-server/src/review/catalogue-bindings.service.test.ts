@@ -14,18 +14,18 @@ import { effectsRun } from '#test/support/effects-run.ts'
 import { RUN } from '#test/support/fake-executor.ts'
 import { everyChange } from '#test/support/existing-part-changes.ts'
 import { onCreate, type Instead } from '#test/support/fake-inventory.ts'
-import { logicalEffectKey } from '#/execution/effects/effects-plan.ts'
 import {
   approvedCatalogueBindings,
   catalogueFor,
-  draftedValueIssues,
   knownCatalogueBindings,
   lotOfDraft,
   partCategoryPk,
   priorDraftIssues,
+  priorSupplierIssues,
   repeatedDraftIssues,
   staffTemplateIssues,
 } from './catalogue-bindings.service.ts'
+import { SUPPLIER, supplierBinding } from '#test/support/new-supplier.ts'
 import { draftIssue } from './catalogue-material.ts'
 import type { ManualMaterial } from './model.ts'
 
@@ -135,6 +135,21 @@ describe('catalogue-bindings.service', () => {
     }
   })
 
+  test('a supplier only Parts name that can’t be used again is named on a lot that uses it', () => {
+    const binding = supplierBinding({ onlyForParts: true })
+    const refused = [{ binding, code: 'prior_record_spec_changed' as const }]
+    const own = { ...SUPPLIER, logo: null }
+    const [issue, ...others] = priorSupplierIssues(
+      { companies: [{ ...own, onlyForParts: true, lotIds: LOTS }] },
+      refused,
+    )
+    validate('ManualIssue', issue)
+    assert.isEmpty(others)
+    assert.deepInclude(issue, { code: 'prior_record_spec_changed', lot_id: LOTS[0] })
+    assert.match(issue!.message, /^The new supplier “Rockby” was changed .*choose another supplier/)
+    assert.isEmpty(priorSupplierIssues({ companies: [own] }, refused), 'the batch’s own')
+  })
+
   test('a Part an earlier run made must have its category', () => {
     const [part] = cataloguePlan().plan.parts
     assert.throws(
@@ -143,28 +158,6 @@ describe('catalogue-bindings.service', () => {
     )
     const { category } = SMALL.acme.spec!
     assert.strictEqual(partCategoryPk({ spec: { ...part!.spec, category: category! } }, []), '81')
-  })
-
-  test('a value its new parameter has no choice for blocks each lot of a new Part', () => {
-    const { grade } = DRAFTS
-    const drafts = { grade: { ...grade, spec: { ...grade.spec, choices: ['Industrial'] } } }
-    const issues = (records: CatalogueRecords) => {
-      const { parts } = cataloguePlan(records).plan
-      const effects = [...LOTS, id(103)].map((lot, at) => ({
-        lot_id: lot,
-        part_operation_key: logicalEffectKey(at < 2 ? parts[0]!.subjectId : id(402), 'create_part'),
-      })) as ManualMaterial['effects']
-      return draftedValueIssues({ effects }, parts, [...draftBindings(records).values()]).map(
-        (issue) => [issue.code, issue.catalogue?.draft_id, issue.lot_id],
-      )
-    }
-    assert.isEmpty(issues({}))
-    assert.deepEqual(
-      issues({ drafts }),
-      LOTS.map((lot) => ['catalogue_value_refused', grade.draftId, lot]),
-    )
-    const partPrior = { runId: id(901), intentId: id(902), pk: '610' }
-    assert.isEmpty(issues({ drafts, partPrior }), 'an earlier run’s Part sends no value')
   })
 
   test('a new parameter a staff user must create is named, unless it has an issue already', () => {

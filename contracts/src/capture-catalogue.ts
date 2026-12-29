@@ -276,9 +276,14 @@ export function supplierDraft(
   { reference_drafts: drafts }: SupplierDrafts,
   draftId: string,
 ): SupplierDraftRecord | undefined {
-  return drafts.find(
-    (draft): draft is SupplierDraftRecord => draft.kind === 'company' && draft.draft_id === draftId,
-  )
+  return supplierDrafts({ reference_drafts: drafts }).find((draft) => draft.draft_id === draftId)
+}
+
+/** Every new supplier the batch still has, which its Parts can name. */
+export function supplierDrafts({
+  reference_drafts: drafts,
+}: SupplierDrafts): SupplierDraftRecord[] {
+  return drafts.filter((draft): draft is SupplierDraftRecord => draft.kind === 'company')
 }
 
 /** The new supplier the batch's own settings choose, or null for none, an existing one or absence. */
@@ -290,20 +295,22 @@ export function batchSupplierDraftId(
 }
 
 /**
- * The new suppliers a batch works with: the one its settings choose, then any a Part names. One
- * typed and then replaced stays in the batch, but nothing uses it.
+ * The new suppliers a batch works with: the one its settings choose, then any a new Part names, or
+ * a supplier part chosen for an existing one (`forExistingParts`). One set aside by "No supplier"
+ * stays in the batch, but nothing uses it.
  */
 export function supplierDraftsInUse(
   snapshot: SupplierDrafts & {
     settings_intent: { value: Pick<CaptureSettingsIntentDto, 'supplier'> } | null
     parts: readonly { choice: { mode: string; spec?: CapturePartSpecDto } }[]
   },
+  forExistingParts: readonly string[] = [],
 ): SupplierDraftRecord[] {
   const chosen = batchSupplierDraftId(snapshot.settings_intent?.value)
   const named = snapshot.parts.flatMap(({ choice }) =>
     choice.mode === 'create' && choice.spec ? [partSpecSupplierDraftId(choice.spec)] : [],
   )
-  return [...new Set([chosen, ...named])].flatMap(
+  return [...new Set([chosen, ...named, ...forExistingParts])].flatMap(
     (draftId) => (draftId !== null && supplierDraft(snapshot, draftId)) || [],
   )
 }

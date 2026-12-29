@@ -28,24 +28,19 @@ it('offers the companies read in the role, and drafts of that role only', () => 
   expect(companyChoiceValue(null)).toBe('')
 })
 
-it('offers a new supplier while something uses it, or this Part already chose it', () => {
+it('offers a new supplier while the batch has it', () => {
   const batch = withNewSupplier()
-
-  const labels = (chosen?: typeof DRAFT_SUPPLIER, of = batch) =>
-    companyChoices(of, 'supplier', chosen).map(({ label }) => label)
 
   expect(companyChoices(batch, 'supplier').at(-1)).toEqual({
     value: `draft:${DRAFT_SUPPLIER.draft_id}`,
     label: 'Rockby (new)',
     company: DRAFT_SUPPLIER,
   })
-  expect(labels(DRAFT_SUPPLIER)).toEqual(['Yageo', 'DigiKey', 'Rockby (new)'])
   expect(companyChoices(batch, 'manufacturer')).toEqual(makers)
 
-  const unused = { ...batch, settings_intent: null }
-  expect(labels(undefined, unused)).toEqual(['Yageo', 'DigiKey'])
-  expect(labels(DRAFT_SUPPLIER, unused)).toEqual(['Yageo', 'DigiKey', 'Rockby (new)'])
-  expect(labels(DRAFT_SUPPLIER, partBatch)).toEqual(['Yageo', 'DigiKey'])
+  // A supplier part chosen for an existing Part isn't in the snapshot, and may be all that uses it.
+  const kept = companyChoices({ ...batch, settings_intent: null }, 'supplier')
+  expect(kept.map(({ label }) => label)).toEqual(['Yageo', 'DigiKey', 'Rockby (new)'])
 })
 
 it('knows a drafted company by its name, and any other by its PK', () => {

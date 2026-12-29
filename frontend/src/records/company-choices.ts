@@ -2,7 +2,7 @@ import {
   isDraftReference,
   referenceKey,
   supplierDraft,
-  supplierDraftsInUse,
+  supplierDrafts,
   type CapturePartSpecDto,
   type CaptureSnapshotDto,
 } from '@invimport/contracts'
@@ -21,11 +21,10 @@ export function companyChoiceValue(company: CompanyReference | null) {
   return isDraftReference(company) ? `draft:${company.draft_id}` : company.observation_id
 }
 
-/** The batch's new companies for a role, with the one already `chosen` whether or not in use. */
+/** The batch's new companies for a role. */
 function draftedCompanies(
   batch: CaptureSnapshotDto,
   role: 'manufacturer' | 'supplier',
-  chosen: CompanyReference | undefined,
 ): { name: string; company: CompanyReference }[] {
   if (role === 'manufacturer') {
     return batch.catalogue_drafts.flatMap((item) =>
@@ -34,10 +33,7 @@ function draftedCompanies(
         : [],
     )
   }
-  const inUse = supplierDraftsInUse(batch)
-  const kept = chosen && isDraftReference(chosen) && supplierDraft(batch, chosen.draft_id)
-  const drafts = kept && !inUse.includes(kept) ? [...inUse, kept] : inUse
-  return drafts.map(({ draft_id, kind, value }) => ({
+  return supplierDrafts(batch).map(({ draft_id, kind, value }) => ({
     name: value.name,
     company: { draft_id, kind },
   }))
@@ -45,12 +41,11 @@ function draftedCompanies(
 
 /**
  * The companies a Part can name in a role: those the batch has read, then its new ones, which are
- * drafted manufacturers, or the new suppliers its settings or Parts use.
+ * drafted manufacturers or suppliers.
  */
 export function companyChoices(
   batch: CaptureSnapshotDto,
   role: 'manufacturer' | 'supplier',
-  chosen?: CompanyReference,
 ): CompanyChoice[] {
   return [
     ...companiesFor(batch, role).map((item) => ({
@@ -58,7 +53,7 @@ export function companyChoices(
       label: item.label,
       company: referenceTo(item),
     })),
-    ...draftedCompanies(batch, role, chosen).map(({ name, company }) => ({
+    ...draftedCompanies(batch, role).map(({ name, company }) => ({
       value: companyChoiceValue(company),
       label: `${name} (new)`,
       company,

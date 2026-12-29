@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { assert, describe, test, type TestContext } from 'vitest'
-import type { CapturePartSpecDto } from '@invimport/contracts'
+import type { BatchRecordDto, CapturePartSpecDto } from '@invimport/contracts'
 import { snapshotOf } from '#test/support/batch-routes.ts'
 import { catalogueBatch } from '#test/support/catalogue-batch.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
@@ -103,7 +103,8 @@ describe('a new supplier through review, preparation and apply', () => {
   })
 
   test('renamed after a round made it, it holds the Parts still to be made', async (t) => {
-    const { capture, rockby, edit, prepared, applied, review, fixture } = await suppliedBatch(t)
+    const batch = await suppliedBatch(t)
+    const { capture, rockby, edit, prepared, applied, review, issues, fixture } = batch
     await applied(await prepared())
     await edit(supplierSettings([{ ...rockby, name: 'Rockby Electronics' }]))
     assert.strictEqual((await review([capture.b.id])).status, 200)
@@ -112,6 +113,13 @@ describe('a new supplier through review, preparation and apply', () => {
       selected_lot_ids: [capture.b.id],
     })
     assert.deepEqual([status, value.code], [409, 'prior_record_spec_changed'])
+    // Once only Parts name it, the refusal is on a lot that needs it.
+    const mouser = { draft_id: randomUUID(), name: 'Mouser' }
+    await edit(supplierSettings([mouser, { ...rockby, name: 'Rockby Electronics' }]))
+    assert.deepEqual(
+      (await issues([capture.b.id])).map(({ code, lot_id }) => [code, lot_id]),
+      [['prior_record_spec_changed', capture.b.id]],
+    )
     await edit(supplierSettings([rockby]))
     await prepared([capture.b.id])
   })
@@ -146,6 +154,12 @@ describe('a new supplier through review, preparation and apply', () => {
     )
     await accepted(companyPart('supplier', chosen))
     await accepted(supplierSettings([]))
+    const { records } = (await fixture.http(`/batches/${batchId}/records`)).value
+    const listed = records.filter(({ supplier_draft }: BatchRecordDto) => supplier_draft)
+    assert.deepEqual(
+      listed.map(({ label, state }: BatchRecordDto) => [label, state]),
+      [['Rockby (new)', 'new']],
+    )
 
     const preview = await prepared()
     const kinds = (await plan(preview)).effects!.map(({ kind }) => kind)

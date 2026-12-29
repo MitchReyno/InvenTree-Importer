@@ -44,6 +44,10 @@ export function shortened(text: string, most = 60) {
   return letters.length > most ? `${letters.slice(0, most - 1).join('')}…` : text
 }
 
+/** What to use in place of a draft. Typing a supplier's name again finds the same draft. */
+export const insteadOf = ({ kind }: { draftId: string; kind?: CatalogueDraftKind }) =>
+  kind ? 'draft a new one' : 'choose another supplier'
+
 /** `the new category “Memory”`. A draft with no kind is a supplier. */
 export function draftName(record: { kind?: CatalogueDraftKind; spec: object }) {
   const shown = 'name' in record.spec ? shortened(String(record.spec.name)) : ''
@@ -180,36 +184,6 @@ function refusal({ kind, spec }: CatalogueRecord): string | null {
     return 'a checkbox can’t have units or choices'
   }
   return null
-}
-
-/** Each value InvenTree would refuse because its new parameter has other choices. */
-// TODO(#1380): a value that doesn't fit its units, or an existing template's choices, isn't caught.
-export function refusedValueIssues(
-  { parameters }: Pick<CapturePartSpecDto, 'parameters'>,
-  records: readonly CatalogueRecord[],
-  lotId: string,
-): ManualIssueDto[] {
-  return parameters.flatMap(({ template, value }) => {
-    const record =
-      isDraftReference(template) && records.find((item) => item.draftId === template.draft_id)
-    // `Parameter.clean`, common/models.py: the comparison is exact.
-    if (
-      !record ||
-      record.kind !== 'parameter_template' ||
-      !record.spec.choices.length ||
-      record.spec.choices.includes(storedText(value))
-    ) {
-      return []
-    }
-    return [
-      draftIssue(
-        'catalogue_value_refused',
-        `InvenTree would refuse “${shortened(value)}”: it isn’t one of the choices of ${draftName(record)}. Change the value or the draft.`,
-        record,
-        lotId,
-      ),
-    ]
-  })
 }
 
 export function refusedDraftIssue(record: CatalogueRecord, lotId: string) {

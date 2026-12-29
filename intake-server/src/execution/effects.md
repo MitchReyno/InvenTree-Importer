@@ -237,4 +237,4 @@ An effect that names a record this run will make holds `<field>_operation_key` i
 - **Used once.** `executor_record_identity` keeps each created record's PK by draft. A later run of the source binds a made one as `prior` and creates nothing. A plan prepared before that is refused at approval.
 - **Held.** An effect is offered for resuming only while every create it depends on, or names in its input, is confirmed and not found changed (`neededCatalogueCreates`), and nothing it waits for is held. The rule covers only drafts' creates, a new supplier's included.
 
-Preparation decides whether a create would be refused, since the executor doesn't look: `review/catalogue-reads.service.ts` reads the list that would hold a duplicate and each record an earlier run made, and `review/catalogue-material.ts` checks the text, options and values.
+Preparation decides whether a create would be refused, since the executor doesn't look: `review/catalogue-reads.service.ts` reads the list that would hold a duplicate and each record an earlier run made, `review/catalogue-material.ts` checks drafts, and `review/new-record-issues.ts` other text and values.

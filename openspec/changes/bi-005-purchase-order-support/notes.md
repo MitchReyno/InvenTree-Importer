@@ -125,3 +125,12 @@ Recorded on 2026-12-29 from the local InvenTree 1.7.8, on records made for it an
 - Typing the name of a supplier the batch still holds made a second one, which stops the preparation. It now chooses the one held, which is also how one that only Parts use is edited.
 - The plan digest tests pass unchanged, so a plan without such a supplier keeps its bytes.
 - Not changed: a browser page left open from an older build can't read a batch once a Part names a new supplier, as with new categories and manufacturers. It needs a reload.
+
+**Round 1 (`3ea17308a`, a fresh Opus reviewer).** No way found to write a supplier twice, to the wrong record or without approval. One finding met the bar, and all five are fixed, each but the wording with a test.
+
+- **Fixed, met the bar:** a supplier that only an existing Part's supplier part names was kept and made, but Records didn't list it and no other Part could choose it. Those choices aren't in the batch snapshot, so the rule missed them. The pickers now offer every new supplier the batch has, and Records also counts those choices.
+- **Fixed:** a supplier only Parts name that couldn't be used again stopped the whole request, naming neither it nor a lot. It is now an issue on a lot that needs it.
+- **Fixed:** such a supplier from an earlier round, later found missing, held every line's stock. Each supplier part create reads its company first, so stock no longer checks it.
+- **Fixed, wording:** "draft a new one" can't be followed for a supplier, because typing its name finds the same draft. It says to choose another. A name taken by a new supplier no longer says it is in Batch settings, where it may not be.
+- **Taken from `main` (#1597):** a new supplier's text is planned, and compared in Records, as InvenTree stores it, whichever way it is named. The refusal of its text says "that Parts use" when it isn't in the settings.
+- **Checked before round 2:** every reader of `refused`, of the supplier lists and of `reusedRecordsUsable`. Limiting the repeated-name check to suppliers still to be made would have missed a twin of one a made Part names, so it still covers all of them.

@@ -1795,6 +1795,24 @@ test('a new supplier is one record, with every Part that names it, and exists on
     result.records.some((record) => record.supplier_draft && record.catalogue_unapplied),
   )
 
+  // One chosen for an existing Part is in use too, though no Part's own spec names it.
+  const { capture: held } = input
+  const existing = projectRecords({
+    ...input,
+    capture: { ...held, settings_intent: null, parts: capture.parts },
+    companyParts: [
+      {
+        lot_id: held.lots[0]!.id,
+        part_pk: '144',
+        role: 'supplier',
+        choice: { company: { draft_id: id(named), kind: 'company' }, number: 'M-1' },
+      },
+    ],
+  })
+  assert.deepEqual(suppliers(existing.records), [
+    [`company:supplier:draft:${id(named)}`, 'Mouser (new)', 'new', []],
+  ])
+
   const made = projectRecords({
     ...input,
     madeRecords: [

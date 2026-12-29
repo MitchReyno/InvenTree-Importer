@@ -305,7 +305,7 @@ function mappingAllowsCreate(
     const references = partSpecReferences(part.spec).filter(
       (reference) => reference.pk === read.pk && reference.model === model,
     )
-    const observed = decodeInventoryObservation({ model, pk: read.pk }, bytes)
+    const { label, mapping } = decodeInventoryObservation({ model, pk: read.pk }, bytes)
     for (const reference of references) {
       mappings.push({
         id: reference.observation_id,
@@ -313,7 +313,8 @@ function mappingAllowsCreate(
         pk: read.pk,
         target_context_id: plan.contextId,
         observed_at: 'retained-request',
-        ...observed,
+        label,
+        ...(mapping ? { mapping } : {}),
       })
     }
   }

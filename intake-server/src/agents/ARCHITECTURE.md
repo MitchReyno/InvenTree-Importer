@@ -79,6 +79,13 @@ The coordinator owns PostgreSQL authority. An attempt-scoped capability permits 
   A held slot also records its turn and what that turn started outside the worker (migration `0040`): `none` from the claim, then `host` before the native driver starts a provider process, or `vm` with the exact command just before the VM driver sends it (`recordChild` on the driver context).
   Each record is committed before its effect and cleared with the slot.
 
+### The worker's loop
+
+`session/worker-passes.ts` runs the session worker's steps in order, with half a second between passes: queue Examine leads, merge identity work, claim lots, dispatch, relay instructions and wake sessions.
+A step that fails on a database timeout, lost connection or conflict is logged once as `session_worker_step_retrying` and left for the next pass, so the turns keep running. Every step must be safe to repeat after a commit whose answer was lost.
+Any other failure, or brief ones that last (`db/brief-failures.ts`), stops the worker as `session_agent_failed`, unless the failure has a code of its own (`session/worker-stop.ts`). Losing the supervisor lock ends the loop before its next step.
+This covers only failures that reach the loop. A step may handle its own, as its module describes.
+
 ### Held capacity at startup
 
 `held-capacity.service.ts` runs in the session worker once it holds the actor's supervisor lock (`worker.service.ts`). It reads every held slot and decides each from the slot's record.

@@ -133,10 +133,15 @@ async function priorRecord(claims: ClaimsReader, source: Source, draft: SourceDr
   return typeof prior === 'string' ? fail(prior, 409) : prior
 }
 
+export interface KnownCompanies {
+  companies: CompanyBinding[]
+  /** Those whose earlier record can't be used, and why. They count as new in `companies`. */
+  refused: { binding: CompanyBinding; code: PriorRefusal }[]
+}
+
 /**
- * The new suppliers this plan is to have, each with the record an earlier run of this source made;
- * `refused` says why one can't be used, which counts as new here. One that only Parts an earlier
- * run made still name is left out.
+ * The new suppliers this plan is to have, each with the record an earlier run of this source made.
+ * One that only Parts an earlier run made still name is left out.
  */
 export async function knownCompanies(
   client: PoolClient,
@@ -144,14 +149,14 @@ export async function knownCompanies(
   material: Pick<ManualMaterial, 'companies' | 'partChanges'>,
   parts: readonly PartBinding[],
   claims: ClaimsReader = claimsReader(client),
-): Promise<{ companies: CompanyBinding[]; refused: PriorRefusal | null }> {
+): Promise<KnownCompanies> {
   const named = new Set([
     ...namedSuppliers(parts, []),
     ...[...material.partChanges.values()].flatMap((changes) =>
       changes.companies.flatMap(({ company }) => ('draft_id' in company ? [company.draft_id] : [])),
     ),
   ])
-  let refused: PriorRefusal | null = null
+  const refused: KnownCompanies['refused'] = []
   // TODO(#1378): a supplier InvenTree already has as a company is only refused when it is sent.
   const companies: CompanyBinding[] = []
   for (const {
@@ -174,16 +179,17 @@ export async function knownCompanies(
       specDigest,
       record: { kind: 'company', spec },
     })
-    if (typeof prior === 'string') {
-      refused ??= prior
-    }
-    companies.push({
+    const binding: CompanyBinding = {
       draftId,
       spec,
       specDigest,
       prior: typeof prior === 'string' ? null : prior,
       ...(onlyForParts ? { onlyForParts } : {}),
-    })
+    }
+    if (typeof prior === 'string') {
+      refused.push({ binding, code: prior })
+    }
+    companies.push(binding)
   }
   return { companies, refused }
 }
@@ -212,7 +218,7 @@ export async function knownRecordBindings(
     })
   }
   const { companies, refused } = await knownCompanies(client, source, material, parts, claims)
-  return refused === null ? { locations, companies } : fail(refused, 409)
+  return refused.length ? fail(refused[0]!.code, 409) : { locations, companies }
 }
 
 export function supportedPlan(

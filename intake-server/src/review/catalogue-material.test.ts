@@ -18,7 +18,6 @@ import {
   draftName,
   neededDrafts,
   refusedDraftIssue,
-  refusedValueIssues,
   reviewedDrafts,
 } from './catalogue-material.ts'
 
@@ -107,22 +106,6 @@ describe('catalogue-material', () => {
     }
     assert.isNull(refusal(template({ choices: ['< 5 V', 'R&D'], units: 'V' })))
     assert.isNull(refusal(needed().record(GRADE_LINK)))
-  })
-
-  test('a value outside a new parameter’s choices is named, as InvenTree compares them', () => {
-    const refused = (value: string, values: DraftValues = {}) => {
-      const { records, spec } = needed(values)
-      const parameters = [{ ...spec.parameters[0]!, value }, spec.parameters[1]!]
-      const drafts = [...records.values()].map(({ record }) => record)
-      return refusedValueIssues({ parameters }, drafts, LOT)
-    }
-    const [issue] = refused('military')
-    validate('ManualIssue', issue)
-    assert.strictEqual(issue!.code, 'catalogue_value_refused')
-    assert.strictEqual(issue!.catalogue!.draft_id, GRADE)
-    assert.include(issue!.message, '“military”: it isn’t one of the choices of the new parameter')
-    assert.isEmpty(refused(' Military '))
-    assert.isEmpty(refused('anything', { grade: { choices: [] } }))
   })
 
   test('an issue names its draft shortly, and fits the contract', () => {

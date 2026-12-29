@@ -1260,7 +1260,10 @@ export function projectRecords({
   for (const draft of drafts.values()) {
     shareDraft({ draft_id: draft.draft_id, kind: draft.kind }, null)
   }
-  for (const { draft_id } of supplierDraftsInUse(capture)) {
+  const forExistingParts = companyParts.flatMap(({ choice: { company } }) =>
+    company && isDraftReference(company) ? [company.draft_id] : [],
+  )
+  for (const { draft_id } of supplierDraftsInUse(capture, forExistingParts)) {
     shareDraft({ draft_id, kind: 'company' }, null)
   }
 

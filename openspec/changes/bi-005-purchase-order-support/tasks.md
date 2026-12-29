@@ -122,7 +122,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [x] 3.3 Keep a new supplier while a Part names it, whatever the settings choose.
 
-- [ ] 3.4 Verify the scenarios on a wide and a narrow page, and record a demo.
+- [x] 3.4 Verify the scenarios on a wide and a narrow page, and record a demo.
 
 ## 4. Settings and preparation
 

@@ -12,7 +12,6 @@ import {
   type CatalogueBinding,
 } from '#/execution/effects/catalogue-plan.ts'
 import {
-  logicalEffectKey,
   namedSuppliers,
   type CompanyBinding,
   type PartBinding,
@@ -21,12 +20,11 @@ import {
   changeDraftIds,
   type ExistingPartChange,
 } from '#/execution/effects/existing-part-changes.ts'
-import { storedText } from '#/inventory/stored-text.ts'
 import { fail } from '#/capture/model.ts'
-import { draftIssue, draftName, refusedValueIssues, shortened } from './catalogue-material.ts'
+import { draftIssue, draftName, insteadOf, shortened } from './catalogue-material.ts'
 import { issue } from './issue.ts'
 import { claimsReader, type ClaimsReader } from '#/execution/claims.service.ts'
-import { findPriorRecord, type PriorRefusal } from './effects-plan.service.ts'
+import { findPriorRecord, type KnownCompanies, type PriorRefusal } from './effects-plan.service.ts'
 import type { ManualMaterial } from './model.ts'
 
 interface KnownCatalogue {
@@ -137,27 +135,39 @@ export function lotOfDraft(material: Pick<ManualMaterial, 'catalogue'>, draftId:
 }
 
 const PRIOR_REFUSALS: Record<PriorRefusal, string> = {
-  prior_record_spec_changed:
-    'was changed after an earlier round used it. Change it back, or draft a new one.',
+  prior_record_spec_changed: 'was changed after an earlier round used it. Change it back',
   prior_record_unconfirmed:
-    'was used by an earlier round that hasn’t confirmed its record. Check it in Changes › Added, or draft a new one.',
+    'was used by an earlier round that hasn’t confirmed its record. Check it in Changes › Added',
   claim_name_changed:
-    'was renamed or moved since you said a round made nothing for it. If that was wrong, InvenTree would have both. Change it back, or draft a new one.',
+    'was renamed or moved since you said a round made nothing for it. If that was wrong, InvenTree would have both. Change it back',
+}
+
+function priorRefusal(record: CatalogueBinding | CompanyBinding, code: PriorRefusal) {
+  const name = draftName(record)
+  const subject = `${name[0]!.toUpperCase()}${name.slice(1)}`
+  return `${subject} ${PRIOR_REFUSALS[code]}, or ${insteadOf(record)}.`
 }
 
 export function priorDraftIssues(
   material: Pick<ManualMaterial, 'catalogue'>,
   refused: KnownCatalogue['refused'],
 ) {
-  return refused.map(({ binding, code }) => {
-    const name = draftName(binding)
-    const subject = `${name[0]!.toUpperCase()}${name.slice(1)}`
-    return draftIssue(
-      code,
-      `${subject} ${PRIOR_REFUSALS[code]}`,
-      binding,
-      lotOfDraft(material, binding.draftId),
-    )
+  return refused.map(({ binding, code }) =>
+    draftIssue(code, priorRefusal(binding, code), binding, lotOfDraft(material, binding.draftId)),
+  )
+}
+
+/**
+ * The same for new suppliers only Parts name, each on the first selected lot that uses it. The
+ * batch's own supplier goes with every lot, so its refusal names none.
+ */
+export function priorSupplierIssues(
+  { companies }: Pick<ManualMaterial, 'companies'>,
+  refused: KnownCompanies['refused'],
+) {
+  return refused.flatMap(({ binding, code }) => {
+    const lotId = companies.find(({ draftId }) => draftId === binding.draftId)?.lotIds?.[0]
+    return lotId ? [issue(code, priorRefusal(binding, code), lotId)] : []
   })
 }
 
@@ -185,25 +195,6 @@ export function staffTemplateIssues(
     )
 }
 
-/** The values of new Parts InvenTree would refuse. A Part an earlier run made sends none. */
-export function draftedValueIssues(
-  material: Pick<ManualMaterial, 'effects'>,
-  parts: readonly PartBinding[],
-  catalogue: readonly CatalogueBinding[],
-) {
-  return parts
-    .filter((part) => !part.prior)
-    .flatMap(({ subjectId, spec }) =>
-      material.effects
-        .filter(
-          (effect) =>
-            'part_operation_key' in effect &&
-            effect.part_operation_key === logicalEffectKey(subjectId, 'create_part'),
-        )
-        .flatMap((effect) => refusedValueIssues(spec, catalogue, effect.lot_id)),
-    )
-}
-
 /**
  * New drafts that would be one record in InvenTree: Capture compares them as typed, and two can
  * become one when their text is cleaned or when a draft one of them names has been created.
@@ -214,7 +205,7 @@ export function repeatedDraftIssues(
 ) {
   const seen = new Set<string>()
   const suppliers = material.companies.flatMap(({ spec: { name } }) => {
-    const key = companyRecordKey(storedText(name))
+    const key = companyRecordKey(name)
     if (!seen.has(key)) {
       seen.add(key)
       return []

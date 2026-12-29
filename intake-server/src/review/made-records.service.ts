@@ -1,7 +1,7 @@
 import type { PoolClient } from 'pg'
 import {
   defaultLocationDraft,
-  supplierDraftsInUse,
+  supplierDrafts,
   templateOf,
   type CaptureSnapshotDto,
   type MadeRecord,
@@ -13,6 +13,7 @@ import {
   type Claim,
   type ClaimsReader,
 } from '#/execution/claims.service.ts'
+import { storedText } from '#/inventory/stored-text.ts'
 import { catalogueSpecDigest } from '#/execution/effects/catalogue-plan.ts'
 import {
   isEffectsPlan,
@@ -24,7 +25,7 @@ import type { SupportedState } from '#/execution/effects/effects-state.service.t
 import type { RecordClaimRow } from '#/execution/claims.repository.ts'
 import type { ManualConfig } from './authority.service.ts'
 import { plannedRecord } from './catalogue-material.ts'
-import { locationSpec } from './model.ts'
+import { locationSpec, type LocationDraft } from './model.ts'
 import { roundsOf, type Reader, type Round } from './round-outcomes.service.ts'
 
 type Named = Omit<MadeRecord, 'round'>
@@ -69,9 +70,16 @@ interface DraftNow {
 const digested = (digest: string) => (claim: Claim<RecordClaimRow>) =>
   claim.row.specDigest.toString('hex') === digest
 
+function locationNow(value: LocationDraft): DraftNow {
+  const spec = locationSpec(value)
+  return { name: spec.name, same: digested(recordSpecDigest(spec)) }
+}
+
 /** A supplier's digest holds its logo's file, so the logo is compared by the version it names. */
 function supplierNow({ draft_id: draftId, value }: SupplierDraftRecord): DraftNow {
-  const { name, description, also_manufacturer: isManufacturer, logo } = value
+  const { also_manufacturer: isManufacturer, logo } = value
+  const name = storedText(value.name)
+  const description = storedText(value.description)
   return {
     name,
     same: ({ plan }) => {
@@ -79,7 +87,8 @@ function supplierNow({ draft_id: draftId, value }: SupplierDraftRecord): DraftNo
         ? plan.companies?.find((company) => company.draftId === draftId)?.spec
         : undefined
       return (
-        made?.name === name &&
+        made !== undefined &&
+        made.name === name &&
         made.description === description &&
         made.isManufacturer === isManufacturer &&
         (made.logo?.versionId ?? null) === (logo?.version_id ?? null)
@@ -88,7 +97,7 @@ function supplierNow({ draft_id: draftId, value }: SupplierDraftRecord): DraftNo
   }
 }
 
-/** Each draft Records lists. */
+/** Each draft Records can list, as a plan would hold it now. */
 function draftsOf(snapshot: CaptureSnapshotDto): Map<string, DraftNow> {
   const location = defaultLocationDraft(snapshot)
   const drafts = (snapshot.catalogue_drafts ?? []).map((draft) => {
@@ -98,18 +107,8 @@ function draftsOf(snapshot: CaptureSnapshotDto): Map<string, DraftNow> {
   })
   return new Map<string, DraftNow>([
     ...drafts,
-    ...supplierDraftsInUse(snapshot).map((draft) => [draft.draft_id, supplierNow(draft)] as const),
-    ...(location
-      ? [
-          [
-            location.draftId,
-            {
-              name: location.value.name,
-              same: digested(recordSpecDigest(locationSpec(location.value))),
-            },
-          ] as const,
-        ]
-      : []),
+    ...supplierDrafts(snapshot).map((draft) => [draft.draft_id, supplierNow(draft)] as const),
+    ...(location ? [[location.draftId, locationNow(location.value)] as const] : []),
   ])
 }
 

@@ -89,6 +89,8 @@ describe('made-records.service', () => {
     const draft = async (snapshot = batch()) =>
       (await read(snapshot)).find(({ kind }) => kind === 'draft')!.round
     assert.notProperty(await draft(), 'changed_since')
+    // The round held it as InvenTree stores it.
+    assert.notProperty(await draft(batch(`${location.spec.name}\u00a0`)), 'changed_since')
     assert.deepInclude(await draft(batch('Shelf D')), {
       changed_since: true,
       made_as: location.spec.name,
@@ -126,6 +128,9 @@ describe('made-records.service', () => {
     const made = await round(supplied())
     assert.deepInclude(made, { outcome: 'made' })
     assert.notProperty(made, 'changed_since')
+    // As InvenTree stores it, this is the same name.
+    const spaced = await round(supplied({ name: `${supplier!.spec.name}\u00a0` }))
+    assert.notProperty(spaced, 'changed_since')
     assert.deepInclude(await round(supplied({ name: 'Rockby' })), {
       changed_since: true,
       made_as: supplier!.spec.name,
@@ -135,7 +140,8 @@ describe('made-records.service', () => {
       assert.isTrue(changed!.changed_since)
       assert.notProperty(changed, 'made_as')
     }
-    assert.isUndefined(await round(supplied({}, false)), 'nothing in the batch uses it now')
+    // Only a Part may name it now.
+    assert.deepEqual(await round(supplied({}, false)), made)
   })
 
   test('what InvenTree refused is left out, though its Part was made', async () => {
