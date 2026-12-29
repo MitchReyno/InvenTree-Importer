@@ -106,9 +106,9 @@
       "test": "intake-server/src/access/routes.integration.test.ts"
     },
     {
-      "file": "intake-server/src/agents/category-lookup/lookups.repository.ts",
+      "file": "intake-server/src/agents/catalogue-lookup/lookups.repository.ts",
       "kind": "integration-test",
-      "test": "intake-server/src/agents/category-lookup/serve.service.integration.test.ts"
+      "test": "intake-server/src/agents/catalogue-lookup/serve.service.integration.test.ts"
     },
     {
       "file": "intake-server/src/agents/session/lot-delivery.service.ts",
@@ -573,7 +573,7 @@
       "specs": ["processing-stage-pipeline"],
       "process": true,
       "server": [
-        "intake-server/src/agents/category-lookup/serve.service.integration.test.ts",
+        "intake-server/src/agents/catalogue-lookup/serve.service.integration.test.ts",
         "intake-server/tests/processing/stage-briefs.functional.test.ts"
       ],
       "ui": []

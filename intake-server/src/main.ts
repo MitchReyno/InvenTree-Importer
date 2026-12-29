@@ -31,7 +31,8 @@ import { registerCapture } from './capture/routes.ts'
 import { lockCaptureForEdit } from './capture/capture.service.ts'
 import { matchCaptureHooks } from './processing/match/match.service.ts'
 import { fieldQuestionHooks } from './processing/field-questions.service.ts'
-import { registerCategoryLookups } from './agents/category-lookup/serve.service.ts'
+import { registerCatalogueLookups } from './agents/catalogue-lookup/serve.service.ts'
+import { lookupReaders } from './agents/catalogue-lookup/readers.service.ts'
 import { registerMatchSweep } from './processing/match/sweep.service.ts'
 import { clock } from './time/clock.ts'
 import { matchReader } from './inventory/match-reads.ts'
@@ -263,15 +264,15 @@ async function main(configure: typeof processingConfig) {
             targetContextId: config.targetContextId,
           })
         : undefined
-      // A reader of its own, so a session's lookups never make the operator's pickers busy.
-      const lookupReader = targetReads
-        ? catalogueReader({
+      const lookups = targetReads
+        ? lookupReaders({
             list: targetReads.list,
+            matchList: targetReads.matchList,
             read: targetReads.read,
             targetContextId: config.targetContextId,
           })
         : undefined
-      registerCategoryLookups(server, db.pool, config, lookupReader, clock)
+      registerCatalogueLookups(server, db.pool, config, lookups, clock)
       registerCapture(server, db.pool, config, read, catalogue, {
         ...matchCaptureHooks(processing),
         ...fieldQuestionHooks(processing),
