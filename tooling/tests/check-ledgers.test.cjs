@@ -17,6 +17,12 @@ const test = require('node:test')
 
 const { FROZEN, LEDGERS, checkLedgers } = require('../ci/check-ledgers.cjs')
 
+// Before any Git call, the script's own included: only the fixture's repository and settings count.
+Object.assign(process.env, { GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' })
+for (const name of ['GIT_DIR', 'GIT_INDEX_FILE', 'GIT_WORK_TREE']) {
+  delete process.env[name]
+}
+
 const LEDGER = 'fixtures/levels.json'
 const REQUEST = 'fixtures/request.json'
 const CORPUS = 'fixtures/corpus'
