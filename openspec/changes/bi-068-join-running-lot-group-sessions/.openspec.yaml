@@ -3,12 +3,12 @@ created: 2026-12-18
 x-planning:
   type: Feature
   priority: High
-  size: Unknown
-  decision: Idea
+  size: L
+  decision: Proposed
   conditions: "BI-072 (`notify-sessions-of-overrides`), whose notice delivery it
     builds on, and `revalidate-stale-lots-in-session`: both change how lots stay
     in running sessions."
-  evidence: Idea — brief recorded; not yet planned.
+  evidence: Proposed — planned on 2026-12-29; not started.
   prerequisites:
     - bi-072-notify-sessions-of-overrides
     - revalidate-stale-lots-in-session

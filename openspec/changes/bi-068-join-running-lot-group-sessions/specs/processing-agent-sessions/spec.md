@@ -1,0 +1,158 @@
+# Capability delta
+
+## ADDED Requirements
+
+### Requirement: A late lot joins an existing session between turns
+
+A queued Research or Images lot SHALL join a session of its batch and stage that can take it, before a new session is formed: a queued one first, then one waiting for an answer or finished, and the oldest of several. A session can take it when:
+
+- it is queued, waiting for an answer, or finished and allowed by the finished-session setting;
+- it was sealed with the same provider, sign-in method, model, effort, instructions, description style, web settings and Match mode as the lot would be;
+- it has served fewer lots, including those done or gone, than its room allows;
+- the lot has not been in it before.
+
+A lot queued by Start fresh, or after its session failed, SHALL get a new session.
+
+#### Scenario: A lot arrives after the session finished
+
+- **GIVEN** a finished Research session that served one lot under a cap of 5, with the finished-session setting on Always
+- **WHEN** a second lot of the batch becomes ready 10 minutes later with a slot to spare
+- **THEN** it joins that session after the quiet period, and no session is created.
+
+#### Scenario: Settings changed since the session was formed
+
+- **GIVEN** a finished Images session sealed with one model
+- **WHEN** the operator picks another model and a late lot becomes ready
+- **THEN** the lot goes to a new session with the new model.
+
+#### Scenario: Start fresh gets a new session
+
+- **GIVEN** two Research sessions of a batch, both with room
+- **WHEN** the operator presses Start fresh on a lot of the first
+- **THEN** the lot goes to a new session, not the second one.
+
+### Requirement: A late lot waits for a session's turn to end
+
+A lot SHALL NOT join a session whose turn is running. When only a running session could otherwise take it, the lot SHALL stay queued until that turn ends, with that as its shown reason, and other lots SHALL still be claimed.
+
+#### Scenario: A lot arrives during a turn
+
+- **GIVEN** an Images session with room in the middle of a turn, and a second slot free
+- **WHEN** a lot with the same terms becomes ready
+- **THEN** the lot stays queued, saying it waits for that session's turn to end, and joins it once the turn ends.
+
+#### Scenario: More lots than room
+
+- **GIVEN** a running Research session with room for one more lot and a slot to spare
+- **WHEN** three lots with its terms become ready
+- **THEN** the oldest waits for that session, and a new session takes the other two.
+
+### Requirement: A joined lot is introduced by the session's next turn
+
+A lot that joins a session SHALL wake it. The session's next turn SHALL open with the lot's own brief, within the opening's budget and naming where the rest is, and SHALL say that the lot has joined. The lot SHALL stay owed that turn until a turn given its brief has run to its end. A joined lot Match holds SHALL NOT wake the session on its own.
+
+The session's history SHALL show when each late lot joined, the same through every lot.
+
+#### Scenario: Introduced on a resumed conversation
+
+- **GIVEN** a finished session that published lot A's result
+- **WHEN** lot B joins
+- **THEN** the session's conversation is resumed with lot B's brief in its first prompt, B's result is published by the same session, and A's result is unchanged.
+
+#### Scenario: The turn crashes
+
+- **GIVEN** a joined lot whose first turn stops before it ends
+- **WHEN** the session runs again
+- **THEN** that turn opens with the lot's brief again.
+
+#### Scenario: The lot leaves before its first turn
+
+- **GIVEN** a finished session woken only by a joined lot
+- **WHEN** the lot is retired before the turn starts
+- **THEN** no turn runs, and the session returns to finished.
+
+### Requirement: A lot never told to its session is released when the session can't go on
+
+When a session's conversation can't be resumed or it waits for a sign-in, each joined lot that no turn has introduced SHALL be released and queued again. Its other lots SHALL stay as they are.
+
+#### Scenario: Conversation lost
+
+- **GIVEN** a finished session holding lot A, which lot B has just joined
+- **WHEN** the session's conversation can't be resumed
+- **THEN** B is queued again and goes to another session, and A stays with the first, which offers Start fresh.
+
+### Requirement: Finished sessions take late lots by setting
+
+Settings › Agents › Sessions SHALL hold "Add late lots to finished sessions", one of Always, If it finished in the last hour, and Never, starting as Always. It SHALL cover Research and Images and apply from the next claim after a save. It SHALL NOT affect sessions that are queued or waiting for an answer.
+
+#### Scenario: Only recently finished
+
+- **GIVEN** the setting on "If it finished in the last hour", and a session with room that finished 90 minutes ago
+- **WHEN** a late lot with its terms becomes ready
+- **THEN** the lot goes to a new session.
+
+#### Scenario: Never, with a session waiting for an answer
+
+- **GIVEN** the setting on Never, and a session with room that waits for the operator's answer
+- **WHEN** a late lot with its terms becomes ready
+- **THEN** the lot joins that session.
+
+## MODIFIED Requirements
+
+### Requirement: Research and Images sessions serve lot groups
+
+For `/7` work, a Research or Images session SHALL serve a lot group: 1 to N lot jobs of its stage, all in the same mode when taken, in one batch, taken oldest first, from queued lots that Match allows and that are neither superseded nor stale. N SHALL be at most the attempt's sealed cap for its stage. A lot that becomes ready after the claim SHALL join an existing session of its batch and stage as "A late lot joins an existing session between turns" says, or go to a new one. Each lot SHALL keep its own job, and the session SHALL hold one concurrency slot.
+
+A lot whose own inputs no session can take SHALL stay queued with no session, and a session SHALL still be able to take the stage's other lots under the sealing rules below: one whose linked Part has a selected attachment, or one with no photo or meaningful note left. Processing SHALL show such a lot's reason and what to change. Once the operator removes that reason, later claims SHALL treat the lot like any other queued lot, with no other action. A lot whose own notes or media are over what one session input can hold, with no such attachment selected, SHALL fail on its own, and the stage's other lots SHALL still be claimed.
+
+#### Scenario: Three lots in one session
+
+- **GIVEN** a Research cap of 5 and three lots decided as new Parts while a fourth waits on its match question
+- **WHEN** a Research session is claimed
+- **THEN** it serves the three decided lots, and the fourth is taken by a later claim once decided.
+
+#### Scenario: A lot whose Part has a selected attachment
+
+- **GIVEN** a concurrency slot to spare and two lots of a batch with a note, queued for Research, one of them linked to a Part with a selected attachment
+- **WHEN** the claim runs after 20 seconds with no lot queued
+- **THEN** a session serves the other lot, and the linked lot stays queued with a reason naming its Part's attachment.
+- **WHEN** the operator sets the attachment to Not chosen
+- **THEN** a later claim takes the linked lot.
+
+### Requirement: Lot groups are sealed when a session can start and the queue is still
+
+The claim SHALL seal a lot group only when a session queued now could take a concurrency slot: fewer sessions are already queued for a slot than slots are free under the session limit. It SHALL also wait until no lot still queued has joined or rejoined the stage's queue in that batch within a quiet period of 20 seconds, unless the claim can fill a group to the stage's cap or the oldest lot it can take has been queued for 60 seconds. A lot the claim cannot take now SHALL NOT end the quiet period, however long it has been queued. Until then the lots SHALL stay queued with no session. The same waits SHALL apply before lots join a session that is waiting for an answer or finished, and SHALL NOT apply before they join one that is already queued.
+
+#### Scenario: Lots that become ready seconds apart
+
+- **GIVEN** a Research cap of 5, a concurrency slot to spare and two lots of one batch whose Research is queued 10 seconds apart
+- **WHEN** 20 seconds have passed since the second lot was queued
+- **THEN** one Research session is claimed and serves both lots, and no session was claimed for the first lot alone.
+
+#### Scenario: No slot to spare
+
+- **GIVEN** every concurrency slot is held or already awaited by a queued session
+- **WHEN** lots are queued for Research and no queued session can take them
+- **THEN** they stay queued with no session until a slot is to spare.
+
+#### Scenario: A full group does not wait
+
+- **GIVEN** a Research cap of 2, a concurrency slot to spare and three lots queued for Research within a second
+- **WHEN** the claim next runs
+- **THEN** one session is claimed with the two oldest lots, and the third waits for the quiet period.
+
+#### Scenario: One lot is queued again and again
+
+- **GIVEN** a Research cap of 5, a concurrency slot to spare, one lot queued for Research and another that is queued again every 10 seconds
+- **WHEN** the first lot has been queued for 60 seconds
+- **THEN** the next claim seals a session that serves it.
+
+### Requirement: Lots per session settings
+
+Settings › Agents › Sessions SHALL hold "Lots per Research session" and "Lots per Images session", each an integer from 1 to 20, defaulting to 5 and 8, sealed into each new `/7` Research and Images attempt. A cap of 1 SHALL give one-lot sessions. An existing session SHALL take late lots only up to the lower of its sealed cap and the setting now.
+
+#### Scenario: Cap changed mid-batch
+
+- **GIVEN** a running Images session sealed with a cap of 8
+- **WHEN** the operator sets the cap to 2
+- **THEN** the running session keeps its lots and takes no more once it has served 2, and the next Images session takes at most 2.
