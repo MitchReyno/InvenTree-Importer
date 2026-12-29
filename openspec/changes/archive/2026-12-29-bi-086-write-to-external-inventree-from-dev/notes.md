@@ -72,9 +72,11 @@ This replaces "Open items" above.
 
 **Open known issue, Introduced by this change:** Low, [#1542](https://github.com/MitchReyno/InvenTree-Importer/issues/1542).
 
-**Open known issue, Pre-existing:** [#607](https://github.com/MitchReyno/InvenTree-Importer/issues/607), a crash during a run can leave runs blocked for that app instance.
+**Open known issues, Pre-existing:** [#1550](https://github.com/MitchReyno/InvenTree-Importer/issues/1550) and [#1402](https://github.com/MitchReyno/InvenTree-Importer/issues/1402), both High and described above, and [#607](https://github.com/MitchReyno/InvenTree-Importer/issues/607), a crash during a run can leave runs blocked for that app instance.
 
 ## Sync and archive (2026-12-29)
 
 - "Target development profiles" now excepts a designated live app, so the new requirement no longer has to call itself the exception.
 - BI-011 also changes `development-launcher`. The overlap check finds no shared requirement.
+
+**Review of the archive,** on `0645ff64d` (Claude Opus 5.6): one blocking finding, Introduced. "Writes to a real server" still said every write to an external server is refused, which #1541 made untrue. It now covers only missing or wrong live settings. Two small points were fixed too: the design named task 3 as evidence for real writes, and the final list left out #1550 and #1402.

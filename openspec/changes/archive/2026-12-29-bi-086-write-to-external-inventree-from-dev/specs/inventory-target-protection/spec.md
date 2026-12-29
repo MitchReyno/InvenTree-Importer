@@ -80,11 +80,11 @@ The mock SHALL be provisioned on `owned-fake-effects/5` in a new namespace. Deve
 - **WHEN** `pnpm dev` starts
 - **THEN** the fake inventory serves reads, the API receives no executor deployment and no apply worker starts, so preparation cannot authorize an effect; the retained mock namespace is the same one the writable mock uses.
 
-#### Scenario: Writes to a real server
+#### Scenario: Writes to a real server without complete live app settings
 
-- **GIVEN** an external target and `INTAKE_INVENTREE_READ_ONLY=false`
+- **GIVEN** an external target, `INTAKE_INVENTREE_READ_ONLY=false`, and a live app setting that is missing or wrong
 - **WHEN** the launcher resolves the target
-- **THEN** it refuses with `inventree_writes_need_designation` before any setup, naming the designation command.
+- **THEN** it refuses with `inventree_writes_need_designation` before any setup, naming each such setting and the designation command.
 
 #### Scenario: Owned fake target label
 

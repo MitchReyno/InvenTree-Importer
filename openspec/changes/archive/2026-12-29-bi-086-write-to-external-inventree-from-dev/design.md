@@ -87,13 +87,13 @@ The operator keeps these in their own file and starts with `INTAKE_ENV_FILE=.env
 | A read-only app and the live app share nothing    | Functional test that prepares a run live, then starts read-only for the same server and finds no batch, run or writer; and a start with the other kind's `INTAKE_APP_STATE` refuses   |
 | An interrupted designation can be finished        | Table test that stops after each step, then runs the command again                                                                                                                    |
 | The writer token stays put                        | A test that searches environments, logs, arguments and state files for a known value                                                                                                  |
-| Real writes                                       | Task 3, with Mitch                                                                                                                                                                    |
+| Real writes                                       | Not exercised: task 3 wrote to the local test InvenTree                                                                                                                               |
 
 Core flows touched:
 
 - `dev-launcher`: gains the live app's refusals and start. Its tests are extended.
 - `target-protection`: gains an external server written from the launcher. Its flow test is extended.
-- `apply-run` and `access-sign-in`: unchanged, and used by task 3.
+- `apply-run` and `access-sign-in`: unchanged. Task 3 used `apply-run` on the local test InvenTree.
 
 ## Migration, rollout and recovery
 
