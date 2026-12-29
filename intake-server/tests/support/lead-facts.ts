@@ -1,31 +1,26 @@
 import { assert } from 'vitest'
-import { formedBatch } from './lot-pipeline.ts'
+import { type Batch } from './lot-pipeline.ts'
 import { transaction } from '#/db/database.ts'
 import { proposalCurrentnessFacts } from '#/processing/read.service.ts'
 import { readMatch } from '#/processing/match/state.service.ts'
 import { currentLotFacts, stableIdentityOf } from '#/processing/stable-identity.service.ts'
-import { citations, inputOf, snapshotOf } from './stage-outputs.ts'
+import { citations } from './stage-outputs.ts'
+import { snapshotOf } from './batch-routes.ts'
+import { inputOf } from './stage-sessions.ts'
 
-export type Batch = Awaited<ReturnType<typeof formedBatch>>
-
-/** The LED lot the formed batch's lead counted at 500, with what its facts can rely on. */
-export async function ledLot(batch: Batch) {
+/** The LED lot the formed batch's lead counted at 500, with what its facts may rely on and cite. */
+export async function ledLot(batch: Batch, label = 'led 0603 red') {
   const { fixture, batchId, leadAttempt } = batch
-  const lot = await batch.lot('led 0603 red')
+  const lot = await batch.lot(label)
   const snapshot = await snapshotOf(fixture, batchId)
   const observation = snapshot.evidence_observations!.find(
     (item) => item.id === lot.evidence_observation_ids![0],
   )!
   const { note } = citations((await inputOf(fixture, leadAttempt)).manifest)
   const reading = { kind: 'evidence_observation', evidence_observation_id: observation.id }
-  return {
-    lot,
-    observation,
-    note,
-    reading,
-    relied: { ...reading, revision: observation.revision },
-    set: { kind: 'observation_set', lot_id: lot.id, version: lot.observation_set_version! },
-  }
+  const relied = { ...reading, revision: observation.revision }
+  const set = { kind: 'observation_set', lot_id: lot.id, version: lot.observation_set_version! }
+  return { lot, observation, note, reading, relied, set, sources: [note, set, relied] }
 }
 
 export type Led = Awaited<ReturnType<typeof ledLot>>
@@ -37,7 +32,7 @@ export function facts(led: Led, values: Record<string, unknown>, sources: object
       subject_id: led.lot.id,
       summary: 'Red LEDs on a reel.',
       sources: [led.note],
-      relies_on: { fields: ['quantity'], sources: [led.note, led.set, led.relied, ...sources] },
+      relies_on: { fields: ['quantity'], sources: [...led.sources, ...sources] },
       ...values,
     },
   }

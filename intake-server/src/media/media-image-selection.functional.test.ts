@@ -5,7 +5,6 @@ import sharp from 'sharp'
 import { sha256Hex, testCleanup } from '@invimport/test-kit'
 import {
   validate,
-  type CaptureSnapshotDto,
   type MediaEditDto,
   type MediaLitViewRecipeDto,
   type MediaSnapshotDto,
@@ -19,6 +18,7 @@ import { dropMediaRoles, mediaWorld, openMediaRole } from '#test/support/media-w
 import { mediaEditor, seedStoredPhoto } from '#test/support/media-removal.ts'
 import { decodeQueuedMedia } from '#test/support/media-decode.ts'
 import { installPrivateDispatcher } from '#test/support/stand-in-dispatcher.ts'
+import { captureValue } from '#test/support/batch-routes.ts'
 
 useSystemClock()
 
@@ -30,11 +30,6 @@ describe('media-image-selection', () => {
   type Photo = Awaited<ReturnType<typeof seedStoredPhoto>>
   type SelectImages = Extract<MediaEditDto['change'], { kind: 'select_images' }>
   type Region = MediaLitViewRecipeDto['view']['region']
-
-  function captureValue(value: unknown): CaptureSnapshotDto {
-    validate('CaptureSnapshot', value)
-    return value as CaptureSnapshotDto
-  }
 
   const plainLight: MediaLitViewRecipeDto['light'] = {
     white_balance: false,

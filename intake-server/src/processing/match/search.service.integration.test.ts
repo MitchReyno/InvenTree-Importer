@@ -1,11 +1,12 @@
 import { assert, describe, test } from 'vitest'
 import { useSystemClock } from '#test/support/clocks.ts'
-import { ledLot } from '#test/support/field-figures.ts'
+
 import { formedBatch } from '#test/support/lot-pipeline.ts'
 import { fakeMatchReader } from '#test/support/match-reader.ts'
 import { publishIdentity } from '#test/support/value-notices.ts'
 import { matchSearch } from './search.service.ts'
 import { decodeRequest } from './state.service.ts'
+import { ledLot } from '#test/support/lead-facts.ts'
 
 useSystemClock()
 

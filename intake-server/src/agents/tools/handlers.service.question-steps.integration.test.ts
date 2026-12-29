@@ -5,9 +5,9 @@ import type { ProcessingSnapshotDto } from '@invimport/contracts'
 import { strictJson } from '@invimport/contracts/json'
 import { processingFixture } from '#test/support/processing.ts'
 import { leadSession, storedSessionQuestion } from '#test/support/sessions.ts'
-import { formedBatch } from '#test/support/lot-pipeline.ts'
-import { inputOf, researchOutput, result, stageJob, tools } from '#test/support/stage-outputs.ts'
-import { running } from '#test/support/stage-sessions.ts'
+import { formedBatch, type Fixture } from '#test/support/lot-pipeline.ts'
+import { researchOutput, result, stageJob, tools } from '#test/support/stage-outputs.ts'
+import { running, inputOf, connect } from '#test/support/stage-sessions.ts'
 import { transaction } from '#/db/database.ts'
 import { issueSessionCapability } from '#/agents/tools/capability.service.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
@@ -15,16 +15,14 @@ import { MAX_PROCESSING_SNAPSHOT_BYTES } from '#/processing/limits.ts'
 import { openingText, STATUS_GUIDANCE } from '#/agents/session/session-runner.service.ts'
 import { ASK_GUIDANCE } from '#/agents/tools/ask-guidance.ts'
 import {
-  type Fixture,
-  connect,
-  call,
+  callOnce,
   withSessions,
   choiceStep,
   numberStep,
   placeStep,
   stepped,
-  snapshot,
 } from '#test/support/session-questions.ts'
+import { processingOf } from '#test/support/batch-routes.ts'
 
 useSystemClock()
 
@@ -41,9 +39,9 @@ describe('asking a stepped question', () => {
 
   test('ask stores a valid stepped question, and the snapshot reads it once in its version', async () => {
     await withSessions(async ({ fixture, capture, url, a }) => {
-      const asked = await call(url, a.token, 'ask', stepped(capture.packetA.id))
+      const asked = await callOnce(url, a.token, 'ask', stepped(capture.packetA.id))
       assert.strictEqual(asked.ok, true, JSON.stringify(asked))
-      const job = (await snapshot(fixture, capture.batch.id)).jobs.find(
+      const job = (await processingOf(fixture, capture.batch.id)).jobs.find(
         (item) => item.id === a.job,
       )!
       assert.strictEqual(job.state, 'running')
@@ -114,7 +112,7 @@ describe('asking a stepped question', () => {
         ],
       ]
       for (const [label, ask, message, path] of refusals) {
-        const result = await call(url, a.token, 'ask', ask as Record<string, unknown>)
+        const result = await callOnce(url, a.token, 'ask', ask as Record<string, unknown>)
         assert.strictEqual(result.error, 'validation_failed', label)
         assert.match(result.message ?? '', message as RegExp, label)
         assert.ok(
@@ -123,7 +121,7 @@ describe('asking a stepped question', () => {
         )
       }
       // Schema refusals name the steps or the step's options.
-      const five = await call(
+      const five = await callOnce(
         url,
         a.token,
         'ask',
@@ -134,7 +132,7 @@ describe('asking a stepped question', () => {
       )
       assert.strictEqual(five.error, 'validation_failed')
       assert.ok(five.issues?.some((issue) => issue.path === '/steps'))
-      const oneOption = await call(
+      const oneOption = await callOnce(
         url,
         a.token,
         'ask',
@@ -160,7 +158,7 @@ describe('asking a stepped question', () => {
         ['an 81-character label', stepped(lot, [longLabel]), '/steps/0/answer/options/1/label'],
       ]
       for (const [label, ask, path] of schemaRefusals) {
-        const result = await call(url, a.token, 'ask', ask)
+        const result = await callOnce(url, a.token, 'ask', ask)
         assert.strictEqual(result.error, 'validation_failed', label)
         assert.ok(
           result.issues?.some((issue) => issue.path === path),
@@ -168,7 +166,7 @@ describe('asking a stepped question', () => {
         )
       }
       // A blank assumption is no assumption.
-      const blank = await call(
+      const blank = await callOnce(
         url,
         a.token,
         'ask',
@@ -178,7 +176,7 @@ describe('asking a stepped question', () => {
       assert.ok(blank.issues?.some((issue) => issue.path === '/steps/0/assumption'))
       // Within every field limit, but escaped control characters outgrow the stored envelope.
       const escaped = `A${'\u0001'.repeat(2047)}`
-      const oversized = await call(
+      const oversized = await callOnce(
         url,
         a.token,
         'ask',
@@ -206,12 +204,17 @@ describe('asking a stepped question', () => {
       const token = await transaction(fixture.runner.pool, (client) =>
         issueSessionCapability(client, lead.attempt),
       )
-      const result = await call(server.url, token, 'ask', stepped(null, [choiceStep, numberStep]))
+      const result = await callOnce(
+        server.url,
+        token,
+        'ask',
+        stepped(null, [choiceStep, numberStep]),
+      )
       assert.strictEqual(result.error, 'validation_failed')
       assert.match(result.message ?? '', /Step 2 \(left\).*not about one live lot/)
       assert.ok(result.issues?.some((issue) => issue.path === '/steps/1/answer/kind'))
       assert.strictEqual(
-        (await call(server.url, token, 'ask', stepped(null, [choiceStep]))).ok,
+        (await callOnce(server.url, token, 'ask', stepped(null, [choiceStep]))).ok,
         true,
         'a choice about the whole batch is fine',
       )
@@ -236,7 +239,7 @@ describe('asking a stepped question', () => {
       const long = 'x'.repeat(2000)
       let accepted = 0
       for (let n = 0; n < 100; n += 1) {
-        const result = await call(url, a.token, 'ask', {
+        const result = await callOnce(url, a.token, 'ask', {
           ...stepped(
             capture.packetA.id,
             [1, 2, 3, 4].map((step) => ({ ...placeStep, id: `s${step}`, assumption: long })),
@@ -288,7 +291,7 @@ describe('asking a stepped question', () => {
 
   test('ask refuses unstorable text and a subject outside the session, naming the field', async () => {
     await withSessions(async ({ fixture, capture, url, a }) => {
-      const nul = await call(
+      const nul = await callOnce(
         url,
         a.token,
         'ask',
@@ -296,13 +299,13 @@ describe('asking a stepped question', () => {
       )
       assert.strictEqual(nul.error, 'validation_failed')
       assert.ok(nul.issues?.some((issue) => issue.path === '/steps/1/assumption'))
-      const surrogate = await call(url, a.token, 'ask', {
+      const surrogate = await callOnce(url, a.token, 'ask', {
         ...stepped(capture.packetA.id, [choiceStep]),
         reason: 'Half a pair \ud800 here.',
       })
       assert.ok(surrogate.issues?.some((issue) => issue.path === '/reason'))
       // A number about another lot: refused at the subject, naming the number step.
-      const elsewhere = await call(url, a.token, 'ask', stepped(randomUUID(), [numberStep]))
+      const elsewhere = await callOnce(url, a.token, 'ask', stepped(randomUUID(), [numberStep]))
       assert.strictEqual(elsewhere.error, 'validation_failed')
       assert.match(elsewhere.message ?? '', /Step 1 \(left\) asks for a number/)
       assert.ok(elsewhere.issues?.some((issue) => issue.path === '/subject_id'))
@@ -339,7 +342,9 @@ describe('asking a stepped question', () => {
     assert.strictEqual(asked.ok, true, JSON.stringify(asked))
 
     // The operator's count will take precedence over the estimate, so neither record waits for it.
-    const leadJob = (await snapshot(fixture, batchId)).jobs.find((job) => job.id === batch.leadJob)!
+    const leadJob = (await processingOf(fixture, batchId)).jobs.find(
+      (job) => job.id === batch.leadJob,
+    )!
     const currentness = (kind: string) =>
       leadJob.proposals.find(
         ({ value }) => value.schema_version === kind && value.subject_id === lot.id,

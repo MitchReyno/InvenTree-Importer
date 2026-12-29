@@ -1,12 +1,8 @@
 import { assert } from 'vitest'
 import type { ProcessingAnswerDto, ProcessingSnapshotDto } from '@invimport/contracts'
-import {
-  captureRevision,
-  snapshot,
-  type Capture,
-  type Fixture,
-  type Session,
-} from './session-questions.ts'
+import { type Capture, type Session } from './session-questions.ts'
+import { captureRevision, processingOf } from './batch-routes.ts'
+import type { Fixture } from './lot-pipeline.ts'
 
 export type Question = ProcessingSnapshotDto['jobs'][number]['questions'][number]
 
@@ -51,7 +47,7 @@ export function ask(subjectId: string, steps: unknown[], extra: Record<string, u
 }
 
 export async function question(fixture: Fixture, batchId: string, questionId: string) {
-  const found = (await snapshot(fixture, batchId)).jobs
+  const found = (await processingOf(fixture, batchId)).jobs
     .flatMap((job) => job.questions)
     .find((item) => item.id === questionId)
   assert.ok(found, 'question in the read')

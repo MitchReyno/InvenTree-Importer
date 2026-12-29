@@ -14,16 +14,9 @@ import type { manualFixture } from '#test/support/manual.ts'
 import { readRun } from '#test/support/manual-dispatch.ts'
 import { appliedRound, sendFiles } from '#test/support/record-files-pass.ts'
 import { confirmImages, crops, seedOriginal } from '#test/support/stage-images.ts'
-import {
-  MPN,
-  answer,
-  matchOf,
-  observe,
-  prepare,
-  selectDatasheet,
-  settle,
-  snapshot,
-} from '#test/support/stage-preparation.ts'
+import { answer, selectDatasheet, settle } from '#test/support/stage-preparation.ts'
+import { snapshotOf, matchOf, observe, prepare } from '#test/support/batch-routes.ts'
+import { MPN } from '#test/support/known-parts.ts'
 
 useSystemClock()
 
@@ -332,7 +325,7 @@ describe('mock-catalogue', () => {
     const { target } = (await matchOf(fixture, batchId)).lots.find((lot) => lot.lot_id === lotId)!
     const edit = async (change: object) => {
       const edited = await fixture.http(`/batches/${batchId}/edits`, {
-        expected_revision: (await snapshot(fixture, batchId)).revision,
+        expected_revision: (await snapshotOf(fixture, batchId)).revision,
         change: { lot_id: lotId, part_pk: target!.part_pk, base: null, ...change },
       })
       assert.strictEqual(edited.status, 200, JSON.stringify(edited.value))

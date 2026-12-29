@@ -1,16 +1,12 @@
-import { assert, type TestContext } from 'vitest'
+import { type TestContext } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
-import type { CaptureObservationDto } from '@invimport/contracts'
+
 import type { MatchReader } from '#/inventory/match-reads.ts'
-import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
+
 import type { MatchFakeRecords } from '../fixtures/inventory-fake.ts'
-import { manualFixture } from './manual.ts'
-
-export type Fixture = Awaited<ReturnType<typeof manualFixture>>
-
-export const MPN = 'RC0603FR-0710KL'
-
-export const MAKER = '61'
+import { manualFixture, type ManualFixture } from './manual.ts'
+import { observe } from './batch-routes.ts'
+import { MPN, MAKER } from './known-parts.ts'
 
 /** RES-0144 under the lot's MPN and maker; its category isn't one a draft uses. */
 export const RES_0144: MatchFakeRecords = {
@@ -20,10 +16,6 @@ export const RES_0144: MatchFakeRecords = {
     { pk: 501, part: 144, mpn: MPN, manufacturer: 61, manufacturer_name: 'Company 61' },
   ],
   categoryParameters: [{ pk: 311, category: 90, template: 201 }],
-}
-
-export function processing(fixture: Fixture) {
-  return fixture.config as unknown as ProcessingConfig
 }
 
 /** A `/7` manual fixture whose fake also serves Match's reads, holding the records given. */
@@ -38,28 +30,14 @@ export async function matchFixture(
   return fixture
 }
 
-export async function observe<M extends 'category' | 'company' | 'part'>(
-  fixture: Fixture,
-  batchId: string,
-  model: M,
-  pk: string,
-) {
-  const response = await fixture.http(`/batches/${batchId}/observations`, { model, pk })
-  assert.strictEqual(response.status, 201, JSON.stringify(response.value))
-  const observed = response.value as CaptureObservationDto
-  return {
-    observation_id: observed.id,
-    target_context_id: observed.target_context_id,
-    model,
-    pk: observed.pk,
-  }
-}
-
 /**
  * The fixture's two operator lots, each on a draft Part the operator confirms with an MPN and
  * maker (or only a name when the MPN is null). Lots given the same MPN share one draft.
  */
-export async function draftLots(fixture: Fixture, mpns: { a: string | null; b: string | null }) {
+export async function draftLots(
+  fixture: ManualFixture,
+  mpns: { a: string | null; b: string | null },
+) {
   const capture = await fixture.seedCapture()
   const batchId = capture.batch.id
   const category = await observe(fixture, batchId, 'category', '81')

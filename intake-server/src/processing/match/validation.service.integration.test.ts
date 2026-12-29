@@ -9,14 +9,13 @@ import {
   type ValidationStanding,
 } from './validation.service.ts'
 import {
-  MPN,
-  MAKER,
   RES_0144,
-  processing,
   matchFixture,
   draftLots,
   requestFor,
 } from '#test/support/match-validation-lots.ts'
+import { MPN, MAKER } from '#test/support/known-parts.ts'
+import { processing } from '#test/support/stage-preparation.ts'
 
 useSystemClock()
 

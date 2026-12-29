@@ -34,6 +34,8 @@ import type { MatchReader } from '#/inventory/match-reads.ts'
 
 export type Fixture = Awaited<ReturnType<typeof processingFixture>>
 
+export type Batch = Awaited<ReturnType<typeof formedBatch>>
+
 /**
  * Requests a search for each lot Capture has rebound and settles every committed Match search
  * as the API's sweep would, on the API's role, with the

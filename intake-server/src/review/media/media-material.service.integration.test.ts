@@ -1,14 +1,16 @@
 import { assert, describe, test } from 'vitest'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
-import { estimate, facts, ledLot, type Batch } from '#test/support/field-figures.ts'
-import { formedBatch } from '#test/support/lot-pipeline.ts'
+import { estimate } from '#test/support/field-figures.ts'
+import { formedBatch, type Batch } from '#test/support/lot-pipeline.ts'
 import { running } from '#test/support/stage-sessions.ts'
-import { result, snapshotOf, tools } from '#test/support/stage-outputs.ts'
+import { result, tools } from '#test/support/stage-outputs.ts'
 import { readAgentSettings, saveAgentSettings } from '#/agents/settings.service.ts'
 import { transaction } from '#/db/database.ts'
 import type { ManualConfig } from '#/review/authority.service.ts'
 import { materializeWithMedia } from './media-material.service.ts'
+import { snapshotOf } from '#test/support/batch-routes.ts'
+import { ledLot, facts } from '#test/support/lead-facts.ts'
 
 useSystemClock()
 
@@ -30,7 +32,7 @@ async function ledFacts(t: Parameters<typeof formedBatch>[0], value: string, con
   const lead = await running(batch.fixture, batch.leadAttempt)
   const led = await ledLot(batch)
   const published = await result(
-    tools(batch).propose(lead, facts(led, estimate(led, value, confidence))),
+    tools(batch).propose(lead, facts(led, { quantity: estimate(led, value, confidence) })),
   )
   assert.strictEqual(published.ok, true, JSON.stringify(published))
   return { batch, led }

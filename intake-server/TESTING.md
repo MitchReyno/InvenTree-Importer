@@ -76,6 +76,25 @@ Worker programs stay in `tests/support/workers/`. Opt-in checks stay in `tests/q
 
 Shared helpers that are not particular to this server come from [`@invimport/test-kit`](../test-kit/README.md): `sha256Hex`, `deferred`, `freePort`, `until`, `ownedResources` and the fake pool. The seeded harnesses (turn errors, child lifecycle, the child differential, raw-output redaction and storage, the synthetic lead and continuation) read their counts from the [run profile](../TESTING.md#run-profiles-and-the-test-kit). Outside CI the profile is `quick`: about a tenth of CI's counts, at least 5 but never more than CI's, so a harness CI runs fewer than 5 times runs its CI count. Set `TEST_PROFILE=ci` to run CI's. The synthetic lead's sequence runs as one top-level test per variant and chunk of 25 seeds, so each chunk has the runner's 60 s deadline to itself.
 
+### Shared test helpers
+
+**Each helper has one definition.** Before writing one in a test or a support module, search `tests/support/` for the route, table or service it would use, not only for its name. Import what you find, or widen it to take your fixture.
+
+- **Never copy a helper**, even a three-line one, and even when splitting a test file. When a second file needs it, move it to the support module that owns its subject, delete the original and import it in both.
+- **One name, one job.** Do not export a name another support module exports. If your helper does something different, name the difference: `processingOf` reads Processing, `snapshotOf` reads Capture.
+- **A name clash is a reason to share or rename**, never to split a suite or keep a private copy.
+- **Keep Vitest out of a module a `vm-mounted` test loads**, directly or through another: that image has none. Assert with `node:assert/strict` there.
+
+| For                                                             | Use                                                  |
+| --------------------------------------------------------------- | ---------------------------------------------------- |
+| Reading, editing, observing, preparing or approving over HTTP   | `batch-routes.ts`                                    |
+| A session's turn, sealed input, MCP client or tool call         | `stage-sessions.ts`                                  |
+| The session tools called in process, and what a stage publishes | `stage-outputs.ts`                                   |
+| A fixture and its type                                          | `lot-pipeline.ts` (Processing), `manual.ts` (Review) |
+| Part numbers and labels several fakes agree on                  | `known-parts.ts`                                     |
+
+Reviewers treat a copied helper as a finding.
+
 ### Time in tests
 
 Code reads the process-wide `clock` (see the [code guidelines](CODE_GUIDELINES.md#time)), and no clock is installed until a test file installs one. A test that reaches a read without one fails with `clock_not_installed`. Install through `tests/support/clocks.ts`, never with `installClock`:

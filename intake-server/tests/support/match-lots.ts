@@ -4,12 +4,7 @@ import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
 import { UNPACED } from './claim-pacing.ts'
 import { randomUUID } from 'node:crypto'
 import { assert, type TestContext } from 'vitest'
-import type {
-  BatchMatchDto,
-  CaptureSnapshotDto,
-  MatchQuestionDto,
-  StageProfileId,
-} from '@invimport/contracts'
+import type { CaptureSnapshotDto, MatchQuestionDto, StageProfileId } from '@invimport/contracts'
 import { inventoryTransport } from '#/inventory/transport.ts'
 import { matchReader } from '#/inventory/match-reads.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
@@ -17,8 +12,7 @@ import type { Pool } from 'pg'
 import { inventoryFake, type MatchFakeRecords } from '../fixtures/inventory-fake.ts'
 import { processingFixture } from './processing.ts'
 import type { Fixture } from './lot-pipeline.ts'
-
-export const MPN = 'RC0603FR-0710KL'
+import { MPN } from './known-parts.ts'
 
 export const YAGEO = '61'
 
@@ -131,12 +125,6 @@ export async function operatorLots(fixture: Fixture, mpn: string | null) {
   return { capture, part, a: capture.packetA, b: capture.packetB }
 }
 
-export async function readMatch(fixture: Fixture, batchId: string) {
-  const read = await fixture.http(`/batches/${batchId}/match`)
-  assert.strictEqual(read.status, 200, JSON.stringify(read.value))
-  return read.value as BatchMatchDto
-}
-
 export async function stageJobs(fixture: Fixture, lotId: string) {
   // Lots queued since wait unclaimed until the session worker's claim groups them.
   await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(), UNPACED)
@@ -170,10 +158,6 @@ export function answer(question: MatchQuestionDto, optionId: string) {
     expected_question_revision: question.revision,
     steps: [{ step_id: 'decision', value: { kind: 'choice', option_id: optionId } }],
   }
-}
-
-export function openQuestion(match: BatchMatchDto, lotId: string) {
-  return match.questions.find((question) => question.lot_id === lotId && question.state === 'open')
 }
 
 /** Binds a Part subject of the batch to the existing InvenTree Part `pk`, as the picker would. */

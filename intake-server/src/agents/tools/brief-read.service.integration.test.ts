@@ -4,11 +4,12 @@ import { randomUUID } from 'node:crypto'
 import { assert, describe, test } from 'vitest'
 import { sha256Hex } from '@invimport/test-kit'
 import { formedBatch, photoWithNote } from '#test/support/lot-pipeline.ts'
-import { running } from '#test/support/stage-sessions.ts'
-import { edit, inputOf, result, snapshotOf, tools } from '#test/support/stage-outputs.ts'
+import { running, inputOf } from '#test/support/stage-sessions.ts'
+import { result, tools } from '#test/support/stage-outputs.ts'
 import { MEDIA_INPUT_MAX_VERSIONS } from '@invimport/contracts/media'
 import { editMedia } from '#/media/edit.service.ts'
 import { grantMedia } from '#/media/grants.ts'
+import { snapshotOf, edit } from '#test/support/batch-routes.ts'
 
 useSystemClock()
 

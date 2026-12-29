@@ -3,8 +3,9 @@ import { categoryLookupServer } from '#/agents/category-lookup/serve.service.ts'
 import type { ListOperation, ReadOperation } from '#/inventory/transport.ts'
 import type { formedBatch } from './lot-pipeline.ts'
 import { successorOf } from './stage-briefs.ts'
-import { result, snapshotOf, tools } from './stage-outputs.ts'
+import { result, tools } from './stage-outputs.ts'
 import { running } from './stage-sessions.ts'
+import { snapshotOf } from './batch-routes.ts'
 
 /** Rows of `/api/part/category/`, as far as they are read (`category_list_for_parent.json`). */
 const TREE = [

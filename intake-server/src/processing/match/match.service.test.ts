@@ -10,7 +10,6 @@ import {
   EXISTING,
   fakeMatchBatch,
   keysOf,
-  MPN,
 } from '#test/support/fake-match-batch.ts'
 import { partCandidate } from '#test/support/match-results.ts'
 import {
@@ -19,6 +18,7 @@ import {
   reopenMatch,
   requestDriftedSearches,
 } from './match.service.ts'
+import { MPN } from '#test/support/known-parts.ts'
 
 useSystemClock()
 

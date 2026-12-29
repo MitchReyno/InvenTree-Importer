@@ -2,14 +2,13 @@
 // jobs, and reads of their inputs, outputs and revisions.
 import assert from 'node:assert/strict'
 import {
-  type CaptureSnapshotDto,
   type ProcessingInputV7Dto,
   type SessionInboxItemDto,
   type SessionRevisionV2Dto,
 } from '@invimport/contracts'
 import { formedBatch, type Fixture } from './lot-pipeline.ts'
 import { type StageToolResult } from './stage-sessions.ts'
-import { decodeSessionInput } from '#/processing/session-input.ts'
+
 import { evidenceNotes } from '#/capture/context-input.ts'
 import { sha256 } from '#/db/authority.ts'
 import { sessionTools } from '#/agents/tools/handlers.service.ts'
@@ -22,10 +21,8 @@ type Batch = Awaited<ReturnType<typeof formedBatch>>
 
 export type Result = Omit<StageToolResult, 'images'>
 
-type LotInput = Extract<ProcessingInputV7Dto, { subject_id: string }>
-
 /** The session tools in this process, as a worker hosts them; a new one is a restarted worker. */
-export function tools(batch: Batch) {
+export function tools(batch: Pick<Batch, 'fixture'> & Partial<Pick<Batch, 'store'>>) {
   return sessionTools({
     pool: batch.fixture.runner.pool,
     writerPool: batch.fixture.writer.pool,
@@ -39,20 +36,6 @@ export function tools(batch: Batch) {
 
 export async function result(output: Promise<SessionToolOutput>) {
   return (await output).result as Result
-}
-
-export async function inputOf(fixture: Fixture, attemptId: string) {
-  const rows = await fixture.db.pool.query<{ manifest_bytes: Buffer; manifest_digest: Buffer }>(
-    `SELECT i.manifest_bytes,i.manifest_digest FROM processing_attempt a
-     JOIN processing_input i ON i.id=a.input_id WHERE a.id=$1`,
-    [attemptId],
-  )
-  const manifest = decodeSessionInput(rows.rows[0].manifest_bytes, rows.rows[0].manifest_digest)
-  assert.equal(manifest.schema_version, 'bench-intake-input/7')
-  return {
-    manifest: manifest as LotInput,
-    digest: rows.rows[0].manifest_digest.toString('hex'),
-  }
 }
 
 /** The lot's note as a session cites it, and what a Research output relies on. */
@@ -86,20 +69,6 @@ export async function revisions(fixture: Fixture, lineageId: string) {
     [lineageId],
   )
   return rows.rows.map((row) => row.payload as SessionRevisionV2Dto)
-}
-
-export async function snapshotOf(fixture: Fixture, batchId: string) {
-  return (await fixture.http(`/batches/${batchId}`)).value as CaptureSnapshotDto
-}
-
-export async function edit(fixture: Fixture, batchId: string, change: Record<string, unknown>) {
-  const before = await snapshotOf(fixture, batchId)
-  const response = await fixture.http(`/batches/${batchId}/edits`, {
-    expected_revision: before.revision,
-    change,
-  })
-  assert.equal(response.status, 200, JSON.stringify(response.value))
-  return response.value as CaptureSnapshotDto
 }
 
 export function researchOutput(lotId: string, manifest: ProcessingInputV7Dto, values: object = {}) {
