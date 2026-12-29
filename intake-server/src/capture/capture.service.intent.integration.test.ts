@@ -115,7 +115,9 @@ describe('capture-intent', () => {
   test('batch settings retain intent, derived context, distinct notes and Remove history across restart', async () => {
     const f = await fixture()
     try {
-      let saved = await checked(f.repo.create(randomUUID(), { title: 'Legacy', note: 'first' }))
+      let saved = await checked(
+        f.repo.create(randomUUID(), { title: 'Bench order', note: 'first' }),
+      )
       saved = await checked(
         f.repo.edit(saved.id, randomUUID(), {
           expected_revision: saved.revision,

@@ -70,7 +70,7 @@ describe('a brief as the session page shows it', () => {
 
   it('says what quantity a lot edit left', () => {
     expect(quantityWords({ mode: 'set', value: '480' })).toBe('quantity 480')
-    expect(quantityWords({ mode: 'inherit' })).toBe('quantity from the batch')
+    expect(quantityWords({ mode: 'inherit' })).toBe('quantity not given')
   })
 
   it('summarises the brief at the start from its sealed counts, leaving out what it doesn’t hold', () => {
