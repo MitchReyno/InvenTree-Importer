@@ -11,9 +11,19 @@ useSystemClock()
 
 /** The operator's two lots, read as records; `broken` is what reading Processing throws. */
 function world(options: RecordsReadOptions = {}) {
-  const state = { broken: null as Error | null }
+  const state = { broken: null as Error | null, executor: true }
   const fake = fakeManualBatch({
     routes: [
+      { match: "has_table_privilege('executor_run'", reply: () => [{ executor: state.executor }] },
+      {
+        match: /from "executor_/,
+        reply: () => {
+          if (!state.executor) {
+            throw new Error('permission denied')
+          }
+          return []
+        },
+      },
       // `selectAttemptedJobs`, the first thing read of Processing
       {
         match: /^select .* from "processing_job" inner join "processing_lot_work"/,
@@ -52,6 +62,12 @@ describe('reader.service', () => {
     for (const read of [reader(), recordsReader(pool, config, undefined, false)]) {
       assert.deepEqual(stockLots(await read(BATCH)), LOTS)
     }
+  })
+
+  test('a role that can’t read rounds still reads the batch’s records', async () => {
+    const { reader, state } = world()
+    state.executor = false
+    assert.deepEqual(stockLots(await reader()(BATCH)), LOTS)
   })
 
   test('the batch’s attention read has its Processing, stages and Match with it', async () => {

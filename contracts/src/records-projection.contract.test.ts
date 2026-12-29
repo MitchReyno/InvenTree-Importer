@@ -4,6 +4,7 @@ import {
   projectRecords,
   validate,
   type BatchRecordDto,
+  type CapturePartSpecDto,
   type CaptureSnapshotDto,
   type InventoryPartSpecDto,
   type ProcessingSnapshotDto,
@@ -1752,4 +1753,108 @@ test('with catalogue creation, a value the Part already takes from a draft is no
       ?.catalogue_unapplied,
     undefined,
   )
+})
+
+test('what a round made exists, without “(new)”, and what it didn’t make is still new', () => {
+  const round = (outcome: 'made' | 'gone', pk: string) => ({
+    round_number: '1',
+    run_id: id(980),
+    outcome,
+    pk,
+  })
+  const draftMade = (n: number, pk: string) => ({
+    kind: 'draft' as const,
+    subject_id: id(n),
+    round: round('made', pk),
+  })
+  const lot = drafted.lots.find((item) => item.part_subject_id === partB)!
+  const input = {
+    settings: DEFAULT_DECISION_SETTINGS,
+    capture: drafted,
+    processing: undefined,
+    lotGroups: null,
+    catalogueCreation: true,
+  }
+  const result = projectRecords({
+    ...input,
+    madeRecords: [
+      draftMade(950, '61'),
+      draftMade(951, '62'),
+      draftMade(952, '63'),
+      { ...draftMade(953, '64'), round: round('gone', '64') },
+      { kind: 'part', subject_id: partB, round: round('made', '65') },
+      { kind: 'parameter', subject_id: partB, template: id(951), round: round('made', '66') },
+    ],
+    lotRounds: [
+      {
+        lot_id: lot.id,
+        claimed_by: { round_number: '1', run_id: id(980), outcome: 'made', live: true },
+        steps: [],
+      },
+    ],
+  })
+  validate('BatchRecords', result)
+  const read = (records: typeof result.records, key: string) => {
+    const found = records.find((record) => record.key === key)!
+    return [found.label, found.state, found.made_by?.pk]
+  }
+  const expected: [string, unknown[]][] = [
+    [`category:draft:${id(950)}`, ['Thin film', 'exists', '61']],
+    [`parameter_template:draft:${id(951)}`, ['Tolerance', 'exists', '62']],
+    [`category_parameter:draft:${id(952)}`, ['Tolerance in Thin film', 'exists', '63']],
+    [`company:manufacturer:draft:${id(953)}`, ['GCT (new)', 'new', '64']],
+    [`company:manufacturer:draft:${id(954)}`, ['Unused Co (new)', 'new', undefined]],
+    [`parameter:${partB}:draft:${id(951)}`, ['Tolerance: 1%', 'exists', '66']],
+  ]
+  for (const [key, record] of expected) {
+    assert.deepEqual(read(result.records, key), record, key)
+  }
+  const part = result.records.find((record) => record.key === `part:${partB}`)!
+  assert.deepEqual([part.state, part.made_by?.pk], ['exists', '65'])
+  // The Part was made, but not its manufacturer part.
+  assert.strictEqual(
+    result.records.find((record) => record.key === `manufacturer_part:${partB}`)?.state,
+    'new',
+  )
+  const newParts = (records: typeof result) =>
+    records.counts.find((count) => count.type === 'part')!.new
+  assert.strictEqual(newParts(projectRecords(input)) - newParts(result), 1)
+
+  const stock = (records: typeof result.records) =>
+    records.find((record) => record.key === `stock_item:${lot.id}`)?.state
+  assert.deepEqual([stock(projectRecords(input).records), stock(result.records)], ['new', 'exists'])
+})
+
+test('without Processing, any edit of a made Part says it no longer matches', () => {
+  const made = specB as unknown as CapturePartSpecDto
+  const changedBy = (description: string | undefined, withoutAgents: boolean) => {
+    const edited = {
+      ...capture,
+      parts: capture.parts.map((part) =>
+        part.id === partB
+          ? { ...part, choice: { mode: 'create', spec: { ...made, description } } }
+          : part,
+      ),
+    } as unknown as CaptureSnapshotDto
+    const { records } = projectRecords({
+      settings: DEFAULT_DECISION_SETTINGS,
+      capture: edited,
+      processing: undefined,
+      withoutAgents,
+      lotGroups: null,
+      madeRecords: [
+        {
+          kind: 'part',
+          subject_id: partB,
+          approved: made,
+          round: { round_number: '1', run_id: id(980), outcome: 'made', pk: '65' },
+        },
+      ],
+    })
+    return records.find((record) => record.key === `part:${partB}`)?.made_by?.changed_since
+  }
+  assert.isTrue(changedBy('Counted again', true))
+  assert.isUndefined(changedBy(made.description, true))
+  // Processing that couldn't be read may hold the description a plan would use.
+  assert.isUndefined(changedBy('Counted again', false))
 })

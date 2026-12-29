@@ -25,7 +25,8 @@ import { READ_LEVEL_HEADER } from '@invimport/contracts'
  * and records reads;
  * level 18 added the lot values a proposal used, and those in a Research brief, to the Processing read
  * and the session history;
- * level 19 added that a candidate Part takes no company parts to the Match read.
+ * level 19 added that a candidate Part takes no company parts to the Match read;
+ * level 20 added which round made a new record to the records read.
  * Each name is unique to its field across every response, and the field is optional.
  */
 const FIELD_LEVEL: Readonly<Record<string, number>> = {
@@ -66,6 +67,7 @@ const FIELD_LEVEL: Readonly<Record<string, number>> = {
   deleted_need: 15,
   category_check: 17,
   company_parts_apply: 19,
+  made_by: 20,
   // TODO(#1336): a record's `identity`, `waits_on` and `blocks` have no level.
 }
 

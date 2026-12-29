@@ -1,0 +1,26 @@
+import type { RecordRoundDto } from '@invimport/contracts'
+import { recordRoundText, recordRoundWarns } from '#/records/record-round'
+import { RoundText } from '#/components/changes/RoundText'
+import { Banner, Paragraph } from '#/components/ui'
+
+interface Props {
+  batchId: string
+  round: RecordRoundDto | undefined
+}
+
+/** Which round made a new record, linked to that round, or why it can't say it did. */
+export function RecordRoundNote({ batchId, round }: Props) {
+  if (!round) {
+    return null
+  }
+  const text = (
+    <RoundText batchId={batchId} round={round}>
+      {recordRoundText(round)}
+    </RoundText>
+  )
+  return recordRoundWarns(round) ? (
+    <Banner tone="warn">{text}</Banner>
+  ) : (
+    <Paragraph>{text}</Paragraph>
+  )
+}

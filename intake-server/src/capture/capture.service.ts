@@ -39,7 +39,8 @@ import {
   selectObservations,
   selectReferencedObservation,
 } from './observations.repository.ts'
-import { canReadExecutorRuns, canReadMatches } from './privileges.repository.ts'
+import { canReadMatches } from './privileges.repository.ts'
+import { readsExecutorRuns } from './reads.service.ts'
 import {
   insertFillConfirmation,
   insertSelection as insertSelectionRow,
@@ -775,10 +776,7 @@ async function applyLockedCaptureEdit(
       // A run may be importing the lot, or have imported it, so it can no longer be excluded.
       if (change.reason !== null) {
         const [lot] = await selectContributionKey(c, change.lot_id)
-        // A deployment that cannot read the executor's history has no executor, so no approvals.
-        const privilege = await canReadExecutorRuns(c)
-        const executor = privilege.rows[0]?.executor === true
-        if (executor) {
+        if (await readsExecutorRuns(c)) {
           // Loaded on use: execution depends on capture, so capture must not import it eagerly.
           const { stockSourceHistory } = await import('#/execution/source.service.ts')
           const history = await stockSourceHistory(

@@ -11,7 +11,7 @@ import { SOURCE_SUMMARY_KINDS } from './sources-summary.ts'
 import { object } from './capture-primitives.ts'
 import { CaptureLotStockEdit } from './capture-stock.ts'
 import { AskingFieldName } from './asking-fields.ts'
-import { LotRound, PlannedRound } from './round-steps.ts'
+import { LotRound, PlannedRound, RecordRound } from './round-steps.ts'
 import { CategoryCheck } from './category-check.ts'
 import {
   CapturePartSpec,
@@ -186,7 +186,7 @@ export const RECORD_TYPES = [
   'tag',
 ] as const
 export const RecordType = choice(RECORD_TYPES)
-/** Exists: already in InvenTree. Update: applied to records the batch creates. */
+/** Exists: already in InvenTree, or made there by an earlier round. Update: applied to records the batch creates. */
 export const RecordState = choice(['new', 'exists', 'update', 'choose', 'unsupported'])
 /**
  * One source of a value, resolved from its proposal: an evidence observation (with its region,
@@ -700,8 +700,10 @@ export const BatchRecord = object({
   catalogue_draft: Type.Optional(object({ draft_id: Id, kind: CatalogueDraftKindSchema })),
   /** On a draft: this deployment can't create catalogue records yet, so nothing is created. */
   catalogue_unapplied: Type.Optional(Type.Literal(true)),
-  /** Present when the record already exists in the target. */
+  /** Present when Capture maps the record to one in the target. */
   mapped: Type.Optional(RecordMapped),
+  /** On a new record: the round that made it, or may have. */
+  made_by: Type.Optional(RecordRound),
   /**
    * A lot's fields with a question, each shown as a line under its row: a plain question, or
    * one whose value holds Research and Images, or approval.
