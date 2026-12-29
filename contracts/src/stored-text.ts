@@ -15,7 +15,7 @@ export function storedText(text: string, multiline = false) {
 }
 
 /** A new Part as a plan holds it. A description that holds nothing InvenTree keeps is left out. */
-export function storedPartSpec<Spec extends CapturePartSpecDto>(spec: Spec): Spec {
+export function storedPartSpec(spec: CapturePartSpecDto): CapturePartSpecDto {
   const { description: typed, manufacturer, supplier, ...rest } = spec
   const description = storedText(typed ?? '')
   return {
@@ -25,5 +25,5 @@ export function storedPartSpec<Spec extends CapturePartSpecDto>(spec: Spec): Spe
     parameters: spec.parameters.map((item) => ({ ...item, value: storedText(item.value) })),
     manufacturer: manufacturer && { ...manufacturer, mpn: storedText(manufacturer.mpn) },
     supplier: supplier && { ...supplier, sku: storedText(supplier.sku) },
-  } as Spec
+  }
 }

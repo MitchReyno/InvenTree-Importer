@@ -299,14 +299,12 @@ describe('catalogue drafts through review, preparation and apply', () => {
   test('a new Part is held back while InvenTree would refuse its text or a value', async (t) => {
     const { capture, fake, edit, useTemplate, issues, applied, prepared, sent } =
       await catalogueBatch(t)
-    const { choice } = capture.batch.parts.find((part) => part.id === capture.partId)!
-    assert(choice.mode === 'create')
-    const named = (name: string) =>
-      edit({
-        kind: 'part',
-        id: capture.partId,
-        choice: { mode: 'create', spec: { ...choice.spec, name } },
-      })
+    const named = (name: string) => {
+      const { choice } = capture.batch.parts.find((part) => part.id === capture.partId)!
+      assert(choice.mode === 'create')
+      const spec = { ...choice.spec, name }
+      return edit({ kind: 'part', id: capture.partId, choice: { mode: 'create', spec } })
+    }
     await named('NMC<b27')
     assert.deepEqual(
       (await issues()).map(({ code }) => code),
@@ -337,6 +335,8 @@ describe('catalogue drafts through review, preparation and apply', () => {
     await named('NMC27C256\u200e')
     await applied(await prepared())
     assert.strictEqual((await sent('/api/part/'))[0]!.name, 'NMC27C256')
+    const [value] = await sent('/api/parameter/')
+    assert.deepInclude(value, { template: '5004', data: 'Military' })
   })
 
   test('a /4 deployment still can’t plan a draft', async (t) => {

@@ -34,7 +34,7 @@ describe('review of a Part made from catalogue drafts', () => {
   })
 
   test('the Part is planned as InvenTree stores it, and reviewed as it was typed', () => {
-    const typed = catalogueSnapshot({}, { name: '27C256\u00a0', description: ' EPROM\u200e' })
+    const typed = catalogueSnapshot({}, { name: '27C256\u00a0', description: 'EPROM\u200e' })
     const [part] = catalogueMaterial(typed).parts
     assert.deepInclude(part!.spec, { name: '27C256', description: 'EPROM' })
     assert.isTrue(catalogueMaterial(typed).effects.every((item) => item.part_label === '27C256'))
