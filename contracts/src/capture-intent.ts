@@ -3,6 +3,7 @@ import { Id, PositivePk, Revision } from './scalars.ts'
 import { mappedReference } from './effects.ts'
 import { calendarDate, captureTags, label, object } from './capture-primitives.ts'
 import { CaptureStockDefaultsEdit } from './capture-stock.ts'
+import { CapturePurchaseOrder } from './purchase-order.ts'
 import type { CaptureContextDto, CaptureLotContextDto, CaptureSnapshotDto } from './capture.ts'
 
 /**
@@ -55,6 +56,8 @@ export const CaptureSettingsIntent = object({
   supplier: object({ absent: Type.Boolean(), selection: CaptureSupplierSelection }),
   order: object({ reference: autoValue(orderReference), purchase_date: autoValue(calendarDate) }),
   shared_tags: object({ manual: captureTags, auto: Type.Boolean() }),
+  /** Absent until Create a purchase order is first turned on. */
+  purchase_order: Type.Optional(CapturePurchaseOrder),
 })
 
 export const CaptureLogoReference = object({ evidence_id: Id, version_id: Id })

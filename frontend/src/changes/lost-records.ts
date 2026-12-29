@@ -57,6 +57,12 @@ const MODELS: Record<Effect['kind'], Model | null> = {
   part_image: null,
   link_stock_barcode: null,
   stock_tags: null,
+  // No round sends these yet.
+  create_order: null,
+  order_note: null,
+  create_order_line: null,
+  issue_order: null,
+  complete_order: null,
 }
 
 const NOUNS: Record<Model, string> = {

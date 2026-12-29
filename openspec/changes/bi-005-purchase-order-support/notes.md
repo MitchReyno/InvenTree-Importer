@@ -69,9 +69,29 @@ Recorded on 2026-12-29 from the local InvenTree 1.7.8, on records made for it an
 
 - **A picker still marks a made supplier as new.** Its record and the Part's say created. Pickers do the same for a manufacturer, so the spec now asks for it only of the records.
 
+- **Received lots keep their stock line in the plan.** `purchaseOrder` names them as received, so Match, approval and the claims read every lot the same way. The step that makes the stock differs.
+
+- **The round's settings are asked for twice, and read once.** Preparation reads InvenTree outside the locks, then works out again what the batch asks for. Approval plans from the kept reading. So lots added to the batch since don't make it stale, and whether the round finishes the order is kept as it was chosen.
+
+- **An order found by its tag** keeps its create step, which takes it up at apply. It has to match the supplier, number and date. One whose ID is known has to match only the supplier, since InvenTree lets people change the rest.
+
+- **An order is planned only when nothing else stops the round.** Its messages would otherwise be about lots that aren't going anywhere.
+
+- **A lot with a received line says only that.** Whatever else is wrong with it doesn't matter until someone has looked.
+
+- **An approved order with no known ID can't be left.** Nothing says what became of it. Its round's page settles that first.
+
+- **A read takes at most five seconds,** as every read of InvenTree does, within the preparation's thirty.
+
+- **A supplier part made up for a Part InvenTree has** is planned as an addition, and its provenance says its number was not recorded.
+
+- **What a deployment can do comes first.** One without the `purchase_order` gate gets `order_unavailable`, and `executeRun` refuses any plan with an order until task 5.
+
 ## Open items
 
-- **An order with over 100 lines.** The app takes a list as complete only when one page holds it all. An order kept open over many rounds could pass that. Task 4 decides how a lot's line is then found, for instance by searching for its key, or stops the lot.
+- **Words for a refused settings save.** The server sends a code and the settings that changed. The page gets its words in task 6, with the settings. Nothing can be refused before then, since the app doesn't pass the hook.
+- **Whether an order's plan is drawn.** The tree of What will change leaves the order's steps out and says it isn't complete, until task 6.
+- **An order made by a real round.** Apply refuses orders until task 5, so preparation after one is tested with claims written by the tests. Task 5 tests it from end to end.
 - **An order's own provenance file.** The transport sends an order's file, and the database doesn't yet allow a record file on an order. Task 5 widens that check.
 - **Pre-existing, #1603:** an issue about a new category, template or manufacturer can name a lot whose Part is already made. Found in PR-C's review, which fixed the same for suppliers.
 - **Introduced, #1378:** its case, a new supplier InvenTree already has, can now also be reached through a Part. Its own fix waits for PR-C.
@@ -144,3 +164,14 @@ Recorded on 2026-12-29 from the local InvenTree 1.7.8, on records made for it an
 - That issue had no link. It opens the Part that chose the supplier.
 
 **Round 3 (`93eb56a28`, the same reviewer).** Nothing new.
+
+**PR-D, own pass before round 1.** Read every new file against the spec's scenarios, and tried to get an order planned twice, planned from something InvenTree no longer shows, or planned with a lot in the wrong place.
+
+- **Fixed:** every read of an order was refused, because each was given the whole of the preparation's time and the transport allows five seconds.
+- **Fixed:** a new order was stopped by the number of one that was lost or returned, though the app had just said to start a new one. Only cancelled orders were left out. One rule now says which orders have ended.
+- **Fixed:** the prepare route dropped the reader of orders, so every order would have been unavailable outside the tests.
+- **Fixed in the fake:** its supplier parts had no pack and its Parts didn't say whether they are virtual. Both are in the recordings.
+- **Fixed:** the new table had no owner in the server's table map, and the reading's error wasn't one of the server's own kind. The policy tests for each package say so.
+- **Readers checked:** the search for a lost stock item reads every kept read of a preparation, and takes only stock reads from them. A lot's receipts and the catalogue's are asked for by kind, so an order's reads don't reach them.
+- **Checked, right as it is:** two windows approving a first round, since the second finds the first one's claim. An order deleted, completed, put on hold or copied between rounds. A line received by hand, then the lot split, linked, moved to another supplier or prepared with the setting off. A lot added to the batch between preparation and approval. A Part shared by lots with different numbers.
+- **Not covered here:** a change in InvenTree between approval and the writes. Task 5 reads the order again before each.

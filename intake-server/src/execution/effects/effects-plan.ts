@@ -56,6 +56,17 @@ import {
   isRealServerVersion,
   type RealServerVersion,
 } from './effects-version.ts'
+import {
+  MAX_ORDER_STEPS,
+  checkOrderLots,
+  decodeOrderShape,
+  isOrderStepKind,
+  orderEffects,
+  placeholderEffects,
+  receivedLots,
+  type OrderStepKind,
+  type PurchaseOrderPlan,
+} from './purchase-order-plan.ts'
 import { checkStockLineDetails, type StockLineDetails } from './stock-line-details.ts'
 import {
   MAX_STOCK_ATTACHMENTS_PER_STOCK,
@@ -116,6 +127,7 @@ export type EffectKind =
   | StageEffectKind
   | ExistingPartChangeKind
   | 'manufacturer_datasheet'
+  | OrderStepKind
   | StockStepKind
 
 /**
@@ -181,9 +193,9 @@ export function effectsCapable(capability: string | undefined) {
   return versionHolding(capability) !== undefined
 }
 
-/** The catalogue effects a plan's budget counts; steps derived from its stock lines are apart. */
+/** The catalogue effects a plan's budget counts; its stock lines' and order's steps are apart. */
 export function catalogueEffects(plan: Pick<EffectsPlan, 'effects'>) {
-  return plan.effects.filter((effect) => !isStockStepKind(effect.kind))
+  return plan.effects.filter(({ kind }) => !isStockStepKind(kind) && !isOrderStepKind(kind))
 }
 
 export function isEffectsPlan<T extends { version: string }>(
@@ -280,6 +292,8 @@ export interface EffectsPlan extends Omit<
   manufacturerDatasheets?: ManufacturerDatasheet[]
   /** `/5` only: what the round's provenance files rest on, which the preparation keeps. */
   recordFiles?: { basisDigest: string }
+  /** `/5` only, and only in a batch that asks for an order. */
+  purchaseOrder?: PurchaseOrderPlan
 }
 
 export function partSpecDigest(spec: CapturePartSpecDto) {
@@ -455,7 +469,9 @@ export function decodeEffectsPlan(bytes: Buffer, digest: Buffer): EffectsPlan {
   const detailed = version === FIFTH_EFFECTS_VERSION
   const stage = version === 'bench-effects-plan/3' || real
   const records = version === 'bench-effects-plan/2' || stage
+  const ordered = detailed && Object.hasOwn(parsed as object, 'purchaseOrder')
   const value = record(parsed, [
+    ...(ordered ? ['purchaseOrder'] : []),
     ...(records ? ['locations', 'companies'] : []),
     ...(stage ? ['partImages', 'gapsFills'] : []),
     ...(detailed
@@ -511,7 +527,8 @@ export function decodeEffectsPlan(bytes: Buffer, digest: Buffer): EffectsPlan {
     !Array.isArray(value.parts) ||
     value.parts.length > MAX_PLAN_PARTS ||
     !Array.isArray(value.effects) ||
-    value.effects.length > maxCatalogueEffects(version) + maxStockSteps(version) ||
+    value.effects.length >
+      maxCatalogueEffects(version) + maxStockSteps(version) + (ordered ? MAX_ORDER_STEPS : 0) ||
     !Array.isArray(value.operations) ||
     !value.operations.length ||
     value.operations.length > MAX_PLAN_OPERATIONS
@@ -549,6 +566,14 @@ export function decodeEffectsPlan(bytes: Buffer, digest: Buffer): EffectsPlan {
     if (companies.some((binding) => binding.onlyForParts && !named.has(binding.draftId))) {
       throw new Error('unselected_company_effect')
     }
+  }
+
+  const order = ordered
+    ? decodeOrderShape(value.purchaseOrder, value.parts as PartBinding[])
+    : undefined
+  if (order) {
+    const context = { parts: value.parts as PartBinding[], companies }
+    expectedEffects.push(...placeholderEffects(order, context))
   }
 
   const operationKeys = new Set<string>()
@@ -814,6 +839,16 @@ export function decodeEffectsPlan(bytes: Buffer, digest: Buffer): EffectsPlan {
       })
       expectedEffects.push(...manufacturerDatasheetEffects(datasheets))
     }
+    if (order) {
+      const context = {
+        originalSourceKey: value.originalSourceKey as string,
+        operations: value.operations as EffectsStockOperation[],
+        parts: value.parts as PartBinding[],
+        companies,
+      }
+      checkOrderLots(order, context, expectedEffects)
+      expectedEffects.push(...orderEffects(order, context))
+    }
   }
   if (!real && canonical(value.effects) !== canonical(expectedEffects)) {
     throw new Error('effect_index_mismatch')
@@ -865,6 +900,7 @@ export function decodeEffectsPlan(bytes: Buffer, digest: Buffer): EffectsPlan {
       ...stockSteps(
         value.operations as EffectsStockOperation[],
         value.attachments as AttachmentOperation[],
+        receivedLots(order),
       ),
     )
     if (canonical(value.effects) !== canonical(expectedEffects)) {

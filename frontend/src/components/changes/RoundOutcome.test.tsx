@@ -747,6 +747,11 @@ const UNKNOWN: Record<SupportedEffectResultDto['kind'], [sent: string, stopped: 
   ],
   stock_note: [ADDING, KEPT],
   stock_attachment: [ADDING, KEPT],
+  create_order: [ADDING, createdOr('purchase order')],
+  order_note: [ADDING, KEPT],
+  create_order_line: [ADDING, KEPT],
+  issue_order: [SAVING, SAVED],
+  complete_order: [SAVING, SAVED],
 }
 const UNKNOWN_KINDS = Object.entries(UNKNOWN) as [
   SupportedEffectResultDto['kind'],

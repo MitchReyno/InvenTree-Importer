@@ -106,6 +106,26 @@ export function selectRecordClaims(
   )
 }
 
+/** Every claim to a record of one kind that a source's drafts made, such as its purchase orders. */
+export function selectRecordClaimsOfKind(
+  client: Pool | PoolClient,
+  source: ClaimSource,
+  kind: RecordIdentityKind,
+): Promise<RecordClaimRow[]> {
+  return executeDatabaseQuery(
+    queryDatabase(client)
+      .select()
+      .from(recordIdentities)
+      .where(
+        and(
+          eq(recordIdentities.targetId, source.targetId),
+          eq(recordIdentities.originalKey, source.originalSourceKey),
+          eq(recordIdentities.kind, kind),
+        ),
+      ),
+  )
+}
+
 /** Every claim to upload one file, to whichever Part. */
 export function selectUploadClaims(
   client: Pool | PoolClient,

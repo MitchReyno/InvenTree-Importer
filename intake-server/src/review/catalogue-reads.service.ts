@@ -31,9 +31,10 @@ import {
 } from './catalogue-clashes.ts'
 import { draftIssue, draftName } from './catalogue-material.ts'
 import { eachOf } from './each-of.ts'
-import { journalledReader, listIntent } from './match/match-gate.service.ts'
+import { journalledReader } from './match/match-gate.service.ts'
 import { selectDraftListReads } from './match/match-validations.repository.ts'
 import type { ManualMaterial } from './model.ts'
+import { listIntent } from './read-journal.service.ts'
 
 /** Pages a name search takes: a short name can match the text of many others. */
 const MAX_CLASH_PAGES = 5

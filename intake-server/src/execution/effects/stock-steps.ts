@@ -41,12 +41,12 @@ interface StockLine {
 }
 
 /** The step names its tags by digest; the stock line holds them. */
-function tagsStep(line: StockLine, tags: readonly string[]): StockStep {
+function tagsStep(line: StockLine, tags: readonly string[], after: string[]): StockStep {
   return {
     operationKey: tagsEffectKey(line.operationKey),
     partSubjectId: line.operationKey,
     kind: 'stock_tags',
-    dependencies: [line.operationKey, linkEffectKey(line.operationKey)],
+    dependencies: after,
     input: {
       tag_count: String(tags.length),
       tags_sha256: sha256(canonical(tags)).toString('hex'),
@@ -55,12 +55,12 @@ function tagsStep(line: StockLine, tags: readonly string[]): StockStep {
 }
 
 /** The note is named by the digest of the HTML it sends; the stock line holds the text. */
-function noteStep(line: StockLine, notes: string): StockStep {
+function noteStep(line: StockLine, notes: string, after: string[]): StockStep {
   return {
     operationKey: noteEffectKey(line.operationKey),
     partSubjectId: line.operationKey,
     kind: 'stock_note',
-    dependencies: [line.operationKey, linkEffectKey(line.operationKey)],
+    dependencies: after,
     input: { title: STOCK_NOTE_TITLE, content_sha256: sha256(noteHtml(notes)).toString('hex') },
   }
 }
@@ -68,13 +68,15 @@ function noteStep(line: StockLine, notes: string): StockStep {
 /**
  * Per stock line, in plan order: its barcode link, which needs the confirmed create, then its
  * tags, its note and its attachments, which also need the link, so none ever names an
- * unattributed item.
+ * unattributed item. A line received on an order has no link: the receive itself sets its barcode.
  */
 export function stockSteps(
   lines: readonly StockLine[],
   attachments: readonly AttachmentOperation[],
+  received: ReadonlySet<string> = new Set(),
 ): StockStep[] {
   return lines.flatMap((line) => {
+    const linked = !received.has(line.operationKey)
     const link: StockStep = {
       operationKey: linkEffectKey(line.operationKey),
       partSubjectId: line.operationKey,
@@ -82,19 +84,20 @@ export function stockSteps(
       dependencies: [line.operationKey],
       input: { barcode: line.barcode },
     }
+    const after = [line.operationKey, ...(linked ? [link.operationKey] : [])]
     const uploads = attachments
       .filter((attachment) => attachment.stockOperationKey === line.operationKey)
       .map((attachment): StockStep => ({
         operationKey: stockAttachmentKey(attachment.artifactKey),
         partSubjectId: line.operationKey,
         kind: 'stock_attachment',
-        dependencies: [line.operationKey, link.operationKey],
+        dependencies: after,
         input: { artifact: attachment.artifactKey, version: attachment.versionId },
       }))
     return [
-      link,
-      ...(line.tags?.length ? [tagsStep(line, line.tags)] : []),
-      ...(line.details?.notes ? [noteStep(line, line.details.notes)] : []),
+      ...(linked ? [link] : []),
+      ...(line.tags?.length ? [tagsStep(line, line.tags, after)] : []),
+      ...(line.details?.notes ? [noteStep(line, line.details.notes, after)] : []),
       ...uploads,
     ]
   })

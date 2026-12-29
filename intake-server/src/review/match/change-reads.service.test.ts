@@ -1,5 +1,6 @@
 import { assert, describe, test } from 'vitest'
-import type { MatchReader, MatchRecordResult } from '#/inventory/match-reads.ts'
+import type { MatchReader } from '#/inventory/match-reads.ts'
+import type { MatchRecordResult } from '#/inventory/read-replies.ts'
 import type { TemplateValues } from '#/inventory/parameter-values.ts'
 import { unreadRecords } from '#test/support/unread-records.ts'
 import { manualClock, useClock, useSystemClock } from '#test/support/clocks.ts'

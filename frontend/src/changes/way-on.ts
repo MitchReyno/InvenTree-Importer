@@ -53,6 +53,11 @@ const WRITTEN_TO: Record<StepKind, keyof typeof BY_HAND | null> = {
   link_stock_barcode: 'item',
   stock_tags: 'item',
   stock_note: 'itemRecord',
+  create_order: null,
+  order_note: null,
+  create_order_line: null,
+  issue_order: null,
+  complete_order: null,
 }
 
 /** Whether InvenTree has the record a step was to be written to, as far as its round says. */

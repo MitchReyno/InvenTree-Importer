@@ -60,6 +60,8 @@ Intent is human request, not an effect. Supplier absence is separate from its se
 Shared tags keep manual values and an independent Auto flag. Batch and order notes are distinct scopes; Remove writes a `null` tombstone and earlier text stays in history.
 These notes never append to the immutable human-note table.
 
+The purchase order settings are part of the intent. Review owns when they may change, through the `orderSettings` hook (`review/purchase-order/order-settings.service.ts`), and reads InvenTree before the save takes a lock. Without the hook a save that has them is refused.
+
 Drafts have a stable client-generated ID whose kind is fixed by an identity row. Location parents must be same-batch, same-target location observations.
 Company logos are proved same-batch media by a composite FK, and the media-owned `retainedImageVersion` seam admits only PNG/JPEG versions.
 A draft omitted from a complete save is retired, not deleted. A location draft chosen as Default location is recorded on the intent record through a kind-checked FK, and the existing location selection becomes `unset`.

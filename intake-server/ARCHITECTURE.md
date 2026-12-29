@@ -107,6 +107,8 @@ Every issue about an earlier approval names its run only when the operator may r
 Each validation binds its ordered read intents and results, and the preparation seals the full set of lot validations. Reopening the preparation or approving it verifies the seal.
 A lot with no remote reads binds an empty journal. A `/5` preparation journals its [catalogue draft checks](src/execution/effects.md#effects-plan-5-catalogue-creates) in the same tables (`subject_kind`), and reopening it requires exactly the reads its new drafts need. A first approval requiring Match validation must be prepared again if it predates migration `0061`.
 
+A batch that asks for a [purchase order](src/review/purchase-order/README.md) has it planned by the same preparation, from the same read budget and journal. Approval plans it again from the kept reading, not a new one.
+
 New approval, executor reservation/run, command/outbox, semantic idempotency and event commit together. Exact replay recalls the original approval/run even after later draft edits or fake stock deletion.
 Changed payload/actor conflicts. New approval checks cumulative source history; unresolved/unknown work blocks later rounds, and an approved contribution can be approved again only when its run is over and never made it ([claims](src/execution/claims.md)).
 

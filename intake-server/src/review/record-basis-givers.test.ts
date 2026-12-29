@@ -8,6 +8,7 @@ import { everyEffectPlan } from '#test/support/effects-run-plan.ts'
 import { changesPlan, everyChange } from '#test/support/existing-part-changes.ts'
 import { datasheetPlan } from '#test/support/manufacturer-datasheets.ts'
 import { newRecordsPlan } from '#test/support/new-records-plan.ts'
+import { orderLot, orderOf, orderPlan } from '#test/support/order-plan.ts'
 import { planRecords } from '#test/support/plan-records.ts'
 import { GIVERS } from './record-basis-givers.ts'
 
@@ -35,6 +36,13 @@ const PLANS: EffectsPlan[] = [
   cataloguePlan().plan,
   changesPlan(everyChange()).plan,
   datasheetPlan('new').plan,
+  orderPlan(
+    orderOf({
+      create: { description: 'Two bags', currency: 'AUD', note: 'Rang them' },
+      lots: [orderLot(1), orderLot(2)],
+      finishes: true,
+    }),
+  ).plan,
 ]
 
 const everyStep = PLANS.flatMap((plan) =>

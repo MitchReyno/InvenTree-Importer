@@ -11,5 +11,9 @@ export function effectStepKind(step: EffectStep): SupportedMutationKind {
   if (!('kind' in step)) {
     return 'create_stock'
   }
+  if (step.kind === 'issue_order' || step.kind === 'complete_order') {
+    // `executeRun` refuses a plan with an order before any step of it.
+    throw new Error('order_apply_unavailable')
+  }
   return step.kind
 }

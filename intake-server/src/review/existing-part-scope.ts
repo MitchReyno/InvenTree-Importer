@@ -21,6 +21,7 @@ import type {
 } from './existing-part-choices.ts'
 import { NOTHING_MADE, type Made, type MadeByLot } from './earlier-rounds.service.ts'
 import { issue } from './issue.ts'
+import { unclearSupplierPart } from './purchase-order/order-messages.ts'
 
 /** A selected lot's confirmed changes, and what preparation read for them. */
 export interface LotChanges {
@@ -30,6 +31,8 @@ export interface LotChanges {
   facts: ChangeFacts | undefined
   /** What earlier rounds of the lot already made of them. */
   made?: MadeByLot
+  /** The supplier of the order the lot goes on, whose other part number the lot keeps its own beside. */
+  orderedFrom?: { supplier: CatalogueRef; label: string } | undefined
 }
 
 /** The manufacturer part a lot's choice comes to: the one InvenTree has, or the plan's step. */
@@ -189,8 +192,9 @@ function partOf(role: CompanyChoice['role']) {
 
 function companyIssue(
   lotId: string,
-  { role, name }: CompanyChoice,
+  { role, name, number: chosen }: CompanyChoice,
   fact: ChangeFacts['companies'][number] | undefined,
+  orderedFrom: string | null,
 ): ManualIssueDto | null {
   const company = shortened(name)
   switch (fact?.state) {
@@ -198,6 +202,9 @@ function companyIssue(
     case 'held':
       return null
     case 'other': {
+      if (orderedFrom !== null) {
+        return unclearSupplierPart(lotId, [chosen], [fact.number ?? 'another'], orderedFrom)
+      }
       const number = role === 'manufacturer' ? 'MPN' : 'SKU'
       const shown = fact.number ? ` with the ${number} “${shortened(fact.number)}”` : ''
       // Records takes no supplier part InvenTree has already: nothing would be left to add.
@@ -258,7 +265,7 @@ interface PlannedCompany {
 }
 
 function plannedCompanies(
-  { lotId, partSubjectId, changes, facts, made = NOTHING_MADE }: LotChanges,
+  { lotId, partSubjectId, changes, facts, made = NOTHING_MADE, orderedFrom }: LotChanges,
   drafts: readonly DraftBinding[],
 ) {
   const issues: ManualIssueDto[] = []
@@ -271,7 +278,11 @@ function plannedCompanies(
   const maker = changes.companies.find(({ role }) => role === 'manufacturer')
   for (const choice of changes.companies) {
     const fact = facts?.companies.find(({ role }) => role === choice.role)
-    const refused = companyIssue(lotId, choice, fact)
+    const ordered =
+      choice.role === 'supplier' &&
+      orderedFrom !== undefined &&
+      canonical(companyRef(choice, drafts)) === canonical(orderedFrom.supplier)
+    const refused = companyIssue(lotId, choice, fact, ordered ? orderedFrom.label : null)
     if (refused) {
       issues.push(refused)
       continue

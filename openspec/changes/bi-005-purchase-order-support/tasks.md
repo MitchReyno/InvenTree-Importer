@@ -142,15 +142,15 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: A plan without an order must keep its exact bytes.
 
-- [ ] 4.1 RED: add failing tests for the settings, each block and warning, each row of D4's table, and a plan of each kind.
+- [x] 4.1 RED: add failing tests for the settings, each block and warning, each row of D4's table, and a plan of each kind.
 
-- [ ] 4.2 GREEN: keep the settings, and refuse an edit to an order already made.
+- [x] 4.2 GREEN: keep the settings, and refuse an edit to an order already made.
 
-- [ ] 4.3 GREEN: add `purchaseOrder` to the plan with its own digest, derive its steps, and widen the database checks.
+- [x] 4.3 GREEN: add `purchaseOrder` to the plan with its own digest, derive its steps, and widen the database checks.
 
-- [ ] 4.4 GREEN: prepare the order, its lines, packs, supplier parts, blocks and warnings. Placeholder numbers are made and recognised by one contracts helper.
+- [x] 4.4 GREEN: prepare the order, its lines, packs, supplier parts, blocks and warnings. Placeholder numbers are made and recognised by one contracts helper.
 
-- [ ] 4.5 Verify the scenarios, and that a sealed plan with no order has the bytes it had before.
+- [x] 4.5 Verify the scenarios, and that a sealed plan with no order has the bytes it had before.
 
 ## 5. Apply and recovery
 
@@ -172,7 +172,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 5.1 RED: add failing tests for each write of D11: confirmed, refused, lost and found, lost and not found, and interrupted. A receive whose key is taken is refused in both of InvenTree's wordings.
 
-- [ ] 5.2 GREEN: apply the order, its note, lines, issue and completion.
+- [ ] 5.2 GREEN: apply the order, its note, lines, issue and completion, and remove `order_apply_unavailable`. A made-up supplier part has more than one prerequisite, so its body finds a manufacturer part by its key and not by their count. A new Part that is virtual isn't received.
 
 - [ ] 5.3 GREEN: apply receives and linked stock, and check the order and settings again before the first receive.
 
@@ -202,7 +202,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 6.1 RED: add failing page tests for the settings, the preparation, the results and each recovery choice.
 
-- [ ] 6.2 GREEN: build the settings, and the text shown once an order is made.
+- [ ] 6.2 GREEN: build the settings, the text shown once an order is made, and words for each refused save (`order_already_made`, which names the settings, `order_unsettled`, `order_ended`, `order_unreadable`, `order_number_too_long`).
 
 - [ ] 6.3 GREEN: show the order in What will change and Added, with This finishes the order.
 
@@ -256,7 +256,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 8.2 Run them on the local InvenTree once Mitch agrees, and put the result on the PR.
 
-- [ ] 8.3 Enable the switch and remove the server's refusal. Set the seed, and tell the operator how to turn off automatic completion in the owning guide.
+- [ ] 8.3 Enable the switch and remove the server's refusal. Pass Capture the order settings hook in `main.ts`. Set the seed, and tell the operator how to turn off automatic completion in the owning guide.
 
 - [ ] 8.4 Capture the brief `receive-against-existing-orders`, and link it from the design.
 

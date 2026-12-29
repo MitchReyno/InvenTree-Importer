@@ -40,7 +40,11 @@ const MAX_DESCRIPTION_LENGTH = 250
 export const FIFTH_TABLES: MatchTables = {
   part: 'fake_listed_part',
   manufacturerPart: 'fake_listed_manufacturer_part',
-  supplierPart: 'fake_listed_supplier_part',
+  // `supplier_part_list_by_sku.json`: a pack of one with no packaging, unless a test says otherwise.
+  supplierPart: `(
+    SELECT listed.*, COALESCE(pack.pack_quantity, 1) AS pack_quantity, pack.packaging
+    FROM fake_listed_supplier_part listed LEFT JOIN fake_supplier_pack pack USING (pk)
+  ) AS packed`,
   stock: 'fake_listed_stock',
   parameter: 'fake_listed_parameter',
   attachment: 'fake_listed_attachment',
@@ -128,7 +132,7 @@ export async function recordReply(
   return row ?? null
 }
 
-type PartFlagTable = 'fake_locked_part' | 'fake_unpurchaseable_part'
+type PartFlagTable = 'fake_locked_part' | 'fake_unpurchaseable_part' | 'fake_virtual_part'
 
 async function markPart(pool: Pool, table: PartFlagTable, pk: string, marked: boolean) {
   await pool.query(
@@ -167,10 +171,11 @@ async function partChoice(client: Client, pk: string) {
 /** A Part, with its tags in the order a stock item's are read (`stockTags`) if they are wanted. */
 async function partReply(client: Client, pk: string, tagged: boolean): Promise<Json | null> {
   const listed = await recordReply(client, '/api/part/', pk)
-  // `part_read.json` has both.
+  // `part_read.json` has all three.
   const flags = {
     locked: await partLocked(client, pk),
     purchaseable: !(await partMarked(client, 'fake_unpurchaseable_part', pk)),
+    virtual: await partMarked(client, 'fake_virtual_part', pk),
   }
   const part = listed && { ...listed, ...flags }
   if (!part || !tagged) {

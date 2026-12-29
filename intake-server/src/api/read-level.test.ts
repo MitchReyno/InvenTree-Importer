@@ -330,4 +330,19 @@ describe('read-level', () => {
     assert.strictEqual(forReadLevel(at(String(READ_LEVEL)), value), value)
     assert.deepEqual(forReadLevel(at('20'), value) as unknown, { records: [record] })
   })
+
+  test('a build before level 22 reads nothing of a purchase order', () => {
+    const issue = { code: 'order_exists', message: 'It has one.' }
+    const value = {
+      settings_intent: { value: { purchase_order: { enabled: true } } },
+      preparation: { order_plan: { number: 'SO-1' } },
+      issues: [{ ...issue, existing_order: { pk: '12', label: 'PO-0012' } }],
+    }
+    assert.strictEqual(forReadLevel(at(String(READ_LEVEL)), value), value)
+    assert.deepEqual(forReadLevel(at('21'), value) as unknown, {
+      settings_intent: { value: {} },
+      preparation: {},
+      issues: [issue],
+    })
+  })
 })

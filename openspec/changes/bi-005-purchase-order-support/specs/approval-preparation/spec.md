@@ -168,7 +168,7 @@ For a lot that will be received, preparation SHALL block when it has no location
 
 ### Requirement: An order InvenTree already has
 
-Before planning a new order with a number, preparation SHALL read the supplier's orders, and SHALL block with `order_exists` when one that isn't cancelled has the same supplier order number, naming and linking it. A list it can't read in full SHALL block as an incomplete read. A number InvenTree refuses, over 64 characters or read as HTML, SHALL block with `order_number_unusable`. An order with no number SHALL be planned without this check.
+Before planning a new order with a number, preparation SHALL read the supplier's orders, and SHALL block with `order_exists` when one that isn't cancelled, lost or returned has the same supplier order number, naming and linking it. A list it can't read in full SHALL block as an incomplete read. A number InvenTree refuses, over 64 characters or read as HTML, SHALL block with `order_number_unusable`. An order with no number SHALL be planned without this check.
 
 #### Scenario: Made by hand
 
@@ -190,7 +190,7 @@ Before planning a new order with a number, preparation SHALL read the supplier's
 
 ### Requirement: An order that can't take the round
 
-Preparation SHALL read an order an earlier round made. It SHALL block with `order_not_open` while the order is on hold, and with `order_ended` once it is cancelled or deleted, saying that turning the setting off and on starts a new one. When it is complete, the lots SHALL be linked to it without a line or receive, and the preparation SHALL say so. A new order SHALL be blocked with `order_needs_responsible` while InvenTree requires a responsible person.
+Preparation SHALL read an order an earlier round made. It SHALL block with `order_not_open` while the order is on hold, and with `order_ended` once it is cancelled, lost, returned or deleted, saying that turning the setting off and on starts a new one. When it is complete, the lots SHALL be linked to it without a line or receive, and the preparation SHALL say so. A new order SHALL be blocked with `order_needs_responsible` while InvenTree requires a responsible person.
 
 #### Scenario: Complete already
 
