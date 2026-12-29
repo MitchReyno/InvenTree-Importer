@@ -311,6 +311,49 @@ test('an inherited toJSON hook that changes a fragment is seen by every later co
   }
 })
 
+test('a schema is read afresh by each rewrite, and only by the keys a copy keeps', () => {
+  const fragment = () => ({ type: 'object', description: 's'.repeat(240) }) as SchemaNode
+  const [first, second] = [fragment(), fragment()]
+  const both = {
+    A: { type: 'object', properties: { x: first } },
+    B: { type: 'object', properties: { x: second } },
+  }
+  assert.lengthOf(sharedValidationSchemas(both).shared, 1)
+  // Equal but separate objects, which Ajv may tell apart.
+  first.const = { kind: 'a' }
+  second.const = { kind: 'a' }
+  assert.isEmpty(sharedValidationSchemas(both).shared)
+
+  const hidden = Object.defineProperty({ type: 'array' }, 'items', {
+    value: { type: 'object', dependencies: {} },
+  })
+  assert.deepEqual(Object.keys(sharedValidationSchemas({ Hidden: hidden }).schemas), ['Hidden'])
+})
+
+test('an inherited toJSON hook that adds a keyword leaves the later contract out', () => {
+  const fragment = { type: 'object', description: 'h'.repeat(240) } as SchemaNode
+  const contracts = {
+    First: { type: 'object', properties: { x: fragment } },
+    Second: { type: 'object', title: 'Second', properties: { x: fragment } },
+  }
+  Object.defineProperty(Object.prototype, 'toJSON', {
+    configurable: true,
+    value(this: SchemaNode) {
+      if (this === contracts.Second) {
+        fragment.dependencies = {}
+      }
+      return this
+    },
+  })
+  let rewritten
+  try {
+    rewritten = sharedValidationSchemas(contracts)
+  } finally {
+    Reflect.deleteProperty(Object.prototype, 'toJSON')
+  }
+  assert.notProperty(rewritten.schemas, 'Second')
+})
+
 test('a symbol getter leaves its contract out, while symbol data is ignored', () => {
   const repeated = () => {
     const fragment = { type: 'string', description: 'y'.repeat(240) }
