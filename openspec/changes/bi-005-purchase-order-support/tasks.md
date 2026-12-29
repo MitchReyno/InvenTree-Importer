@@ -14,31 +14,33 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 ## Task map and dependencies
 
-| Task | Type                       | Outcome                                                                                                 | Prerequisites                                                       |
-| ---- | -------------------------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| 1    | Investigation and fixtures | 1.7.8 order requests and replies recorded, and the plan corrected to match                              | None                                                                |
-| 2    | Transport                  | The transport can send and read each order request, and the fake answers as 1.7.8 does                  | 1                                                                   |
-| 3    | Behaviour                  | A supplier drafted in Capture can be used by a Part, and placeholder numbers exist and identify nothing | None; agree the order of work with whoever is fixing #1378          |
-| 4    | Behaviour                  | A batch keeps its order settings, and preparation plans the order or says why it can't                  | 2 and 3                                                             |
-| 5    | Behaviour                  | The runner makes, fills, issues, receives and completes an order, and settles every lost reply          | 4                                                                   |
-| 6    | Interface                  | Batch settings, What will change and Added show the order, with the switch still disabled               | 5                                                                   |
-| 7    | Behaviour                  | A round attaches one zip of the batch's evidence to its order                                           | 5 and 6                                                             |
-| 8    | Qualification and release  | Orders proven on the local InvenTree 1.7, and the switch enabled                                        | 6 and 7; #1378 fixed; Mitch's yes to writing to the local InvenTree |
-| 9    | Sync and archive           | Specs synced and change archived                                                                        | Every other PR merged                                               |
+| Task | Type                       | Outcome                                                                                                | Prerequisites                                                          |
+| ---- | -------------------------- | ------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------- |
+| 1    | Investigation and fixtures | 1.7.8 order requests and replies recorded, and the plan corrected to match                             | None                                                                   |
+| 2    | Transport                  | The transport can send and read each order request, and the fake answers as 1.7.8 does                 | 1                                                                      |
+| 3    | Behaviour                  | A supplier drafted in Capture can be used by a Part                                                    | None; agree the order of work with whoever is fixing #1378             |
+| 4    | Behaviour                  | A batch keeps its order settings, and preparation plans the order or says why it can't                 | 2 and 3                                                                |
+| 5    | Behaviour                  | The runner makes, fills, issues, receives and completes an order, and settles every lost reply         | 4                                                                      |
+| 6    | Interface                  | Batch settings, What will change and Added show the order, with the switch still disabled              | 5                                                                      |
+| 7    | Behaviour                  | A round attaches one zip of the batch's evidence to its order                                          | 5 and 6                                                                |
+| 8    | Qualification and release  | Orders proven on the local InvenTree 1.7, and the switch enabled                                       | 6, 7 and 9; #1378 fixed; Mitch's yes to writing to the local InvenTree |
+| 9    | Behaviour                  | An operator can choose the supplier part a lot was bought as, and placeholder numbers identify nothing | 4                                                                      |
+| 10   | Sync and archive           | Specs synced and change archived                                                                       | Every other PR merged                                                  |
 
 ## PR delivery map
 
-| Bundle | Outcome and included work                                                                               | Task/checklist coverage | Why this boundary is sensible                                          | Prerequisites and merge order | Base, branch and subject                                                                                                                                   | Verification and merge gates                                                                                    |
-| ------ | ------------------------------------------------------------------------------------------------------- | ----------------------- | ---------------------------------------------------------------------- | ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| PR-A   | 1.7.8 order requests and replies recorded, and the plan corrected to match                              | Task 1                  | Evidence only; later PRs depend on what it finds                       | None                          | Base `main`; branch `test/bi-005-purchase-order-support-recordings`; subject `test(bi-005-purchase-order-support): record InvenTree 1.7.8 order behaviour` | Recordings test, review, CI green                                                                               |
-| PR-B   | The transport can send and read each order request, and the fake answers as 1.7.8 does                  | Task 2                  | One boundary with its own tests; nothing calls it yet                  | PR-A                          | Base `main`; branch `feat/bi-005-purchase-order-support-transport`; subject `feat(bi-005-purchase-order-support): send and read purchase orders`           | Unit and integration tests, review, CI green                                                                    |
-| PR-C   | A supplier drafted in Capture can be used by a Part, and placeholder numbers exist and identify nothing | Task 3                  | Fixes #1529, and is useful without the rest                            | None                          | Base `main`; branch `feat/bi-005-purchase-order-support-supplier-parts`; subject `feat(bi-005-purchase-order-support): use a new supplier for a Part`      | Unit, integration and page tests, demo recording, review, CI green                                              |
-| PR-D   | A batch keeps its order settings, and preparation plans the order or says why it can't                  | Task 4                  | The plan's contents are one decision, and nothing is sent yet          | PR-B and PR-C                 | Base `main`; branch `feat/bi-005-purchase-order-support-prepare`; subject `feat(bi-005-purchase-order-support): plan a purchase order`                     | Unit, integration and flow tests, review, CI green                                                              |
-| PR-E   | The runner makes, fills, issues, receives and completes an order, and settles every lost reply          | Task 5                  | The guarantees of D11 must be reviewed together                        | PR-D                          | Base `main`; branch `feat/bi-005-purchase-order-support-apply`; subject `feat(bi-005-purchase-order-support): write purchase orders`                       | Unit, integration, sequence at deep profile and flow tests, review, CI green                                    |
-| PR-F   | Batch settings, What will change and Added show the order, with the switch still disabled               | Task 6                  | One set of pages to look at together                                   | PR-E                          | Base `main`; branch `feat/bi-005-purchase-order-support-pages`; subject `feat(bi-005-purchase-order-support): show purchase orders`                        | Page tests, demo recording, review, CI green                                                                    |
-| PR-G   | A round attaches one zip of the batch's evidence to its order                                           | Task 7                  | Separate from the order's guarantees, and can be left out without harm | PR-F                          | Base `main`; branch `feat/bi-005-purchase-order-support-archive-file`; subject `feat(bi-005-purchase-order-support): attach the import archive`            | Unit, integration and flow tests, review, CI green                                                              |
-| PR-H   | Orders proven on the local InvenTree 1.7, and the switch enabled                                        | Task 8                  | Nothing is offered to the operator before it is proven                 | PR-G; #1378 fixed             | Base `main`; branch `feat/bi-005-purchase-order-support-enable`; subject `feat(bi-005-purchase-order-support): turn on purchase orders`                    | `pnpm dev:qualify` result on the PR, demo recording, review, CI green, Mitch's yes                              |
-| PR-Z   | Sync delta specs into main specs and archive the change                                                 | Task 9                  | Closes the change once all delivered work has merged                   | Every other bundle merged     | Base `main`; branch `docs/bi-005-purchase-order-support-archive`; subject `docs(bi-005-purchase-order-support): sync specs and archive`                    | Overlap check, strict validation, no unchecked box in `tasks.md`, review, CI green; post-merge checkout cleanup |
+| Bundle | Outcome and included work                                                                              | Task/checklist coverage | Why this boundary is sensible                                          | Prerequisites and merge order | Base, branch and subject                                                                                                                                      | Verification and merge gates                                                                                    |
+| ------ | ------------------------------------------------------------------------------------------------------ | ----------------------- | ---------------------------------------------------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| PR-A   | 1.7.8 order requests and replies recorded, and the plan corrected to match                             | Task 1                  | Evidence only; later PRs depend on what it finds                       | None                          | Base `main`; branch `test/bi-005-purchase-order-support-recordings`; subject `test(bi-005-purchase-order-support): record InvenTree 1.7.8 order behaviour`    | Recordings test, review, CI green                                                                               |
+| PR-B   | The transport can send and read each order request, and the fake answers as 1.7.8 does                 | Task 2                  | One boundary with its own tests; nothing calls it yet                  | PR-A                          | Base `main`; branch `feat/bi-005-purchase-order-support-transport`; subject `feat(bi-005-purchase-order-support): send and read purchase orders`              | Unit and integration tests, review, CI green                                                                    |
+| PR-C   | A supplier drafted in Capture can be used by a Part                                                    | Task 3                  | Fixes #1529, and is useful without the rest                            | None                          | Base `main`; branch `feat/bi-005-purchase-order-support-supplier-parts`; subject `feat(bi-005-purchase-order-support): use a new supplier for a Part`         | Unit, integration and page tests, demo recording, review, CI green                                              |
+| PR-D   | A batch keeps its order settings, and preparation plans the order or says why it can't                 | Task 4                  | The plan's contents are one decision, and nothing is sent yet          | PR-B and PR-C                 | Base `main`; branch `feat/bi-005-purchase-order-support-prepare`; subject `feat(bi-005-purchase-order-support): plan a purchase order`                        | Unit, integration and flow tests, review, CI green                                                              |
+| PR-E   | The runner makes, fills, issues, receives and completes an order, and settles every lost reply         | Task 5                  | The guarantees of D11 must be reviewed together                        | PR-D                          | Base `main`; branch `feat/bi-005-purchase-order-support-apply`; subject `feat(bi-005-purchase-order-support): write purchase orders`                          | Unit, integration, sequence at deep profile and flow tests, review, CI green                                    |
+| PR-F   | Batch settings, What will change and Added show the order, with the switch still disabled              | Task 6                  | One set of pages to look at together                                   | PR-E                          | Base `main`; branch `feat/bi-005-purchase-order-support-pages`; subject `feat(bi-005-purchase-order-support): show purchase orders`                           | Page tests, demo recording, review, CI green                                                                    |
+| PR-G   | A round attaches one zip of the batch's evidence to its order                                          | Task 7                  | Separate from the order's guarantees, and can be left out without harm | PR-F                          | Base `main`; branch `feat/bi-005-purchase-order-support-archive-file`; subject `feat(bi-005-purchase-order-support): attach the import archive`               | Unit, integration and flow tests, review, CI green                                                              |
+| PR-I   | An operator can choose the supplier part a lot was bought as, and placeholder numbers identify nothing | Task 9                  | Only a planned order needs either, so they follow its preparation      | PR-D                          | Base `main`; branch `feat/bi-005-purchase-order-support-choices`; subject `feat(bi-005-purchase-order-support): choose the supplier part a lot was bought as` | Unit, integration and page tests, demo recording, review, CI green                                              |
+| PR-H   | Orders proven on the local InvenTree 1.7, and the switch enabled                                       | Task 8                  | Nothing is offered to the operator before it is proven                 | PR-G and PR-I; #1378 fixed    | Base `main`; branch `feat/bi-005-purchase-order-support-enable`; subject `feat(bi-005-purchase-order-support): turn on purchase orders`                       | `pnpm dev:qualify` result on the PR, demo recording, review, CI green, Mitch's yes                              |
+| PR-Z   | Sync delta specs into main specs and archive the change                                                | Task 10                 | Closes the change once all delivered work has merged                   | Every other bundle merged     | Base `main`; branch `docs/bi-005-purchase-order-support-archive`; subject `docs(bi-005-purchase-order-support): sync specs and archive`                       | Overlap check, strict validation, no unchecked box in `tasks.md`, review, CI green; post-merge checkout cleanup |
 
 ## 1. Record InvenTree 1.7.8 order behaviour
 
@@ -100,29 +102,27 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - PR delivery: PR-C.
 
-- Outcome: A supplier drafted in Capture can be used by a Part, and placeholder numbers exist and identify nothing.
+- Outcome: A supplier drafted in Capture can be used by a Part.
 
-- Scope and approach: Contracts for a Part's supplier, `review/`, `execution/effects/catalogue-plan.ts`, `processing/match/keys.ts` and Review's Records page. A supplier part may name a company create, as a manufacturer can. Placeholders get a rule and a label here; task 4 plans them. Records gets the choice between a Part's supplier parts, kept with the lot's other choices.
+- Scope and approach: Contracts for a Part's supplier, Capture's settings save, `review/`, `execution/effects/catalogue-plan.ts` and Review's Records page. A supplier part may name a company create, as a manufacturer can.
 
 - Prerequisites: None; agree the order of work with whoever is fixing #1378.
 
-- Acceptance: The `review-records` and `processing-match` scenarios.
+- Acceptance: The `review-records` scenarios of "A new supplier can be chosen for a Part".
 
-- TDD approach: RED: a Part can't choose the batch's new supplier, and Match uses a placeholder as a key.
+- TDD approach: RED: a Part can't choose the batch's new supplier.
 
 - Verification: Touched unit and integration tests, the page's tests, and `intake-server/tests/media/batch-settings-journey.functional.test.ts` in CI (flow `capture-references`).
 
 - Risks and decisions: Overlaps the work on #1378 in how preparation reads suppliers.
 
-- [ ] 3.1 RED: add failing tests for choosing, listing, planning and later showing a drafted supplier.
+- [x] 3.1 RED: add failing tests for choosing, listing, planning and later showing a drafted supplier.
 
-- [ ] 3.2 GREEN: let a supplier part name a drafted supplier, in contracts, Review and the plan.
+- [x] 3.2 GREEN: let a supplier part name a drafted supplier, in contracts, Review and the plan.
 
-- [ ] 3.3 Keep and show the lot's choice between a Part's supplier parts.
+- [x] 3.3 Keep a new supplier while a Part names it, whatever the settings choose.
 
-- [ ] 3.4 Add the placeholder rule in one contracts helper. Use it in Match and in every page that shows a supplier part number.
-
-- [ ] 3.5 Verify the scenarios on a wide and a narrow page, and record a demo.
+- [x] 3.4 Verify the scenarios on a wide and a narrow page, and record a demo.
 
 ## 4. Settings and preparation
 
@@ -148,7 +148,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 4.3 GREEN: add `purchaseOrder` to the plan with its own digest, derive its steps, and widen the database checks.
 
-- [ ] 4.4 GREEN: prepare the order, its lines, packs, supplier parts, blocks and warnings.
+- [ ] 4.4 GREEN: prepare the order, its lines, packs, supplier parts, blocks and warnings. Placeholder numbers are made and recognised by one contracts helper.
 
 - [ ] 4.5 Verify the scenarios, and that a sealed plan with no order has the bytes it had before.
 
@@ -242,13 +242,13 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Scope and approach: `intake-server/src/dev/qualification/`, `tooling/inventree-dev/seed`, Batch settings, the server's refusal and the guides. The seed turns off automatic completion.
 
-- Prerequisites: 6 and 7; #1378 fixed; Mitch's yes to writing to the local InvenTree.
+- Prerequisites: 6, 7 and 9; #1378 fixed; Mitch's yes to writing to the local InvenTree.
 
 - Acceptance: Every new check passes on the local server, and an operator can turn the setting on.
 
 - TDD approach: RED: the switch is disabled and the server refuses the setting.
 
-- Verification: `pnpm dev:qualify`, and the flow tests of tasks 4 to 7 in CI.
+- Verification: `pnpm dev:qualify`, and the flow tests of tasks 4 to 7 and 9 in CI.
 
 - Risks and decisions: The local InvenTree is in use. Nothing is started, stopped or reset without asking.
 
@@ -260,7 +260,33 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 8.4 Capture the brief `receive-against-existing-orders`, and link it from the design.
 
-## 9. Sync specs and archive
+## 9. Supplier part choice and placeholders
+
+- PR delivery: PR-I.
+
+- Outcome: An operator can choose the supplier part a lot was bought as, and placeholder numbers identify nothing.
+
+- Scope and approach: Contracts, `processing/match/keys.ts`, `review/` and Review's Records page. The lot's choice is kept with its other choices. Match and every page that shows a supplier part number use task 4's placeholder helper.
+
+- Prerequisites: 4.
+
+- Acceptance: The `processing-match` scenarios, and those of `review-records` that task 3 doesn't cover.
+
+- TDD approach: RED: a lot stopped by `order_supplier_part_unclear` has no choice to make, and Match uses a placeholder as a key.
+
+- Verification: Touched unit and integration tests, and the page's tests.
+
+- Risks and decisions: A choice that outlives its Part, number or supplier would put a lot on the wrong line.
+
+- [ ] 9.1 RED: add failing tests for the choice, each way it stops counting, and Match on a placeholder.
+
+- [ ] 9.2 GREEN: keep the lot's choice, use it in preparation, and show it in Records.
+
+- [ ] 9.3 GREEN: ignore placeholders in Match, and label them wherever a supplier part number is shown.
+
+- [ ] 9.4 Verify the scenarios on a wide and a narrow page, and record a demo.
+
+## 10. Sync specs and archive
 
 - PR delivery: PR-Z, the change's final PR.
 
@@ -270,11 +296,11 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Verification: `pnpm openspec:overlap --change bi-005-purchase-order-support`, strict validation, no unchecked box in the PR head's `tasks.md`, then post-merge checkout cleanup after PR-Z merges into `main`.
 
-- [ ] 9.1 Reconcile `tasks.md` so every box outside this task is checked (check already-done lines in this PR; never check undone work).
+- [ ] 10.1 Reconcile `tasks.md` so every box outside this task is checked (check already-done lines in this PR; never check undone work).
 
-- [ ] 9.2 Run `pnpm openspec:overlap --change bi-005-purchase-order-support`, then sync the delta specs into the main specs.
+- [ ] 10.2 Run `pnpm openspec:overlap --change bi-005-purchase-order-support`, then sync the delta specs into the main specs.
 
-- [ ] 9.3 Record final open items in `notes.md`, archive the change and repair active links to its new path.
+- [ ] 10.3 Record final open items in `notes.md`, archive the change and repair active links to its new path.
 
 After PR-Z merges into `main`, read and follow `openspec/schemas/bench-intake/guides/archive.md#post-merge-checkout-cleanup` to remove this change's safe worktrees and local branches and report any unsafe or ambiguous checkout.
 

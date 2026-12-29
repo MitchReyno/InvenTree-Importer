@@ -11,8 +11,9 @@ import { requestDriftedSearches } from '#/processing/match/match.service.ts'
 import { proposalCurrentnessFacts } from '#/processing/read.service.ts'
 import { catalogue } from '#test/support/field-figures.ts'
 import { ledLot, type Led } from '#test/support/lead-facts.ts'
-import { formedBatch, settleMatch, type Fixture } from '#test/support/lot-pipeline.ts'
-import { researchOutput, result, tools } from '#test/support/stage-outputs.ts'
+import { formedBatch, settleClear, settleMatch, type Fixture } from '#test/support/lot-pipeline.ts'
+import { reliedNow, researcher, staleReason } from '#test/support/relied-values.ts'
+import { researchOutput, result, revisions, tools } from '#test/support/stage-outputs.ts'
 import { inputOf, running } from '#test/support/stage-sessions.ts'
 import { publishIdentity } from '#test/support/value-notices.ts'
 import {
@@ -865,6 +866,115 @@ describe('the operator correcting an identity in Records', () => {
       assert.isTrue(generation > searched)
       searched = generation
     }
+  })
+
+  test('Examine republishing over a correction that stands leaves the work that rests on the correction alone', async (t) => {
+    const batch = await formedBatch(t)
+    const { fixture, batchId } = batch
+    const led = await ledLot(batch)
+    const lotId = led.lot.id
+    const refs = await catalogue(batch)
+    const examined = (mpn: string) => publishIdentity(batch, led, { mpn, manufacturer: 'Lite-On' })
+    const jobs = async () =>
+      (await batch.successors(lotId)).map(({ stage, attempt_id, attempt_state }) => ({
+        stage,
+        attempt_id,
+        attempt_state,
+      }))
+
+    // While the lot is Examine's, another identity stales what was published on the one before.
+    await examined('LTST-C191KRKT')
+    await settleClear(fixture)
+    const first = await researcher(batch)
+    const onExamine = await first.publish(undefined, ['identity'])
+    await examined('LTST-C190KRKT')
+    assert.strictEqual(await staleReason(batch, onExamine), 'source_superseded')
+
+    // The operator says what the lot is, and Research starts from that.
+    await edit(fixture, batchId, {
+      kind: 'start_part',
+      label: 'Green LED',
+      lot_ids: [lotId],
+      spec: {
+        name: 'Green LED',
+        category: refs.category,
+        parameters: [],
+        manufacturer: { company: refs.company, mpn: 'LTST-C191KGKT' },
+        supplier: null,
+        tags: [],
+      },
+    })
+    await settleClear(fixture)
+    const corrected = revisionOf(await matchOf(fixture, batchId), lotId)
+    assert.strictEqual(corrected.identity.kind, 'operator')
+    const research = await researcher(batch)
+    assert.deepEqual(research.manifest.pinned_proposal_ids, [])
+    const packaging = await reliedNow(batch, lotId, 'packaging')
+    const output = await research.publish([packaging], ['identity'])
+    const working = await jobs()
+    const told = (await revisions(fixture, research.jobId)).length
+
+    // Examine reads something else, which changes nothing the output rests on.
+    await examined('LM358')
+
+    const unchanged = async () => {
+      const now = revisionOf(await matchOf(fixture, batchId), lotId)
+      assert.deepEqual(now.identity, corrected.identity)
+      assert.strictEqual(now.identity_revision, corrected.identity_revision)
+      assert.deepEqual(now.outcome, corrected.outcome)
+      assert.isNull(await staleReason(batch, output))
+      assert.deepEqual(await jobs(), working)
+      return now.state
+    }
+    assert.strictEqual(await unchanged(), 'searching')
+    assert.lengthOf(await revisions(fixture, research.jobId), told)
+    await settleClear(fixture)
+    assert.strictEqual(await unchanged(), 'clear')
+  })
+
+  test('Examine republishing over a correction of a shared Part still replaces work sealed with its own identity', async (t) => {
+    const batch = await formedBatch(t)
+    const { fixture, batchId } = batch
+    const refs = await catalogue(batch)
+    const maker = 'Lite-On'
+    const led = await ledLot(batch)
+    const other = await ledLot(batch, '16 mhz crystal')
+    await publishIdentity(batch, led, { mpn: 'LTST-C191KRKT', manufacturer: maker })
+    await publishIdentity(batch, other, { mpn: 'LTST-C191KGKT', manufacturer: maker })
+    await settleClear(fixture)
+    const research = await researcher(batch)
+    const output = await research.publish(undefined, ['identity'])
+
+    // The Part has the first lot's own MPN, so nothing of its goes stale, but the other lot's
+    // differs, which corrects both.
+    await edit(fixture, batchId, {
+      kind: 'start_part',
+      label: 'Red LED',
+      lot_ids: [led.lot.id, other.lot.id],
+      spec: {
+        name: 'Red LED',
+        category: refs.category,
+        parameters: [],
+        manufacturer: { company: refs.company, mpn: 'LTST-C191KRKT' },
+        supplier: null,
+        tags: [],
+      },
+    })
+    assert.strictEqual(
+      revisionOf(await matchOf(fixture, batchId), led.lot.id).identity.kind,
+      'operator',
+    )
+    assert.lengthOf(research.manifest.pinned_proposal_ids, 1)
+    assert.isNull(await staleReason(batch, output))
+
+    await publishIdentity(batch, led, { mpn: 'LTST-C190KRKT', manufacturer: maker })
+
+    assert.strictEqual(await staleReason(batch, output), 'source_superseded')
+    const attempts = await fixture.db.pool.query<{ state: string }>(
+      'SELECT state FROM processing_attempt WHERE id=$1',
+      [research.attemptId],
+    )
+    assert.strictEqual(attempts.rows[0].state, 'superseded')
   })
 
   test('keys Examine gave before a lot lost its evidence are no correction once it has some again', async (t) => {

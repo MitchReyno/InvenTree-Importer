@@ -391,7 +391,7 @@ describe('a proposed manufacturer the batch already drafts or holds as a supplie
       proposed,
     )
     expect(screen.queryByRole('button', { name: /GCT.*as .*manufacturer/ })).toBeNull()
-    expect(screen.getByText(/GCT is already a new supplier in Batch settings/)).toBeVisible()
+    expect(screen.getByText(/GCT is already a new supplier in this batch/)).toBeVisible()
   })
 })
 

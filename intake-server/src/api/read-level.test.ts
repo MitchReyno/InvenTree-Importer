@@ -323,4 +323,11 @@ describe('read-level', () => {
     assert.strictEqual(forReadLevel(at(String(READ_LEVEL)), value), value)
     assert.deepEqual(forReadLevel(at('19'), value) as unknown, { records: [record] })
   })
+
+  test('a build before level 21 reads a new supplier without its draft', () => {
+    const record = { key: 'company:supplier:draft:1', state: 'new' }
+    const value = { records: [{ ...record, supplier_draft: { draft_id: '1' } }] }
+    assert.strictEqual(forReadLevel(at(String(READ_LEVEL)), value), value)
+    assert.deepEqual(forReadLevel(at('20'), value) as unknown, { records: [record] })
+  })
 })

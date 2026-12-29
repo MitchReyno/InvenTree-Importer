@@ -48,13 +48,14 @@ describe('parameter-change', () => {
   })
 
   test('the template must still take the value as it is', () => {
-    const template = { pk: Number(change.template), checkbox: false, choices: '' }
+    const template = { pk: Number(change.template), checkbox: false, choices: '', units: '' }
     const finding = (fields: object, status = 200) =>
       templateFinding(change, status, bytes({ ...template, selectionlist: null, ...fields }))
     assert.strictEqual(finding({}), 'held')
     assert.strictEqual(finding({ choices: `1 kΩ, ${change.value}` }), 'held')
     assert.strictEqual(finding({ choices: '1 kΩ' }), 'parameter_value_refused')
     assert.strictEqual(finding({ checkbox: true }), 'parameter_value_refused')
+    assert.strictEqual(finding({ units: 'ohm' }), 'held')
     assert.strictEqual(finding({ pk: 9 }), 'unknown')
     assert.strictEqual(finding({}, 500), 'unknown')
     const gone = bytes({ detail: 'No ParameterTemplate matches the given query.' })

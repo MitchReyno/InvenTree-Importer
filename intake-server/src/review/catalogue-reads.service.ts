@@ -13,6 +13,7 @@ import {
   type CatalogueBinding,
   type CatalogueRef,
 } from '#/execution/effects/catalogue-plan.ts'
+import type { CompanyBinding } from '#/execution/effects/effects-plan.ts'
 import { verifyBytes } from '#/db/authority.ts'
 import { fail } from '#/capture/model.ts'
 import type { MatchListResult, MatchReader } from '#/inventory/match-reads.ts'
@@ -222,16 +223,20 @@ const MADE_MODELS = {
   manufacturer: 'company',
 } as const satisfies Record<CatalogueDraftKind, InventoryModelDto>
 
+/** A draft an earlier run may have made: a catalogue draft, or a new supplier. */
+export type MadeBinding = CatalogueBinding | CompanyBinding
+
+const madeModel = (binding: MadeBinding): InventoryModelDto =>
+  'kind' in binding ? MADE_MODELS[binding.kind] : 'company'
+
 /**
  * The records earlier runs made from this plan's drafts, each read to prove InvenTree still has
  * it: a deleted one would rule out all that names it once the run starts, and the link list
  * InvenTree gives for a deleted category doesn't say it is gone.
  */
-export function madeCatalogueReads(catalogue: Catalogue) {
-  return catalogue.flatMap((binding) =>
-    binding.prior
-      ? [{ model: MADE_MODELS[binding.kind], pk: binding.prior.pk, made: binding }]
-      : [],
+export function madeCatalogueReads(drafts: readonly MadeBinding[]) {
+  return drafts.flatMap((binding) =>
+    binding.prior ? [{ model: madeModel(binding), pk: binding.prior.pk, made: binding }] : [],
   )
 }
 
@@ -241,12 +246,16 @@ export function madeCatalogueReads(catalogue: Catalogue) {
  */
 export function madeRecordUsable(
   catalogue: Catalogue,
-  { kind, spec }: CatalogueBinding,
+  binding: MadeBinding,
   mapping: InventoryMappingDto | undefined,
 ) {
   if (!mapping) {
     return false
   }
+  if (!('kind' in binding)) {
+    return mapping.kind === 'company' && mapping.supplier
+  }
+  const { kind, spec } = binding
   switch (mapping.kind) {
     case 'category':
       return kind === 'category'
@@ -274,7 +283,7 @@ function knownPk(catalogue: Catalogue, reference: CatalogueRef) {
 }
 
 /** The receipt a read of an earlier run's record must hold, whatever the record is called now. */
-export function madeReceipt(catalogue: Catalogue, binding: CatalogueBinding, bytes: Buffer) {
+export function madeReceipt(catalogue: Catalogue, binding: MadeBinding, bytes: Buffer) {
   const { label, mapping } = strictJson(bytes.toString('utf8')) as {
     label?: string
     mapping?: InventoryMappingDto
@@ -283,7 +292,7 @@ export function madeReceipt(catalogue: Catalogue, binding: CatalogueBinding, byt
     fail('retained_preparation_corrupt', 409)
   }
   const { pk } = binding.prior!
-  return { model: MADE_MODELS[binding.kind], pk, outcome: 'found', label, mapping }
+  return { model: madeModel(binding), pk, outcome: 'found', label, mapping }
 }
 
 /** Refuses a preparation whose journalled reads aren't exactly the ones its new drafts need. */

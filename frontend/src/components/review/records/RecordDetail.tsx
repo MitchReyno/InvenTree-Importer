@@ -51,6 +51,7 @@ import { ProposedValues } from './ProposedValues'
 import { DatasheetFetch } from './DatasheetFetch'
 import { ExistingPartFills } from './ExistingPartFills'
 import { ExistingPartChanges } from './ExistingPartChanges'
+import { SupplierDraftNote } from './SupplierDraftNote'
 import { StockDetailsEditor } from './StockDetailsEditor'
 import type { Save } from './draft'
 
@@ -447,6 +448,13 @@ export function RecordDetail({
           save={save}
           disabled={disabled}
           report={report}
+        />
+      )}
+      {record.supplier_draft && (
+        <SupplierDraftNote
+          batch={batch}
+          draftId={record.supplier_draft.draft_id}
+          made={record.state === 'exists'}
         />
       )}
       {target?.kind === 'part' && spec && record.draft_offers && (

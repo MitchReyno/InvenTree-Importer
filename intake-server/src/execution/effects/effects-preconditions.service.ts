@@ -14,7 +14,7 @@ import {
   plannedPartSpec,
   usablePks,
 } from './catalogue-body.ts'
-import { isCatalogueCreateKind } from './catalogue-plan.ts'
+import { isCatalogueCreateKind, planDrafts } from './catalogue-plan.ts'
 import {
   companyRoleFinding,
   partPurchaseableFinding,
@@ -168,7 +168,7 @@ async function plannedPart(
   step: EffectStep,
   body: SupportedCreateBody,
 ): Promise<PlannedPart | null> {
-  const states = plan.catalogue?.length ? await supportedStates(pool, runId, plan) : []
+  const states = planDrafts(plan).length ? await supportedStates(pool, runId, plan) : []
   if ('kind' in step) {
     const binding = plan.parts.find((part) => part.subjectId === step.partSubjectId)
     if (step.kind !== 'create_part' || !binding) {
@@ -305,7 +305,7 @@ function mappingAllowsCreate(
     const references = partSpecReferences(part.spec).filter(
       (reference) => reference.pk === read.pk && reference.model === model,
     )
-    const observed = decodeInventoryObservation({ model, pk: read.pk }, bytes)
+    const { label, mapping } = decodeInventoryObservation({ model, pk: read.pk }, bytes)
     for (const reference of references) {
       mappings.push({
         id: reference.observation_id,
@@ -313,7 +313,8 @@ function mappingAllowsCreate(
         pk: read.pk,
         target_context_id: plan.contextId,
         observed_at: 'retained-request',
-        ...observed,
+        label,
+        ...(mapping ? { mapping } : {}),
       })
     }
   }

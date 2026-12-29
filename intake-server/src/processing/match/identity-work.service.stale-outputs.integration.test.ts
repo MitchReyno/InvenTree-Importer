@@ -32,6 +32,7 @@ import { fakeMatchReader } from '#test/support/match-reader.ts'
 import { formedBatch, settleMatch } from '#test/support/lot-pipeline.ts'
 import { replace } from '#test/support/continuation.ts'
 import { wake } from '#test/support/identify-lots.ts'
+import { catalogue } from '#test/support/field-figures.ts'
 import { reliedNow } from '#test/support/relied-values.ts'
 import { running, inputOf, lotInputOf } from '#test/support/stage-sessions.ts'
 import { citations, result, revisions, tools } from '#test/support/stage-outputs.ts'
@@ -40,6 +41,9 @@ import { snapshotOf, edit } from '#test/support/batch-routes.ts'
 useSystemClock()
 
 const REEL = 'Reel TK-1N4148 MPN=1N4148W-7-F MAKER=Diodes_Inc. ALIAS=TK-1N4148'
+
+/** A deep run of a sequence takes minutes. */
+const SEQUENCE_TIME = { timeout: process.env.TEST_PROFILE === 'deep' ? 1_800_000 : 300_000 }
 
 const QUANTITY = ['identity', 'quantity']
 
@@ -320,16 +324,13 @@ type Lot = Awaited<ReturnType<typeof researched>>
 
 /**
  * That lot with a second amendment saying the same, which no answer about Research's work stales,
- * and Research started again from both, unless it goes on in the session that gave them.
+ * and Research started again from both, unless it goes on in the session that gave them. With
+ * `corrected` both amend what the operator said the lot is.
  */
-async function researchedTwice(t: TestHooks, { restarted = true } = {}) {
+async function researchedTwice(t: TestHooks, { restarted = true, corrected = false } = {}) {
   const lot = await researched(t)
-  const steady = await lot.merge(await lot.amend({ fields: ['identity'] }), 'keep')
   const { fixture, batchId, job } = lot
   const { pool } = fixture.db
-  if (restarted) {
-    assert.strictEqual(await replace(fixture, batchId, job.job_id, job.attempt_id), 'accepted')
-  }
 
   /** The Research job, its current attempt and what that is pinned to. */
   const now = async () => {
@@ -379,24 +380,60 @@ async function researchedTwice(t: TestHooks, { restarted = true } = {}) {
       }),
     )
   }
+  /** Research amends the identity with what it already says. */
+  const amendAgain = async (fields = ['identity', 'research']) => {
+    const { attempt } = await now()
+    const { note } = citations((await lotInputOf(fixture, attempt!)).manifest)
+    const evidence = { confidence: 'high', sources: [note] }
+    return publish('research-identity/1', fields, {
+      resolution: 'resolved',
+      mpn: '1N4148W-7-F',
+      mpn_evidence: evidence,
+      manufacturer: corrected ? 'Lite-On' : 'Diodes',
+      manufacturer_evidence: evidence,
+    })
+  }
+  /** The worker settles failed groups and claims what waits. */
+  const recover = async () => {
+    await lot.batch.successors(lot.lotId)
+    return now()
+  }
+  let { amendment } = lot
+  if (corrected) {
+    const refs = await catalogue(lot.batch)
+    const manufacturer = { company: refs.company, mpn: '1N4148W-7-F' }
+    await edit(fixture, batchId, {
+      kind: 'start_part',
+      label: 'Diode',
+      lot_ids: [lot.lotId],
+      spec: {
+        name: 'Diode',
+        category: refs.category,
+        parameters: [],
+        manufacturer,
+        supplier: null,
+        tags: [],
+      },
+    })
+    await lot.settle()
+    await recover()
+    amendment = await lot.merge(await amendAgain(), 'clear')
+    assert.strictEqual(decodeIdentity(await lot.row()).kind, 'operator')
+  }
+  const steady = await lot.merge(await amendAgain(['identity']), 'keep')
+  if (restarted) {
+    const { attempt } = await now()
+    assert.strictEqual(await replace(fixture, batchId, job.job_id, attempt!), 'accepted')
+    await recover()
+  }
   return {
     ...lot,
+    amendment,
     steady,
     now,
     readInbox,
-    /** Research amends the identity with what it already says. */
-    amendAgain: async (fields = ['identity', 'research']) => {
-      const { attempt } = await now()
-      const { note } = citations((await lotInputOf(fixture, attempt!)).manifest)
-      const evidence = { confidence: 'high', sources: [note] }
-      return publish('research-identity/1', fields, {
-        resolution: 'resolved',
-        mpn: '1N4148W-7-F',
-        mpn_evidence: evidence,
-        manufacturer: 'Diodes',
-        manufacturer_evidence: evidence,
-      })
-    },
+    amendAgain,
+    recover,
     /** Research publishes its output and its turn ends. */
     finish: async () => {
       const stored = await publish('research/1', ['identity'], {})
@@ -405,11 +442,6 @@ async function researchedTwice(t: TestHooks, { restarted = true } = {}) {
     },
     endTurn: () => end('finished'),
     fail: () => end('failed'),
-    /** The worker settles failed groups and claims what waits. */
-    recover: async () => {
-      await lot.batch.successors(lot.lotId)
-      return now()
-    },
   }
 }
 
@@ -1038,6 +1070,33 @@ describe('identity work beside stale outputs', () => {
     }
   })
 
+  for (const restarted of [true, false]) {
+    const session = restarted ? 'began with it' : 'gave it'
+    test(`Examine naming a lot the operator corrected while an amendment waits to be dropped keeps the output of the session that ${session}, tells both sessions, and restarts only one that began with it`, async (t) => {
+      const lot = await researchedTwice(t, { restarted, corrected: true })
+      const output = await lot.finish()
+      assert.strictEqual(output.ok, true, JSON.stringify(output))
+      const { attempt } = await lot.now()
+
+      await staleAmendments(lot)
+      await lot.publishIdentity('LM358')
+      await lot.settle()
+      const next = await lot.recover()
+
+      const identity = decodeIdentity(await lot.row())
+      assert.deepEqual([identity.kind, identity.amendments], ['operator', [lot.steady]])
+      assert.isNull(await lot.staleReason(String(output.id)))
+      for (const lineage of [lot.job.job_id, lot.batch.leadJob]) {
+        assert.deepEqual(
+          (await toldDropped(lot, lineage)).map(({ key }) => key.split(':').at(-1)),
+          [lot.amendment],
+        )
+      }
+      assert.strictEqual(next.attempt === attempt, !restarted)
+      assert.notInclude(next.pins, lot.amendment)
+    })
+  }
+
   test('a replacement waiting to be merged still is when the amendment dropped before it had added nothing', async (t) => {
     const lot = await researched(t)
     const second = await lot.merge(await lot.amend({ fields: ['identity'] }), 'keep')
@@ -1348,217 +1407,240 @@ describe('identity work beside stale outputs', () => {
   // Random orders of what changes an identity, with events landing while a search or an amendment
   // is waiting. Once all has settled no stale amendment is left, no current one was lost, and each
   // one dropped was told to both sessions once.
-  test('in any order of events, only stale amendments leave an identity, each told once', async (t) => {
-    const event = fc.oneof(
-      { arbitrary: fc.constant('amend' as const), weight: 2 },
-      { arbitrary: fc.constant('steady' as const), weight: 1 },
-      { arbitrary: fc.constant('stale' as const), weight: 3 },
-      { arbitrary: fc.constant('apply' as const), weight: 2 },
-      { arbitrary: fc.constant('settle' as const), weight: 2 },
-      { arbitrary: fc.constant('check' as const), weight: 1 },
-      { arbitrary: fc.constant('note' as const), weight: 1 },
-    )
-    await check(
-      'intake/stale-amendments',
-      'one lot',
-      [fc.array(event, { minLength: 6, maxLength: 14 })],
-      (events) =>
-        cleanupScope(async (step) => {
-          // Drops its database before the next case, so a deep run holds one at a time.
-          const lot = await researched(step)
-          const { pool } = lot.fixture.db
-          const read = async () => {
-            const identity = decodeIdentity(await lot.row())
-            return { base: identity.kind === 'examine' ? identity.proposal_id : '', identity }
-          }
-          const merged = async () =>
-            (
-              await pool.query<{ id: string; stale: boolean }>(
-                `SELECT w.proposal_id AS id, EXISTS (SELECT 1 FROM processing_proposal_stale s
+  test(
+    'in any order of events, only stale amendments leave an identity, each told once',
+    SEQUENCE_TIME,
+    async (t) => {
+      const event = fc.oneof(
+        { arbitrary: fc.constant('amend' as const), weight: 2 },
+        { arbitrary: fc.constant('steady' as const), weight: 1 },
+        { arbitrary: fc.constant('stale' as const), weight: 3 },
+        { arbitrary: fc.constant('apply' as const), weight: 2 },
+        { arbitrary: fc.constant('settle' as const), weight: 2 },
+        { arbitrary: fc.constant('check' as const), weight: 1 },
+        { arbitrary: fc.constant('note' as const), weight: 1 },
+      )
+      await check(
+        'intake/stale-amendments',
+        'one lot',
+        [fc.array(event, { minLength: 6, maxLength: 14 })],
+        (events) =>
+          cleanupScope(async (step) => {
+            // Drops its database before the next case, so a deep run holds one at a time.
+            const lot = await researched(step)
+            const { pool } = lot.fixture.db
+            const read = async () => {
+              const identity = decodeIdentity(await lot.row())
+              return { base: identity.kind === 'examine' ? identity.proposal_id : '', identity }
+            }
+            const merged = async () =>
+              (
+                await pool.query<{ id: string; stale: boolean }>(
+                  `SELECT w.proposal_id AS id, EXISTS (SELECT 1 FROM processing_proposal_stale s
                    WHERE s.proposal_id=w.proposal_id) AS stale
                  FROM processing_identity_work w
                  JOIN processing_identity_work_settlement s ON s.proposal_id=w.proposal_id
                  WHERE w.kind='amendment' AND s.outcome='merged' ORDER BY w.proposal_id`,
-              )
-            ).rows
-          /** Those staled while they were in the identity, which its sessions must be told of. */
-          const due = new Set<string>()
-          const settled = async () => {
-            for (let pass = 0; pass < 3; pass += 1) {
-              await lot.applied()
-              await lot.settle()
-            }
-            const { identity } = await read()
-            const held = identity.amendments ?? []
-            const all = await merged()
-            for (const { id, stale } of all) {
-              assert.isFalse(stale && held.includes(id), `stale ${id} is still in the identity`)
-            }
-            for (const id of due) {
-              for (const lineage of [lot.job.job_id, lot.batch.leadJob]) {
-                const told = (await toldDropped(lot, lineage)).filter(({ key }) => key.endsWith(id))
-                assert.lengthOf(told, 1, `${id} told ${told.length} times`)
-              }
-            }
-            const lead = await toldDropped(lot, lot.batch.leadJob)
-            assert.deepEqual(
-              lead.map(({ key }) => key.split(':').at(-1)).sort(),
-              [...due].sort(),
-              'told of an amendment that did not go stale',
-            )
-            assert.strictEqual(await lot.identityCurrent(), true)
-            assert.strictEqual(await lot.gate('research'), 'allowed')
-          }
-          const steps = {
-            // Refused while another is waiting, or before Research reads what changed.
-            amend: async () => {
-              await lot.acknowledge()
-              await lot.amend()
-            },
-            // One no answer about Research's work can stale.
-            steady: async () => {
-              await lot.acknowledge()
-              await lot.amend({ fields: ['identity'] })
-            },
-            note: async () => {
-              await lot.acknowledge()
-              await lot.noted()
-            },
-            stale: async () => {
-              const held = (await read()).identity.amendments ?? []
-              const current = async () =>
-                (await merged()).filter((row) => !row.stale && held.includes(row.id))
-              const before = await current()
-              await staleAmendments(lot)
-              const after = new Set((await current()).map((row) => row.id))
-              for (const { id } of before.filter((row) => !after.has(row.id))) {
-                due.add(id)
-              }
-            },
-            apply: () => lot.applied(),
-            settle: () => lot.settle(),
-            check: () =>
-              lot.fixture.http(`/batches/${lot.batchId}/match/checks`, { lot_ids: [lot.lotId] }),
-          }
-          for (const name of events) {
-            const before = await read()
-            const kept = (await merged()).filter(
-              (row) => !row.stale && before.identity.amendments?.includes(row.id),
-            )
-            await steps[name]()
-            const after = await read()
-            if (after.base === before.base && name !== 'stale') {
-              for (const { id } of kept) {
-                assert.include(
-                  after.identity.amendments ?? [],
-                  id,
-                  `${name} lost a current amendment`,
                 )
+              ).rows
+            /** Those staled while they were in the identity, which its sessions must be told of. */
+            const due = new Set<string>()
+            const settled = async () => {
+              for (let pass = 0; pass < 3; pass += 1) {
+                await lot.applied()
+                await lot.settle()
+              }
+              const { identity } = await read()
+              const held = identity.amendments ?? []
+              const all = await merged()
+              for (const { id, stale } of all) {
+                assert.isFalse(stale && held.includes(id), `stale ${id} is still in the identity`)
+              }
+              for (const id of due) {
+                for (const lineage of [lot.job.job_id, lot.batch.leadJob]) {
+                  const told = (await toldDropped(lot, lineage)).filter(({ key }) =>
+                    key.endsWith(id),
+                  )
+                  assert.lengthOf(told, 1, `${id} told ${told.length} times`)
+                }
+              }
+              const lead = await toldDropped(lot, lot.batch.leadJob)
+              assert.deepEqual(
+                lead.map(({ key }) => key.split(':').at(-1)).sort(),
+                [...due].sort(),
+                'told of an amendment that did not go stale',
+              )
+              assert.strictEqual(await lot.identityCurrent(), true)
+              assert.strictEqual(await lot.gate('research'), 'allowed')
+            }
+            const steps = {
+              // Refused while another is waiting, or before Research reads what changed.
+              amend: async () => {
+                await lot.acknowledge()
+                await lot.amend()
+              },
+              // One no answer about Research's work can stale.
+              steady: async () => {
+                await lot.acknowledge()
+                await lot.amend({ fields: ['identity'] })
+              },
+              note: async () => {
+                await lot.acknowledge()
+                await lot.noted()
+              },
+              stale: async () => {
+                const held = (await read()).identity.amendments ?? []
+                const current = async () =>
+                  (await merged()).filter((row) => !row.stale && held.includes(row.id))
+                const before = await current()
+                await staleAmendments(lot)
+                const after = new Set((await current()).map((row) => row.id))
+                for (const { id } of before.filter((row) => !after.has(row.id))) {
+                  due.add(id)
+                }
+              },
+              apply: () => lot.applied(),
+              settle: () => lot.settle(),
+              check: () =>
+                lot.fixture.http(`/batches/${lot.batchId}/match/checks`, { lot_ids: [lot.lotId] }),
+            }
+            for (const name of events) {
+              const before = await read()
+              const kept = (await merged()).filter(
+                (row) => !row.stale && before.identity.amendments?.includes(row.id),
+              )
+              await steps[name]()
+              const after = await read()
+              if (after.base === before.base && name !== 'stale') {
+                for (const { id } of kept) {
+                  assert.include(
+                    after.identity.amendments ?? [],
+                    id,
+                    `${name} lost a current amendment`,
+                  )
+                }
               }
             }
-          }
-          await settled()
-          // Examine's next identity starts without amendments, and nobody is told of them again.
-          await lot.publishIdentity()
-          await settled()
-          assert.notProperty((await read()).identity, 'amendments')
-        }, t),
-    )
-  })
+            await settled()
+            // Examine's next identity starts without amendments, and nobody is told of them again.
+            await lot.publishIdentity()
+            await settled()
+            assert.notProperty((await read()).identity, 'amendments')
+          }, t),
+      )
+    },
+  )
 
   // Random orders of an amendment dropped at a kept revision with Research finishing, failing and
   // being recovered. Nothing it finished with a dropped amendment counts, everything else it
   // finished does, and it starts again at most once for each drop and each failure.
-  test('in any order of drops, failures and reruns, Research ends on current amendments', async (t) => {
-    // Rounds of most events once each, so that work often finishes before a drop and then fails.
-    const round = fc.shuffledSubarray(
-      ['finish', 'stale', 'settle', 'fail', 'recover', 'amend', 'check'] as const,
-      { minLength: 5 },
-    )
-    await check(
-      'intake/dropped-finished-work',
-      'one lot',
-      [fc.array(round, { minLength: 2, maxLength: 2 })],
-      (rounds) =>
-        cleanupScope(async (step) => {
-          const lot = await researchedTwice(step)
-          const { pool } = lot.fixture.db
-          const revision = (await lot.row()).identityRevision
-          const attempts = async () =>
-            (
-              await pool.query<{ count: number }>(
-                'SELECT count(*)::int AS count FROM processing_attempt_lot WHERE job_id=$1',
-                [lot.job.job_id],
-              )
-            ).rows[0].count
-          const started = await attempts()
-          let causes = 0
-          const stale = async (pins: readonly string[]) =>
-            (await Promise.all(pins.map(lot.staleReason))).some((reason) => reason !== null)
-          /** Whether the lot's session can take a turn: it hasn't failed or let the lot go. */
-          const live = async () => {
-            const held = await pool.query(
-              `SELECT 1 FROM processing_job j
+  test(
+    'in any order of drops, failures and reruns, Research ends on current amendments',
+    SEQUENCE_TIME,
+    async (t) => {
+      // Rounds of most events once each, so that work often finishes before a drop and then fails.
+      const round = fc.shuffledSubarray(
+        ['finish', 'stale', 'settle', 'fail', 'recover', 'amend', 'check', 'examine'] as const,
+        { minLength: 5 },
+      )
+      await check(
+        'intake/dropped-finished-work',
+        'one lot',
+        [fc.array(round, { minLength: 2, maxLength: 2 }), fc.boolean()],
+        (rounds, corrected) =>
+          cleanupScope(async (step) => {
+            const lot = await researchedTwice(step, { corrected })
+            const { pool } = lot.fixture.db
+            const revision = (await lot.row()).identityRevision
+            const attempts = async () =>
+              (
+                await pool.query<{ count: number }>(
+                  'SELECT count(*)::int AS count FROM processing_attempt_lot WHERE job_id=$1',
+                  [lot.job.job_id],
+                )
+              ).rows[0].count
+            const started = await attempts()
+            let causes = 0
+            let examined = 0
+            const stale = async (pins: readonly string[]) =>
+              (await Promise.all(pins.map(lot.staleReason))).some((reason) => reason !== null)
+            /** Whether the lot's session can take a turn: it hasn't failed or let the lot go. */
+            const live = async () => {
+              const held = await pool.query(
+                `SELECT 1 FROM processing_job j
                JOIN processing_attempt_lot m ON m.attempt_id=j.current_attempt_id AND m.job_id=j.id
                WHERE j.id=$1 AND j.state<>'failed' AND m.state='active'`,
-              [lot.job.job_id],
-            )
-            return held.rowCount === 1
-          }
-          const steps = {
-            stale: async () => {
-              causes += 1
-              await staleAmendments(lot)
-            },
-            settle: () => lot.settle(),
-            fail: async () => {
-              if (await live()) {
+                [lot.job.job_id],
+              )
+              return held.rowCount === 1
+            }
+            const steps = {
+              stale: async () => {
                 causes += 1
-                await lot.fail()
-              }
-            },
-            recover: () => lot.recover(),
-            // Refused while Match holds the lot, as a session's own publish is.
-            finish: async () => {
-              if ((await live()) && (await lot.gate('research')) === 'allowed') {
-                const stored = await lot.finish()
-                assert.strictEqual(stored.ok, true, JSON.stringify(stored))
-              }
-            },
-            amend: async () => {
-              if ((await live()) && (await lot.gate('research')) === 'allowed') {
-                await lot.amendAgain()
+                await staleAmendments(lot)
+              },
+              settle: () => lot.settle(),
+              fail: async () => {
+                if (await live()) {
+                  causes += 1
+                  await lot.fail()
+                }
+              },
+              recover: () => lot.recover(),
+              // Refused while Match holds the lot, as a session's own publish is.
+              finish: async () => {
+                if ((await live()) && (await lot.gate('research')) === 'allowed') {
+                  const stored = await lot.finish()
+                  assert.strictEqual(stored.ok, true, JSON.stringify(stored))
+                }
+              },
+              amend: async () => {
+                if ((await live()) && (await lot.gate('research')) === 'allowed') {
+                  await lot.amendAgain()
+                  await lot.applied()
+                }
+              },
+              check: () =>
+                lot.fixture.http(`/batches/${lot.batchId}/match/checks`, { lot_ids: [lot.lotId] }),
+              // Only the operator's word stands over another identity from Examine.
+              examine: async () => {
+                if (corrected) {
+                  examined += 1
+                  await lot.publishIdentity(`LM${examined}`)
+                }
+              },
+            }
+            const drain = async () => {
+              for (let pass = 0; pass < 3; pass += 1) {
                 await lot.applied()
+                await lot.settle()
+                await lot.recover()
               }
-            },
-            check: () =>
-              lot.fixture.http(`/batches/${lot.batchId}/match/checks`, { lot_ids: [lot.lotId] }),
-          }
-          const drain = async () => {
-            for (let pass = 0; pass < 3; pass += 1) {
-              await lot.applied()
-              await lot.settle()
-              await lot.recover()
+              return lot.now()
             }
-            return lot.now()
-          }
-          for (const name of rounds.flat()) {
-            const before = await lot.now()
-            await steps[name]()
-            const after = await lot.now()
-            if (before.state === 'ready' && !(await stale(before.pins))) {
-              assert.strictEqual(after.attempt, before.attempt, `${name} repeated finished work`)
+            for (const name of rounds.flat()) {
+              const before = await lot.now()
+              await steps[name]()
+              const after = await lot.now()
+              if (before.state === 'ready' && !(await stale(before.pins))) {
+                assert.strictEqual(after.attempt, before.attempt, `${name} repeated finished work`)
+              }
+              assert.strictEqual((await lot.row()).identityRevision, revision)
             }
-            assert.strictEqual((await lot.row()).identityRevision, revision)
-          }
-          const last = await drain()
-          if (last.state !== 'failed') {
-            assert.isFalse(await stale(last.pins), `${last.state} on a dropped amendment`)
-          }
-          assert.isAtMost((await attempts()) - started, causes)
-          await steps.check()
-          assert.deepEqual(await drain(), last, 'started again for nothing')
-        }, t),
-    )
-  })
+            const last = await drain()
+            if (last.state !== 'failed') {
+              assert.isFalse(await stale(last.pins), `${last.state} on a dropped amendment`)
+            }
+            assert.isAtMost((await attempts()) - started, causes)
+            const dropped = (await lot.staleReason(lot.amendment)) === null ? [] : [lot.amendment]
+            for (const lineage of [lot.job.job_id, lot.batch.leadJob]) {
+              const told = (await toldDropped(lot, lineage)).map(({ key }) => key.split(':').at(-1))
+              assert.includeMembers(told, dropped, 'a drop was told to nobody')
+            }
+            await steps.check()
+            assert.deepEqual(await drain(), last, 'started again for nothing')
+          }, t),
+      )
+    },
+  )
 })

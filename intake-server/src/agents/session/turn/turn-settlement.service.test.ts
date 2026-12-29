@@ -108,6 +108,14 @@ describe('turn-settlement', () => {
     })
   }
 
+  test('a turn stopped because its state could not be read keeps that error as its cause', () => {
+    const error = new Error('permission denied')
+    const end = classifyTurnEnd(refused, { ...CANCELLED, unreadable: { error } })
+    assert.strictEqual(codeOf(end), 'agent_cancelled')
+    assert.strictEqual((end.failure?.error as Error).cause, error)
+    assert.isUndefined((classifyTurnEnd(refused, CANCELLED).failure?.error as Error).cause)
+  })
+
   test('only a turn that crashed by itself counts, and one that was stopped keeps the count', () => {
     const crash = new NativeSessionError('agent_process_failed')
     const undelivered = new NativeSessionError('agent_delivery_failed')

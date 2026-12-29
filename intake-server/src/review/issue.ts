@@ -11,6 +11,10 @@ export function quotedLabel(label: string) {
     : label
 }
 
+/** How to change text InvenTree would refuse as HTML (`readsAsHtml`). */
+export const HTML_TEXT_ADVICE =
+  'Put a space after each “<” and “&”, and write a character like “°” instead of its code. In a link, remove the part with the “&”.'
+
 /** One reason a selection can't be reviewed or prepared; `message` holds at most 256 characters. */
 export function issue(
   code: string,

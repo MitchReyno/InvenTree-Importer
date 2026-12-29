@@ -1,5 +1,5 @@
 import { and, asc, count, desc, eq, gt, sql, type SQL, type SQLWrapper } from 'drizzle-orm'
-import type { Pool, PoolClient } from 'pg'
+import type { PoolClient } from 'pg'
 import { agentSessionAcks, agentSessionCursors, agentSessionInbox } from '#/agents/schema.ts'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { NOTICE_PERIODS, type NoticePeriods } from './notice-periods.ts'
@@ -71,13 +71,6 @@ export function selectDeliverableAfter(
       )
       .orderBy(agentSessionInbox.seq)
       .limit(1),
-  )
-}
-
-export function selectAckedSeq(pool: Pool, currentJobId: string) {
-  return pool.query<{ acked_seq: string }>(
-    'SELECT acked_seq FROM agent_session_cursor WHERE session_lineage_id=$1',
-    [currentJobId],
   )
 }
 

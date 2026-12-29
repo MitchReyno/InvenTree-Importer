@@ -21,8 +21,8 @@ names drafts by `{draft_id, kind}`; `validatePartSpec` checks them, the review m
 Part with `catalogue_draft_unplanned` unless the deployment plans creates (`/5`), and the records read lists each
 draft as a new record, offering "create as draft" only while `catalogueDraftsDeployed` (the
 `catalogue_create` capability, which only `/5` admits) holds. `review/catalogue-material.ts` checks the drafts a selected lot's Part needs against what InvenTree would refuse
-(`catalogue_draft_refused`). Preparation then checks a new Part's values against its drafts' choices
-(`catalogue_value_refused`) and looks for a record that is already there (`catalogue_record_exists`; [catalogue creates](src/execution/effects.md#effects-plan-5-catalogue-creates)).
+(`catalogue_draft_refused`). Preparation then checks a new Part's text (`part_text_unsupported`) and its values against their templates
+(`catalogue_value_refused`; `review/new-record-issues.ts`), and looks for a record that is already there (`catalogue_record_exists`; [catalogue creates](src/execution/effects.md#effects-plan-5-catalogue-creates)).
 
 ## Record edits and the records read
 
@@ -73,7 +73,7 @@ A lot's values are used by their outcome under the current agent settings (`lotO
 An existing Part a lot adds stock to or fills carries the decision and the lots it is for (`match_target`), and what one approval can add (`fills`, from every lot deciding for that Part: an image for an image-less Part and a datasheet once each, and each fill lot's own key parameters Match found missing, with that lot's Research), and Research's name, description and category for it read "Changing fields of an existing Part is not supported yet".
 What lots change of a Part they already use is in `part_changes` (`contracts/src/records-part-changes.ts`): new parameter values, and a manufacturer or supplier part to add.
 Each is `needs_confirmation` until the operator confirms it, then `ready`, or `confirmed_unavailable` below `/5`, where the record also says `part_changes_unapplied` and Research's values are listed as not supported yet.
-`confirm_fill` with `expected`, the row and value Review showed, confirms a new value for a parameter that has one. `confirm_company_part` chooses the company and number to add, or clears the choice (migration `0098`, append-only `capture_company_part_confirmation`, latest row per lot, Part and role).
+`confirm_fill` with `expected`, the row and value Review showed, confirms a new value for a parameter that has one. `confirm_company_part` chooses the company and number to add, or clears the choice (append-only `capture_company_part_confirmation`, latest row per lot, Part and role), and the company may be one the batch drafted for that role.
 Both need only that the lot uses that Part now. `expected` is what the operator saw and proves nothing: preparation and the executor each read InvenTree again.
 A parameter fill names its lot, Part and template, Research's value when it proposed one (with its level and sources summary, as a proposed value carries them), and the operator's confirmed value: the capture edit `confirm_fill` (migration `0054`, append-only `capture_fill_confirmation`, latest row per lot, Part and template, a null value clearing it) is refused unless the lot's Match decision is fill what's missing for that Part and Match listed the template missing (`fillTargetOf` in `processing/match/read.service.ts`).
 A value confirmed from a proposal must come from the lot's own current Research: a `research/1` published for that lot under its Match outcome, identity revision and Capture binding now, not stale by the currentness rule Review uses, giving that value (`proposalBacksFill` in `records/fills.service.ts`), else `fill_source_mismatch`.

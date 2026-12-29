@@ -44,6 +44,7 @@ function captured(spec: object | null, { lot = {} }: { lot?: object } = {}) {
       { id: 'existing', label: 'LM358' },
     ],
     catalogue_drafts: [{ draft_id: 'draft', kind: 'manufacturer', value: { name: 'New Maker' } }],
+    reference_drafts: [{ draft_id: 'seller', kind: 'company', value: { name: 'New Shop' } }],
   } as unknown as CaptureSnapshotDto
   return [snapshot, snapshot.lots[0]!] as const
 }
@@ -117,6 +118,10 @@ describe('correction.service', () => {
     // A new manufacturer has a name to search by and no PK yet.
     assert.isString((fromDraft as { manufacturer?: string }).manufacturer)
     assert.notProperty(fromDraft, 'manufacturer_pk')
+    const supplied = { supplier: { sku: 'S1', company: { draft_id: 'seller' } } }
+    assert.deepEqual(confirmedIdentifiers(...captured(supplied)), [
+      { kind: 'sku', sku: 'S1', supplier: 'New Shop' },
+    ])
     assert.deepEqual(confirmedIdentifiers(...captured({})), [])
   })
 
@@ -141,6 +146,7 @@ describe('correction.service', () => {
     assert.deepEqual(await correctedIdentity(client(row, [key]), ...at, row), {
       identity: operator,
       changed: false,
+      unrevised: true,
       keys: [key],
       coreKeys: [key],
     })
@@ -180,18 +186,23 @@ describe('correction.service', () => {
     assert.deepEqual(await corrected(examine, [key]), {
       identity: { kind: 'operator', revision: '1' },
       changed: true,
+      unrevised: false,
       keys: [key],
       coreKeys: [key],
     })
     const standing = await corrected(operator, [key])
     assert.deepEqual([standing.identity, standing.changed], [operator, false])
+    assert.isTrue(standing.unrevised)
     // A stale amendment leaves it, at the same revision; a current one stays.
     const amended = await corrected({ ...operator, amendments: [STALE, CURRENT] }, [key])
     assert.deepEqual(
-      [amended.identity, amended.changed],
-      [{ ...operator, amendments: [CURRENT] }, true],
+      [amended.identity, amended.changed, amended.unrevised],
+      [{ ...operator, amendments: [CURRENT] }, true, true],
     )
     const moved = await corrected(operator, [{ ...key, mpn: 'LM324' }])
-    assert.deepEqual([moved.identity, moved.changed], [{ kind: 'operator', revision: '4' }, true])
+    assert.deepEqual(
+      [moved.identity, moved.changed, moved.unrevised],
+      [{ kind: 'operator', revision: '4' }, true, false],
+    )
   })
 })

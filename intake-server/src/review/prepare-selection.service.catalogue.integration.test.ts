@@ -296,6 +296,49 @@ describe('catalogue drafts through review, preparation and apply', () => {
     assert.isEmpty(await sent('/api/parameter/template/'))
   })
 
+  test('a new Part is held back while InvenTree would refuse its text or a value', async (t) => {
+    const { capture, fake, edit, useTemplate, issues, applied, prepared, sent } =
+      await catalogueBatch(t)
+    const named = (name: string) => {
+      const { choice } = capture.batch.parts.find((part) => part.id === capture.partId)!
+      assert(choice.mode === 'create')
+      const spec = { ...choice.spec, name }
+      return edit({ kind: 'part', id: capture.partId, choice: { mode: 'create', spec } })
+    }
+    await named('NMC<b27')
+    assert.deepEqual(
+      (await issues()).map(({ code }) => code),
+      ['part_text_unsupported'],
+    )
+    // Sent as InvenTree stores it, so its answer is what was sent.
+    await named('NMC27C256\u200e')
+
+    await fake.seedCatalogue({
+      templates: [
+        { pk: 5002, name: 'Range', choices: 'Commercial, Industrial' },
+        { pk: 5003, name: 'Drop', units: 'V' },
+        { pk: 5004, name: 'Rating', choices: 'Commercial, Military' },
+      ],
+    })
+    for (const [pk, reason] of [
+      ['5002', 'it isn’t one of the choices of the parameter “Range”'],
+      ['5003', 'it has no number, and the parameter “Drop” is measured in V'],
+    ] as const) {
+      await useTemplate(pk)
+      const [issue, ...others] = await issues()
+      assert.isEmpty(others)
+      assert.strictEqual(issue!.code, 'catalogue_value_refused')
+      assert.include(issue!.message, `“Military”: ${reason}`)
+    }
+    assert.isEmpty(await sent('/api/part/'))
+    await useTemplate('5004')
+    await named('NMC27C256\u200e')
+    await applied(await prepared())
+    assert.strictEqual((await sent('/api/part/'))[0]!.name, 'NMC27C256')
+    const [value] = await sent('/api/parameter/')
+    assert.deepInclude(value, { template: '5004', data: 'Military' })
+  })
+
   test('a /4 deployment still can’t plan a draft', async (t) => {
     const { review } = await catalogueBatch(t, 'fourth')
     const reviewed = await review()

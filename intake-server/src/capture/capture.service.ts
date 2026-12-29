@@ -60,6 +60,7 @@ import {
   RecordEditError,
   applyRecordChange,
   isDraftReference,
+  partSpecSupplierDraftId,
   pkOf,
   referenceKey,
   validate,
@@ -418,6 +419,7 @@ async function insertSelection(
         b.target_context_id,
         observations,
         await readCatalogueDrafts(c, b.id),
+        { reference_drafts: await readReferenceDrafts(c, b.id) },
       )
     } catch (error) {
       if (error instanceof PartSpecError) {
@@ -957,6 +959,20 @@ async function applyRecordEdit(
 
 type CatalogueDraftEdit = Extract<CaptureEditDto['change'], { kind: 'catalogue_draft' }>
 
+/** What names the batch's drafts: its new Parts' specs, and the company parts chosen for others. */
+async function draftUses(c: PoolClient, batchId: string, current: CaptureSnapshotDto) {
+  const specs = current.parts.flatMap((part) =>
+    part.choice.mode === 'create' ? [part.choice.spec] : [],
+  )
+  const retired = new Set((await selectRetiredLotIds(c, batchId)).map((row) => row.lot_id))
+  const lotIds = current.lots.flatMap((lot) => (retired.has(lot.id) ? [] : [lot.id]))
+  const chosen = await companyPartChoices(c, batchId, snapshotTargets(current, lotIds))
+  const companyPartDraftIds = chosen.flatMap(({ choice }) =>
+    isDraftReference(choice.company) ? [choice.company.draft_id] : [],
+  )
+  return { specs, companyPartDraftIds }
+}
+
 /** A draft change, and for a create the record edit that puts the new draft to use. */
 async function applyCatalogueDraftEdit(
   c: PoolClient,
@@ -969,22 +985,13 @@ async function applyCatalogueDraftEdit(
     { actorId: b.actor_id, targetId: b.target_id, targetContextId: b.target_context_id },
     b.id,
   )
-  const specs = current.parts.flatMap((part) =>
-    part.choice.mode === 'create' ? [part.choice.spec] : [],
-  )
-  const retired = new Set((await selectRetiredLotIds(c, b.id)).map((row) => row.lot_id))
-  const lotIds = current.lots.flatMap((lot) => (retired.has(lot.id) ? [] : [lot.id]))
-  const chosen = await companyPartChoices(c, b.id, snapshotTargets(current, lotIds))
   await applyCatalogueDraftChange(
     c,
     { batchId: b.id, actorId: b.actor_id, targetContextId: b.target_context_id },
     change,
     {
       observations: current.observations,
-      specs,
-      companyPartDraftIds: chosen.flatMap(({ choice }) =>
-        isDraftReference(choice.company) ? [choice.company.draft_id] : [],
-      ),
+      ...(await draftUses(c, b.id, current)),
       supplierNames: current.reference_drafts.flatMap((draft) =>
         draft.kind === 'company' ? [draft.value.name] : [],
       ),
@@ -1030,11 +1037,16 @@ async function applyBatchSettings(
   }
 
   const batchContext = current.context.find((record) => record.subject_id === null)
+  const { specs, companyPartDraftIds } = await draftUses(c, b.id, current)
+  const namedByParts = new Set([
+    ...specs.flatMap((spec) => partSpecSupplierDraftId(spec) ?? []),
+    ...companyPartDraftIds,
+  ])
   await applyBatchSettingsIntent(
     c,
     { batchId: b.id, ...binding },
     change,
-    batchContext,
+    { batchContext, namedByParts },
     nextRevision,
   )
 }
@@ -1523,7 +1535,9 @@ function identifyingChoice(choice: CaptureSnapshotDto['parts'][number]['choice']
     manufacturer: manufacturer
       ? [pkOf(manufacturer.company) ?? referenceKey(manufacturer.company), manufacturer.mpn]
       : null,
-    supplier: supplier ? [supplier.company.pk, supplier.sku] : null,
+    supplier: supplier
+      ? [pkOf(supplier.company) ?? referenceKey(supplier.company), supplier.sku]
+      : null,
     name: manufacturer || supplier ? null : name,
   }
 }

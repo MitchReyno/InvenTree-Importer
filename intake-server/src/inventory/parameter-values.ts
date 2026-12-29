@@ -6,20 +6,22 @@ export interface TemplateValues {
   checkbox: boolean
   /** The values it takes; empty when it takes any. */
   choices: string[]
+  /** What it is measured in; null when it isn't. */
+  units: string | null
   /** Its choices come from a selection list, which the template's own read doesn't give. */
   selectionList: boolean
 }
 
 /** Why InvenTree wouldn't store a value exactly as approved. */
-export type ValueRefusal = 'text' | 'checkbox' | 'choices' | 'selection_list'
+export type ValueRefusal = 'text' | 'checkbox' | 'choices' | 'units' | 'selection_list'
 
 /** A template detail's rules, or null when it doesn't state them. */
 export function templateValues(row: Record<string, unknown>): TemplateValues | null {
-  const { checkbox, choices, selectionlist } = row
+  const { checkbox, choices, units, selectionlist } = row
   if (typeof checkbox !== 'boolean' || (choices !== null && typeof choices !== 'string')) {
     return null
   }
-  if (selectionlist === undefined) {
+  if (selectionlist === undefined || (units !== null && typeof units !== 'string')) {
     return null
   }
   return {
@@ -29,6 +31,7 @@ export function templateValues(row: Record<string, unknown>): TemplateValues | n
       .split(',')
       .map((choice) => choice.trim())
       .filter((choice) => choice !== ''),
+    units: units || null,
     selectionList: selectionlist !== null,
   }
 }
@@ -39,10 +42,21 @@ export function storesExactly(text: string) {
 }
 
 /**
+ * Whether `Parameter.clean` refuses a value (common/models.py in InvenTree 1.7.8): it takes only a
+ * listed choice, in the same case, and one it can convert to the template's units. Its conversion
+ * isn't repeated here, so only a value with no number is known not to convert.
+ * TODO(#1380): a value with a number that doesn't convert, such as `5 typ`, isn't caught here.
+ */
+function cleanRefusal({ choices, units }: TemplateValues, value: string) {
+  if (choices.length > 0 && !choices.includes(value)) {
+    return 'choices'
+  }
+  return units !== null && !/\p{N}/u.test(value) ? 'units' : null
+}
+
+/**
  * Why a template wouldn't store a value as approved, or null. `Parameter.save` rewrites a
- * checkbox's value to `True` or `False`, and `Parameter.clean` takes only a listed choice, in the
- * same case (common/models.py in InvenTree 1.5.0).
- * TODO(#1380): a value the template's units can't convert isn't caught here.
+ * checkbox's value to `True` or `False` (common/models.py in InvenTree 1.7.8).
  */
 export function valueRefusal(template: TemplateValues, value: string): ValueRefusal | null {
   if (!storesExactly(value)) {
@@ -54,7 +68,7 @@ export function valueRefusal(template: TemplateValues, value: string): ValueRefu
   if (template.checkbox) {
     return value === 'True' || value === 'False' ? null : 'checkbox'
   }
-  return template.choices.length === 0 || template.choices.includes(value) ? null : 'choices'
+  return cleanRefusal(template, value)
 }
 
 /** The words InvenTree reads as each of a checkbox's values (`str2bool`, InvenTree/helpers.py). */
@@ -75,6 +89,19 @@ export function holdsValue(parameter: Record<string, unknown>, sent: string) {
   }
   const checkbox = (template as { checkbox?: unknown } | null | undefined)?.checkbox === true
   return checkbox && (CHECKBOX_WORDS.get(data) ?? []).includes(sent.toLowerCase())
+}
+
+/**
+ * Why a template wouldn't take the value of a new parameter, or null. Any word InvenTree reads will
+ * do for a checkbox.
+ * TODO(#1596): a selection list's choices and a rule that values are unique aren't checked.
+ */
+export function newValueRefusal(template: TemplateValues, value: string) {
+  if (template.checkbox) {
+    const words = [...CHECKBOX_WORDS.values()].flat()
+    return words.includes(value.toLowerCase()) ? null : 'checkbox'
+  }
+  return cleanRefusal(template, value)
 }
 
 /** Whether InvenTree keeps this new parameter value as it is, before its template's own rules. */

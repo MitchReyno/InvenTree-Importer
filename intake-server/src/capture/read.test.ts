@@ -63,6 +63,24 @@ describe('capture-read', () => {
     assert.deepEqual(await location({ model: 'location', pk: '12' }), { label: 'Drawer' })
   })
 
+  test('a parameter template is read with the values it takes, when InvenTree says', async () => {
+    const read = (rules: object) => {
+      const row = { pk: 2, name: 'Resistance', model_type: null, enabled: true, ...rules }
+      const reader = captureRead(async () => new Response(JSON.stringify(row)))
+      return reader({ model: 'parameter_template', pk: '2' })
+    }
+    const base = {
+      label: 'Resistance',
+      mapping: { kind: 'parameter_template' as const, model_type: null, enabled: true },
+    }
+    const rules = { checkbox: false, choices: '', units: 'ohm', selectionlist: null }
+    assert.deepEqual(await read(rules), {
+      ...base,
+      templateValues: { checkbox: false, choices: [], units: 'ohm', selectionList: false },
+    })
+    assert.deepEqual(await read({}), base)
+  })
+
   test('a refused answer whose body has already failed keeps the upstream status in its log record', async (t) => {
     const log = captureLogs(t)
     const body = new ReadableStream({

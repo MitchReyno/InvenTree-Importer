@@ -3,7 +3,6 @@ import type {
   MatchBindingDto,
   MatchCandidateDto,
   MatchKeyDto,
-  MatchIdentityDto,
 } from '@invimport/contracts'
 import { canonicalRecord } from '@invimport/contracts/json'
 import { testId } from '@invimport/contracts/testing'
@@ -240,28 +239,7 @@ export function fakeMatchBatch() {
         match: 'JOIN public.capture_lot l ON l.id=$2',
         reply: ([, lot]) => (state.stable.has(lot) ? [{ id: state.stable.get(lot) }] : []),
       },
-      // `selectRequestOf`, `selectRequestBytes`, `selectSearchResult` and `selectOpenQuestionRequest`
-      {
-        match: "::jsonb->'identity')-'notes'=$2::jsonb",
-        reply: ([lot_id, identity]) =>
-          claim
-            .find('processing_match_search', { lot_id })
-            .filter(({ request_bytes }) => {
-              const { notes: _notes, ...searched } = (
-                JSON.parse(String(request_bytes)) as { identity: MatchIdentityDto }
-              ).identity
-              return canonicalRecord(searched) === canonicalRecord(JSON.parse(String(identity)))
-            })
-            .slice(-1),
-      },
-      {
-        match:
-          /^SELECT (request_bytes|result_bytes,result_digest) FROM public\.processing_match_search/,
-        reply: ([lot_id, generation]) =>
-          claim
-            .find('processing_match_search', { lot_id })
-            .filter((row) => String(row.generation) === generation),
-      },
+      // `selectOpenQuestionRequest`
       {
         match: 'SELECT q.binding, q.generation::text AS generation, s.request_bytes',
         reply: ([id]) =>

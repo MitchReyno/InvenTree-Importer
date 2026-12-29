@@ -369,6 +369,7 @@ export function changedLots(before: CaptureSnapshotDto, after: CaptureSnapshotDt
       capture.stock.defaults,
       capture.defaults,
       capture.catalogue_drafts,
+      capture.reference_drafts,
     ])
 
   const was = new Map(before.lots.map((lot) => [lot.id, facts(before, lot)]))

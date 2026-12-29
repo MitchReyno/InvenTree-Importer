@@ -21,6 +21,7 @@ import {
 } from './batch-defaults.service.ts'
 import { pathId, commandKey } from '#/api/request.ts'
 import { bootstrap, type DevConfig } from '#/config.ts'
+import type { TemplateValues } from '#/inventory/parameter-values.ts'
 import { captureService, type CaptureHooks } from './capture.service.ts'
 import { CaptureError, CaptureFailed, FieldQuestionChangedError, fail } from './model.ts'
 import type { CatalogueReader } from './catalogue.ts'
@@ -34,6 +35,8 @@ export type CaptureRead = (operation: CaptureReadOperation) => Promise<{
   path?: string
   structural?: boolean
   partIdentity?: { category_id: string; tags?: string[] }
+  /** What a parameter template restricts its values to, when InvenTree said. */
+  templateValues?: TemplateValues
 }>
 
 const catalogueModel = (request: FastifyRequest): CatalogueModelDto => {

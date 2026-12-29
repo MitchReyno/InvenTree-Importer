@@ -20,7 +20,7 @@ import { bindingContinues, effectiveMatch, stageModeOf } from './modes.service.t
 import { notifyRevision } from '#/processing/currentness.service.ts'
 import { currentBinding, readMatch, sameBinding, type MatchRow } from './state.service.ts'
 import { ownProposalsCount } from '#/processing/reads.service.ts'
-import { lockStageJob } from './stage-work.repository.ts'
+import { stageJob, type StageJob } from './stage-work.service.ts'
 
 const STAGES: readonly MatchStage[] = ['research', 'images']
 /** Attempt states that end a stage's work; anything else is still the stage's current work. */
@@ -33,37 +33,6 @@ export async function stageSettings(client: PoolClient, config: ProcessingConfig
     return undefined
   }
   return readAgentSettings(client, config, false)
-}
-
-interface StageJob {
-  grouped: boolean
-  jobId: string
-  attemptId: string
-  attemptState: string
-  inputBytes: Buffer
-  inputDigest: Buffer
-  turnCount: string | null
-}
-
-async function stageJob(client: PoolClient, batchId: string, lotId: string, stage: MatchStage) {
-  const rows = await lockStageJob(client, batchId, lotId, stage)
-  const row = rows.rows[0]
-  if (!row) {
-    return undefined
-  }
-  if (!row.attempt_id || !row.manifest_bytes || !row.manifest_digest) {
-    return { state: row.job_state }
-  }
-  const work = {
-    grouped: row.grouped,
-    jobId: row.job_id,
-    attemptId: row.attempt_id,
-    attemptState: row.attempt_state,
-    inputBytes: row.manifest_bytes,
-    inputDigest: row.manifest_digest,
-    turnCount: row.turn_count,
-  } satisfies StageJob
-  return { state: row.job_state, work }
 }
 
 /** What the stage's current work was sealed with, and the mode it has applied since. */

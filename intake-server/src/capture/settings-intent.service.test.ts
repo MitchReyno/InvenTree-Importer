@@ -1,4 +1,4 @@
-import type { CaptureBatchSettingsChangeDto, CaptureContextRecordDto } from '@invimport/contracts'
+import { MAX_REFERENCE_DRAFTS, type CaptureBatchSettingsChangeDto } from '@invimport/contracts'
 import { testId } from '@invimport/contracts/testing'
 import type { PoolClient } from 'pg'
 import { assert, describe, expect, test } from 'vitest'
@@ -185,8 +185,14 @@ function settings({ manufacturer }: { manufacturer?: string } = {}) {
     notes,
     intents,
     contexts,
-    apply: (value: Change, version: string, context?: CaptureContextRecordDto) =>
-      applyBatchSettingsIntent(client, owner, value, context, version),
+    apply: (value: Change, version: string, namedByParts: string[] = []) =>
+      applyBatchSettingsIntent(
+        client,
+        owner,
+        value,
+        { batchContext: undefined, namedByParts: new Set(namedByParts) },
+        version,
+      ),
   }
 }
 
@@ -242,6 +248,28 @@ describe('settings-intent.service', () => {
       store.drafts.map((row) => row.retired),
       [false, true, false],
     )
+  })
+
+  test('a supplier a Part names is kept while the settings leave it out, and retired after', async () => {
+    const store = settings()
+    await store.apply(change({ drafts: [company('Acme')] }), '2')
+    await store.apply(change(), '3', [COMPANY])
+    assert.deepEqual(
+      (await readReferenceDrafts(store.client, BATCH)).map((draft) => [draft.kind, draft.version]),
+      [['company', '2']],
+    )
+    // Those kept count towards the drafts a batch can hold.
+    const full = Array.from({ length: MAX_REFERENCE_DRAFTS }, (_, n) => ({
+      ...company(`Supplier ${n}`),
+      draft_id: testId('d', 100 + n),
+    }))
+    await expect(store.apply(change({ drafts: full }), '4', [COMPANY])).rejects.toMatchObject({
+      code: 'capture_capacity',
+    })
+    await store.apply(change({ drafts: full.slice(1) }), '4', [COMPANY])
+    assert.lengthOf(await readReferenceDrafts(store.client, BATCH), MAX_REFERENCE_DRAFTS)
+    await store.apply(change(), '5')
+    assert.isEmpty(await readReferenceDrafts(store.client, BATCH))
   })
 
   test('a removed note is a new version with no text', async () => {

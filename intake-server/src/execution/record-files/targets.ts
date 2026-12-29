@@ -184,11 +184,12 @@ export function lotsOfStep(plan: EffectsPlan, step: PlanStep): string[] {
   if (rule?.model === 'stockitem') {
     return [partSubjectId]
   }
-  // The batch has one new supplier, which all its lots came from.
-  if (kind === 'create_company') {
+  const supplier = plan.companies?.find((item) => item.draftId === partSubjectId)
+  // All the batch's lots came from its own new supplier.
+  if (kind === 'create_company' && !supplier?.onlyForParts) {
     return plan.operations.map((line) => line.operationKey)
   }
-  if (kind === 'create_manufacturer') {
+  if (kind === 'create_manufacturer' || kind === 'create_company') {
     const users = plan.effects.filter((item) => item.dependencies.includes(operationKey))
     return linesOf(plan, (line) =>
       users.some((user) => same(partOf(plan, user), line.part, line.partOperationKey)),

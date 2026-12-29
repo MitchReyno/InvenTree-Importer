@@ -498,7 +498,7 @@ export function manufacturerClash(batch: CaptureSnapshotDto, name: string) {
     (draft) => draft.kind === 'company' && companyDraftKey(draft.value.name) === key,
   )
   return supplier
-    ? `${name} is already a new supplier in Batch settings, and InvenTree keeps one company per name. Use one company for both, or rename one.`
+    ? `${name} is already a new supplier in this batch, and InvenTree keeps one company per name. Use one company for both, or rename one.`
     : undefined
 }
 

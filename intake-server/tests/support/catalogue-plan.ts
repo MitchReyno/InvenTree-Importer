@@ -9,6 +9,7 @@ import {
 import {
   logicalEffectKey,
   partSpecDigest,
+  type CompanyBinding,
   type PartBinding,
   type RecordPrior,
 } from '#/execution/effects/effects-plan.ts'
@@ -136,6 +137,8 @@ export interface CatalogueRecords {
   partPrior?: RecordPrior
   /** Another Part of the batch, whose create a later round may still make. */
   subjectId?: string
+  /** The plan's new suppliers. */
+  companies?: CompanyBinding[]
   /** Moves the stock line to another key, as each approval of a source must. */
   lines?: number
 }
@@ -181,7 +184,7 @@ export function cataloguePlan(records: CatalogueRecords = {}) {
       parts: [binding],
       partAttachments: [],
       locations: [],
-      companies: [],
+      companies: records.companies ?? [],
       catalogue,
       operations: [
         {

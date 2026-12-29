@@ -1,9 +1,10 @@
 import type { UseQueryResult } from '@tanstack/react-query'
-import type {
-  BatchRecordDto,
-  CaptureSnapshotDto,
-  RecordExistingValuesDto,
-  RecordTypeDto,
+import {
+  supplierDraft,
+  type BatchRecordDto,
+  type CaptureSnapshotDto,
+  type RecordExistingValuesDto,
+  type RecordTypeDto,
 } from '@invimport/contracts'
 import type { ExistingValuesState } from '#/records/useBatchRecords'
 import { DESCRIPTION_LIMIT, DescriptionField, SourceChip } from '#/components/ui'
@@ -83,8 +84,11 @@ function existingDescription(
   }
 }
 
-/** The description entered with a new location in Capture, for its draft's record. */
+/** The description entered with a new location or supplier in Capture, for its draft's record. */
 function draftDescription(batch: CaptureSnapshotDto, record: BatchRecordDto) {
+  if (record.supplier_draft) {
+    return supplierDraft(batch, record.supplier_draft.draft_id)?.value.description
+  }
   if (!record.key.startsWith(DRAFT_LOCATION_PREFIX)) {
     return undefined
   }
@@ -105,7 +109,7 @@ type Props = {
 
 /**
  * A record's description other than a new Part's, which its editor owns: InvenTree's own text for
- * a mapped record, the text entered with a new location, or a disabled field where the app cannot
+ * a mapped record, the text entered with a new location or supplier, or a disabled field where the app cannot
  * store one yet or the read did not provide it. Stock items and tags have none.
  */
 export function RecordDescription({ batch, record, existing }: Props) {
@@ -175,7 +179,7 @@ export function RecordDescription({ batch, record, existing }: Props) {
           tone="user"
           field={label}
           value={entered || 'No description'}
-          why="Entered with this new location in Capture."
+          why={`Entered with this new ${record.supplier_draft ? 'supplier' : 'location'} in Capture.`}
         />
       }
     />

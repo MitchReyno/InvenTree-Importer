@@ -9,10 +9,14 @@ import {
   draftDependants,
   mappedPartSpec,
   partSpecDraftIds,
+  partSpecSupplierDraftId,
   planCatalogueDraftUpdate,
+  supplierDraftsInUse,
   validate,
   type CaptureCatalogueDraftRecordDto,
   type CapturePartSpecDto,
+  type CaptureReferenceDraftRecordDto,
+  type CaptureSettingsIntentDto,
   type CatalogueDraftDto,
 } from './index.ts'
 
@@ -266,12 +270,14 @@ const drafts = [
   manufacturer(53, 'GCT'),
 ]
 
+const none = { reference_drafts: [] }
+
 test('a Part names drafts by identity; a link must pair its parameter’s template with the Part’s category', () => {
-  checkPartSpecDrafts(draftSpec(), drafts)
+  checkPartSpecDrafts(draftSpec(), drafts, none)
   assert.deepEqual(partSpecDraftIds(draftSpec()), [id(50), id(51), id(52), id(53)])
   assert.strictEqual(mappedPartSpec(draftSpec()), null)
   refusal(
-    () => checkPartSpecDrafts(draftSpec({ category: mapped(901, 'category') }), drafts),
+    () => checkPartSpecDrafts(draftSpec({ category: mapped(901, 'category') }), drafts, none),
     'parameter_category_incompatible',
   )
   refusal(
@@ -279,6 +285,7 @@ test('a Part names drafts by identity; a link must pair its parameter’s templa
       checkPartSpecDrafts(
         draftSpec(),
         drafts.filter((draft) => draft.draft_id !== id(53)),
+        none,
       ),
     'catalogue_draft_reference_invalid',
   )
@@ -296,6 +303,7 @@ test('a Part names drafts by identity; a link must pair its parameter’s templa
           ],
         }),
         drafts,
+        none,
       ),
     'parameter_category_incompatible',
   )
@@ -305,12 +313,21 @@ test('a Part names drafts by identity; a link must pair its parameter’s templa
   )
 })
 
+const supplier = (n: number, name: string) =>
+  ({
+    draft_id: id(n),
+    kind: 'company',
+    value: { name, description: '', also_manufacturer: false, logo: null },
+    ...provenance,
+  }) as CaptureReferenceDraftRecordDto
+const newSupplier = (n: number) => ({ draft_id: id(n), kind: 'company' as const })
 const partId = id(10)
 const snapshotWith = (spec: CapturePartSpecDto) => ({
   parts: [{ id: partId, choice: { mode: 'create', spec } }],
   lots: [{ id: id(100), part_subject_id: partId, retired: false }],
   observations,
   catalogue_drafts: drafts,
+  reference_drafts: [supplier(60, 'Rockby')],
 })
 const mappedSpec = (): CapturePartSpecDto => ({
   name: 'Resistor',
@@ -362,6 +379,76 @@ test('choosing a draft needs the base it was chosen from, and is refused once th
         },
       }),
     'catalogue_draft_reference_invalid',
+  )
+})
+
+test('a Part’s supplier may be one of the batch’s new suppliers, and no other draft', () => {
+  const spec = { ...mappedSpec(), supplier: { company: newSupplier(60), sku: 'S-1' } }
+  validate('CapturePartSpec', spec)
+  // A plan before `/5` can't hold it, and it isn't one of the catalogue drafts.
+  assert.strictEqual(mappedPartSpec(spec), null)
+  assert.deepEqual(partSpecDraftIds(spec), [])
+  assert.strictEqual(partSpecSupplierDraftId(spec), id(60))
+  assert.strictEqual(partSpecSupplierDraftId(mappedSpec()), null)
+  assert.throws(() =>
+    validate('CapturePartSpec', {
+      ...spec,
+      supplier: { company: draftRef(53, 'manufacturer'), sku: 'S-1' },
+    }),
+  )
+
+  const choose = (draftId: number, base: CapturePartSpecDto['supplier'] | undefined) =>
+    applyRecordChange(snapshotWith(mappedSpec()), {
+      kind: 'record',
+      target: { kind: 'supplier_part', part_subject_id: partId },
+      operation: {
+        op: 'set_sku',
+        company: newSupplier(draftId),
+        sku: 'S-1',
+        ...(base === undefined ? {} : { base }),
+      },
+    })
+  assert.deepEqual(choose(60, null).specs.get(partId)!.supplier, spec.supplier)
+  refusal(() => choose(60, undefined), 'record_base_missing')
+  refusal(() => choose(60, spec.supplier), 'record_field_changed')
+  refusal(() => choose(61, null), 'supplier_draft_missing')
+  refusal(
+    () => checkPartSpecDrafts(spec, [], { reference_drafts: [supplier(61, 'Mouser')] }),
+    'supplier_draft_missing',
+  )
+})
+
+test('the suppliers in use are the one the settings choose and those the Parts name, once each', () => {
+  const drafts = [60, 61, 62].map((n) => supplier(n, `Supplier ${n}`))
+  const using = (...named: number[]) => ({
+    reference_drafts: drafts,
+    parts: named.map((n) => ({
+      choice: {
+        mode: 'create',
+        spec: { ...mappedSpec(), supplier: { company: newSupplier(n), sku: 'S-1' } },
+      },
+    })),
+  })
+  const settings = (selection: object, absent = false) => ({
+    value: { supplier: { absent, selection } } as unknown as CaptureSettingsIntentDto,
+  })
+  const inUse = (snapshot: Parameters<typeof supplierDraftsInUse>[0]) =>
+    supplierDraftsInUse(snapshot).map((draft) => draft.draft_id)
+  const chosen = { mode: 'draft', draft_id: id(60) }
+  assert.deepEqual(inUse({ ...using(61, 60, 61), settings_intent: settings(chosen) }), [
+    id(60),
+    id(61),
+  ])
+  assert.deepEqual(inUse({ ...using(61), settings_intent: null }), [id(61)])
+  assert.deepEqual(inUse({ ...using(), settings_intent: settings(chosen, true) }), [])
+  assert.deepEqual(inUse({ ...using(), settings_intent: settings({ mode: 'unset' }) }), [])
+  // One no longer kept is not offered.
+  assert.deepEqual(inUse({ ...using(63), settings_intent: null }), [])
+  // An existing Part's supplier part is chosen outside the snapshot.
+  const forExisting = supplierDraftsInUse({ ...using(61), settings_intent: null }, [id(60), id(61)])
+  assert.deepEqual(
+    forExisting.map(({ draft_id }) => draft_id),
+    [id(61), id(60)],
   )
 })
 

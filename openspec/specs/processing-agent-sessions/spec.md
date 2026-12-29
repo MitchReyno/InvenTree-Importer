@@ -2504,6 +2504,50 @@ Every surface that says how a session continues SHALL render only the continuati
 - **WHEN** a lot's page or drawer is shown
 - **THEN** its message box says only that the session isn't reading this lot's messages, and its advice says no lot can take a message until Match clears one, naming no lot to send from
 
+### Requirement: A brief database failure doesn't end a turn or stop the worker
+
+A host inbox read, or a step of the session worker's loop that doesn't handle its own failures, that fails with a database timeout, a lost connection or a conflict SHALL be tried again at its next poll or pass, and SHALL count as failed only once such failures have come five in a row over at least a minute. Any other failure SHALL count at once. A failed step SHALL NOT hold up the pass's other steps. A read tried again SHALL neither lose an item nor give one twice, also when the connection was lost after its commit. Losing the supervisor lock SHALL stop the worker at once. A worker that fails once it is ready SHALL stop with `session_agent_failed`, unless the failure has a code of its own, and never with `session_agent_startup_refused`.
+
+#### Scenario: One slow inbox read
+
+- **GIVEN** a running turn whose inbox read runs past the database's statement timeout
+- **WHEN** the next poll reads the inbox
+- **THEN** the turn is still running, and is given any item waiting there
+
+#### Scenario: A commit whose answer is lost
+
+- **GIVEN** a running turn whose inbox read commits and then loses its connection before the answer comes
+- **WHEN** the next poll reads the inbox
+- **THEN** that read's item is still waiting, and the turn is given it once, in its place by the usual order, unless it was acknowledged, withdrawn or held meanwhile
+
+#### Scenario: A worker step times out
+
+- **GIVEN** a session worker with turns running
+- **WHEN** a step of its loop can't get a database connection in time
+- **THEN** the worker keeps its turns running and tries the step again on its next pass
+
+#### Scenario: Failures last
+
+- **GIVEN** a dispatch or wake step of the worker's loop that has timed out on every pass, at least four times and for over a minute
+- **WHEN** it times out again
+- **THEN** the worker stops with `session_agent_failed`
+
+### Requirement: A cancelled turn stops even when the database can't be read
+
+A running turn SHALL stop once its attempt is read as no longer running. A state read that fails with a database timeout, a lost connection or a conflict, or that has no answer within 10 seconds, SHALL be tried again, and SHALL stop the turn only once such failures have come five in a row over at least a minute. Any other failure SHALL stop the turn at once. A cancelled turn SHALL be told to stop within 91 seconds of its cancel, and from the cancel on SHALL have no inbox item read for it, publish nothing and acknowledge nothing. An item already read when the cancel commits MAY still reach the CLI, and stays unacknowledged. A turn stopped because its state couldn't be read SHALL log the error and settle as a cancelled one would, and where that is as `agent_cancelled`, the failure SHALL have a cause. A turn that completes anyway, an unconfirmed worker, a deadline and a worker stop SHALL settle as before.
+
+#### Scenario: One slow state read
+
+- **GIVEN** a running turn whose state read runs past the database's statement timeout
+- **WHEN** the next read finds the attempt running
+- **THEN** the turn is still running
+
+#### Scenario: Cancelled while the state can't be read
+
+- **GIVEN** a running turn whose state reads all time out
+- **WHEN** the operator cancels it, and its next inbox read or tool call reaches the database
+- **THEN** it is given nothing, its tool call is refused, and it settles as cancelled
+
 ### Requirement: A delivery failure doesn't replace an earlier result
 
 A turn's failure SHALL be the first recorded by the provider's output, the CLI process or the delivery. A failed host inbox read SHALL NOT count after a success. For Claude, a success SHALL NOT end the checks on later output and exit, and a refused write SHALL be `agent_delivery_failed` unless it waits for the CLI's exit, also when it is refused after delivery has stopped. Codex SHALL keep its teardown after a success. Cancellation, deadlines and worker stops SHALL settle as before.
@@ -2980,7 +3024,13 @@ An idle session SHALL be woken by `override` and `value` notices, which include 
 
 ### Requirement: A steered item is acknowledged only once the agent could see it
 
-An inbox item steered into a running turn SHALL count as acknowledged only once the agent could see it: the provider showed it to the model in that turn, or a later tool call or `read_inbox` in that turn followed it. An item the provider accepted but never showed SHALL stay pending and be given again.
+An inbox item steered into a running turn SHALL count as acknowledged only once the agent could see it: the provider showed it to the model in that turn, or a later tool call or `read_inbox` in that turn followed it. An item the provider accepted but never showed SHALL stay pending and be given again. A finished turn SHALL acknowledge each inbox only up to its first item that doesn't count, passing over any the session acknowledged itself. That item and those after it SHALL stay pending and be given again.
+
+#### Scenario: A refused item before an accepted one
+
+- **GIVEN** a running turn whose provider refused one steered item, then accepted a later one from the same inbox
+- **WHEN** the turn finishes without the session having read the inbox itself
+- **THEN** neither is acknowledged, and the next turn is given both, in order
 
 #### Scenario: An override steered mid-turn
 

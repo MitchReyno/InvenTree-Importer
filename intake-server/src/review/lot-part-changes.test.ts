@@ -8,6 +8,7 @@ import { lotPartChanges } from './lot-part-changes.ts'
 const LOT = testId('a', 1)
 const PART = testId('a', 11)
 const DRAFT = testId('d', 6)
+const SELLER = testId('d', 7)
 const MOUSER = testId('c', 1)
 
 function snapshot(choice: unknown = { mode: 'set', value: { pk: '144' } }) {
@@ -16,6 +17,7 @@ function snapshot(choice: unknown = { mode: 'set', value: { pk: '144' } }) {
     parts: [{ id: PART, choice }],
     observations: [{ id: MOUSER, label: 'Mouser' }],
     catalogue_drafts: [{ draft_id: DRAFT, kind: 'manufacturer', value: { name: 'Acme' } }],
+    reference_drafts: [{ draft_id: SELLER, kind: 'company', value: { name: 'Rockby' } }],
   } as unknown as CaptureSnapshotDto
 }
 
@@ -58,6 +60,14 @@ describe('lot-part-changes', () => {
         { role: 'supplier', company: { pk: '72' }, name: 'Mouser', number: 'SKU-1' },
       ],
     })
+  })
+
+  test('a new supplier is named as the batch names it', () => {
+    const company = { draft_id: SELLER, kind: 'company' as const }
+    const added = chosen({ choice: { company, number: 'R-1' } })
+    assert.deepEqual(lotPartChanges(snapshot(), LOT, [], [added])?.companies, [
+      { role: 'supplier', company: { draft_id: SELLER }, name: 'Rockby', number: 'R-1' },
+    ])
   })
 
   test('fills, and what was confirmed for another lot or Part, change nothing', () => {

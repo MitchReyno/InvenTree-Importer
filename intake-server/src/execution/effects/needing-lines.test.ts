@@ -1,6 +1,7 @@
 import { assert, describe, test } from 'vitest'
 import { cataloguePlan } from '#test/support/catalogue-plan.ts'
 import { everyEffectPlan } from '#test/support/effects-run-plan.ts'
+import { suppliedPlan } from '#test/support/new-supplier.ts'
 import { changesPlan, everyChange } from '#test/support/existing-part-changes.ts'
 import { existingPartChangeKey } from './existing-part-changes.ts'
 import type { EffectsPlan } from './effects-plan.ts'
@@ -52,6 +53,13 @@ describe('needing-lines', () => {
     for (const key of [catalogueCreateKey(DRAFTS.acme), ...changes.map(existingPartChangeKey)]) {
       assert.deepEqual(lines(changed, key), line)
     }
+  })
+
+  test('a new supplier goes with the lines whose Part names it, or every line of its batch', () => {
+    const { plan, keys } = suppliedPlan()
+    assert.deepEqual(lines(plan, keys.createCompany), [keys.stock])
+    const batch = suppliedPlan({}).plan
+    assert.deepEqual(lines(batch, keys.createCompany), [keys.stock, keys.otherStock])
   })
 
   test('a manufacturer part’s datasheets go with the lines of the Part it is on', () => {

@@ -1,3 +1,4 @@
+import { isBriefDatabaseFailure } from '#/db/brief-failures.ts'
 import { keyedFailureRun, type KeyedFailureRun } from '#/events/failure-run.ts'
 
 /**
@@ -35,39 +36,13 @@ export function isWriterWait(value: unknown): value is WriterWait {
   return typeof value === 'string' && WRITER_WAITS.has(value)
 }
 
-/** Node socket failures: the database or the path to it is down for now. */
-const SOCKET_CODES = new Set([
-  'ECONNREFUSED',
-  'ECONNRESET',
-  'ETIMEDOUT',
-  'EPIPE',
-  'EHOSTUNREACH',
-  'ENETUNREACH',
-  'EAI_AGAIN',
-])
-
 /**
- * PostgreSQL states that pass by themselves or that the operator puts right:
- * - connection exceptions (class 08) and a refused login (class 28), which a runner restarted with
- *   corrected configuration resumes;
- * - insufficient resources (class 53), such as too many connections or a full disk;
- * - a serialization failure or deadlock (40001, 40P01);
- * - the server shutting down or starting (57P01–57P03), or an idle session ended (57P05);
- * - a statement cancelled or over `statement_timeout` (57014) and a session idle in a transaction
- *   past `idle_in_transaction_session_timeout` (25P03), both set on every pool by `db/database.ts`;
- * - a lock not available (55P03), which a lock timeout or `NOWAIT` raises.
- * Anything else, such as a dropped database (57P04), an unknown commit (40003), a system or I/O
- * error (class 58) or an internal error (class XX), needs inspection and fails the dispatch.
+ * A refused login (class 28), which a runner restarted with corrected configuration resumes. It
+ * waits as a brief database failure does. Anything else, such as a dropped database (57P04), an
+ * unknown commit (40003), a system or I/O error (class 58) or an internal error (class XX), needs
+ * inspection and fails the dispatch.
  */
-const TRANSIENT_SQLSTATE =
-  /^(08[0-9A-Z]{3}|28[0-9A-Z]{3}|53[0-9A-Z]{3}|40001|40P01|57P0[1235]|57014|25P03|55P03)$/
-
-/** node-postgres's own messages for a connection it lost or could not open in time. */
-const LOST_CONNECTION_MESSAGES = new Set([
-  'Connection terminated unexpectedly',
-  'Connection terminated due to connection timeout',
-  'timeout exceeded when trying to connect',
-])
+const REFUSED_LOGIN = /^28[0-9A-Z]{3}$/
 
 /**
  * Sorts an attempt's failure: a wait, or `null` for one that won't pass by waiting. Only these
@@ -82,8 +57,7 @@ export function waitReason(error: unknown): DispatchWait | null {
   }
   const code = (error as { code?: unknown }).code
   const lostDatabase =
-    (typeof code === 'string' && (SOCKET_CODES.has(code) || TRANSIENT_SQLSTATE.test(code))) ||
-    LOST_CONNECTION_MESSAGES.has(error.message)
+    isBriefDatabaseFailure(error) || (typeof code === 'string' && REFUSED_LOGIN.test(code))
   return lostDatabase ? 'database_unavailable' : null
 }
 

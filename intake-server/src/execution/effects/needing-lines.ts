@@ -27,7 +27,8 @@ export function linesNeeding(plan: EffectsPlan, operationKey: string) {
   if (step && isStockStepKind(step.kind)) {
     return plan.operations.filter((line) => step.dependencies.includes(line.operationKey))
   }
-  if (step?.kind === 'create_company') {
+  const supplier = step && plan.companies?.find((item) => item.draftId === step.partSubjectId)
+  if (step?.kind === 'create_company' && !supplier?.onlyForParts) {
     return plan.operations
   }
   const reached = new Set([operationKey])

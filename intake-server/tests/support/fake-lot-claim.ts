@@ -1,4 +1,4 @@
-import type { MatchOutcomeDto, MatchPartCandidateDto } from '@invimport/contracts'
+import type { MatchIdentityDto, MatchOutcomeDto, MatchPartCandidateDto } from '@invimport/contracts'
 import { canonicalRecord } from '@invimport/contracts/json'
 import { examineIdentity } from '@invimport/contracts/testing'
 import type { Route } from '@invimport/test-kit/fake-pool'
@@ -229,6 +229,28 @@ export function fakeLotClaim({
           work
             .find('processing_match_search', { lot_id })
             .filter((row) => String(row.generation) === String(generation)),
+      },
+      // `selectRequestOf`, `selectRequestBytes` and `selectSearchResult`
+      {
+        match: "::jsonb->'identity')-'notes'=$2::jsonb",
+        reply: ([lot_id, identity]) =>
+          work
+            .find('processing_match_search', { lot_id })
+            .filter(({ request_bytes }) => {
+              const { notes: _notes, ...searched } = (
+                JSON.parse(String(request_bytes)) as { identity: MatchIdentityDto }
+              ).identity
+              return canonicalRecord(searched) === canonicalRecord(JSON.parse(String(identity)))
+            })
+            .slice(-1),
+      },
+      {
+        match:
+          /^SELECT (request_bytes|result_bytes,result_digest) FROM public\.processing_match_search/,
+        reply: ([lot_id, generation]) =>
+          work
+            .find('processing_match_search', { lot_id })
+            .filter((row) => String(row.generation) === generation),
       },
       // `selectLeadInput`: the batch has no lead, so Start asks whether Examine has yet to run
       { match: "WHERE j.batch_id=$1 AND j.stage='examine'", reply: () => [] },

@@ -73,6 +73,8 @@ const REFUSALS: Record<string, (part: string) => string> = {
   record_field_changed: (part) =>
     `“${part}” was saved since you started editing it. Load current values, then choose again.`,
   record_base_missing: () => 'This edit didn’t say what it was edited from.',
+  supplier_draft_missing: () =>
+    'That supplier is no longer one of this batch’s new ones. Reload, then choose again.',
   catalogue_draft_reference_invalid: () =>
     'That draft was retired or is another kind of record. Reload, then choose again.',
 }

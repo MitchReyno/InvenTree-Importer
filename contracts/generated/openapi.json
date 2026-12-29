@@ -12480,33 +12480,55 @@
                 ],
                 "properties": {
                   "company": {
-                    "additionalProperties": false,
-                    "type": "object",
-                    "required": [
-                      "observation_id",
-                      "target_context_id",
-                      "model",
-                      "pk"
-                    ],
-                    "properties": {
-                      "observation_id": {
-                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
-                        "type": "string"
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "type": "object",
+                        "required": [
+                          "observation_id",
+                          "target_context_id",
+                          "model",
+                          "pk"
+                        ],
+                        "properties": {
+                          "observation_id": {
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                            "type": "string"
+                          },
+                          "target_context_id": {
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                            "type": "string"
+                          },
+                          "model": {
+                            "const": "company",
+                            "type": "string"
+                          },
+                          "pk": {
+                            "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                            "format": "int64",
+                            "type": "string"
+                          }
+                        }
                       },
-                      "target_context_id": {
-                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
-                        "type": "string"
-                      },
-                      "model": {
-                        "const": "company",
-                        "type": "string"
-                      },
-                      "pk": {
-                        "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
-                        "format": "int64",
-                        "type": "string"
+                      {
+                        "additionalProperties": false,
+                        "type": "object",
+                        "required": [
+                          "draft_id",
+                          "kind"
+                        ],
+                        "properties": {
+                          "draft_id": {
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                            "type": "string"
+                          },
+                          "kind": {
+                            "const": "company",
+                            "type": "string"
+                          }
+                        }
                       }
-                    }
+                    ]
                   },
                   "sku": {
                     "minLength": 1,
@@ -14490,6 +14512,24 @@
                                     "type": "string"
                                   }
                                 }
+                              },
+                              {
+                                "additionalProperties": false,
+                                "type": "object",
+                                "required": [
+                                  "draft_id",
+                                  "kind"
+                                ],
+                                "properties": {
+                                  "draft_id": {
+                                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "const": "company",
+                                    "type": "string"
+                                  }
+                                }
                               }
                             ]
                           },
@@ -14560,6 +14600,24 @@
                                   },
                                   "kind": {
                                     "const": "manufacturer",
+                                    "type": "string"
+                                  }
+                                }
+                              },
+                              {
+                                "additionalProperties": false,
+                                "type": "object",
+                                "required": [
+                                  "draft_id",
+                                  "kind"
+                                ],
+                                "properties": {
+                                  "draft_id": {
+                                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "const": "company",
                                     "type": "string"
                                   }
                                 }
@@ -16665,33 +16723,55 @@
                 "type": "string"
               },
               "company": {
-                "additionalProperties": false,
-                "type": "object",
-                "required": [
-                  "observation_id",
-                  "target_context_id",
-                  "model",
-                  "pk"
-                ],
-                "properties": {
-                  "observation_id": {
-                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
-                    "type": "string"
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "observation_id",
+                      "target_context_id",
+                      "model",
+                      "pk"
+                    ],
+                    "properties": {
+                      "observation_id": {
+                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                        "type": "string"
+                      },
+                      "target_context_id": {
+                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                        "type": "string"
+                      },
+                      "model": {
+                        "const": "company",
+                        "type": "string"
+                      },
+                      "pk": {
+                        "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                        "format": "int64",
+                        "type": "string"
+                      }
+                    }
                   },
-                  "target_context_id": {
-                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
-                    "type": "string"
-                  },
-                  "model": {
-                    "const": "company",
-                    "type": "string"
-                  },
-                  "pk": {
-                    "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
-                    "format": "int64",
-                    "type": "string"
+                  {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "draft_id",
+                      "kind"
+                    ],
+                    "properties": {
+                      "draft_id": {
+                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                        "type": "string"
+                      },
+                      "kind": {
+                        "const": "company",
+                        "type": "string"
+                      }
+                    }
                   }
-                }
+                ]
               },
               "sku": {
                 "minLength": 1,
@@ -16712,33 +16792,55 @@
                     ],
                     "properties": {
                       "company": {
-                        "additionalProperties": false,
-                        "type": "object",
-                        "required": [
-                          "observation_id",
-                          "target_context_id",
-                          "model",
-                          "pk"
-                        ],
-                        "properties": {
-                          "observation_id": {
-                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
-                            "type": "string"
+                        "anyOf": [
+                          {
+                            "additionalProperties": false,
+                            "type": "object",
+                            "required": [
+                              "observation_id",
+                              "target_context_id",
+                              "model",
+                              "pk"
+                            ],
+                            "properties": {
+                              "observation_id": {
+                                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                "type": "string"
+                              },
+                              "target_context_id": {
+                                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                "type": "string"
+                              },
+                              "model": {
+                                "const": "company",
+                                "type": "string"
+                              },
+                              "pk": {
+                                "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                                "format": "int64",
+                                "type": "string"
+                              }
+                            }
                           },
-                          "target_context_id": {
-                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
-                            "type": "string"
-                          },
-                          "model": {
-                            "const": "company",
-                            "type": "string"
-                          },
-                          "pk": {
-                            "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
-                            "format": "int64",
-                            "type": "string"
+                          {
+                            "additionalProperties": false,
+                            "type": "object",
+                            "required": [
+                              "draft_id",
+                              "kind"
+                            ],
+                            "properties": {
+                              "draft_id": {
+                                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                "type": "string"
+                              },
+                              "kind": {
+                                "const": "company",
+                                "type": "string"
+                              }
+                            }
                           }
-                        }
+                        ]
                       },
                       "sku": {
                         "minLength": 1,
@@ -18812,6 +18914,19 @@
               }
             }
           },
+          "supplier_draft": {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "draft_id"
+            ],
+            "properties": {
+              "draft_id": {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                "type": "string"
+              }
+            }
+          },
           "catalogue_unapplied": {
             "const": true,
             "type": "boolean"
@@ -20095,6 +20210,24 @@
                             },
                             "kind": {
                               "const": "manufacturer",
+                              "type": "string"
+                            }
+                          }
+                        },
+                        {
+                          "additionalProperties": false,
+                          "type": "object",
+                          "required": [
+                            "draft_id",
+                            "kind"
+                          ],
+                          "properties": {
+                            "draft_id": {
+                              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                              "type": "string"
+                            },
+                            "kind": {
+                              "const": "company",
                               "type": "string"
                             }
                           }

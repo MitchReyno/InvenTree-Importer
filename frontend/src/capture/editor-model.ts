@@ -1,8 +1,9 @@
-import type {
-  CaptureAssignedLocationChangeDto,
-  CaptureEditDto,
-  CaptureLotContextDto,
-  CapturePartSpecDto,
+import {
+  supplierDraft,
+  type CaptureAssignedLocationChangeDto,
+  type CaptureEditDto,
+  type CaptureLotContextDto,
+  type CapturePartSpecDto,
 } from '@invimport/contracts'
 import type { Snapshot, Quantity, Reference } from './types'
 
@@ -53,7 +54,7 @@ export function captureEditorDefaults(batch: Snapshot, selected: string): Captur
       })) ?? [],
     manufacturerId: spec?.manufacturer ? referenceChoice(spec.manufacturer.company) : '',
     mpn: spec?.manufacturer?.mpn ?? '',
-    supplierId: spec?.supplier?.company.observation_id ?? '',
+    supplierId: spec?.supplier ? referenceChoice(spec.supplier.company) : '',
     sku: spec?.supplier?.sku ?? '',
     tags: spec?.tags.join(', ') ?? '',
     label: lot?.label ?? part?.label ?? '',
@@ -136,9 +137,18 @@ export function partSpecFromValues(
   >(id: string, kind: K) {
     const draftId = id.slice('draft:'.length)
     if (!batch.catalogue_drafts.some((item) => item.draft_id === draftId && item.kind === kind)) {
-      throw new Error('A draft this Part used was retired. Choose another record before saving.')
+      throw new Error(DRAFT_RETIRED)
     }
     return { draft_id: draftId, kind }
+  }
+
+  /** The same for a new supplier, which the batch's settings hold. */
+  function draftedSupplier(id: string) {
+    const draftId = id.slice('draft:'.length)
+    if (!supplierDraft(batch, draftId)) {
+      throw new Error(DRAFT_RETIRED)
+    }
+    return { draft_id: draftId, kind: 'company' as const }
   }
 
   function reference<
@@ -179,7 +189,12 @@ export function partSpecFromValues(
         }
       : null,
     supplier: values.supplierId
-      ? { company: reference(values.supplierId, 'company'), sku: values.sku }
+      ? {
+          company: draftChoice(values.supplierId)
+            ? draftedSupplier(values.supplierId)
+            : reference(values.supplierId, 'company'),
+          sku: values.sku,
+        }
       : null,
     tags: values.tags
       .split(',')
@@ -187,5 +202,7 @@ export function partSpecFromValues(
       .filter(Boolean),
   }
 }
+
+const DRAFT_RETIRED = 'A draft this Part used was retired. Choose another record before saving.'
 
 const draftChoice = (id: string) => id.startsWith('draft:')

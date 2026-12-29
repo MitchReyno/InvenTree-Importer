@@ -6,14 +6,17 @@ import { SavingContext } from '#/context'
 import {
   DIGIKEY,
   DRAFT_MAKER,
+  DRAFT_SUPPLIER,
   LOT_1,
   VISHAY,
   YAGEO,
   holdings,
   makerPart,
   partBatch,
+  withNewSupplier,
   type PartChange,
 } from '#/test/existing-part'
+import { pickerText } from '#/test/picker'
 import { render } from '#/test/render'
 import type { HeldCompanyPart, PartRole } from '#/records/part-holdings'
 import { CompanyPartEditor } from './CompanyPartEditor'
@@ -28,12 +31,21 @@ type View = {
   save?: Save
   ready?: boolean
   claim?: LotRoundDto
+  batch?: typeof partBatch
 }
 
-function editor({ role = 'manufacturer', change, rows = makers, save, ready = true, claim }: View) {
+function editor({
+  role = 'manufacturer',
+  change,
+  rows = makers,
+  save,
+  ready = true,
+  claim,
+  batch = partBatch,
+}: View) {
   return (
     <CompanyPartEditor
-      batch={partBatch}
+      batch={batch}
       lotId={LOT_1}
       partPk="144"
       partName="RES-0144"
@@ -110,6 +122,33 @@ describe('CompanyPartEditor', () => {
     await userEvent.click(screen.getByRole('combobox', { name: 'Supplier' }))
     expect(await screen.findByRole('option', { name: 'DigiKey' })).toBeVisible()
     expect(screen.queryByRole('option', { name: 'SEEQ (new)' })).toBeNull()
+  })
+
+  it('takes the batch’s new supplier, and keeps it once only this Part names it', async () => {
+    const save = vi.fn(async () => true)
+    const batch = withNewSupplier()
+    const { unmount } = render(editor({ role: 'supplier', rows: [], save, batch }))
+    await pick('Supplier', 'Rockby (new)')
+    await userEvent.type(screen.getByLabelText('SKU'), 'RB-1')
+    await userEvent.click(add())
+    const choice = { company: DRAFT_SUPPLIER, number: 'RB-1' }
+    expect(save).toHaveBeenCalledExactlyOnceWith({
+      ...picked,
+      role: 'supplier',
+      choice,
+      base: null,
+    })
+    unmount()
+    const change = makerPart({
+      kind: 'supplier_part',
+      label: 'Supplier part',
+      state: 'ready',
+      detail: 'One approval adds the supplier part RB-1 from Rockby (new) to RES-0144.',
+      chosen: choice,
+    })
+    const later = { ...batch, settings_intent: null }
+    render(editor({ role: 'supplier', rows: [], change, batch: later }))
+    expect(pickerText('Supplier')).toBe('Rockby (new)')
   })
 
   it('confirms again, unchanged, a part a round added and someone took out', async () => {

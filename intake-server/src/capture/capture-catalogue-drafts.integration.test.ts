@@ -1150,7 +1150,7 @@ describe('capture-catalogue-drafts', () => {
           ),
         )
         const nowSpec = specOf(now, partId)
-        checkPartSpecDrafts(nowSpec, active)
+        checkPartSpecDrafts(nowSpec, active, now)
         for (const draft of active) {
           assert.ok(!retiredIds.has(draft.draft_id), 'a retired draft came back')
           const was = versions.get(draft.draft_id) ?? 0n

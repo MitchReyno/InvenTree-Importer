@@ -196,12 +196,13 @@ export async function requirePriorRecord(
 }
 
 /**
- * Every reused location and supplier is still its original run's usable confirmed output. A reused
- * catalogue record is read in InvenTree before each create that names it instead.
+ * Every location and supplier all of a plan's lines reuse is still its original run's usable
+ * confirmed output. One only Parts name, a supplier or a catalogue record, is read in InvenTree
+ * before each create that names it instead.
  */
 export async function reusedRecordsUsable(client: Pool | PoolClient, plan: EffectsPlan) {
   for (const binding of referenceBindings(plan)) {
-    if (!binding.prior) {
+    if (!binding.prior || ('onlyForParts' in binding && binding.onlyForParts)) {
       continue
     }
     try {

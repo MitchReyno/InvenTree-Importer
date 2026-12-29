@@ -112,7 +112,10 @@ export const CaptureBatchSettingsChange = object({
     batch: Type.Union([settingNote, Type.Null()]),
     order: Type.Union([settingNote, Type.Null()]),
   }),
-  /** The complete active draft set; a retained draft omitted here is retired. */
+  /**
+   * The active drafts these settings use. A retained draft omitted here is retired, unless a Part
+   * still names it.
+   */
   drafts: Type.Array(CaptureReferenceDraft, { maxItems: MAX_REFERENCE_DRAFTS }),
   /**
    * The batch's stock defaults, complete when present, with the values they were edited from;

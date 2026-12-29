@@ -173,5 +173,14 @@ describe('effects-index.service', () => {
       assert.isFalse(await reusedRecordsUsable(client, later))
       await expect(approveLater(later)).rejects.toThrow('prior_record_unconfirmed')
     })
+
+    test('writes stock without a supplier only Parts name, which their own creates read', async () => {
+      const { client, keys, later, loseRecord } = await reusing()
+      await loseRecord(keys.createCompany)
+
+      assert.isFalse(await reusedRecordsUsable(client, later))
+      const companies = later.companies!.map((item) => ({ ...item, onlyForParts: true as const }))
+      assert.isTrue(await reusedRecordsUsable(client, { ...later, companies }))
+    })
   })
 })

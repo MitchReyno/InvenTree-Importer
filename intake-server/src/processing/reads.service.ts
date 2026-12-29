@@ -97,8 +97,8 @@ export function jobSubject(client: PoolClient, jobId: string) {
   return selectJobSubject(client, jobId)
 }
 
-export function watchedAttemptState(pool: Pool, id: string) {
-  return selectNativeAttemptState(pool, id)
+export function watchedAttemptState(client: PoolClient, id: string) {
+  return selectNativeAttemptState(client, id)
 }
 
 export function jobOpenQuestion(client: PoolClient, jobId: string) {

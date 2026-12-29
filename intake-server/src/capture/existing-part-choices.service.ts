@@ -9,6 +9,7 @@ import {
 import { validCompanyPartNumber } from '#/inventory/company-part-number.ts'
 import { readCatalogueDrafts } from './catalogue-drafts.service.ts'
 import { fail } from './model.ts'
+import { readReferenceDrafts } from './settings-intent.service.ts'
 import {
   insertCompanyPartConfirmation,
   selectLatestCompanyPartConfirmations,
@@ -64,7 +65,7 @@ export async function requireLotTarget(
 /**
  * The company parts the operator chose to add to the existing Part each lot uses now (`targets`),
  * in lot and role order. A choice for a Part the lot no longer uses is kept but doesn't count, nor
- * does one of a manufacturer draft retired meanwhile.
+ * does one of a drafted company retired meanwhile.
  */
 export async function companyPartChoices(
   client: PoolClient,
@@ -75,23 +76,31 @@ export async function companyPartChoices(
     return []
   }
   const { rows } = await selectLatestCompanyPartConfirmations(client, batchId, [...targets.keys()])
-  const drafts = rows.some((row) => row.draft_id !== null)
-    ? new Set((await readCatalogueDrafts(client, batchId)).map((draft) => draft.draft_id))
-    : new Set<string>()
+  const drafts = new Set(
+    [
+      ...(rows.some((row) => row.draft_id !== null)
+        ? await readCatalogueDrafts(client, batchId)
+        : []),
+      ...(rows.some((row) => row.supplier_draft_id !== null)
+        ? await readReferenceDrafts(client, batchId)
+        : []),
+    ].map((draft) => draft.draft_id),
+  )
   return rows.flatMap((row) => {
-    const retired = row.draft_id !== null && !drafts.has(row.draft_id)
+    const draftId = row.draft_id ?? row.supplier_draft_id
+    const retired = draftId !== null && !drafts.has(draftId)
     if (row.number === null || retired || targets.get(row.lot_id) !== row.part_pk) {
       return []
     }
     const company: CompanyPartChoiceDto['company'] =
-      row.draft_id === null
+      draftId === null
         ? {
             observation_id: row.observation_id!,
             target_context_id: row.target_context_id!,
             model: 'company',
             pk: row.company_pk!,
           }
-        : { draft_id: row.draft_id, kind: 'manufacturer' }
+        : { draft_id: draftId, kind: row.draft_id === null ? 'company' : 'manufacturer' }
     const choice = { company, number: row.number }
     return [{ lotId: row.lot_id, partPk: row.part_pk, role: row.role, choice }]
   })
@@ -119,9 +128,13 @@ async function requireCompany(
   company: CompanyPartChoiceDto['company'],
 ) {
   if (isDraftReference(company)) {
-    const drafts = await readCatalogueDrafts(client, owner.batchId)
-    const draft = drafts.find((item) => item.draft_id === company.draft_id)
-    if (role !== 'manufacturer' || draft?.kind !== 'manufacturer') {
+    const kind = role === 'manufacturer' ? 'manufacturer' : 'company'
+    const drafts = await (role === 'manufacturer' ? readCatalogueDrafts : readReferenceDrafts)(
+      client,
+      owner.batchId,
+    )
+    const known = drafts.some((item) => item.draft_id === company.draft_id && item.kind === kind)
+    if (company.kind !== kind || !known) {
       fail('company_draft_unavailable', 409)
     }
     return
@@ -175,7 +188,10 @@ export async function confirmCompanyPart(
     partPk: change.part_pk,
     role,
     observationId: company && !isDraftReference(company) ? company.observation_id : null,
-    draftId: company && isDraftReference(company) ? company.draft_id : null,
+    draftId:
+      company && isDraftReference(company) && role === 'manufacturer' ? company.draft_id : null,
+    supplierDraftId:
+      company && isDraftReference(company) && role === 'supplier' ? company.draft_id : null,
     number: choice?.number ?? null,
     revision,
     actorId: owner.actorId,
