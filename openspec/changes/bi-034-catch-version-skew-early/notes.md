@@ -96,6 +96,12 @@ None yet.
   - **Below the bar, pre-existing.** The design still asked for this to land before BI-028's first bump.
   - **Impact check.** Every state the ledger can be in (empty, a gap or repeat, a level behind, one ahead or further, a moved digest) reaches one repair, and all are in the table of cases. The history check's message defers to the contracts test for the entry, so it can't go stale.
 
+- **2026-12-29T18:40+11:00, PR-A review round 3 (eb62f8879, Codex gpt-6.3-astra):** three blocking findings, verified and fixed. None is reached by today's generator.
+  - **Shared cause, parts of a write the projection dropped.** A referenced parameter lost its schema without an error, as the unknown schema keyword had. The projection now lists what it reads and what it ignores for each part of a write, and anything else is an error that says where to add it.
+  - A description beside a `$ref` was refused as a constraint. Annotations are now removed first.
+  - A level two ahead with an unchanged document was told to go back. A level ahead is always a meant bump, so its repair is the next level.
+  - **Impact check.** The ledger's level 7 digest changed, because the media limit has a new name in the projection; no entry is merged yet, so the first one is replaced. `rg -n "CLIENT_LEVEL|level [<>=]" contracts/tests/support` shows the three level comparisons, each with a case below, at and above the last entry.
+
 ## Open items
 
 - **Deferred, the lead's unreconciled uncertain writes (Low, fixture agent).** The lead's guard treats an uncertain write that committed as final, leaving an extra observation, an unused lot or an unfollowed proposal in Review. Only server-side dedupe by operation ID closes it (#388's follow-up); rounds 3 to 8 showed lead-side reconciliation cannot, so the fix is out of proportion here. Task 7.6 registers it when PR-D merges.

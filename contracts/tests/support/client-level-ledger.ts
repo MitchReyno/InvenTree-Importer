@@ -37,7 +37,8 @@ export function ledgerRepair(
     const why = `${LEDGER} has level ${entries[kept.length].level} after level ${last.level}, and levels rise by one.`
     return { why, ...raised }
   }
-  if (level === next) {
+  // A level ahead is a bump someone meant, even where the document stays as it was.
+  if (level > last.level) {
     return { why: `CLIENT_LEVEL is ${level}, which has no entry in ${LEDGER}.`, ...raised }
   }
   if (last.digest !== digest) {

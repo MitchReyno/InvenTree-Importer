@@ -195,6 +195,8 @@ describe('the write contract digest', () => {
         }
         Object.assign(copy.components.schemas.ItemEdit, annotations)
         Object.assign(copy.components.schemas.Label, annotations)
+        const { content } = item(copy).post.requestBody
+        Object.assign(content['application/json'].schema as object, annotations)
         Object.assign(item(copy), { summary: 'Reworded.' })
         Object.assign(item(copy).parameters[0], { description: 'Reworded.' })
       },
@@ -222,10 +224,38 @@ describe('the write contract digest', () => {
     assert.strictEqual(digestAfter(change), digestOf(fixture()))
   })
 
+  const unknown: [string, Change][] = [
+    ['path', (copy) => Object.assign(item(copy), { $ref: '#/components/pathItems/Item' })],
+    ['operation', (copy) => Object.assign(item(copy).post, { security: [] })],
+    [
+      'parameter',
+      (copy) =>
+        Object.assign(item(copy).post, { parameters: [{ $ref: '#/components/parameters/Size' }] }),
+    ],
+    ['request body', (copy) => Object.assign(item(copy).post.requestBody, { $ref: '#/x' })],
+    ['response', (copy) => Object.assign(item(copy).post.responses[200], { $ref: '#/x' })],
+    [
+      'media',
+      (copy) =>
+        Object.assign(item(copy).post.requestBody.content['application/json'], { encoding: {} }),
+    ],
+  ]
+
+  test.each(unknown)('refuses a %s member it does not know', (kind, change) => {
+    assert.throws(() => digestAfter(change), new RegExp(`A write's ${kind} has "`))
+  })
+
   test('refuses a reference it cannot write out', () => {
     const { ItemEdit } = fixture().components.schemas
     assert.throws(
       () => digestAfter((copy) => (copy.components.schemas.ItemEdit = ref('Missing'))),
+      /unsupported_schema_reference/,
+    )
+    assert.throws(
+      () =>
+        digestAfter(
+          (copy) => (copy.components.schemas.ItemEdit = { ...ref('Item'), maxProperties: 1 }),
+        ),
       /unsupported_schema_reference/,
     )
     assert.throws(
@@ -251,6 +281,7 @@ describe('the ledger', () => {
     ['a changed write', [entry(7, 'a')], 7, 'b', 8, [entry(7, 'a'), entry(8, 'b')]],
     ['a raised level', [entry(7, 'a')], 8, 'b', 8, [entry(7, 'a'), entry(8, 'b')]],
     ['a level raised alone', [entry(7, 'a')], 8, 'a', 8, [entry(7, 'a'), entry(8, 'a')]],
+    ['a level raised twice alone', [entry(7, 'a')], 9, 'a', 8, [entry(7, 'a'), entry(8, 'a')]],
     ['a level raised twice', [entry(7, 'a')], 9, 'b', 8, [entry(7, 'a'), entry(8, 'b')]],
     ['a level behind', [entry(7, 'a'), entry(8, 'b')], 7, 'b', 8, [entry(7, 'a'), entry(8, 'b')]],
     [
