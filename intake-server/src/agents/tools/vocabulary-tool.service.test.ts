@@ -356,7 +356,7 @@ describe('reading the vocabulary, and InvenTree with it', () => {
 
   test('a listing gives each reference that can be cited, and none of the vocabulary', async () => {
     const template = { pk: '71', name: 'Access Time', units: 'ns', usable: true }
-    const disabled = { ...template, pk: '73', units: null, usable: false }
+    const disabled = { pk: '73', name: 'Access Mode', units: null, usable: false }
     held.observations = [linkOf(1, '81'), templateOf(2), linkOf(3, '82', '5')]
     held.settled = lookup({
       matches: [
@@ -378,7 +378,7 @@ describe('reading the vocabulary, and InvenTree with it', () => {
     const shown = { name: 'Access Time', template: '71', units: 'ns' }
     assert.deepEqual((inventree as { results: object[] }).results, [
       { pk: '81', ...shown, reference: reference(1, 'category_parameter', '81'), ...cited },
-      { pk: '83', name: 'Access Time', template: '73', unusable: true },
+      { pk: '83', name: 'Access Mode', template: '73', unusable: true },
       { pk: '82', ...shown, inherited: true, ...cited },
     ])
   })

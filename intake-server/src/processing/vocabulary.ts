@@ -51,7 +51,8 @@ export function catalogueVocabulary(
     if (observation.target_context_id !== targetContextId) {
       continue
     }
-    if (unusable.get(recordKey(observation))) {
+    // An earlier read keeps what it said, so one made while no Part could use it stays out too.
+    if (noPartCanUse(observation) || unusable.get(recordKey(observation))) {
       continue
     }
     entries.push({

@@ -186,6 +186,12 @@ Blocking: as for task 1, and also a link saved without its template in the batch
 
 - **2026-12-30, impact check before round 2.** Readers of `catalogueVocabulary`: the brief, the vocabulary pages and the tool's held records, and all three now follow one rule, `usableForParts`, which `validatePartSpec` uses too. Searched `heldAsRead`, `usableForParts` and `link(` for other callers: none. A record asked for by ID that the batch already holds is still given without a new read, as the design's risks say. Both profiles' digests were computed again.
 
+- **Round 2**, Codex gpt-6.3-astra on `728d4f074`: 1 blocking, 1 not. Both fixed.
+  - A template enabled after the batch read it kept its earlier, disabled read in the vocabulary. This is round 1's first finding again, so the rule is now stated once: a read is given to cite only when it, and the record's latest read, are of something a Part can use. It covers categories that hold only subcategories too.
+  - A test gave two templates one name.
+
+- **2026-12-30, impact check before round 3.** Tried every order of two reads for both kinds. Other places that pick a held read take the latest from this same list.
+
 ## Open items
 
 - \#1616 (Introduced: already on main, but easier to reach once Research reads companies in): "Use Research's part" can fill in one of two companies with the same name when the page hasn't loaded the other. The operator still confirms it. Its fix is next after this change.
