@@ -41,6 +41,7 @@ import { attachmentFakeRequest, initializeAttachmentFake } from './attachment-fa
 import {
   FakeBadRequest,
   fullPart,
+  unpurchaseablePart,
   listsMatch,
   matchList,
   UNDEFINED_TABLE,
@@ -383,7 +384,7 @@ export async function inventoryFake(
     async lockPart(pk: string, locked = true) {
       await change(() => lockPart(pool, pk, locked))
     },
-    /** Changes whether a Part can be bought, for the `/5` behaviour. */
+    /** Changes whether a Part can be bought: its detail and its company part lists follow. */
     async setPurchaseable(pk: string, purchaseable: boolean) {
       await change(() => setPurchaseable(pool, pk, purchaseable))
     },
@@ -514,6 +515,7 @@ async function initializeMatchFake(pool: Pool) {
       variant_of bigint
     );
     ALTER TABLE fake_match_part ADD COLUMN IF NOT EXISTS link text;
+    CREATE TABLE IF NOT EXISTS fake_unpurchaseable_part (pk bigint PRIMARY KEY);
     CREATE TABLE IF NOT EXISTS fake_match_manufacturer_part (
       pk bigint PRIMARY KEY,
       part bigint NOT NULL,
@@ -646,6 +648,16 @@ async function seedMatchFake(pool: Pool, records: MatchFakeRecords) {
   })
 }
 
+/** Refuses a company part list of a Part that isn't purchaseable, as `choiceRefusal` does for `/5`. */
+async function requirePartChoice(pool: Pool, url: URL) {
+  const part = url.searchParams.get('part')
+  if (url.pathname.startsWith('/api/company/part/') && part && /^[1-9][0-9]*$/.test(part)) {
+    if (await unpurchaseablePart(pool, part)) {
+      throw new FakeBadRequest()
+    }
+  }
+}
+
 /** A seeded single record, or null so the existing routes keep answering unseeded ones. */
 async function matchRecord(pool: Pool, url: string) {
   const part = /^\/api\/part\/([1-9][0-9]*)\/$/.exec(url)
@@ -668,7 +680,9 @@ async function matchRecord(pool: Pool, url: string) {
     return null
   }
   if (part) {
-    return fullPart(row)
+    // `part_read.json` has the flag, which a list's Part here leaves out.
+    const unpurchaseable = await unpurchaseablePart(pool, String(row.pk))
+    return { ...fullPart(row), purchaseable: !unpurchaseable }
   }
   const path = await categoryPath(pool, String(row.pk))
   return {
@@ -702,6 +716,7 @@ async function matchFakeRequest(
   const listed = listsMatch(url.pathname)
   let body: unknown
   try {
+    await requirePartChoice(pool, url)
     body = listed
       ? await matchList(pool, url.pathname, url.searchParams, fault)
       : await matchRecord(pool, request.url ?? '/')

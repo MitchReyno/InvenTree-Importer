@@ -112,13 +112,19 @@ A lot still awaiting its first identify-mode amendment SHALL NOT be searched rem
 
 ### Requirement: Verdicts and sufficiency
 
-Match SHALL give each lot a verdict: no match, exact (a strong key and the manufacturer agree), possible (a weak key or partial agreement) or duplicate (the same generated import reference, or the candidate Part's stock with the same batch code). For a candidate Part it SHALL list what InvenTree is missing: datasheet, the category's key parameters, Part image, manufacturer Part, and supplier Part for this supplier.
+Match SHALL give each lot a verdict: no match, exact (a strong key and the manufacturer agree), possible (a weak key or partial agreement) or duplicate (the same generated import reference, or the candidate Part's stock with the same batch code). For a candidate Part it SHALL list what InvenTree is missing: datasheet, the category's key parameters, Part image, manufacturer Part, and supplier Part for this supplier. InvenTree refuses to list the manufacturer and supplier Parts of a Part it doesn't mark purchaseable. For such a Part Match SHALL NOT ask for them, SHALL still search and give its verdict, and the question SHALL say they weren't checked, showing them neither as missing nor as present.
 
 #### Scenario: What the Part is missing
 
 - **GIVEN** an exact candidate Part with an image and manufacturer Part but no datasheet and two key parameters empty
 - **WHEN** Match records it
 - **THEN** it lists "datasheet" and the two parameters as missing.
+
+#### Scenario: A Part that isn't purchaseable
+
+- **GIVEN** a candidate Part made in-house, which InvenTree doesn't mark purchaseable
+- **WHEN** Match searches for a lot that has it as a candidate
+- **THEN** the question offers the Part with its other gaps, and says its manufacturer and supplier Parts weren't checked.
 
 ### Requirement: Fillable gaps
 

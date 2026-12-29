@@ -2,6 +2,7 @@ export { AccessContext, type AccessControl, useAccessControl } from './AccessCon
 export { AgentsPageContext, useAgentsPageDraft } from './AgentsPageContext'
 export { type ApiClients, ApiClientsProvider, useApiClients } from './ApiClientsContext'
 export { type BatchCommands, BatchCommandsProvider, useBatchCommands } from './BatchCommandsContext'
+export { CommandWaitContext, useCommandWait } from './CommandWaitContext'
 export { CompactStatusContext, useCompactStatus } from './CompactStatusContext'
 export { ConfirmationProvider, useConfirmation } from './ConfirmationContext'
 export {

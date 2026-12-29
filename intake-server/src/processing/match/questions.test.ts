@@ -35,6 +35,21 @@ describe('questions', () => {
     )
   })
 
+  test('a Part InvenTree doesn’t mark purchaseable says its company parts weren’t checked', () => {
+    const reason = (missing: Parameters<typeof partCandidate>[0]) =>
+      question('candidates', [partCandidate(missing)]).reason.split('\n')[1]
+    const unchecked =
+      "InvenTree doesn't mark it purchaseable, so its manufacturer and supplier Parts weren't checked."
+    const lacking = { missing: [{ kind: 'datasheet' as const }] }
+
+    assert.include(
+      reason({ ...lacking, company_parts_apply: false }),
+      `InvenTree is missing a datasheet. ${unchecked}`,
+    )
+    assert.include(reason({ missing: [], company_parts_apply: false }), unchecked)
+    assert.notInclude(reason(lacking), 'purchaseable')
+  })
+
   test('each option says which Part its decision is for', () => {
     const second = partCandidate({
       part: { pk: '145', name: 'Chip resistor', has_image: false },

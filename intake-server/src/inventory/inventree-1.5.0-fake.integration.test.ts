@@ -425,7 +425,7 @@ describe('inventree-1.5.0-fake', () => {
     const { status, body } = await send('GET', `/api/part/${pk}/`)
     assert.strictEqual(status, 200)
     const recorded = recordedCase('part_read').response.body as Json
-    const read = ['IPN', 'description', 'image', 'active', 'variant_of']
+    const read = ['IPN', 'description', 'image', 'active', 'variant_of', 'purchaseable']
     const defaults = Object.fromEntries(read.map((name) => [name, recorded[name]]))
     assert.deepInclude(body, { ...defaults, pk, name: 'Made', category: 81 })
   })
