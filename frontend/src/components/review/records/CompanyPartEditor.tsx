@@ -1,4 +1,4 @@
-import { useId } from 'react'
+import { useId, useState } from 'react'
 import styled from 'styled-components'
 import {
   COMPANY_PART_NUMBER_MAX_CHARACTERS,
@@ -19,7 +19,7 @@ import {
   companyChoices,
   companyChoiceValue,
   companyIdentity,
-  companyNamed,
+  companiesOfName,
   type CompanyReference,
 } from '#/records/company-choices'
 import {
@@ -143,13 +143,24 @@ export function CompanyPartEditor({
   const chosen = change?.chosen
   const proposed = change?.proposed
   const draft = useFieldDraft<Draft>(chosen ?? NONE, report, { normalize: trimmed })
-  const { value, dirty, changed } = draft
+  const { dirty, changed } = draft
+  // The company filled in from a name, until the operator chooses one.
+  const [filled, setFilled] = useState<{ name: string; company: CompanyReference } | null>(null)
+  const filledName =
+    filled && filled.company === draft.value.company && dirty ? filled.name : undefined
   const { send, problem, busy, retry } = useRecordSave(batch, save)
   const choices = companyChoices(batch, role)
+  // Another of that name may be read since, and only the operator can choose between them.
+  const meant = filledName === undefined ? null : companiesOfName(batch, role, filledName)
+  const sure =
+    !meant ||
+    (meant.length === 1 &&
+      companyChoiceValue(meant[0]!) === companyChoiceValue(draft.value.company))
+  const value: Draft = sure ? draft.value : { ...draft.value, company: null }
   const picked = companyChoiceValue(value.company)
   const known = choices.some((item) => item.value === picked)
-  // TODO(#1616): this page's batch can lack a second company of that name, read since.
-  const offered = companyNamed(choices, proposed?.company)
+  const named = proposed?.company ? companiesOfName(batch, role, proposed.company) : []
+  const offered = named.length === 1 ? named[0] : undefined
   // A draft stays in view while InvenTree's list is unknown, though nothing can be sent.
   const stuck = dirty && (rows === null || claim !== undefined)
   const locked = disabled || busy || rows === null || claim !== undefined
@@ -179,6 +190,7 @@ export function CompanyPartEditor({
         ? send({
             ...target,
             choice: { company, number },
+            ...(filledName === undefined ? {} : { company_name: filledName }),
             base: base.company && { company: base.company, number: base.number },
           })
         : false,
@@ -226,13 +238,23 @@ export function CompanyPartEditor({
             size="sm"
             variant="link"
             disabled={locked}
-            onClick={() => draft.setValue({ company: offered ?? null, number: proposed.value })}
+            onClick={() => {
+              setFilled(
+                offered && proposed.company ? { name: proposed.company, company: offered } : null,
+              )
+              draft.setValue({ company: offered ?? null, number: proposed.value })
+            }}
           >
             Use Research’s part
           </Button>
         </Small>
       )}
-      {proposed?.company && !offered && (
+      {proposed?.company && named.length > 1 && (
+        <Small>
+          More than one {role} is named {proposed.company}. Choose which one it is.
+        </Small>
+      )}
+      {proposed?.company && !named.length && (
         <Small>
           {proposed.company} isn’t one of this batch’s {role}s under that name. Choose the company
           yourself, or read it first under “Read another existing record”.
@@ -248,12 +270,13 @@ export function CompanyPartEditor({
             choices={choices.map((item) => ({ value: item.value, label: item.label }))}
             value={picked}
             disabled={locked}
-            onChange={(next) =>
+            onChange={(next) => {
+              setFilled(null)
               draft.setValue({
                 ...value,
                 company: choices.find((item) => item.value === next)?.company ?? null,
               })
-            }
+            }}
           />
           <Label htmlFor={inputId}>{code}</Label>
           <Input
@@ -261,7 +284,7 @@ export function CompanyPartEditor({
             value={value.number}
             maxLength={COMPANY_PART_NUMBER_MAX_CHARACTERS}
             disabled={locked}
-            onChange={(event) => draft.setValue({ ...value, number: event.target.value })}
+            onChange={(event) => draft.setValue({ ...draft.value, number: event.target.value })}
           />
         </>
       )}

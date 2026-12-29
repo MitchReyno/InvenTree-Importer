@@ -950,7 +950,7 @@ describe('RecordsStage', () => {
       operation: { op: 'set_mpn', company: ref(910, 'company'), mpn: 'R-10', base: null },
     })
 
-    await pickOption(user, 'Use another manufacturer', 'Yageo', detail)
+    await pickOption(user, 'Use another manufacturer', 'Yageo (#12)', detail)
     await user.click(within(detail).getByRole('button', { name: 'Use this manufacturer' }))
     expect(edit).toHaveBeenLastCalledWith({
       kind: 'record',

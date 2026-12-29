@@ -62,14 +62,14 @@ describe('captureCommandRefusal', () => {
     ]
     const refused = new IntakeRequestError(
       409,
-      'manufacturer_ambiguous',
+      'company_ambiguous',
       undefined,
       undefined,
       undefined,
       companies,
     )
     expect(captureCommandRefusal(refused)).toEqual({
-      kind: 'manufacturer_ambiguous',
+      kind: 'company_ambiguous',
       message: expect.stringContaining('Lite-On (#61), LITE-ON (#62)'),
     })
   })

@@ -92,6 +92,34 @@ describe('CompanyPartEditor', () => {
       ...picked,
       role: 'manufacturer',
       choice: { company: YAGEO, number: 'RC0603' },
+      company_name: 'Yageo',
+      base: null,
+    })
+  })
+
+  it('asks which company it is once the batch has another of the name filled in', async () => {
+    const save = vi.fn(async () => false)
+    const change = makerPart()
+    const { rerender } = render(editor({ change, save }))
+    await userEvent.click(screen.getByRole('button', { name: 'Use Research’s part' }))
+    expect(screen.getByText(`Yageo (#${YAGEO.pk})`)).toBeVisible()
+
+    // The server refused it, and the page has the company read since.
+    const first = partBatch.observations.find(({ id }) => id === YAGEO.observation_id)!
+    const other = { ...first, id: DRAFT_MAKER.draft_id, pk: '950', label: 'YAGEO' }
+    const both = { ...partBatch, observations: [...partBatch.observations, other] }
+    rerender(editor({ change, save, batch: both }))
+    expect(screen.getByText(/^More than one manufacturer is named Yageo/)).toBeVisible()
+    expect(screen.getByLabelText<HTMLInputElement>('MPN').value).toBe('RC0603')
+    expect(add()).toBeDisabled()
+
+    // One the operator chooses is sent as theirs, with no name to check.
+    await pick('Manufacturer', `Yageo (#${YAGEO.pk})`)
+    await userEvent.click(add())
+    expect(save).toHaveBeenCalledExactlyOnceWith({
+      ...picked,
+      role: 'manufacturer',
+      choice: { company: YAGEO, number: 'RC0603' },
       base: null,
     })
   })
@@ -120,7 +148,7 @@ describe('CompanyPartEditor', () => {
     render(editor({ role: 'supplier', rows: [] }))
     expect(screen.getByText('InvenTree has no supplier part for it.')).toBeVisible()
     await userEvent.click(screen.getByRole('combobox', { name: 'Supplier' }))
-    expect(await screen.findByRole('option', { name: 'DigiKey' })).toBeVisible()
+    expect(await screen.findByRole('option', { name: `DigiKey (#${DIGIKEY.pk})` })).toBeVisible()
     expect(screen.queryByRole('option', { name: 'SEEQ (new)' })).toBeNull()
   })
 
@@ -178,7 +206,7 @@ describe('CompanyPartEditor', () => {
 
   it('refuses a second number from a company the Part already has one from', async () => {
     render(editor({}))
-    await pick('Manufacturer', 'Vishay')
+    await pick('Manufacturer', `Vishay (#${VISHAY.pk})`)
     await userEvent.type(screen.getByLabelText('MPN'), 'CRCW-22K')
     expect(screen.getByText(/already has CRCW-10K from Vishay.*never adds another/)).toBeVisible()
     expect(add()).toBeDisabled()
@@ -187,7 +215,7 @@ describe('CompanyPartEditor', () => {
   it('allows the manufacturer part the Part has, which only a new supplier part would use', async () => {
     const save = vi.fn(async () => true)
     render(editor({ save }))
-    await pick('Manufacturer', 'Vishay')
+    await pick('Manufacturer', `Vishay (#${VISHAY.pk})`)
     await userEvent.type(screen.getByLabelText('MPN'), 'CRCW-10K')
     expect(
       screen.getByText(/so approval doesn’t add it again.*links to it.*datasheet/),
@@ -201,7 +229,7 @@ describe('CompanyPartEditor', () => {
   it('refuses the supplier part the Part has', async () => {
     const rows = [{ row_pk: '7201', company_pk: DIGIKEY.pk, company: 'DigiKey', number: 'DK-1' }]
     render(editor({ role: 'supplier', rows }))
-    await pick('Supplier', 'DigiKey')
+    await pick('Supplier', `DigiKey (#${DIGIKEY.pk})`)
     await userEvent.type(screen.getByLabelText('SKU'), 'DK-1')
     expect(
       screen.getByText(/already has DK-1 from DigiKey, so there is nothing to add/),

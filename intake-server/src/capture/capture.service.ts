@@ -61,7 +61,7 @@ import {
   applyRecordChange,
   editedManufacturer,
   isDraftReference,
-  manufacturersNamed,
+  companiesNamed,
   partSpecSupplierDraftId,
   pkOf,
   referenceKey,
@@ -69,6 +69,7 @@ import {
   validParameterFillValue,
   type CaptureEditDto,
   type FieldAnswerDto,
+  type CompanyPartChoiceDto,
   type FieldBasisDto,
   type ConfirmFillChangeDto,
   type ConfirmLocationChangeDto,
@@ -84,7 +85,7 @@ import {
 import { requireCurrentTargetContext } from './target-context.service.ts'
 import type { CreationDefaults } from './batch-defaults.service.ts'
 import { canonical, canonicalRecord } from '@invimport/contracts/json'
-import { ManufacturerAmbiguousError, fail, type CaptureBinding } from './model.ts'
+import { CompanyAmbiguousError, fail, type CaptureBinding } from './model.ts'
 import { transaction } from '#/db/database.ts'
 import type { AnsweredFields } from '#/processing/value-notices.ts'
 import { validatePartSpec, PartSpecError } from './part-spec.ts'
@@ -1760,25 +1761,22 @@ export interface CaptureHooks {
 }
 
 /**
- * The company an identity answer's name means, worked out again under the lock: a page can hold
+ * Refuses a company that is not the one its name means, worked out under the lock: a page can hold
  * the batch without a company read since, as a read doesn't raise its revision.
  */
-function checkNamedManufacturer(
+function checkNamedCompany(
   capture: CaptureSnapshotDto,
-  { manufacturer_name: name }: FieldBasisDto,
-  change: CaptureEditDto['change'],
+  role: 'manufacturer' | 'supplier',
+  name: string,
+  given: CompanyPartChoiceDto['company'] | undefined,
 ) {
-  if (name === null) {
-    return
-  }
-  const named = manufacturersNamed(capture, name)
+  const named = companiesNamed(capture, role, name)
   if (named.length > 1) {
-    throw new ManufacturerAmbiguousError(named.map(({ pk, label }) => ({ pk, name: label })))
+    throw new CompanyAmbiguousError(named.map(({ pk, label }) => ({ pk, name: label })))
   }
-  const given = editedManufacturer(change)
   const pk = given && !isDraftReference(given) ? given.pk : undefined
   if (pk !== named[0]?.pk) {
-    // The page plans the answer again on the batch as it is now.
+    // The page works the company out again on the batch as it is now.
     fail('revision_conflict', 412)
   }
 }
@@ -1815,7 +1813,16 @@ export function captureService(pool: Pool, config: Binding, hooks?: CaptureHooks
         fail('field_answers_unavailable', 409)
       }
       await hooks.checkFieldBasis(c, locked.snapshot, input.field_basis)
-      checkNamedManufacturer(locked.snapshot, input.field_basis, input.change)
+      const { manufacturer_name: name } = input.field_basis
+      if (name !== null) {
+        checkNamedCompany(locked.snapshot, 'manufacturer', name, editedManufacturer(input.change))
+      }
+    }
+    if (input.change.kind === 'confirm_company_part' && input.change.choice) {
+      const { role, choice, company_name: name } = input.change
+      if (name !== undefined) {
+        checkNamedCompany(locked.snapshot, role, name, choice.company)
+      }
     }
     const applied = await locked.apply(input)
     await tellValues(c, config, locked.snapshot, applied, answered)

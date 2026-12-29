@@ -14586,6 +14586,11 @@
                       }
                     ]
                   },
+                  "company_name": {
+                    "minLength": 1,
+                    "maxLength": 256,
+                    "type": "string"
+                  },
                   "base": {
                     "anyOf": [
                       {

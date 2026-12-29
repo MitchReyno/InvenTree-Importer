@@ -89,9 +89,9 @@ test('another observed company of that role can be used instead', async () => {
   expect(screen.queryByText(/was proposed, so set/)).toBeNull()
   expect(button('Use this manufacturer')).toBeDisabled()
   await userEvent.click(picker('Use another manufacturer'))
-  expect(listedOptions()).toEqual(['Not chosen', 'Yageo', 'Vishay'])
+  expect(listedOptions()).toEqual(['Not chosen', 'Yageo (#12)', 'Vishay (#601)'])
   await userEvent.keyboard('{Escape}')
-  await pickOption(userEvent.setup(), 'Use another manufacturer', 'Vishay')
+  await pickOption(userEvent.setup(), 'Use another manufacturer', 'Vishay (#601)')
   await userEvent.click(button('Use this manufacturer')!)
   expect(save.mock.calls).toEqual([
     [

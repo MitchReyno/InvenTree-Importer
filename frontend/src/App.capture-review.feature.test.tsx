@@ -698,7 +698,7 @@ test.each([
       const name = edit.field_basis?.manufacturer_name
       const named = name ? manufacturersNamed(server.batch, name) : []
       if (named.length > 1) {
-        const refused = fail(409, 'manufacturer_ambiguous', 'none')
+        const refused = fail(409, 'company_ambiguous', 'none')
         const companies = named.map(({ pk, label }) => ({ pk, name: label }))
         return { ...refused, body: { ...(refused.body as object), companies } }
       }

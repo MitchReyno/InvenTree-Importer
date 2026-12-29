@@ -127,6 +127,22 @@ Record edits SHALL cover:
 - **WHEN** the operator confirms `1%`
 - **THEN** the record shows Tolerance changing from `5%` to `1%`, and the change is planned against the value `5%`.
 
+### Requirement: A company filled in by name is never picked between like-named ones
+
+When a company part's company is filled in from the name Research proposed, the save SHALL carry that name. Under the batch's lock, the server SHALL find the companies the batch has read in that role with the name in any case. With several, it SHALL refuse the save and name each, and the editor SHALL ask which one it is. The company pickers SHALL show each company's ID.
+
+#### Scenario: A session reads a like-named company
+
+- **GIVEN** the editor filled in with "Yageo", which one company the page knows of has
+- **WHEN** a session reads another company of that name into the batch and the operator presses Add
+- **THEN** nothing is saved, the refusal names both with their IDs, and the editor keeps the number and asks for the company
+
+#### Scenario: The operator chooses one
+
+- **GIVEN** that refused save
+- **WHEN** the operator chooses one of the two in the picker and presses Add
+- **THEN** the part is confirmed from that company
+
 ### Requirement: Unsupported record changes are honest
 
 Retained proposals the executor cannot apply SHALL be shown as “Not supported yet”, together with the nearest supported choice, and SHALL never be silently dropped. These include:

@@ -233,6 +233,32 @@ describe('capture.service', () => {
     })
   })
 
+  test('a company part filled in from a name is refused unless it is the one company of that name', async () => {
+    const { edit, tables } = capture()
+    const maker = tables.capture_observation!.find((row) => row.model === 'company')!
+    const confirm = (company_name: string) =>
+      edit({
+        kind: 'confirm_company_part',
+        lot_id: FIRST,
+        part_pk: '144',
+        role: 'manufacturer',
+        choice: { company: SPEC.manufacturer!.company, number: 'MPN-1' },
+        company_name,
+        base: null,
+      })
+    await expect(confirm('Someone else')).rejects.toMatchObject({ code: 'revision_conflict' })
+
+    // Read since the page loaded the batch, with no new revision.
+    tables.capture_observation!.push({ ...maker, id: testId('8', 40), pk: '7', label: 'MAKER' })
+    await expect(confirm('Maker')).rejects.toMatchObject({
+      code: 'company_ambiguous',
+      companies: [
+        { pk: '6', name: 'Maker' },
+        { pk: '7', name: 'MAKER' },
+      ],
+    })
+  })
+
   describe('an answer to a field question', () => {
     const answer = {
       expected_capture_revision: '1',
@@ -308,7 +334,7 @@ describe('capture.service', () => {
       tables.capture_observation!.push(other)
       await expect(start('Maker')).rejects.toMatchObject({
         statusCode: 409,
-        code: 'manufacturer_ambiguous',
+        code: 'company_ambiguous',
         companies: [
           { pk: '6', name: 'Maker' },
           { pk: '7', name: 'MAKER' },
@@ -325,7 +351,7 @@ describe('capture.service', () => {
           `draft ${name}`,
           { field_basis: { lot_id: FIRST, basis: answer.basis, manufacturer_name: name } },
         )
-      await expect(drafted('Maker')).rejects.toMatchObject({ code: 'manufacturer_ambiguous' })
+      await expect(drafted('Maker')).rejects.toMatchObject({ code: 'company_ambiguous' })
       tables.capture_observation!.pop()
       await expect(drafted('MAKER')).rejects.toMatchObject(conflict)
       assert.lengthOf(events(), 0)
