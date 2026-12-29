@@ -6,7 +6,7 @@ import {
   pageOf,
   type CompanyRow,
 } from './inventree-1.5.0-catalogue-fake.ts'
-import { unseededCatalogue } from './effects-fake.ts'
+import { unseededCatalogue } from './unseeded-catalogue.ts'
 import { is, paged, queryTaken, text } from './inventree-1.5.0-front-door.ts'
 import { byName, found } from './inventree-1.5.0-search.ts'
 import {

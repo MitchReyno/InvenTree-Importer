@@ -114,11 +114,11 @@ describe('a new supplier through review, preparation and apply', () => {
     const said = (use: string) =>
       `InvenTree would refuse the new supplier “Rockby”: it already has a company of that name with no email (#5004). Mark it as a supplier there, then use it instead${use}.`
     const exists = 'catalogue_record_exists'
-    assert.deepEqual(await found(), [[exists, null, said(' in Batch settings')]])
+    assert.deepEqual(await found(), [[exists, null, said(' in Batch settings and Parts')]])
 
     // Its name is compared as InvenTree would store it.
     await edit(supplierSettings([{ ...rockby, name: 'Rock\u200eby' }]))
-    assert.deepEqual(await found(), [[exists, null, said(' in Batch settings')]])
+    assert.deepEqual(await found(), [[exists, null, said(' in Batch settings and Parts')]])
 
     // Once only Parts name it, the issue is on a lot that needs it.
     await edit(supplierSettings([{ draft_id: randomUUID(), name: 'Mouser' }]))

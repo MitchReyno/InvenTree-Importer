@@ -190,7 +190,7 @@ describe('catalogue-reads.service', () => {
           '“Rockby”: it already has a company of that name with no email (#9). Use it instead.',
         ],
         [false, forParts, LOT, 'Mark it as a supplier there, then use it instead.'],
-        [true, {}, null, 'Use it instead in Batch settings.'],
+        [true, {}, null, 'Use it instead in Batch settings and Parts.'],
       ] as const) {
         const { issues } = await check([{ ...company, is_supplier }], supplierBinding(fields))
         assert.deepEqual(
@@ -199,6 +199,13 @@ describe('catalogue-reads.service', () => {
         )
         assert.include(issues[0]!.message, said)
       }
+    })
+
+    test('no Part names is to be replaced in Batch settings alone', async (t) => {
+      useClock(t, manualClock().clock)
+      const planned = plannedOf([], [supplierBinding()], [partOf([])])
+      const { issues } = await observed({ list_companies: { rows: [company] } }, [], planned)
+      assert.include(issues[0]!.message, 'use it instead in Batch settings.')
     })
 
     test('with the longest name still fits an issue’s message', async (t) => {

@@ -95,26 +95,32 @@ function uncheckedText(binding: RecordDraft, reason: 'unknown' | 'too_many') {
     : `Too many InvenTree records match the name of ${draftName(binding)} to check it. Use a record InvenTree has, or a longer name.`
 }
 
-function clashText(binding: RecordDraft, { lacksRole, pk, label }: Clash) {
-  const kind = 'kind' in binding ? binding.kind : 'supplier'
-  // A company's name is always its draft's, which the issue has named already.
-  const held =
-    kind === 'supplier' || kind === 'manufacturer'
-      ? `a company of that name with no email (#${pk})`
-      : `this record${kind === 'category_parameter' ? '' : ` “${shortened(label)}”`}`
-  const place = 'kind' in binding || binding.onlyForParts ? '' : ' in Batch settings'
-  const use = lacksRole
-    ? `Mark it as a ${kind} there, then use it instead${place}.`
-    : `Use it instead${place}.`
-  return `InvenTree would refuse ${draftName(binding)}: it already has ${held}. ${use}`
-}
-
 /** What a preparation is to create, and from which lots. */
 interface PlannedDrafts {
   material: Pick<ManualMaterial, 'effects' | 'partChanges'>
   parts: readonly PartBinding[]
   catalogue: Catalogue
   companies: readonly CompanyBinding[]
+}
+
+function clashText(
+  { material, parts }: PlannedDrafts,
+  binding: RecordDraft,
+  { lacksRole, pk, label }: Clash,
+) {
+  const kind = 'kind' in binding ? binding.kind : 'supplier'
+  // A company's name is always its draft's, which the issue has named already.
+  const held =
+    kind === 'supplier' || kind === 'manufacturer'
+      ? `a company of that name with no email (#${pk})`
+      : `this record${kind === 'category_parameter' ? '' : ` “${shortened(label)}”`}`
+  // A Part keeps its own choice of a supplier when Batch settings takes another.
+  const andParts = lotOfSupplier(material, parts, binding.draftId) ? ' and Parts' : ''
+  const place = 'kind' in binding || binding.onlyForParts ? '' : ` in Batch settings${andParts}`
+  const use = lacksRole
+    ? `Mark it as a ${kind} there, then use it instead${place}.`
+    : `Use it instead${place}.`
+  return `InvenTree would refuse ${draftName(binding)}: it already has ${held}. ${use}`
 }
 
 /**
@@ -174,7 +180,7 @@ export async function observeCatalogueClashes(
         return [recordIssue(planned, binding, 'inventory_read_unavailable', text)]
       }
       const { pk, label } = clash
-      const text = clashText(binding, clash)
+      const text = clashText(planned, binding, clash)
       return [recordIssue(planned, binding, 'catalogue_record_exists', text, { pk, label })]
     },
   )
