@@ -396,10 +396,8 @@ describe('Descriptions on records', () => {
 
   it('reads each lot’s quantity from its stock item, keeping an estimate an estimate', async () => {
     const user = userEvent.setup()
-    // An AI lot that inherits never takes the batch default of 10, as approval reads it.
     const snapshot = {
       ...batch,
-      defaults: { ...batch.defaults, quantity: { mode: 'set', value: '10' } },
       lots: batch.lots.map((item) =>
         item.id === id(104)
           ? { ...item, origin: 'agent', quantity: { mode: 'inherit' }, estimated_quantity: '12' }

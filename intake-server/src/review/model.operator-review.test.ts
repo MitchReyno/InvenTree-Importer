@@ -6,7 +6,7 @@ import {
   type CaptureSnapshotDto,
   type MediaSnapshotDto,
 } from '@invimport/contracts'
-import { captureNote, EMPTY_CAPTURE, OPERATOR_LOT } from '@invimport/contracts/testing'
+import { AGENT_LOT, captureNote, EMPTY_CAPTURE, OPERATOR_LOT } from '@invimport/contracts/testing'
 import { canonical } from '@invimport/contracts/json'
 import { materialize, unresolvedWarnings, usesLocationDraft } from '#/review/model.ts'
 import { scopeMediaInputs } from '#/media/inputs.service.ts'
@@ -378,30 +378,21 @@ describe('operator-review-model', () => {
     assert.deepEqual(JSON.parse(after.bytes.toString('utf8')).predecessorLotIds, [lotA.id])
   })
 
-  test('an AI lot needs its own quantity before approval, even when the batch default is set', () => {
+  test('a lot with no quantity of its own is not approved, whoever made it', () => {
     const capture = snapshot()
-    const [lotA] = capture.lots
-    const withDefault = {
-      ...capture,
-      defaults: { ...capture.defaults, quantity: { mode: 'set' as const, value: '1' } },
+    const [lotA, ...others] = capture.lots
+    const quantity = { mode: 'inherit' as const }
+    const estimate = { estimated_quantity: '500', quantity_basis: 'label · one photo' }
+    for (const lot of [
+      { ...lotA, quantity },
+      { ...lotA, ...AGENT_LOT, ...estimate, quantity },
+    ]) {
+      const { issues } = materialize({ ...capture, lots: [lot, ...others] }, [lotA.id])
+      assert.deepEqual(
+        issues.filter((issue) => issue.code === 'quantity_required').map((issue) => issue.lot_id),
+        [lotA.id],
+        lot.origin,
+      )
     }
-    const agentLot = {
-      ...lotA,
-      quantity: { mode: 'inherit' as const },
-      origin: 'agent' as const,
-      agent_session_id: randomUUID(),
-      estimated_quantity: '500',
-      quantity_basis: 'label · one photo',
-    }
-    const inherited = materialize({ ...withDefault, lots: [agentLot, ...capture.lots.slice(1)] }, [
-      lotA.id,
-    ])
-    assert.ok(inherited.issues.some((issue) => issue.code === 'quantity_required'))
-    // The same lot from the operator inherits the default as before.
-    const operatorLot = { ...lotA, quantity: { mode: 'inherit' as const } }
-    const human = materialize({ ...withDefault, lots: [operatorLot, ...capture.lots.slice(1)] }, [
-      lotA.id,
-    ])
-    assert.ok(!human.issues.some((issue) => issue.code === 'quantity_required'))
   })
 })

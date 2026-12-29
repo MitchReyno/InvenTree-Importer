@@ -862,7 +862,7 @@ Each field the two kinds write, and what writes it now:
 
 - **The default quantity goes** (Mitch, 2026-12-30), rather than keeping a kind for it. Its readers were the lot field model and record projection, the value-in-force reader, Review's facts, the same-item recount, and the labels in Review and Capture. A lot's `inherit` quantity now means nobody gave one, and the editors' choice for it reads "Not given" instead of "Use batch default".
 
-- **What else that leaves dead.** The mapping from context to intent and the merge that kept a field's earlier mode (only the old kinds wrote context without intent), `complete: false` for stock defaults, the title-only and lot-origin queries, the `default_cannot_inherit`, `note_text_required` and `settings_intent_superseded` refusals, and the `defaults` branches of two Capture fields. `default_cannot_inherit` had no other cause: the settings contract has no such mode for a default.
+- **What else that leaves dead.** The mapping from context to intent and the merge that kept a field's earlier mode (only the old kinds wrote context without intent), `complete: false` for stock defaults, the title-only and lot-origin queries, the `default_cannot_inherit`, `note_text_required` and `settings_intent_superseded` refusals, the `defaults` branches of two Capture fields, and approval's "accept or replace the estimate" refusal, which only a set default could reach. `default_cannot_inherit` had no other cause: the settings contract has no such mode for a default.
 
 - **What it changes in stored data.** A sealed Processing input holds the default quantity, so inputs sealed before this fail their contract when read: batches from before this need `pnpm dev:wipe-batches --write --yes`. No migration refuses them (D6). No digest changes for a batch that never had a default quantity.
 
@@ -873,6 +873,8 @@ Each field the two kinds write, and what writes it now:
 - **Test helpers.** `settingsSave` (`contracts/src/testing`) builds the complete save Batch settings sends from a snapshot, so a test names only what it changes.
 
 - **Tests removed.** Two that upgraded a batch from before migrations `0012` and `0014` (old-row tests), and one that kept context modes only the old kinds could write.
+
+- **Before round 1.** Searched every TypeScript file for `defaults` holding a quantity, both kinds and the removed names, then every reader of an `inherit` quantity. That found what the compiler could not: three tests that spread a default quantity into a cast snapshot, and the unreachable approval refusal above. Tried a first settings save with nothing set (no context row), the same intent with its keys reordered (none either), a same-item mark on a lot with no quantity (it stays not given), an AI lot and an operator's lot with none (approval asks for both), and both kinds over HTTP. Merged `main` for #1614 and #1617, which took write level 11, so this is 12.
 
 ## Open items
 

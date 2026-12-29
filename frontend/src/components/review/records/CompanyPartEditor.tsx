@@ -148,6 +148,7 @@ export function CompanyPartEditor({
   const choices = companyChoices(batch, role)
   const picked = companyChoiceValue(value.company)
   const known = choices.some((item) => item.value === picked)
+  // TODO(#1616): this page's batch can lack a second company of that name, read since.
   const offered = companyNamed(choices, proposed?.company)
   // A draft stays in view while InvenTree's list is unknown, though nothing can be sent.
   const stuck = dirty && (rows === null || claim !== undefined)

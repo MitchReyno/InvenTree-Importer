@@ -94,7 +94,7 @@ test('response validation rejects private fields, scalar coercion, malformed and
   for (const invalid of [
     { ...snapshot, private_key: 'must-not-cross-boundary' },
     { ...snapshot, revision: 9007199254740992 },
-    { ...snapshot, defaults: { ...snapshot.defaults, quantity: { mode: 'set', value: '1e3' } } },
+    { ...snapshot, defaults: { location: { mode: 'later' } } },
   ]) {
     const client = captureClient('http://127.0.0.1:4310', 'csrf-fixture', async () => json(invalid))
     await expect(client.read(id)).rejects.toThrow(/invalid_contract/)

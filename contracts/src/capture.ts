@@ -90,15 +90,24 @@ const ExclusionReason = Type.String({
 /** A lot the operator left out of the batch, with why and when. */
 export const LotExclusion = object({ reason: ExclusionReason, at: IsoTime })
 
-/** An edit sent from an identity question: the lot and the question's echoed basis. */
-export const FieldBasis = object({ lot_id: Id, basis: Digest })
+/**
+ * An edit sent from an identity question: the lot and the question's echoed basis.
+ * `manufacturer_name` is the name the edit's manufacturer was worked out from, and null when the
+ * operator chose the company itself.
+ */
+export const FieldBasis = object({
+  lot_id: Id,
+  basis: Digest,
+  manufacturer_name: Type.Union([label, Type.Null()]),
+})
 export type FieldBasisDto = Static<typeof FieldBasis>
 
 export const CaptureEdit = object({
   expected_revision: Revision,
   /**
    * Sent from an identity question: the edit is refused as `field_question_changed`, applying
-   * nothing, unless the lot's MPN or manufacturer is still asked with this basis.
+   * nothing, unless the lot's MPN or manufacturer is still asked with this basis. A name that
+   * several manufacturers the batch has read could be is refused as `manufacturer_ambiguous`.
    */
   field_basis: Type.Optional(FieldBasis),
   change: Type.Union([

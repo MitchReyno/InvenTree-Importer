@@ -23,7 +23,13 @@ import { pathId, commandKey } from '#/api/request.ts'
 import { bootstrap, type DevConfig } from '#/config.ts'
 import type { TemplateValues } from '#/inventory/parameter-values.ts'
 import { captureService, type CaptureHooks } from './capture.service.ts'
-import { CaptureError, CaptureFailed, FieldQuestionChangedError, fail } from './model.ts'
+import {
+  CaptureError,
+  CaptureFailed,
+  FieldQuestionChangedError,
+  ManufacturerAmbiguousError,
+  fail,
+} from './model.ts'
 import type { CatalogueReader } from './catalogue.ts'
 import { requireCurrentTargetContext } from './target-context.service.ts'
 
@@ -105,6 +111,7 @@ export function registerCapture(
         correlation_id: req.id,
         ...(error instanceof CaptureError && error.fields ? { fields: error.fields } : {}),
         ...(error instanceof FieldQuestionChangedError ? { questions: error.questions } : {}),
+        ...(error instanceof ManufacturerAmbiguousError ? { companies: error.companies } : {}),
       })
     })
     scope.get<{ Querystring: CaptureListQueryDto }>(
