@@ -19,6 +19,7 @@ import { pinsOf } from './identity.service.ts'
 import { bindingContinues, effectiveMatch, stageModeOf } from './modes.service.ts'
 import { notifyRevision } from '#/processing/currentness.service.ts'
 import { currentBinding, readMatch, sameBinding, type MatchRow } from './state.service.ts'
+import { pinnedIdentityCurrent } from '#/processing/stable-identity.service.ts'
 import { ownProposalsCount } from '#/processing/reads.service.ts'
 import { lockStageJob } from './stage-work.repository.ts'
 
@@ -94,6 +95,16 @@ function workingUnder(
     sameBinding(work.effective?.binding, binding) &&
     samePins(work.pins, pins)
   )
+}
+
+/**
+ * Whether the stage's work is pinned to a stale proposal that has left the lot's identity. No turn
+ * of it can run again, not even to read what the drop told it.
+ */
+async function pinnedToDropped(client: PoolClient, job: StageJob, pins: readonly string[]) {
+  const sealed = decodeSessionInput(job.inputBytes, job.inputDigest).pinned_proposal_ids
+  const left = sealed.filter((id) => !pins.includes(id))
+  return !(await pinnedIdentityCurrent(client, left))
 }
 
 /** Whether two pin lists name the same proposals; an input keeps its pins sorted. */
@@ -178,7 +189,8 @@ export async function reconcileOutcomeStages(
       keptOutcome &&
       entry?.state === 'ready' &&
       job &&
-      (await finishedIn(client, job.attemptId, lotId))
+      (await finishedIn(client, job.attemptId, lotId)) &&
+      !(await pinnedToDropped(client, job, pins))
     ) {
       continue
     }

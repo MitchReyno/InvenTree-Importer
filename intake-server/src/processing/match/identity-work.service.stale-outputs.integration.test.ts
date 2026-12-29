@@ -26,6 +26,7 @@ import { decodeIdentity, readMatch } from './state.service.ts'
 import { currentLotFacts } from '#/processing/stable-identity.service.ts'
 import { fakeMatchReader } from '#test/support/match-reader.ts'
 import { formedBatch, settleMatch } from '#test/support/lot-pipeline.ts'
+import { replace } from '#test/support/continuation.ts'
 import { reliedNow } from '#test/support/relied-values.ts'
 import { running, inputOf, lotInputOf } from '#test/support/stage-sessions.ts'
 import { citations, result, revisions, tools } from '#test/support/stage-outputs.ts'
@@ -797,6 +798,76 @@ describe('identity work beside stale outputs', () => {
         [lot.amendment],
       )
     }
+  })
+
+  test('Research that finished starts again when an amendment it began with leaves at the same revision', async (t) => {
+    const lot = await researched(t)
+    const second = await lot.merge(await lot.amend({ fields: ['identity'] }), 'keep')
+    const { fixture, batchId, job } = lot
+    await replace(fixture, batchId, job.job_id, job.attempt_id)
+    const research = async () => {
+      const work = await lot.batch.successors(lot.lotId)
+      return work.find((row) => row.stage === 'research')!
+    }
+    const finished = await research()
+    const { manifest } = await lotInputOf(fixture, finished.attempt_id)
+    assert.includeMembers(manifest.pinned_proposal_ids, [lot.amendment, second])
+    const { note } = citations(manifest)
+    const stored = await result(
+      lot.session.propose(await running(fixture, finished.attempt_id), {
+        proposal: {
+          schema_version: 'research/1',
+          subject_id: lot.lotId,
+          summary: 'What Research found.',
+          sources: [note],
+          relies_on: { fields: ['identity'], sources: [note] },
+        },
+      }),
+    )
+    assert.strictEqual(stored.ok, true, JSON.stringify(stored))
+    // As the runner leaves a session whose turn ended with its output published.
+    for (const [table, column, value, key, id] of [
+      ['processing_attempt', 'state', 'ready', 'id', finished.attempt_id],
+      ['agent_session', 'session_state', 'finished', 'attempt_id', finished.attempt_id],
+      ['processing_job', 'state', 'ready', 'id', job.job_id],
+    ]) {
+      await fixture.db.pool.query(`UPDATE ${table} SET ${column}=$1 WHERE ${key}=$2`, [value, id])
+    }
+    // A search that drops nothing leaves it finished.
+    await checkAgain(lot, 'keep')
+    assert.strictEqual((await research()).attempt_id, finished.attempt_id)
+
+    const before = await lot.row()
+    await staleAmendments(lot)
+    await lot.settle()
+
+    assert.strictEqual((await lot.row()).identityRevision, before.identityRevision)
+    const again = await research()
+    assert.notStrictEqual(again.attempt_id, finished.attempt_id)
+    const sealed = await lotInputOf(fixture, again.attempt_id)
+    assert.notInclude(sealed.manifest.pinned_proposal_ids, lot.amendment)
+    const turn = await runSessionTurn(
+      lot.batch.deps,
+      again.attempt_id,
+      new AbortController().signal,
+    )
+    assert.notInclude(['cancelled', 'queued'], turn)
+  })
+
+  test('a replacement waiting to be merged still is when the amendment dropped before it had added nothing', async (t) => {
+    const lot = await researched(t)
+    const second = await lot.merge(await lot.amend({ fields: ['identity'] }), 'keep')
+    await lot.acknowledge()
+    const waiting = await lot.amend({ fields: ['identity'] })
+    assert.strictEqual(waiting.ok, true, JSON.stringify(waiting))
+    await staleAmendments(lot)
+    await lot.settle()
+
+    await lot.merge(waiting, 'keep')
+    assert.sameMembers(decodeIdentity(await lot.row()).amendments ?? [], [
+      second,
+      String(waiting.id),
+    ])
   })
 
   test('a stale amendment leaves the identity, its sessions are told once, and Research can give another', async (t) => {

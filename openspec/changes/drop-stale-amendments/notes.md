@@ -33,6 +33,8 @@ None.
 
 - **Merge with `revalidate-stale-lots-in-session` PR-B:** the revision now counts what the identity says, so a drop that adds nothing to it keeps the revision and Research's match notes, and still searches again. An identical identity from Examine stores nothing even while an amendment is stale: storing it dropped every amendment with nobody told, and Match drops the stale one alone.
 
+- **Round 8 (`513cbdcc3`), both Introduced and fixed, both from a drop that keeps the revision:** a session that had finished with the dropped amendment pinned was left as it was, and could take no further turn; it now starts again. A replacement waiting to be applied is still applied then, while the spec said it is always superseded; the spec now says superseded only when the identity changes, as the revision counts what the identity says. Shared rule: an unchanged revision no longer means the same amendments, so whatever depends on which amendments there are compares pins or the search generation. Every reader of `identity_revision` was checked against it: queueing, claims, Start and replacement take pins from the current identity, validation and approval compare the search generation, and only the finished-work case missed.
+
 ## Open items
 
 - [#1592](https://github.com/MitchReyno/InvenTree-Importer/issues/1592) (Low, Pre-existing): an unread identity notice still quotes an output whose photo was deleted.

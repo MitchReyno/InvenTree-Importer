@@ -63,7 +63,8 @@ No stored field is added. One gains meaning:
 
 What was dropped is derived, not stored: the brief lists the stale amendments that any search request on the identity's current base carried (`selectSearchedAmendments`).
 
-- **Concurrency:** the drop holds the lot's Match lock, so it is ordered against applying Research's work. An amendment waiting to be applied was built on the identity before the drop and is superseded; the item tells Research to publish again.
+- **Concurrency:** the drop holds the lot's Match lock, so it is ordered against applying Research's work. An amendment waiting to be applied was built on the identity before the drop. When the drop changes what the identity says it is superseded, and the item tells Research to publish again. When it doesn't, the identity revision is kept and the amendment is still applied.
+- **Finished work:** a Research or Images session that began with the dropped amendment can't take another turn, since its pin is stale. It starts again from the new identity even when the search kept the outcome (`pinnedToDropped`). Its output stays current until then.
 - **Search in flight:** the sweep leaves a lot with a pending search alone, so that search settles first and the next pass drops the amendment. The lot's stages stay held throughout, because the amendment is still in the identity.
 - **Restart:** the sweep reads current state, so a missed pass is made up by the next.
 

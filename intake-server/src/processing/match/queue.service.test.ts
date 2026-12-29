@@ -40,8 +40,30 @@ async function world({
   sealed = sealedMatchFor(FIRST, 'research', UNBOUND),
   turns = '1',
   attempt = 'running',
-}: { sealed?: SealedMatchDto; turns?: string; attempt?: string } = {}) {
-  const fake = fakeLotWork({ pins: [IDENTITY], sealed, turns, own: [OWN] })
+  pins = [IDENTITY],
+  stale = [],
+}: {
+  sealed?: SealedMatchDto
+  turns?: string
+  attempt?: string
+  pins?: string[]
+  /** The proposals no longer current. */
+  stale?: string[]
+} = {}) {
+  const fake = fakeLotWork({
+    pins,
+    sealed,
+    turns,
+    own: [OWN],
+    routes: [
+      // `selectFailingProposals`
+      {
+        match: /\$1::uuid.*\$2::uuid\[\]/s,
+        reply: ([, ids]) =>
+          (ids as string[]).filter((id) => stale.includes(id)).map((id) => ({ root: id, id })),
+      },
+    ],
+  })
   fake.find('processing_attempt', { id: GROUP.attempt })[0]!.state = attempt
   const client = await fake.pool.connect()
   /** What each stage the new outcome wants still needs, for an identity with `amendments`. */
@@ -186,6 +208,24 @@ describe('queue.service', () => {
 
       assert.deepEqual((await settle(FIRST, { kept: true })).existing, [])
       assert.deepEqual(modes(), [])
+    })
+
+    test('a finished lot starts again once a stale amendment it began with has left', async () => {
+      for (const [stale, amendments, existing] of [
+        [[OTHERS], [], ['research']],
+        [[OTHERS], [OTHERS], []],
+        [[], [], []],
+      ] as const) {
+        const { finished, job, settle } = await world({
+          pins: [IDENTITY, OTHERS],
+          stale: [...stale],
+        })
+        finished.add(LOT)
+        job(JOB)!.state = 'ready'
+
+        const settled = await settle(FIRST, { amendments: [...amendments], kept: true })
+        assert.deepEqual(settled.existing, [...existing])
+      }
     })
 
     test('a turn whose lot has finished already is told nothing', async () => {

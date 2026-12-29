@@ -41,3 +41,15 @@ From when a merged amendment goes stale until the lot has been matched again wit
 - **GIVEN** a lot whose Research has published a second amendment that isn't applied yet
 - **WHEN** the first goes stale and is dropped
 - **THEN** the second is superseded, and Research can publish it again on the new identity.
+
+#### Scenario: An amendment waiting while what the identity says stays the same
+
+- **GIVEN** a lot with two merged amendments giving the same identifiers, and a third that isn't applied yet
+- **WHEN** the first goes stale and is dropped
+- **THEN** the third is still applied, because the identity it was built on says the same.
+
+#### Scenario: Research that began with the dropped amendment had finished
+
+- **GIVEN** a lot with two merged amendments giving the same identifiers, whose Research began with both and has finished
+- **WHEN** the first goes stale and is dropped
+- **THEN** Research starts again on the new identity.
