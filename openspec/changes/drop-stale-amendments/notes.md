@@ -52,6 +52,8 @@ None.
 
 - **Round 13 (`8406cbe3d`), all Introduced and fixed:** a batch's first Examine lead, created after the operator had replaced a corrected lot's identifiers, wasn't given a drop told only to Research. The list was tied to who had been told, as in round 11, so it no longer is: a brief lists every drop of its lots that any session was told of. Deleting evidence later changed the reason a drop was listed with; the reason told now stays. Processing showed only the amendment's summary, and now adds the MPN and manufacturer.
 
+- **Merge with #1606 (answer notices):** no interaction. An amendment's evidence never includes a quantity, and an answer's notices are separate items from a drop's.
+
 ## Open items
 
 - [#1604](https://github.com/MitchReyno/InvenTree-Importer/issues/1604) (Medium, Pre-existing): a notice to a finished lot whose group then failed goes unread.

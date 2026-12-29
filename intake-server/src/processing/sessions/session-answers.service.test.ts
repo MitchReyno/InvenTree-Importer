@@ -18,7 +18,10 @@ import {
 useSystemClock()
 
 const [LOT, OTHER_LOT] = LOTS as [string, string]
+/** The quantity the lot had already. */
+const SAME = { step_id: 'count', value: { kind: 'number', value: '10', basis: 'counted' } } as const
 const inWords = { step_id: 'count', value: { kind: 'text', text: 'About a dozen' } } as const
+type Count = typeof COUNTED | typeof SAME | typeof inWords
 const byLot = () => fakeQuestion({ about: LOT, asker: LOT })
 /** The quantity Capture holds for the lot, as its latest selection. */
 const quantityOf = ({ tables }: ReturnType<typeof fakeQuestion>) => {
@@ -49,7 +52,7 @@ describe('session-answers.service', () => {
   })
 
   describe('another session relying on the field', () => {
-    const changesTold = async (count: typeof COUNTED | typeof inWords) => {
+    const changesTold = async (count: Count) => {
       const setup = byLot()
       setup.state.relied = LOT
       await setup.answer([count, PLACED])
@@ -73,13 +76,60 @@ describe('session-answers.service', () => {
     })
 
     test('is told the answer alone where the quantity stands', async () => {
-      const same = { ...COUNTED, value: { ...COUNTED.value, value: '10' } } as unknown
-
-      for (const count of [inWords, same as typeof COUNTED]) {
+      for (const count of [inWords, SAME]) {
         assert.deepEqual(
           (await changesTold(count)).map(({ kind }) => kind),
           ['answer'],
         )
+      }
+    })
+  })
+
+  describe('another session whose work names the quantity', () => {
+    /** The lead asks, or the session itself: a lot has one Research, whose work alone names values. */
+    const toldOf = async (count: Count, owner = RELYING) => {
+      const setup = owner === ASKER ? byLot() : fakeQuestion({ about: LOT, asker: null })
+      Object.assign(setup.state, { relied: LOT, named: '10', owner })
+      await setup.answer([count, PLACED])
+      return {
+        staled: setup.staled,
+        kinds: setup
+          .told(RELYING)
+          .map(({ changes }) => (changes as RevisionChangeDto[]).map(({ kind }) => kind)),
+        about: setup.told(RELYING)[0]?.fields,
+        first: (setup.told(RELYING)[0]?.changes as RevisionChangeDto[] | undefined)?.[0],
+        asker: setup.told(ASKER).length,
+      }
+    }
+
+    test('is told every step and field asked about beside its new value, once', async () => {
+      const { first, ...rest } = await toldOf(COUNTED)
+
+      assert.deepInclude(first, { kind: 'answer', steps: [COUNTED, PLACED] })
+      assert.deepEqual(rest, {
+        about: ['quantity', 'markings'],
+        staled: [RELIED_ON],
+        kinds: [['answer', 'value', 'proposal']],
+        asker: 1,
+      })
+    })
+
+    test('is told every step of an answer that confirms it, its work still current', async () => {
+      const { first, ...rest } = await toldOf(SAME)
+
+      assert.deepInclude(first, { kind: 'answer', steps: [SAME, PLACED] })
+      assert.deepEqual(rest, {
+        about: ['quantity', 'markings'],
+        staled: [],
+        kinds: [['answer']],
+        asker: 1,
+      })
+    })
+
+    test('is told nothing more when it is the one that asked', async () => {
+      for (const count of [COUNTED, SAME]) {
+        const { kinds, asker } = await toldOf(count, ASKER)
+        assert.deepEqual([kinds, asker], [[], 1], count.value.value)
       }
     })
   })
@@ -90,7 +140,9 @@ describe('session-answers.service', () => {
 
     await setup.answer([COUNTED, PLACED])
 
-    assert.deepEqual(setup.superseded, [{ subject: LOT, fields: ['quantity'], countsFacts: false }])
+    assert.deepEqual(setup.superseded, [
+      { subject: LOT, fields: ['quantity', 'markings'], countsFacts: false },
+    ])
     assert.deepEqual(setup.staled, [RELIED_ON])
     assert.lengthOf(setup.told(ASKER), 1, 'only its answer')
   })
@@ -118,6 +170,36 @@ describe('session-answers.service', () => {
       [PART, LOT, OTHER_LOT],
     )
     assert.include(setup.told(RELYING)[0]!.reason, "about this lot's Part")
+  })
+
+  test('an answer about a Part reaches work that only names a lot’s quantity, still current', async () => {
+    const setup = fakeQuestion({ about: PART, asker: null })
+    Object.assign(setup.state, { relied: OTHER_LOT, named: '10', byField: false })
+
+    await setup.answer([inWords, PLACED])
+
+    assert.deepEqual(setup.staled, [])
+    const [item, ...more] = setup.told(RELYING)
+    assert.deepEqual(more, [])
+    const [answered, ...rest] = item!.changes as RevisionChangeDto[]
+    assert.deepInclude(answered, { kind: 'answer', steps: [inWords, PLACED] })
+    assert.deepEqual(rest, [])
+  })
+
+  test('an answer about a Part is sent once to a session two of its lots lead to', async () => {
+    const setup = fakeQuestion({ about: PART, asker: null })
+    Object.assign(setup.state, { relied: LOT, named: '10', byField: false, cites: OTHER_LOT })
+
+    await setup.answer([inWords, PLACED])
+
+    assert.include(setup.staled, RELIED_ON)
+    assert.deepEqual(
+      setup
+        .told(RELYING)
+        .map(({ changes }) => (changes as RevisionChangeDto[]).map(({ kind }) => kind)),
+      [['answer'], ['proposal', 'proposal']],
+      'then its output and the identity it started from, stale',
+    )
   })
 
   test('a count needs a lot to be of', async () => {

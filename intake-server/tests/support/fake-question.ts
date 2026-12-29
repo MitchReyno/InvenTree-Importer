@@ -1,4 +1,4 @@
-import type { ProcessingAnswerDto, SessionAskArgsV2Dto } from '@invimport/contracts'
+import { valueRef, type ProcessingAnswerDto, type SessionAskArgsV2Dto } from '@invimport/contracts'
 import { testId } from '@invimport/contracts/testing'
 import { lockCaptureForEdit } from '#/capture/capture.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
@@ -8,7 +8,7 @@ import { RUN, STOCK_PLAN } from './fake-executor.ts'
 import { inboxRoutes, noticeRow } from './fake-inbox.ts'
 import { lotInput } from './fake-lot-work.ts'
 import { fakeManualBatch } from './fake-manual-batch.ts'
-import { BATCH, STREAM } from './fake-manual-run.ts'
+import { BATCH, PART, STREAM } from './fake-manual-run.ts'
 import type { Row } from './fake-tables.ts'
 import { stageLeadInputFixture } from './processing-input.ts'
 
@@ -18,6 +18,8 @@ export const [ASKER, RELYING] = [testId('2', 1), testId('2', 2)]
 export const ATTEMPT = testId('a', 1)
 const [COMMAND, INPUT, MESSAGE] = [testId('4', 1), testId('3', 1), testId('6', 1)]
 export const RELIED_ON = testId('7', 9)
+/** The lead's identities of that work's lot, which the work cites, and of the lot it cites in turn. */
+const [OWN_IDENTITY, CITED_IDENTITY] = [testId('7', 7), testId('7', 8)]
 const AT = '2026-01-01 00:00:00+00'
 const AGENT = {
   provider: 'claude',
@@ -25,20 +27,19 @@ const AGENT = {
   model: 'claude-opus-5',
 } as const
 
-const STEPS: SessionAskArgsV2Dto['steps'] = [
-  {
-    id: 'count',
-    prompt: 'How many are in the packet?',
-    assumption: 'Treating the packet as full.',
-    answer: { kind: 'number' },
-  },
-  {
-    id: 'where',
-    prompt: 'Where is it kept?',
-    assumption: 'In the drawer.',
-    answer: { kind: 'text' },
-  },
-]
+type Step = SessionAskArgsV2Dto['steps'][number]
+const COUNT: Step = {
+  id: 'count',
+  prompt: 'How many are in the packet?',
+  assumption: 'Treating the packet as full.',
+  answer: { kind: 'number' },
+}
+const WHERE: Step = {
+  id: 'where',
+  prompt: 'Where is it kept?',
+  assumption: 'In the drawer.',
+  answer: { kind: 'text' },
+}
 
 export const COUNTED = {
   step_id: 'count',
@@ -58,6 +59,12 @@ export function fakeQuestion({ about, asker }: { about: string | null; asker: st
     relied: null as string | null,
     /** The session whose work that is. */
     owner: RELYING,
+    /** The quantity of that subject the work names, if it names it. */
+    named: null as string | null,
+    /** Whether it relies on the quantity by its fields too. */
+    byField: true,
+    /** A lot whose identity, resting on its markings, the identity of that subject cites. */
+    cites: null as string | null,
   }
   const manifest = asker
     ? lotInput(asker)
@@ -67,8 +74,9 @@ export function fakeQuestion({ about, asker }: { about: string | null; asker: st
     schema_version: 'bench-intake-question/2',
     subject_id: about,
     reason: 'The label is torn.',
-    fields: ['quantity'],
-    steps: STEPS,
+    fields: ['quantity', 'markings'],
+    // `question-checks.ts` refuses a number step about anything but a lot
+    steps: about === PART ? [{ ...COUNT, answer: { kind: 'text' } }, WHERE] : [COUNT, WHERE],
   }
   // As `sealSessionEnvelope` and the `ask` handler seal them
   const spec = sealed(ask)
@@ -171,6 +179,8 @@ export function fakeQuestion({ about, asker }: { about: string | null; asker: st
       }),
       // `selectJsonTextBytes`
       { match: 'octet_length($1::jsonb::text)', reply: () => [{ bytes: state.bytes }] },
+      // `selectLatestLotFacts`: the lead has counted no lot; the operator did
+      { match: 'SELECT DISTINCT ON (v.subject_id)', reply: () => [] },
       // `selectLeadInput`: the lead's own, where it is the lead that asked
       {
         match: "WHERE j.batch_id=$1 AND j.stage='examine'",
@@ -180,11 +190,36 @@ export function fakeQuestion({ about, asker }: { about: string | null; asker: st
       // What `fieldsSuperseded` asks: the other session's proposal rests on one subject's fields
       { match: 'has_table_privilege', reply: () => [{ visible: true, match: false }] },
       {
+        // `selectProposalsOnFields`: work naming each value that changed isn't found by the field
         match: 'WITH direct AS',
-        reply: ([, subject, fields], text) => {
+        reply: ([, subject, fields, changed], text) => {
           superseded.push({ subject, fields, countsFacts: !text.includes("- 'quantity'") })
-          return subject === state.relied ? [{ id: RELIED_ON, lineage: state.owner }] : []
+          const named = state.named !== null && changed !== '[]'
+          const rests =
+            subject === state.relied && state.byField && !named && !staled.includes(RELIED_ON)
+          if (subject === state.cites && (fields as string[]).includes('markings')) {
+            return [{ id: CITED_IDENTITY, lineage: ASKER }]
+          }
+          return rests ? [{ id: RELIED_ON, lineage: state.owner }] : []
         },
+      },
+      {
+        // `selectReliedValues`
+        match: "jsonb_to_recordset(p.relies_on->'values')",
+        reply: ([, lots]) =>
+          state.named !== null &&
+          (lots as unknown[]).includes(state.relied) &&
+          !staled.includes(RELIED_ON)
+            ? [
+                {
+                  id: RELIED_ON,
+                  lineage: state.owner,
+                  lot_id: state.relied,
+                  field: 'quantity',
+                  ref: valueRef(state.relied!, 'quantity', state.named),
+                },
+              ]
+            : [],
       },
       {
         match: 'INSERT INTO public.processing_proposal_stale',
@@ -193,11 +228,34 @@ export function fakeQuestion({ about, asker }: { about: string | null; asker: st
           return []
         },
       },
-      { match: 'unnest($2::uuid[]) AS stale(id)', reply: () => [] },
-      { match: "'pinned_proposal_ids') ?| $2::text[]", reply: () => [] },
+      {
+        // `selectProposalsCitingProposals`
+        match: 'unnest($2::uuid[]) AS stale(id)',
+        reply: ([, ids]) => {
+          const citing = [
+            { of: CITED_IDENTITY, id: OWN_IDENTITY, lineage: ASKER },
+            { of: OWN_IDENTITY, id: RELIED_ON, lineage: state.owner },
+          ]
+          return citing
+            .filter(({ id, of }) => (ids as string[]).includes(of) && !staled.includes(id))
+            .map(({ id, lineage }) => ({ id, lineage, fields: ['identity'] }))
+        },
+      },
+      {
+        // `selectLineagesPinningProposals`: that work's session was started from its lot's identity
+        match: "'pinned_proposal_ids') ?| $2::text[]",
+        reply: ([, ids]) =>
+          (ids as string[]).includes(OWN_IDENTITY)
+            ? [{ lineage: state.owner, pinned: [OWN_IDENTITY] }]
+            : [],
+      },
       {
         match: "'schema_version' AS kind",
-        reply: () => [{ id: RELIED_ON, kind: 'research/1' }],
+        reply: ([ids]) =>
+          (ids as string[]).map((id) => ({
+            id,
+            kind: id === RELIED_ON ? 'research/1' : 'examine-identity/2',
+          })),
       },
       {
         match: 'SELECT b.actor_id,b.target_id,b.target_context_id',
