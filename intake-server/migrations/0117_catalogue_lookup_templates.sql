@@ -1,8 +1,14 @@
 -- A Research session's lookups cover InvenTree's parameter templates and their links to categories
 -- too. A listing of one category's links is a third kind of request (`category`): it ends with
--- matches, as a search does. Every earlier row meets the new checks.
+-- matches, as a search does. A read of a link ends with its template's observation beside its own.
+-- Every earlier row meets the new checks.
 ALTER TABLE agent_catalogue_lookup
   ADD COLUMN category text CHECK (category ~ '^[1-9][0-9]{0,18}$'),
+  ADD COLUMN template_observation_id uuid,
+  ADD CONSTRAINT agent_catalogue_lookup_template_check CHECK (
+    (template_observation_id IS NOT NULL)
+      = (state='answered' AND pk IS NOT NULL AND model='category_parameter')
+  ),
   DROP CONSTRAINT agent_catalogue_lookup_model_check,
   ADD CONSTRAINT agent_catalogue_lookup_model_check
     CHECK (model IN ('category','parameter_template','category_parameter','company')),

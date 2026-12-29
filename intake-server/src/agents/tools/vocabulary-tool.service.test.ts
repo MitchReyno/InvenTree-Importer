@@ -96,6 +96,7 @@ const lookup = (more: Partial<SettledLookup>): SettledLookup => ({
   matches: null,
   total: null,
   observationId: null,
+  templateObservationId: null,
   late: false,
   ...more,
 })
@@ -350,8 +351,13 @@ describe('reading the vocabulary, and InvenTree with it', () => {
   })
 
   test('a link read by ID is given with its template', async () => {
-    held.observations = [linkOf(1, '81'), templateOf(2)]
-    held.settled = lookup({ observationId: testId('d', 1) })
+    // The operator's slower read of the template was saved after the lookup's own.
+    const slower = { ...templateOf(3), label: 'Speed', observed_at: '2026-12-27T00:00:01.000Z' }
+    held.observations = [linkOf(1, '81'), templateOf(2), slower]
+    held.settled = lookup({
+      observationId: testId('d', 1),
+      templateObservationId: testId('d', 2),
+    })
     const { vocabulary } = await read({ kind: 'category_parameter', pk: '81' })
     assert.deepEqual(
       vocabulary?.entries.map(({ reference }) => reference.observation_id),
@@ -390,21 +396,20 @@ describe('reading the vocabulary, and InvenTree with it', () => {
     }
   })
 
-  test('what a first page leaves out stays out of the next', async () => {
-    held.observations = Array.from({ length: 52 }, (_, index) =>
-      observed(index + 1, String(index + 1)),
-    )
-    const match = { pk: '52', name: 'Memory', path: 'ROM/Memory', structural: false }
+  test('a search gives none of the batch’s records that InvenTree didn’t list', async () => {
+    held.observations = [observed(1, '1'), observed(2, '2')]
+    const match = { pk: '2', name: 'Memory', path: 'ICs/Memory 2', structural: false }
+    const own = async () =>
+      (await read({ kind: 'category', search: 'memory' })).vocabulary?.entries.map(
+        ({ reference }) => reference.observation_id,
+      )
     held.settled = lookup({ matches: [match], total: 1 })
-    const search = { kind: 'category', search: 'memory' }
-    const first = await read(search)
-    assert.deepEqual([first.vocabulary?.entries.length, first.vocabulary?.total], [50, 51])
-    const next = await read({ ...search, page_token: first.vocabulary!.next_page_token })
-    assert.deepEqual(
-      next.vocabulary?.entries.map(({ reference }) => reference.observation_id),
-      [testId('d', 51)],
-    )
-    assert.strictEqual(next.vocabulary?.total, 51)
+    assert.deepEqual(await own(), [testId('d', 2)])
+    // Renamed or deleted since, so the words the batch knows it by find nothing.
+    held.settled = lookup({ matches: [], total: 0 })
+    assert.deepEqual(await own(), [])
+    held.settled = lookup({ state: 'unavailable' })
+    assert.deepEqual(await own(), [testId('d', 1), testId('d', 2)])
   })
 
   test('a link moved since the batch read it gives no link reference', async () => {

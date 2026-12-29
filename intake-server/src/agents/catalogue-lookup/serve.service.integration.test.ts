@@ -356,6 +356,8 @@ describe('a Research session looks the catalogue up in InvenTree through the web
         mapping: { kind: 'category' },
       })),
     )
+    // Only a search InvenTree didn't answer lists more than a page.
+    target.state.down = true
     const search = { kind: 'category', search: 'memory' }
     const first = await look(search)
     assert.strictEqual(first.vocabulary!.total, 51)

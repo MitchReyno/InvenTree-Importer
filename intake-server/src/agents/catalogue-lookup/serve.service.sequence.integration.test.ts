@@ -61,6 +61,7 @@ const OPERATOR_LABEL = 'Read by the operator'
 
 type T = Parameters<typeof formedBatch>[0]
 type Settled = LookupRow & {
+  template_observation_id: string | null
   query: string | null
   matches: { name: string }[] | null
   total: number
@@ -174,7 +175,13 @@ async function run(t: T, seed: number, trace: string[]) {
     const rows = await lookups()
     assert.isAtMost(rows.length, CATALOGUE_LOOKUPS_PER_ATTEMPT)
     for (const row of rows.filter(({ state }) => state !== 'pending')) {
-      const value = JSON.stringify([row.state, row.matches, row.total, row.observation_id])
+      const value = JSON.stringify([
+        row.state,
+        row.matches,
+        row.total,
+        row.observation_id,
+        row.template_observation_id,
+      ])
       assert.strictEqual(settled.get(row.id) ?? value, value, `${row.id} changed once settled`)
       settled.set(row.id, value)
     }
@@ -297,9 +304,13 @@ async function run(t: T, seed: number, trace: string[]) {
     for (const { args, answer } of calls) {
       const given = await answer
       if (given.ok && args.pk) {
-        const [entry] = given.vocabulary!.entries
-        const held = (await session.observations()).map(({ id }) => id)
-        assert.include(held, entry.reference.observation_id)
+        const observations = await session.observations()
+        const cited = given.vocabulary!.entries.map(({ reference }) =>
+          observations.find(({ id }) => id === reference.observation_id),
+        )
+        assert.notInclude(cited, undefined)
+        // Each reference is to what the lookup read, never to an operator's read of the same record.
+        assert.isFalse(cited.some((read) => read!.label === OPERATOR_LABEL))
       } else if (!given.ok) {
         assert.include(
           ['validation_failed', 'capacity_reached', 'tool_unavailable'],

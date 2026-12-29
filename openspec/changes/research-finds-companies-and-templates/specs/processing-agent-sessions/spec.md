@@ -157,7 +157,13 @@ When InvenTree can't be reached, doesn't answer in time or gives an unusable ans
 
 ### Requirement: A lookup cites a record only as InvenTree has it now
 
-An answer that InvenTree was asked for SHALL give the reference of a record the batch holds only when that read agrees with what InvenTree says of the record now. This SHALL cover the results, the batch's own list beside them and that list's later pages.
+An answer that InvenTree was asked for SHALL give the reference of a record the batch holds only when that read agrees with what InvenTree says of the record now. This SHALL cover the results and the batch's own list beside them, which leaves out any record InvenTree didn't list.
+
+#### Scenario: A record its old name no longer finds
+
+- **GIVEN** a batch holding the template "Access Time", since renamed "Latency" or deleted in InvenTree
+- **WHEN** Research searches for "access time"
+- **THEN** InvenTree lists nothing and no reference to the earlier read is given
 
 #### Scenario: A record changed since the batch read it
 

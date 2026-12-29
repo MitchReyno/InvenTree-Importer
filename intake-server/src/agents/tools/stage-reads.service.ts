@@ -75,12 +75,11 @@ export async function readGuide(
 
 /**
  * What a vocabulary page token continues: digests of the call's kind and search and of the list
- * it paged, the places in that list left out of it, and the offset. Digests keep the token short whatever the search.
+ * it paged, and the offset. Digests keep the token short whatever the search.
  */
 interface VocabularyCursor {
   filter: string
   list: string
-  without: readonly number[]
   offset: number
 }
 
@@ -114,9 +113,7 @@ function decodeVocabularyToken(token: string): VocabularyCursor | null {
   const cursor = value as Record<string, unknown>
   const offsetShaped = Number.isSafeInteger(cursor.offset) && (cursor.offset as number) > 0
   const shaped =
-    Object.keys(cursor).length === 4 &&
-    Array.isArray(cursor.without) &&
-    cursor.without.every(Number.isSafeInteger) &&
+    Object.keys(cursor).length === 3 &&
     isDigest(cursor.filter) &&
     isDigest(cursor.list) &&
     offsetShaped
@@ -177,8 +174,8 @@ function matches(
  * A page of `read_vocabulary`: the catalogue records among a batch's observations, optionally of one kind and
  * whose labels contain a search regardless of case, `VOCABULARY_PAGE_SIZE` to a page. A token
  * continues only the list it came from: once the matching records change, it is refused as
- * stale and the session reads again from the first page. A first page can leave records out, and
- * its later pages leave out the same ones.
+ * stale and the session reads again from the first page. `leaveOut` is for a list that
+ * then fits one page.
  */
 export function vocabularyPage(
   observations: readonly CaptureObservationDto[],
@@ -188,19 +185,16 @@ export function vocabularyPage(
 ) {
   const cursor = continuedCursor(input)
   const search = searchPattern(input.search)
-  const matching = catalogueVocabulary(observations, targetContextId).filter((entry) =>
-    matches(entry, input.kind, search),
+  const found = catalogueVocabulary(observations, targetContextId).filter(
+    (entry) => matches(entry, input.kind, search) && !leaveOut(entry),
   )
-  const list = listDigest(matching)
+  const list = listDigest(found)
   if (cursor && cursor.list !== list) {
     throw new ToolRefusal(
       'stale',
       'The vocabulary changed since that page. Read it again without page_token.',
     )
   }
-  const without =
-    cursor?.without ?? matching.flatMap((entry, index) => (leaveOut(entry) ? [index] : []))
-  const found = matching.filter((_, index) => !without.includes(index))
   const offset = cursor?.offset ?? 0
   // A token names the start of a later page of this list; any other offset wasn't issued.
   if (cursor && (offset % VOCABULARY_PAGE_SIZE !== 0 || offset >= found.length)) {
@@ -216,14 +210,7 @@ export function vocabularyPage(
       entries,
       total: found.length,
       ...(more
-        ? {
-            next_page_token: vocabularyToken({
-              filter: filterDigest(input),
-              list,
-              without,
-              offset: next,
-            }),
-          }
+        ? { next_page_token: vocabularyToken({ filter: filterDigest(input), list, offset: next }) }
         : {}),
     },
   }

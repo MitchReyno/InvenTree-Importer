@@ -252,31 +252,28 @@ describe('capture.service', () => {
       mapping: { kind: 'category_parameter' as const, category_id: '12', template_id: '71' },
     }
 
-    test('leave out what the batch holds as it is, and give the first as held', async () => {
+    test('leave out what the batch holds as it is, and give each as held', async () => {
       const { events, service, tables } = capture()
       const before = tables.capture_observation!.length
-      const saved = await service.observeMissing(BATCH, testId('8', 1), [template(1)], 100)
-      assert.deepInclude(saved, { id: testId('e', 1) })
-      await service.observeMissing(BATCH, testId('8', 2), [link, template(2)], 100)
+      const missing = async (...args: Parameters<typeof service.observeMissing>) =>
+        ((await service.observeMissing(...args)) as { id: string }[]).map(({ id }) => id)
+      const [saved] = await missing(BATCH, testId('8', 1), [template(1)], 100)
+      assert.strictEqual(saved, testId('e', 1))
+      const pair = await missing(BATCH, testId('8', 2), [link, template(2)], 100)
+      assert.deepEqual(pair, [link.id, testId('e', 1)])
       assert.lengthOf(tables.capture_observation!, before + 2)
       assert.lengthOf(events(), 2)
 
-      const again = await service.observeMissing(BATCH, testId('8', 3), [template(3)], 0)
-      assert.deepInclude(again, { id: testId('e', 1) })
+      const [again] = await missing(BATCH, testId('8', 3), [template(3)], 0)
+      assert.strictEqual(again, testId('e', 1))
       const mapping = { ...template(4).mapping, enabled: false }
-      const changed = await service.observeMissing(
-        BATCH,
-        testId('8', 4),
-        [template(4, { mapping })],
-        100,
-      )
-      assert.deepInclude(changed, { id: testId('e', 4) })
+      const [changed] = await missing(BATCH, testId('8', 4), [template(4, { mapping })], 100)
+      assert.strictEqual(changed, testId('e', 4))
 
       // Renamed in InvenTree since: preparation compares the name, so the old read won't do.
       const renamed = template(5, { mapping, label: 'Access Time (tAA)' })
-      assert.deepInclude(await service.observeMissing(BATCH, testId('8', 5), [renamed], 100), {
-        id: testId('e', 5),
-      })
+      const [last] = await missing(BATCH, testId('8', 5), [renamed], 100)
+      assert.strictEqual(last, testId('e', 5))
     })
 
     test('are saved whole or not at all', async () => {

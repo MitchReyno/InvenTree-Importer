@@ -66,6 +66,7 @@ export async function selectLookup(client: Pool | PoolClient, id: string) {
         matches: agentCatalogueLookups.matches,
         total: agentCatalogueLookups.total,
         observationId: agentCatalogueLookups.observationId,
+        templateObservationId: agentCatalogueLookups.templateObservationId,
         late: sql<boolean>`${agentCatalogueLookups.expiresAt} <= clock_timestamp()`,
       })
       .from(agentCatalogueLookups)
@@ -113,7 +114,7 @@ export function selectPendingLookups(client: Pool, scope: Scope, limit: number) 
 
 export type LookupOutcome =
   | { state: 'answered'; matches: FoundRecord[]; total: number }
-  | { state: 'answered'; observationId: string }
+  | { state: 'answered'; observationId: string; templateObservationId?: string }
   | { state: Exclude<CatalogueLookupState, 'pending' | 'answered' | 'expired'> }
 
 /** Keeps a lookup's outcome while the session still waits for it; a late one changes nothing. */

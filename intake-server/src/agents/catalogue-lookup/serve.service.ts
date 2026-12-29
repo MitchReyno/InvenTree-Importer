@@ -72,13 +72,17 @@ export function catalogueLookupServer(
     const ofTemplate =
       lookup.model === 'parameter_template' || lookup.model === 'category_parameter'
     try {
-      const saved = await captures.observeMissing(
+      const [saved, template] = (await captures.observeMissing(
         lookup.batchId,
         lookup.id,
         [observed(first), ...others.map(observed)],
         ofTemplate ? TEMPLATE_OBSERVATION_CAPACITY : RESEARCH_OBSERVATION_CAPACITY,
-      )
-      return { state: 'answered', observationId: (saved as CaptureObservationDto).id }
+      )) as CaptureObservationDto[]
+      return {
+        state: 'answered',
+        observationId: saved!.id,
+        ...(template ? { templateObservationId: template.id } : {}),
+      }
     } catch (error) {
       if (error instanceof CaptureError && error.code === 'capture_capacity') {
         return { state: 'full' }

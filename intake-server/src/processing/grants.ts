@@ -76,7 +76,7 @@ export async function grantProcessing(
       -- Start fresh moves unread named chat to its replacement, or on to a newer queue entry.
       GRANT INSERT, UPDATE(queue_generation) ON agent_session_inbox_handover TO ${role};
       -- The API answers sessions' catalogue lookups; the runner asks, and gives up on, its own.
-      GRANT SELECT, UPDATE(state,settled_at,matches,total,observation_id) ON agent_catalogue_lookup TO ${role};
+      GRANT SELECT, UPDATE(state,settled_at,matches,total,observation_id,template_observation_id) ON agent_catalogue_lookup TO ${role};
       GRANT INSERT, DELETE ON agent_batch_pause TO ${role};
       GRANT UPDATE(revision,provider,authentication,model,session_concurrency,default_provider,
         stage_selections,stage_instructions,new_batch_instructions,part_description_style,auto_tags_default,

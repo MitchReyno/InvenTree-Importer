@@ -219,6 +219,8 @@ export const agentCatalogueLookups = pgTable('agent_catalogue_lookup', {
   matches: jsonb().$type<FoundRecord[]>(),
   total: integer(),
   observationId: uuid('observation_id'),
+  /** The template a link was read with. */
+  templateObservationId: uuid('template_observation_id'),
 })
 
 /** A batch whose agent sessions start no new work until resumed. */

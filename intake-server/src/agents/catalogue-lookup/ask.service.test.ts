@@ -93,7 +93,7 @@ describe('waiting for a lookup', () => {
           const now = left.length > 1 ? left.shift()! : left[0]
           const state = expired ? 'expired' : now?.state
           const found = state === 'answered' ? [[], 0] : [null, null]
-          return now ? [[state, ...found, null, now.late ?? false]] : []
+          return now ? [[state, ...found, null, null, now.late ?? false]] : []
         },
       },
     ])

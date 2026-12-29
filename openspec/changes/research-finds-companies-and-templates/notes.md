@@ -222,6 +222,13 @@ Blocking: as for task 1, and also a link saved without its template in the batch
 
 - **2026-12-30, impact check before round 7.** `observe` keeps its key, as the operator's repeat should answer with the first read. Lookups are the only caller of `observeMissing`, each under its own key. Searched the change's documents for every promise of a held record after a failed lookup: two, both corrected.
 
+- **Round 7**, Codex gpt-6.3-astra on `5e5511b8b`: 2 blocking, 1 not. All fixed, by making each rule positive rather than adding a case.
+  - A link read by ID gave its template as last read, which could be an operator's slower one. The lookup now stores both observations it settled with (`template_observation_id`), and the answer is those two.
+  - A search by a record's old name found nothing in InvenTree and still listed the batch's read of it. A search InvenTree answered now lists only records one of its matches confirms. So that list has at most 25 entries and no later page, and the page token is as it was on `main`.
+  - The catalogue fixture found a category's parents by its path. It now has them by `parent`, as InvenTree does.
+
+- **2026-12-30, impact check before round 8.** Every place a reference is given, by search for `reference` in `vocabulary-tool.service.ts`: by ID (the lookup's own observations), a match (`agrees`), the list beside a search (`unconfirmed`), and a listing's template (`agrees`). The brief and a list read without a search ask InvenTree nothing. A search that InvenTree didn't answer still lists all the batch has. Changed the readers of `observeMissing`'s answer, now one observation for each read. The runner can't set the new column.
+
 ## Open items
 
 - \#1616 (Introduced: already on main, but easier to reach once Research reads companies in): "Use Research's part" can fill in one of two companies with the same name when the page hasn't loaded the other. The operator still confirms it. Its fix is next after this change.

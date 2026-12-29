@@ -23,8 +23,9 @@ const capture = vi.hoisted(() => ({
 }))
 vi.mock('#/capture/capture.service.ts', () => ({
   captureService: () => ({
-    observeMissing: (batch: string, key: string, [observation]: [{ id: string }]) =>
-      capture.observe(batch, key, observation),
+    observeMissing: async (batch: string, key: string, [observation]: [{ id: string }]) => [
+      await capture.observe(batch, key, observation),
+    ],
   }),
 }))
 vi.mock('#/capture/target-context.service.ts', () => ({

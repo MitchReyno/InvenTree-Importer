@@ -92,30 +92,28 @@ function heldRecords(
 }
 
 /**
- * The record a lookup read, by the observation it settled with, or nothing. A link comes with its template, which a
- * parameter cites beside it, so one without the other isn't the whole answer.
+ * What a lookup by ID read, by the observations it settled with, or nothing if the batch lacks one.
+ * A link comes with its template, which a parameter cites beside it.
  */
-function lookedUpRecord(
+function lookedUp(
   observations: readonly CaptureObservationDto[],
   targetContextId: string,
-  observationId: string | null,
+  { observationId, templateObservationId }: SettledLookup,
 ) {
-  const [entry] = catalogueVocabulary(
-    observations.filter(({ id }) => id === observationId),
-    targetContextId,
+  const entries = [observationId, templateObservationId].flatMap((id) =>
+    id === null
+      ? []
+      : [
+          catalogueVocabulary(
+            observations.filter((observation) => observation.id === id),
+            targetContextId,
+          )[0],
+        ],
   )
-  if (entry?.mapping?.kind !== 'category_parameter') {
-    return entry ? onlyEntries(entry) : undefined
-  }
-  const template = heldRecords(observations, targetContextId, 'parameter_template').get(
-    entry.mapping.template_id,
-  )
-  return template ? onlyEntries(entry, template) : undefined
+  return entries.length > 0 && entries.every((entry) => entry !== undefined)
+    ? { vocabulary: { entries, total: entries.length } }
+    : undefined
 }
-
-const onlyEntries = (...entries: BriefVocabularyEntryDto[]) => ({
-  vocabulary: { entries, total: entries.length },
-})
 
 type Asked = { model: VocabularyKindDto; pk: string }
 
@@ -207,11 +205,13 @@ function agrees(match: FoundRecord, { label, path, mapping }: BriefVocabularyEnt
   )
 }
 
-/** Whether InvenTree's matches say otherwise of a record the batch holds. */
-function disagreed(lookup: SettledLookup, entry: BriefVocabularyEntryDto) {
-  const match = (lookup.matches ?? []).find(({ pk }) => pk === entry.reference.pk)
-  return match !== undefined && !agrees(match, entry)
-}
+/**
+ * Whether a search leaves the batch's record with no reference to give: InvenTree was searched, and
+ * no match says the record is as the batch read it. It may be renamed or gone.
+ */
+const unconfirmed = (lookup: SettledLookup, entry: BriefVocabularyEntryDto) =>
+  lookup.state === 'answered' &&
+  !lookup.matches?.some((match) => match.pk === entry.reference.pk && agrees(match, entry))
 
 /** What InvenTree answered a search or listing with, each match with its reference when the batch holds it. */
 function searched(
@@ -302,7 +302,7 @@ export async function readVocabularyTool(
           observations,
           config.targetContextId,
           input,
-          (entry) => lookup !== undefined && disagreed(lookup, entry),
+          (entry) => lookup !== undefined && unconfirmed(lookup, entry),
         )
       : {}
 
@@ -345,7 +345,7 @@ export async function readVocabularyTool(
       // Only this read says the record is still as the batch has it.
       const held =
         lookup.state === 'answered'
-          ? lookedUpRecord(observations, config.targetContextId, lookup.observationId)
+          ? lookedUp(observations, config.targetContextId, lookup)
           : undefined
       const { code, says } = REFUSALS[lookup.state]
       return held ? ok(client, principal, held) : refuse(code, says(asked))

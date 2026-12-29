@@ -2014,7 +2014,7 @@ export function captureService(pool: Pool, config: Binding, hooks?: CaptureHooks
     },
     /**
      * Saves those of a session's reads the batch doesn't already hold as they are, all or none, and
-     * resolves the first as the batch holds it. Chosen under the batch's lock, so a record read
+     * resolves each as the batch holds it. Chosen under the batch's lock, so a record read
      * meanwhile is neither saved twice nor counted against `capacity`. The key binds what was read,
      * so a repeat that finds a record changed is refused, not answered with the earlier read.
      */
@@ -2026,13 +2026,13 @@ export function captureService(pool: Pool, config: Binding, hooks?: CaptureHooks
     ) {
       const reads = observations.map((read) => ({ ...recordOf(read), ...readFacts(read) }))
       return command('capture_observe', id, key, reads, async (c) => {
-        let first = observations[0]
+        let resolved = [...observations]
         await saveObservations(c, config, id, capacity, async () => {
           const held = await observationsInTransaction(c, config, id)
-          first = heldAsRead(held, first) ?? first
-          return observations.filter((read) => !heldAsRead(held, read))
+          resolved = observations.map((read) => heldAsRead(held, read) ?? read)
+          return observations.filter((read) => resolved.includes(read))
         })
-        return first
+        return resolved
       })
     },
   }

@@ -11,15 +11,16 @@ import { snapshotOf } from './batch-routes.ts'
 
 /** Rows of `/api/part/category/`, as far as they are read (`category_list_for_parent.json`). */
 const TREE = [
-  { pk: 5, pathstring: 'ICs', structural: true },
-  { pk: 12, pathstring: 'ICs/Memory', structural: false },
-  { pk: 34, pathstring: 'Modules/Memory', structural: false },
-  { pk: 40, pathstring: 'Discretes/Diodes', structural: false },
+  { pk: 5, parent: null, pathstring: 'ICs', structural: true },
+  { pk: 12, parent: 5, pathstring: 'ICs/Memory', structural: false },
+  { pk: 33, parent: null, pathstring: 'Modules', structural: true },
+  { pk: 34, parent: 33, pathstring: 'Modules/Memory', structural: false },
+  { pk: 39, parent: null, pathstring: 'Discretes', structural: true },
+  { pk: 40, parent: 39, pathstring: 'Discretes/Diodes', structural: false },
 ].map((row) => ({
   ...row,
   name: row.pathstring.split('/').at(-1)!,
   description: '',
-  parent: null,
 }))
 
 /** `CategoryMixin.search_fields`, part/api.py. */
@@ -69,11 +70,14 @@ const linkRow = (link: (typeof LINKS)[number]) => ({
  * isn't filtered by, so every link is listed (`fixtures/README.md`).
  */
 function linksOf(category: string) {
-  const row = TREE.find(({ pk }) => String(pk) === category)
-  const above = ({ pathstring }: { pathstring: string }) =>
-    row!.pathstring === pathstring || row!.pathstring.startsWith(`${pathstring}/`)
-  const kept = row && new Set(TREE.filter(above).map(({ pk }) => pk))
-  return LINKS.filter((link) => !kept || kept.has(link.category)).map(linkRow)
+  const kept = new Set<number>()
+  let row = TREE.find(({ pk }) => String(pk) === category)
+  while (row) {
+    kept.add(row.pk)
+    const { parent } = row
+    row = TREE.find(({ pk }) => pk === parent)
+  }
+  return LINKS.filter((link) => kept.size === 0 || kept.has(link.category)).map(linkRow)
 }
 
 /** Each record's rows and InvenTree's name for it, by the kind of read. */
