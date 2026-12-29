@@ -193,6 +193,8 @@ describe('the VM stage profile', () => {
     )
     for (const item of [...guides.examine, ...guides.research, ...guides.images]) {
       assert.ok(item.bytes <= GUIDE_SECTION_MAX_BYTES, `${item.section} is ${item.bytes} bytes`)
+      // `ResearchV1` takes only proposed_new.
+      assert.notMatch(item.text, /propose_new/, item.section)
     }
     // The sections both stages read are the same text.
     for (const section of ['logos', 'logo-look-alikes', 'same-part']) {

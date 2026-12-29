@@ -127,6 +127,12 @@ Blocking: something a normal Research session or operator can reach that writes 
 
 - **2026-12-30T05:35+11:00, impact check before round 15.** Both profiles' pack and guide digests were computed again from migrated rows. The pickers still read the ID.
 
+- **Round 15**, Codex gpt-6.3-astra on `29b3d2ab6`: 1 blocking, 1 not, both Pre-existing.
+  - The guide said `propose_new`, which `research/1` refuses. Migration 0116 corrects it, and a test keeps every guide section free of it.
+  - The tool test's answers lacked the inbox count. They have it now, and each is checked against the contract.
+
+- **2026-12-30T05:42+11:00, impact check before round 16.** `propose_new` was in one guide section only. The guide digests were computed again.
+
 ## Open items
 
 - \#1531 (Pre-existing): Records' company and template pickers list only what the batch has read. Left there.

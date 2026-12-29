@@ -59,13 +59,16 @@ UPDATE processing_stage_guide AS guide
 SET text_bytes=convert_to(changed.text,'UTF8'),
     text_digest=sha256(convert_to(changed.text,'UTF8'))
 FROM (
-  SELECT profile_id, stage, section, replace(replace(
+  SELECT profile_id, stage, section, replace(replace(replace(
     convert_from(text_bytes,'UTF8'),
     'gets one when you send category with its pk, alone. One marked parent_only can''t hold a Part.',
     'gets one when you send its kind and pk alone. One marked parent_only can''t hold a Part.' || E'\n' || '- With kind company, a search looks in InvenTree''s companies, also without endings such as Corporation or Ltd. A match with another name may still be the maker: check with a source, not by the likeness. One marked not_manufacturer isn''t set up as a manufacturer; cite it if it is the maker. Only when you can''t get its reference, propose it as new and name it first in your reason.'
   ),
     '- For templates, mappings and companies, the vocabulary holds only',
     '- For templates and mappings, the vocabulary holds only'
+  ),
+    'When nothing fits, propose_new with why,',
+    'When nothing fits, use proposed_new with why,'
   ) AS text
   FROM processing_stage_guide
   WHERE profile_id IN ('shared-vm-agent/4','native-agent/3')
