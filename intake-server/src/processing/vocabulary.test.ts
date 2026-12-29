@@ -65,4 +65,20 @@ describe('vocabulary', () => {
       [['1', 'ICs/Memory 1']],
     )
   })
+
+  test('a template no Part can use is left out, going by its latest read', () => {
+    const read = (id: number, pk: string, enabled: boolean): CaptureObservationDto => ({
+      ...observation(id, 'parameter_template', 'Access Time'),
+      pk,
+      mapping: { kind: 'parameter_template', model_type: null, enabled },
+    })
+    const entries = catalogueVocabulary(
+      [read(30, '1', true), read(31, '2', true), read(32, '2', false), read(33, '3', false)],
+      context,
+    )
+    assert.deepEqual(
+      entries.map(({ reference }) => reference.pk),
+      ['1'],
+    )
+  })
 })

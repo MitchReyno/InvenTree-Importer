@@ -49,7 +49,7 @@ A parameter cites a template and its link to the Part's exact category. So `kind
 
 InvenTree also lists the links of the categories above. `assessCatalogue` needs a link to the exact category, so those are marked `inherited`, and Research cites the template alone. They stay in the list because a template the parent category links is a likely fit.
 
-A template that is disabled or for another model is marked `unusable`, and reading it is refused, as `assertPartSpecMappings` refuses a parameter that uses it.
+A template that is disabled or for another model is marked `unusable`, and reading it is refused. The vocabulary leaves it out too, wherever it was read, as `validatePartSpec` refuses a parameter that uses it.
 
 InvenTree lists every link when asked for a category it doesn't have (`intake-server/tests/fixtures/README.md`). So a listing reads the category after the list, whatever the list gave. If InvenTree no longer has it, the answer says so. Read after the list, it covers a category deleted at any point before; `observeCatalogueClashes` relies on the same order. A list too long to read then counts as not searched only if the category is there.
 

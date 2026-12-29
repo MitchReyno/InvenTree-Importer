@@ -1794,8 +1794,10 @@ function heldAsRead(held: readonly CaptureObservationDto[], read: CaptureObserva
       model === read.model && pk === read.pk && target_context_id === read.target_context_id,
   )
 
-  const facts = ({ mapping, structural }: CaptureObservationDto) => [
+  const facts = ({ label, mapping, path, structural }: CaptureObservationDto) => [
+    label,
     mapping ?? null,
+    path ?? null,
     structural ?? null,
   ]
 

@@ -101,7 +101,7 @@ const searchAnswer = (
 
 const catalogue = (more: Partial<CatalogueReader> = {}): LookupReaders => ({
   match: {} as LookupReaders['match'],
-  observation: async () => 'not_found',
+  link: async () => 'not_found',
   catalogue: {
     search: async (_model, query) => searchAnswer(query),
     record: async () => ({ status: 'found', record: memory }),

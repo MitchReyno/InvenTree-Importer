@@ -271,6 +271,12 @@ describe('capture.service', () => {
         100,
       )
       assert.deepInclude(changed, { id: testId('e', 4) })
+
+      // Renamed in InvenTree since: preparation compares the name, so the old read won't do.
+      const renamed = template(5, { mapping, label: 'Access Time (tAA)' })
+      assert.deepInclude(await service.observeMissing(BATCH, testId('8', 5), [renamed], 100), {
+        id: testId('e', 5),
+      })
     })
 
     test('are saved whole or not at all', async () => {

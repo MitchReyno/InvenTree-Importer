@@ -202,6 +202,7 @@ export interface MatchReader {
 export interface PartReader extends MatchReader {
   heldParameters(part: string): Promise<MatchListResult<HeldParameter>>
   templates(search: string, limit: number): Promise<MatchListResult<ListedTemplate>>
+  listedTemplate(pk: string): Promise<MatchRecordResult<ListedTemplate>>
   /** A category's links, and those of the categories above it. */
   linkedTemplates(category: string): Promise<MatchListResult<LinkedTemplate>>
 }
@@ -596,6 +597,7 @@ export function matchReader(target: MatchTarget): PartReader {
         { kind: 'search_parameter_templates', search, limit, offset: 0 },
         projectListedTemplate,
       ),
+    listedTemplate: (pkText) => record('get_parameter_template', pkText, projectListedTemplate),
     linkedTemplates: (category) =>
       listAs({ kind: 'list_category_parameters', category }, projectLinkedTemplate),
     partFlags: (pkText) => record('get_part', pkText, projectPartFlags),

@@ -16,7 +16,6 @@ import {
   type SettledLookup,
 } from '#/agents/catalogue-lookup/ask.service.ts'
 import {
-  usableForParts,
   type CatalogueLookupRequest,
   type FoundCategory,
   type FoundCompany,
@@ -78,10 +77,6 @@ function inventreeLinks({ kind, category, ...more }: SessionReadVocabularyArgsDt
   return { model: kind, category }
 }
 
-/** A template the batch read when no Part could use it is read again, as InvenTree may have changed. */
-const citable = ({ mapping }: BriefVocabularyEntryDto) =>
-  mapping?.kind !== 'parameter_template' || usableForParts(mapping)
-
 /** The batch's records of a kind Research can cite, by ID, each as it was last read. */
 function heldRecords(
   observations: readonly CaptureObservationDto[],
@@ -101,7 +96,7 @@ function heldRecords(
       latest.set(entry.reference.pk, entry)
     }
   }
-  return new Map([...latest].filter(([, entry]) => citable(entry)))
+  return latest
 }
 
 /**

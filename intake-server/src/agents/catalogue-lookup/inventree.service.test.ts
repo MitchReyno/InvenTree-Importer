@@ -7,7 +7,7 @@ import type { FoundCompany, FoundRecord } from './lookup-model.ts'
 const unused: LookupReaders = {
   catalogue: {} as CatalogueReader,
   match: {} as LookupReaders['match'],
-  observation: async () => 'not_found',
+  link: async () => 'not_found',
 }
 
 const company = (pk: number, name: string, manufacturer = true): MatchCompany => ({
@@ -220,22 +220,21 @@ describe('listing a category’s template links', () => {
 })
 
 describe('reading a link into the batch', () => {
-  const enabled = { kind: 'parameter_template' as const, model_type: null, enabled: true }
-
-  const reading = (found: object | 'not_found') =>
+  const reading = (found: ListedTemplate | 'not_found' | 'unavailable') =>
     inventreeLookups({
       ...unused,
-      observation: async (model) =>
-        model === 'parameter_template'
-          ? (found as never)
-          : {
-              label: 'Category 12 / template 71',
-              mapping: { kind: 'category_parameter', category_id: '12', template_id: '71' },
-            },
+      match: {
+        listedTemplate: async () =>
+          typeof found === 'string' ? { kind: found } : { kind: 'found', value: found },
+      } as never,
+      link: async () => ({
+        label: 'Category 12 / template 71',
+        mapping: { kind: 'category_parameter', category_id: '12', template_id: '71' },
+      }),
     }).read('category_parameter', '81')
 
   test('brings its template with it', async () => {
-    const read = await reading({ label: 'Terminal Count', mapping: enabled })
+    const read = await reading(template('71'))
     assert.deepEqual(typeof read !== 'string' && read.map(({ model, pk }) => [model, pk]), [
       ['category_parameter', '81'],
       ['parameter_template', '71'],
@@ -243,8 +242,13 @@ describe('reading a link into the batch', () => {
   })
 
   test('is refused when no Part can use the template, or it is gone', async () => {
-    const disabled = { label: 'Terminal Count', mapping: { ...enabled, enabled: false } }
-    assert.strictEqual(await reading(disabled), 'unusable')
+    assert.strictEqual(await reading(template('71', { enabled: false })), 'unusable')
+    assert.strictEqual(await reading(template('71', { model_type: 'build.build' })), 'unusable')
     assert.strictEqual(await reading('not_found'), 'not_found')
+  })
+
+  test('is not made when its template can’t be read', async () => {
+    const failed = await reading('unavailable').catch((error: Error) => error)
+    assert.propertyVal(failed, 'message', 'template_read_unavailable')
   })
 })

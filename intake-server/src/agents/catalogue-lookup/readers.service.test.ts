@@ -135,4 +135,18 @@ describe('InvenTree 1.7.8’s own replies for templates and links', () => {
       },
     ])
   })
+
+  test('one for another model is unusable, not unread', async () => {
+    const other = { ...templateRead.response.body, model_type: 'build.build' }
+    const forBuilds = lookupReaders({
+      targetContextId: '1c6f9a52-4e1d-4c1a-9f65-1a2b3c4d5e03',
+      list: unexpected,
+      matchList: unexpected,
+      read: async () => Response.json(other),
+    })
+    assert.strictEqual(
+      await inventreeLookups(forBuilds).read('parameter_template', '2'),
+      'unusable',
+    )
+  })
 })

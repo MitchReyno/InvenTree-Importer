@@ -4,6 +4,7 @@ import {
   type CaptureObservationDto,
   type VocabularyKindDto,
 } from '@invimport/contracts'
+import { usableForParts } from '#/capture/part-spec.ts'
 
 const KINDS: ReadonlySet<string> = new Set(VOCABULARY_KINDS)
 
@@ -18,24 +19,29 @@ function compareText(left: string, right: string) {
   return left < right ? -1 : 1
 }
 
+const recordKey = ({ model, pk }: CaptureObservationDto) => `${model}:${pk}`
+
+const noPartCanUse = ({ model, structural, mapping }: CaptureObservationDto) =>
+  (model === 'category' && structural === true) ||
+  (mapping?.kind === 'parameter_template' && !usableForParts(mapping))
+
 /**
  * The batch's catalogue vocabulary: its retained category, parameter template, category mapping
  * and company observations in the current target context, each with the reference a proposal
  * cites. Ordered by kind, then label, then observation, so pages are stable. A Part or location
  * observation is not vocabulary, and one from an earlier target context can't be cited. Nor can a
- * category that holds only subcategories, which InvenTree refuses for a Part.
+ * category that holds only subcategories or a template that is disabled or for another model, which
+ * no Part can use.
  */
 export function catalogueVocabulary(
   observations: readonly CaptureObservationDto[],
   targetContextId: string,
 ): BriefVocabularyEntryDto[] {
   const entries: BriefVocabularyEntryDto[] = []
-  // Oldest first, so a category read again goes by its latest kind.
-  const parentOnly = new Map(
+  // Oldest first, so a record read again goes by its latest read.
+  const unusable = new Map(
     observations.flatMap((item) =>
-      item.model === 'category' && item.target_context_id === targetContextId
-        ? [[item.pk, item.structural === true] as const]
-        : [],
+      item.target_context_id === targetContextId ? [[recordKey(item), noPartCanUse(item)]] : [],
     ),
   )
   for (const observation of observations) {
@@ -45,7 +51,7 @@ export function catalogueVocabulary(
     if (observation.target_context_id !== targetContextId) {
       continue
     }
-    if (observation.model === 'category' && parentOnly.get(observation.pk)) {
+    if (unusable.get(recordKey(observation))) {
       continue
     }
     entries.push({

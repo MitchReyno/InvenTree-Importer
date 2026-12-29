@@ -10,6 +10,7 @@ import {
   type CaptureSnapshotDto,
 } from '@invimport/contracts'
 import { IntakeError } from '#/errors/intake-error.ts'
+import { PART_PARAMETER_MODEL } from '#/inventory/match-reads.ts'
 
 export class PartSpecError extends IntakeError {
   constructor(public readonly code: string) {
@@ -24,6 +25,12 @@ type Reference =
   | NonNullable<CapturePartSpecDto['manufacturer']>['company']
   | NonNullable<CapturePartSpecDto['supplier']>['company']
 type Mapped = Extract<Reference, { pk: string }>
+
+/** Whether a Part's parameter can use a template: it is enabled, and for Parts or any model. */
+export const usableForParts = <T extends { enabled: boolean; model_type: string | null }>(
+  template: T,
+): template is T & { model_type: typeof PART_PARAMETER_MODEL | null } =>
+  template.enabled && (template.model_type === null || template.model_type === PART_PARAMETER_MODEL)
 
 /** The existing records a spec names; drafts are checked against the batch's drafts instead. */
 export function partSpecReferences(spec: CapturePartSpecDto): Mapped[] {
@@ -72,11 +79,7 @@ export function validatePartSpec(
     ) {
       throw new PartSpecError('mapping_observation_invalid')
     }
-    if (
-      observed.mapping.kind === 'parameter_template' &&
-      (!observed.mapping.enabled ||
-        (observed.mapping.model_type !== null && observed.mapping.model_type !== 'part.part'))
-    ) {
+    if (observed.mapping.kind === 'parameter_template' && !usableForParts(observed.mapping)) {
       throw new PartSpecError('parameter_category_incompatible')
     }
     if (observed.mapping.kind === 'category_parameter') {

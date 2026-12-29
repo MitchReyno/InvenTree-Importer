@@ -9,9 +9,9 @@ import {
   type VocabularyKindDto,
 } from '@invimport/contracts'
 import type { CatalogueReader } from '#/capture/catalogue.ts'
+import { usableForParts } from '#/capture/part-spec.ts'
 import type { ListedTemplate, PartReader } from '#/inventory/match-reads.ts'
 import {
-  usableForParts,
   type FoundCompany,
   type FoundLink,
   type FoundRecord,
@@ -20,15 +20,12 @@ import {
 
 /**
  * The read-only InvenTree readers a lookup uses: the pickers' for categories, Match's for
- * companies and for listing templates and links, and `observation` for one of those by ID.
+ * companies and templates and for listing links, and `link` for one link by ID.
  */
 export interface LookupReaders {
   catalogue: Pick<CatalogueReader, 'search' | 'record'>
-  match: Pick<PartReader, 'list' | 'company' | 'templates' | 'linkedTemplates'>
-  observation: (
-    model: 'parameter_template' | 'category_parameter',
-    pk: string,
-  ) => Promise<{ label: string; mapping?: InventoryMappingDto } | 'not_found'>
+  match: Pick<PartReader, 'list' | 'company' | 'templates' | 'listedTemplate' | 'linkedTemplates'>
+  link: (pk: string) => Promise<{ label: string; mapping?: InventoryMappingDto } | 'not_found'>
 }
 
 export interface Found {
@@ -65,7 +62,7 @@ const WIDER_PAGE = 100
  * InvenTree's answers to a session's searches and reads, by kind. An InvenTree that can't be read
  * is an error, never an empty answer.
  */
-export function inventreeLookups({ catalogue, match, observation }: LookupReaders) {
+export function inventreeLookups({ catalogue, match, link }: LookupReaders) {
   async function companyPage(search: string, limit: number) {
     const page = await match.list({ kind: 'list_companies', search, limit, offset: 0 })
     // Match reads longer names than a record or an answer may hold.
@@ -81,16 +78,19 @@ export function inventreeLookups({ catalogue, match, observation }: LookupReader
   }
 
   async function readTemplate(pk: string): Promise<RecordFacts | 'not_found' | 'unusable'> {
-    const found = await observation('parameter_template', pk)
-    if (found === 'not_found') {
-      return found
+    const found = await match.listedTemplate(pk)
+    if (found.kind === 'not_found') {
+      return 'not_found'
     }
-    if (found.mapping?.kind !== 'parameter_template') {
+    if (found.kind !== 'found') {
       throw new Error('template_read_unavailable')
     }
-    return usableForParts(found.mapping)
-      ? { model: 'parameter_template', pk, ...found }
-      : 'unusable'
+    if (!usableForParts(found.value)) {
+      return 'unusable'
+    }
+    const { name: label, enabled, model_type } = found.value
+    const mapping = { kind: 'parameter_template' as const, model_type, enabled }
+    return { model: 'parameter_template', pk, label, mapping }
   }
 
   const searches: Record<CatalogueSearchKindDto, (query: string) => Promise<Found>> = {
@@ -182,7 +182,7 @@ export function inventreeLookups({ catalogue, match, observation }: LookupReader
     },
     /** A parameter cites a link together with its template, so both are read. */
     async category_parameter(pk) {
-      const found = await observation('category_parameter', pk)
+      const found = await link(pk)
       if (found === 'not_found') {
         return found
       }

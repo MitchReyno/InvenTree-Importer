@@ -100,7 +100,7 @@ FROM (
 - One marked inherited is linked to a category above. Get its template instead, with kind parameter_template and the template''s pk alone, and cite it with a null category_mapping.
 - For a value no linked template fits, search kind parameter_template for a word or two of the name, then for other names it may have. Get its reference by its pk and cite it with a null category_mapping. The operator decides about the link.
 - One marked unusable is disabled or isn''t for Parts. Don''t cite it.
-- Check the units fit your value. Two templates can share a name.
+- Check the units fit your value.
 - A batch has room for a limited number of templates, and your lookups are limited, so get only those you will cite. Lots of one category share them.
 - When none fits, give the parameter a null template and list the gap. When you can''t get the reference of one you found, do the same and name it, with its pk, in the gap. When InvenTree couldn''t be searched, say so there.'
 )) AS section(text);

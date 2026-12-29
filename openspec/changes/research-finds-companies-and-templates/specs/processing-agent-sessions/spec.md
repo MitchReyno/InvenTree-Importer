@@ -45,6 +45,12 @@
 - **WHEN** Research searches for it and asks for it by ID
 - **THEN** the search says it can't be used, the read is refused, and nothing is read into the batch
 
+#### Scenario: An unusable template already in the batch
+
+- **GIVEN** a disabled template that the operator read into the batch
+- **WHEN** Research reads its brief or searches for it
+- **THEN** no citable reference to it is given, and the search says it can't be used
+
 #### Scenario: A category InvenTree no longer has
 
 - **GIVEN** a category the batch holds, deleted from InvenTree since

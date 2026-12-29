@@ -1,5 +1,5 @@
 import { readBoundedBody } from '#/capture/bounded-body.ts'
-import { decodeInventoryObservation, readKind } from '#/capture/read.ts'
+import { decodeInventoryObservation } from '#/capture/read.ts'
 import { catalogueReader, type CatalogueTarget } from '#/capture/catalogue.ts'
 import { recordGone } from '#/execution/response.ts'
 import { matchReader, type MatchTarget } from '#/inventory/match-reads.ts'
@@ -23,7 +23,7 @@ const isLookedUp = (kind: ReadOperation['kind']): kind is keyof typeof MODELS =>
 const MISSING_BODY_MAX_BYTES = 1024
 const BODY_DEADLINE_MS = 5000
 /** The same bound the operator's own reads keep (`captureRead`). */
-const RECORD_BODY_MAX_BYTES = 64 * 1024
+const LINK_BODY_MAX_BYTES = 64 * 1024
 
 /**
  * A 404 passes only when it is InvenTree's own for the record. A proxy's page or an unknown route
@@ -54,18 +54,21 @@ export function lookupReaders(target: LookupTarget): LookupReaders {
       record: catalogueReader({ list, read, targetContextId }).record,
     },
     match: matchReader({ matchList, read, targetContextId }),
-    // Decoded as the operator's reads are, so either's observation of a record is the same.
-    async observation(model, pk) {
-      const response = await read({ kind: readKind(model), pk })
+    // Decoded as the operator's reads are, so either's observation of a link is the same.
+    async link(pk) {
+      const response = await read({ kind: 'get_category_parameter', pk })
       if (response.status === 404) {
         return 'not_found'
       }
       if (!response.ok || !response.body) {
         await response.body?.cancel()
-        throw new Error('record_read_unavailable')
+        throw new Error('link_read_unavailable')
       }
-      const bytes = await readBoundedBody(response.body, RECORD_BODY_MAX_BYTES, BODY_DEADLINE_MS)
-      const { label, mapping } = decodeInventoryObservation({ model, pk }, bytes)
+      const bytes = await readBoundedBody(response.body, LINK_BODY_MAX_BYTES, BODY_DEADLINE_MS)
+      const { label, mapping } = decodeInventoryObservation(
+        { model: 'category_parameter', pk },
+        bytes,
+      )
       return { label, mapping }
     },
   }

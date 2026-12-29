@@ -177,6 +177,15 @@ Blocking: as for task 1, and also a link saved without its template in the batch
 
 - **2026-12-30, impact check before the first round.** Readers of the lookup table: `selectAnsweredSearches` still counts category searches only. Callers of `captures.observe`: the operator's read keeps its behaviour, and only the lookup uses `observeMissing`, which now also spares categories and companies a second observation when someone read them meanwhile. `decodeMatchListPage`, `list` and `heldParameters` share the one list reader, with the same completeness rule for links. Tried: a held link with no template or a disabled one, an operator's read between the request and the save, a pair with one place left, a repeated lookup, a missing category (every link is listed) with a readable and an unreadable list, 26 and 100 links, an inherited link, a link deleted between the reads, and each argument combined with another. Found by the tests: the runner's grant lacked the new column.
 
+- **Round 1**, Codex gpt-6.3-astra on `c30c90916`: 3 blocking, 2 not. All fixed.
+  - The vocabulary and brief still gave a reference to a template no Part can use, once the operator had read it (Pre-existing, but it now contradicted the search). `catalogueVocabulary` leaves it out by the latest read, as it does a parent-only category.
+  - A renamed template read again was dropped in favour of the old read, which preparation then refuses as changed. The name and path now count too.
+  - The guide said two templates can share a name. InvenTree refuses that, whatever the case. Removed.
+  - A template for another model was reported as unread when asked for by ID. It is now read as Match reads lists, and refused as unusable.
+  - A test's inherited link belonged to the listed category. It now belongs to the one above.
+
+- **2026-12-30, impact check before round 2.** Readers of `catalogueVocabulary`: the brief, the vocabulary pages and the tool's held records, and all three now follow one rule, `usableForParts`, which `validatePartSpec` uses too. Searched `heldAsRead`, `usableForParts` and `link(` for other callers: none. A record asked for by ID that the batch already holds is still given without a new read, as the design's risks say. Both profiles' digests were computed again.
+
 ## Open items
 
 - \#1616 (Introduced: already on main, but easier to reach once Research reads companies in): "Use Research's part" can fill in one of two companies with the same name when the page hasn't loaded the other. The operator still confirms it. Its fix is next after this change.

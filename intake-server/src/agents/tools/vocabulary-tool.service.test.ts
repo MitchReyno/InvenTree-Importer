@@ -319,32 +319,33 @@ describe('reading the vocabulary, and InvenTree with it', () => {
     )
   })
 
-  const linkOf = (n: number, pk: string, templatePk: string) =>
+  const other = { path: undefined, structural: undefined }
+
+  const linkOf = (n: number, pk: string, category_id = '12') =>
     observed(n, pk, {
+      ...other,
       model: 'category_parameter',
-      label: `Category 12 / template ${templatePk}`,
-      mapping: { kind: 'category_parameter', category_id: '12', template_id: templatePk },
+      label: `Category ${category_id} / template 71`,
+      mapping: { kind: 'category_parameter', category_id, template_id: '71' },
     })
 
-  const templateOf = (n: number, pk: string, enabled = true) =>
-    observed(n, pk, {
+  const templateOf = (n: number, enabled = true) =>
+    observed(n, '71', {
+      ...other,
       model: 'parameter_template',
       label: 'Access Time',
       mapping: { kind: 'parameter_template', model_type: null, enabled },
     })
 
   test('a link the batch holds is given with its template, or is asked for', async () => {
-    held.observations = [linkOf(1, '81', '71'), templateOf(2, '71')]
+    held.observations = [linkOf(1, '81'), templateOf(2)]
     const { vocabulary } = await read({ kind: 'category_parameter', pk: '81' })
     assert.deepEqual(
       vocabulary?.entries.map(({ reference }) => reference.observation_id),
       [testId('d', 1), testId('d', 2)],
     )
     assert.deepEqual(held.asked, [])
-    const incomplete = [
-      [linkOf(1, '81', '71')],
-      [linkOf(1, '81', '71'), templateOf(2, '71', false)],
-    ]
+    const incomplete = [[linkOf(1, '81')], [linkOf(1, '81'), templateOf(2, false)]]
     for (const observations of incomplete) {
       held.observations = observations
       held.asked = []
@@ -356,7 +357,7 @@ describe('reading the vocabulary, and InvenTree with it', () => {
   test('a listing gives each reference that can be cited, and none of the vocabulary', async () => {
     const template = { pk: '71', name: 'Access Time', units: 'ns', usable: true }
     const disabled = { ...template, pk: '73', units: null, usable: false }
-    held.observations = [linkOf(1, '81', '71'), templateOf(2, '71'), linkOf(3, '82', '71')]
+    held.observations = [linkOf(1, '81'), templateOf(2), linkOf(3, '82', '5')]
     held.settled = lookup({
       matches: [
         { pk: '81', template, inherited: false },

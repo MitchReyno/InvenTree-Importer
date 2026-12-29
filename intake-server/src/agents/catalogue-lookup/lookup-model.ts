@@ -1,5 +1,4 @@
 import type { CatalogueSearchKindDto, VocabularyKindDto } from '@invimport/contracts'
-import { PART_PARAMETER_MODEL } from '#/inventory/match-reads.ts'
 
 /** How long a session waits for one lookup. The web process never answers one past it. */
 export const CATALOGUE_LOOKUP_WAIT_MS = 15_000
@@ -51,10 +50,6 @@ export interface FoundTemplate {
   /** Enabled, and for Parts or any model. */
   usable: boolean
 }
-
-/** Whether a Part's parameter can use a template, as `assertPartSpecMappings` requires. */
-export const usableForParts = (template: { enabled: boolean; model_type: string | null }) =>
-  template.enabled && (template.model_type === null || template.model_type === PART_PARAMETER_MODEL)
 
 /** A category's link to a template, as InvenTree lists it. */
 export interface FoundLink {
