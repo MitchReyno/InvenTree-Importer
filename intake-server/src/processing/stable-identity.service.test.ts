@@ -8,10 +8,13 @@ import { canonicalRecord, strictJson } from '@invimport/contracts/json'
 import { examineIdentity, testId } from '@invimport/contracts/testing'
 import { assert, describe, test } from 'vitest'
 import { captureInTransaction } from '#/capture/capture.service.ts'
+import { sha256 } from '#/digest.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { fakeLotClaim } from '#test/support/fake-lot-claim.ts'
 import { BATCH, GROUP, LOTS } from '#test/support/fake-lot-group.ts'
 import { lotInput } from '#test/support/fake-lot-work.ts'
+import { matchResult } from '#test/support/match-results.ts'
+import { identityContent } from './match/identity.service.ts'
 import {
   builtOn,
   claimPinnedIdentity,
@@ -35,6 +38,8 @@ const [EARLIER, PUBLISHED, FOUND, CROPS] = [1, 2, 3, 4].map((n) => testId('7', n
   string,
 ]
 const VERSION = '3'
+/** The identity `fakeLotClaim`'s lots have: the operator's. */
+const OPERATOR = { kind: 'operator', revision: '4' } as const
 
 /** An identity Examine published, resting on this version of the lot's observations. */
 function identityOn(version: string, change: object = {}) {
@@ -204,7 +209,11 @@ async function world({ started = true, corrected = false } = {}) {
       },
     ],
   })
-  if (!corrected) {
+  if (corrected) {
+    const said = identityContent(OPERATOR, { amendments: [], notes: [] }, matchResult().keys)
+    const [match] = fake.find('processing_match', { lot_id: LOT })
+    match!.identity_content_digest = sha256(Buffer.from(said))
+  } else {
     fake.examine(LOT, EARLIER)
   }
   fake.tables.agent_session!.push({
@@ -328,7 +337,7 @@ describe('stable-identity.service', () => {
 
   describe('an identity published over an operator’s correction that stands', () => {
     test('leaves work resting on the correction alone, and Match searches the correction again', async () => {
-      const { facts, members, publish, searches, snapshot, stale, toldOf } = await world({
+      const { facts, find, members, publish, searches, snapshot, stale, toldOf } = await world({
         corrected: true,
       })
       facts.resting = {}
@@ -339,10 +348,9 @@ describe('stable-identity.service', () => {
       assert.deepEqual(stale(), [EARLIER])
       assert.deepEqual(toldOf(RESEARCH), [])
       assert.lengthOf(searches(), 1)
-      assert.deepInclude(searches()[0], {
-        reason: 'operator',
-        identity: { kind: 'operator', revision: '4' },
-      })
+      assert.deepInclude(searches()[0], { reason: 'operator', identity: OPERATOR })
+      const [match] = find('processing_match', { lot_id: LOT })
+      assert.strictEqual(match!.identity_revision, '1', 'the lot is what it was')
     })
 
     test('stops work that published something resting on the identity before', async () => {
