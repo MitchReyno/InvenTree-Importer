@@ -802,15 +802,22 @@ describe('the operator correcting an identity in Records', () => {
       assert.deepEqual(await openQuestions(), [])
       return BigInt(now.generation)
     }
-    const check = await fixture.http(`/batches/${batchId}/match/checks`, { lot_ids: [lotId] })
-    assert.strictEqual(check.status, 202, JSON.stringify(check.value))
-    await settleMatch(fixture, reader)
-    const checked = await stands()
-    assert.isTrue(checked > BigInt(decided.generation))
-
-    await examined()
-    await settleMatch(fixture, reader)
-    assert.isTrue((await stands()) > checked)
+    const checkAgain = async () => {
+      const check = await fixture.http(`/batches/${batchId}/match/checks`, { lot_ids: [lotId] })
+      assert.strictEqual(check.status, 202, JSON.stringify(check.value))
+    }
+    // Each follows the other and itself, settled in between, then both land before one search.
+    const orders = [[checkAgain], [examined], [examined], [checkAgain], [checkAgain]]
+    let searched = BigInt(decided.generation)
+    for (const events of [...orders, [examined, checkAgain], [checkAgain, examined]]) {
+      for (const event of events) {
+        await event()
+      }
+      await settleMatch(fixture, reader)
+      const generation = await stands()
+      assert.isTrue(generation > searched)
+      searched = generation
+    }
   })
 
   test('keys Examine gave before a lot lost its evidence are no correction once it has some again', async (t) => {
