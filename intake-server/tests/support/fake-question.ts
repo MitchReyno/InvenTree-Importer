@@ -8,7 +8,7 @@ import { RUN, STOCK_PLAN } from './fake-executor.ts'
 import { inboxRoutes, noticeRow } from './fake-inbox.ts'
 import { lotInput } from './fake-lot-work.ts'
 import { fakeManualBatch } from './fake-manual-batch.ts'
-import { BATCH, STREAM } from './fake-manual-run.ts'
+import { BATCH, PART, STREAM } from './fake-manual-run.ts'
 import type { Row } from './fake-tables.ts'
 import { stageLeadInputFixture } from './processing-input.ts'
 
@@ -25,20 +25,19 @@ const AGENT = {
   model: 'claude-opus-5',
 } as const
 
-const STEPS: SessionAskArgsV2Dto['steps'] = [
-  {
-    id: 'count',
-    prompt: 'How many are in the packet?',
-    assumption: 'Treating the packet as full.',
-    answer: { kind: 'number' },
-  },
-  {
-    id: 'where',
-    prompt: 'Where is it kept?',
-    assumption: 'In the drawer.',
-    answer: { kind: 'text' },
-  },
-]
+type Step = SessionAskArgsV2Dto['steps'][number]
+const COUNT: Step = {
+  id: 'count',
+  prompt: 'How many are in the packet?',
+  assumption: 'Treating the packet as full.',
+  answer: { kind: 'number' },
+}
+const WHERE: Step = {
+  id: 'where',
+  prompt: 'Where is it kept?',
+  assumption: 'In the drawer.',
+  answer: { kind: 'text' },
+}
 
 export const COUNTED = {
   step_id: 'count',
@@ -60,6 +59,8 @@ export function fakeQuestion({ about, asker }: { about: string | null; asker: st
     owner: RELYING,
     /** The quantity of that subject the work names, if it names it. */
     named: null as string | null,
+    /** Whether it relies on the quantity by its fields too. */
+    byField: true,
   }
   const manifest = asker
     ? lotInput(asker)
@@ -70,7 +71,8 @@ export function fakeQuestion({ about, asker }: { about: string | null; asker: st
     subject_id: about,
     reason: 'The label is torn.',
     fields: ['quantity'],
-    steps: STEPS,
+    // `question-checks.ts` refuses a number step about anything but a lot
+    steps: about === PART ? [{ ...COUNT, answer: { kind: 'text' } }, WHERE] : [COUNT, WHERE],
   }
   // As `sealSessionEnvelope` and the `ask` handler seal them
   const spec = sealed(ask)
@@ -187,7 +189,8 @@ export function fakeQuestion({ about, asker }: { about: string | null; asker: st
         reply: ([, subject, fields, changed], text) => {
           superseded.push({ subject, fields, countsFacts: !text.includes("- 'quantity'") })
           const named = state.named !== null && changed !== '[]'
-          const rests = subject === state.relied && !named && !staled.includes(RELIED_ON)
+          const rests =
+            subject === state.relied && state.byField && !named && !staled.includes(RELIED_ON)
           return rests ? [{ id: RELIED_ON, lineage: state.owner }] : []
         },
       },

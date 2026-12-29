@@ -162,6 +162,20 @@ describe('session-answers.service', () => {
     assert.include(setup.told(RELYING)[0]!.reason, "about this lot's Part")
   })
 
+  test('an answer about a Part reaches work that only names a lot’s quantity, still current', async () => {
+    const setup = fakeQuestion({ about: PART, asker: null })
+    Object.assign(setup.state, { relied: OTHER_LOT, named: '10', byField: false })
+
+    await setup.answer([inWords, PLACED])
+
+    assert.deepEqual(setup.staled, [])
+    const [item, ...more] = setup.told(RELYING)
+    assert.deepEqual(more, [])
+    const [answered, ...rest] = item!.changes as RevisionChangeDto[]
+    assert.deepInclude(answered, { kind: 'answer', steps: [inWords, PLACED] })
+    assert.deepEqual(rest, [])
+  })
+
   test('a count needs a lot to be of', async () => {
     const setup = fakeQuestion({ about: null, asker: null })
 

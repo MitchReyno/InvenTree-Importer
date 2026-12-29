@@ -154,7 +154,7 @@ describe('currentness.service', () => {
         steps: [{ step_id: 'left', value: { kind: 'number', value: '480', basis: 'counted' } }],
       }
       const about = { ...ANSWERED, changes: [steps], about: ['quantity' as const] }
-      const named = { id: testId('7', 6), by: RESEARCH, on: [], names: ['quantity' as const] }
+      const named = { id: testId('7', 6), by: RESEARCH, on: [], names: { quantity: '480' } }
       const kinds = (fake: Awaited<ReturnType<typeof world>>) =>
         fake
           .items(RESEARCH)
@@ -165,7 +165,7 @@ describe('currentness.service', () => {
       assert.deepEqual(kinds(confirmed), [['answer']])
       assert.deepEqual(confirmed.staled(), {})
 
-      const other = await world([{ ...named, names: ['packaging'] }])
+      const other = await world([{ ...named, names: { packaging: { kind: 'bag' } } }])
       await fieldsSuperseded(other.client, { ...about, fields: ['quantity'] })
       assert.deepEqual(kinds(other), [])
 
