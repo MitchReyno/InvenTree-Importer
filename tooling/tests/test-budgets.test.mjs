@@ -660,6 +660,10 @@ test('a package is judged by its reference files alone, whatever else it runs', 
   assert.equal(factor(files), 2)
   assert.equal(factor([...files, ...quick]), 2)
   assert.equal(factor(files.slice(5)), 2)
+  // Nor do a few of its files that change speed on their own.
+  const few = (times) =>
+    files.map((file, index) => (index < 5 ? { ...file, seconds: file.seconds * times } : file))
+  assert.deepEqual([factor(few(10)), factor(few(0.1))], [2, 2])
   // Too few of its reference files.
   assert.equal(factor([...files.slice(6), ...quick]), undefined)
   const notices = (given) => evaluate(given, {}, SCALED_BUDGETS, [], reference).notices
@@ -867,6 +871,16 @@ test('a new reference takes in one group that changed, slower or quicker, and ke
     /no run has c test:unit's elapsed time/,
   )
 
+  // The whole run alone, quicker or slower.
+  for (const change of [0.5, 2]) {
+    const runs = [1, 1.5].map((speed) => ({
+      files: [...group('a', speed), ...group('b', speed)],
+      elapsed: { 'c test:unit': 2 * change * speed },
+    }))
+    const expected = { ...reference, 'c test:unit': 2 * change }
+    assert.deepEqual(nextReference('a', runs, runSpeed, reference), expected)
+  }
+
   // A run that ended early has a time too, and its job lacks a report.
   const whole = { files: [...group('a', 1), ...group('b', 1)], elapsed: { 'c test:unit': 2 } }
   const short = { ...whole, elapsed: { 'c test:unit': 0.2 }, missing: ['reports/c.xml'] }
@@ -1044,6 +1058,12 @@ test('a scaled gate falls back to its ceiling, and says so, when the run’s spe
   assert.deepEqual(at(103).violations, [
     'frontend unit-dom: 103.00 s elapsed over its ceiling of 102 s',
   ])
+})
+
+test('the feature gate ends at its ceiling, however slow the run', () => {
+  const at = (seconds) => failedGates(frontendOtherFiles(5), { 'frontend feature': seconds })
+  assert.deepEqual(at(189), [])
+  assert.deepEqual(at(191), ['frontend feature: 191.00 s elapsed over its ceiling of 190 s'])
 })
 
 const INTAKE_GATE = 'intake-server test:unit'

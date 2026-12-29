@@ -71,7 +71,7 @@ When they have all finished, passed or not, the **Test speed** job runs `tooling
 Then it fails if an enforced budget was exceeded, or if a selected job left no timings. It is not a required check.
 
 - A `node:test` file's time is the sum of its cases' times, from JUnit. A Vitest file's time spans its first case's start to its last case's end, from Vitest's JSON report.
-  Neither includes import or setup time. Vitest reports no start time for a case that skips itself while it runs, so that case's time is left out of its file's span.
+  Neither includes imports or setup before the first case; a Vitest file's includes its `beforeEach` and `afterEach` hooks. Vitest reports no start time for a case that skips itself while it runs, so that case's time is left out of its file's span.
 - Import and setup cost shows in the **elapsed gates**: CI times each frontend project whole, in a run of its own.
   CI also times each Node package's `test:unit` run whole. These runs measure [coverage](#coverage), and their gates were measured with it on.
   They all fail Test speed over their gates, except the scripts project, which reports only.
@@ -91,7 +91,7 @@ Then it fails if an enforced budget was exceeded, or if a selected job left no t
   - **A whole run**, `frontend scripts` or `test-kit test:unit`, against its elapsed time in the reference. Both run a few quick tests, so they are mostly start-up.
 - Only finished work counts, because a run or file that stops early has a short time. A file that failed or skipped every case is left out, and a whole run counts only in a job that left every report and failed no file.
 - Taking the lowest limits what a change that slows some groups can loosen: the factor rises no further than the lowest group it left alone. A slow runner slows them all. Contracts is judged beside the media decoder and the test kit, which share its runner, so slower validators do not pass as a slow one.
-  **The intake server's unit job and the component job run one group each.** There, a change that slows most files' cases raises the factor as a slow runner does, and passes until the gate's ceiling (#689). Slower imports or setup do not, because no file's time includes them.
+  **The intake server's unit job and the component job run one group each.** There, a change that slows most files' cases raises the factor as a slow runner does, and passes until the gate's ceiling (#689). Slower imports or file-level setup do not, because no file's time includes them.
 - Refresh the reference when a tooling test says too few files are left, or when a change makes one of several groups quicker, which lowers the factor for its whole package. The summary shows each group's speed.
   Download several CI runs' `test-speed-*` artifacts, slow and fast, of every job that runs the package's groups, and run `node tooling/test-budgets/update-reference.cjs <package> <speed.json>...`. It keeps the budgets and gates as strict as they were.
   In a job that runs one group, making all of it quicker also shortens its gate. A refresh cannot tell that from a quicker runner, so it changes nothing.
