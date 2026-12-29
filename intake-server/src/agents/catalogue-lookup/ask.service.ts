@@ -5,9 +5,9 @@ import { sleep } from '#/time/clock.ts'
 import type { SessionPrincipal } from '#/agents/tools/capability.service.ts'
 import { categoryCheck } from './category-check.ts'
 import {
-  CATEGORY_LOOKUP_WAIT_MS,
-  CATEGORY_LOOKUPS_PER_ATTEMPT,
-  type CategoryLookupRequest,
+  CATALOGUE_LOOKUP_WAIT_MS,
+  CATALOGUE_LOOKUPS_PER_ATTEMPT,
+  type CatalogueLookupRequest,
 } from './lookup-model.ts'
 import {
   countLookups,
@@ -20,17 +20,17 @@ import {
 const POLL_MS = 200
 
 /**
- * Asks the web process to look InvenTree's categories up, and returns the request's ID, or null
+ * Asks the web process to look InvenTree's catalogue up, and returns the request's ID, or null
  * once the attempt has made all it may. The caller holds the attempt's lock, so the count is exact.
  */
 export async function requestLookup(
   client: PoolClient,
   config: ProcessingConfig,
   principal: Pick<SessionPrincipal, 'attemptId' | 'batchId'>,
-  request: CategoryLookupRequest,
+  request: CatalogueLookupRequest,
 ) {
   const { count, now } = await countLookups(client, principal.attemptId)
-  if (count >= CATEGORY_LOOKUPS_PER_ATTEMPT) {
+  if (count >= CATALOGUE_LOOKUPS_PER_ATTEMPT) {
     return null
   }
   const id = randomUUID()
@@ -41,7 +41,7 @@ export async function requestLookup(
     actorId: config.actorId,
     targetId: config.targetId,
     targetContextId: config.targetContextId,
-    expiresAt: new Date(now.getTime() + CATEGORY_LOOKUP_WAIT_MS),
+    expiresAt: new Date(now.getTime() + CATALOGUE_LOOKUP_WAIT_MS),
     ...request,
   })
   return id
@@ -57,7 +57,7 @@ export async function settledLookup(pool: Pool, id: string): Promise<SettledLook
   for (;;) {
     const lookup = await selectLookup(pool, id)
     if (!lookup) {
-      throw new Error('category_lookup_missing')
+      throw new Error('catalogue_lookup_missing')
     }
     if (lookup.state !== 'pending') {
       return lookup
@@ -72,7 +72,7 @@ export async function settledLookup(pool: Pool, id: string): Promise<SettledLook
 
 /** What the attempt's answered searches say about a category it proposes as new. */
 export async function checkNewCategory(client: PoolClient, attemptId: string, name: string) {
-  const searches = await selectAnsweredSearches(client, attemptId)
+  const searches = await selectAnsweredSearches(client, attemptId, 'category')
   return categoryCheck(
     name,
     searches.map(({ query, matches, total }) => ({

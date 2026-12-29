@@ -328,6 +328,9 @@ describe('state-rules', () => {
       { targetDeleted: true },
       { ...sent, kind: 'create_stock', conflict: 'order_settings_changed' },
       { ...sent, kind: 'create_stock', conflict: 'order_line_differs' },
+      { ...sent, kind: 'create_stock', conflict: 'order_status_changed' },
+      { ...sent, kind: 'create_stock', conflict: 'order_differs' },
+      { ...sent, kind: 'create_stock', conflict: 'part_virtual' },
       { ...sent, kind: 'create_order', conflict: 'order_differs' },
       { ...sent, kind: 'create_order', conflict: 'order_not_unique' },
     ] as const) {

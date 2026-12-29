@@ -116,7 +116,7 @@ export const supportedRecoveries = pgTable('executor_supported_recovery', {
  * Migration 0072 adds `resend_link`, a `/4` link's one selected resend; 0073 adds
  * `settle_without_link`, which settles a stuck link without its barcode and sends nothing;
  * 0092 adds `resend_tags`, another send of a lost tags update; 0099 adds the operator's answers
- * for an effect nothing else can settle (`CreateAnswer`), which send nothing; 0116 adds those of a
+ * for an effect nothing else can settle (`CreateAnswer`), which send nothing; 0117 adds those of a
  * lost receive, issue or completion (`orderRecovery`).
  */
 export type SupportedRecoveryKind =

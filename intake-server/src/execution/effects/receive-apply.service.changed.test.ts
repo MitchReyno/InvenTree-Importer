@@ -18,8 +18,6 @@ describe('receive-apply.service', () => {
   test('one that can’t be sent again as approved ends, and its lot may be planned again', async () => {
     const changes: [string, (made: OrderRun['inventory']['orders']) => unknown][] = [
       ['order_line_differs', (made) => made.change('create_order_line', LINE, { quantity: 40 })],
-      ['order_status_changed', (made) => made.move(ORDER, 'On Hold')],
-      ['order_differs', (made) => made.change('create_order', ORDER, { supplier: 999 })],
       ['order_settings_changed', (made) => made.set('PURCHASEORDER_AUTO_COMPLETE', true)],
     ]
     for (const [reason, change] of changes) {
