@@ -35,9 +35,9 @@ InvenTree misses a company when the search holds a word its name doesn't. So the
 
 A match says when InvenTree doesn't have it set up as a manufacturer. It can still be cited: Review then says its role is wrong, which is better than a second company of the same name.
 
-The instructions tell Research to check a differently named match against a source. When it can't tell, it reads the match in, proposes its own name as new and names the other in its reason. The operator can then choose that company from Records' picker. The reason is what points to it: Records' own suggestion (`likelyMatch`) works from names alone and may show another company or none.
+The instructions tell Research to check a differently named match against a source. When it can't tell, it reads the match in, proposes its own name as new and names the other in its reason. The operator chooses, with the reason to go by. Records' own suggestion (`likelyMatch`) works from names alone, so it may show another company or none, and its picker offers only companies set up for the role.
 
-More companies in a batch also reach the rule that fills a Part's maker from Match's merged identity. That rule took the first company Match's loose comparison agreed with, for which "National Semiconductor" agrees with "National Instruments" once its ending is dropped. It now fills nothing once Research gives a maker of its own, whether new or one that can't be used, and otherwise needs one company whose name differs only by such endings (`sameCompanyName`).
+More companies in a batch also reach the rule that fills a Part's maker from Match's merged identity. That rule took the first company Match's loose comparison agreed with, for which "National Semiconductor" agrees with "National Instruments" once its ending is dropped. It now fills nothing once Research gives a maker for any lot of the Part, whether new or one that can't be used, and otherwise needs one company whose name differs only by such endings (`sameCompanyName`).
 
 Rejected: the server marking a best match. Two makers can share a first word ("National Instruments"), and the agent has the sources to tell them apart.
 
@@ -45,7 +45,7 @@ Rejected: the server marking a best match. Two makers can share a first word ("N
 
 A parameter cites a template and its link to the Part's exact category. So `kind: category_parameter` with `category` lists the links InvenTree has for that category, each with its template's name, units and whether it can be used on a Part. Reading a link by its `pk` saves the link with its template, in one Capture command under the lookup's own key. Under the batch lock the command leaves out a template the batch already holds, counts what is left against the limit, and saves all of it or none. So a full batch, a restart or an operator's read in between never leaves half a pair. When the batch holds a link but not its template, only the template is read. The answer returns both references.
 
-`kind: parameter_template` searches templates by name, for one the category doesn't link. It is cited with no link, and Review offers to add the link, as it does today.
+`kind: parameter_template` searches templates by name, for one the category doesn't link. It is cited with no link, and Review treats it as it does today: it offers to add the link where the deployment can create catalogue records and the Part has a spec, and otherwise says the link is missing.
 
 Links of a parent category aren't used: `assessCatalogue` needs the exact category.
 

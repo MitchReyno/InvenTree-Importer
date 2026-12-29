@@ -311,19 +311,21 @@ export interface PartInput {
   leftOut?: (candidate: Candidate) => boolean
 }
 
-/** The first current typed output of a kind about the subjects, the Part before its lots. */
-export function currentOutput<T>(input: PartInput, schema: string) {
-  for (const subject of input.subjects) {
+/** Each subject's current typed output of a kind, the Part before its lots. */
+function currentOutputs<T>(input: PartInput, schema: string) {
+  return input.subjects.flatMap((subject) => {
     const found = (input.proposals.get(subject) ?? []).find(
       (entry) =>
         entry.current &&
         (entry.proposal.value as { schema_version: string }).schema_version === schema,
     )
-    if (found) {
-      return { id: found.proposal.id, value: found.proposal.value as T }
-    }
-  }
-  return undefined
+    return found ? [{ id: found.proposal.id, value: found.proposal.value as T }] : []
+  })
+}
+
+/** The first current typed output of a kind about the subjects, the Part before its lots. */
+export function currentOutput<T>(input: PartInput, schema: string) {
+  return currentOutputs<T>(input, schema).at(0)
 }
 
 export interface Candidate {
@@ -744,6 +746,10 @@ function mpnCandidate(
   const mergedMpn = mergedValue(input, merged.mpn)
   const mergedMaker = mergedValue(input, merged.manufacturer)
   const own = research?.value.manufacturer
+  // Once Research gives a maker for any of its lots, usable or not, another is the operator's choice.
+  const makerGiven = currentOutputs<ResearchV1Dto>(input, 'research/1').some(
+    ({ value }) => value.manufacturer,
+  )
   const fromResearch =
     own && own.company.choice === 'existing' && applicable('manufacturer')
       ? {
@@ -781,9 +787,8 @@ function mpnCandidate(
     merged.mpn && mergedMpn
       ? {
           value: merged.mpn.value,
-          // Once Research gives a maker, new or unusable here, another is the operator's choice.
           company:
-            merged.manufacturer && !own
+            merged.manufacturer && !makerGiven
               ? observedManufacturer(input.capture.observations, merged.manufacturer.value)
               : null,
           step: mergedMpn.step,
