@@ -21,7 +21,7 @@ See [proposal.md](proposal.md). BI-087's rules stay: only the web process reads 
 | Bound                                        | Value | Reason                                                                                                                      |
 | -------------------------------------------- | ----- | --------------------------------------------------------------------------------------------------------------------------- |
 | Lookups per session attempt, all kinds       | 60    | As before. A record the batch holds costs none, so lots of one category share links                                         |
-| Results per search                           | 25    | As before. The agent is told the total. A category's own links may number 100                                               |
+| Results per search                           | 25    | As before. The agent is told at least how many match. A category's own links may number 100                                 |
 | Wait for one lookup                          | 15 s  | As before. A company search makes two bounded reads                                                                         |
 | InvenTree lookups at once                    | 2     | As before, apart from the operator's pickers                                                                                |
 | Research stops adding records at             | 80    | As before: 20 of the batch's 100 observations stay for the operator                                                         |
@@ -37,7 +37,7 @@ A match says when InvenTree doesn't have it set up as a manufacturer. It can sti
 
 The instructions tell Research to check a differently named match against a source. When it can't tell, it reads the match in, proposes its own name as new and names the other in its reason. The operator chooses, with the reason to go by. Records' own suggestion and picker are unchanged, and don't use that reason.
 
-More companies in a batch also reach the rule that fills a Part's maker from Match's merged identity. That rule took the first company Match's loose comparison agreed with, for which "National Semiconductor" agrees with "National Instruments" once its ending is dropped. It now fills nothing once any current `research/1` about the Part or its lots gives a maker, whether new or one that can't be used. A maker Research names in an identity amendment is part of the merged identity, so it is what the rule fills from. Otherwise it needs one company whose name differs only by such endings (`sameCompanyName`). Which of several Research outputs Records shows is unchanged (#1609).
+More companies in a batch also reach the rule that fills a Part's maker from Match's merged identity. That rule took the first company Match's loose comparison agreed with, for which "National Semiconductor" agrees with "National Instruments" once its ending is dropped. It now fills nothing once any current `research/1` about the Part or its lots gives a maker, whether new or one that can't be used. An identity amendment isn't a `research/1`: Match decides whether it enters the merged identity. Otherwise the makers of all the Part's lots need to name one company, by names that differ only by such endings (`sameCompanyName`). Which of several Research outputs Records shows is unchanged (#1609).
 
 Rejected: the server marking a best match. Two makers can share a first word ("National Instruments"), and the agent has the sources to tell them apart.
 
