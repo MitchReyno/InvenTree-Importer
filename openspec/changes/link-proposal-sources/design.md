@@ -30,7 +30,7 @@ A web page is a citation with no row in the database, and nothing here can make 
 
 ### The table is filled where the proposal is inserted
 
-`proposalLinks(proposal)` in `provenance.ts` builds the rows from `relies_on.sources`, `proposalCitations` and the markings. `addProposal` takes the typed proposal and writes the proposal and its links together, so no caller can write one without the other. Rejected: a separate call in `handlers.service.ts`, which the next publish path could forget.
+`proposalLinks(proposal)` in `provenance.ts` builds the rows from `relies_on.sources`, `proposalCitations` and the markings. `addProposal` takes the typed proposal and writes the proposal and its links together, so no caller can write one without the other. A source named in several places, such as one note behind several values, gives one link for each relation. Rejected: a separate call in `handlers.service.ts`, which the next publish path could forget.
 
 ### One walk in each direction
 
@@ -41,7 +41,7 @@ A web page is a citation with no row in the database, and nothing here can make 
 
 Both use `UNION`, so a cycle ends. Only `relied` links to a proposal are followed, as now.
 
-`cascadeAll` keeps going one level at a time, because it tells each level's sessions in order. It reads its level from the table. `selectProposalsOnFields` drops its own extra level: `supersede`, which every caller passes the rows to, already reaches it through `cascadeAll`. The `stale` list `fieldsSuperseded` returns then holds only the direct proposals; task 2 checks who reads it before changing it, and keeps the level if anyone needs it.
+`cascadeAll` keeps going one level at a time, because it tells each level's sessions in order. It reads its level from the table. `selectProposalsOnFields` drops its own extra level: `supersede`, which every caller passes the rows to, already reaches it through `cascadeAll`. The `stale` list `fieldsSuperseded` returns then holds only the direct proposals. No caller outside tests reads it.
 
 ### "Not stale" is written once
 
@@ -59,7 +59,7 @@ About twenty queries repeat the same `NOT EXISTS` on `processing_proposal_stale`
 | `source_id` | The id the source names; for an observation set, its lot | `addProposal` | Never | Every link query | As in the sealed value |
 | `version` | The observation set's version; null for other kinds | `addProposal` | Never | The broken-basis check | Set exactly when `kind` is `observation_set` |
 
-The links are a projection of an immutable value, as `relies_on` already is, so they can't go stale. The table is append-only, with the same trigger as `processing_identity_basis`. Unique on all five columns, with nulls equal. A second index on `(kind, source_id)` serves "what names this?".
+The links are a projection of an immutable value, as `relies_on` already is, so they can't go stale. `proposal_id` is `REFERENCES processing_proposal(id) ON DELETE RESTRICT`; `pnpm dev:wipe-batches` finds the tables to clear by their foreign keys, so without it the links would be left behind. The table is append-only, with the same trigger as `processing_identity_basis`. Unique on all five columns, with nulls equal. A second index on `(kind, source_id)` serves "what names this?".
 
 `source_id` has no foreign key, because it points at a different table for each kind. Publish checks already refuse a source that doesn't exist.
 
@@ -69,10 +69,10 @@ The insert is in the publish transaction. If it fails, the proposal isn't publis
 
 ## Verification strategy
 
-- **Unit:** `proposalLinks` for each proposal schema, with every place a source can appear.
-- **Agreement with today's SQL (PR-A only):** an integration test publishes one proposal of each schema with every kind of source, and compares the kinds and ids it links, relied and cited together, with what the existing SQL finds in the sealed value. PR-B removes it with that SQL.
-- **Every source is found:** a unit test walks each fixture for anything shaped like a source, and fails if `proposalLinks` misses one. It stays, and catches a new schema field nobody added.
-- **Same answers (PR-B):** the existing integration tests of the moved queries pass unchanged. Before a query moves, any of these it lacks is added and passes on the old SQL first: a cycle, a chain of three, a stale proposal in the middle, a source only cited, and a source only marked.
+- **Unit:** `proposalLinks` for each proposal schema. The fixture names a different id in every place a source can appear, and the test asserts the exact rows, so a missing link or a wrong relation shows. One more case names the same id as relied on, cited twice and marked.
+- **No place is forgotten:** a test lists every place a source can appear from the proposal contract's own schema, and fails if a fixture leaves one empty. Without it, a new field that no fixture fills would lose its links unnoticed, which today's JSON path would have found.
+- **Agreement with today's SQL (PR-A only):** an integration test publishes the same fixtures and compares the rows, markings included, with what the existing SQL finds in the sealed value. PR-B removes it with that SQL.
+- **Same answers (PR-B):** the existing integration tests of the moved queries pass unchanged. Before a query moves, any of these it lacks is added and passes on the old SQL first: a cycle, a chain of three, a stale proposal in the middle, a source only cited, and a source only marked. Unit fakes that recognise a query by its SQL text change only that text, never their replies or assertions.
 
 Core flows touched: `processing-rework`, `processing-examine`, `processing-stages` and `capture-remove-restore` run these queries. Their behavior doesn't change, so their registered flow tests are the evidence, and CI runs them.
 
@@ -84,5 +84,7 @@ Between the two merges the table is written and not read, so PR-B can be reverte
 
 ## Risks and open decisions
 
-- **A test fixture that inserts a proposal with SQL has no links.** Two test support files and two integration tests do. PR-A moves them to `addProposal` or a shared helper, so PR-B's tests don't pass for the wrong reason.
-- **Other work edits the same queries.** `bi-072-notify-sessions-of-overrides` has open tasks here. Each PR starts from the latest `main`, and PR-B lists the queries again before moving them.
+- **Existing tests hold proposals the migration refuses.** `earlier-inputs-migration.integration.test.ts` migrates a database with a proposal to the latest version. PR-A stops it at its own migration, as `dead-state-migration.integration.test.ts` does.
+- **Four fixtures insert a proposal with SQL**, so it has no links. `tests/support/research-datasheet.ts` holds a real proposal and moves to the shared insert. `tests/support/job-rows.ts` seeds schemas older than the table, and the values in `agents/schema.integration.test.ts` and `records/fills.service.integration.test.ts` name no source. Those three stay as they are.
+- **`revalidate-stale-lots-in-session` PR-C replaces a caller of `failingSql`.** Whichever merges second rebases onto the other. Each PR starts from the latest `main`, and PR-B lists the queries again before moving them.
+- **`bi-072-notify-sessions-of-overrides` still has a live run to record.** It makes batches, so the wipe for PR-A waits until its evidence is recorded if both use the same database.

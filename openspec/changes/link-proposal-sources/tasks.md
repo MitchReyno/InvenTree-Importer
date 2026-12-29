@@ -35,15 +35,15 @@ Branch names follow the repository convention, or the branch a hosted session is
 - Outcome: publishing a proposal writes one row for each source it relies on, cites or marks.
 - Scope and approach: a migration, `processing/schema.ts`, `processing/grants.ts`, `proposalLinks` in `processing/provenance.ts`, and `addProposal` in `processing/writes.service.ts` with its caller in `agents/tools/handlers.service.ts`.
 - Prerequisites: None.
-- Acceptance: the kinds and ids linked for a proposal of each schema are those today's SQL finds in its value; a role that can't publish can't write links; the migration refuses while a proposal exists.
+- Acceptance: the kinds and ids linked for a proposal of each schema are those today's SQL finds in its value; a repeated citation publishes and gives one link; a role that can't publish can't write links; `pnpm dev:wipe-batches` clears the links; the migration refuses while a proposal exists.
 - TDD approach: RED with the unit test of `proposalLinks` and the agreement test, which fail because neither the function nor the table exists.
 - Verification: `pnpm test`, `pnpm test:obligations`, and the new and affected PostgreSQL files one at a time. CI runs the full tiers.
 - Risks and decisions: fixtures that insert proposals with SQL ([design.md](design.md#risks-and-open-decisions)).
 
 - [ ] 1.1 Confirm the source kinds, the places each schema names one, and every insert of a proposal against current `main`.
-- [ ] 1.2 RED: add the unit tests of `proposalLinks`, with the walk that finds any source it misses, and the agreement test.
+- [ ] 1.2 RED: add the unit tests of `proposalLinks`, the check that fixtures fill every place in the contract, and the agreement test.
 - [ ] 1.3 GREEN: add the migration, schema, grants, `proposalLinks` and the combined insert. Have `handlers.service.ts` use the same marking source.
-- [ ] 1.4 Move test fixtures that insert proposals onto one helper that writes their links.
+- [ ] 1.4 Move `research-datasheet.ts` to the shared insert, and stop the `0111` migration test at the new migration.
 - [ ] 1.5 Update `intake-server/ARCHITECTURE.md` where it describes what a proposal keeps.
 - [ ] 1.6 Run the owning checks and the migration on an empty and on a refused database.
 
@@ -53,10 +53,10 @@ Branch names follow the repository convention, or the branch a hosted session is
 - Outcome: no query takes a proposal's sources out of JSON.
 - Scope and approach: `processing/proposal-links.repository.ts` with the two walks, and the queries in [proposal.md](proposal.md#current-behavior-and-evidence).
 - Prerequisites: PR-A merged.
-- Acceptance: every existing test of these queries passes unchanged; a search finds no `relies_on->'sources'` or `$.**.sources` in `intake-server/src`.
+- Acceptance: every existing integration test of these queries passes unchanged; a search finds no `relies_on->'sources'` or `$.**.sources` in `intake-server/src` outside test files, which keep checking the sealed value on their own.
 - TDD approach: the behavior must not change, so characterization tests come first. Each missing case in [design.md](design.md#verification-strategy) is added and passes on the old SQL before its query moves.
 - Verification: as task 1, with the PostgreSQL file of each moved query, and the `processing-rework` flow test.
-- Risks and decisions: whether `fieldsSuperseded` still needs its extra level.
+- Risks and decisions: unit fakes that match queries by their SQL text ([design.md](design.md#verification-strategy)).
 
 - [ ] 2.1 List the queries again on current `main`, with the relations and stale rule of each.
 - [ ] 2.2 Add the missing characterization cases and run them on the old SQL.
