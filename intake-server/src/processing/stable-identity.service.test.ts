@@ -40,8 +40,8 @@ const [EARLIER, PUBLISHED, FOUND, CROPS] = [1, 2, 3, 4].map((n) => testId('7', n
   string,
 ]
 const VERSION = '3'
-/** The identity `fakeLotClaim`'s lots have: the operator's. */
-const OPERATOR = { kind: 'operator', revision: '4' } as const
+/** The operator's first correction of what Examine said the lot is. */
+const OPERATOR = { kind: 'operator', revision: '1' } as const
 
 /** An identity Examine published, resting on this version of the lot's observations. */
 function identityOn(version: string, change: object = {}) {
