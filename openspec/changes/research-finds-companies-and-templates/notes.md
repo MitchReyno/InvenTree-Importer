@@ -140,6 +140,13 @@ Blocking: something a normal Research session or operator can reach that writes 
 
 - **2026-12-30T05:47+11:00, impact check before round 17.** Compared the guide section, line by line, with `ResearchV1`. The guide digests were computed again. Rebased onto #1611, which took migration 0115.
 
+- **Round 17**, Codex gpt-6.3-astra on `832b5a1bb`: 1 blocking, 2 not, and none about the code's behaviour.
+  - The delta and design didn't allow for round 12's reference saved meanwhile. They do now.
+  - Round 16's shorter guide line no longer said which gaps `config_gaps` takes. It names them again.
+  - Task 2's plan didn't say how a listing of links is stored. The design now gives its column, its checks and its limit.
+
+- **2026-12-30T05:56+11:00, impact check before round 18.** The guide digests were computed again. Read the delta's failure rules against every lookup state.
+
 ## Open items
 
 - \#1531 (Pre-existing): Records' company and template pickers list only what the batch has read. Left there.
