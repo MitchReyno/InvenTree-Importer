@@ -24,11 +24,19 @@ Images and attachments are chosen as evidence in Capture, not listed in Records;
 
 Each type SHALL show counts of new, existing and to-decide records. Each record SHALL show its New, Update, Exists or Choose state, existing against proposed values, a source chip per value, and the lots that use it.
 
+A new record that an import round made SHALL show Exists and count as existing, with that round and the record's number in InvenTree. A record a round may have made, or that InvenTree has deleted since, SHALL stay New and say so.
+
 #### Scenario: New company with a likely match
 
 - **GIVEN** a retained proposal giving a Part's manufacturer as new “GCT”, with a likely match in the existing company “Global Connector Technology”
 - **WHEN** Companies is opened
 - **THEN** GCT shows “Needs a decision” with options to use the existing company (with the reason), pick another, or create GCT as a new manufacturer, and each choice states what changes.
+
+#### Scenario: A round made a new Part
+
+- **GIVEN** a batch whose first round made a new category and a new Part in it, and another new Part no round has made
+- **WHEN** Records opens
+- **THEN** the category and the first Part show Exists, with round 1 and their InvenTree numbers, and the other Part shows New.
 
 #### Scenario: Stock item shows its details
 

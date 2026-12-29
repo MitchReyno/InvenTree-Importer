@@ -9382,6 +9382,14 @@ export interface components {
             /** @constant */
             catalogue_unapplied?: true;
             mapped?: components["schemas"]["RecordMapped"];
+            made_by?: {
+                /** Format: int64 */
+                round_number: string;
+                run_id: string | null;
+                outcome: "made" | "gone" | "kept" | "unknown";
+                /** Format: int64 */
+                pk?: string;
+            };
             asked?: {
                 field: "mpn" | "manufacturer" | "quantity" | "packaging" | "date_code" | "condition";
                 line: "question" | "holds_stages" | "holds_approval";

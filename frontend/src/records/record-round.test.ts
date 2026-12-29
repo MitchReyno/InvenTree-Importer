@@ -1,0 +1,23 @@
+import { describe, expect, it } from 'vitest'
+import { recordRoundText } from './record-round'
+
+const round = { round_number: '2', run_id: null }
+
+describe('recordRoundText', () => {
+  it('gives the round and the number of what it made', () => {
+    expect(recordRoundText({ ...round, outcome: 'made', pk: '47' })).toBe(
+      'Round 2 made this in InvenTree as number 47. Later rounds use it as it is, so change it there, not here.',
+    )
+  })
+
+  it('says a record was kept, deleted or is unconfirmed, and never that it was made', () => {
+    const said = (['kept', 'gone', 'unknown'] as const).map((outcome) =>
+      recordRoundText({ ...round, outcome }),
+    )
+    expect(said).toEqual([
+      'You kept the one round 2 left in InvenTree.',
+      'Round 2 sent this to InvenTree, and it has been deleted there since.',
+      'Round 2 may have made this in InvenTree, but hasn’t confirmed it. Check that round before preparing again.',
+    ])
+  })
+})

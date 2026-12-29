@@ -308,4 +308,11 @@ describe('read-level', () => {
       entries,
     })
   })
+
+  test('a build before level 20 reads a record a round made without its round', () => {
+    const record = { key: 'part:1', state: 'exists' }
+    const value = { records: [{ ...record, made_by: { round_number: '1', outcome: 'made' } }] }
+    assert.strictEqual(forReadLevel(at(String(READ_LEVEL)), value), value)
+    assert.deepEqual(forReadLevel(at('19'), value) as unknown, { records: [record] })
+  })
 })

@@ -1,5 +1,11 @@
 import type { PoolClient } from 'pg'
-import type { LotRoundDto, PlannedRoundDto, RoundRefDto } from '@invimport/contracts'
+import {
+  isDraftReference,
+  type LotRoundDto,
+  type MadeRecord,
+  type PlannedRoundDto,
+  type RoundRefDto,
+} from '@invimport/contracts'
 import { confirmationTimes, retiredLots } from '#/capture/reads.service.ts'
 import {
   claimsReader,
@@ -9,7 +15,11 @@ import {
   type ClaimsReader,
 } from '#/execution/claims.service.ts'
 import { sentTimes } from '#/execution/effects/effects-journal.service.ts'
-import { isEffectsPlan, type EffectsPlan } from '#/execution/effects/effects-plan.ts'
+import {
+  isEffectsPlan,
+  logicalEffectKey,
+  type EffectsPlan,
+} from '#/execution/effects/effects-plan.ts'
 import type { SupportedState } from '#/execution/effects/effects-state.service.ts'
 import type { ManufacturerDatasheet } from '#/execution/effects/manufacturer-datasheets.ts'
 import { isStockStepKind } from '#/execution/effects/stock-steps.ts'
@@ -148,8 +158,9 @@ export async function batchLotRounds(
   config: Reader & Pick<ManualConfig, 'targetId'>,
   batchId: string,
   lots: readonly { id: string; contribution_key: string }[],
+  reader: ClaimsReader = claimsReader(client),
 ): Promise<LotRounds[]> {
-  const chains = await claimsReader(client).lots(
+  const chains = await reader.lots(
     config.targetId,
     lots.map((lot) => lot.contribution_key),
   )
@@ -210,6 +221,89 @@ export async function batchLotRounds(
       steps: stepsOf(lot.id, chain),
     }
   })
+}
+
+/** The records a plan makes with a new Part, by the step that makes each. */
+function stepsOfPart(
+  plan: EffectsPlan,
+  subjectId: string,
+): { key: string; record: Omit<MadeRecord, 'round'> }[] {
+  const spec = plan.parts.find((part) => part.subjectId === subjectId)?.spec
+  const own = { subject_id: subjectId }
+  return [
+    { key: logicalEffectKey(subjectId, 'create_part'), record: { ...own, kind: 'part' } },
+    {
+      key: logicalEffectKey(subjectId, 'manufacturer'),
+      record: { ...own, kind: 'manufacturer_part' },
+    },
+    { key: logicalEffectKey(subjectId, 'supplier'), record: { ...own, kind: 'supplier_part' } },
+    ...(spec?.parameters ?? []).map(({ template: reference }) => {
+      const template = isDraftReference(reference) ? reference.draft_id : reference.pk
+      return {
+        key: logicalEffectKey(subjectId, 'parameter', template),
+        record: { ...own, kind: 'parameter' as const, template },
+      }
+    }),
+  ]
+}
+
+/** What its round did with a new record, once InvenTree may have it. */
+function recordRound(state: SupportedState, { ref }: Round): MadeRecord['round'] | null {
+  // InvenTree deletes what a Part has with it.
+  const outcome = state.parentDeleted ? 'gone' : outcomeOf(state)
+  if (outcome === 'waiting' || outcome === 'not_made') {
+    return null
+  }
+  return { ...ref, outcome, ...(state.remotePks.length === 1 ? { pk: state.remotePks[0] } : {}) }
+}
+
+/**
+ * The new records of a batch that a round made, or may have. A round claims a draft or a new Part,
+ * and what it makes with that Part goes by the Part's claim, as preparing the batch again reads it.
+ */
+export async function batchMadeRecords(
+  client: PoolClient,
+  config: Reader & Pick<ManualConfig, 'targetId'>,
+  sourceId: string,
+  { partIds, draftIds }: { partIds: readonly string[]; draftIds: readonly string[] },
+  reader: ClaimsReader = claimsReader(client),
+): Promise<MadeRecord[]> {
+  const source = { targetId: config.targetId, originalSourceKey: sourceId }
+  const parts = await reader.parts(source, partIds)
+  const drafts = await reader.records(source, draftIds)
+  const live = [...parts.values(), ...drafts.values()].flatMap((chain) => chain.live ?? [])
+  if (!live.length) {
+    return []
+  }
+  const rounds = await roundsOf(
+    client,
+    config,
+    live.map(({ runId }) => runId),
+  )
+
+  const madeBy = (
+    { runId, states }: Claim,
+    steps: { key: string; record: Omit<MadeRecord, 'round'> }[],
+  ) =>
+    steps.flatMap(({ key, record }) => {
+      const state = states.find((item) => item.operationKey === key)
+      const round = rounds.get(runId)
+      const made = state && round && recordRound(state, round)
+      return made ? [{ ...record, round: made }] : []
+    })
+
+  return [
+    ...[...parts].flatMap(([subjectId, { live: claim }]) =>
+      claim && isEffectsPlan(claim.plan) ? madeBy(claim, stepsOfPart(claim.plan, subjectId)) : [],
+    ),
+    ...[...drafts].flatMap(([draftId, { live: claim }]) =>
+      claim
+        ? madeBy(claim, [
+            { key: claim.operationKey, record: { kind: 'draft', subject_id: draftId } },
+          ])
+        : [],
+    ),
+  ]
 }
 
 /** Steps that make a new Part or part of one, so they can go again only if it was never made. */

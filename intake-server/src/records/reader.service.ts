@@ -3,6 +3,7 @@ import { activeSubjectJobs, countStageWork, liveLotIds, retiredLotIds } from '#/
 import type { Pool, PoolClient } from 'pg'
 import {
   DEFAULT_DECISION_SETTINGS,
+  defaultLocationDraft,
   lotLocationGroups,
   fetchedCopiesOf,
   largeVersionsOf,
@@ -21,7 +22,12 @@ import { mediaSnapshot } from '#/media/read.service.ts'
 import { prepareMediaTransaction } from '#/media/transaction.ts'
 import { batchMatchIn } from '#/processing/match/read.service.ts'
 import { companyPartChoices, snapshotTargets } from '#/capture/existing-part-choices.service.ts'
-import { batchLotRounds, type LotRounds } from '#/review/round-outcomes.service.ts'
+import { claimsReader } from '#/execution/claims.service.ts'
+import {
+  batchLotRounds,
+  batchMadeRecords,
+  type LotRounds,
+} from '#/review/round-outcomes.service.ts'
 import {
   datasheetVersions,
   fillsOf,
@@ -159,7 +165,16 @@ export async function recordsIn(
   // A lot's values are used by the settings as they are now.
   const settings = match ? await readAgentSettings(client, binding) : DEFAULT_DECISION_SETTINGS
   const media = mediaEnabled ? await mediaOf(client, binding, snapshot) : undefined
-  const rounds = match ? await batchLotRounds(client, binding, batchId, snapshot.lots) : []
+  // What a round made is told whether or not Processing can be read; both read each run once.
+  const claims = claimsReader(client)
+  const rounds = await batchLotRounds(client, binding, batchId, snapshot.lots, claims)
+  const made = await batchMadeRecords(
+    client,
+    binding,
+    snapshot.source_id,
+    newRecordsOf(snapshot),
+    claims,
+  )
   const stageEffects = (await options.stageEffects?.(client)) ?? false
   const catalogueCreation = (await options.catalogueCreation?.(client)) ?? false
   const existingPartChanges = (await options.existingPartChanges?.(client)) ?? false
@@ -194,6 +209,7 @@ export async function recordsIn(
       choice,
     })),
     lotRounds: rounds.map((lot) => partRounds(lot, chosenFiles(snapshot, media))),
+    madeRecords: made,
     existingPartChanges,
     stageEffects,
     catalogueCreation,
@@ -202,6 +218,18 @@ export async function recordsIn(
   })
 
   return { records, processing, match, settings, media }
+}
+
+/** The new Parts and drafts Records lists, which a round may have made. */
+function newRecordsOf(snapshot: CaptureSnapshotDto) {
+  const location = defaultLocationDraft(snapshot)
+  return {
+    partIds: snapshot.parts.flatMap(({ choice, id }) => (choice.mode === 'create' ? [id] : [])),
+    draftIds: [
+      ...(snapshot.catalogue_drafts ?? []).map((draft) => draft.draft_id),
+      ...(location ? [location.draftId] : []),
+    ],
+  }
 }
 
 type Media = Awaited<ReturnType<typeof mediaOf>>

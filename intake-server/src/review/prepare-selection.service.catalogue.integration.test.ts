@@ -1,4 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
+import type { BatchRecordsDto } from '@invimport/contracts'
 import { assert, describe, test } from 'vitest'
 import { catalogueBatch, COMPONENTS } from '#test/support/catalogue-batch.ts'
 
@@ -36,6 +37,50 @@ describe('catalogue drafts through review, preparation and apply', () => {
     assert.lengthOf(await sent('/api/part/category/'), 1)
     const [, second] = await sent('/api/part/')
     assert.strictEqual(second!.category, first!.category)
+  })
+
+  test('Records reads what a round made as existing, and the rest of the batch as new', async (t) => {
+    const { capture, fixture, ids, prepared, applied, sent } = await catalogueBatch(t)
+    const records = async () => {
+      const { status, value } = await fixture.http(`/batches/${capture.batch.id}/records`)
+      assert.strictEqual(status, 200, JSON.stringify(value))
+      const { records } = value as BatchRecordsDto
+      return new Map(records.map((record) => [record.key, record]))
+    }
+    const other = capture.batch.lots.find(({ id }) => id === capture.b.id)!.part_subject_id!
+    const made = [
+      `category:draft:${ids.memory}`,
+      `parameter_template:draft:${ids.grade}`,
+      `category_parameter:draft:${ids.gradeLink}`,
+      `company:manufacturer:draft:${ids.acme}`,
+      `part:${capture.partId}`,
+      `manufacturer_part:${capture.partId}`,
+      `parameter:${capture.partId}:draft:${ids.grade}`,
+    ]
+    const stock = `stock_item:${capture.a.id}`
+    const unmade = [`part:${other}`, `stock_item:${capture.b.id}`]
+    const preview = await prepared()
+    const before = await records()
+    for (const key of [...made, stock, ...unmade]) {
+      assert.strictEqual(before.get(key)?.state, 'new', key)
+      assert.notProperty(before.get(key), 'made_by', key)
+    }
+
+    const run_id = await applied(preview)
+
+    const after = await records()
+    for (const key of made) {
+      const record = after.get(key)!
+      assert.strictEqual(record.state, 'exists', key)
+      assert.deepInclude(record.made_by, { round_number: '1', run_id, outcome: 'made' }, key)
+    }
+    const [part] = await sent('/api/part/')
+    const category = after.get(made[0]!)!
+    assert.deepEqual([category.label, category.made_by!.pk], ['Memory', String(part!.category)])
+    assert.strictEqual(after.get(stock)?.state, 'exists')
+    for (const key of unmade) {
+      assert.strictEqual(after.get(key)?.state, 'new', key)
+    }
   })
 
   test('two rounds prepared before either is applied make each record once', async (t) => {

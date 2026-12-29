@@ -49,7 +49,7 @@ export async function grantProcessing(
     GRANT EXECUTE ON FUNCTION processing_match_part_identifiers(jsonb) TO ${role};`)
   if (purpose === 'api') {
     // Match runs its searches and records outcomes, questions and answers in the API; its
-    // import reference lookup reads what became of an approved lot from the execution journal.
+    // import reference lookup, and Records, read what rounds did from the execution journal.
     await pool.query(`GRANT INSERT, UPDATE(search_generation,settled_generation,outcome_revision,state,waits,
         identity_bytes,binding,question_id,updated_at,identity_revision) ON processing_match TO ${role};
       GRANT INSERT, UPDATE(settlement,result_bytes,result_digest,settled_at,attempts,retry_after) ON processing_match_search TO ${role};
@@ -61,7 +61,7 @@ export async function grantProcessing(
       GRANT SELECT ON executor_operation,executor_run,executor_guard,executor_approval,executor_intent,executor_result,executor_effect,
         executor_supported_operation,executor_supported_intent,executor_supported_result,executor_supported_effect,
         executor_supported_assessment,executor_supported_conflict,executor_supported_recovery,
-        manual_preparation,manual_list_read_intent,manual_list_read_result TO ${role};`)
+        executor_part_identity,executor_record_identity,manual_preparation,manual_list_read_intent,manual_list_read_result TO ${role};`)
     // Operators queue inbox items and mark proposals stale by correction; agents write the outbox.
     await pool.query(
       `GRANT USAGE ON SEQUENCE agent_token_check_order TO ${role};
