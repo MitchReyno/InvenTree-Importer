@@ -86,6 +86,7 @@ describe('match-search-budgets', () => {
       category: null,
       has_image: false,
       active: true,
+      purchaseable: true,
     }
     const listed = (MPN: string | null, manufacturer_name: string, manufacturer: string) => ({
       pk: `${manufacturer}0`,
@@ -97,7 +98,7 @@ describe('match-search-budgets', () => {
     })
 
     /** An InvenTree holding one Part, with these manufacturer Parts, and nothing else. */
-    const holding = (makers: ReturnType<typeof listed>[] | 'down') =>
+    const holding = (makers: ReturnType<typeof listed>[] | 'down', part = PART) =>
       ({
         targetContextId: config.targetContextId,
         list: async (operation: { kind: string; limit?: number }) => {
@@ -113,7 +114,7 @@ describe('match-search-budgets', () => {
               }
         },
         category: async () => ({ kind: 'missing' }),
-        part: async () => ({ kind: 'found', value: PART }),
+        part: async () => ({ kind: 'found', value: part }),
         stock: async () => ({ kind: 'missing' }),
       }) as unknown as MatchReader
 
@@ -149,6 +150,36 @@ describe('match-search-budgets', () => {
       assert.deepEqual(found.identities, [reads(makers)])
       const [candidate] = found.candidates
       assert.ok(candidate.kind === 'part')
+      assert.ok(!candidate.missing.some((item) => item.kind === 'manufacturer_part'))
+    })
+
+    test('is left incomplete for a Part not purchaseable, whose company parts are not asked for', async () => {
+      const world = fakeLotClaim()
+      const makers = [listed('LTST-C190', 'Lite-On', '61')]
+      const reader = holding(makers, { ...PART, purchaseable: false })
+      const asked: string[] = []
+      const { list } = reader
+      reader.list = (async (operation: { kind: string; part?: string }) => {
+        if (operation.part && /^list_(manufacturer|supplier)_parts$/.test(operation.kind)) {
+          asked.push(operation.kind)
+        }
+        return list(operation as never)
+      }) as MatchReader['list']
+
+      const found = await remoteCandidates(
+        world.pool,
+        { ...config, ...world.config },
+        { ...reader, targetContextId: world.config.targetContextId },
+        { ...byMpn, batch_id: BATCH },
+        Date.now() + 60_000,
+      )
+
+      assert.ok(found !== 'unavailable')
+      assert.deepEqual(asked, [])
+      assert.deepEqual(found.identities, [reads(makers, false)])
+      const [candidate] = found.candidates
+      assert.ok(candidate.kind === 'part')
+      assert.equal(candidate.company_parts_apply, false)
       assert.ok(!candidate.missing.some((item) => item.kind === 'manufacturer_part'))
     })
 

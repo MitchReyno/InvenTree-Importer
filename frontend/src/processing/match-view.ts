@@ -276,7 +276,7 @@ export function presentWords(candidate: MatchPartCandidateDto) {
   if (candidate.part.has_image && !lacks.has('part_image')) {
     has.push('image')
   }
-  if (!lacks.has('manufacturer_part')) {
+  if (!lacks.has('manufacturer_part') && candidate.company_parts_apply !== false) {
     has.push('manufacturer Part')
   }
   if (!lacks.has('datasheet')) {

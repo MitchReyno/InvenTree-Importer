@@ -118,6 +118,7 @@ export function questionCoveredOf(result: Pick<MatchResult, 'candidates' | 'cont
             matched_by: candidate.matched_by,
             missing: candidate.missing,
             parameters_known: candidate.parameters_known,
+            ...(candidate.company_parts_apply === false ? { company_parts_apply: false } : {}),
             stock: candidate.stock.map((item) => `${item.pk}:${item.quantity}`).sort(),
           }
         : { lot_id: candidate.lot_id, matched_by: candidate.matched_by },
