@@ -129,6 +129,7 @@ A dispatched turn that ends without a final frame settles only from the turn's j
   - A refused probe is no answer: the coordinator logs `vm_probe_refused` with the code and asks the next guest, as when a guest only closes.
   - The runner's read of the inbox, for a host or a VM turn, fails only on an error that isn't brief or once brief ones last (`db/brief-failures.ts`: five in a row over at least a minute).
     Until then a timeout or lost connection reads as an empty inbox, and the next poll tries again. The run is logged as `session_inbox_retrying`, then `session_inbox_recovered`, with the attempt.
+  - The runner's read of the attempt's state follows the same rule (`session/turn/attempt-watch.ts`), logged as `session_attempt_read_retrying`, then `session_attempt_read_recovered`. When it fails for good, `session_attempt_unreadable` holds the error. The turn then settles as a cancelled one would, and an `agent_cancelled` has a cause.
   - A poll whose inbox read failed is answered `{ inbox_read_failed: true }` and logged as `vm_inbox_read_failed`. The guest's adapter records it as a failed delivery, and a turn it decides settles as `agent_delivery_failed`.
 
 - **Storing it.** With the worker unconfirmed, `ResearchReapPendingError.interruption` becomes the cause of `agent_reap_pending`, and the runner logs `session_reap_pending`. With a probe's answer, the coordinator logs `vm_turn_interrupted`.

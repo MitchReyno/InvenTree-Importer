@@ -33,6 +33,8 @@ export interface TurnSignals {
   shutdown: boolean
   /** The turn was stopped: by either of those, or as its attempt left `running`. */
   stopped: boolean
+  /** Set when the turn was stopped because its attempt's state could not be read. */
+  unreadable?: { error: unknown }
 }
 
 /** The error a turn's diagnostic describes. */
@@ -106,7 +108,12 @@ function failureOf(error: unknown, signals: TurnSignals) {
   if (signals.expired) {
     return new NativeSessionError('agent_timeout')
   }
-  return signals.stopped ? new NativeSessionError('agent_cancelled') : error
+  if (signals.stopped) {
+    // A turn whose state can't be read may have been cancelled; the cause says it wasn't seen.
+    const { unreadable } = signals
+    return new NativeSessionError('agent_cancelled', unreadable && { cause: unreadable.error })
+  }
+  return error
 }
 
 /** How the turn whose driver threw `error` ended. */
