@@ -2532,6 +2532,22 @@ A host inbox read, or a step of the session worker's loop that doesn't handle it
 - **WHEN** it times out again
 - **THEN** the worker stops with `session_agent_failed`
 
+### Requirement: A cancelled turn stops even when the database can't be read
+
+A running turn SHALL stop once its attempt is read as no longer running. A state read that fails with a database timeout, a lost connection or a conflict, or that has no answer within 10 seconds, SHALL be tried again, and SHALL stop the turn only once such failures have come five in a row over at least a minute. Any other failure SHALL stop the turn at once. A cancelled turn SHALL be told to stop within 91 seconds of its cancel, and from the cancel on SHALL be given no inbox item, publish nothing and acknowledge nothing. A turn stopped because its state couldn't be read SHALL log the error and settle as `agent_cancelled` with a cause.
+
+#### Scenario: One slow state read
+
+- **GIVEN** a running turn whose state read runs past the database's statement timeout
+- **WHEN** the next read finds the attempt running
+- **THEN** the turn is still running
+
+#### Scenario: Cancelled while the state can't be read
+
+- **GIVEN** a running turn whose state reads all time out
+- **WHEN** the operator cancels it, and its next inbox read or tool call reaches the database
+- **THEN** it is given nothing, its tool call is refused, and it settles as cancelled
+
 ### Requirement: A delivery failure doesn't replace an earlier result
 
 A turn's failure SHALL be the first recorded by the provider's output, the CLI process or the delivery. A failed host inbox read SHALL NOT count after a success. For Claude, a success SHALL NOT end the checks on later output and exit, and a refused write SHALL be `agent_delivery_failed` unless it waits for the CLI's exit, also when it is refused after delivery has stopped. Codex SHALL keep its teardown after a success. Cancellation, deadlines and worker stops SHALL settle as before.
@@ -3008,7 +3024,13 @@ An idle session SHALL be woken by `override` and `value` notices, which include 
 
 ### Requirement: A steered item is acknowledged only once the agent could see it
 
-An inbox item steered into a running turn SHALL count as acknowledged only once the agent could see it: the provider showed it to the model in that turn, or a later tool call or `read_inbox` in that turn followed it. An item the provider accepted but never showed SHALL stay pending and be given again.
+An inbox item steered into a running turn SHALL count as acknowledged only once the agent could see it: the provider showed it to the model in that turn, or a later tool call or `read_inbox` in that turn followed it. An item the provider accepted but never showed SHALL stay pending and be given again. A finished turn SHALL acknowledge each inbox only up to its first item that doesn't count, passing over any the session acknowledged itself. That item and those after it SHALL stay pending and be given again.
+
+#### Scenario: A refused item before an accepted one
+
+- **GIVEN** a running turn whose provider refused one steered item, then accepted a later one from the same inbox
+- **WHEN** the turn finishes without the session having read the inbox itself
+- **THEN** neither is acknowledged, and the next turn is given both, in order
 
 #### Scenario: An override steered mid-turn
 

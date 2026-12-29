@@ -21,12 +21,12 @@ import {
   type MemberWork,
 } from './group/group-turn.service.ts'
 import {
-  acknowledgeGroupLane,
+  acknowledgeDeliveries,
   deliveryLineages,
-  GroupDeliveries,
   groupPendingInbox,
   resumeOwed,
-  nextGroupDelivery,
+  nextTurnDelivery,
+  TurnDeliveries,
   turnOwed,
 } from './lot-delivery.service.ts'
 import { groupBrief, type LotOpeningInput } from './group/group-opening.ts'
@@ -48,13 +48,7 @@ import {
   type SupervisorFence,
 } from '#/agents/supervisor-fence.service.ts'
 import { revokeSessionCapability } from '#/agents/tools/capability.service.ts'
-import {
-  acknowledgeSessionInbox,
-  lockInboxBatch,
-  wakingSessionInbox,
-  releaseInboxItems,
-  deliverablePayload,
-} from '#/agents/tools/inbox.service.ts'
+import { wakingSessionInbox } from '#/agents/tools/inbox.service.ts'
 import { recordPhotoRelease } from '#/agents/tools/photo-release.service.ts'
 import { syntheticTurn } from './synthetic-turn.ts'
 import { nativeDriver } from './turn/turn-runtime.ts'
@@ -102,7 +96,6 @@ import { selectAttemptSlot, selectTurnSlot } from './slots.repository.ts'
 import { forgetCredentialTurn } from '#/agents/agent-readiness.repository.ts'
 import { settleCredentialTurn } from '#/agents/agent-readiness.service.ts'
 import { credentialRefused } from '#/agents/failures/sign-in-failures.service.ts'
-import { selectAckedSeqText, selectDeliverableAfter } from '#/agents/tools/inbox.repository.ts'
 import { deleteResume, upsertResume } from './resumes.repository.ts'
 import {
   setSessionState,
@@ -116,9 +109,8 @@ import {
   openingManifest,
   turnPending,
 } from './turn/turn-opening.service.ts'
+import { watchAttempt } from './turn/attempt-watch.ts'
 import { claimTurn, waitForClaim, isIdleClaim } from './turn/turn-claim.service.ts'
-
-const CANCEL_POLL_MS = 500
 
 /** Tools every session gets. */
 const SESSION_TOOLS = [
@@ -461,30 +453,6 @@ export async function queueSessionResume(client: PoolClient, given: string) {
   return session.attemptId
 }
 
-/** Aborts the turn when its attempt is no longer running, for example after a cancel. */
-async function watchAttempt(pool: Pool, attemptId: string, control: AbortController) {
-  while (!control.signal.aborted) {
-    await sleep(CANCEL_POLL_MS, { signal: control.signal }).catch(() => undefined)
-    if (control.signal.aborted) {
-      return
-    }
-    try {
-      const rows = await watchedAttemptState(pool, attemptId)
-      if (rows[0]?.state !== 'running') {
-        control.abort()
-      }
-    } catch {
-      // Database uncertainty stops new provider work.
-      // TODO(#1588): one brief database failure cancels the turn.
-      control.abort()
-    }
-  }
-}
-
-function inboxText(item: { id: string; seq: bigint; kind: string; payload: unknown }) {
-  return `Inbox item ${item.id} (sequence ${item.seq}, ${item.kind}): ${JSON.stringify(item.payload)}`
-}
-
 const STYLE_GUIDANCE =
   'Write each Part description you propose in the pattern part_description_style gives, the operator’s saved style. It is still one line of at most 250 characters.'
 
@@ -622,12 +590,9 @@ export async function runSessionTurn(
   // only when it settles having run, so a turn that never reached the provider leaves them owed.
   let owedAtStart = current.owedAtStart
 
-  // Read lazily, inside the turn's error handling, so a failure here still settles the claim.
-  let delivered = 0n
-  // The highest sequence the CLI accepted in turn; acknowledged only when the turn succeeds.
-  let accepted = 0n
-  // A lot group's deliveries, by lineage, acknowledged per lineage through its accepted prefix.
-  const groupDelivery = new GroupDeliveries()
+  // Only the accepted prefix is acknowledged, and only when the turn succeeds.
+  const deliveries = new TurnDeliveries()
+  const session = { attemptId, jobId: current.jobId, group: current.group }
   // A poll is the retry: a read gives an item only once it has returned it.
   const inboxReads = briefFailures(
     { failed: 'session_inbox_retrying', recovered: 'session_inbox_recovered' },
@@ -672,52 +637,19 @@ export async function runSessionTurn(
     capability: current.capability,
     tools: sessionToolNames(current.manifest),
     // At least once: items stay pending until the session acknowledges them with read_inbox.
-    nextDelivery: () =>
-      inboxReads.attempt(async () => {
-        if (current.group) {
-          return nextGroupDelivery(pool, current.group, groupDelivery)
-        }
-        // Given under the batch's share lock, so an ungroup either withdraws it first or keeps it.
-        const next = await transaction(pool, async (client) => {
-          await lockInboxBatch(client, current.jobId)
-          // Read each time: the agent may have acknowledged more through read_inbox since.
-          const cursor = await selectAckedSeqText(client, current.jobId)
-          const acked = BigInt(cursor.rows[0]?.acked_seq ?? '0')
-          const after = acked > delivered ? acked : delivered
-          const rows = await selectDeliverableAfter(
-            client,
-            current.jobId,
-            attemptId,
-            after.toString(),
-          )
-          await releaseInboxItems(
-            client,
-            rows.map((row) => row.id),
-          )
-          // Given as read_inbox gives it: no reading of evidence removed since.
-          return Promise.all(
-            rows.map(async (row) => ({
-              ...row,
-              payload: await deliverablePayload(client, row.kind, row.payload),
-            })),
-          )
-        })
-        if (!next[0]) {
+    nextDelivery: async () => {
+      try {
+        return await inboxReads.attempt(() => nextTurnDelivery(pool, session, deliveries))
+      } catch (error) {
+        // Settled as the cancellation it is, without waiting for the next poll to see it.
+        if (error instanceof TurnAttemptNotRunning) {
+          turnControl.abort()
           return undefined
         }
-        delivered = next[0].seq
-        return { text: inboxText(next[0]), seq: next[0].seq }
-      }),
-    onDelivered: (seq) => {
-      if (current.group) {
-        groupDelivery.accept(seq)
-        return
-      }
-      // TODO(#1593): this also acknowledges an earlier item whose steer was refused.
-      if (seq > accepted) {
-        accepted = seq
+        throw error
       }
     },
+    onDelivered: (seq) => deliveries.accept(seq),
     onStarted: async (started) => {
       diagnosticStage = 'turn'
       providerSessionId = started.providerSessionId
@@ -766,7 +698,16 @@ export async function runSessionTurn(
   if (signal.aborted) {
     turnControl.abort()
   }
-  const watching = watchAttempt(pool, attemptId, turnControl)
+  let unreadable: { error: unknown } | undefined
+  const watching = watchAttempt(
+    attemptId,
+    () => watchedAttemptState(pool, attemptId),
+    turnControl.signal,
+    (failure) => {
+      unreadable = failure
+      turnControl.abort()
+    },
+  )
   let end: SettlingTurnEnd
   try {
     const cwd = await privateDirectory(join(host.stateRoot, 'sessions', current.jobId))
@@ -894,6 +835,7 @@ export async function runSessionTurn(
       expired,
       shutdown: signal.aborted,
       stopped: turnControl.signal.aborted,
+      unreadable,
     })
     if (ended.kind === 'reapPending') {
       cancelDeadline()
@@ -987,19 +929,7 @@ export async function runSessionTurn(
       // A wake's earlier state no longer applies once a turn has run.
       await deleteResume(client, attemptId)
       if (next === 'finished' && live) {
-        if (current.group) {
-          // Only the group's own lineage and lots it still holds: a lot that left took its pending
-          // items, except chat naming this session, to its next one, which acknowledges them itself.
-          const held = new Set([
-            current.group.lineageId,
-            ...(await memberWork(client, attemptId)).map((member) => member.jobId),
-          ])
-          for (const [lineageId, upTo] of groupDelivery.acknowledged()) {
-            await acknowledgeGroupLane(client, current.group, lineageId, upTo, held.has(lineageId))
-          }
-        } else if (accepted > 0n) {
-          await acknowledgeSessionInbox(client, current.jobId, attemptId, accepted)
-        }
+        await acknowledgeDeliveries(client, session, deliveries)
       }
       // The turn ran in the modes it started owing, so those continuations are spent.
       if (next === 'finished' && live) {

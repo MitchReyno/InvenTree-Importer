@@ -27,7 +27,7 @@ export const HAS_SESSION_HISTORY = `EXISTS (
            WHERE m.job_id=j.id AND s.session_state IS NOT NULL
              AND c.actor_id=$3 AND c.target_id=$4 AND c.target_context_id=$5)`
 
-export function selectNativeAttemptState(pool: Pool, id: string) {
+export function selectNativeAttemptState(pool: Pool | PoolClient, id: string) {
   return executeDatabaseQuery(
     queryDatabase(pool)
       .select({ state: processingAttempts.state })

@@ -92,7 +92,7 @@ export function jobSubject(client: PoolClient, jobId: string) {
   return selectJobSubject(client, jobId)
 }
 
-export function watchedAttemptState(pool: Pool, id: string) {
+export function watchedAttemptState(pool: Pool | PoolClient, id: string) {
   return selectNativeAttemptState(pool, id)
 }
 
