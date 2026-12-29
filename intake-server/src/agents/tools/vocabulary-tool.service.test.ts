@@ -262,6 +262,22 @@ describe('reading the vocabulary, and InvenTree with it', () => {
     assert.strictEqual((await read({ kind: 'category', pk: '2' })).error, 'capacity_reached')
   })
 
+  test('one saved by another session meanwhile is given, unless InvenTree refused it', async () => {
+    const outcome = async (state: SettledLookup['state']) => {
+      held.observations = []
+      held.settled = lookup({ state })
+      held.meanwhile = () => held.observations.push(observed(7, '1'))
+      const { vocabulary } = await read({ kind: 'category', pk: '1' })
+      return vocabulary?.entries[0]?.reference.observation_id
+    }
+    for (const state of ['full', 'unavailable', 'expired'] as const) {
+      assert.strictEqual(await outcome(state), testId('d', 7), state)
+    }
+    for (const state of ['not_found', 'parent_only'] as const) {
+      assert.isUndefined(await outcome(state), state)
+    }
+  })
+
   test('a match whose reference can’t be got is still to be named', async () => {
     for (const state of ['full', 'unavailable', 'expired'] as const) {
       held.settled = lookup({ state })

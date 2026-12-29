@@ -205,7 +205,11 @@ export async function readVocabularyTool(
     const observations = await observationsInTransaction(client, config, principal.batchId)
     const held = heldRecords(observations, config.targetContextId, model)
     if (input.pk !== undefined) {
-      const entry = held.find(({ reference }) => reference.observation_id === lookup.observationId)
+      // Another session or the operator may have read it meanwhile, whatever kept this read back.
+      const citable = lookup.state !== 'not_found' && lookup.state !== 'parent_only'
+      const entry = citable
+        ? held.findLast(({ reference }) => reference.pk === input.pk)
+        : undefined
       return entry
         ? ok(client, principal, oneEntry(entry))
         : refuse(REFUSALS[lookup.state].code, REFUSALS[lookup.state].says({ model, pk: input.pk }))
