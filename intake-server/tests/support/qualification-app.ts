@@ -8,6 +8,7 @@ type Fields = Record<string, any>
 
 interface Batch {
   id: string
+  title: string
   revision: number
   mediaRevision: number
   parts: { id: string }[]
@@ -282,9 +283,15 @@ export function qualificationApp(server: QualificationInventree, options: AppOpt
     validate(contract, body)
     const [, kind, id, action] = /^\/(\w+)(?:\/([\w-]+)\/(.+))?$/.exec(path)!
     if (!id) {
-      const id = randomUUID()
-      const { title } = body
-      const batch = { id, title, revision: 1, mediaRevision: 1, parts: [], lots: [] }
+      // Replies with its title, as `create` does (`capture.service.ts`, `summary`).
+      const batch = {
+        id: randomUUID(),
+        title: body.title,
+        revision: 1,
+        mediaRevision: 1,
+        parts: [],
+        lots: [],
+      }
       const chosen = { stockImages: [] }
       batches.set(batch.id, { ...batch, drafts: [], existing: [], media: [], crops: [], chosen })
       return batch
