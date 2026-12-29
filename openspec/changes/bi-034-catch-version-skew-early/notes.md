@@ -153,6 +153,7 @@ None yet.
 - **2026-12-30, PR-A redesign of the repair advice.** Rounds 2, 9, 10, 11, 14 and 15 each found advice in a failure message that led to another failure. The cause was the design: a test that sees one branch was working out a repair that depends on `main`.
   - **Decision.** Failures now say what differs, expected and actual, and point to one procedure, "Changing a browser write" in `contracts/TESTING.md`. The repair code, its steps and the tests of them are deleted. Every check that decides pass or fail stays. This replaces the round 15 and 16 fixes.
   - **Bar from round 17.** A finding blocks if a real contract change passes unnoticed, a harmless one fails, or the documented procedure doesn't work. Message wording alone doesn't block. This replaces the last two parts of the earlier bar.
+  - **Pass before review.** The procedure was followed as written in a scratch clone from each state the old advice got wrong: a changed write, a branch's own entry out of date, a change undone after its entry was added, a level `main` had taken, and a changed inbox receipt. Each ended with the contracts test passing, and the history check passed after the three that appended an entry. The first reading found no stop for a change that was undone, now added.
 
 ## Open items
 
