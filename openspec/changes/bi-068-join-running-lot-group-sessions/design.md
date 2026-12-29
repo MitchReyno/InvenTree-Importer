@@ -26,7 +26,9 @@ Goals are in the [proposal](proposal.md). The invariants:
 3. A joined lot is owed one turn that is given its brief. If that turn fails, the lot gets a new session.
 4. A session never serves more lots than its cap, counting every lot it has served.
 5. A joined lot never waits on a session that only Start fresh can continue.
-6. A turn run only for joined lots leaves the session and its other lots as they were, however it ends.
+6. A turn run only for joined lots that fails leaves the session and its other lots as they were, and stays that way once the joined lots have left.
+
+In all of these a joined lot is one that joined a session with a provider conversation. A lot that joins before the first conversation is part of its opening, like the lots the session was formed with.
 
 ## Decisions and alternatives
 
@@ -57,10 +59,12 @@ A join writes, in the claim's transaction:
 
 - the lot's sealed input, whose `group` names the session's active lots with the joining ones, and the session's own cap;
 - its `processing_attempt_lot` row;
-- its `processing_lot_join` row, not yet introduced, when the session already has a provider conversation. Without one, the session's opening covers every lot and nothing about the lot is late;
+- its `processing_lot_join` row, not yet introduced, when the session already has a provider conversation. Without one, the session's opening covers every lot;
 - the job pointing at the attempt, and any chat handed to its next session (`claimLotWork`, `claimHandedChat`, `withdrawRetiredInstructions`), as for a new group.
 
 It writes nothing on the session. The claim's database role can't change a session's state, and the wake sweep runs next in the same worker pass. The sweep, `resumeOwed` and `selectPendingGroups` count a runnable lot that hasn't been introduced as work owed, and `resumeWithdrawn` never idles a session that has one. A joined lot that Match holds counts for none of them, so it can't keep a session queued with nothing to do.
+
+**Until a lot is introduced, nothing about it counts for the session.** The control notices about it (`lot_left`, `match_hold`, and the `identity_hold` that `revalidate-stale-lots-in-session` adds) are written and delivered as today. But they don't wake the session, don't stop `resumeWithdrawn` idling it, and aren't other work in D6. Nor is a question the lot asked. This holds after the lot has left, so a later turn learns of the departure without one being run for it. The rule is one filter on the control lane's counts, by the notice's lot and its join row, shared by `groupPendingInbox`, `selectPendingGroups` and `noticesSettling`, which would otherwise show the session as waiting for a notice that never wakes it.
 
 `claimTurn` reads every active lot not yet introduced, held ones included, as a first opening does. The resumed prompt is the usual inbox line, then `groupBrief` of these lots, their IDs, and one sentence saying they joined this session and the rules it was given still apply.
 
@@ -83,6 +87,7 @@ Room is the lower of the session's sealed cap and the setting now, less every lo
 A lot is not joined to a session when:
 
 - it has been in that session before (the membership key allows one row for each);
+- the session's last turn was a failed introduction (`failed_turn` equals its turn count). Otherwise a session that has lost its conversation would take late lots, and fail them, one after another. Any later turn makes it available again;
 - it must have a new session: its latest membership ended as `failed`, or has a join row that was never introduced, or Start fresh queued it since that membership. Start fresh is told by a `processing_lot_restart` row later than the membership's `joined_at`. Its `ended_at` won't do: Start fresh writes both in one transaction, with the same time.
 
 ### D4. Finished sessions are a setting (JL-2)
@@ -105,17 +110,19 @@ A joined lot gets one try. When the turn that carries it fails, the lot goes to 
 
 **At the turn's claim.** `claimTurn` writes `restores_state` on the join row of each lot it carries: the state before the wake (`stateBeforeWake`), or null when the session was also owed a turn for something else. That is the question `resumeWithdrawn` already asks, with the joined lots left out.
 
-**When the turn fails.** Settlement of a live attempt and `interruptSessionState` call one helper, whatever stopped the turn: a crash, the deadline, a refusal, a missing sign-in, a lost conversation or a lost worker. It reads the attempt's rows with neither `introduced_turn` nor `failed_turn`, including those of lots that have since left:
+**When the turn fails.** Settlement and `interruptSessionState` call one helper for a live attempt, whatever stopped the turn: a crash, the deadline, a refusal, a missing sign-in, a lost conversation or a lost worker. It takes the group's job locks first (`lockGroupJobs`), as held-slot recovery has no batch lock. It then reads the attempt's rows with neither `introduced_turn` nor `failed_turn`, including those of lots that have since left:
 
 1. A lot that already has a current output from this session (`finishedIn`) is marked introduced. Its work is done.
 2. Every other row gets `failed_turn`.
-3. If the rows hold a `restores_state`, the session settles in that state instead of the failed one, and the turn counts as neither a crash nor a startup timeout. `setSessionState` moves the other lots' jobs with it, as at the end of any turn. Otherwise the session settles as today.
+3. If the rows hold a `restores_state`, the session settles in that state instead of the failed one, and the turn counts as neither a crash nor a startup timeout. `setSessionState` moves the other lots' jobs with it, as at the end of any turn. It runs after step 2, so `retainHeldLotWaits` leaves the failed lot waiting rather than done. Otherwise the session settles as today.
 
-Two things in the turn change step 3. If the session acknowledged an item of its own or of another lot (a cursor's `acked_at` since the slot was claimed), the turn had other work after all, so it settles as today: a message the agent read and never answered must not end in a quiet Finished. If a question is now open, a session that was finished settles as waiting for the answer.
+Two things in the turn change step 3. If the session acknowledged an item of its own or of another lot (a cursor's `acked_at` since the slot was claimed), the turn had other work after all, so it settles as today: a message the agent read and never answered must not end in a quiet Finished. With no slot to give that time, as in the worker's start sweep, it also settles as today. If a lot that stays in the session now has an open question, a session that was finished settles as waiting for the answer.
+
+A restored turn is not a finished one. It acknowledges no steered message, spends no owed mode and queues nothing, so anything it was given is given again.
 
 The turn's failure record is kept, so its history still shows what went wrong.
 
-**After it.** A lot with `failed_turn` can't run in this session, so its items wake nothing. The failed-group sweep, on the claim's connection, releases it and queues it again with the step text it had, and D3 gives it a new session. The group is told it left, as for any lot. `revalidate-stale-lots-in-session` lists the only causes a lot leaves for, and this adds one.
+**After it.** A lot with `failed_turn` can't run in this session, so its items wake nothing. The failed-group sweep, on the claim's connection, releases it and queues it again with the step text it had, and D3 gives it a new session. The group is told it left, as for any lot, and by D2's rule that notice wakes nothing. `revalidate-stale-lots-in-session` lists the only causes a lot leaves for, and this adds one.
 
 So a signed-out provider costs a late lot one short turn and nothing else: its new session waits for the sign-in, and the finished session keeps its conversation.
 
@@ -131,7 +138,7 @@ Cancel must accept a lot whose job is `queued` while its session's attempt is st
 ### D7. What the operator sees
 
 - Settings › Agents › Sessions gains "Add late lots to finished sessions": Always, If it finished in the last hour, Never. The two cap helps stop saying that sessions keep the lots they have.
-- The session's history gains an entry, "<lot> joined this session", at the join's time, from `processing_lot_join`. The entry reads the same through every lot.
+- The session's history gains an entry, "<lot> joined this session", at the join's time, from `processing_lot_join`, so only for a lot that joined after the first conversation. The entry reads the same through every lot.
 - A lot set aside shows as queued, as any unclaimed lot does. Its reason says it is waiting for a session to finish its turn. The Processing read works it out with the claim's own choice function, and only when a running session of that batch and stage has room.
 
 ## State, authority and failure behavior
@@ -148,23 +155,25 @@ One helper says whether a lot is waiting to be introduced: active membership, an
 
 Events that can land between the steps, and what each does:
 
-| Gap                | Event                                       | Result                                                                                      |
-| ------------------ | ------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| Join to wake       | Worker stops                                | The next pass wakes the session: the row says it is owed                                    |
-| Join to wake       | Match holds the lot                         | Not runnable, so it wakes nothing. Its `match` item does later                              |
-| Join to turn claim | The lot leaves, or is retired               | No lot is owed. The turn's claim puts the session back as it was                            |
-| Turn claim to send | The lot leaves or its evidence changes      | `openingChanged` puts the turn back                                                         |
-| Send to settlement | The lot leaves                              | The session is told, as today. Its row is still marked when the turn settles                |
-| Send to settlement | Another lot becomes ready                   | It is set aside (D1)                                                                        |
-| Send to settlement | The turn fails, or its worker is lost       | D6: the lot gets a new session, and the session goes back as it was if it had no other work |
-| Send to settlement | The lot leaves and the turn then fails      | Its row still restores the session                                                          |
-| Send to settlement | A message is read, then the turn fails      | It had other work after all, so it settles as today                                         |
-| Failure to release | The wake sweep runs, or the batch is paused | The lot can't run, so nothing wakes. The release doesn't wait for Resume                    |
+| Gap                | Event                                               | Result                                                                                                           |
+| ------------------ | --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Join to wake       | Worker stops                                        | The next pass wakes the session: the row says it is owed                                                         |
+| Join to wake       | Match holds the lot                                 | Not runnable, and its hold notice counts for nothing, so nothing wakes. Its `match` item does later              |
+| Join to turn claim | The lot leaves, or is retired                       | No lot is owed, and the notice that it left counts for nothing. The turn's claim puts the session back as it was |
+| Turn claim to send | The lot leaves or its evidence changes              | `openingChanged` puts the turn back                                                                              |
+| Send to settlement | The lot leaves                                      | The session is told, as today. Its row is still marked when the turn settles                                     |
+| Send to settlement | Another lot becomes ready                           | It is set aside (D1)                                                                                             |
+| Send to settlement | The turn fails, or its worker is lost               | D6: the lot gets a new session, and the session goes back as it was if it had no other work                      |
+| Send to settlement | The lot leaves and the turn then fails              | Its row still restores the session                                                                               |
+| Send to settlement | A message is read, then the turn fails              | It had other work after all, so it settles as today                                                              |
+| Failure to release | The wake sweep runs, or the batch is paused         | The lot can't run, so nothing wakes. The release doesn't wait for Resume                                         |
+| After release      | The wake sweep runs                                 | The notice that the lot left wakes nothing. The next turn run for another reason delivers it                     |
+| Send to settlement | The joined lot asks a question, then the turn fails | Its question doesn't count, and the release closes it                                                            |
 
 ## Verification strategy
 
 - **Unit:** the choice for each lot (D1, D3, D4) as a pure function over candidate sessions, covering every row of D1's table and every compared field, with the step text changed on either side of the queueing; the joined prompt's text.
-- **PostgreSQL:** the claim's writes and refusals, the wake readers, settlement's marking, and Cancel in the gap before the wake. D6 is tested as one rule: every way a turn can end, with and without other work, compares the session and its other lots with a copy taken before the join.
+- **PostgreSQL:** the claim's writes and refusals, the wake readers, settlement's marking, and Cancel in the gap before the wake. D6 is tested as one rule: every way a turn can end, with and without other work, compares the session and its other lots with a copy taken before the join. The comparison is made after the release and the next wake sweep have run, not only when the turn settles, and expects no further turn.
 - **Seeded sequence test:** random orders of a lot becoming ready, joining, being held, released, retired, corrected or cancelled, with turns that end, crash, time out, need a sign-in, lose their conversation or lose their worker, settings changes, and events in each gap above. It checks the six invariants after every step, and that every lot is finally introduced, given a new session or ended.
 - **Live VM check:** a joined lot on a resumed Claude session gets its own published output, and earlier lots' outputs are untouched. Token use is recorded for a join to a finished session and for the same lot in a new one. Codex too when it is signed in; otherwise recorded as not run.
 
@@ -178,17 +187,18 @@ Core flows touched:
 
 One additive migration: the table, its guard (identity fixed, `introduced_turn` and `failed_turn` each set once and never both), and the settings column with its default. The grants, which `grants.ts` lists by column:
 
-| Role                                                      | Needs                                                                   |
-| --------------------------------------------------------- | ----------------------------------------------------------------------- |
-| Claim (`grantAgentWriter`)                                | Select and insert on the join table                                     |
-| Session worker, and the API where it interrupts a session | Select, and update of the three turn and state columns                  |
-| API                                                       | Select on the join table, and update of the new `agent_settings` column |
+| Role                                        | Needs                                                                   |
+| ------------------------------------------- | ----------------------------------------------------------------------- |
+| Claim (`grantAgentWriter`)                  | Select and insert on the join table                                     |
+| Session worker, held-slot recovery included | Select, and update of the three turn and state columns                  |
+| API                                         | Select on the join table, and update of the new `agent_settings` column |
 
 Existing sessions have no join rows and read as before, so no batch needs wiping. Setting the cap to 1 stops joins and grouping; "Never" stops only joins to finished sessions.
 
 ## Risks and open decisions
 
 - **A lot can wait for a turn, usually minutes and at most 15 for each turn, with a slot free.** Accepted by JL-1. The reason is shown (D7).
+- **A worker lost with no slot recorded still leaves the session interrupted.** Recovery normally runs first, with the slot, and restores it.
 - **A turn with other work can still fail the session,** as it can today without a join. Only the joined lots are moved.
 - **A long conversation may lower quality or cost more than a new one.** Room counts every lot served, which bounds it, and task 4 measures it. If a join to a finished session clearly costs more, the default is worth asking Mitch about again.
 - **Done lots read as working while the session works on a late one.** It happens today when a message wakes the session, and joins make it more common. Not changed here.

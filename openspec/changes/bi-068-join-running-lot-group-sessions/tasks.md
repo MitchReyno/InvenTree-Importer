@@ -41,9 +41,9 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Prerequisites: `revalidate-stale-lots-in-session` PR-C and PR-D.
 
-- Acceptance: "A joined lot is introduced by the session's next turn", except its history, and "A failed introduction leaves the session as it was".
+- Acceptance: "A joined lot is introduced by the session's next turn", "A failed introduction leaves the session as it was", "Nothing about a lot counts for its session until it is introduced" and "Lots that join before the first conversation are part of the opening".
 
-- TDD approach: RED: PostgreSQL cases that seed a joined lot in a queued, waiting and finished session and expect a wake, a prompt with only that lot's section, and a mark after settlement. Then a put-back turn and a startup timeout (still owed), a held lot (no wake), a lot gone before the claim (idled) and before the send (put back), Cancel before the wake, and a session with no join rows, unchanged. D6's rule is one table test: every ending in `classifyTurnEnd` and a lost worker, each with and without other work, with done, held, waiting and unfinished lots beside the joined one, compared with the state before the join.
+- TDD approach: RED: PostgreSQL cases that seed a joined lot in a queued, waiting and finished session and expect a wake, a prompt with only that lot's section, and a mark after settlement. Then a put-back turn and a startup timeout (still owed), a held lot (no wake), a lot gone before the claim (idled) and before the send (put back), Cancel before the wake, and a session with no join rows, unchanged. D6's rule is one table test: every ending in `classifyTurnEnd` and a lost worker, each with and without other work, with done, held, waiting and unfinished lots beside the joined one, compared with the state before the join once the release and the next wake sweep have run. It includes a joined lot that asked a question, was held or left before its turn, and expects no further turn.
 
 - Verification: the new cases and the existing lot-group, turn-claim and settlement files in CI; `pnpm test`; `pnpm test:obligations`.
 
@@ -71,7 +71,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Acceptance: "A late lot joins an existing session between turns"; "Which sessions can take a late lot"; "Some queued lots always get a new session"; "A late lot waits for a session's turn to end", except its shown reason; "Finished sessions take late lots by setting", except its control; the three modified requirements.
 
-- TDD approach: RED: a decision table for the choice (each state, room, each compared field, the setting's three values either side of an hour, a lot that was there before, failed before, left before it was introduced or was started fresh; step text saved before and after queueing; a mix of lots that may and may not join); PostgreSQL cases for the writes, for a real Start fresh of an active lot (its times are equal), for a set-aside lot not blocking lots with other terms, and for joining a queued session with no slot free. Then the seeded sequence test (design, "Verification strategy").
+- TDD approach: RED: a decision table for the choice (each state, room, each compared field, the setting's three values either side of an hour, a lot that was there before, failed before, failed to be introduced or was started fresh; a session whose last turn was a failed introduction; step text saved before and after queueing; a mix of lots that may and may not join); PostgreSQL cases for the writes, for a real Start fresh of an active lot (its times are equal), for a set-aside lot not blocking lots with other terms, and for joining a queued session with no slot free. Then the seeded sequence test (design, "Verification strategy").
 
 - Verification: those files in CI, the sequence test at `TEST_PROFILE=deep`, and `lot-groups.functional.test.ts` extended with a late lot on a finished session and added to `processing-stages` in `tooling/test-obligations/register.json`; `pnpm test`; frontend typecheck.
 
@@ -101,7 +101,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Prerequisites: 2.
 
-- Acceptance: the setting's requirement, the history sentence of "A joined lot is introduced by the session's next turn", and the shown reason in "A lot arrives during a turn".
+- Acceptance: the setting's requirement, "Session history shows late lots", and the shown reason in "A lot arrives during a turn".
 
 - TDD approach: RED: component tests for the control, its save and its undo; a history read through two lots of one session; the job read for a lot set aside, a lot waiting for the quiet period and a lot Match holds.
 

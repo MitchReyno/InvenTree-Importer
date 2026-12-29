@@ -56,21 +56,13 @@ A lot SHALL NOT join a session whose turn is running. When only a running sessio
 
 ### Requirement: A joined lot is introduced by the session's next turn
 
-A lot that joins a session SHALL wake it. The session's next turn SHALL open with the lot's own brief, within the opening's budget and naming where the rest is, and SHALL say that the lot has joined. The lot SHALL stay owed that turn while the turn is put back before it is sent. A joined lot Match holds SHALL NOT wake the session on its own.
-
-The session's history SHALL show when each late lot joined, the same through every lot.
+A lot that joins a session that has already had a conversation SHALL wake it. The session's next turn SHALL open with the lot's own brief, within the opening's budget and naming where the rest is, and SHALL say that the lot has joined. The lot SHALL stay owed that turn while the turn is put back before it is sent. A joined lot Match holds SHALL NOT wake the session on its own.
 
 #### Scenario: Introduced on a resumed conversation
 
 - **GIVEN** a finished session that published lot A's result
 - **WHEN** lot B joins
 - **THEN** the session's conversation is resumed with lot B's brief in its first prompt, B's result is published by the same session, and A's result is unchanged.
-
-#### Scenario: The lot leaves before its first turn
-
-- **GIVEN** a finished session woken only by a joined lot
-- **WHEN** the lot is retired before the turn starts
-- **THEN** no turn runs, and the session returns to finished.
 
 ### Requirement: A failed introduction leaves the session as it was
 
@@ -80,7 +72,7 @@ When the turn that introduces a joined lot fails for any reason but the operator
 
 - **GIVEN** three finished sessions with room, whose lots are done, and a provider that is signed out
 - **WHEN** a late lot joins the first and its turn needs a sign-in
-- **THEN** that session is finished again with its lots done, the late lot goes to a new session that waits for the sign-in, and the other two sessions are untouched.
+- **THEN** that session is finished again with its lots done and runs no further turn, the late lot goes to a new session that waits for the sign-in, and the other two sessions are untouched.
 
 #### Scenario: The conversation is lost
 
@@ -99,6 +91,42 @@ When the turn that introduces a joined lot fails for any reason but the operator
 - **GIVEN** a session with an unread message for lot A, which lot B has joined
 - **WHEN** the turn crashes
 - **THEN** B goes to a new session, and the session is interrupted with the message still pending, as without a join.
+
+### Requirement: Nothing about a lot counts for its session until it is introduced
+
+Until a turn has introduced a joined lot, neither a hold on it, its departure nor a question it asked SHALL wake the session, keep it waiting or count as other work. After a failed introduction the session SHALL take no more late lots until another of its turns has run.
+
+#### Scenario: The lot leaves before its first turn
+
+- **GIVEN** a finished session woken only by a joined lot
+- **WHEN** the lot is retired before the turn starts
+- **THEN** no turn runs, and the session returns to finished.
+
+#### Scenario: The failing lot had asked a question
+
+- **GIVEN** a finished session whose only work is introducing lot B
+- **WHEN** B's turn asks a question and then crashes
+- **THEN** the session is finished again, B goes to a new session, and the question is closed.
+
+### Requirement: Lots that join before the first conversation are part of the opening
+
+A lot that joins a session that has had no conversation yet SHALL be covered by its opening and settled with it, like the lots it was formed with.
+
+#### Scenario: Joining a session that waits for a slot
+
+- **GIVEN** a Research session formed with one lot, still queued for its first turn
+- **WHEN** a second lot joins it
+- **THEN** its opening covers both lots, and no lot reads as having joined late.
+
+### Requirement: Session history shows late lots
+
+A session's history SHALL show when each lot joined after its first conversation, the same through every lot.
+
+#### Scenario: A late lot in the history
+
+- **GIVEN** a session that lot B joined after it finished lot A
+- **WHEN** its history is read through either lot
+- **THEN** both show that B joined, and when.
 
 ### Requirement: Finished sessions take late lots by setting
 
