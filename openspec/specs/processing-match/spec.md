@@ -627,8 +627,8 @@ From when a merged amendment goes stale until the lot has been matched again wit
 
 #### Scenario: An amendment waiting to be applied
 
-- **GIVEN** a lot whose Research has published a second amendment that isn't applied yet
-- **WHEN** the first goes stale and is dropped
+- **GIVEN** a lot whose amendment gave an MPN that Examine's identity didn't, and a second amendment from its Research that isn't applied yet
+- **WHEN** the first goes stale and is dropped, which changes what the identity says
 - **THEN** the second is superseded, and Research can publish it again on the new identity.
 
 #### Scenario: An amendment waiting while what the identity says stays the same

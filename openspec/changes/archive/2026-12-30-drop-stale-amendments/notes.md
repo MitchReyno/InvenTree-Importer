@@ -69,6 +69,8 @@ None.
 
 - **PR-Z round 1 (`daf3c391f`), all Introduced and fixed:** the sentence added while syncing, that a replaced identity tells no drop, also covered an identity from Examine that replaces nothing because the operator's correction stands. The spec put the unread notice in the brief, and it is in the inbox. The two fixtures were still briefs the server can't give: one had no Match entry or values, the other listed another lot in a Research brief. How a brief names a lot, written twice, is now one function with its own test.
 
+- **PR-Z round 2 (`9310fb112`), in the spec, Introduced and fixed:** the scenario for a waiting amendment didn't say that the drop has to change what the identity says. The next scenario covers a drop that doesn't.
+
 ## Open items
 
 All are in merged behaviour, none was introduced by this change, and each issue owns its fix.
