@@ -1,0 +1,106 @@
+import { assert, describe, test, type TestContext } from 'vitest'
+import type { MatchIdentityDto } from '@invimport/contracts'
+import { testCleanup } from '@invimport/test-kit'
+import { testId } from '@invimport/contracts/testing'
+import { sha256 } from '#/db/authority.ts'
+import { transaction } from '#/db/database.ts'
+import { useSystemClock } from '#test/support/clocks.ts'
+import { manualFixture } from '#test/support/manual.ts'
+import { upsertMatchSearching } from './match.repository.ts'
+import {
+  insertSearch,
+  selectPendingRequests,
+  selectSearchedAmendments,
+  updateRequestDeferred,
+  updateSearchSettled,
+} from './searches.repository.ts'
+
+useSystemClock()
+
+const [FIRST, SECOND, THIRD] = [1, 2, 3].map((n) => testId('7', n)) as [string, string, string]
+const examine: MatchIdentityDto = { kind: 'examine', proposal_id: testId('b', 1) }
+
+describe('searches.repository', () => {
+  /** A batch with two lots, and a way to request each one's searches. */
+  async function seeded(t: TestContext) {
+    const fixture = await manualFixture({ processing: true })
+    testCleanup(t).after(() => fixture.dispose())
+    const { batch, a, b } = await fixture.seedCapture()
+    /** Commits a request as `requestSearch` does, for proposals this batch doesn't hold. */
+    const search = (lotId: string, identity: MatchIdentityDto) =>
+      transaction(fixture.api.pool, async (client) => {
+        const rows = await upsertMatchSearching(
+          client,
+          lotId,
+          batch.id,
+          Buffer.from(JSON.stringify(identity)),
+          '1',
+          Buffer.alloc(32),
+          1,
+          'searching',
+          ['research', 'images'],
+        )
+        const { generation } = rows.rows[0]
+        const requestBytes = Buffer.from(JSON.stringify({ identity }))
+        await insertSearch(client, {
+          lotId,
+          generation: BigInt(generation),
+          batchId: batch.id,
+          requestBytes,
+          requestDigest: sha256(requestBytes),
+          keysDigest: Buffer.alloc(32),
+        })
+        return { generation }
+      })
+    return { fixture, search, lot: a.id, other: b.id }
+  }
+
+  test('a lot’s amendments are those searched on its current base, in the order merged', async (t) => {
+    const { fixture, search, lot, other } = await seeded(t)
+    const amendments = async () => {
+      const found = await transaction(fixture.api.pool, (client) =>
+        selectSearchedAmendments(client, [lot]),
+      )
+      return found.rows
+    }
+    await search(lot, { ...examine, amendments: [SECOND] })
+    await search(lot, { ...examine, amendments: [SECOND, FIRST] })
+    await search(lot, examine)
+    await search(other, { ...examine, amendments: [THIRD] })
+    assert.deepEqual(await amendments(), [
+      { lot_id: lot, id: SECOND },
+      { lot_id: lot, id: FIRST },
+    ])
+
+    await search(lot, { kind: 'operator', revision: '1' })
+    assert.deepEqual(await amendments(), [])
+    await search(lot, { kind: 'operator', revision: '1', amendments: [THIRD] })
+    assert.deepEqual(await amendments(), [{ lot_id: lot, id: THIRD }])
+
+    // A correction that lapsed and one made since can have the same revision.
+    await search(lot, examine)
+    assert.deepEqual(await amendments(), [])
+    await search(lot, { kind: 'operator', revision: '1' })
+    assert.deepEqual(await amendments(), [])
+  })
+
+  test('a request is pending until it settles, unless it was put off', async (t) => {
+    const { fixture, search, lot, other } = await seeded(t)
+    const { pool } = fixture.api
+    const pending = async () => {
+      const { actorId, targetId, targetContextId } = fixture.config
+      const found = await selectPendingRequests(pool, actorId, targetId, targetContextId, 10)
+      return found.rows.map((row) => row.lot_id)
+    }
+    const { generation } = await search(lot, examine)
+    const put = await search(other, examine)
+    assert.deepEqual(await pending(), [lot, other])
+
+    await updateRequestDeferred(pool, other, put.generation, 600, 2)
+    assert.deepEqual(await pending(), [lot])
+    await transaction(pool, (client) =>
+      updateSearchSettled(client, 'discarded', null, null, lot, BigInt(generation), new Date()),
+    )
+    assert.deepEqual(await pending(), [])
+  })
+})

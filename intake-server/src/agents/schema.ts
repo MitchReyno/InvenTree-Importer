@@ -13,10 +13,11 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core'
 import { sql } from 'drizzle-orm'
-import type { CategoryLookupState, FoundCategory } from './category-lookup/lookup-model.ts'
+import type { CatalogueLookupState, FoundRecord } from './catalogue-lookup/lookup-model.ts'
 import type {
   AgentSelectionDto,
   AgentSettingsDto,
+  CatalogueLookupKindDto,
   SessionInboxItemDto,
   SessionOutboxItemDto,
   SessionStateDto,
@@ -196,10 +197,10 @@ export const agentSlots = pgTable(
 )
 
 /**
- * A Research session's request to look InvenTree's categories up, which the web process answers:
- * a search (`query`) or a read of one category (`categoryPk`). It leaves `pending` once.
+ * A Research session's request to look InvenTree's catalogue up, which the web process answers:
+ * a search (`query`) or a read of one record (`pk`), of one kind (`model`). It leaves `pending` once.
  */
-export const agentCategoryLookups = pgTable('agent_category_lookup', {
+export const agentCatalogueLookups = pgTable('agent_catalogue_lookup', {
   id: uuid().primaryKey(),
   attemptId: uuid('attempt_id').notNull(),
   /** No foreign key: its share lock would follow the session's, against the global lock order. */
@@ -207,13 +208,14 @@ export const agentCategoryLookups = pgTable('agent_category_lookup', {
   actorId: uuid('actor_id').notNull(),
   targetId: uuid('target_id').notNull(),
   targetContextId: uuid('target_context_id').notNull(),
+  model: text().$type<CatalogueLookupKindDto>().notNull(),
   query: text(),
-  categoryPk: text('category_pk'),
+  pk: text(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
-  state: text().$type<CategoryLookupState>().notNull().default('pending'),
+  state: text().$type<CatalogueLookupState>().notNull().default('pending'),
   settledAt: timestamp('settled_at', { withTimezone: true }),
-  matches: jsonb().$type<FoundCategory[]>(),
+  matches: jsonb().$type<FoundRecord[]>(),
   total: integer(),
   observationId: uuid('observation_id'),
 })
