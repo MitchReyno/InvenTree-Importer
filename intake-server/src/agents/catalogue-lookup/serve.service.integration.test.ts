@@ -5,7 +5,11 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
 import { citations, researchOutput, result } from '#test/support/stage-outputs.ts'
 import { observe } from '#test/support/stage-profile.ts'
-import { CATALOGUE_LOOKUPS_PER_ATTEMPT, RESEARCH_OBSERVATION_CAPACITY } from './lookup-model.ts'
+import {
+  CATALOGUE_LOOKUPS_PER_ATTEMPT,
+  RESEARCH_OBSERVATION_CAPACITY,
+  TEMPLATE_OBSERVATION_CAPACITY,
+} from './lookup-model.ts'
 import { catalogueLookupServer } from './serve.service.ts'
 import { edit } from '#test/support/batch-routes.ts'
 import { inputOf } from '#test/support/stage-sessions.ts'
@@ -136,6 +140,176 @@ describe('a Research session looks the catalogue up in InvenTree through the web
     assert.strictEqual(proposed.ok, true, JSON.stringify(proposed))
   })
 
+  test('a category’s templates are listed, read with their links and cited', async (t) => {
+    const { fixture, look, session, token, attemptId, lot, observations, target } =
+      await researching(t)
+    const category = await look({ kind: 'category', pk: '12' })
+    const listing = { kind: 'category_parameter', category: '12' }
+    const listed = await look(listing)
+    assert.isUndefined(listed.vocabulary)
+    assert.deepEqual(listed.inventree, {
+      state: 'searched',
+      kind: 'category_parameter',
+      results: [
+        { pk: '81', name: 'Terminal Count', template: '71' },
+        { pk: '83', name: 'Access Mode', template: '73', unusable: true },
+        { pk: '82', name: 'Mounting Type', template: '74', inherited: true },
+      ],
+      total: 3,
+    })
+
+    const read = await look({ kind: 'category_parameter', pk: '81' })
+    const [link, template] = read.vocabulary!.entries.map(({ reference }) => reference)
+    assert.sameDeepMembers(
+      (await observations()).map(({ id, model, pk }) => [id, model, pk]).slice(1),
+      [
+        [link.observation_id, 'category_parameter', '81'],
+        [template.observation_id, 'parameter_template', '71'],
+      ],
+    )
+    const again = await look(listing)
+    assert.deepInclude(again.inventree?.state === 'searched' && again.inventree.results[0], {
+      reference: link,
+      template_reference: template,
+    })
+    const asked = target.asked.length
+    assert.deepEqual(
+      (await look({ kind: 'category_parameter', pk: '81' })).vocabulary,
+      read.vocabulary,
+    )
+    assert.strictEqual(target.asked.length, asked)
+
+    // Not linked to the category, so it is found by name and cited alone.
+    const found = await look({ kind: 'parameter_template', search: 'access' })
+    assert.deepEqual(found.inventree?.state === 'searched' && found.inventree.results, [
+      { pk: '72', name: 'Access Time', units: 'ns' },
+      { pk: '73', name: 'Access Mode', unusable: true },
+    ])
+    const unlinked = await look({ kind: 'parameter_template', pk: '72' })
+
+    const { manifest } = await inputOf(fixture, attemptId)
+    const { note } = citations(manifest)
+    const parameter = (name: string, value: string, more: object) => ({
+      name,
+      value,
+      sources: [note],
+      confidence: 'high',
+      ...more,
+    })
+    const proposed = await result(
+      session.propose(token, {
+        proposal: researchOutput(lot.id, manifest, {
+          category: {
+            choice: 'existing',
+            reference: category.vocabulary!.entries[0].reference,
+            reason: 'It holds memory.',
+            sources: [note],
+            confidence: 'high',
+          },
+          parameters: [
+            parameter('Terminal Count', '24', { template, category_mapping: link }),
+            parameter('Access Time', '150 ns', {
+              template: unlinked.vocabulary!.entries[0].reference,
+              category_mapping: null,
+            }),
+          ],
+        }),
+      }),
+    )
+    assert.strictEqual(proposed.ok, true, JSON.stringify(proposed))
+  })
+
+  test('only the half of a pair the batch lacks is saved', async (t) => {
+    const { batch, fixture, look, asking, web, observations } = await researching(t)
+    const held = {
+      model: 'parameter_template',
+      pk: '71',
+      label: 'Terminal Count',
+      mapping: { kind: 'parameter_template', model_type: null, enabled: true },
+    }
+    // The operator reads the template after the session asked, before the web process saves.
+    const { answer } = await asking({ kind: 'category_parameter', pk: '81' })
+    await observe(fixture, batch.batchId, [held])
+    const server = web()
+    await server.pass()
+    await server.idle()
+    const [link, template] = (await answer).vocabulary!.entries
+    const saved = await observations()
+    assert.sameDeepMembers(
+      saved.map(({ id, model }) => [id, model]),
+      [
+        [template.reference.observation_id, 'parameter_template'],
+        [link.reference.observation_id, 'category_parameter'],
+      ],
+    )
+
+    // A link without its template isn't the whole answer, so the template is read.
+    await observe(fixture, batch.batchId, [
+      {
+        model: 'category_parameter',
+        pk: '84',
+        label: 'Category 40 / template 72',
+        mapping: { kind: 'category_parameter', category_id: '40', template_id: '72' },
+      },
+    ])
+    const whole = await look({ kind: 'category_parameter', pk: '84' })
+    assert.strictEqual(whole.vocabulary!.entries.length, 2)
+    assert.sameDeepMembers(
+      (await observations()).slice(2).map(({ model, pk }) => [model, pk]),
+      [
+        ['category_parameter', '84'],
+        ['parameter_template', '72'],
+      ],
+    )
+  })
+
+  test('templates stop short of the limit, whole pairs at a time, and companies go on', async (t) => {
+    const { batch, fixture, look, observations } = await researching(t)
+    await observe(fixture, batch.batchId, companies(TEMPLATE_OBSERVATION_CAPACITY - 1))
+    const refused = await look({ kind: 'category_parameter', pk: '81' })
+    assert.strictEqual(refused.error, 'capacity_reached')
+    assert.match(refused.message!, /leave the template null/)
+    assert.strictEqual((await observations()).length, TEMPLATE_OBSERVATION_CAPACITY - 1)
+    assert.strictEqual((await look({ kind: 'parameter_template', pk: '71' })).ok, true)
+    // The template is held now, but its link has no room left.
+    assert.strictEqual(
+      (await look({ kind: 'category_parameter', pk: '81' })).error,
+      'capacity_reached',
+    )
+    assert.strictEqual((await look({ kind: 'company', pk: '62' })).ok, true)
+  })
+
+  test('each reason for no template or link is said', async (t) => {
+    const { look, target, rows, observations } = await researching(t)
+    const refused = async (args: object, code: string, says: RegExp) => {
+      const answer = await look(args)
+      assert.strictEqual(answer.error, code)
+      assert.match(answer.message!, says)
+    }
+    const links = { kind: 'category_parameter' }
+    await refused({ ...links, category: '99' }, 'validation_failed', /no category 99/)
+    await refused({ ...links, pk: '99' }, 'validation_failed', /List the category’s links again/)
+    await refused({ ...links, pk: '83' }, 'validation_failed', /doesn't let a Part/)
+    await refused(
+      { kind: 'parameter_template', pk: '73' },
+      'validation_failed',
+      /doesn't let a Part/,
+    )
+    await refused({ ...links, category: '12', search: 'x' }, 'validation_failed', /alone/)
+    await refused({ kind: 'category', category: '12' }, 'validation_failed', /alone/)
+    target.state.down = true
+    await refused({ ...links, pk: '81' }, 'tool_unavailable', /isn't known whether/)
+    assert.deepEqual((await look({ ...links, category: '12' })).inventree, {
+      state: 'not_searched',
+      reason: 'unavailable',
+    })
+    assert.deepEqual(
+      (await rows()).map(({ state }) => state),
+      ['not_found', 'not_found', 'unusable', 'unusable', 'unavailable', 'unavailable'],
+    )
+    assert.deepEqual(await observations(), [])
+  })
+
   test('a company that can’t be read is never said to be missing', async (t) => {
     const { look, target, observations } = await researching(t)
     const missing = await look({ kind: 'company', pk: '99' })
@@ -196,7 +370,7 @@ describe('a Research session looks the catalogue up in InvenTree through the web
     for (const args of [
       {},
       { search: 'memory' },
-      { kind: 'parameter_template', search: 'memory' },
+      { kind: 'category_parameter', search: 'memory' },
     ]) {
       assert.isUndefined((await look(args)).inventree)
     }

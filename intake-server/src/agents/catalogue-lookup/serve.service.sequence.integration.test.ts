@@ -5,7 +5,11 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
 import { citations, researchOutput, result } from '#test/support/stage-outputs.ts'
 import { observe } from '#test/support/stage-profile.ts'
-import { CATALOGUE_LOOKUPS_PER_ATTEMPT, RESEARCH_OBSERVATION_CAPACITY } from './lookup-model.ts'
+import {
+  CATALOGUE_LOOKUPS_PER_ATTEMPT,
+  RESEARCH_OBSERVATION_CAPACITY,
+  TEMPLATE_OBSERVATION_CAPACITY,
+} from './lookup-model.ts'
 import { inputOf } from '#test/support/stage-sessions.ts'
 
 useSystemClock()
@@ -27,6 +31,7 @@ const EVENTS = [
   'inventree_down',
   'inventree_up',
   'operator_reads',
+  'operator_reads_template',
   'operator_fills',
   'propose',
   'propose',
@@ -38,14 +43,21 @@ const SEARCHES = [
     search,
   })),
   ...['National Semiconductor Corp', 'memory'].map((search) => ({ kind: 'company', search })),
+  { kind: 'parameter_template', search: 'access' },
+  ...['12', '99'].map((category) => ({ kind: 'category_parameter', category })),
 ]
 const READS = [
   ...['12', '34', '40', '5', '99'].map((pk) => ({ kind: 'category', pk })),
   ...['62', '63', '99'].map((pk) => ({ kind: 'company', pk })),
+  ...['71', '72', '73'].map((pk) => ({ kind: 'parameter_template', pk })),
+  ...['81', '84', '99'].map((pk) => ({ kind: 'category_parameter', pk })),
 ]
 /** What the operator reads here: this category, and companies above this ID. */
 const OPERATOR_CATEGORY = '77'
 const OPERATOR_COMPANIES = 1000
+/** A template Research reads too, by itself and with link 81. */
+const SHARED_TEMPLATE = '71'
+const OPERATOR_LABEL = 'Read by the operator'
 
 type T = Parameters<typeof formedBatch>[0]
 type Settled = LookupRow & {
@@ -105,7 +117,7 @@ async function run(t: T, seed: number, trace: string[]) {
       `INSERT INTO agent_catalogue_lookup(id,attempt_id,batch_id,actor_id,target_id,
          target_context_id,model,query,expires_at,state,settled_at)
        SELECT gen_random_uuid(),attempt_id,batch_id,actor_id,target_id,target_context_id,
-         CASE n%2 WHEN 0 THEN 'category' ELSE 'company' END,'x',now(),'expired',now()
+         (ARRAY['category','company','parameter_template'])[n%3+1],'x',now(),'expired',now()
        FROM agent_catalogue_lookup, generate_series(5,$1) AS n`,
       [CATALOGUE_LOOKUPS_PER_ATTEMPT],
     )
@@ -167,11 +179,27 @@ async function run(t: T, seed: number, trace: string[]) {
       settled.set(row.id, value)
     }
     const observations = await session.observations()
-    const operators = ({ model, pk }: { model: string; pk: string }) =>
-      model === 'company' ? Number(pk) > OPERATOR_COMPANIES : pk === OPERATOR_CATEGORY
-    // Research saves nothing once the batch holds its allowance.
-    const own = observations.flatMap((item, at) => (operators(item) ? [] : [at]))
-    assert.isTrue(own.every((at) => at < RESEARCH_OBSERVATION_CAPACITY))
+    const operators = ({ model, pk, label }: { model: string; pk: string; label: string }) =>
+      label === OPERATOR_LABEL ||
+      (model === 'company' ? Number(pk) > OPERATOR_COMPANIES : pk === OPERATOR_CATEGORY)
+    // Research saves nothing once the batch holds its allowance, which is lower for templates.
+    const beyond = observations.filter((item, at) => {
+      const ofTemplate = item.model === 'parameter_template' || item.model === 'category_parameter'
+      const capacity = ofTemplate ? TEMPLATE_OBSERVATION_CAPACITY : RESEARCH_OBSERVATION_CAPACITY
+      return !operators(item) && at >= capacity
+    })
+    assert.deepEqual(beyond, [])
+    // Never half a pair: a link Research saved has its template in the batch.
+    for (const { model, mapping } of observations) {
+      if (model === 'category_parameter' && mapping?.kind === 'category_parameter') {
+        const { template_id } = mapping
+        assert.isTrue(
+          observations.some(
+            (item) => item.model === 'parameter_template' && item.pk === template_id,
+          ),
+        )
+      }
+    }
   }
 
   const steps: Record<(typeof EVENTS)[number], () => unknown> = {
@@ -224,6 +252,15 @@ async function run(t: T, seed: number, trace: string[]) {
           mapping: { kind: 'category' },
         },
       ]),
+    operator_reads_template: () =>
+      observe(fixture, batchId, [
+        {
+          model: 'parameter_template',
+          pk: SHARED_TEMPLATE,
+          label: OPERATOR_LABEL,
+          mapping: { kind: 'parameter_template', model_type: null, enabled: true },
+        },
+      ]),
     operator_fills: async () => {
       const held = (await session.observations()).length
       if (held < 95) {
@@ -243,7 +280,7 @@ async function run(t: T, seed: number, trace: string[]) {
 
   try {
     if (index(3) === 0) {
-      await fill(RESEARCH_OBSERVATION_CAPACITY - 1)
+      await fill(pick([TEMPLATE_OBSERVATION_CAPACITY, RESEARCH_OBSERVATION_CAPACITY]) - 1)
     }
     if (seed % 2 === 0) {
       await nearLimit()

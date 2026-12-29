@@ -23,7 +23,7 @@ const capture = vi.hoisted(() => ({
 }))
 vi.mock('#/capture/capture.service.ts', () => ({
   captureService: () => ({
-    observe: (batch: string, key: string, observation: { id: string }) =>
+    observeMissing: (batch: string, key: string, [observation]: [{ id: string }]) =>
       capture.observe(batch, key, observation),
   }),
 }))
@@ -63,7 +63,14 @@ function table(t: TestContext, pending: Pending[]) {
         }
         return pending
           .filter(({ id }) => !settled.has(id))
-          .map(({ id, query, pk }) => [id, testId('b', 1), 'category', query ?? null, pk ?? null])
+          .map(({ id, query, pk }) => [
+            id,
+            testId('b', 1),
+            'category',
+            query ?? null,
+            pk ?? null,
+            null,
+          ])
       },
     },
     {
@@ -94,6 +101,7 @@ const searchAnswer = (
 
 const catalogue = (more: Partial<CatalogueReader> = {}): LookupReaders => ({
   match: {} as LookupReaders['match'],
+  observation: async () => 'not_found',
   catalogue: {
     search: async (_model, query) => searchAnswer(query),
     record: async () => ({ status: 'found', record: memory }),

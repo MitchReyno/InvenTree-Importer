@@ -8,6 +8,7 @@ import {
   CATALOGUE_LOOKUP_WAIT_MS,
   CATALOGUE_LOOKUPS_PER_ATTEMPT,
   type CatalogueLookupRequest,
+  type FoundCategory,
 } from './lookup-model.ts'
 import {
   countLookups,
@@ -77,7 +78,7 @@ export async function checkNewCategory(client: PoolClient, attemptId: string, na
     name,
     searches.map(({ query, matches, total }) => ({
       query: query!,
-      matches: matches!,
+      matches: matches as FoundCategory[],
       total: total!,
     })),
   )

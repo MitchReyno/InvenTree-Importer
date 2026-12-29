@@ -43,15 +43,17 @@ Rejected: the server marking a best match. Two makers can share a first word ("N
 
 ### D4. A template comes with its link to the category
 
-A parameter cites a template and its link to the Part's exact category. So `kind: category_parameter` with `category` lists the links InvenTree has for that category, each with its template's name, units and whether it can be used on a Part. Reading a link by its `pk` saves the link with its template, in one Capture command under the lookup's own key. Under the batch lock the command leaves out a template the batch already holds, counts what is left against the limit, and saves all of it or none. So a full batch, a restart or an operator's read in between never leaves half a pair. When the batch holds a link but not its template, only the template is read. The answer returns both references.
+A parameter cites a template and its link to the Part's exact category. So `kind: category_parameter` with `category` lists the links InvenTree has for that category, each with its template's name, units and whether it can be used on a Part. Reading a link by its `pk` saves the link with its template, in one Capture command under the lookup's own key. Under the batch lock the command leaves out a record the batch already holds as InvenTree has it now, counts what is left against the limit, and saves all of it or none. So a full batch, a restart or an operator's read in between never leaves half a pair. When the batch holds a link but not its template, both are read and only the template is saved. The answer returns both references.
 
 `kind: parameter_template` searches templates by name, for one the category doesn't link. It is cited with no link, which `research/1` already allows, and Records handles it as it does now.
 
-Links of a parent category aren't used: `assessCatalogue` needs the exact category.
+InvenTree also lists the links of the categories above. `assessCatalogue` needs a link to the exact category, so those are marked `inherited`, and Research cites the template alone. They stay in the list because a template the parent category links is a likely fit.
 
-InvenTree lists every link when asked for a category it doesn't have (`intake-server/tests/fixtures/README.md`). So a listing keeps only the exact category's links, and then reads the category, whatever the list gave. If InvenTree no longer has it, the answer says so. Read after the list, it covers a category deleted at any point before; `observeCatalogueClashes` relies on the same order. A list too long to read then counts as not searched only if the category is there.
+A template that is disabled or for another model is marked `unusable`, and reading it is refused, as `assertPartSpecMappings` refuses a parameter that uses it.
 
-A listing is a third kind of request, stored in a `category` column of its own. Like a search it ends with matches and a total and saves nothing; only a read by `pk` ends with an observation. Task 2's migration changes the table's checks to match: exactly one of `query`, `pk` and `category` is set, `category` only for links, and links may have 100 matches where other kinds keep 25. More links than 100 can't be read in full, so the listing counts as not made.
+InvenTree lists every link when asked for a category it doesn't have (`intake-server/tests/fixtures/README.md`). So a listing reads the category after the list, whatever the list gave. If InvenTree no longer has it, the answer says so. Read after the list, it covers a category deleted at any point before; `observeCatalogueClashes` relies on the same order. A list too long to read then counts as not searched only if the category is there.
+
+A listing is a third kind of request, stored in a `category` column of its own. Like a search it ends with matches and a total and saves nothing; only a read by `pk` ends with an observation. Task 2's migration changes the table's checks to match: exactly one of `query`, `pk` and `category` is set, `category` only for links, `query` never for them, and links may have 100 matches where other kinds keep 25. More links than 100 can't be read in full, so the listing counts as not made.
 
 Rejected: saving all of a category's links at once. A category can have 100, and most go unused.
 
@@ -77,7 +79,7 @@ The failures and their outcomes are BI-087's, for each kind. The company and tem
 - **Unit:** each kind's search and read, the order and total of company matches, either read failing; the tool's arguments, answers and refusals.
 - **Integration (PostgreSQL):** a session finding, reading and citing a record of each kind through the web loop; grants; the pack and guide texts and digests.
 - **Sequence test:** BI-087's seeded test, with searches and reads of every kind among its events and the same invariants.
-- **Fake InvenTree:** company rows follow the recorded `company_search.json` and `company_read.json` of 1.7.8.
+- **Fake InvenTree:** company rows follow the recorded `company_search.json` and `company_read.json` of 1.7.8, and template and link rows its `template_read.json` and `category_parameter_list.json`. A unit test also runs the recordings themselves through the reads.
 
 Core flows touched: `processing-stages`, whose flow test `serve.service.integration.test.ts` gains the new kinds. No flow is added.
 

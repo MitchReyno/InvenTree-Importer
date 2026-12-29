@@ -33,6 +33,18 @@
 - **WHEN** Research searches templates for "access" and asks for it by ID
 - **THEN** its reference is returned, and a proposal whose parameter cites it without a link is accepted
 
+#### Scenario: A template linked to a category above
+
+- **GIVEN** InvenTree linking "Mounting Type" to "Semiconductors", the category above "Memory"
+- **WHEN** Research lists the links of "Memory"
+- **THEN** the link is listed as inherited, with no link reference to cite
+
+#### Scenario: A template no Part can use
+
+- **GIVEN** InvenTree has the template "Access Mode" disabled
+- **WHEN** Research searches for it and asks for it by ID
+- **THEN** the search says it can't be used, the read is refused, and nothing is read into the batch
+
 #### Scenario: A category InvenTree no longer has
 
 - **GIVEN** a category the batch holds, deleted from InvenTree since
@@ -139,7 +151,7 @@ When InvenTree can't be reached, doesn't answer in time or gives an unusable ans
 
 ### Requirement: A catalogue search lists its matches
 
-A catalogue search SHALL return each match's ID and name, and its citable reference when the batch already holds it. A category SHALL also have its path and whether it holds only subcategories, and a company whether it isn't set up as a manufacturer. The search SHALL list the matches within its limit and never choose between them.
+A catalogue search SHALL return each match's ID and name, and its citable reference when the batch already holds it. A category SHALL also have its path and whether it holds only subcategories, a template its units and whether a Part can't use it, and a company whether it isn't set up as a manufacturer. The search SHALL list the matches within its limit and never choose between them.
 
 #### Scenario: A maker under a fuller name
 

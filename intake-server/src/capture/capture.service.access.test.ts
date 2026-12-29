@@ -1,4 +1,4 @@
-import type { CaptureEditDto } from '@invimport/contracts'
+import type { CaptureEditDto, CaptureObservationDto } from '@invimport/contracts'
 import { testId } from '@invimport/contracts/testing'
 import { assert, describe, expect, test, vi } from 'vitest'
 import { valueNotices } from '#/processing/value-notices.service.ts'
@@ -230,6 +230,60 @@ describe('capture.service', () => {
       await expect(service.observe(BATCH, 'key', read(1))).rejects.toMatchObject({
         code: 'batch_archived',
       })
+    })
+  })
+
+  describe('a session’s reads of records', () => {
+    const template = (n: number, more: Partial<CaptureObservationDto> = {}) => ({
+      id: testId('e', n),
+      model: 'parameter_template' as const,
+      pk: '71',
+      label: 'Access Time',
+      mapping: { kind: 'parameter_template' as const, model_type: null, enabled: true },
+      target_context_id: STOCK_PLAN.contextId,
+      observed_at: '2026-01-02T00:00:00.000Z',
+      ...more,
+    })
+    const link = {
+      ...template(9),
+      model: 'category_parameter' as const,
+      pk: '81',
+      label: 'Category 12 / template 71',
+      mapping: { kind: 'category_parameter' as const, category_id: '12', template_id: '71' },
+    }
+
+    test('leave out what the batch holds as it is, and give the first as held', async () => {
+      const { events, service, tables } = capture()
+      const before = tables.capture_observation!.length
+      const saved = await service.observeMissing(BATCH, testId('8', 1), [template(1)], 100)
+      assert.deepInclude(saved, { id: testId('e', 1) })
+      await service.observeMissing(BATCH, testId('8', 2), [link, template(2)], 100)
+      assert.lengthOf(tables.capture_observation!, before + 2)
+      assert.lengthOf(events(), 2)
+
+      const again = await service.observeMissing(BATCH, testId('8', 3), [template(3)], 0)
+      assert.deepInclude(again, { id: testId('e', 1) })
+      const mapping = { ...template(4).mapping, enabled: false }
+      const changed = await service.observeMissing(
+        BATCH,
+        testId('8', 4),
+        [template(4, { mapping })],
+        100,
+      )
+      assert.deepInclude(changed, { id: testId('e', 4) })
+    })
+
+    test('are saved whole or not at all', async () => {
+      const { events, service, tables } = capture()
+      const before = tables.capture_observation!.length
+      const pair = [link, template(1)] as const
+      await expect(
+        service.observeMissing(BATCH, testId('8', 1), pair, before + 1),
+      ).rejects.toMatchObject({ code: 'capture_capacity' })
+      assert.lengthOf(tables.capture_observation!, before)
+      assert.lengthOf(events(), 0)
+      await service.observeMissing(BATCH, testId('8', 1), pair, before + 2)
+      assert.lengthOf(tables.capture_observation!, before + 2)
     })
   })
 

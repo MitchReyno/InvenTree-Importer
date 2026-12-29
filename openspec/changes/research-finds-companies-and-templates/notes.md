@@ -6,6 +6,8 @@ PR-A delivers the plan, the shared lookup and companies. PR-B delivers templates
 
 - **2026-12-30T03:58+11:00, task 1:** Records' rule for filling a maker from Match is now stricter, and `review-records` has a delta for it. Reading uncertain companies into a batch made its loose comparison pick the wrong one (round 1).
 
+- **2026-12-30, task 2:** The design kept only links to the exact category. InvenTree also lists those of the categories above, so they are shown as inherited instead, and Research cites their template alone. Leaving them out would have hidden likely templates.
+
 ## Unexpected challenges
 
 None.
@@ -166,6 +168,14 @@ Blocking: something a normal Research session or operator can reach that writes 
   - Impact check before round 21: no page file for identity answers differs from that branch. The one other place that finds a company by name is "Use Research's part" (#1616).
 
 - **Round 21**, Codex gpt-6.3-astra on `102904cf4`: none blocking, 1 not. #1616 was listed as pre-existing though this change makes it easier to reach. Relabelled.
+
+### Task 2
+
+Scope: Research's lookups of templates and category links, and what they share with the other kinds: the tool, the table, the web loop, the paired save and the instructions. Not in scope: Records' pickers (#1531), adding links to InvenTree, and companies as task 1 left them.
+
+Blocking: as for task 1, and also a link saved without its template in the batch, or a template no Part can use given as one to cite.
+
+- **2026-12-30, impact check before the first round.** Readers of the lookup table: `selectAnsweredSearches` still counts category searches only. Callers of `captures.observe`: the operator's read keeps its behaviour, and only the lookup uses `observeMissing`, which now also spares categories and companies a second observation when someone read them meanwhile. `decodeMatchListPage`, `list` and `heldParameters` share the one list reader, with the same completeness rule for links. Tried: a held link with no template or a disabled one, an operator's read between the request and the save, a pair with one place left, a repeated lookup, a missing category (every link is listed) with a readable and an unreadable list, 26 and 100 links, an inherited link, a link deleted between the reads, and each argument combined with another. Found by the tests: the runner's grant lacked the new column.
 
 ## Open items
 

@@ -1,7 +1,11 @@
 import { randomUUID } from 'node:crypto'
 import type { FastifyInstance } from 'fastify'
 import type { Pool } from 'pg'
-import { validate, type CaptureObservationDto } from '@invimport/contracts'
+import {
+  validate,
+  type CaptureObservationDto,
+  type CatalogueSearchKindDto,
+} from '@invimport/contracts'
 import { captureService } from '#/capture/capture.service.ts'
 import { CaptureError } from '#/capture/model.ts'
 import { requireCurrentTargetContext } from '#/capture/target-context.service.ts'
@@ -9,8 +13,8 @@ import type { DevConfig } from '#/config.ts'
 import { failureRun } from '#/events/failure-run.ts'
 import { log } from '#/events/log.ts'
 import { clock, type Clock } from '#/time/clock.ts'
-import { inventreeLookups, type LookupReaders } from './inventree.service.ts'
-import { RESEARCH_OBSERVATION_CAPACITY } from './lookup-model.ts'
+import { inventreeLookups, type LookupReaders, type RecordFacts } from './inventree.service.ts'
+import { RESEARCH_OBSERVATION_CAPACITY, TEMPLATE_OBSERVATION_CAPACITY } from './lookup-model.ts'
 import { selectPendingLookups, settleLookup, type LookupOutcome } from './lookups.repository.ts'
 
 const POLL_MS = 500
@@ -22,8 +26,8 @@ type PendingLookup = Awaited<ReturnType<typeof selectPendingLookups>>[number]
 /**
  * Answers sessions' catalogue lookups in the process that holds the target-bound reader. It reads
  * InvenTree outside any transaction, and only reads it. The one thing it saves is a record read
- * into the batch, through Capture's own command: the lookup's ID is that command's key, so a
- * lookup taken again after a restart saves one observation.
+ * into the batch, a link with its template, through Capture's own command: the lookup's ID is that
+ * command's key, so a lookup taken again after a restart saves nothing more.
  *
  * It polls: requests are rare, a wait is seconds long, and the web process has no connection to
  * spare for a listener.
@@ -51,20 +55,28 @@ export function catalogueLookupServer(
       return { state: found }
     }
     await requireCurrentTargetContext(pool, config)
-    const observation: CaptureObservationDto = {
-      id: randomUUID(),
-      pk,
-      ...found,
-      target_context_id: config.targetContextId,
-      observed_at: clock.wallNow().toISOString(),
+    const observed_at = clock.wallNow().toISOString()
+
+    const observed = (facts: RecordFacts) => {
+      const observation: CaptureObservationDto = {
+        id: randomUUID(),
+        ...facts,
+        target_context_id: config.targetContextId,
+        observed_at,
+      }
+      validate('CaptureObservation', observation)
+      return observation
     }
-    validate('CaptureObservation', observation)
+
+    const [first, ...others] = found
+    const ofTemplate =
+      lookup.model === 'parameter_template' || lookup.model === 'category_parameter'
     try {
-      const saved = await captures.observe(
+      const saved = await captures.observeMissing(
         lookup.batchId,
         lookup.id,
-        observation,
-        RESEARCH_OBSERVATION_CAPACITY,
+        [observed(first), ...others.map(observed)],
+        ofTemplate ? TEMPLATE_OBSERVATION_CAPACITY : RESEARCH_OBSERVATION_CAPACITY,
       )
       return { state: 'answered', observationId: (saved as CaptureObservationDto).id }
     } catch (error) {
@@ -75,15 +87,26 @@ export function catalogueLookupServer(
     }
   }
 
+  async function found(
+    lookups: NonNullable<typeof inventree>,
+    lookup: PendingLookup,
+  ): Promise<LookupOutcome> {
+    if (lookup.pk !== null) {
+      return read(lookups, lookup, lookup.pk)
+    }
+    const listed =
+      lookup.category === null
+        ? await lookups.search(lookup.model as CatalogueSearchKindDto, lookup.query!)
+        : await lookups.links(lookup.category)
+    return typeof listed === 'string' ? { state: listed } : { state: 'answered', ...listed }
+  }
+
   async function outcomeOf(lookup: PendingLookup): Promise<LookupOutcome> {
     if (!inventree) {
       return { state: 'unavailable' }
     }
     await requireCurrentTargetContext(pool, config)
-    const outcome =
-      lookup.query !== null
-        ? { state: 'answered' as const, ...(await inventree.search(lookup.model, lookup.query)) }
-        : await read(inventree, lookup, lookup.pk!)
+    const outcome = await found(inventree, lookup)
     await requireCurrentTargetContext(pool, config)
     return outcome
   }

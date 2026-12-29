@@ -299,6 +299,8 @@ test('read_guide names a section or none, and read_vocabulary filters by kind an
   validate('SessionReadVocabularyArgs', { kind: 'company', page_token: 'eyJhIjoxfQ' })
   validate('SessionReadVocabularyArgs', { kind: 'company', pk: '62' })
   assert.throws(() => validate('SessionReadVocabularyArgs', { kind: 'company', pk: '0' }))
+  validate('SessionReadVocabularyArgs', { kind: 'category_parameter', category: '12' })
+  assert.throws(() => validate('SessionReadVocabularyArgs', { category: 'ICs' }))
   assert.throws(() => validate('SessionReadVocabularyArgs', { kind: 'part' }))
   assert.throws(() => validate('SessionReadVocabularyArgs', { search: '' }))
   assert.throws(() => validate('SessionReadVocabularyArgs', { search: 'x'.repeat(101) }))

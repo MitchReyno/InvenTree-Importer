@@ -137,6 +137,21 @@ export interface MatchTemplate {
   name: string
 }
 
+/** A template with what decides whether a Part's parameter can use it. */
+export interface ListedTemplate extends MatchTemplate {
+  units: string | null
+  enabled: boolean
+  /** The model it is for; null for any. */
+  model_type: string | null
+}
+
+/** A category's link with the template it is to. */
+export interface LinkedTemplate {
+  pk: string
+  category: string
+  template: ListedTemplate
+}
+
 export interface MatchCompany {
   pk: string
   name: string
@@ -183,9 +198,12 @@ export interface MatchReader {
   company(pk: string): Promise<MatchRecordResult<MatchCompanyRoles>>
 }
 
-/** Match's reads, with a Part's parameters by name for Review to show. */
+/** Match's reads, with a Part's parameters by name for Review, and templates for Research. */
 export interface PartReader extends MatchReader {
   heldParameters(part: string): Promise<MatchListResult<HeldParameter>>
+  templates(search: string, limit: number): Promise<MatchListResult<ListedTemplate>>
+  /** A category's links, and those of the categories above it. */
+  linkedTemplates(category: string): Promise<MatchListResult<LinkedTemplate>>
 }
 
 /** The pinned API names a Part's parameter model by content type and its attachment model plainly. */
@@ -321,6 +339,26 @@ function projectTemplate(value: unknown): MatchTemplate {
   return { pk: pk(row.pk), name: requiredText(row.name) }
 }
 
+function projectListedTemplate(value: unknown): ListedTemplate {
+  const row = object(value)
+  return {
+    ...projectTemplate(value),
+    units: blankAsNull(row.units),
+    enabled: flag(row.enabled),
+    model_type: blankAsNull(row.model_type),
+  }
+}
+
+/** `template_detail` is in every link reply (`category_parameter_list.json`). */
+function projectLinkedTemplate(value: unknown): LinkedTemplate {
+  const row = object(value)
+  const template = projectListedTemplate(row.template_detail)
+  if (template.pk !== pk(row.template)) {
+    malformed()
+  }
+  return { pk: pk(row.pk), category: pk(row.category), template }
+}
+
 function projectCompany(value: unknown): MatchCompany {
   const row = object(value)
   if (typeof row.is_manufacturer !== 'boolean') {
@@ -372,6 +410,9 @@ const ROW_PROJECTIONS: { [K in MatchListKind]: (value: unknown) => MatchRowsByKi
   search_parameter_templates: projectTemplate,
   list_companies: projectCompany,
 }
+
+const projectionOf = <K extends MatchListKind>(kind: MatchListKind) =>
+  ROW_PROJECTIONS[kind] as (value: unknown) => MatchRowsByKind[K]
 
 /**
  * Rows a filter should have excluded make the whole read malformed: another model's row with the
@@ -428,11 +469,11 @@ function namedAsAsked(operation: { name?: string }, row: { name: string }) {
   return operation.name === undefined || row.name === operation.name
 }
 
-function decodeRows<K extends MatchListKind>(
-  operation: Extract<MatchListOperation, { kind: K }>,
+function decodeRows<Row>(
+  operation: MatchListOperation,
   value: unknown,
-  project = ROW_PROJECTIONS[operation.kind] as (value: unknown) => MatchRowsByKind[K],
-): { count: number; rows: MatchRowsByKind[K][] } {
+  project: (value: unknown) => Row,
+): { count: number; rows: Row[] } {
   const envelope = object(value)
   const { count, results } = envelope
   // Upstream next/previous links are ignored; only their shape is checked.
@@ -470,7 +511,11 @@ export function decodeMatchListPage<K extends MatchListKind>(
 ): { count: number; rows: MatchRowsByKind[K][] } | null {
   try {
     const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
-    return decodeRows(operation, strictJson(text, LIST_BODY_MAX_BYTES))
+    return decodeRows(
+      operation,
+      strictJson(text, LIST_BODY_MAX_BYTES),
+      projectionOf<K>(operation.kind),
+    )
   } catch {
     return null
   }
@@ -481,15 +526,16 @@ export function decodeMatchListPage<K extends MatchListKind>(
  * invalid operation, a caller's mistake, throws before anything is sent.
  */
 export function matchReader(target: MatchTarget): PartReader {
-  async function list<K extends MatchListKind>(
-    operation: Extract<MatchListOperation, { kind: K }>,
+  async function listAs<Row extends { pk: string }>(
+    operation: MatchListOperation,
+    project: (value: unknown) => Row,
     timeoutMs = LIST_MAX_TIMEOUT_MS,
-  ): Promise<MatchListResult<MatchRowsByKind[K]>> {
+  ): Promise<MatchListResult<Row>> {
     matchListPath(operation, timeoutMs)
     try {
       const response = await target.matchList(operation, timeoutMs)
       const body = await jsonBody(response, LIST_BODY_MAX_BYTES, timeoutMs)
-      const { count, rows } = decodeRows(operation, body)
+      const { count, rows } = decodeRows(operation, body, project)
       // Mappings come in one response; more than it holds (rows ≤ the bound) is never paged.
       if (
         operation.kind === 'list_category_parameters' &&
@@ -504,19 +550,10 @@ export function matchReader(target: MatchTarget): PartReader {
     }
   }
 
-  async function heldParameters(part: string): Promise<MatchListResult<HeldParameter>> {
-    const page = { limit: LIST_MAX_PAGE_SIZE, offset: 0 }
-    const operation = { kind: 'list_part_parameters', part, ...page } as const
-    matchListPath(operation)
-    try {
-      const response = await target.matchList(operation, LIST_MAX_TIMEOUT_MS)
-      const body = await jsonBody(response, LIST_BODY_MAX_BYTES, LIST_MAX_TIMEOUT_MS)
-      const { count, rows } = decodeRows(operation, body, projectHeldParameter)
-      return { kind: 'found', count, rows: rows as HeldParameter[] }
-    } catch (error) {
-      return unavailable(error)
-    }
-  }
+  const list = <K extends MatchListKind>(
+    operation: Extract<MatchListOperation, { kind: K }>,
+    timeoutMs?: number,
+  ) => listAs(operation, projectionOf<K>(operation.kind), timeoutMs)
 
   async function record<Value>(
     kind: ReadOperation['kind'],
@@ -549,7 +586,18 @@ export function matchReader(target: MatchTarget): PartReader {
     category: (pkText) => record('get_category', pkText, projectCategory),
     part: (pkText) => record('get_part', pkText, projectPartDetail),
     stock: (pkText) => record('get_stock', pkText, projectStock),
-    heldParameters,
+    heldParameters: (part) =>
+      listAs(
+        { kind: 'list_part_parameters', part, limit: LIST_MAX_PAGE_SIZE, offset: 0 },
+        projectHeldParameter,
+      ),
+    templates: (search, limit) =>
+      listAs(
+        { kind: 'search_parameter_templates', search, limit, offset: 0 },
+        projectListedTemplate,
+      ),
+    linkedTemplates: (category) =>
+      listAs({ kind: 'list_category_parameters', category }, projectLinkedTemplate),
     partFlags: (pkText) => record('get_part', pkText, projectPartFlags),
     template: (pkText) => record('get_parameter_template', pkText, projectTemplateRules),
     company: (pkText) => record('get_company', pkText, projectCompanyRoles),

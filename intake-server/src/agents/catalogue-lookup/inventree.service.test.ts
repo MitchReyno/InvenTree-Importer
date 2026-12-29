@@ -1,7 +1,14 @@
 import { assert, describe, test } from 'vitest'
 import type { CatalogueReader } from '#/capture/catalogue.ts'
-import type { MatchCompany } from '#/inventory/match-reads.ts'
+import type { LinkedTemplate, ListedTemplate, MatchCompany } from '#/inventory/match-reads.ts'
 import { inventreeLookups, type LookupReaders } from './inventree.service.ts'
+import type { FoundCompany, FoundRecord } from './lookup-model.ts'
+
+const unused: LookupReaders = {
+  catalogue: {} as CatalogueReader,
+  match: {} as LookupReaders['match'],
+  observation: async () => 'not_found',
+}
 
 const company = (pk: number, name: string, manufacturer = true): MatchCompany => ({
   pk: String(pk),
@@ -25,11 +32,12 @@ function companies(answers: Record<string, { rows: MatchCompany[]; count?: numbe
       : { kind: 'unavailable', reason: 'transport' }
   }
   const match = { list } as unknown as LookupReaders['match']
-  const lookups = inventreeLookups({ catalogue: {} as CatalogueReader, match })
+  const lookups = inventreeLookups({ ...unused, match })
   return { asked, search: (query: string) => lookups.search('company', query) }
 }
 
-const names = (found: { matches: { name: string }[] }) => found.matches.map(({ name }) => name)
+const names = ({ matches }: { matches: FoundRecord[] }) =>
+  matches.map((found) => (found as FoundCompany).name)
 
 describe('searching InvenTree for a company', () => {
   test('a name with no ending to drop is searched once', async () => {
@@ -85,5 +93,158 @@ describe('searching InvenTree for a company', () => {
     const { search } = companies({ 'Acme Ltd': { rows: [company(1, 'Acme Ltd')] }, acme: null })
     const failed = await search('Acme Ltd').catch((error: Error) => error)
     assert.propertyVal(failed, 'message', 'company_search_unavailable')
+  })
+})
+
+const template = (pk: string, more: Partial<ListedTemplate> = {}): ListedTemplate => ({
+  pk,
+  name: `Template ${pk}`,
+  units: null,
+  enabled: true,
+  model_type: null,
+  ...more,
+})
+
+const link = (pk: number, category: string, more?: Partial<ListedTemplate>): LinkedTemplate => ({
+  pk: String(pk),
+  category,
+  template: template(String(1000 + pk), more),
+})
+
+describe('searching InvenTree for a parameter template', () => {
+  const searching = (rows: ListedTemplate[], count = rows.length) =>
+    inventreeLookups({
+      ...unused,
+      match: { templates: async () => ({ kind: 'found', count, rows }) } as never,
+    }).search('parameter_template', 'time')
+
+  test('says which ones a Part can use', async () => {
+    const found = await searching(
+      [
+        template('1', { units: 'ns' }),
+        template('2', { model_type: 'part.part' }),
+        template('3', { enabled: false }),
+        template('4', { model_type: 'build.build' }),
+      ],
+      9,
+    )
+    assert.deepEqual(
+      found.matches.map((match) => 'usable' in match && [match.pk, match.units, match.usable]),
+      [
+        ['1', 'ns', true],
+        ['2', null, true],
+        ['3', null, false],
+        ['4', null, false],
+      ],
+    )
+    assert.strictEqual(found.total, 9)
+  })
+
+  test('is unusable when a name or its units are longer than an answer holds', async () => {
+    for (const more of [{ name: 'x'.repeat(257) }, { units: 'x'.repeat(257) }]) {
+      const failed = await searching([template('1', more)]).catch((error: Error) => error)
+      assert.propertyVal(failed, 'message', 'template_search_unavailable')
+    }
+  })
+})
+
+describe('listing a category’s template links', () => {
+  /** The lists answer in turn with what is read of the category, and record the order. */
+  function listing(rows: LinkedTemplate[] | null, category: unknown = { status: 'found' }) {
+    const asked: string[] = []
+    const record = {
+      kind: 'category',
+      pk: '12',
+      name: 'Memory',
+      path: 'ICs/Memory',
+      structural: false,
+    }
+    const lookups = inventreeLookups({
+      ...unused,
+      catalogue: {
+        record: async () => {
+          asked.push('category')
+          return { record, ...(category as object) }
+        },
+      } as never,
+      match: {
+        linkedTemplates: async () => {
+          asked.push('links')
+          return rows
+            ? { kind: 'found', count: rows.length, rows }
+            : { kind: 'unavailable', reason: 'over_bound' }
+        },
+      } as never,
+    })
+    return { asked, links: () => lookups.links('12') }
+  }
+
+  test('puts the category’s own first and marks those of the categories above', async () => {
+    const { asked, links } = listing([link(1, '5'), link(2, '12'), link(3, '12')])
+    const found = await links()
+    assert.notStrictEqual(found, 'not_found')
+    assert.deepEqual(
+      typeof found !== 'string' &&
+        found.matches.map((match) => 'inherited' in match && [match.pk, match.inherited]),
+      [
+        ['2', false],
+        ['3', false],
+        ['1', true],
+      ],
+    )
+    // InvenTree lists every link for a category deleted meanwhile, so the category is read last.
+    assert.deepEqual(asked, ['links', 'category'])
+  })
+
+  test('is complete at 26 and at 100 links', async () => {
+    for (const length of [26, 100]) {
+      const rows = Array.from({ length }, (_, index) => link(index + 1, '12'))
+      const found = await listing(rows).links()
+      assert.include(found, { total: length })
+      assert.strictEqual(typeof found !== 'string' && found.matches.length, length)
+    }
+  })
+
+  test('says a category is missing, whether or not its list could be read', async () => {
+    const missing = { status: 'not_found' }
+    assert.strictEqual(await listing([link(1, '40')], missing).links(), 'not_found')
+    assert.strictEqual(await listing(null, missing).links(), 'not_found')
+  })
+
+  test('is not made when the list or the category can’t be read', async () => {
+    const failure = (outcome: Promise<unknown>) => outcome.catch((error: Error) => error.message)
+    assert.strictEqual(await failure(listing(null).links()), 'link_list_unavailable')
+    const unread = listing([link(1, '12')], { status: 'unavailable' })
+    assert.strictEqual(await failure(unread.links()), 'category_read_unavailable')
+  })
+})
+
+describe('reading a link into the batch', () => {
+  const enabled = { kind: 'parameter_template' as const, model_type: null, enabled: true }
+
+  const reading = (found: object | 'not_found') =>
+    inventreeLookups({
+      ...unused,
+      observation: async (model) =>
+        model === 'parameter_template'
+          ? (found as never)
+          : {
+              label: 'Category 12 / template 71',
+              mapping: { kind: 'category_parameter', category_id: '12', template_id: '71' },
+            },
+    }).read('category_parameter', '81')
+
+  test('brings its template with it', async () => {
+    const read = await reading({ label: 'Terminal Count', mapping: enabled })
+    assert.deepEqual(typeof read !== 'string' && read.map(({ model, pk }) => [model, pk]), [
+      ['category_parameter', '81'],
+      ['parameter_template', '71'],
+    ])
+  })
+
+  test('is refused when no Part can use the template, or it is gone', async () => {
+    const disabled = { label: 'Terminal Count', mapping: { ...enabled, enabled: false } }
+    assert.strictEqual(await reading(disabled), 'unusable')
+    assert.strictEqual(await reading('not_found'), 'not_found')
   })
 })

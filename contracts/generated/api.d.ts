@@ -18025,6 +18025,8 @@ export interface components {
             page_token?: string;
             /** Format: int64 */
             pk?: string;
+            /** Format: int64 */
+            category?: string;
         };
         CatalogueLookup: {
             /** @constant */
@@ -18065,6 +18067,59 @@ export interface components {
                 };
                 /** @constant */
                 not_manufacturer?: true;
+            }[];
+            total: number;
+        } | {
+            /** @constant */
+            state: "searched";
+            /** @constant */
+            kind: "parameter_template";
+            results: {
+                /** Format: int64 */
+                pk: string;
+                name: string;
+                reference?: {
+                    observation_id: string;
+                    target_context_id: string;
+                    model: "category" | "parameter_template" | "category_parameter" | "company";
+                    /** Format: int64 */
+                    pk: string;
+                };
+                units?: string;
+                /** @constant */
+                unusable?: true;
+            }[];
+            total: number;
+        } | {
+            /** @constant */
+            state: "searched";
+            /** @constant */
+            kind: "category_parameter";
+            results: {
+                /** Format: int64 */
+                pk: string;
+                name: string;
+                reference?: {
+                    observation_id: string;
+                    target_context_id: string;
+                    model: "category" | "parameter_template" | "category_parameter" | "company";
+                    /** Format: int64 */
+                    pk: string;
+                };
+                units?: string;
+                /** @constant */
+                unusable?: true;
+                /** Format: int64 */
+                template: string;
+                template_reference?: {
+                    observation_id: string;
+                    target_context_id: string;
+                    model: "category" | "parameter_template" | "category_parameter" | "company";
+                    /** Format: int64 */
+                    pk: string;
+                };
+                /** @constant */
+                inherited?: true;
             }[];
             total: number;
         } | {

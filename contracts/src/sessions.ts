@@ -903,7 +903,7 @@ export const SessionToolResult = Type.Union([
         next_page_token: Type.Optional(BriefPageToken),
       }),
     ),
-    /** read_vocabulary: what the search found in InvenTree. */
+    /** read_vocabulary: what the search or listing found in InvenTree. */
     inventree: Type.Optional(CatalogueLookup),
   }),
   object({

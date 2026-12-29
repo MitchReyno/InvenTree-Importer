@@ -139,7 +139,7 @@ describe('reading the vocabulary, and InvenTree with it', () => {
       {},
       { kind: 'category' },
       { search: 'x' },
-      { kind: 'parameter_template', search: 'x' },
+      { kind: 'category_parameter', search: 'x' },
     ]) {
       assert.isUndefined((await read(args)).inventree)
     }
@@ -319,11 +319,90 @@ describe('reading the vocabulary, and InvenTree with it', () => {
     )
   })
 
+  const linkOf = (n: number, pk: string, templatePk: string) =>
+    observed(n, pk, {
+      model: 'category_parameter',
+      label: `Category 12 / template ${templatePk}`,
+      mapping: { kind: 'category_parameter', category_id: '12', template_id: templatePk },
+    })
+
+  const templateOf = (n: number, pk: string, enabled = true) =>
+    observed(n, pk, {
+      model: 'parameter_template',
+      label: 'Access Time',
+      mapping: { kind: 'parameter_template', model_type: null, enabled },
+    })
+
+  test('a link the batch holds is given with its template, or is asked for', async () => {
+    held.observations = [linkOf(1, '81', '71'), templateOf(2, '71')]
+    const { vocabulary } = await read({ kind: 'category_parameter', pk: '81' })
+    assert.deepEqual(
+      vocabulary?.entries.map(({ reference }) => reference.observation_id),
+      [testId('d', 1), testId('d', 2)],
+    )
+    assert.deepEqual(held.asked, [])
+    const incomplete = [
+      [linkOf(1, '81', '71')],
+      [linkOf(1, '81', '71'), templateOf(2, '71', false)],
+    ]
+    for (const observations of incomplete) {
+      held.observations = observations
+      held.asked = []
+      await read({ kind: 'category_parameter', pk: '81' })
+      assert.deepEqual(held.asked, [{ model: 'category_parameter', pk: '81' }])
+    }
+  })
+
+  test('a listing gives each reference that can be cited, and none of the vocabulary', async () => {
+    const template = { pk: '71', name: 'Access Time', units: 'ns', usable: true }
+    const disabled = { ...template, pk: '73', units: null, usable: false }
+    held.observations = [linkOf(1, '81', '71'), templateOf(2, '71'), linkOf(3, '82', '71')]
+    held.settled = lookup({
+      matches: [
+        { pk: '81', template, inherited: false },
+        { pk: '83', template: disabled, inherited: false },
+        { pk: '82', template, inherited: true },
+      ],
+      total: 3,
+    })
+    const { vocabulary, inventree } = await read({ kind: 'category_parameter', category: '12' })
+    assert.isUndefined(vocabulary)
+    const reference = (n: number, model: string, pk: string) => ({
+      observation_id: testId('d', n),
+      target_context_id: context,
+      model,
+      pk,
+    })
+    const cited = { template_reference: reference(2, 'parameter_template', '71') }
+    const shown = { name: 'Access Time', template: '71', units: 'ns' }
+    assert.deepEqual((inventree as { results: object[] }).results, [
+      { pk: '81', ...shown, reference: reference(1, 'category_parameter', '81'), ...cited },
+      { pk: '83', name: 'Access Time', template: '73', unusable: true },
+      { pk: '82', ...shown, inherited: true, ...cited },
+    ])
+  })
+
+  test('without a template or link the parameter goes on without one', async () => {
+    for (const state of ['full', 'unavailable'] as const) {
+      held.settled = lookup({ state })
+      for (const kind of ['parameter_template', 'category_parameter']) {
+        const { message } = await read({ kind, pk: '7' })
+        assert.match(message!, /leave the template null and list the gap/)
+        assert.match(message!, /first in your gap/)
+      }
+    }
+    held.settled = lookup({ state: 'not_found' })
+    const { message } = await read({ kind: 'category_parameter', category: '12' })
+    assert.match(message!, /no category 12/)
+  })
+
   test('a call InvenTree can’t take is refused before it is asked', async () => {
     for (const args of [
       { pk: '1' },
       { kind: 'category', pk: '1', search: 'memory' },
-      { kind: 'parameter_template', pk: '1' },
+      { kind: 'category_parameter', category: '1', search: 'memory' },
+      { kind: 'category', category: '1' },
+      { category: '1' },
       { kind: 'category', pk: '0' },
       { kind: 'category', search: '  ' },
       { kind: 'category', search: 'a\tb' },
