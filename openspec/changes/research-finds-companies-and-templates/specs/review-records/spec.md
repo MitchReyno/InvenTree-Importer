@@ -6,11 +6,11 @@
 
 Records SHALL fill a Part's manufacturer from its lots' merged identities only when all of these hold:
 
-- no current `research/1` proposal about the Part or its lots gives a manufacturer, whether existing or new;
-- the identity that gives the Part's MPN names a maker;
-- every maker those identities name is the same one manufacturer the batch has read, by its name apart from trade and legal endings such as "Corporation".
+- no current `research/1` proposal about the Part or its lots gives one, existing or new;
+- the identity that gives the Part's MPN names one;
+- the makers those identities name agree with each other, and with exactly one manufacturer the batch has read.
 
-Otherwise Match SHALL fill none.
+Names agree when they are the same, or one only adds trade or legal endings. Otherwise Match SHALL fill none.
 
 #### Scenario: Another maker with the same first word
 

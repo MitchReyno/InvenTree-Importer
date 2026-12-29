@@ -37,7 +37,7 @@ A match says when InvenTree doesn't have it set up as a manufacturer. It can sti
 
 The instructions tell Research to check a differently named match against a source. When it can't tell, it reads the match in, proposes its own name as new and names the other in its reason. The operator chooses, with the reason to go by. Records' own suggestion and picker are unchanged, and don't use that reason.
 
-More companies in a batch also reach the rule that fills a Part's maker from Match's merged identity. That rule took the first company Match's loose comparison agreed with, for which "National Semiconductor" agrees with "National Instruments" once its ending is dropped. It now fills nothing once any current `research/1` about the Part or its lots gives a maker, whether new or one that can't be used. An identity amendment isn't a `research/1`: Match decides whether it enters the merged identity. Otherwise the makers of all the Part's lots need to name one company, by names that differ only by such endings (`sameCompanyName`). Which of several Research outputs Records shows is unchanged (#1609).
+More companies in a batch also reach the rule that fills a Part's maker from Match's merged identity. That rule took the first company Match's loose comparison agreed with, for which "National Semiconductor" agrees with "National Instruments" once its ending is dropped. It now fills nothing once any current `research/1` about the Part or its lots gives a maker, whether new or one that can't be used. An identity amendment isn't a `research/1`: Match decides whether it enters the merged identity. Otherwise the makers of all the Part's lots need to agree with each other and with one company, by names that differ only by such endings (`sameCompanyName`). Which of several Research outputs Records shows is unchanged (#1609).
 
 Rejected: the server marking a best match. Two makers can share a first word ("National Instruments"), and the agent has the sources to tell them apart.
 
@@ -49,11 +49,13 @@ A parameter cites a template and its link to the Part's exact category. So `kind
 
 Links of a parent category aren't used: `assessCatalogue` needs the exact category.
 
+InvenTree lists every link when asked for a category it doesn't have (`intake-server/tests/fixtures/README.md`). So a listing keeps only the exact category's links, and reads the category too before it says there are none. If InvenTree no longer has it, the answer says so.
+
 Rejected: saving all of a category's links at once. A category can have 100, and most go unused.
 
 ### D5. "Couldn't look" is never "doesn't exist"
 
-A search that couldn't be made says `not_searched` with a reason. A read that couldn't be made is refused with a message saying it isn't known whether InvenTree has the record, and to say so in the proposal. Only InvenTree's own 404 says it has no such record. The pack asks for the same words in `config_gaps`.
+A search that couldn't be made says `not_searched` with a reason. A read that couldn't be made is refused with a message saying it isn't known whether InvenTree has the record, and to say so in the proposal. Only InvenTree's own 404 for that record says it has none: `readers.service.ts` checks the reply as `recordGone` does, so a proxy's page or an unknown route counts as a read that couldn't be made. Match and preparation keep their own readers and rules. The pack asks for the same words in `config_gaps`.
 
 ## State, authority and failure behavior
 

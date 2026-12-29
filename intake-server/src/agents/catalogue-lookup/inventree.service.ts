@@ -17,7 +17,7 @@ export interface LookupReaders {
 
 export interface Found {
   matches: FoundRecord[]
-  /** How many InvenTree holds, which may be more than `matches`. */
+  /** At least how many InvenTree holds; more than `matches` when they are only some. */
   total: number
 }
 

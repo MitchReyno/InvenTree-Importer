@@ -70,6 +70,14 @@ Blocking: something a normal Research session or operator can reach that writes 
 
 - **2026-12-30T04:36+11:00, impact check before round 7.** `makerFromMatch` has one caller. Its inputs are the proposals, the lots' makers and the observations, and it reads all of each. Tried makers that differ, one the batch hasn't read, and two spellings of one name, in both lot orders. A second lot that names no maker changes nothing. When the lot giving the MPN names none, none is filled, as before.
 
+- **Round 7**, Codex gpt-6.3-astra on `f967054ce`: 2 blocking, 2 not.
+  - "Acme Semiconductor" and "Acme Electronics" are different makers, but each agrees with a company named "Acme". The makers now have to agree with each other too.
+  - Any 404 counted as "InvenTree has no such record", even a proxy's page. Categories had this since #1523 (Pre-existing). The lookup's readers now accept only InvenTree's own reply, for both kinds.
+  - The plan for links missed that InvenTree lists every link for a category it doesn't have. Added to the design, the delta and task 2.
+  - A comment still called the total exact. Fixed.
+
+- **2026-12-30T04:46+11:00, impact check before round 8.** The lookup's readers are now built in one place, `lookupReaders`, for `main.ts` and the test's InvenTree, whose missing record now answers as the real one does. Match, the pickers and preparation keep their readers. Tried a 404 with a page, an empty object, no body, a body over the limit, another model's reply and a 503. The first version of that test passed with no clock installed, so it now checks which error it gets.
+
 ## Open items
 
 - \#1531 (Pre-existing): Records' company and template pickers list only what the batch has read. Left there.

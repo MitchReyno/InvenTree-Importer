@@ -314,7 +314,9 @@ function makerFromMatch(input: PartInput): CompanyReference | null {
     ({ value }) => value.manufacturer,
   )
   const names = input.matchLots.flatMap((lot) => mergedOf(lot).manufacturer?.value ?? [])
-  if (given || !names.length) {
+  // Two makers can each be like a shorter name, so the makers have to agree with each other too.
+  const agree = names.every((name) => names.every((other) => sameCompanyName(name, other)))
+  if (given || !agree) {
     return null
   }
   const manufacturers = input.capture.observations.filter(
