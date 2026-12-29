@@ -16,6 +16,7 @@ import { approvedRows, RUN, STOCK_PLAN } from './fake-executor.ts'
 import { fakeManualBatch, observation } from './fake-manual-batch.ts'
 import { BATCH } from './fake-manual-run.ts'
 import { orderLot, orderOf, orderPlan, PLANNED_SUPPLIER_PART } from './order-plan.ts'
+import { heldOrder } from './order-round.ts'
 import { orderedSettings, orderSetting } from './order-settings.ts'
 
 const MAKER = testId('8', 23)
@@ -110,4 +111,24 @@ export function orderedCapture(shown?: MatchRecordResult<HeldOrder>) {
     world.tables.executor_guard![0]!.active_run = null
   }
   return { ...world, asked, ELEMENT14, order, save, setting }
+}
+
+/** What InvenTree shows of an order of this status. */
+export const found = (status: HeldOrder['status']) =>
+  ({ kind: 'found', value: heldOrder({ status }) }) as const
+
+/** A batch that asked for an order, with what became of it and what InvenTree now shows of it. */
+export async function orderedRound(
+  made: Parameters<ReturnType<typeof orderedCapture>['order']>[0],
+  shown?: Parameters<typeof orderedCapture>[0],
+) {
+  const batch = orderedCapture(shown)
+  const { code } = await batch.save()
+  if (code !== 'saved') {
+    throw new Error(`the batch was not saved: ${code}`)
+  }
+  await batch.order(made)
+  const { setting, save } = batch
+  const off = { purchase_order: { ...setting, enabled: false } }
+  return { ...batch, turnOff: () => save(off), off }
 }

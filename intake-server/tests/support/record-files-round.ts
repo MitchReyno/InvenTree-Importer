@@ -1,6 +1,10 @@
 import { testId } from '@invimport/contracts/testing'
 import type { RecordFileRound } from '#/review/record-file-rounds.repository.ts'
-import type { FilesChild, RecordFilesPass } from '#/review/runner/record-files-pass.service.ts'
+import {
+  sendNextRecordFiles,
+  type FilesChild,
+  type RecordFilesPass,
+} from '#/review/runner/record-files-pass.service.ts'
 import type { ManualRunnerConfig } from '#/review/runner/runner.service.ts'
 import { ownedProfile } from './executor-run.ts'
 import { ORIGIN, RUN } from './fake-executor.ts'
@@ -141,3 +145,17 @@ export async function recordFilesRound({
     },
   }
 }
+
+export const going = () => new AbortController().signal
+export type FilesRound = Awaited<ReturnType<typeof recordFilesRound>>
+/** One pass of the runner over the round's files. */
+export const sendFiles = (
+  { pass }: FilesRound,
+  changes: Partial<FilesRound['pass']> = {},
+  stop = going(),
+) => sendNextRecordFiles({ ...pass, ...changes }, stop)
+/** The sequence of the round's last dispatch. */
+export const latestDispatch = (round: FilesRound) => BigInt(round.dispatches().length)
+
+/** How each request for the round's files ended, or its state. */
+export const ends = ({ requests }: FilesRound) => requests().map((row) => row.end_code ?? row.state)

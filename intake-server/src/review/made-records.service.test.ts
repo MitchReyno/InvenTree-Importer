@@ -1,56 +1,15 @@
-import { captureSnapshot, testId } from '@invimport/contracts/testing'
-import type { CaptureSnapshotDto, MadeRecord } from '@invimport/contracts'
-import type { PoolClient } from 'pg'
+import { testId } from '@invimport/contracts/testing'
+import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { assert, describe, test } from 'vitest'
 import { claimsReader } from '#/execution/claims.service.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
-import { newRecordsRun } from '#test/support/effects-run.ts'
 import { RUN } from '#test/support/fake-executor.ts'
-import { batchMadeRecords } from './made-records.service.ts'
+import { kinds, newRecordsBatch } from '#test/support/made-records.ts'
 
 useSystemClock()
 
-const reader = { actorId: RUN.actorId, targetContextId: testId('b', 1) }
-
-/** A run of a new location, supplier and Part, and what is said of each. */
-async function newRecords(
-  records: Parameters<typeof newRecordsRun>[0],
-  instead?: Parameters<typeof newRecordsRun>[1],
-) {
-  const run = await newRecordsRun({ version: 5, ...records }, instead, {
-    routes: [
-      { match: /from "manual_run"/, reply: () => [[RUN.runId, '1', new Date(0)]] },
-      { match: /select "executor_run"."id" from "executor_run"/, reply: () => [[RUN.runId]] },
-    ],
-  })
-  const client = run.client as unknown as PoolClient
-  const { plan } = run
-  const [part] = plan.parts
-  const [location] = plan.locations!
-  const { name, description } = location!.spec
-  /** The batch that plan was made from, with the location it drafts called `named`. */
-  const batch = (named = name) =>
-    ({
-      ...captureSnapshot(),
-      source_id: plan.originalSourceKey,
-      parts: [{ id: part!.subjectId, choice: { mode: 'create', spec: part!.spec } }],
-      settings_intent: { value: {}, default_location_draft: location!.draftId },
-      reference_drafts: [
-        {
-          draft_id: location!.draftId,
-          kind: 'location',
-          value: { name: named, description, parent: { pk: location!.spec.parent } },
-        },
-      ],
-    }) as unknown as CaptureSnapshotDto
-  const config = { ...reader, targetId: plan.targetId }
-  const read = (snapshot = batch(), claims = claimsReader(client)) =>
-    batchMadeRecords(client, config, snapshot, claims)
-  return { ...run, batch, client, location: location!, part: part!, read }
-}
-
 async function applyAll() {
-  const run = await newRecords({ makes: 'records', photographed: false })
+  const run = await newRecordsBatch({ makes: 'records', photographed: false })
   const before = await run.read()
   await run.apply()
   return { ...run, before }
@@ -59,8 +18,6 @@ async function applyAll() {
 let applied: ReturnType<typeof applyAll> | undefined
 /** One applied run for every test that only reads it, since applying one takes a second. */
 const appliedRecords = () => (applied ??= applyAll())
-
-const kinds = (made: readonly MadeRecord[]) => made.map(({ kind }) => kind)
 
 describe('made-records.service', () => {
   test('each is named by what the round made, with its number, and none before it is sent', async () => {
@@ -142,18 +99,6 @@ describe('made-records.service', () => {
     }
     // Only a Part may name it now.
     assert.deepEqual(await round(supplied({}, false)), made)
-  })
-
-  test('what InvenTree refused is left out, though its Part was made', async () => {
-    const { apply, read } = await newRecords({ makes: 'each' }, ([method, kind]) =>
-      method === 'sendSupported' && kind === 'supplier'
-        ? { status: 400, body: { SKU: ['Not allowed'] } }
-        : undefined,
-    )
-    await apply()
-    const made = kinds(await read())
-    assert.includeMembers(made, ['part', 'manufacturer_part'])
-    assert.notInclude(made, 'supplier_part')
   })
 
   test('what was made with a Part goes when the Part is deleted', async () => {
