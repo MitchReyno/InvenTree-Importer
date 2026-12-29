@@ -7,7 +7,9 @@ import { PART } from '#test/support/fake-manual-run.ts'
 import {
   ASKER,
   ATTEMPT,
+  CITING,
   COUNTED,
+  CROPS,
   fakeQuestion,
   PLACED,
   QUESTION,
@@ -116,6 +118,23 @@ describe('session-answers.service', () => {
 
       assert.deepInclude(first, { kind: 'answer', steps: [SAME, PLACED] })
       assert.deepEqual(rest, { staled: [], kinds: [['answer']], asker: 1 })
+    })
+
+    test('has the sessions that cite its work told every step too, once', async () => {
+      const setup = byLot()
+      Object.assign(setup.state, { relied: LOT, named: '10', cited: true })
+
+      await setup.answer([COUNTED, PLACED])
+
+      assert.deepEqual(setup.staled, [RELIED_ON, CROPS])
+      const [item, ...more] = setup.told(CITING)
+      assert.deepEqual(more, [])
+      const [answered, ...rest] = item!.changes as RevisionChangeDto[]
+      assert.deepInclude(answered, { kind: 'answer', steps: [COUNTED, PLACED] })
+      assert.deepEqual(
+        rest.map(({ kind }) => kind),
+        ['proposal'],
+      )
     })
 
     test('is told nothing more when it is the one that asked', async () => {
