@@ -4,11 +4,10 @@ import { lineageLive, revisionSent } from '#/agents/tools/inbox.service.ts'
 import { batchRevision } from '#/capture/reads.service.ts'
 import { restingOnRemoved } from '#/processing/brief/brief-removal.service.ts'
 import { notifyRevision, staleChanges } from '#/processing/currentness.service.ts'
-import { notCurrent } from '#/processing/identity-basis.service.ts'
 import type { StaleReason } from '#/processing/model.ts'
 import { leadJobOfBatch, researchJobOfLot, staleReasons } from '#/processing/reads.service.ts'
+import { staleAmendments } from './amendment-currentness.service.ts'
 import { amendedFields, identityProposals } from './identity.service.ts'
-import { selectReliesOnMovedOutcome } from './match.repository.ts'
 import { selectSearchedAmendments } from './searches.repository.ts'
 
 /** Why an amendment no longer holds, as its sessions are told. */
@@ -18,21 +17,6 @@ const WHY: Record<StaleReason, string> = {
   answer_received: 'the operator answered a question about something it relied on',
   operator_correction: 'the operator corrected something it relied on',
   lot_regrouped: 'the observations it relied on changed',
-}
-
-/** Those of these amendments that no longer hold, in their order. */
-export async function staleAmendments(client: PoolClient, amendments: readonly string[] = []) {
-  if (!amendments.length) {
-    return []
-  }
-  const stale = await notCurrent(client, amendments)
-  for (const id of amendments) {
-    const moved = await selectReliesOnMovedOutcome(client, [id])
-    if (moved.rows[0]?.moved) {
-      stale.add(id)
-    }
-  }
-  return amendments.filter((id) => stale.has(id))
 }
 
 /** The identity without its stale amendments; the same object when it has none. */
@@ -78,20 +62,22 @@ async function amendmentsOf(client: PoolClient, ids: readonly string[]) {
   return (await identityProposals(client, only)).amendments
 }
 
-/**
- * Why each amendment is stale. One no stale write reached rests on something replaced, and one
- * stale for evidence that is still there rests on an observation that left the lot
- * (`observationRemoved`).
- */
-async function reasonsOf(client: PoolClient, batchId: string, ids: readonly string[]) {
+/** Why each amendment is stale. One no stale write reached rests on something replaced. */
+async function reasonsOf(client: PoolClient, ids: readonly string[]) {
   const written = await staleReasons(client, ids)
-  const deleted = await restingOnRemoved(client, batchId, ids)
   return new Map(
-    ids.map((id): [string, StaleReason] => {
-      const reason = written.get(id) ?? 'source_superseded'
-      return [id, reason === 'evidence_removed' && !deleted.has(id) ? 'lot_regrouped' : reason]
-    }),
+    ids.map((id): [string, StaleReason] => [id, written.get(id) ?? 'source_superseded']),
   )
+}
+
+/**
+ * The reason as its sessions are told it. `evidence_removed` is also written for an observation that
+ * left the lot (`observationRemoved`), so it is only called deleted while evidence behind it is.
+ */
+function whyStale(reason: StaleReason, deleted: boolean) {
+  return reason === 'evidence_removed' && !deleted
+    ? 'evidence it relied on was deleted for a time, or an observation it relied on left the lot'
+    : WHY[reason]
 }
 
 /**
@@ -114,7 +100,8 @@ export async function tellStaleAmendments(
     ...(research ? [{ lineage: research.id, key: 'dropped_amendment' }] : []),
     ...(lead ? [{ lineage: lead.id, key: 'context:dropped_amendment' }] : []),
   ]
-  const reasons = await reasonsOf(client, lot.batchId, stale)
+  const reasons = await reasonsOf(client, stale)
+  const deleted = await restingOnRemoved(client, lot.batchId, stale)
   const amendments = await amendmentsOf(client, stale)
   const briefRevision = (await batchRevision(client, lot.batchId)).rows[0]!.revision
   let told = false
@@ -134,7 +121,7 @@ export async function tellStaleAmendments(
         idempotencyKey,
         {
           fields: ['identity'],
-          reason: `Research's amendment to this lot's identity went stale because ${WHY[reason]}, so it no longer counts towards the identity. Your brief lists it as a dropped_amendment, with what it said, or with withheld saying why that is left out. That is context only: don't cite it, and rest a new identity on current sources.`,
+          reason: `Research's amendment to this lot's identity went stale because ${whyStale(reason, deleted.has(amendment.id))}, so it no longer counts towards the identity. Your brief lists it as a dropped_amendment, with what it said, or with withheld saying why that is left out. That is context only: don't cite it, and rest a new identity on current sources.`,
           changes: [
             {
               kind: 'identity',
@@ -169,7 +156,6 @@ export interface DroppedAmendment {
  */
 export async function droppedAmendments(
   client: PoolClient,
-  batchId: string,
   lotIds: readonly string[],
 ): Promise<DroppedAmendment[]> {
   const searched = await selectSearchedAmendments(client, lotIds)
@@ -178,7 +164,7 @@ export async function droppedAmendments(
   if (!stale.length) {
     return []
   }
-  const reasons = await reasonsOf(client, batchId, stale)
+  const reasons = await reasonsOf(client, stale)
   return (await amendmentsOf(client, stale)).map(({ id, value }) => ({
     lotId: lotOf.get(id)!,
     proposalId: id,

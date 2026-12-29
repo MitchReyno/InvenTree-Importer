@@ -4,7 +4,7 @@ import { testId } from '@invimport/contracts/testing'
 import { fakePool } from '@invimport/test-kit/fake-pool'
 import { assert, describe, test } from 'vitest'
 import { PROPOSAL } from '#test/support/match-results.ts'
-import { droppedBy, staleAmendments, withoutStaleAmendments } from './stale-amendments.service.ts'
+import { droppedBy, withoutStaleAmendments } from './stale-amendments.service.ts'
 
 const [STALE, MOVED, CURRENT] = [1, 2, 3].map((n) => testId('7', n)) as [string, string, string]
 const examine: MatchIdentityDto = { kind: 'examine', proposal_id: PROPOSAL }
@@ -22,11 +22,6 @@ function client() {
 }
 
 describe('stale-amendments.service', () => {
-  test('an amendment is stale by its own row or by what it relies on, and none are read for none', async () => {
-    assert.deepEqual(await staleAmendments(client(), [CURRENT, MOVED, STALE]), [MOVED, STALE])
-    assert.deepEqual(await staleAmendments(fakePool([]).pool as unknown as PoolClient), [])
-  })
-
   test('an identity keeps its base, its notes and its current amendments', async () => {
     const identity = { ...examine, amendments: [STALE, CURRENT], notes: [MOVED] }
     assert.deepEqual(await withoutStaleAmendments(client(), identity), {

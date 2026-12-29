@@ -51,6 +51,8 @@ async function delivered(
   outputs: Readonly<Record<string, object>> = {},
   /** Amendments citing a set of observations that has changed since. */
   pastSets: string[] = [],
+  /** Amendments that are stale. */
+  stale: string[] = [],
 ) {
   const { pool, queries } = fakePool([
     // `selectProposalsWithStale`: the outputs read off each photo
@@ -73,6 +75,9 @@ async function delivered(
       match: 'from "media_evidence_removal"',
       reply: () => (removed ? [[GONE.evidence, true, '2', '2026-01-02 00:00:00+00']] : []),
     },
+    // `staleAmendments`: `selectFailingProposals`, then `selectReliesOnMovedOutcome`
+    { match: 'WITH RECURSIVE scoped', reply: () => stale.map((id) => ({ id, root: id })) },
+    { match: 'AS moved', reply: () => [{ moved: false }] },
     // `selectProposalsOnPastSets`
     {
       match: 'IS DISTINCT FROM source',
@@ -275,7 +280,7 @@ describe('brief-removal.service', () => {
   test('an amendment on removed evidence, itself or through what it relies on, is not given', async () => {
     const kept = seen(KEPT)
     /** An amendment built on another output, from a kept photo. */
-    const amendment = (relied: string) =>
+    const amendment = (relied: string, cited: object[] = []) =>
       identityProposal({
         schema_version: 'research-identity/1',
         subject_id: LOT,
@@ -283,7 +288,7 @@ describe('brief-removal.service', () => {
         sources: [kept],
         relies_on: {
           fields: ['identity'],
-          sources: [kept, { kind: 'proposal', proposal_id: relied }],
+          sources: [kept, { kind: 'proposal', proposal_id: relied }, ...cited],
         },
         resolution: 'resolved',
       }) as ResearchIdentityV1Dto
@@ -329,18 +334,18 @@ describe('brief-removal.service', () => {
     ])
     const { kept: nothingGone } = await delivered([dropped(other)], false, [], outputs, [other])
     assert.deepEqual(nothingGone, [dropped(other)])
-    // Nor is what a message its session was sent repeats.
-    const messaged = {
-      [other]: {
-        ...outputs[other]!,
-        mpn_evidence: {
-          confidence: 'high',
-          sources: [{ kind: 'inbox_item', inbox_item_id: testId('5', 1) }],
-        },
-      },
-    }
-    const { kept: message } = await delivered([dropped(other)], true, [], messaged)
-    assert.deepEqual(message, unsure)
+    // Nor is what a message its session was sent repeats, for a pinned one that is stale as well.
+    const message = { kind: 'inbox_item', inbox_item_id: testId('5', 1) }
+    const messaged = amendment(factsOf(KEPT), [message])
+    const both = [
+      { ...dropped(other), proposal: messaged },
+      { ...pinned(other), proposal: messaged } as BriefEntryDto,
+    ]
+    const published = { [other]: messaged }
+    const { kept: repeating } = await delivered(both, true, [], published, [], [other])
+    assert.deepEqual(repeating, unsure)
+    const { kept: current } = await delivered(both.slice(1), true, [], published)
+    assert.deepEqual(current, both.slice(1))
   })
 
   test('a lot’s values go with the facts record they were read from, and the operator’s stay', async () => {

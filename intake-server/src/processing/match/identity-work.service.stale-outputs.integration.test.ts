@@ -798,15 +798,15 @@ describe('identity work beside stale outputs', () => {
     assert.strictEqual(await lot.gate('images'), 'held')
   })
 
-  test('an amendment whose observations only changed is given with that as its reason', async (t) => {
+  test('an amendment stale for evidence that is there is given, and not told as deleted', async (t) => {
     const lot = await researched(t)
     // `observationRemoved` writes this reason for a move, with nothing deleted.
     await staleAmendment(lot, 'evidence_removed')
     await lot.settle()
     const [told] = await toldDropped(lot, lot.job.job_id)
-    assert.include(told.payload.reason, 'the observations it relied on changed')
+    assert.include(told.payload.reason, 'or an observation it relied on left the lot')
     const [entry] = await droppedInBrief(lot, 'research')
-    assert.strictEqual(entry.stale_reason, 'lot_regrouped')
+    assert.strictEqual(entry.stale_reason, 'evidence_removed')
     assert.strictEqual(entry.proposal?.mpn, '1N4148W-7-F')
   })
 

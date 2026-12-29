@@ -2,6 +2,7 @@ import { removedBatchVersions } from '#/media/reads.service.ts'
 import type { PoolClient } from 'pg'
 import type { BriefEntryDto } from '@invimport/contracts'
 import { removedEvidenceAndNotes } from '#/media/removal/removal.service.ts'
+import { staleAmendments } from '#/processing/match/amendment-currentness.service.ts'
 import {
   selectProposalsOnPastSets,
   selectObservationsOnRemovedMedia,
@@ -171,8 +172,8 @@ export async function restingOnRemoved(
 }
 
 /**
- * Why an amendment that left its lot's identity is given without what it said, or null when it may
- * be given: only once everything behind it could be checked.
+ * Why what a stale amendment said is withheld, or null when it may be given: only once everything
+ * behind it could be checked.
  */
 function withholding(id: string, { deleted, unchecked, messages }: OnRemoved) {
   if (deleted.has(id)) {
@@ -181,11 +182,27 @@ function withholding(id: string, { deleted, unchecked, messages }: OnRemoved) {
   return unchecked.has(id) || messages.has(id) ? ('evidence_unchecked' as const) : null
 }
 
+/** The pinned amendments that are stale and may rest on removed evidence, as a dropped one may. */
+async function pinnedAndDropped(
+  client: PoolClient,
+  entries: readonly BriefEntryDto[],
+  onRemoved: OnRemoved,
+): Promise<ReadonlySet<string>> {
+  const pinned = entries.flatMap((entry) =>
+    entry.kind === 'identity' &&
+    entry.proposal.schema_version === 'research-identity/1' &&
+    withholding(entry.proposal_id, onRemoved) === 'evidence_unchecked'
+      ? [entry.proposal_id]
+      : [],
+  )
+  return new Set(await staleAmendments(client, pinned))
+}
+
 /** The entry as it may still be delivered, or null when it is about removed evidence. */
 function deliverable(
   entry: BriefEntryDto,
   removed: Removed,
-  onRemoved: OnRemoved,
+  onRemoved: OnRemoved & { dropped: ReadonlySet<string> },
 ): BriefEntryDto | null {
   switch (entry.kind) {
     case 'evidence':
@@ -206,7 +223,7 @@ function deliverable(
     case 'correction':
       return removed.observations.has(entry.observation_id) ? null : entry
     case 'identity':
-      return onRemoved.deleted.has(entry.proposal_id) || onRemoved.unchecked.has(entry.proposal_id)
+      return onRemoved.deleted.has(entry.proposal_id) || onRemoved.dropped.has(entry.proposal_id)
         ? null
         : entry
     case 'facts':
@@ -260,8 +277,9 @@ export async function withoutRemovedMedia(
     return [...entries]
   }
   const onRemoved = await outputsOnRemoved(client, entries.flatMap(outputsOf), removed)
+  const dropped = await pinnedAndDropped(client, entries, onRemoved)
   return entries.flatMap((entry) => {
-    const kept = deliverable(entry, removed, onRemoved)
+    const kept = deliverable(entry, removed, { ...onRemoved, dropped })
     // Whatever still names removed evidence after that isn't delivered at all.
     return kept && !namesRemoved(kept, removed) ? [kept] : []
   })

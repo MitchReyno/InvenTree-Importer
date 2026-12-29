@@ -43,7 +43,9 @@ The links that [`link-proposal-sources`](../link-proposal-sources/) adds don't m
 
 **Rejected:** keeping each amendment's observations when it is published. That is exact, but needs a migration for a rare case.
 
-The stored reason `evidence_removed` also covers an observation that only left the lot (`observationRemoved`); the sessions are then told that the observations changed, and still given the value.
+The stored reason `evidence_removed` also covers an observation that only left the lot (`observationRemoved`), and stays when deleted evidence is restored. While nothing behind the amendment is deleted the sessions are told it was one or the other, and still given the value.
+
+The rule covers the dropped entry and a pinned amendment that is stale. One that still counts is withheld only when its evidence is known to be deleted, as before. Text the app copied out of an amendment earlier isn't covered: the lot's label and Match keys (#1589), and the notices of a merge (#1592).
 
 When any evidence behind an amendment is deleted the whole amendment is withheld, not single fields, since its summary and other values may repeat what the evidence showed.
 

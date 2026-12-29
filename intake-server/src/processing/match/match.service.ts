@@ -1,4 +1,5 @@
 import type { Pool, PoolClient } from 'pg'
+import { staleAmendments } from './amendment-currentness.service.ts'
 import { canonicalRecord, strictJson } from '@invimport/contracts/json'
 import {
   validate,
@@ -50,11 +51,7 @@ import {
   type MatchRow,
 } from './state.service.ts'
 import { selectRequestBytes, selectSearchResult } from './searches.repository.ts'
-import {
-  staleAmendments,
-  tellStaleAmendments,
-  withoutStaleAmendments,
-} from './stale-amendments.service.ts'
+import { tellStaleAmendments, withoutStaleAmendments } from './stale-amendments.service.ts'
 import { selectBatchQuestion, selectOpenQuestionRequest } from './questions.repository.ts'
 import { updateMatchReopened } from './match.repository.ts'
 

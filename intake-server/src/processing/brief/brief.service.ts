@@ -336,7 +336,6 @@ export async function readBriefFacts(
       ? []
       : await droppedAmendments(
           client,
-          snapshot.id,
           matches.map((match) => match.lot_id),
         )
   return {

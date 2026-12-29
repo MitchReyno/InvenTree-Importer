@@ -414,6 +414,7 @@ export const BriefDroppedAmendmentEntry = object({
   use: Type.Literal('context_only'),
   lot_id: Id,
   proposal_id: Id,
+  /** `evidence_removed` also covers an observation that left the lot. */
   stale_reason: ProposalStaleReason,
   /** What it gave the identity. */
   fields: Type.Array(AmendedIdentityField, { maxItems: 5, uniqueItems: true }),

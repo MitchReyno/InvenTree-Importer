@@ -21,8 +21,11 @@ None.
 
 - **Round 2 (`c3cd463a8`), Introduced and fixed:** an amendment on a set of observations could be given after one of them moved and its photo was deleted. As this was the second round to find a way past the check, the rule was reversed: an amendment's value is given only when everything behind it can be checked, and the entry says when it isn't. The coordinator agreed this on 2026-12-29, over keeping each amendment's observations. Also fixed: the wording for changed observations, and a list carried over between two operator corrections with one revision. Not changed: Check again still searches when Examine's identity rests on a replaced note, as it did before, because the operator asked for it.
 
+- **Round 3 (`d90bac6be`):** a pinned amendment citing a message was given while its dropped entry was withheld (Pre-existing, fixed: once it is stale both follow one rule). Restoring deleted evidence turned the reason into changed observations (Introduced, fixed: the item says it was one or the other). A test used an amendment the contract refuses (Introduced, fixed). An unread merge notice quotes the amendment's summary (Pre-existing, #1592).
+
 ## Open items
 
+- [#1592](https://github.com/MitchReyno/InvenTree-Importer/issues/1592) (Low, Pre-existing): an unread identity notice still quotes an output whose photo was deleted.
 - [#1525](https://github.com/MitchReyno/InvenTree-Importer/issues/1525) (Pre-existing): a set's earlier observations aren't kept, so the brief withholds some amendments whose evidence is still there. `link-proposal-sources` records a set's version, not its members, so it doesn't lift this.
 - [#1589](https://github.com/MitchReyno/InvenTree-Importer/issues/1589) (Low, Pre-existing): a lot's label and Match keys can still give a brief what was read from a deleted photo.
 - [#1584](https://github.com/MitchReyno/InvenTree-Importer/issues/1584) (Medium, Pre-existing): an amendment that opened a match question instead of being merged can go stale, and the question then can't be answered until Check again.
