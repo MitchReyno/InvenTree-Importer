@@ -133,6 +133,13 @@ Blocking: something a normal Research session or operator can reach that writes 
 
 - **2026-12-30T05:42+11:00, impact check before round 16.** `propose_new` was in one guide section only. The guide digests were computed again.
 
+- **Round 16**, Codex gpt-6.3-astra on `7c6c2af47`: 1 blocking, 2 not.
+  - The corrected guide line covered templates too, which have no `proposed_new` (Pre-existing). It now says null for a template or mapping.
+  - Capture also refuses a record when the batch is near its size limit, so the full-batch refusal now says only that Research can't add this one.
+  - The tool test's refusals dropped their issues (Pre-existing). They now carry them.
+
+- **2026-12-30T05:47+11:00, impact check before round 17.** Compared the guide section, line by line, with `ResearchV1`. The guide digests were computed again. Rebased onto #1611, which took migration 0115.
+
 ## Open items
 
 - \#1531 (Pre-existing): Records' company and template pickers list only what the batch has read. Left there.

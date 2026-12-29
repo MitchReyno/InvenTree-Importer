@@ -67,8 +67,8 @@ FROM (
     '- For templates, mappings and companies, the vocabulary holds only',
     '- For templates and mappings, the vocabulary holds only'
   ),
-    'When nothing fits, propose_new with why,',
-    'When nothing fits, use proposed_new with why,'
+    'When nothing fits, propose_new with why, and list the gap in config_gaps (a category, a parameter template, a company), saying it wasn''t in the batch''s vocabulary rather than that the inventory lacks it.',
+    'When nothing fits, use proposed_new with why for a category or company, and null for a template or mapping. List the gap in config_gaps, saying the batch''s vocabulary lacks it, not that the inventory does.'
   ) AS text
   FROM processing_stage_guide
   WHERE profile_id IN ('shared-vm-agent/4','native-agent/3')

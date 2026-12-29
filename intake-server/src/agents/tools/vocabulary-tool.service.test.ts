@@ -35,7 +35,15 @@ vi.mock('./session-envelope.service.ts', async (original) => ({
         return await work({} as PoolClient, { batchId: 'batch', manifest })
       } catch (error) {
         if (error instanceof ToolRefusal) {
-          return { ok: false, error: error.code, message: error.message, pending_inbox: 0 }
+          // As `refusalOutput` in session-envelope.service.ts gives it.
+          const issues = error.listIssues()
+          return {
+            ok: false,
+            error: error.code,
+            message: error.message,
+            ...(issues ? { issues } : {}),
+            pending_inbox: 0,
+          }
         }
         throw error
       }
@@ -102,6 +110,7 @@ const read = async (args: object) =>
     ok: boolean
     error?: string
     message?: string
+    issues?: object[]
     vocabulary?: { entries: { reference: { observation_id: string } }[]; total: number }
     inventree?: unknown
   }
@@ -319,7 +328,9 @@ describe('reading the vocabulary, and InvenTree with it', () => {
       { kind: 'category', search: '  ' },
       { kind: 'category', search: 'a\tb' },
     ]) {
-      assert.strictEqual((await read(args)).error, 'validation_failed', JSON.stringify(args))
+      const { error, issues } = await read(args)
+      assert.strictEqual(error, 'validation_failed', JSON.stringify(args))
+      assert.isNotEmpty(issues, JSON.stringify(args))
     }
     assert.deepEqual(held.asked, [])
   })
