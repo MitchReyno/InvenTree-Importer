@@ -2,12 +2,13 @@
 // Refuses a change to recorded contract history: a ledger may only gain entries at its end, and a
 // frozen file may not change or go once the base branch has it.
 //
+// It reads commits, so commit a change before checking it.
+//
 // Usage: node tooling/ci/check-ledgers.cjs [--comparison first-parent|merge-base]
 'use strict'
 
 const { spawnSync } = require('node:child_process')
-const { existsSync, readFileSync } = require('node:fs')
-const { join, resolve } = require('node:path')
+const { resolve } = require('node:path')
 const { isDeepStrictEqual, parseArgs } = require('node:util')
 
 const { MODES, comparisonCommit, fileAt } = require('../test-obligations/comparison.cjs')
@@ -30,14 +31,20 @@ function parseLedger(text) {
   }
 }
 
-/** The files at or under the path in the commit. */
-function filesAt(root, commit, path) {
-  const args = ['ls-tree', '-r', '-z', '--name-only', '--full-tree', commit, '--', path]
+/** The blob ID of each file at or under the path in the commit, by the file's path. */
+function blobsAt(root, commit, path) {
+  const args = ['ls-tree', '-r', '-z', '--full-tree', commit, '--', path]
   const listed = spawnSync('git', args, { cwd: root, encoding: 'utf8' })
   if (listed.status !== 0) {
     throw new Error(`git ls-tree of ${path} at ${commit} failed: ${listed.stderr.trim()}`)
   }
-  return listed.stdout.split('\0').filter((file) => file !== '')
+  const rows = listed.stdout.split('\0').filter((row) => row !== '')
+  return new Map(
+    rows.map((row) => {
+      const [details, file] = row.split('\t')
+      return [file, details.split(' ')[2]]
+    }),
+  )
 }
 
 /** The text of a file the commit lists, so one that can't be read is a fault, not an absence. */
@@ -49,21 +56,20 @@ function textAt(root, commit, path) {
   return text
 }
 
-function ledgerProblems(root, commit, path) {
-  const file = join(root, path)
-  if (!existsSync(file)) {
+function ledgerProblems(root, { base, head }, path) {
+  if (!blobsAt(root, head, path).has(path)) {
     return [`${path} is missing. Restore it: later checks compare with its entries.`]
   }
-  const entries = parseLedger(readFileSync(file, 'utf8'))
+  const entries = parseLedger(textAt(root, head, path))
   if (entries === null) {
     return [`${path} is not a JSON array.`]
   }
-  if (!filesAt(root, commit, path).includes(path)) {
+  if (!blobsAt(root, base, path).has(path)) {
     return []
   }
-  const baseEntries = parseLedger(textAt(root, commit, path))
+  const baseEntries = parseLedger(textAt(root, base, path))
   if (baseEntries === null) {
-    return [`${path} at ${commit} is not a JSON array.`]
+    return [`${path} at ${base} is not a JSON array.`]
   }
   const changed = baseEntries.findIndex((entry, index) => !isDeepStrictEqual(entry, entries[index]))
   return changed === -1
@@ -76,23 +82,24 @@ function ledgerProblems(root, commit, path) {
       ]
 }
 
-function frozenProblems(root, commit, path) {
-  if (!existsSync(join(root, path))) {
+function frozenProblems(root, { base, head }, path) {
+  const current = blobsAt(root, head, path)
+  if (current.size === 0) {
     return [`${path} is missing. Restore it: a frozen file stays as it was merged.`]
   }
-  return filesAt(root, commit, path)
-    .filter((file) => {
-      const current = join(root, file)
-      return !existsSync(current) || readFileSync(current, 'utf8') !== textAt(root, commit, file)
-    })
-    .map((file) => `${file} was edited or removed. A frozen file stays as it was merged.`)
+  return [...blobsAt(root, base, path)]
+    .filter(([file, blob]) => current.get(file) !== blob)
+    .map(([file]) => `${file} was edited or removed. A frozen file stays as it was merged.`)
 }
 
-/** What the tree at `root` changed in the history the commit holds. */
-function checkLedgers(root, commit, { ledgers = LEDGERS, frozen = FROZEN } = {}) {
+/**
+ * What the `head` commit changed in the history the `base` commit holds. Both sides are read from
+ * Git, so a link in place of a file is seen as the change it is.
+ */
+function checkLedgers(root, commits, { ledgers = LEDGERS, frozen = FROZEN } = {}) {
   return [
-    ...ledgers.flatMap((path) => ledgerProblems(root, commit, path)),
-    ...frozen.flatMap((path) => frozenProblems(root, commit, path)),
+    ...ledgers.flatMap((path) => ledgerProblems(root, commits, path)),
+    ...frozen.flatMap((path) => frozenProblems(root, commits, path)),
   ]
 }
 
@@ -108,7 +115,7 @@ function main() {
   const problems =
     commit === null
       ? [`${ref} can't be read, so the ledgers have nothing to be compared with.`]
-      : checkLedgers(root, commit)
+      : checkLedgers(root, { base: commit, head: 'HEAD' })
   for (const problem of problems) {
     process.stderr.write(`${problem}\n`)
   }

@@ -119,6 +119,10 @@ None yet.
 
 - **2026-12-29T20:05+11:00, PR-A review round 7 (1b38f4cde, Codex gpt-6.3-astra):** one blocking finding, fixed. The replay case never changed the key alone, so a receipt matched by session and text would have passed. The rule is that each part the receipt is matched on is changed alone: session, key and text now are, from tabs of every level, with no row or event added.
 
+- **2026-12-29T20:30+11:00, PR-A review round 8 (6652543e8, Codex gpt-6.3-astra):** one blocking finding, fixed. The history check read the base from Git and the head from disk, so a link to the same content passed and then failed every later pull request.
+  - **Rule.** Both sides are read the same way, from Git: frozen files by blob ID, as the plan first said, and ledgers by text. This also ends the class round 1 found in the same check, where the two sides had different ideas of "missing".
+  - **Impact check.** The script no longer reads the working tree at all (`rg -n "readFile|existsSync" tooling/ci`: no match). A change must be committed before a local run sees it, which its header says; CI always checks a commit.
+
 ## Open items
 
 - **Deferred, the lead's unreconciled uncertain writes (Low, fixture agent).** The lead's guard treats an uncertain write that committed as final, leaving an extra observation, an unused lot or an unfollowed proposal in Review. Only server-side dedupe by operation ID closes it (#388's follow-up); rounds 3 to 8 showed lead-side reconciliation cannot, so the fix is out of proportion here. Task 7.6 registers it when PR-D merges.

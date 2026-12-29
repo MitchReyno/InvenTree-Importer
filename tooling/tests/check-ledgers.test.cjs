@@ -2,7 +2,15 @@
 
 const assert = require('node:assert/strict')
 const { execFileSync } = require('node:child_process')
-const { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } = require('node:fs')
+const {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} = require('node:fs')
 const { tmpdir } = require('node:os')
 const { dirname, join, resolve } = require('node:path')
 const test = require('node:test')
@@ -35,10 +43,17 @@ function repository(t, files = {}) {
   git('config', 'user.name', 'fixture')
   git('add', '--all')
   git('commit', '--quiet', '--message', 'base')
+  git('tag', 'base')
   return root
 }
 
-const problems = (root, paths = PATHS) => checkLedgers(root, 'HEAD', paths)
+/** The problems of committing the tree as it is on top of the base. */
+function problems(root, paths = PATHS) {
+  const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' })
+  git('add', '--all')
+  git('commit', '--quiet', '--allow-empty', '--message', 'change')
+  return checkLedgers(root, { base: 'base', head: 'HEAD' }, paths)
+}
 
 test('an unchanged tree, an appended entry and an added file pass', (t) => {
   const root = repository(t)
@@ -86,16 +101,29 @@ test('a missing or unreadable ledger is refused', (t) => {
   assert.match(problems(root)[0], /is missing/)
 })
 
-test('a base file that is listed but cannot be read fails the check', (t) => {
+test('a base ledger that is listed but cannot be read fails the check', (t) => {
   const root = repository(t)
-  for (const path of [LEDGER, REQUEST]) {
-    const blob = execFileSync('git', ['rev-parse', `HEAD:${path}`], { cwd: root, encoding: 'utf8' })
-    const object = join(root, '.git/objects', blob.slice(0, 2), blob.trim().slice(2))
-    renameSync(object, `${object}.gone`)
-    assert.throws(() => problems(root), new RegExp(`${path} at HEAD can't be read`))
-    renameSync(`${object}.gone`, object)
+  const revision = ['rev-parse', `base:${LEDGER}`]
+  const blob = execFileSync('git', revision, { cwd: root, encoding: 'utf8' }).trim()
+  write(root, { [LEDGER]: [FIRST] })
+  assert.equal(problems(root).length, 1)
+  rmSync(join(root, '.git/objects', blob.slice(0, 2), blob.slice(2)), { force: true })
+  const commits = { base: 'base', head: 'HEAD' }
+  assert.throws(
+    () => checkLedgers(root, commits, PATHS),
+    new RegExp(`${LEDGER} at base can't be read`),
+  )
+})
+
+test('a link to the same content in place of a ledger, a frozen file or its directory is refused', (t) => {
+  for (const path of [LEDGER, REQUEST, CORPUS]) {
+    const root = repository(t)
+    renameSync(join(root, path), join(root, 'moved'))
+    symlinkSync(join('..', 'moved'), join(root, path))
+    const found = problems(root)
+    assert.equal(found.length, 1, path)
+    assert.ok(found[0].startsWith(path), found[0])
   }
-  assert.deepEqual(problems(root), [])
 })
 
 test('a frozen file edited in place or removed is refused', (t) => {
