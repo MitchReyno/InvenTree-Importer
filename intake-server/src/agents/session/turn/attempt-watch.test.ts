@@ -33,10 +33,12 @@ async function watched(
   const turn = new AbortController()
   const left = [...outcomes]
   const stops: ({ error: unknown } | undefined)[] = []
+  let reads = 0
   let out = 0
   let mostOut = 0
   let failingSince: number | undefined
   const read = async () => {
+    reads += 1
     out += 1
     mostOut = Math.max(mostOut, out)
     const outcome = left.shift() ?? last
@@ -80,6 +82,7 @@ async function watched(
         at,
         stopped,
         stops,
+        reads,
         mostOut,
         failingFor: at - (failingSince ?? at),
         events: logs.records.map(({ event }) => event),
@@ -121,6 +124,13 @@ describe('attempt-watch', () => {
     const seen = await watched(['veryLate'], { last: 'stalls', cancelAt: STEP_MS + 1 })
     assert.isTrue(seen.stopped)
     assert.isAtMost(seen.at - STEP_MS, LONGEST_CANCEL_MS)
+  })
+
+  test('a cancel seen by a read that answers late stops the turn without another read', async () => {
+    const seen = await watched(['late'], { last: 'stalls', cancelAt: 0 })
+    assert.deepEqual(seen.stops, [undefined])
+    assert.strictEqual(seen.reads, 1)
+    assert.isAtMost(seen.at, STEP_MS + LATE_MS + STEP_MS)
   })
 
   test('a lasting error that comes late, between two polls, still stops the turn', async () => {

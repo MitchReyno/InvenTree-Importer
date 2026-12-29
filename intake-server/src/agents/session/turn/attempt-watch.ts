@@ -16,10 +16,14 @@ class AttemptReadStalled extends IntakeError {
 /** The session's attempt as read, or no row. */
 type AttemptRead = () => Promise<readonly { state: string }[]>
 
+function isRunning(rows: Awaited<ReturnType<AttemptRead>>) {
+  return rows[0]?.state === 'running'
+}
+
 /**
  * The read, failing once it has waited `READ_LIMIT_MS`. The next call waits on a read that is still
- * out instead of starting another, so a stalled database holds one connection. An answer that came
- * too late may be from before a cancel, so it is read again; a late error is still the read's.
+ * out instead of starting another, so a stalled database holds one connection. Of what comes too late,
+ * only `running` can have changed since, so only that is read again.
  */
 function limitedRead(read: AttemptRead, signal: AbortSignal): AttemptRead {
   let out: { answer: ReturnType<AttemptRead>; late: boolean } | undefined
@@ -41,7 +45,7 @@ function limitedRead(read: AttemptRead, signal: AbortSignal): AttemptRead {
           throw new AttemptReadStalled('attempt_read_stalled')
         }
         out = undefined
-        if (!current.late) {
+        if (!current.late || !isRunning(rows)) {
           return rows
         }
       }
@@ -74,7 +78,7 @@ export async function watchAttempt(
     }
     try {
       const rows = await reads.attempt(limited)
-      if (rows && rows[0]?.state !== 'running') {
+      if (rows && !isRunning(rows)) {
         stop()
       }
     } catch (error) {
