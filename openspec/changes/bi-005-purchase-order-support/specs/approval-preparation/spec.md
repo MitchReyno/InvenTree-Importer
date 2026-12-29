@@ -56,15 +56,43 @@ A line SHALL use the supplier part this plan makes for the lot's Part, else the 
 - **WHEN** it is prepared
 - **THEN** the line uses that supplier part
 
+### Requirement: A number its Part doesn't have yet
+
+When a lot has a number, its Part has no supplier part with the order's supplier and none is planned, preparation SHALL block with `order_sku_required`, naming the number. The issue SHALL open the field that adds it to the Part, and SHALL let the operator say that the lot has no number.
+
+#### Scenario: First order from this supplier
+
+- **GIVEN** an existing Part never bought from this supplier, and a lot whose label shows its number
+- **WHEN** it is prepared
+- **THEN** it is blocked, and the issue offers to add that number as a supplier part
+
+#### Scenario: Misread label
+
+- **GIVEN** the same lot, whose number the operator says isn't one
+- **WHEN** it is prepared again
+- **THEN** the setting for lots without a number decides
+
 ### Requirement: Where a lot's supplier part number comes from
 
-A lot's number SHALL be the one the operator confirmed for it, else the one read from its evidence for the order's supplier, else the one Research gives for that supplier. Two different numbers from one of these SHALL count as unclear, never as none.
+A lot's number SHALL be the one the operator confirmed for it, else the one read from its evidence, else the one Research gives for the order's supplier. A number read with no supplier SHALL count as the order's supplier's, whether read as a supplier's, house or distributor number, and one known to be another supplier's SHALL NOT count. Of several from one source, the only one its Part has or will have there SHALL be used. Otherwise several SHALL count as unclear, never as none.
 
 #### Scenario: Read but not confirmed
 
 - **GIVEN** a lot whose label shows a cut-tape number that nobody confirmed, and a Part with only the reel's
 - **WHEN** it is prepared
 - **THEN** the lot is blocked as unclear, not put on the reel's supplier part
+
+#### Scenario: Another supplier's number
+
+- **GIVEN** a lot whose label shows a number that Records gives to another supplier
+- **WHEN** it is prepared
+- **THEN** that number isn't compared, and the lot counts as having none
+
+#### Scenario: Several numbers on one label
+
+- **GIVEN** a label with a house number and the supplier's number, and a Part that has the second
+- **WHEN** it is prepared
+- **THEN** the line uses the Part's supplier part, with nothing asked
 
 #### Scenario: Two packagings of a new Part
 
@@ -250,7 +278,7 @@ Preparation SHALL look for each lot's own reference in the order's lines. One th
 
 ### Requirement: A line someone received stops its lot
 
-Preparation SHALL block a lot with `order_line_received` when anything was received on its line, or on the line of a lot it was split or merged from. This SHALL cover every order the batch made, whatever the order's status, the receiving choice, and whether the lot is still on an order.
+Preparation SHALL block a lot with `order_line_received` when anything was received on its line, or on the line of a lot it was split or merged from. This SHALL cover every order the batch made and InvenTree still has, whatever the order's status, the receiving choice, and whether the lot is still on an order.
 
 #### Scenario: Received by hand, then the order completed
 

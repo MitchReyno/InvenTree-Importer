@@ -85,7 +85,7 @@ None.
 
 ## Impact and dependencies
 
-Contracts, the intake server's capture, review, execution and inventory modules, the test fake, and the frontend's Capture, Review and Changes pages. Migrations widen the checks on operations, record identities, conflicts and record files, and keep the lot's supplier part choice, each record file's purpose and the archive's list. No existing row becomes unreadable, no new permission is needed, and a designated server stays designated ([D1](design.md#d1-extend-plan-version-5)).
+Contracts, the intake server's capture, review, execution and inventory modules, the test fake, and the frontend's Capture, Review and Changes pages. Migrations widen the checks on operations, record identities, conflicts, recoveries and record files, and keep the lot's supplier part choice, each record file's purpose and the archive's list. No existing row becomes unreadable, no new permission is needed, and a designated server stays designated ([D1](design.md#d1-extend-plan-version-5)).
 
 ## Open decisions and assumptions
 

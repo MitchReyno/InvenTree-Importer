@@ -156,7 +156,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Outcome: The runner makes, fills, issues, receives and completes an order, and settles every lost reply.
 
-- Scope and approach: `execution/effects/`, `review/round-outcomes.service.ts`, `review/provenance` and the guides beside them. Provenance covers the order, which needs a migration for the record files' model check and an entry in the sender's record reads.
+- Scope and approach: `execution/effects/`, `review/round-outcomes.service.ts`, `review/provenance` and the guides beside them. A migration admits the new recovery kinds. Provenance covers the order, which needs a migration for the record files' model check and an entry in the sender's record reads.
 
 - Prerequisites: 4.
 

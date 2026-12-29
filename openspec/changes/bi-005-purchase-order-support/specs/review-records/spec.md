@@ -4,7 +4,7 @@
 
 ### Requirement: Which supplier part a lot was bought as
 
-When a lot on an order can't be tied to one of its Part's supplier parts, Records SHALL list those of the order's supplier with their numbers and pack sizes, and SHALL let the operator choose one for the lot. The choice SHALL count only while the lot has the same Part and number and the order the same supplier.
+When a lot on an order can't be tied to one of its Part's supplier parts, Records SHALL list those of the order's supplier with their numbers and pack sizes, and SHALL let the operator choose one for the lot, or say that it has no number. The choice SHALL count only while the lot has the same Part and number and the order the same supplier.
 
 #### Scenario: Choose the existing one
 

@@ -42,7 +42,7 @@ Order notes SHALL be created as one note on the order, once the order is confirm
 
 ### Requirement: Apply order lines
 
-Each planned line SHALL be created once, before the round's first receive, never merged into another line, and SHALL carry a reference that only this lot's line has. The order's lines SHALL be read for that reference before the create, and after a refusal or a lost or unreadable reply. Found, and equal to the plan, the line is confirmed. Not found, a refused line SHALL settle as refused and a lost one SHALL stay unknown for the operator's answer.
+Each planned line SHALL be created once, before the round's first receive, never merged, with a reference only this lot's line has. The order's lines SHALL be read for that reference before the create, and after a refusal or a lost or unreadable reply. Found, and equal to the plan, the line is confirmed, and one that differs SHALL settle as `order_line_differs`. Not found, a refused line SHALL settle as refused and a lost one SHALL stay unknown for the operator's answer.
 
 #### Scenario: Two lots of one Part
 
@@ -202,7 +202,7 @@ An order that was refused, not made or deleted SHALL rule out its note, lines, i
 
 ### Requirement: Apply the import archive
 
-Once settled, a round that wrote to an order SHALL attach one zip of the batch's evidence to it, unless the operator left it out or the order's last confirmed archive has the same list. It SHALL be sent, confirmed and tried again as a provenance file is. The same list SHALL give the same bytes. The largest files SHALL be left out until it fits InvenTree's upload limit, and the zip and the result SHALL name each one.
+Once settled, a round that wrote to an order SHALL attach one zip of the batch's evidence to it, unless the operator left it out or, just before the send, the order's last confirmed archive has the same list. It SHALL be sent, confirmed and tried again as a provenance file is. The same list SHALL give the same bytes. The largest files SHALL be left out until it fits InvenTree's upload limit, and the zip and the result SHALL name each one.
 
 #### Scenario: Unchanged evidence
 
@@ -354,7 +354,7 @@ Once a run is settled with nothing unknown, apply SHALL write a provenance file 
 
 ### Requirement: Apply provenance files beside the run
 
-A provenance file SHALL be confirmed only by its downloaded bytes. A failed or unknown one SHALL change no effect's certainty, run state, source, lot, claim or later round. It MAY be sent again, with the same bytes, only after a list of the record's newest attachments doesn't show it. "Apply attachment confirmation" and the answers for a lost create SHALL NOT apply to it. An import archive SHALL follow the same rules, apart from the order's provenance file, except that its bytes are built again for each send. When they differ from the first ones, it SHALL end as failed and not be sent.
+A provenance file SHALL be confirmed only by its downloaded bytes. A failed or unknown one SHALL change no effect's certainty, run state, source, lot, claim or later round. It MAY be sent again, with the same bytes, only after a list of the record's newest attachments doesn't show it. "Apply attachment confirmation" and the answers for a lost create SHALL NOT apply to it. An import archive SHALL follow the same rules, apart from the order's provenance file, except that its bytes are built again for each send. When they differ from the first ones, a new archive SHALL be made and sent only once a list shows that the first isn't on the order.
 
 #### Scenario: Lost reply
 
