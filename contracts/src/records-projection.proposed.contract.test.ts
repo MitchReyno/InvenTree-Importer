@@ -496,6 +496,99 @@ test('the merged identity proposes an MPN with the observed company its maker na
   })
 })
 
+describe('the maker Match names, among the companies the batch has read', () => {
+  const agreed = 'National Semiconductor'
+  /** The company a Part's proposed MPN goes under, or undefined when the operator must choose. */
+  function filled(makers: Record<number, string>, researched?: 'proposed_new' | 'supplier_only') {
+    const blank = captureWith(
+      [
+        {
+          id: crystalPart,
+          label: 'Crystal',
+          revision: '2',
+          choice: { mode: 'create', spec: { ...diodeSpec, manufacturer: null } },
+        },
+      ],
+      [agentLot(crystalLot, crystalPart, 'Crystal')],
+    )
+    const [like] = blank.observations.filter(({ model }) => model === 'company')
+    const observations = Object.entries(makers).map(([pk, label], index) => ({
+      ...like!,
+      id: id(950 + index),
+      pk,
+      label,
+      mapping: { kind: 'company' as const, manufacturer: true, supplier: false },
+    }))
+    const supplier = { ...like!, id: id(960), pk: '63', label: agreed }
+    if (researched === 'supplier_only') {
+      const mapping = { kind: 'company' as const, manufacturer: false, supplier: true }
+      observations.push({ ...supplier, mapping })
+    }
+    const maker =
+      researched === 'supplier_only'
+        ? {
+            choice: 'existing',
+            reference: {
+              observation_id: supplier.id,
+              target_context_id: supplier.target_context_id,
+              model: 'company',
+              pk: supplier.pk,
+            },
+          }
+        : { choice: 'proposed_new', name: agreed, reason: 'It may be another.' }
+    const said = { sources: [note], confidence: 'medium' }
+    const proposed = research(crystalLot, {
+      manufacturer: { company: { ...maker, ...said }, mpn: 'HC49-16', ...said },
+    })
+    const result = project({
+      capture: { ...blank, observations },
+      ...(researched
+        ? {
+            processing: processing([
+              job(700, crystalLot, 'research', [proposal(710, proposed as typeof crystalResearch)]),
+            ]),
+          }
+        : {}),
+      match: match([
+        matchLot(crystalLot, {
+          merged: [
+            { field: 'mpn', value: 'HC49-16', stage: 'examine', proposal_id: id(730) },
+            { field: 'manufacturer', value: agreed, stage: 'examine', proposal_id: id(730) },
+          ],
+        }),
+      ]),
+    })
+    const mpn = byKey(result, `part:${crystalPart}`).proposed_values?.find(
+      ({ field }) => field === 'mpn',
+    )
+    assert.strictEqual(mpn?.value, 'HC49-16')
+    const operation = mpn?.confirm?.kind === 'record' ? mpn.confirm.operation : undefined
+    const company = operation && 'company' in operation ? operation.company : undefined
+    return company && 'pk' in company ? company.pk : undefined
+  }
+
+  test('one that differs only by an ending is filled in', () => {
+    assert.strictEqual(filled({ 62: 'National Semiconductor Corporation' }), '62')
+    assert.strictEqual(filled({ 61: 'National Instruments', 62: agreed }), '62')
+  })
+
+  test('one that only starts the same is not', () => {
+    assert.isUndefined(filled({ 61: 'National Instruments' }))
+  })
+
+  test('two of the same name are left to the operator', () => {
+    assert.isUndefined(filled({ 62: agreed, 63: 'National Semiconductor Ltd' }))
+  })
+
+  test('none is, once Research calls the maker new', () => {
+    assert.isUndefined(filled({ 62: agreed }, 'proposed_new'))
+  })
+
+  test('none replaces a company Research chose that can’t be the maker', () => {
+    assert.isUndefined(filled({ 62: agreed }, 'supplier_only'))
+  })
+})
+
 test('a proposed category, manufacturer and parameter keep Research’s reasons, at full length', () => {
   const reason = 'The other crystals are here.'
   // The longest a proposal can give, which the read must still carry.

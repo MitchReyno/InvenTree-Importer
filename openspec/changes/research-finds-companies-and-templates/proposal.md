@@ -24,13 +24,13 @@ BI-087's live check showed Research proposing makers as new because the batch he
 
 ## Scope and non-goals
 
-Included: searching and reading companies, templates and category links from `read_vocabulary`; one set of limits for all kinds; Research's instructions.
+Included: searching and reading companies, templates and category links from `read_vocabulary`; one set of limits for all kinds; Research's instructions; and a stricter rule for the maker Records fills in from Match, now that batches hold more companies.
 
 Not included:
 
 - any write to InvenTree, or a record created without the operator choosing it;
 - the app choosing between close matches;
-- a mark in Review for a new company that wasn't checked, as a new category has. The agent's reason says so, and preparation still blocks a name InvenTree already has;
+- a mark in Review for a new company that wasn't checked, as a new category has. The agent's reason says so. Preparation catches some second companies of one name, not all;
 - Records' pickers (#1531).
 
 ## Reuse and dependency assessment
@@ -46,6 +46,7 @@ None.
 ### Modified capabilities
 
 - `processing-agent-sessions`: Research looks companies, templates and category links up in InvenTree.
+- `review-records`: a maker is filled from Match's merged identity only by its name.
 
 ## Impact and dependencies
 

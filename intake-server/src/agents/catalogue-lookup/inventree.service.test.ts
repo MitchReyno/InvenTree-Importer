@@ -67,6 +67,16 @@ describe('searching InvenTree for a company', () => {
     assert.strictEqual(found.total, 240)
   })
 
+  test('a name longer than an answer holds makes the search unusable', async () => {
+    const named = (length: number) =>
+      companies({ Zilog: { rows: [company(1, 'Z'.repeat(length))] } })
+    assert.strictEqual((await named(256).search('Zilog')).matches.length, 1)
+    const failed = await named(257)
+      .search('Zilog')
+      .catch((error: Error) => error)
+    assert.propertyVal(failed, 'message', 'company_search_unavailable')
+  })
+
   test('either search failing is an error, never fewer matches', async () => {
     const { search } = companies({ 'Acme Ltd': { rows: [company(1, 'Acme Ltd')] }, acme: null })
     const failed = await search('Acme Ltd').catch((error: Error) => error)
