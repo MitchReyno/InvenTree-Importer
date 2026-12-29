@@ -73,6 +73,8 @@ Recorded on 2026-12-29 from the local InvenTree 1.7.8, on records made for it an
 
 - **An order with over 100 lines.** The app takes a list as complete only when one page holds it all. An order kept open over many rounds could pass that. Task 4 decides how a lot's line is then found, for instance by searching for its key, or stops the lot.
 - **An order's own provenance file.** The transport sends an order's file, and the database doesn't yet allow a record file on an order. Task 5 widens that check.
+- **Pre-existing, #1603:** an issue about a new category, template or manufacturer can name a lot whose Part is already made. Found in PR-C's review, which fixed the same for suppliers.
+- **Introduced, #1378:** its case, a new supplier InvenTree already has, can now also be reached through a Part. Its own fix waits for PR-C.
 
 ## Review rounds
 
@@ -140,3 +142,5 @@ Recorded on 2026-12-29 from the local InvenTree 1.7.8, on records made for it an
 - The issue for a supplier that can't be used again could name a lot whose Part an earlier round had already made. It now names the first lot that needs the supplier, by the same rule as the one for a deleted record.
 - `effects.md` still said stock waits for every reused supplier.
 - That issue had no link. It opens the Part that chose the supplier.
+
+**Round 3 (`93eb56a28`, the same reviewer).** Nothing new.

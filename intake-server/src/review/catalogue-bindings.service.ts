@@ -132,6 +132,7 @@ export function partCategoryPk(
 }
 
 /** The first selected lot that uses each draft, which its preparation issues name. */
+// TODO(#1603): this can be a lot whose Part is already made and needs nothing from the draft.
 export function lotOfDraft(material: Pick<ManualMaterial, 'catalogue'>, draftId: string) {
   return material.catalogue.find(({ record }) => record.draftId === draftId)!.lotIds[0]!
 }
