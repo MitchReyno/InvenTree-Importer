@@ -1,5 +1,6 @@
 import type { PoolClient } from 'pg'
 import type { CaptureObservationDto } from '@invimport/contracts'
+import { validate } from '@invimport/contracts'
 import { testId } from '@invimport/contracts/testing'
 import { beforeEach, assert, describe, test, vi } from 'vitest'
 import type { SettledLookup } from '#/agents/catalogue-lookup/ask.service.ts'
@@ -28,17 +29,26 @@ vi.mock('./session-envelope.service.ts', async (original) => ({
     _options: unknown,
     work: (client: PoolClient, principal: unknown) => Promise<unknown>,
   ) => {
-    try {
-      const manifest = { schema_version: 'bench-intake-input/7', stage: held.stage }
-      return { result: await work({} as PoolClient, { batchId: 'batch', manifest }) }
-    } catch (error) {
-      if (error instanceof ToolRefusal) {
-        return { result: { ok: false, error: error.code, message: error.message } }
+    const answer = async () => {
+      try {
+        const manifest = { schema_version: 'bench-intake-input/7', stage: held.stage }
+        return await work({} as PoolClient, { batchId: 'batch', manifest })
+      } catch (error) {
+        if (error instanceof ToolRefusal) {
+          return { ok: false, error: error.code, message: error.message, pending_inbox: 0 }
+        }
+        throw error
       }
-      throw error
     }
+    const result = await answer()
+    validate('SessionToolResult', result)
+    return { result }
   },
-  ok: async (_client: unknown, _principal: unknown, extra: object = {}) => ({ ok: true, ...extra }),
+  ok: async (_client: unknown, _principal: unknown, extra: object = {}) => ({
+    ok: true,
+    pending_inbox: 0,
+    ...extra,
+  }),
 }))
 vi.mock('#/capture/capture.service.ts', async (original) => ({
   ...(await original<object>()),
