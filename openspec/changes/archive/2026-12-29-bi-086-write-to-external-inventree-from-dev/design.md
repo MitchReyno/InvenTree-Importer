@@ -105,7 +105,7 @@ An app instance that breaks is thrown away, and the server is designated again f
 
 - **Before regular use.** These are safe to leave only while the app's data is disposable. Mitch says when that ends, and a change planned then owns them:
   - `pnpm inventree:dev reset --database-server` and `pnpm dev:wipe-batches` delete the record of what was written.
-  - [Database contents](../../../AGENTS.md#database-contents) lets a migration drop old rows.
+  - [Database contents](../../../../AGENTS.md#database-contents) lets a migration drop old rows.
   - There is no usable backup of the app's data.
   - A crash during a run leaves the runner's writer claim behind, or a half-written gate file ([#607](https://github.com/MitchReyno/InvenTree-Importer/issues/607), pre-existing), and nothing releases it. Runs stay blocked for that app instance.
 - **Later plan versions.** A designated deployment keeps the plan version it was made with. A later `bench-effects-plan/6` needs a new app instance, which is fine while data is disposable.
