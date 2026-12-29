@@ -262,6 +262,15 @@ describe('reading the vocabulary, and InvenTree with it', () => {
     assert.strictEqual((await read({ kind: 'category', pk: '2' })).error, 'capacity_reached')
   })
 
+  test('a match whose reference can’t be got is still to be named', async () => {
+    for (const state of ['full', 'unavailable', 'expired'] as const) {
+      held.settled = lookup({ state })
+      assert.match((await read({ kind: 'company', pk: '7' })).message!, /name it in your reason/)
+    }
+    held.limited = true
+    assert.match((await read({ kind: 'company', pk: '7' })).message!, /name it in your reason/)
+  })
+
   test('a call InvenTree can’t take is refused before it is asked', async () => {
     for (const args of [
       { pk: '1' },

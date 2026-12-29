@@ -100,6 +100,13 @@ Blocking: something a normal Research session or operator can reach that writes 
 
 - **2026-12-30T05:06+11:00, impact check before round 11.** The strict read has two callers, a category and a company asked for by ID. No list or search uses it: companies are searched through Match's list, which reads no ID.
 
+- **Round 11**, Codex gpt-6.3-astra on `f09513498`, after a rebase onto `cf4d0282c`: 2 blocking, 1 not.
+  - The guide said never to propose a found company as new, while a failed read, a full batch or a spent limit said to. Both now say the same: propose it as new only without a reference, and name the match in the reason.
+  - Two lookups at once is per web process, and processes can overlap in a restart (Pre-existing). The design now says so.
+  - The wide company test held 61 rows of a 100-row page. It now fills the page.
+
+- **2026-12-30T05:16+11:00, impact check before round 12.** The guide text changed in migration 0116, so both profiles' guide digests did too, computed from migrated rows. The section is 1896 of 1900 bytes, so task 2 needs a section of its own. The three refusals share one sentence.
+
 ## Open items
 
 - \#1531 (Pre-existing): Records' company and template pickers list only what the batch has read. Left there.
