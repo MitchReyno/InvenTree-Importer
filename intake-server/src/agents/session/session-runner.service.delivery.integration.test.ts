@@ -162,13 +162,14 @@ describe('session-runner deliveries', () => {
   })
 
   test('a cancelled turn whose state can’t be read is given and acknowledges nothing more', async (t) => {
-    captureLogs(t)
+    const logs = captureLogs(t)
     await withQueuedLead(t, async ({ turn, cancel, acked, failures }) => {
       const after: unknown[] = []
       const unreadable = Array.from({ length: 100 }, () => '57014')
       const settled = await turn(
         async (given, context) => {
           given.onDelivered((await given.nextDelivery())!.seq)
+          await logged(logs, 'session_attempt_read_retrying')
           await cancel()
           after.push(await given.nextDelivery())
           context.signal.throwIfAborted()

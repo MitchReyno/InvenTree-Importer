@@ -298,12 +298,18 @@ function faultyPool(pool: Pool, next: (statement: string) => CallFault): Pool {
     const client = await call('connect', () => pool.connect())
     const query = client.query.bind(client) as (...given: unknown[]) => Promise<unknown>
     const faulty = {
-      query: (...given: unknown[]) => call(String(given[0]), () => query(...given)),
+      query: (...given: unknown[]) => {
+        const text = (given[0] as { text?: string }).text ?? String(given[0])
+        return call(text, () => query(...given))
+      },
     }
     return Object.assign(Object.create(client), faulty) as PoolClient
   }
   return { connect } as unknown as Pool
 }
+
+/** Whether a statement selects inbox items, for either kind of session. */
+const selectsItems = (statement: string) => /^select .* from "agent_session_inbox"/s.test(statement)
 
 describe('lot-delivery.service', () => {
   describe('what a group is told', () => {
@@ -539,7 +545,7 @@ describe('lot-delivery.service', () => {
                 if (statement === 'ROLLBACK') {
                   return 'none'
                 }
-                lateReads += ends ? 1 : 0
+                lateReads += ends || (cancelled && selectsItems(statement)) ? 1 : 0
                 const { fault, arrives } = left.shift() ?? { fault: 'none', arrives: undefined }
                 if (arrives) {
                   arrive(arrives as keyof typeof lanes)
@@ -701,13 +707,26 @@ describe('lot-delivery.service', () => {
 
     test('a turn whose attempt was cancelled is given nothing', async () => {
       const { add, cancel, pool, released } = await world()
-      add(FIRST.job)
+      let selected = 0
+      const counting = faultyPool(pool, (statement) => {
+        selected += selectsItems(statement) ? 1 : 0
+        return 'none'
+      })
+      const next = (session: DeliverySession) =>
+        nextTurnDelivery(counting, session, new TurnDeliveries())
+      for (const session of [ownSession, groupSession]) {
+        add(FIRST.job)
+        selected = 0
+        await next(session)
+        assert.isAbove(selected, 0, 'a running turn’s items are read')
+      }
+      released.length = 0
+      selected = 0
       cancel()
       for (const session of [ownSession, groupSession]) {
-        await expect(nextTurnDelivery(pool, session, new TurnDeliveries())).rejects.toBeInstanceOf(
-          TurnAttemptNotRunning,
-        )
+        await expect(next(session)).rejects.toBeInstanceOf(TurnAttemptNotRunning)
       }
+      assert.strictEqual(selected, 0)
       assert.lengthOf(released, 0)
     })
 
