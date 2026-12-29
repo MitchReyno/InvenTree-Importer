@@ -33,11 +33,11 @@ Rejected: a limit for each kind. Their sum, not any one of them, is what would u
 
 InvenTree misses a company when the search holds a word its name doesn't. So the server also searches for the name without its trade and legal endings, using the list Match compares makers with (`companyWords`). The answer lists the matches for the whole name, then those from the shorter one, with names that agree first. If either read fails, the search counts as not made.
 
-A match says when InvenTree doesn't have it set up as a manufacturer. It can still be cited: Review then says its role is wrong, which is better than a second company of the same name.
+A match says when InvenTree doesn't have it set up as a manufacturer. It can still be cited, which is better than a second company of the same name. `assessCatalogue` decides what a citation can fill, from the record as the batch read it, and this change leaves that alone.
 
-The instructions tell Research to check a differently named match against a source. When it can't tell, it reads the match in, proposes its own name as new and names the other in its reason. The operator chooses, with the reason to go by. Records' own suggestion (`likelyMatch`) works from names alone, so it may show another company or none, and its picker offers only companies set up for the role.
+The instructions tell Research to check a differently named match against a source. When it can't tell, it reads the match in, proposes its own name as new and names the other in its reason. The operator chooses, with the reason to go by. Records' own suggestion and picker are unchanged, and don't use that reason.
 
-More companies in a batch also reach the rule that fills a Part's maker from Match's merged identity. That rule took the first company Match's loose comparison agreed with, for which "National Semiconductor" agrees with "National Instruments" once its ending is dropped. It now fills nothing once any current Research output about the Part or its lots gives a maker, whether new or one that can't be used, and otherwise needs one company whose name differs only by such endings (`sameCompanyName`). Which of several Research outputs Records shows is unchanged (#1609).
+More companies in a batch also reach the rule that fills a Part's maker from Match's merged identity. That rule took the first company Match's loose comparison agreed with, for which "National Semiconductor" agrees with "National Instruments" once its ending is dropped. It now fills nothing once any current `research/1` about the Part or its lots gives a maker, whether new or one that can't be used. A maker Research names in an identity amendment is part of the merged identity, so it is what the rule fills from. Otherwise it needs one company whose name differs only by such endings (`sameCompanyName`). Which of several Research outputs Records shows is unchanged (#1609).
 
 Rejected: the server marking a best match. Two makers can share a first word ("National Instruments"), and the agent has the sources to tell them apart.
 
@@ -45,7 +45,7 @@ Rejected: the server marking a best match. Two makers can share a first word ("N
 
 A parameter cites a template and its link to the Part's exact category. So `kind: category_parameter` with `category` lists the links InvenTree has for that category, each with its template's name, units and whether it can be used on a Part. Reading a link by its `pk` saves the link with its template, in one Capture command under the lookup's own key. Under the batch lock the command leaves out a template the batch already holds, counts what is left against the limit, and saves all of it or none. So a full batch, a restart or an operator's read in between never leaves half a pair. When the batch holds a link but not its template, only the template is read. The answer returns both references.
 
-`kind: parameter_template` searches templates by name, for one the category doesn't link. It is cited with no link, and Review treats it as it does today: it offers to add the link where the deployment can create catalogue records and the Part has a spec, and otherwise says the link is missing.
+`kind: parameter_template` searches templates by name, for one the category doesn't link. It is cited with no link, which `research/1` already allows, and Records handles it as it does now.
 
 Links of a parent category aren't used: `assessCatalogue` needs the exact category.
 
@@ -85,5 +85,6 @@ A migration in each delivery renames or extends the lookup's table and replaces 
 - **Research may ignore the instructions.** The outcome is then today's: a new company the operator checks. Preparation doesn't catch every second company of one name (`catalogue-clashes.ts` has its rule).
 - **A maker under an unrelated name.** "TI" isn't found by "Texas Instruments". The instructions ask for a second search with other names.
 - **A short name lists many companies.** "ON Semiconductor" is also searched as "on". Agreeing names come first and the total shows the list is partial.
+- **A held record can be out of date.** A search shows InvenTree's current role for a company, but the batch keeps the role it read, as it keeps a category's. If someone changes the role in between, the two differ, and Records goes by the batch's.
 - **No mark in Review for an unchecked company.** The operator sees the agent's reason only.
 - Open decisions: none.

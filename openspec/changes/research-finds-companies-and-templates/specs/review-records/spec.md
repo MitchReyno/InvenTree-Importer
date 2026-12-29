@@ -2,11 +2,11 @@
 
 ## ADDED Requirements
 
-### Requirement: Match fills a maker only by its name, and only when Research gives none
+### Requirement: Match fills a maker only by its name, and only when no catalogue proposal gives one
 
 Records SHALL fill a Part's manufacturer from its lots' merged identity only when both hold:
 
-- no current Research output about the Part or its lots gives a manufacturer, whether existing or new;
+- no current `research/1` proposal about the Part or its lots gives a manufacturer, whether existing or new. A maker in an identity amendment is part of the merged identity instead;
 - exactly one manufacturer the batch has read has the merged identity's name, apart from trade and legal endings such as "Corporation".
 
 Otherwise Match SHALL fill none.

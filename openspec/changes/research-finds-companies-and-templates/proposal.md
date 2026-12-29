@@ -15,7 +15,7 @@ Afterwards Research searches InvenTree for these records as it already does for 
 ## Current behavior and evidence
 
 - `read_vocabulary` asks InvenTree only when `kind` is `category` (`agents/tools/vocabulary-tool.service.ts`). Research's pack and guide say the rest of the vocabulary is only what the batch has looked up.
-- A parameter on a Part needs a template and that template's link to exactly the Part's category (`assessCatalogue`, `contracts/src/catalogue-assessment.ts`). With a template but no link, Review offers the link as a draft where the deployment can create catalogue records and the Part has a spec, and otherwise says the link is missing.
+- A parameter on a Part needs a template and that template's link to exactly the Part's category (`assessCatalogue`, `contracts/src/catalogue-assessment.ts`). A template cited with no link can't fill a parameter as it stands.
 - InvenTree's company search needs every word to appear, in the name, description, website or tax ID (`company/api.py`, 1.7.8). "National Semiconductor Corporation" therefore doesn't find "National Semiconductor".
 - Records already suggests a likely match for a proposed company, but only among companies the batch has read (`likelyMatch`, `contracts/src/records-projection.ts`).
 - The transport already allows every read this needs: Match and preparation use `list_companies`, `search_parameter_templates`, `list_category_parameters` and the detail reads.
