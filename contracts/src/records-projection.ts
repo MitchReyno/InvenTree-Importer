@@ -1053,6 +1053,7 @@ export function projectRecords({
     }
     const own = part.choice.spec
     const lead = partLeadLot(capture, part.id)
+    // TODO(#1567): without them, a value only an agent gave has no record, even one a round made.
     if (!lead || !match || !processing) {
       specs.set(part.id, own)
       shownSpecs.set(part.id, own)

@@ -21,7 +21,7 @@ export function recordRoundText(made: RecordRoundDto) {
     case 'kept':
       return `You kept the one ${round.toLowerCase()} left in InvenTree${named}.`
     case 'gone':
-      return `${round} sent this to InvenTree, and it has been deleted there since.`
+      return `${round} sent this to InvenTree, and it, or the Part it was for, has been deleted there since.`
     case 'unknown':
       return `${round} may have made this in InvenTree, but hasn’t confirmed it. Check that round before preparing again.`
   }

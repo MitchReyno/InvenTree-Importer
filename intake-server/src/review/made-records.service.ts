@@ -50,6 +50,7 @@ function stepsOfPart(plan: EffectsPlan, subjectId: string): { key: string; recor
 /** What its round did with a new record, once InvenTree may have it. */
 function recordRound(state: SupportedState, { ref }: Round): MadeRecord['round'] | null {
   // InvenTree deletes what a Part has with it.
+  // TODO(#1566): a deletion only a later round found isn't known here.
   const outcome = state.parentDeleted ? 'gone' : outcomeOf(state)
   if (outcome === 'waiting' || outcome === 'not_made') {
     return null
