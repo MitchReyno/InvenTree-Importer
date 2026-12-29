@@ -105,13 +105,20 @@ export function selectAckedSeqText(client: PoolClient, jobId: string) {
   )
 }
 
-/** The keys of a lineage's items that start with this prefix. */
-export function selectKeysStarting(client: PoolClient, lineageId: string, prefix: string) {
-  return client.query<{ key: string }>(
-    `SELECT i.idempotency_key AS key FROM public.agent_session_inbox i
-     WHERE i.session_lineage_id=$1 AND starts_with(i.idempotency_key,$2)
-     ORDER BY i.seq`,
-    [lineageId, prefix],
+/** The proposals that items of these lineages under a key like one of these call stale, and why. */
+export function selectToldStale(
+  client: PoolClient,
+  lineageIds: readonly string[],
+  keys: readonly string[],
+) {
+  return client.query<{ id: string; reason: string }>(
+    `SELECT change->>'proposal_id' AS id, change->>'reason' AS reason
+     FROM public.agent_session_inbox i
+     CROSS JOIN LATERAL jsonb_array_elements(i.payload->'changes') change
+     WHERE i.session_lineage_id=ANY($1::uuid[]) AND i.idempotency_key LIKE ANY($2::text[])
+       AND change->>'kind'='proposal' AND change->>'state'='stale'
+     ORDER BY i.session_lineage_id, i.seq`,
+    [[...lineageIds], [...keys]],
   )
 }
 

@@ -18,10 +18,18 @@ const FIELDS: Record<Dropped['fields'][number], string> = {
   match_notes: 'notes for matching',
 }
 
+/** The part it named, as its summary may not say. */
+function identifiers({ mpn, manufacturer }: NonNullable<Dropped['proposal']>) {
+  return [mpn && `MPN ${mpn}`, manufacturer && `manufacturer ${manufacturer}`]
+    .filter(Boolean)
+    .join(', ')
+}
+
 /** What it said or, where that is withheld, the fields it gave and why it is. */
 function amendmentText({ proposal, withheld, fields }: Dropped) {
   if (proposal) {
-    return proposal.summary
+    const named = identifiers(proposal)
+    return named ? `${proposal.summary} (${named})` : proposal.summary
   }
   const named = fields.map((field) => FIELDS[field]).join(', ')
   return `An amendment to ${named || 'the identity'}. ${WITHHELD[withheld ?? 'evidence_unchecked']}`

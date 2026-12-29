@@ -1,11 +1,16 @@
 import type { PoolClient } from 'pg'
 import { type MatchIdentityDto, type ResearchIdentityV1Dto } from '@invimport/contracts'
-import { lineageLive, revisionSent, toldAbout } from '#/agents/tools/inbox.service.ts'
+import { lineageLive, revisionSent, toldStale } from '#/agents/tools/inbox.service.ts'
 import { batchRevision } from '#/capture/reads.service.ts'
 import { restingOnRemoved } from '#/processing/brief/brief-removal.service.ts'
 import { notifyRevision, staleChanges } from '#/processing/currentness.service.ts'
 import type { StaleReason } from '#/processing/model.ts'
-import { leadJobOfBatch, researchJobOfLot, staleReasons } from '#/processing/reads.service.ts'
+import {
+  leadJobOfBatch,
+  researchJobOfLot,
+  researchJobsOfLots,
+  staleReasons,
+} from '#/processing/reads.service.ts'
 import { staleAmendments } from './amendment-currentness.service.ts'
 import { amendedFields, identityProposals } from './identity.service.ts'
 import { selectSearchedAmendments } from './searches.repository.ts'
@@ -154,29 +159,24 @@ export interface DroppedAmendment {
 
 /**
  * The stale amendments of these lots that no longer count: those merged into their identities as
- * they are based now, dropped already or about to be, in the order they were merged, and those this
- * stage's sessions were told of under an earlier base, which a session that starts now wasn't.
+ * they are based now, dropped already or about to be, in the order they were merged, and those
+ * dropped under an earlier base. The latter are the ones any session was told of, since one that
+ * starts later wasn't. Each keeps the reason that was told, whatever happens to its evidence later.
  */
 export async function droppedAmendments(
   client: PoolClient,
   batchId: string,
   lotIds: readonly string[],
-  stage: 'research' | 'examine',
 ): Promise<DroppedAmendment[]> {
   if (!lotIds.length) {
     return []
   }
   const searched = await selectSearchedAmendments(client, lotIds)
-  const ids = new Set(searched.rows.map(({ id }) => id))
-  // A Research brief is of one lot.
-  const jobs =
-    stage === 'examine'
-      ? await leadJobOfBatch(client, batchId)
-      : await researchJobOfLot(client, lotIds[0])
-  for (const { id } of jobs.rows) {
-    const told = await toldAbout(client, id, `${TOLD[stage]}:`)
-    told.forEach((amendment) => ids.add(amendment))
-  }
+  const lead = await leadJobOfBatch(client, batchId)
+  const research = await researchJobsOfLots(client, lotIds)
+  const lineages = [...lead.rows, ...research.rows].map(({ id }) => id)
+  const told = await toldStale(client, lineages, Object.values(TOLD))
+  const ids = new Set([...searched.rows.map(({ id }) => id), ...told.keys()])
   const stale = await staleAmendments(client, [...ids])
   if (!stale.length) {
     return []
@@ -188,7 +188,7 @@ export async function droppedAmendments(
     .map(({ id, value }) => ({
       lotId: value.subject_id,
       proposalId: id,
-      reason: reasons.get(id)!,
+      reason: told.get(id) ?? reasons.get(id)!,
       value,
     }))
 }

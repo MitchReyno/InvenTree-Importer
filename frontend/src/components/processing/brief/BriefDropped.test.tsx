@@ -18,7 +18,7 @@ const dropped: Dropped = {
   proposal: {
     schema_version: 'research-identity/1',
     subject_id: H.lot,
-    summary: 'The reel is a 1N4148W-7-F',
+    summary: 'Read the reel’s label',
     sources: [citedPhoto],
     relies_on: { fields: ['identity', 'research'], sources: [citedPhoto] },
     resolution: 'resolved',
@@ -53,7 +53,7 @@ test('an amendment the identity lost shows what it said, or which fields it gave
 
   expect(screen.getByRole('list', { name: 'No longer in the identity' })).toBeVisible()
   expect(screen.getAllByRole('listitem').map((row) => row.textContent)).toEqual([
-    'This lot · The reel is a 1N4148W-7-F · stale because an answer changed what it relied on',
+    'This lot · Read the reel’s label (MPN 1N4148W-7-F) · stale because an answer changed what it relied on',
     'This lot · An amendment to MPN. What it said is left out because its evidence was deleted · stale because evidence it cited left the lot',
     'Packet B · An amendment to MPN, manufacturer. What it said is left out because its evidence couldn’t be fully checked · stale because the lot was regrouped',
   ])

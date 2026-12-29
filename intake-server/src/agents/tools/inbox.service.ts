@@ -11,7 +11,7 @@ import {
 import { canonicalRecord } from '@invimport/contracts/json'
 import { transaction } from '#/db/database.ts'
 import { appendEvent } from '#/db/authority.ts'
-import { fail } from '#/processing/model.ts'
+import { fail, type StaleReason } from '#/processing/model.ts'
 import type { CaptureBinding } from '#/capture/model.ts'
 import { applyAcknowledgedModes } from '#/processing/match/modes.service.ts'
 import { lockBatchShared } from '#/capture/reads.service.ts'
@@ -31,7 +31,7 @@ import {
   selectDeliverableItems,
   selectInboxItem,
   selectItemByKey,
-  selectKeysStarting,
+  selectToldStale,
   selectLastSeq,
   selectLineageBatch,
   selectLineageLive,
@@ -194,10 +194,15 @@ export async function revisionSent(client: PoolClient, lineageId: string, idempo
   return false
 }
 
-/** What a lineage's items keyed `<prefix><id>`, whole or in parts, are about, in order. */
-export async function toldAbout(client: PoolClient, lineageId: string, prefix: string) {
-  const { rows } = await selectKeysStarting(client, lineageId, prefix)
-  return [...new Set(rows.map(({ key }) => key.slice(prefix.length).split(':')[0]))]
+/** What items of these lineages keyed `<prefix>:<id>` called stale, with the reason told. */
+export async function toldStale(
+  client: PoolClient,
+  lineageIds: readonly string[],
+  prefixes: readonly string[],
+) {
+  const keys = prefixes.map((prefix) => `${prefix}:%`)
+  const { rows } = await selectToldStale(client, lineageIds, keys)
+  return new Map(rows.map(({ id, reason }) => [id, reason as StaleReason]))
 }
 
 /** Whether the lineage has a session to tell, or a lot job one will claim. */

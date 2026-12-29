@@ -24,6 +24,7 @@ import {
   selectJobCurrentAttempt,
   selectLeadJobOfBatch,
   selectResearchJobOfLot,
+  selectResearchJobsOfLots,
   selectJobStages,
   selectBatchJobAttempts,
   selectBatchSessionSummaries,
@@ -255,6 +256,10 @@ export function leadJobOfBatch(client: PoolClient, batchId: string) {
 
 export function researchJobOfLot(client: PoolClient, lotId: string) {
   return selectResearchJobOfLot(client, lotId)
+}
+
+export function researchJobsOfLots(client: PoolClient, lotIds: readonly string[]) {
+  return selectResearchJobsOfLots(client, lotIds)
 }
 
 /** Why each of these proposals went stale; one with no stale row isn't named. */

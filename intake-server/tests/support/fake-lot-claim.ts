@@ -135,17 +135,20 @@ export function fakeLotClaim({
       ...routes,
       // `selectSearchedAmendments`: Research never amended these lots
       { match: 'SELECT m.lot_id, merged.id FROM public.processing_match m', reply: () => [] },
-      // `selectResearchJobOfLot`, and `selectKeysStarting`: no drop was told
+      // `selectResearchJobsOfLots`, and `selectToldStale`: no drop was told
       {
-        match: "SELECT id FROM public.processing_job WHERE subject_id=$1 AND stage='research'",
-        reply: ([lot]) => work.find('processing_job', { subject_id: lot, stage: 'research' }),
+        match: 'SELECT id FROM public.processing_job WHERE subject_id=ANY($1::uuid[])',
+        reply: ([lots]) =>
+          (lots as string[]).flatMap((lot) =>
+            work.find('processing_job', { subject_id: lot, stage: 'research' }),
+          ),
       },
       // `selectLeadJobOfBatch`
       {
         match: "SELECT id FROM public.processing_job WHERE batch_id=$1 AND stage='examine' LIMIT 1",
         reply: ([batch]) => work.find('processing_job', { batch_id: batch, stage: 'examine' }),
       },
-      { match: 'SELECT i.idempotency_key AS key', reply: () => [] },
+      { match: "SELECT change->>'proposal_id' AS id", reply: () => [] },
       // `selectUnclaimedBatchStages`
       {
         match: 'SELECT j.batch_id, j.stage FROM public.processing_job j',

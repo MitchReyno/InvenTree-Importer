@@ -338,7 +338,6 @@ export async function readBriefFacts(
           client,
           snapshot.id,
           matches.map((match) => match.lot_id),
-          scope.stage,
         )
   return {
     matches,
