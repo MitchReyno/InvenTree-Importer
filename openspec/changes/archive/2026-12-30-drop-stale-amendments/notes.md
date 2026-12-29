@@ -69,7 +69,7 @@ None.
 
 - **PR-Z round 1 (`daf3c391f`), all Introduced and fixed:** the sentence added while syncing, that a replaced identity tells no drop, also covered an identity from Examine that replaces nothing because the operator's correction stands. The spec put the unread notice in the brief, and it is in the inbox. The two fixtures were still briefs the server can't give: one had no Match entry or values, the other listed another lot in a Research brief. How a brief names a lot, written twice, is now one function with its own test.
 
-- **PR-Z round 2 (`9310fb112`), in the spec, Introduced and fixed:** the scenario for a waiting amendment didn't say that the drop has to change what the identity says. The next scenario covers a drop that doesn't.
+- **PR-Z round 2 (`9310fb112`), in the spec, Introduced and fixed:** the scenario for a waiting amendment didn't say that the drop has to change what the identity says. The next scenario covers a drop that doesn't. Four more were in the feature test's brief, all fixed: Match's generation and merged fields, the values' references, the time it was queued, and a photo's second observation. As both rounds found ways that one hand-written brief differs from the server's, the coordinator narrowed the bar for a fixture on 2026-12-30: it blocks only if it breaks the contract, counts its sections wrongly or could hide a display defect.
 
 ## Open items
 

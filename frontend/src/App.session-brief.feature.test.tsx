@@ -1,7 +1,7 @@
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, expect, test } from 'vitest'
-import type { BriefEntryDto } from '@invimport/contracts'
+import { valueRef, type BriefEntryDto } from '@invimport/contracts'
 import {
   captureLot,
   captureSnapshot,
@@ -16,6 +16,8 @@ import { matchLot, matchOutcome } from './test/match'
 import { builtinModelCatalog } from './test/model-catalog'
 import { render } from './test/render'
 import {
+  at,
+  attemptHeader,
   briefRef,
   citedPhoto,
   H,
@@ -69,21 +71,37 @@ const lotMatch: BriefEntryDto = {
   match: matchLot({
     lot_id: H.lot,
     identity: { kind: 'examine', proposal_id: H.proposal },
+    // Examine's search, one as each amendment was merged, then one without both.
+    identity_revision: '4',
+    generation: '4',
+    settled_generation: '4',
+    merged: [
+      { field: 'mpn', value: 'ATmega328P-AU', stage: 'examine', proposal_id: H.proposal },
+      { field: 'manufacturer', value: 'Microchip', stage: 'examine', proposal_id: H.proposal },
+    ],
     keys: [{ kind: 'mpn', mpn: 'ATmega328P-AU', manufacturer: 'Microchip' }],
     outcome: matchOutcome({ lot_id: H.lot }),
   }),
 }
-const blank = { value: null, from: null, used: 'blank' as const, ref: 'c'.repeat(64) }
+
+function blank<F extends Parameters<typeof valueRef>[1]>(field: F) {
+  return {
+    field,
+    value: null,
+    from: null,
+    used: 'blank' as const,
+    ref: valueRef(H.lot, field, null),
+  }
+}
+
 const values: BriefEntryDto = {
   kind: 'values',
   lot_id: H.lot,
-  values: [
-    { ...blank, field: 'quantity' },
-    { ...blank, field: 'packaging' },
-    { ...blank, field: 'date_code' },
-    { ...blank, field: 'condition' },
-  ],
+  values: [blank('quantity'), blank('packaging'), blank('date_code'), blank('condition')],
 }
+
+/** After the answer and the correction the brief holds. */
+const QUEUED = 4
 
 /** A Research brief whose lot lost both, each entry in its section and counted there. */
 function briefWithDropped() {
@@ -91,7 +109,7 @@ function briefWithDropped() {
     entry.kind === 'identity' ? [lotMatch, given, withheld, entry, values] : [entry],
   )
   const added: Record<string, number> = { match: 3, identity: 1 }
-  const read = historyBrief(entries)
+  const read = historyBrief(entries, { minute: QUEUED })
   const sections = read.brief.sections.map(({ name, count }) => ({
     name,
     count: count + (added[name] ?? 0),
@@ -127,7 +145,8 @@ function researchedServer() {
   )
   server.on('GET /api/v1/batches/{id}/processing/{jobId}/history', () =>
     sessionHistory([status(1, 5, 'Reading the brief')], {
-      briefs: [{ ...briefRef(), sections: brief.brief.sections }],
+      attempts: [attemptHeader({ queued_at: at(QUEUED) })],
+      briefs: [{ ...briefRef(H.attempt, QUEUED), sections: brief.brief.sections }],
     }),
   )
   server.on('GET /api/v1/batches/{id}/processing/{jobId}/attempts/{attemptId}/brief', () => brief)
