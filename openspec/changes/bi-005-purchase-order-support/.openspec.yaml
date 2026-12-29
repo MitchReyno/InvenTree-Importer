@@ -3,11 +3,13 @@ created: 2026-11-04
 x-planning:
   type: Feature
   priority: Unassessed
-  size: Unknown
-  decision: Proposed
-  conditions: Unknown — compatibility and execution support need assessment;
-    BI-003 prepares the planned UI, while actual PO operations remain
-    unsupported.
+  size: L
+  decision: Planned
+  prerequisites:
+    - bi-043-import-parity-with-cli
+    - bi-085-write-to-inventree-1-7
+  conditions: No implementation until Mitch agrees to the plan. The switch-on
+    also needs the fix for issue 1378.
   intent: Enable purchase-order creation from retained batch supplier and order
     context through explicit review, approval and supervised execution. Assess
     order numbering, dates, line mapping, duplicate prevention and
