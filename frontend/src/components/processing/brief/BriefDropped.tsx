@@ -14,6 +14,7 @@ const FIELDS: Record<Dropped['fields'][number], string> = {
   aliases: 'other names',
   cross_references: 'cross-references',
   resolution: 'whether it was identified',
+  match_notes: 'notes for matching',
 }
 
 /** What it said or, where that is withheld, the fields it gave and why it is. */
@@ -22,7 +23,7 @@ function amendmentText({ proposal, withheld, fields }: Dropped) {
     return proposal.summary
   }
   const named = fields.map((field) => FIELDS[field]).join(', ')
-  return `An amendment to ${named}. ${WITHHELD[withheld ?? 'evidence_unchecked']}`
+  return `An amendment to ${named || 'the identity'}. ${WITHHELD[withheld ?? 'evidence_unchecked']}`
 }
 
 /** Research's amendments that went stale, so the lot's identity goes on without them. */

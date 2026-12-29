@@ -588,7 +588,7 @@ export const RevisionChange = Type.Union([
     lot_id: Id,
     from: Revision,
     to: Revision,
-    fields: Type.Array(AmendedIdentityField, { maxItems: 5, uniqueItems: true }),
+    fields: Type.Array(AmendedIdentityField, { maxItems: 6, uniqueItems: true }),
   }),
   OverrideChange,
   ValueChange,

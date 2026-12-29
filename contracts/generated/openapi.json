@@ -56205,7 +56205,7 @@
                 "type": "string"
               },
               "fields": {
-                "maxItems": 5,
+                "maxItems": 6,
                 "uniqueItems": true,
                 "type": "array",
                 "items": {
@@ -56228,6 +56228,10 @@
                     },
                     {
                       "const": "resolution",
+                      "type": "string"
+                    },
+                    {
+                      "const": "match_notes",
                       "type": "string"
                     }
                   ]
@@ -62634,7 +62638,7 @@
                       ]
                     },
                     "fields": {
-                      "maxItems": 5,
+                      "maxItems": 6,
                       "uniqueItems": true,
                       "type": "array",
                       "items": {
@@ -62657,6 +62661,10 @@
                           },
                           {
                             "const": "resolution",
+                            "type": "string"
+                          },
+                          {
+                            "const": "match_notes",
                             "type": "string"
                           }
                         ]
@@ -65112,7 +65120,7 @@
                             ]
                           },
                           "fields": {
-                            "maxItems": 5,
+                            "maxItems": 6,
                             "uniqueItems": true,
                             "type": "array",
                             "items": {
@@ -65135,6 +65143,10 @@
                                 },
                                 {
                                   "const": "resolution",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "match_notes",
                                   "type": "string"
                                 }
                               ]
@@ -67476,7 +67488,7 @@
                       ]
                     },
                     "fields": {
-                      "maxItems": 5,
+                      "maxItems": 6,
                       "uniqueItems": true,
                       "type": "array",
                       "items": {
@@ -67499,6 +67511,10 @@
                           },
                           {
                             "const": "resolution",
+                            "type": "string"
+                          },
+                          {
+                            "const": "match_notes",
                             "type": "string"
                           }
                         ]
@@ -69949,7 +69965,7 @@
                       ]
                     },
                     "fields": {
-                      "maxItems": 5,
+                      "maxItems": 6,
                       "uniqueItems": true,
                       "type": "array",
                       "items": {
@@ -69972,6 +69988,10 @@
                           },
                           {
                             "const": "resolution",
+                            "type": "string"
+                          },
+                          {
+                            "const": "match_notes",
                             "type": "string"
                           }
                         ]

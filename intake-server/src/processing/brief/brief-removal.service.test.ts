@@ -279,8 +279,8 @@ describe('brief-removal.service', () => {
 
   test('an amendment on removed evidence, itself or through what it relies on, is not given', async () => {
     const kept = seen(KEPT)
-    /** An amendment built on another output, from a kept photo. */
-    const amendment = (relied: string, cited: object[] = []) =>
+    /** An amendment from a kept photo and what else it relies on. */
+    const amendment = (relied: object) =>
       identityProposal({
         schema_version: 'research-identity/1',
         subject_id: LOT,
@@ -288,15 +288,15 @@ describe('brief-removal.service', () => {
         sources: [kept],
         relies_on: {
           fields: ['identity'],
-          sources: [kept, { kind: 'proposal', proposal_id: relied }, ...cited],
+          sources: [kept, relied],
         },
         resolution: 'resolved',
       }) as ResearchIdentityV1Dto
     const [first, second, other] = [1, 2, 3].map((n) => testId('7', n)) as [string, string, string]
     const outputs = {
-      [first]: amendment(factsOf(GONE)),
-      [second]: amendment(first),
-      [other]: amendment(factsOf(KEPT)),
+      [first]: amendment(seen(GONE)),
+      [second]: amendment({ kind: 'proposal', proposal_id: first }),
+      [other]: amendment({ kind: 'observation_set', lot_id: LOT, version: '1' }),
     }
     const dropped = (proposal_id: string) =>
       ({
@@ -332,11 +332,16 @@ describe('brief-removal.service', () => {
     assert.deepEqual(unsure, [
       { ...dropped(other), proposal: null, withheld: 'evidence_unchecked' },
     ])
+    // Not even when the set holds it now, unless it is the set that was cited.
+    const { kept: joined } = await delivered([dropped(other)], true, [other], outputs, [other])
+    assert.deepEqual(joined, unsure)
+    const { kept: held } = await delivered([dropped(other)], true, [other], outputs)
+    assert.deepEqual(held, [{ ...dropped(other), proposal: null, withheld: 'evidence_deleted' }])
     const { kept: nothingGone } = await delivered([dropped(other)], false, [], outputs, [other])
     assert.deepEqual(nothingGone, [dropped(other)])
     // Nor is what a message its session was sent repeats, for a pinned one that is stale as well.
     const message = { kind: 'inbox_item', inbox_item_id: testId('5', 1) }
-    const messaged = amendment(factsOf(KEPT), [message])
+    const messaged = amendment(message)
     const both = [
       { ...dropped(other), proposal: messaged },
       { ...pinned(other), proposal: messaged } as BriefEntryDto,

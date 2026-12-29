@@ -15462,7 +15462,7 @@ export interface components {
             from: string;
             /** Format: int64 */
             to: string;
-            fields: ("mpn" | "manufacturer" | "aliases" | "cross_references" | "resolution")[];
+            fields: ("mpn" | "manufacturer" | "aliases" | "cross_references" | "resolution" | "match_notes")[];
         } | {
             /** @constant */
             kind: "override";
@@ -16500,7 +16500,7 @@ export interface components {
                 lot_id: string;
                 proposal_id: string;
                 stale_reason: "source_superseded" | "evidence_removed" | "answer_received" | "operator_correction" | "lot_regrouped" | "subject_retired";
-                fields: ("mpn" | "manufacturer" | "aliases" | "cross_references" | "resolution")[];
+                fields: ("mpn" | "manufacturer" | "aliases" | "cross_references" | "resolution" | "match_notes")[];
                 proposal: components["schemas"]["ResearchIdentityV1"] | null;
                 withheld: "evidence_deleted" | "evidence_unchecked" | null;
             })[];
@@ -16953,7 +16953,7 @@ export interface components {
                     lot_id: string;
                     proposal_id: string;
                     stale_reason: "source_superseded" | "evidence_removed" | "answer_received" | "operator_correction" | "lot_regrouped" | "subject_retired";
-                    fields: ("mpn" | "manufacturer" | "aliases" | "cross_references" | "resolution")[];
+                    fields: ("mpn" | "manufacturer" | "aliases" | "cross_references" | "resolution" | "match_notes")[];
                     proposal: components["schemas"]["ResearchIdentityV1"] | null;
                     withheld: "evidence_deleted" | "evidence_unchecked" | null;
                 })[];
@@ -17395,7 +17395,7 @@ export interface components {
                 lot_id: string;
                 proposal_id: string;
                 stale_reason: "source_superseded" | "evidence_removed" | "answer_received" | "operator_correction" | "lot_regrouped" | "subject_retired";
-                fields: ("mpn" | "manufacturer" | "aliases" | "cross_references" | "resolution")[];
+                fields: ("mpn" | "manufacturer" | "aliases" | "cross_references" | "resolution" | "match_notes")[];
                 proposal: components["schemas"]["ResearchIdentityV1"] | null;
                 withheld: "evidence_deleted" | "evidence_unchecked" | null;
             })[];
@@ -17845,7 +17845,7 @@ export interface components {
                 lot_id: string;
                 proposal_id: string;
                 stale_reason: "source_superseded" | "evidence_removed" | "answer_received" | "operator_correction" | "lot_regrouped" | "subject_retired";
-                fields: ("mpn" | "manufacturer" | "aliases" | "cross_references" | "resolution")[];
+                fields: ("mpn" | "manufacturer" | "aliases" | "cross_references" | "resolution" | "match_notes")[];
                 proposal: components["schemas"]["ResearchIdentityV1"] | null;
                 withheld: "evidence_deleted" | "evidence_unchecked" | null;
             })[];

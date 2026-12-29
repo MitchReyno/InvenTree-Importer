@@ -23,6 +23,8 @@ None.
 
 - **Round 3 (`d90bac6be`):** a pinned amendment citing a message was given while its dropped entry was withheld (Pre-existing, fixed: once it is stale both follow one rule). Restoring deleted evidence turned the reason into changed observations (Introduced, fixed: the item says it was one or the other). A test used an amendment the contract refuses (Introduced, fixed). An unread merge notice quotes the amendment's summary (Pre-existing, #1592).
 
+- **Round 4 (`988ff8848`), nothing blocking, all Introduced and fixed:** a set that gained an observation since could be called deleted evidence instead of unchecked; an amendment giving only match notes was told with no field, so `match_notes` is now one; the removal test used amendments resting on facts, which publishing refuses.
+
 ## Open items
 
 - [#1592](https://github.com/MitchReyno/InvenTree-Importer/issues/1592) (Low, Pre-existing): an unread identity notice still quotes an output whose photo was deleted.

@@ -417,7 +417,7 @@ export const BriefDroppedAmendmentEntry = object({
   /** `evidence_removed` also covers an observation that left the lot. */
   stale_reason: ProposalStaleReason,
   /** What it gave the identity. */
-  fields: Type.Array(AmendedIdentityField, { maxItems: 5, uniqueItems: true }),
+  fields: Type.Array(AmendedIdentityField, { maxItems: 6, uniqueItems: true }),
   /** The amendment as published; null when `withheld` says why it is left out. */
   proposal: Type.Union([ResearchIdentityV1, Type.Null()]),
   /**

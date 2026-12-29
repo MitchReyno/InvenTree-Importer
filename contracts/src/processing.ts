@@ -671,9 +671,9 @@ export const ResearchIdentityV1 = Type.Object(researchIdentityProperties, {
 
 /** What an identity amendment can add or change. */
 export const AmendedIdentityField = Type.Union(
-  (['mpn', 'manufacturer', 'aliases', 'cross_references', 'resolution'] as const).map((field) =>
-    Type.Literal(field),
-  ),
+  (
+    ['mpn', 'manufacturer', 'aliases', 'cross_references', 'resolution', 'match_notes'] as const
+  ).map((field) => Type.Literal(field)),
 )
 
 const sourcedText = object({

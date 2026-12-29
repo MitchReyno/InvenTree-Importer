@@ -72,11 +72,11 @@ async function reasonsOf(client: PoolClient, ids: readonly string[]) {
 
 /**
  * The reason as its sessions are told it. `evidence_removed` is also written for an observation that
- * left the lot (`observationRemoved`), so it is only called deleted while evidence behind it is.
+ * left the lot (`observationRemoved`), so only evidence known to be deleted now is called that.
  */
 function whyStale(reason: StaleReason, deleted: boolean) {
   return reason === 'evidence_removed' && !deleted
-    ? 'evidence it relied on was deleted for a time, or an observation it relied on left the lot'
+    ? 'evidence it relied on was deleted, or an observation it relied on left the lot'
     : WHY[reason]
 }
 

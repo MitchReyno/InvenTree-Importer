@@ -235,9 +235,10 @@ describe('identity.service', () => {
           manufacturer: 'B',
           resolution: 'unresolved',
           cross_references: [{ mpn: 'C', relation: 'similar', confidence: 'high', sources }],
+          match_notes: [{ kind: 'alias', text: 'Cross-reference' }],
         }),
       ),
-      ['mpn', 'manufacturer', 'cross_references', 'resolution'],
+      ['mpn', 'manufacturer', 'cross_references', 'resolution', 'match_notes'],
     )
   })
 

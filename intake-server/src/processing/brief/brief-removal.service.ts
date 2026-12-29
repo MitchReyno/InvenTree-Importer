@@ -124,6 +124,8 @@ function withReliant(outputs: Outputs, found: Iterable<string>): ReadonlySet<str
 interface OnRemoved {
   /** Citing or relying on removed evidence, by name or through a lot's set of observations. */
   deleted: ReadonlySet<string>
+  /** Those of them sure to: a set that has changed since may not have held it when it was cited. */
+  known: ReadonlySet<string>
   /**
    * Those that may: on a set of observations that has changed since, whose earlier members aren't
    * kept, in a batch where an observation's evidence was removed.
@@ -141,19 +143,19 @@ async function outputsOnRemoved(
 ): Promise<OnRemoved> {
   const outputs = await withRelied(client, ids)
   if (!outputs.size) {
-    return { deleted: new Set(), unchecked: new Set(), messages: new Set() }
+    return { deleted: new Set(), known: new Set(), unchecked: new Set(), messages: new Set() }
   }
   const all = [...outputs.keys()]
   const holding = await selectProposalsOnSetsHolding(client, all, [...removed.observations])
   const naming = all.filter((id) => namesRemoved(outputs.get(id)!.value, removed))
   // TODO(#1525): a set's earlier members aren't kept, so facts miss this and amendments guess.
-  const past = removed.observations.size ? (await selectProposalsOnPastSets(client, all)).rows : []
+  const pastSets = removed.observations.size ? await selectProposalsOnPastSets(client, all) : null
+  const past = new Set(pastSets?.rows.map((row) => row.id))
+  const held = holding.rows.map((row) => row.id)
   return {
-    deleted: withReliant(outputs, [...naming, ...holding.rows.map((row) => row.id)]),
-    unchecked: withReliant(
-      outputs,
-      past.map((row) => row.id),
-    ),
+    deleted: withReliant(outputs, [...naming, ...held]),
+    known: withReliant(outputs, [...naming, ...held.filter((id) => !past.has(id))]),
+    unchecked: withReliant(outputs, past),
     messages: withReliant(
       outputs,
       all.filter((id) => outputs.get(id)!.message),
@@ -168,18 +170,20 @@ export async function restingOnRemoved(
   ids: readonly string[],
 ): Promise<ReadonlySet<string>> {
   const removed = await removedMedia(client, batchId)
-  return removed ? (await outputsOnRemoved(client, ids, removed)).deleted : new Set()
+  return removed ? (await outputsOnRemoved(client, ids, removed)).known : new Set()
 }
 
 /**
  * Why what a stale amendment said is withheld, or null when it may be given: only once everything
  * behind it could be checked.
  */
-function withholding(id: string, { deleted, unchecked, messages }: OnRemoved) {
-  if (deleted.has(id)) {
+function withholding(id: string, { deleted, known, unchecked, messages }: OnRemoved) {
+  if (known.has(id)) {
     return 'evidence_deleted' as const
   }
-  return unchecked.has(id) || messages.has(id) ? ('evidence_unchecked' as const) : null
+  return deleted.has(id) || unchecked.has(id) || messages.has(id)
+    ? ('evidence_unchecked' as const)
+    : null
 }
 
 /** The pinned amendments that are stale and may rest on removed evidence, as a dropped one may. */

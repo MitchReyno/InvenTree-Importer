@@ -319,7 +319,9 @@ function overridesOperator(
 
 /** The fields an amendment adds or changes, as a revision names them. */
 export function amendedFields(amendment: ResearchIdentityV1Dto) {
-  const fields: ('mpn' | 'manufacturer' | 'aliases' | 'cross_references' | 'resolution')[] = []
+  const fields: (
+    'mpn' | 'manufacturer' | 'aliases' | 'cross_references' | 'resolution' | 'match_notes'
+  )[] = []
   if (amendment.mpn !== undefined) {
     fields.push('mpn')
   }
@@ -334,6 +336,9 @@ export function amendedFields(amendment: ResearchIdentityV1Dto) {
   }
   if (amendment.resolution === 'unresolved') {
     fields.push('resolution')
+  }
+  if (amendment.match_notes?.length) {
+    fields.push('match_notes')
   }
   return fields
 }
