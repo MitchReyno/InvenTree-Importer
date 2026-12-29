@@ -273,42 +273,28 @@ test('arrays holding more than their indices and cyclic data leave a contract ou
   assert.deepEqual(Object.keys(rewritten.schemas).sort(), ['Dense', 'Plain'])
 })
 
-test('an inherited toJSON hook is honoured, as JSON.stringify honours it', () => {
-  // Under the hook every array serialises as 'same', so the two fragments read as one.
-  const repeated = (example: unknown) => {
-    const fragment = { type: 'object', description: 'h'.repeat(240), examples: [example] }
-    return { type: 'object', properties: { a: fragment, b: fragment } }
-  }
-  const input = { One: repeated([1]), Two: repeated([2]) }
-  Object.defineProperty(Array.prototype, 'toJSON', { value: () => 'same', configurable: true })
-  try {
-    assert.strictEqual(sharedValidationSchemas(input).shared.length, 1)
-  } finally {
-    delete (Array.prototype as { toJSON?: unknown }).toJSON
-  }
-  assert.strictEqual(sharedValidationSchemas(input).shared.length, 2)
-})
-
-test('an inherited toJSON hook that changes a fragment is seen by every later contract', () => {
-  // Serialising the first contract gives the shared fragment a hidden `undefined`, which leaves
-  // the second contract out, as a fresh walk without any cache finds.
-  const fragment: Record<string, unknown> = { type: 'object', description: 'm'.repeat(240) }
-  const contract = () => ({ type: 'object', properties: { a: fragment, b: fragment } })
-  function toJSON(this: unknown) {
-    if (this === fragment) {
-      fragment.hidden = undefined
+test('nothing is rewritten while objects inherit a hook or a sub-schema keyword', () => {
+  // Either could change what any step reads, so each contract keeps its original schema.
+  const fragment = { type: 'object', description: 'h'.repeat(240) }
+  const input = { One: { type: 'object', properties: { a: fragment, b: fragment } } }
+  const inherited: [object, string][] = [
+    [Array.prototype, 'toJSON'],
+    [Object.prototype, 'toJSON'],
+    [Object.prototype, 'properties'],
+    [Object.prototype, 'anyOf'],
+    [Object.prototype, 'items'],
+  ]
+  for (const [prototype, key] of inherited) {
+    Object.defineProperty(prototype, key, { get: () => undefined, configurable: true })
+    let rewritten
+    try {
+      rewritten = sharedValidationSchemas(input)
+    } finally {
+      Reflect.deleteProperty(prototype, key)
     }
-    return this
+    assert.deepEqual(rewritten, { schemas: {}, shared: [] }, key)
   }
-  Object.defineProperty(Object.prototype, 'toJSON', { value: toJSON, configurable: true })
-  try {
-    assert.deepEqual(
-      Object.keys(sharedValidationSchemas({ One: contract(), Two: contract() }).schemas),
-      ['One'],
-    )
-  } finally {
-    delete (Object.prototype as { toJSON?: unknown }).toJSON
-  }
+  assert.lengthOf(sharedValidationSchemas(input).shared, 1)
 })
 
 test('a schema is read afresh by each rewrite, and only by the keys a copy keeps', () => {
@@ -328,90 +314,6 @@ test('a schema is read afresh by each rewrite, and only by the keys a copy keeps
     value: { type: 'object', dependencies: {} },
   })
   assert.deepEqual(Object.keys(sharedValidationSchemas({ Hidden: hidden }).schemas), ['Hidden'])
-})
-
-test('an inherited toJSON hook that adds a keyword leaves the later contract out', () => {
-  const fragment = { type: 'object', description: 'h'.repeat(240) } as SchemaNode
-  const contracts = {
-    First: { type: 'object', properties: { x: fragment } },
-    Second: { type: 'object', title: 'Second', properties: { x: fragment } },
-  }
-  Object.defineProperty(Object.prototype, 'toJSON', {
-    configurable: true,
-    value(this: SchemaNode) {
-      if (this === contracts.Second) {
-        fragment.dependencies = {}
-      }
-      return this
-    },
-  })
-  let rewritten
-  try {
-    rewritten = sharedValidationSchemas(contracts)
-  } finally {
-    Reflect.deleteProperty(Object.prototype, 'toJSON')
-  }
-  assert.notProperty(rewritten.schemas, 'Second')
-})
-
-test('an inherited toJSON hook that changes a schema mid-walk is counted from its copy', () => {
-  const text = { type: 'string', description: 't'.repeat(240) } as SchemaNode
-  const parent: SchemaNode = {
-    type: 'object',
-    properties: { x: text },
-    additionalProperties: false,
-  }
-  Object.defineProperty(Object.prototype, 'toJSON', {
-    configurable: true,
-    value(this: unknown, key: string) {
-      if (this === text && key === '') {
-        parent.additionalProperties = text
-      }
-      return this
-    },
-  })
-  let rewritten
-  try {
-    rewritten = sharedValidationSchemas({ Parent: parent })
-  } finally {
-    Reflect.deleteProperty(Object.prototype, 'toJSON')
-  }
-  assert.isEmpty(rewritten.shared)
-})
-
-test('a keyword every object inherits is walked, as it is in the rewritten copy', () => {
-  Object.defineProperty(Object.prototype, 'items', {
-    configurable: true,
-    writable: true,
-    value: { type: 'array', items: false, dependencies: {} },
-  })
-  let rewritten
-  try {
-    rewritten = sharedValidationSchemas({ List: { type: 'array' } })
-  } finally {
-    Reflect.deleteProperty(Object.prototype, 'items')
-  }
-  assert.isEmpty(rewritten.schemas)
-})
-
-test('an inherited toJSON hook that hides a whole contract fails the rewrite', () => {
-  const contract = { type: 'object', $id: 'urn:own', properties: {} }
-  Object.defineProperty(Object.prototype, 'toJSON', {
-    configurable: true,
-    value(this: SchemaNode) {
-      return this === contract ? undefined : this
-    },
-  })
-  let failure: unknown
-  try {
-    sharedValidationSchemas({ Hidden: contract })
-  } catch (error) {
-    failure = error
-  } finally {
-    Reflect.deleteProperty(Object.prototype, 'toJSON')
-  }
-  // The caller then compiles every contract from its original schema.
-  assert.instanceOf(failure, TypeError)
 })
 
 test('a symbol getter leaves its contract out, while symbol data is ignored', () => {
