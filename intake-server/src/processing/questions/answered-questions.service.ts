@@ -44,8 +44,8 @@ async function replacements(client: PoolClient, jobIds: readonly string[]) {
 }
 
 /**
- * Marks every question with its job's session-history flag and any replacement or closure, and returns each
- * answered question's full and compact answer members for the caller to budget.
+ * Marks every question with its job's session-history flag and any replacement or closure, and
+ * returns each answered question's full and compact answer members for the caller to budget.
  */
 export async function answeredQuestionFacts(
   client: PoolClient,

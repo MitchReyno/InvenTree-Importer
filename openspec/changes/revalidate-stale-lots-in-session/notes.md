@@ -653,6 +653,7 @@ Checked at `6648a6699`, 186 commits after the plan's own check. Read from the co
   - A hold woke an idle group whenever another of its lots could run. `wakingInboxItem` now leaves holds out, and the sequence test checks that something else was unread. A group with only a hold unread would then have shown as waiting for notices to settle, so a group counts value notices alone, as a single session does.
 - **2026-12-30T12:10+11:00, the sequence test's databases.** Its first version kept every run's database until the end, which could have filled the shared test server. Each run now drops its own, and so does the facts and identity sequence, which had the same fault.
 - **2026-12-30T13:20+11:00, tests that expected a released lot (4.4).** The facts and identity sequence now checks that a republish or a correction ends no membership. Its model of flags and questions expects a refusal while the session is behind its lot's identity. Two Match gate tests expected a held lot to have no session; it now waits in the ones it had.
+- **2026-12-30T14:00+11:00, the functional case waits for PR-D.** The design extends `stage-briefs.functional.test.ts` with a reading corrected mid-turn, after which the session keeps an output. Keeping needs `keep_output`, so the case lands with it. Until then the stale-lots sequence test covers the lot staying and the other lot publishing.
 
 ## Open items
 

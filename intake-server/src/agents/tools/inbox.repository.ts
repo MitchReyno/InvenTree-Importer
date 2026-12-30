@@ -33,11 +33,11 @@ const quietItem = (item: SQL) =>
 
 /**
  * Holds for an inbox item that may wake an idle session: any but a context notice, an identity
- * hold or a value notice, and a value notice once the newest on `lineages` is `quietMs` old or it has itself waited `maxWaitMs`,
- * so a run of the operator's edits wakes the session once. A lot group reads several lineages, and must
- * give them all: the item's own alone is only enough to pick out groups that may be woken. `item`
- * names the inbox row in the query. Only the decisions to wake a session apply it; a running
- * session is given every item at once.
+ * hold or a value notice, and a value notice once the newest on `lineages` is `quietMs` old or it
+ * has itself waited `maxWaitMs`, so a run of the operator's edits wakes the session once. A lot
+ * group reads several lineages, and must give them all: the item's own alone is only enough to pick
+ * out groups that may be woken. `item` names the inbox row in the query. Only the decisions to wake
+ * a session apply it; a running session is given every item at once.
  */
 export function wakingInboxItem(
   item: SQL = sql.raw('"agent_session_inbox"'),
