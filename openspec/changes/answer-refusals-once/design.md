@@ -68,6 +68,8 @@ An earlier click is another matter. Review makes a new key for each one, so an a
 
 One caller has already saved something when it reaches `idempotent`: the second call in a preparation's replay. It passes `afterEffect: true`, and its faults go through unchanged. Two credential commands have acted in the VM by then. They don't pass it, because `credentialReceipt` answers for every credential command, and gives any fault the 503 it gives now. It keeps a `StoredDataRefusal` as the cause.
 
+A `DecodeError` in a command's work means stored data only if the command's input was checked before. Every command does that but one: `lockCaptureForEdit` checks each edit under its lock, since some are built there. It raises an invalid one as `CaptureFailed`, which stays a logged 500.
+
 `answerRefusals` hands a damaged-data fault to the root handler. That handler (`api/server.ts`) asks `isStoredDataFault` before it looks at the error's status, and answers 500 and logs it. Otherwise it would trust a marked error's 409 and log nothing. `answerRefusals` itself logs a `StoredDataRefusal` as `request_failed`, and a refusal whose cause is one, which is how a credential command's 503 says so. It doesn't look for a fault in other causes, because InvenTree's answer can fail the same checks. The code is fixed, because a `DecodeError` can carry any text. The log record keeps the original code, message and stack.
 
 Rejected:

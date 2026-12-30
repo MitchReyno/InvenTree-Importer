@@ -64,6 +64,7 @@ import {
   partSpecSupplierDraftId,
   pkOf,
   referenceKey,
+  conforms,
   validate,
   validParameterFillValue,
   type CaptureEditDto,
@@ -85,7 +86,13 @@ import {
 import { requireCurrentTargetContext } from './target-context.service.ts'
 import type { CreationDefaults } from './batch-defaults.service.ts'
 import { canonical, canonicalRecord, DecodeError } from '@invimport/contracts/json'
-import { CompanyAmbiguousError, fail, failDamaged, type CaptureBinding } from './model.ts'
+import {
+  CaptureFailed,
+  CompanyAmbiguousError,
+  fail,
+  failDamaged,
+  type CaptureBinding,
+} from './model.ts'
 import { transaction } from '#/db/database.ts'
 import type { AnsweredFields } from '#/processing/value-notices.ts'
 import { validatePartSpec, PartSpecError } from './part-spec.ts'
@@ -1168,7 +1175,10 @@ export async function lockCaptureForEdit(
       fail('capture_edit_sequence_unsupported')
     }
     for (const input of inputs) {
-      validate('CaptureEdit', input)
+      // The edit is what the caller sent or built, so an invalid one is not damaged stored data.
+      if (!conforms('CaptureEdit', input)) {
+        throw new CaptureFailed('invalid_contract')
+      }
       // Each edit names the revision the one before it produced; the first, the locked one.
       if (input.expected_revision !== retained.revision) {
         fail('revision_conflict', 412)

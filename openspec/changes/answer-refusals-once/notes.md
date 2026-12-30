@@ -89,6 +89,15 @@ The same reviewer found one blocking problem and four smaller ones, all in the f
 
 Impact check before round 3: the refusals in `src` that keep a cause were searched for again. Only `credentialReceipt` puts a `StoredDataRefusal` there.
 
+### Review round 3 and the first full CI run, on `168f2696`
+
+The reviewer found nothing. CI's PostgreSQL tier failed one test, and rightly: **an invalid edit was answered as damaged stored data.** `lockCaptureForEdit` checks an edit's contract inside the command's work, and `validate` throws a `DecodeError` for bad input too. The routes check the same contract first, so only an edit the server builds could reach it. It is a `CaptureFailed` now, a logged 500 as before.
+
+Impact check before round 4:
+
+- Every `validate` and `strictJson` in the intake server that a command's work can reach was opened. All the other input checks run before `idempotent`. A default read from InvenTree is checked inside the work, against the limit its read had already applied.
+- Nothing catches the `DecodeError` this check used to throw. The only other `instanceof DecodeError` is in `digest.ts`, around its own parsing.
+
 ### Open items
 
 Pre-existing: #1729 and #1730.
