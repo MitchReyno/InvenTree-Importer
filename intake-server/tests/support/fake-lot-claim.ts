@@ -18,7 +18,12 @@ import { decodeSessionInput } from '#/processing/session-input.ts'
 import { sha256 } from '#/digest.ts'
 import { matchResult, UNBOUND } from './match-results.ts'
 import { outcomeState, outcomeWaits } from '#/processing/match/settle.service.ts'
-import { decisionModes, outcomeRecord, type MatchResult } from '#/processing/match/outcome.ts'
+import {
+  decisionModes,
+  IDENTIFY_MODES,
+  outcomeRecord,
+  type MatchResult,
+} from '#/processing/match/outcome.ts'
 import { BATCH, GROUP, LOTS, membership } from './fake-lot-group.ts'
 import { fakeLotWork, KEYS, lotInput, outcomeRow, PROFILE, SEALED } from './fake-lot-work.ts'
 import {
@@ -534,6 +539,18 @@ export function fakeLotClaim({
     const [search] = work.find('processing_match_search', { lot_id: lot })
     Object.assign(search!, searchRow(lot, identity))
   }
+  /** Examine named the lot in this proposal with nothing to search for: Research identifies it. */
+  const identifying = (lot_id: string, proposal_id: string) => {
+    examine(lot_id, proposal_id)
+    const [search] = work.find('processing_match_search', { lot_id })
+    Object.assign(search!, found(matchResult({ lot_id, searched: 'local_only' })))
+    const outcome = outcomeRecord(lot_id, 1n, { kind: 'identify' }, IDENTIFY_MODES)
+    Object.assign(work.find('processing_match_outcome', { lot_id })[0]!, outcomeRow(outcome))
+    Object.assign(work.find('processing_match', { lot_id })[0]!, {
+      state: outcomeState(outcome),
+      waits: outcomeWaits(outcome),
+    })
+  }
   const states = () => LOTS.map(({ job }) => work.job(job)!.state)
   return {
     ...work,
@@ -542,6 +559,7 @@ export function fakeLotClaim({
     config,
     examine,
     groups,
+    identifying,
     sealUnder,
     searchAgain,
     state,

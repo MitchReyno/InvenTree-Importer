@@ -121,3 +121,9 @@
   - More lots now count as out of force, so more can reach the limit or the size check. Both keep the lot's attempt, and the output is already shown as stale.
   - Going back to the old rule in the pass fails the new case and the sequence. 30 random orders of the sequence pass.
   - Considered: sessions whose output is stale at once. They can't go on without end, because the limit counts the failures.
+
+**Round 7 (`800a24c3c`):** clean, with three points below the bar.
+
+- **Fixed (Introduced, tests only):** the claim input test's identifying lot had an operator's identity and a full search. The fake now gives it Examine's identity, a local search and Images waiting, as Match does.
+- **Fixed (Introduced, tests only):** the sequence decided whether a lot may wait for Start after a call that runs a pass itself. A lot that was Done before that call may no longer.
+- **Recorded (Pre-existing, out of scope):** a Done lot with no unread notice isn't queued for an outcome that came while its media couldn't be used. DA-5 now says so. It has the cause of [#1652](https://github.com/MitchReyno/InvenTree-Importer/issues/1652), which now names it.

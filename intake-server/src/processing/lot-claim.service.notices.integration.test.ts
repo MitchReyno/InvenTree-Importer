@@ -1008,8 +1008,10 @@ describe('a notice to a lot whose group finished it and then failed', () => {
         output = undefined
         passedOver = !sealable()
         failures = 0
+        const { state, membership } = await lot.now()
+        const done = state === 'ready' && membership === 'finished'
         await lot.identify(`KP-${named}`)
-        needsStart = passedOver && (await lot.now()).state !== 'ready'
+        needsStart = passedOver && !done && (await lot.now()).state !== 'ready'
         // Match queues it whatever its size.
         outgrew ||= inputs.large
       },

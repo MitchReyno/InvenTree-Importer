@@ -3,10 +3,10 @@ import { assert, describe, expect, test } from 'vitest'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { fakeLotClaim, longestAlone, notedPhotos } from '#test/support/fake-lot-claim.ts'
 import { BATCH, LOTS } from '#test/support/fake-lot-group.ts'
-import { outcomeRow } from '#test/support/fake-lot-work.ts'
+import { EXAMINED } from '#test/support/fake-lot-work.ts'
 import { UNBOUND } from '#test/support/match-results.ts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
-import { decisionModes, IDENTIFY_MODES, outcomeRecord } from '#/processing/match/outcome.ts'
+import { decisionModes, outcomeRecord } from '#/processing/match/outcome.ts'
 import { reserveProcessingMedia, reservedMediaFor } from '#/processing/media.service.ts'
 import { sealLotAlone } from './claim-input.service.ts'
 import { prepareSessionAttempt } from './session-attempts.service.ts'
@@ -54,7 +54,6 @@ describe('sealing a lot alone', () => {
       identity_revision: '1',
       mode: { stage: 'research', mode: 'identify' },
     }
-    const identifying = outcomeRecord(LOT.lot, 1n, { kind: 'identify' }, IDENTIFY_MODES)
     const cleared = outcomeRecord(
       LOT.lot,
       2n,
@@ -67,14 +66,11 @@ describe('sealing a lot alone', () => {
       // The outcome since then decides the mode.
       [retained, true, 'Prefer the datasheet.'],
     ] as const) {
-      const { alone, claim, claimed, conclude, find, job, searchAgain } = world({
+      const { alone, claim, claimed, conclude, identifying, job, searchAgain } = world({
         photos: [{ n: 1, lots: [LOT.lot], note: 'LED 0603 red' }],
       })
       if (match) {
-        Object.assign(
-          find('processing_match_outcome', { lot_id: LOT.lot })[0]!,
-          outcomeRow(identifying),
-        )
+        identifying(LOT.lot, EXAMINED)
       }
       if (clearedSince) {
         searchAgain(LOT.lot, { identity_revision: '2' })

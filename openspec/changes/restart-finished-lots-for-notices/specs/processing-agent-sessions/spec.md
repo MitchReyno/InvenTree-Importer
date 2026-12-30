@@ -12,7 +12,7 @@ The system SHALL take such a lot from its last session's attempt only in the tra
 
 While such a lot's output is in force, a notice SHALL NOT queue it, and the output SHALL stay visible. The notice SHALL wait, and SHALL be given to the lot's next session, whatever starts it.
 
-When Match gave such a lot another outcome while its input couldn't be sealed, and so didn't queue it, the system SHALL queue it once its input fits, whatever failed before, and SHALL leave it Done until then.
+When Match gave such a lot, with its notice unread, another outcome while its input couldn't be sealed, and so didn't queue it, the system SHALL queue it once its input fits, whatever failed before, and SHALL leave it Done until then.
 
 Otherwise restarting SHALL be limited. When the failed session had finished the lot, and the lot's group before that failed too, with no Start fresh since, a notice that would queue the lot SHALL leave it Failed instead, whether or not the earlier group had finished it. A session started for a notice that fails before finishing the lot SHALL still get the one retry any unfinished lot gets. A lot whose input can be sealed, but whose photos and notes are over what one session can take when the notice would queue it, SHALL be marked Failed without being queued. In both cases the lot SHALL keep its last session's attempt, Start fresh SHALL be available once nothing else prevents it, and a session started that way SHALL be given the notice.
 
