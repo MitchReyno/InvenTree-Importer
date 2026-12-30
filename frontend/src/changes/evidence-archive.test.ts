@@ -68,7 +68,7 @@ describe('what became of a round’s zip', () => {
     expect(outcome('attached', {}, '0')!.line).toBe(
       'A zip naming the batch’s photos and documents is attached to the order.',
     )
-    expect(outcome('held_already')!.line).toMatch(/^The order already has the zip/)
+    expect(outcome('held_already')!.line).toMatch(/^Another round already attached the zip/)
   })
 
   test('still to be sent or on its way, it is only waited for', () => {

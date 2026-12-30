@@ -230,7 +230,7 @@ const recordFiles = object({
   round_archive: Type.Optional(
     object({
       ...archivedCounts,
-      /** `held_already` when an earlier round's archive on the order has the same files. */
+      /** `held_already` when another round attached the same files to the order. */
       result: Type.Union([Type.Literal('attached'), Type.Literal('held_already'), ...fileReason]),
     }),
   ),

@@ -330,5 +330,10 @@ My own pass read each page against the server's rules for the same setting, look
 - **`roundFiles`** has two readers, a round's page and the runner's check for anything left to do. Both leave out a round's own archive once the order has it from another, so Try again isn't offered and the request ends as `done`.
 - **`latestFiles`** is read by the sender, which skips that archive, and by the runner's progress count, which only looks for a change.
 - **An unknown step:** a round resumed after its files were sent isn't settled. Its order then comes from its own archive's row, not from its steps, which can't be read yet. A unit test of each reader caught this.
-- **A round whose order was deleted** keeps saying so. That is final, whatever another round confirmed before.
+- **A round whose own archive found the order deleted** keeps saying so. That is final, whatever another round confirmed before.
 - **`inventoryBody`** has seven callers. The time follows from the most each may read, so a small reply still has about five seconds, and the request's own limit is never longer than before for it.
+
+**PR-G, review round 3.** Nothing blocking. One minor finding and one nit, both fixed with words alone.
+
+- **Minor:** when an order is deleted before a later round's files are sent, that round said the order already has the zip. It now says that another round attached it, which stays true.
+- **Nit:** the contract's comment still said an earlier round, and it can be a later one.

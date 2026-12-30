@@ -41,7 +41,11 @@ export function archiveOutcome(files: RecordFiles): { line: string; again: strin
   }
   const { result, file_count: count } = archive
   if (result === 'held_already') {
-    return { line: 'The order already has the zip of these photos and documents.', again: null }
+    // Told as history: the order, or the zip on it, may have been deleted since.
+    return {
+      line: 'Another round already attached the zip of these photos and documents.',
+      again: null,
+    }
   }
   if (result === 'attached') {
     const holds = count === '0' ? 'naming the batch’s photos and documents' : `of ${filed(count)}`
