@@ -1,7 +1,7 @@
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
-import type { CaptureEditDto } from '@invimport/contracts'
+import type { CaptureEditDto, CaptureSnapshotDto } from '@invimport/contracts'
 import { IntakeRequestError } from '@invimport/contracts/client'
 import type { Client } from '#/capture/client'
 import { Batch } from '#/components/batches/Batch'
@@ -15,6 +15,7 @@ import {
   manualClient,
   operatorClient,
 } from '#/test/operator-review'
+import { deferred } from '#/test/deferred'
 import { mountFollowed, observedBatch } from '#/test/followed-batch'
 import { render } from '#/test/render'
 
@@ -270,6 +271,25 @@ test('a value typed for a lot split since is kept, and says the lot is gone', as
   await save()
   expect(await screen.findByText(/no longer in the batch/)).toBeVisible()
   expect(quantity).toHaveValue('40')
+})
+
+test.each([
+  { editor: 'quick', open: 'Edit lot values', name: 'Exact pieces' },
+  { editor: 'full', open: 'Edit lot details', name: 'Lot label' },
+])('nothing can be typed in the $editor editor while a reload would drop it', async (shows) => {
+  const page = mountFollowed(`review/lots/${a}`)
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('button', { name: shows.open }))
+  const field = await screen.findByLabelText(shows.name)
+  await user.type(field, '1')
+  page.addLotUnread()
+  await page.readAgain('manual')
+  const read = deferred<CaptureSnapshotDto>()
+  page.client.read.mockReturnValueOnce(read.promise)
+  await user.click(screen.getByRole('button', { name: 'Load current saved choices' }))
+  expect(field).toBeDisabled()
+  await act(async () => read.reject(new IntakeRequestError(500, 'internal_error')))
+  await waitFor(() => expect(field).toBeEnabled())
 })
 
 test('the editor of a lot split since is not opened again from the address', async () => {

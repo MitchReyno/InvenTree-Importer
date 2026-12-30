@@ -103,7 +103,14 @@ export function mountFollowed(
       { events: 1, batch: 1, ...(lot ? { lots: { [lot]: 1 } } : {}) },
       next,
     )
-    review = { ...review, revision: current.revision, cursor: current.cursor }
+    const labels = new Map(current.lots.map((lot) => [lot.id, lot.label]))
+    review = {
+      ...review,
+      revision: current.revision,
+      cursor: current.cursor,
+      // From the lots as they now are (`intake-server/src/operator-review/projection.service.ts`).
+      lots: review.lots.map((lot) => ({ ...lot, label: labels.get(lot.lot_id) ?? lot.label })),
+    }
     return current
   }
 

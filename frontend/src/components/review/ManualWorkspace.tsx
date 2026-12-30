@@ -65,6 +65,8 @@ interface Props {
   operatorReviewPending?: boolean
   /** Its latest read failed or can't be made. */
   operatorReviewFailed?: boolean
+  /** The batch is being read to replace what is shown, with anything typed. */
+  reloading?: boolean
   onDirtyChange?: DirtyReport
   /** Drawn from restored snapshots before Capture's read lands; nothing can be changed. */
   displayOnly?: boolean
@@ -145,6 +147,7 @@ export function ManualWorkspace({
   operatorReview,
   operatorReviewPending = false,
   operatorReviewFailed = false,
+  reloading = false,
   onDirtyChange,
   displayOnly = false,
 }: Props) {
@@ -481,7 +484,7 @@ export function ManualWorkspace({
   // A wait alone is said on each command; a command under way or a lost connection has its banner.
   const waitReason =
     waitingForFirstRead && !displayOnly && !busy && !connectionLost ? 'Updating…' : undefined
-  const disabled = Boolean(busy) || connectionLost || waitingForFirstRead
+  const disabled = Boolean(busy) || reloading || connectionLost || waitingForFirstRead
   // Changes' commands give the wait as their reason, so it doesn't also disable them.
   const changesDisabled = disabled && waitReason === undefined
   let content: ReactNode

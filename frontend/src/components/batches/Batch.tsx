@@ -238,6 +238,8 @@ export function Batch({
   const [error, setError] = useState('')
   const [current, setCurrent] = useState<CaptureSnapshotDto | null>(null)
   const [busy, setBusy] = useState(false)
+  /** Reads asked for to replace what is shown, so nothing typed meanwhile would be kept. */
+  const [reloads, setReloads] = useState(0)
   const [reset, setReset] = useState(0)
   const [discarded, setDiscarded] = useState(0)
   const editPending = useRef(false)
@@ -635,6 +637,7 @@ export function Batch({
     if (editPending.current) {
       return false
     }
+    setReloads((count) => count + 1)
     void queryClient.invalidateQueries({ queryKey: operatorKey })
     try {
       adoptSavedValues(await readSavedValues(mountSignal(), { joinRunning: false }))
@@ -642,6 +645,8 @@ export function Batch({
     } catch {
       // The registry holds the failure, which shows the saved values notice.
       return false
+    } finally {
+      setReloads((count) => count - 1)
     }
   }
 
@@ -902,6 +907,7 @@ export function Batch({
         rememberedPreparationId={shownPreparation.current}
         operatorReview={currentOperatorReview}
         operatorReviewPending={operatorReviewPending}
+        reloading={reloads > 0}
         operatorReviewFailed={operatorQuery.isError || operatorQuery.fetchStatus === 'paused'}
         onDirtyChange={reportDirty}
       />
