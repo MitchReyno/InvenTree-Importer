@@ -835,10 +835,10 @@ test('an answer given in Processing › Examine is saved though agents have move
   location.hash = `${batchId}/processing/examine`
   render(<App />)
   await user.click(await screen.findByRole('button', { name: /^Answer Quantity/ }))
-  // The page keeps the revision it opened with while an agent publishes.
+  await user.type(screen.getByRole('textbox', { name: 'Something else' }), '48')
+  // The page keeps its revision under the typed answer while an agent publishes.
   server.batch = editedRead(server.batch, (read) => read)
   const { revision } = server.batch
-  await user.type(screen.getByRole('textbox', { name: 'Something else' }), '48')
   await user.click(screen.getByRole('button', { name: 'Save answer' }))
   await waitFor(() =>
     expect(answers).toEqual([
@@ -895,9 +895,9 @@ test('an answer sent again on a newer batch, then left unconfirmed, is retried a
   location.hash = `${batchId}/processing/examine`
   render(<App />)
   await user.click(await screen.findByRole('button', { name: /^Answer Quantity/ }))
+  await user.type(screen.getByRole('textbox', { name: 'Something else' }), '48')
   server.batch = editedRead(server.batch, (read) => read)
   lost.next = true
-  await user.type(screen.getByRole('textbox', { name: 'Something else' }), '48')
   await user.click(screen.getByRole('button', { name: 'Save answer' }))
   expect(await screen.findByText(/Save not confirmed/)).toBeVisible()
   await user.click(screen.getByRole('button', { name: 'Save answer' }))
