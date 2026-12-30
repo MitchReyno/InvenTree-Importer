@@ -159,14 +159,6 @@ export function selectAttemptMembers(client: PoolClient, attemptId: string, all:
   )
 }
 
-export function countOwnProposals(client: PoolClient, added: string[], jobJobId: string) {
-  return client.query<{ own: number }>(
-    `SELECT count(*)::int AS own FROM public.processing_proposal p
-     WHERE p.id = ANY($1::uuid[]) AND public.processing_proposal_job(p.id)=$2`,
-    [added, jobJobId],
-  )
-}
-
 export function updateAttemptLastSequence(client: PoolClient, lastSequence: bigint, id: string) {
   return executeDatabaseQuery(
     queryDatabase(client)
@@ -276,6 +268,7 @@ export function selectQuestionsByJob(client: PoolClient, chunk: string[], perJob
     spec_digest: Buffer
     asked_at: Date | null
     blocks_approval: boolean
+    identity_revision: string | null
     command_id: string
     manifest_digest: Buffer
     envelope_bytes: Buffer
@@ -286,7 +279,7 @@ export function selectQuestionsByJob(client: PoolClient, chunk: string[], perJob
          SELECT
            q.id, q.batch_id, q.job_id, q.attempt_id, q.message_id, q.input_id,
            q.revision, q.state, q.spec_bytes, q.spec_digest, q.asked_at,
-           q.blocks_approval,
+           q.blocks_approval, q.identity_revision,
            a.command_id,
            i.manifest_digest,
            m.envelope_bytes, m.envelope_digest, m.disposition,
@@ -298,7 +291,7 @@ export function selectQuestionsByJob(client: PoolClient, chunk: string[], perJob
          WHERE q.job_id = ANY($1::uuid[])
        )
        SELECT id, batch_id, job_id, attempt_id, message_id, input_id,
-              revision, state, spec_bytes, spec_digest, asked_at, blocks_approval,
+              revision, state, spec_bytes, spec_digest, asked_at, blocks_approval, identity_revision,
               command_id, manifest_digest, envelope_bytes, envelope_digest, disposition
        FROM ranked
        WHERE rn <= $2

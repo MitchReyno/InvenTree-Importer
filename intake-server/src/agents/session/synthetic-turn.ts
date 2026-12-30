@@ -6,10 +6,11 @@ import type { SessionDriverContext } from './session-runner.service.ts'
 import type { SessionTurn } from './session-adapters.ts'
 import {
   tagKey,
-  type MatchOutcomeDto,
+  type MatchLotDto,
   type ProcessingInputV7Dto,
   type TagLookupDto,
 } from '@invimport/contracts'
+import { pinsOf } from '#/processing/match/identity.service.ts'
 import { stageModeOf } from '#/processing/match/modes.service.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
 
@@ -128,6 +129,8 @@ interface BriefRead {
   quantityRef?: string
   /** The mode Match's decision gives Research. */
   mode?: string
+  /** The proposals the lot's identity is made of now. */
+  identity?: readonly string[]
 }
 
 /** What the `values` and `match` entries on one page of the brief give, where it has them. */
@@ -135,11 +138,16 @@ function lotNow(entries: readonly unknown[]): Omit<BriefRead, 'text'> {
   const quantity = (entries as { kind?: string; values?: { field: string; ref: string }[] }[])
     .find((entry) => entry.kind === 'values')
     ?.values?.find((value) => value.field === 'quantity')
-  const outcome = (entries as { kind?: string; match?: { outcome?: MatchOutcomeDto } }[]).find(
+  const match = (entries as { kind?: string; match?: Partial<MatchLotDto> }[]).find(
     (entry) => entry.kind === 'match',
-  )?.match?.outcome
+  )?.match
+  const outcome = match?.outcome
   const mode = outcome && stageModeOf(outcome, 'research')?.mode
-  return { ...(quantity ? { quantityRef: quantity.ref } : {}), ...(mode ? { mode } : {}) }
+  return {
+    ...(quantity ? { quantityRef: quantity.ref } : {}),
+    ...(mode ? { mode } : {}),
+    ...(match?.identity ? { identity: pinsOf(match.identity) } : {}),
+  }
 }
 
 /**
@@ -240,6 +248,36 @@ function deliveredMode(items: NonNullable<SyntheticResult['items']>) {
   return undefined
 }
 
+type InboxChange = { kind?: string; lot_id?: string; question_id?: string }
+
+function changesOf(items: NonNullable<SyntheticResult['items']>) {
+  return items.flatMap((item) => (item.payload?.changes ?? []) as InboxChange[])
+}
+
+/** The lots the group no longer holds, or must stop work on: no decision item has followed a hold. */
+function withoutWork(items: NonNullable<SyntheticResult['items']>) {
+  const changes = changesOf(items)
+  // A decision item says what the lot's identity is now.
+  const decided = new Set(
+    changes.flatMap((change) => (change.kind === 'identity' ? [change.lot_id] : [])),
+  )
+  return new Set(
+    changes.flatMap((change) =>
+      change.kind === 'lot_left' || (change.kind === 'identity_hold' && !decided.has(change.lot_id))
+        ? [change.lot_id]
+        : [],
+    ),
+  )
+}
+
+/** Closes the first of the session's own questions a decision item lists, as made redundant. */
+async function closeListedQuestion(items: NonNullable<SyntheticResult['items']>, call: Call) {
+  const listed = changesOf(items).find((change) => change.kind === 'open_question')
+  if (listed) {
+    await call('close_question', { question_id: listed.question_id, reason: 'redundant' })
+  }
+}
+
 /**
  * A Research session's typed output, in the mode it works in: in identify mode an identity
  * amendment, resolved from what the delivered note scripts or else unresolved; otherwise
@@ -277,7 +315,10 @@ async function publishStageOutput(
     fields: ['identity'],
     sources: [
       ...sources,
-      ...lot.pinned_proposal_ids.map((id) => ({ kind: 'proposal', proposal_id: id })),
+      ...(brief?.identity ?? lot.pinned_proposal_ids).map((id) => ({
+        kind: 'proposal',
+        proposal_id: id,
+      })),
       ...items.map((item) => ({ kind: 'inbox_item', inbox_item_id: item.id })),
     ],
   }
@@ -398,6 +439,7 @@ async function publishImages(
   manifest: SessionDriverContext['manifest'],
   items: NonNullable<SyntheticResult['items']>,
   call: Call,
+  brief: BriefRead | undefined,
 ) {
   const lot = manifest as LotInput
   const photo = decodeMediaInputs(
@@ -453,7 +495,10 @@ async function publishImages(
         fields: ['identity'],
         sources: [
           fetched.source,
-          ...lot.pinned_proposal_ids.map((id) => ({ kind: 'proposal', proposal_id: id })),
+          ...(brief?.identity ?? lot.pinned_proposal_ids).map((id) => ({
+            kind: 'proposal',
+            proposal_id: id,
+          })),
           ...items.map((item) => ({ kind: 'inbox_item', inbox_item_id: item.id })),
         ],
       },
@@ -562,15 +607,8 @@ async function syntheticGroupTurn(
     items.push(...(again.items ?? []))
     token = again.read_token
   }
-  // Lots a lot_left change says the group no longer holds get no more work.
-  const left = new Set(
-    items.flatMap((item) =>
-      ((item.payload?.changes ?? []) as { kind?: string; lot_id?: string }[]).flatMap((change) =>
-        change.kind === 'lot_left' && change.lot_id ? [change.lot_id] : [],
-      ),
-    ),
-  )
-  for (const lot of lots.filter((member) => !left.has(member.lotId))) {
+  const stopped = withoutWork(items)
+  for (const lot of lots.filter((member) => !stopped.has(member.lotId))) {
     // A lot relies only on its own items; the group's (a lot leaving, a hold) are no lot's.
     const own = items.filter((item) => item.lot_id === lot.lotId)
     // A lot Match holds refuses its publication as stale; the session goes on with its other
@@ -619,6 +657,7 @@ async function lotWork(
   given: { delivered?: string; brief?: BriefRead },
 ) {
   await publishOutput(manifest, items, call, given)
+  await closeListedQuestion(items, call)
   await askFirstQuestion(turn, manifest, items, call)
 }
 
@@ -630,7 +669,7 @@ async function publishOutput(
 ) {
   const note = evidenceNotes(manifest.notes, manifest.batch_id)[0]
   if (manifest.stage === 'images') {
-    await publishImages(manifest, items, call)
+    await publishImages(manifest, items, call, given.brief)
   } else if (note) {
     await publishStageOutput(manifest, note, items, call, given)
   }
@@ -669,6 +708,7 @@ async function syntheticLotTurn(
     await call('read_inbox', { after_seq: delivered.seq })
   }
   await publishOutput(manifest, items, call, { delivered: delivered?.mode, brief })
+  await closeListedQuestion(items, call)
   for (const item of items.filter((entry) => entry.kind === 'chat')) {
     await call('reply', { inbox_item_id: item.id, text: 'Synthetic reply: noted.' })
   }

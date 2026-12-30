@@ -15,7 +15,6 @@ import {
   selectMemberSealedBinding,
   selectMemberJobs,
 } from './attempts/attempt-lots.repository.ts'
-import { countOwnProposals } from './attempts/attempts.repository.ts'
 import { selectInputManifests } from './inputs.repository.ts'
 import {
   lockJob,
@@ -273,10 +272,6 @@ export function jobCurrentAttempt(client: PoolClient, lineageId: string) {
 
 export function memberSealedBinding(client: PoolClient, attemptId: string, jobId: string) {
   return selectMemberSealedBinding(client, attemptId, jobId)
-}
-
-export function ownProposalsCount(client: PoolClient, added: string[], jobJobId: string) {
-  return countOwnProposals(client, added, jobJobId)
 }
 
 export function attemptProposalCount(client: PoolClient, attemptId: string) {

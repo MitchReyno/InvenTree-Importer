@@ -6,8 +6,8 @@ import { selectBatchInput, selectLeadInput } from './attempts/attempts.repositor
 
 /**
  * Each stage pack's digest by profile, as migrations `0039`, `0044`, `0086`, `0090`, `0096`,
- * `0103`, `0109`, `0110`, `0112`, `0116` and `0118` store them. An input seals its stage's, and the claim checks the stored
- * pack against it.
+ * `0103`, `0109`, `0110`, `0112`, `0116`, `0118` and `0124` store them. An input seals its stage's, and
+ * the claim checks the stored pack against it.
  */
 export const stagePacks: Record<SessionProfileId, Record<BriefStageDto, string>> = {
   'synthetic-session/1': {
@@ -17,13 +17,13 @@ export const stagePacks: Record<SessionProfileId, Record<BriefStageDto, string>>
   },
   'shared-vm-agent/4': {
     examine: 'd5eb73860d4f151506fcc7b54cfedb46a5ee35e30afb780a5ae376cb76485b22',
-    research: '857bed3083e5f5e2db2096d07778068263989f72ca12b5bf1d4b66fd7d130a26',
-    images: '1cbd11ca783a72bcf739244a4ac7ed6f7f67be961bfe773db6b7f74e945ea893',
+    research: 'c65df830bf982cf4e1ebad01c4db9a789c886a358fd6f511a9b8d3b6f4a1961f',
+    images: '5b93f4e1c0735a450c2c821a8cc9a7b5ea7ca4936651dc259ea95ea3d2ba9efd',
   },
   'native-agent/3': {
     examine: 'ee633c15fbf97e22eacad1b042547d400908ce7e744f9f4e67d1c55808963458',
-    research: 'eb2ea1ed09c04c3bac1e8fed064f6561ad34e451ca8ddb387a3930d6640f6ed7',
-    images: '1cbd11ca783a72bcf739244a4ac7ed6f7f67be961bfe773db6b7f74e945ea893',
+    research: '486519dd48bbf32bae3f0b1b8ff4669a19dc6a2efdf60c00a10611886206325c',
+    images: '5b93f4e1c0735a450c2c821a8cc9a7b5ea7ca4936651dc259ea95ea3d2ba9efd',
   },
 }
 

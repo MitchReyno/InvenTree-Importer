@@ -36,7 +36,6 @@ import {
   identicalIdentity,
   lotRetired,
   onLeadIdentity,
-  pinnedIdentityCurrent,
   proposalKinds,
   reliedObservationSet,
   supersedeEarlierFacts,
@@ -159,6 +158,9 @@ import {
   type DeliveredImage,
 } from './image-delivery.service.ts'
 import { briefWithFlags, flagTool } from './flag-tool.service.ts'
+import { closeQuestionTool } from './close-question-tool.service.ts'
+import { lotIdentityCites, refuseChangedIdentity } from './lot-identity.service.ts'
+import { lotIdentityRevision } from '#/processing/questions/question-closures.service.ts'
 import {
   runImageTool,
   inspectRegionPlan,
@@ -626,7 +628,11 @@ async function requireDeliveredSources(
     } else if (source.kind === 'proposal') {
       const rows = await proposalJobId(client, source.proposal_id)
       const own = rows[0]?.jobId === principal.jobId
-      if (!own && !manifest.pinned_proposal_ids.includes(source.proposal_id)) {
+      const given =
+        own ||
+        manifest.pinned_proposal_ids.includes(source.proposal_id) ||
+        (await lotIdentityCites(client, principal, source.proposal_id))
+      if (!given) {
         refuse('source_not_delivered', 'A relied-on proposal was not delivered to this session.')
       }
     } else if (source.kind === 'observation_set') {
@@ -1509,22 +1515,13 @@ export function sessionTools(context: SessionToolContext) {
       throw unsuggested
     }
     await refuseMisplacedValues(client, proposal)
-    await requireDeliveredSources(client, principal, proposal)
     // TODO(#1608): a category or company reference isn't checked against the batch's observations.
     // A lot session publishes nothing for a lot Review retired.
     if (principal.subjectId !== null && (await lotRetired(client, principal.subjectId))) {
       refuse('stale', 'Your lot was retired in Review; there is nothing more to publish for it.')
     }
-    const input = principal.manifest
-    if (
-      input.stage !== 'examine' &&
-      !(await pinnedIdentityCurrent(client, input.pinned_proposal_ids))
-    ) {
-      refuse(
-        'stale',
-        'The identity for this lot changed. Wait for its fresh identity before publishing.',
-      )
-    }
+    await refuseChangedIdentity(client, principal, 'publishing')
+    await requireDeliveredSources(client, principal, proposal)
     await requireCurrentReliance(client, proposal)
     await requireCurrentValues(client, capture.snapshot, proposal)
     await refuseHeldLot(client, principal, proposal)
@@ -1857,7 +1854,7 @@ export function sessionTools(context: SessionToolContext) {
             const grouped = await readGroupInbox(
               client,
               principal.group,
-              await deliveryLineages(client, principal.group, true),
+              await deliveryLineages(client, principal.group),
               lots,
               read_token,
               channelToken(context.config, principal.attemptId),
@@ -1948,6 +1945,7 @@ export function sessionTools(context: SessionToolContext) {
               'Your lot was retired in Review; there is nothing more to ask about it.',
             )
           }
+          await refuseChangedIdentity(client, principal, 'asking about it')
           const blockingProblem = blocks ? blockingRefusal(ask, new Set(liveLots)) : null
           if (blockingProblem) {
             throw new ToolRefusal('validation_failed', blockingProblem.message, [
@@ -2048,6 +2046,8 @@ export function sessionTools(context: SessionToolContext) {
             specBytes: spec.bytes,
             specDigest: spec.digest,
             blocksApproval: blocks,
+            // Past the check above, a lot session works under the lot's revision now.
+            identityRevision: await lotIdentityRevision(client, ask.subject_id),
           })
           if (ask.replaces !== undefined) {
             await replaceQuestion(client, principal.jobId, ask.replaces, id)
@@ -2069,6 +2069,8 @@ export function sessionTools(context: SessionToolContext) {
     },
 
     flag: (token: string, args: unknown) => flagTool(context, token, args),
+
+    close_question: (token: string, args: unknown) => closeQuestionTool(context, token, args),
 
     fetch_evidence: async (token: string, args: unknown): Promise<SessionToolOutput> =>
       fetchEvidenceImage(context, token, capabilityDigest(token).toString('hex'), args),

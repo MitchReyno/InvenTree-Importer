@@ -38,10 +38,10 @@ describe('how a session opens', () => {
   })
 
   test('every stage can ask, publish, flag and read its guide, and only a lot’s stages its brief', () => {
-    const shared = ['ask', 'fetch_evidence', 'flag', 'propose', 'read_guide', 'read_inbox']
+    const shared = ['ask', 'close_question', 'fetch_evidence', 'flag', 'propose', 'read_inbox']
     for (const stage of ['examine', 'research', 'images'] as const) {
       const tools = sessionToolNames(manifest(stage))
-      assert.includeMembers(tools, [...shared, 'reply', 'status'], stage)
+      assert.includeMembers(tools, [...shared, 'read_guide', 'reply', 'status'], stage)
       assert.strictEqual(tools.includes('read_batch'), stage === 'examine', stage)
       assert.strictEqual(tools.includes('read_lot'), stage !== 'examine', stage)
     }

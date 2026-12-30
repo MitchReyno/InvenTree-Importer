@@ -45,6 +45,7 @@ When a batch's Auto tags is on, Research may suggest up to eight tags for each n
 ## Questions and deliveries
 
 Validate the entire question against the runtime contract and PostgreSQL text limits before publication. A preview queues bounded renders without storing a question. A replacement must belong to this job and still be open. Never answer a superseded question.
+A session closes only a question its current attempt asked, and may do so while its lot is held. Closing it again returns the first closure.
 Check `blocks_approval` after the subject's own checks and before the preview, and mark a matched question only while it is open.
 A `flag` either raises (`kind`, `lot_id`, `fields` and `text` together) or withdraws; the schema can't say so, so [`flag-call.ts`](flag-call.ts) does. Look for the same flag before counting toward a limit, so a repeat is never refused for a full lot.
 `open_flags` is read live beside the sealed brief. Never seal it: it would name flags settled since.

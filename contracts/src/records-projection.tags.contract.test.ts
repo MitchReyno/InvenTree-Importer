@@ -208,6 +208,41 @@ describe('the tags Research suggests for a Part', () => {
     })
   })
 
+  test('two Parts holding one tag in two spellings share its record', () => {
+    const batch = capture({ choice: { mode: 'create', spec: spec(['10\u00b5F', 'Audio']) } })
+    const other = testId('4', 2)
+    const [first, second] = batch.lots
+    const two = captureSnapshot({
+      ...batch,
+      parts: [
+        ...batch.parts,
+        {
+          id: other,
+          label: 'Other',
+          revision: '2',
+          choice: { mode: 'create', spec: spec(['audio', '10\u03bcF']) },
+        },
+      ],
+      lots: [first!, { ...second!, part_subject_id: other }],
+    })
+    const result = projectRecords({
+      settings: DEFAULT_DECISION_SETTINGS,
+      capture: two,
+      processing: undefined,
+      lotGroups: null,
+    })
+    validate('BatchRecords', result)
+    assert.deepEqual(
+      result.records
+        .filter(({ type }) => type === 'tag')
+        .map((record) => [record.label, record.part_ids, record.lot_ids]),
+      [
+        ['10\u00b5F', [part, other], lots],
+        ['Audio', [part, other], lots],
+      ],
+    )
+  })
+
   test('none is offered with Auto off, from a stale output, or for a Part InvenTree has', () => {
     assert.isEmpty(
       suggestions(records(capture({ auto: false }), [crystalOscillator]).proposed_values),

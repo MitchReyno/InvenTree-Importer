@@ -29,6 +29,15 @@ export function selectOutcomeBasis(client: PoolClient, lotId: string, revision: 
   )
 }
 
+/** The latest search generation an outcome settled under an identity revision of the lot. */
+export function selectRevisionGeneration(client: PoolClient, lotId: string, revision: bigint) {
+  return client.query<{ generation: string | null }>(
+    `SELECT max(generation)::text AS generation FROM public.processing_match_outcome
+     WHERE lot_id=$1 AND identity_revision=$2`,
+    [lotId, revision.toString()],
+  )
+}
+
 export function insertOutcome(
   client: PoolClient,
   row: typeof processingMatchOutcomes.$inferInsert,

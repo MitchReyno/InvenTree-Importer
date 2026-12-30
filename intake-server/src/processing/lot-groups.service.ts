@@ -134,7 +134,7 @@ async function tellGroup(
       why === 'finished'
         ? 'Match skips this stage for the lot: its work here is done. Publish nothing more for it.'
         : why === 'released'
-          ? 'The lot left this session: its identity changed, or it was started afresh in another session. Publish nothing more for it.'
+          ? 'The lot left this session: it was started afresh in another session, or now has a different Part. Publish nothing more for it.'
           : 'The operator cancelled this lot’s work. Publish nothing more for it.',
     changes: [{ kind: 'lot_left', lot_id: lotId, why }],
   })

@@ -131,12 +131,14 @@ export async function stageJobs(fixture: Fixture, lotId: string) {
   await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(), UNPACED)
   const rows = await fixture.db.pool.query<{
     stage: string
+    job_id: string
     attempt_id: string
     attempt_state: string
     manifest_bytes: Buffer
     manifest_digest: Buffer
   }>(
-    `SELECT j.stage,a.id AS attempt_id,a.state AS attempt_state,i.manifest_bytes,i.manifest_digest
+    `SELECT j.stage,j.id AS job_id,a.id AS attempt_id,a.state AS attempt_state,i.manifest_bytes,
+       i.manifest_digest
      FROM processing_job j JOIN processing_attempt a ON a.id=j.current_attempt_id
      JOIN processing_attempt_lot ml ON ml.attempt_id=a.id AND ml.job_id=j.id
      JOIN processing_input i ON i.id=ml.input_id
@@ -147,6 +149,7 @@ export async function stageJobs(fixture: Fixture, lotId: string) {
     const input = decodeSessionInput(row.manifest_bytes, row.manifest_digest)
     return {
       stage: row.stage,
+      jobId: row.job_id,
       attemptId: row.attempt_id,
       state: row.attempt_state,
       match: 'match' in input ? input.match : undefined,

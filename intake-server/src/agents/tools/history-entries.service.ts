@@ -1,10 +1,12 @@
 import { batchVersionDigests, evidenceNotes, versionLabels } from '#/media/reads.service.ts'
 import type { PoolClient } from 'pg'
+import { questionClosures } from '#/processing/questions/question-closures.service.ts'
 import {
   type CategoryCheckDto,
   questionView,
   type CaptureSnapshotDto,
   type ProcessingInputV7Dto,
+  type ProcessingQuestionDto,
   type SessionAnswerPayloadDto,
   type SessionAskArgsV2Dto,
   type SessionHistoryDetailsDto,
@@ -285,6 +287,8 @@ interface RetainedQuestion {
   ask: SessionAskArgsV2Dto
   state: 'open' | 'answered' | 'superseded'
   jobSubjectId: string | null
+  /** The identity revision it was asked under, and how its session closed it. */
+  identity: Pick<ProcessingQuestionDto, 'identity_revision' | 'closure'>
 }
 
 /**
@@ -301,6 +305,7 @@ async function questionsById(client: PoolClient, context: HistoryContext, ids: S
     ...context.capture.lots.map((lot) => lot.id),
     ...context.capture.parts.map((part) => part.id),
   ])
+  const closures = await questionClosures(client, [...ids])
   for (const row of rows.rows) {
     const ask = retainedSessionQuestion(
       {
@@ -320,7 +325,16 @@ async function questionsById(client: PoolClient, context: HistoryContext, ids: S
     // An open question of an earlier attempt can no longer be answered.
     const superseded = row.state === 'open' && row.attempt_id !== row.job_current_attempt_id
     const state = superseded ? 'superseded' : (row.state as RetainedQuestion['state'])
-    byId.set(row.id, { ask, state, jobSubjectId: row.job_subject_id })
+    const closure = closures.get(row.id)
+    byId.set(row.id, {
+      ask,
+      state,
+      jobSubjectId: row.job_subject_id,
+      identity: {
+        ...(row.identity_revision ? { identity_revision: row.identity_revision } : {}),
+        ...(closure ? { closure } : {}),
+      },
+    })
   }
   return byId
 }
@@ -716,6 +730,7 @@ function questionEntry(resolved: Resolved, item: OutboxOf<'question'>): Built {
       question_id: item.payload.question_id,
       question: question.ask,
       state: question.state,
+      ...question.identity,
     },
   }
 }

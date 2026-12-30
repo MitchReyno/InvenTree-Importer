@@ -1,4 +1,5 @@
 import type { Pool } from 'pg'
+import { tagKey } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
 import { pageOf } from './inventree-1.5.0-catalogue-fake.ts'
 import { byName, found } from './inventree-1.5.0-search.ts'
@@ -246,7 +247,7 @@ export function sentTags(value: unknown): string[] | null {
     return null
   }
   const tags = value.filter((tag) => plainText(tag) && !/[,\n]/.test(tag) && textLength(tag) <= 100)
-  const distinct = new Set(tags.map((tag) => (tag as string).toLowerCase()))
+  const distinct = new Set(tags.map((tag) => tagKey(tag as string)))
   return distinct.size === value.length ? (tags as string[]) : null
 }
 

@@ -49,7 +49,9 @@ export const CLIENT_LEVEL_HEADER = 'x-intake-client-level'
  * level 22 reads a batch's purchase order settings, and the order a preparation plans;
  * level 23 reads why a step of a purchase order, or stock on it, stopped;
  * level 24 reads that the Batches page has a batch whose saved records can't be read;
- * level 25 reads whether a batch can ask for a purchase order, and what a round last read of its order.
+ * level 25 reads whether a batch can ask for a purchase order, and what a round last read of its order;
+ * level 26 reads the identity revision a question was asked under and how its session closed it, that
+ * a lot's identity changed before an answer, and what a session is told while one changes;
  * level 27 reads the tags Research suggests for a Part.
  */
 export const READ_LEVEL = 27

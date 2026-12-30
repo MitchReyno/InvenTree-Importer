@@ -674,7 +674,7 @@ describe('inventree-1.5.0-fifth-fake', () => {
     await fake.holdTag('Procured 10\u2126')
     const ordered = await send('POST', '/api/order/po/', {
       supplier: 4590,
-      tags: ['Procured', 'Procured ONE', 'Procured 10\u03a9'],
+      tags: ['Procured', 'Procured ONE', 'Procured 10\u2126', 'Procured 10\u03a9'],
     })
     assert.strictEqual(ordered.status, 201)
     const list = async (query: string) => {

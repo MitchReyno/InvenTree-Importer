@@ -1,5 +1,6 @@
 import { targetAgrees } from './match-target.ts'
 import type { CaptureSnapshotDto } from './capture.ts'
+import { tagKey } from './capture-primitives.ts'
 import {
   defaultLocationDraft,
   resolveLotLocation,
@@ -1324,7 +1325,7 @@ export function projectRecords({
       )
     }
     for (const tag of spec.tags) {
-      share(`tag:${tag}`, 'tag', tag, null, id)
+      share(`tag:${tagKey(tag)}`, 'tag', tag, null, id)
     }
   }
   for (const [key, value] of shared) {

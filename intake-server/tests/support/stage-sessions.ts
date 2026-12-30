@@ -127,16 +127,17 @@ export async function requeueLot(
 ) {
   return transaction(fixture.writer.pool, async (client) => {
     const capture = await captureInTransaction(client, fixture.config, batchId, true)
-    const row = match.outcome === null ? await readMatch(client, lotId) : undefined
-    const current = row ? await currentOutcome(client, row) : undefined
+    const row = await readMatch(client, lotId)
+    const identity = row ? { identity_revision: row.identityRevision.toString() } : {}
+    const current = row && match.outcome === null ? await currentOutcome(client, row) : undefined
     const sealed: SealedMatchDto = current
       ? {
           outcome: { revision: current.outcome.revision, basis: current.outcome.basis },
           mode: match.mode,
           binding: await currentBinding(client, lotId),
-          identity_revision: row!.identityRevision.toString(),
+          ...identity,
         }
-      : match
+      : { ...identity, ...match }
     await prepareMediaTransaction(client)
     const media = reservedMediaFor(
       await reserveProcessingMedia(client, fixture.config, capture.snapshot, [lotId]),

@@ -103,6 +103,11 @@ const TOOLS = {
     description:
       'Tell the operator something about a lot you work on: kind suggestion for another change worth making, or kind problem for something wrong that must be settled before the lot is approved. Give lot_id, the fields it touches and one to 500 characters of text together. An open problem blocks the lot’s approval until the operator resolves it or you withdraw it; a suggestion never blocks. Repeating a flag returns the one you raised, and a resolved one stays resolved. Once one no longer holds, pass withdraw with its ID and nothing else; your brief’s first page lists yours, an earlier session’s included. To ask the operator to decide something, use ask.',
   },
+  close_question: {
+    schema: 'SessionCloseQuestionArgs',
+    description:
+      'Close an open question you asked, once the operator no longer needs to answer it: reason answered_by_change when a change gave the answer, invalid when the question no longer makes sense, or redundant when nothing depends on it now, with an optional note of up to 500 characters for the operator. A closed question stops blocking approval, and can be asked again. To ask a better version of an open question, use ask with replaces instead.',
+  },
   reply: {
     schema: 'SessionReplyArgs',
     description: 'Reply to an operator chat message from the inbox.',

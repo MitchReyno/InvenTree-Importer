@@ -36,6 +36,7 @@ import {
   insertStaleProposals,
   insertCorrectedStale,
 } from './proposal-staleness.repository.ts'
+import { holdStoppedLots } from './identity-notices.service.ts'
 import { fail, type StaleReason } from './model.ts'
 import {
   correctionTold,
@@ -309,8 +310,8 @@ async function lotSessions(client: PoolClient, lotId: string) {
 }
 
 /**
- * Sessions started from one of these proposals rely on it even before publishing anything: each
- * live session pinned to one is added with the proposals it was pinned to.
+ * Sessions working on a lot rely on its identity even before publishing anything: each live one
+ * whose lot's identity has one of these proposals is added with those it has.
  */
 async function addPinned(
   client: PoolClient,
@@ -456,6 +457,7 @@ export async function fieldsSuperseded(
       input.context,
     )
   }
+  await holdStoppedLots(client, input.batchId)
   return { stale: ids, notified: lineages }
 }
 
@@ -764,6 +766,7 @@ export async function evidenceRemoved(
       context,
     )
   }
+  await holdStoppedLots(client, input.batchId)
   return { stale: ids, notified: lineages }
 }
 
@@ -876,6 +879,7 @@ export async function observationCorrected(
     )
     notified.push(lineage)
   }
+  await holdStoppedLots(client, input.batchId)
   return { stale: ids, notified }
 }
 

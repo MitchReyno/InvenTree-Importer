@@ -218,7 +218,7 @@ describe('session-replacement', () => {
     }
   })
 
-  test('replacement retains a successor identity pin and refuses stale identity work', async (t) => {
+  test('replacement retains a successor identity pin, and waits once that identity is stale', async (t) => {
     const { formedBatch } = await import('#test/support/lot-pipeline.ts')
     const { runSessionTurn } = await import('#/agents/session/session-runner.service.ts')
     const { fixture, deps, batchId, read, lot, successors, identities, pinned } =
@@ -256,7 +256,7 @@ describe('session-replacement', () => {
     )
     assert.strictEqual(
       await runSessionTurn(deps, replacement.attempt_id, new AbortController().signal),
-      'cancelled',
+      'queued',
     )
   })
 

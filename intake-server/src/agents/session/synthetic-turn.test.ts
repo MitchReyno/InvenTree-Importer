@@ -672,6 +672,53 @@ describe('synthetic-turn', () => {
       )
     })
 
+    describe('whose lot’s identity changed', () => {
+      const told = (n: number, lot_id: string | undefined, changes: object[]) => ({
+        id: testId('7', n),
+        seq: String(n),
+        kind: 'revision',
+        payload: { changes },
+        ...(lot_id ? { lot_id } : {}),
+      })
+      const hold = told(1, undefined, [{ kind: 'identity_hold', lot_id: LOT }])
+
+      test('does nothing more for a held lot, and works on the other', async () => {
+        const { call, given } = groupTools({}, [hold])
+
+        await group(call)
+
+        for (const calls of [proposals(given), given('ask')]) {
+          assert.deepEqual(
+            calls.map(({ subject_id }) => subject_id),
+            [OTHER],
+          )
+        }
+      })
+
+      test('publishes again once told what the lot is now, and closes one question it is asked about', async () => {
+        const questions = [5, 6].map((n) => ({
+          kind: 'open_question',
+          lot_id: LOT,
+          question_id: testId('5', n),
+        }))
+        const decision = told(2, LOT, [
+          { kind: 'identity', lot_id: LOT, from: '1', to: '2', fields: ['mpn'] },
+          ...questions,
+        ])
+        const { call, given } = groupTools({}, [hold, decision])
+
+        await group(call)
+
+        assert.sameMembers(
+          proposals(given).map(({ subject_id }) => subject_id),
+          [LOT, OTHER],
+        )
+        assert.deepEqual(given('close_question'), [
+          { question_id: testId('5', 5), reason: 'redundant' },
+        ])
+      })
+    })
+
     test('a lot now held, or gone since the read, is passed over; other refusals fail', async () => {
       const refuse = (error: string, scope: SyntheticResult) => {
         let published = false

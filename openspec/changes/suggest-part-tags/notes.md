@@ -46,6 +46,10 @@ With Auto tags on, Research suggests tags for each new Part and the operator add
 
 - **Impact of round 7's fix:** a search for `tagKey` and for tags compared by `toLowerCase` found every use: stock tags (merge, edit base, origin, candidates), a lot's NOS and NSN tags, the shared tags input and merge, the Part spec, plan and transport checks. All now take accented names and Greek letters as InvenTree does. The NOS check compares with fixed ASCII words and stays. No key is stored or hashed.
 
+- **2026-12-30T18:20+11:00, round 8 on 405b53ebd (Codex):** 1 blocking, 1 not. Blocking, pre-existing and easier to reach with suggestions: Records keyed a tag's record by its text, so two Parts with `Audio` and `audio` showed two. Not blocking: the fake refused a list with the ohm sign and omega. Round 7's search looked only for `tagKey` and `toLowerCase`, so it missed a key made from the text.
+
+- **Impact of round 8's fix:** this time every line naming a tag in the three packages was read, not only those that compare. No other key or comparison uses the text, apart from checks that a Part's tags are still exactly as read, which refuse rather than merge. `main` was merged in the same commit, and #1645 took read level 26 and migrations 0123 and 0124.
+
 ## Open items
 
 None.
