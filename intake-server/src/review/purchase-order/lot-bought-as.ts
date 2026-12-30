@@ -33,7 +33,7 @@ export interface AskedLot extends Pick<OrderInput, 'parts' | 'companies'> {
   ask: OrderAsk
   lot: RequestedLot
   numbers: LotNumbers
-  /** What other lots of its Part add to it from the order's supplier. */
+  /** What other lots of its Part will add to it from the order's supplier. */
   others: string[]
 }
 
@@ -51,7 +51,8 @@ export function lotBoughtAs(
   // The number a new Part came with isn't added again once the Part is made.
   const isNew = parts.some(({ subjectId }) => subjectId === lot.partSubjectId)
   const own = isNew ? [] : numbers.confirmed
-  const fromOthers = own.length ? [] : others
+  // InvenTree takes none for a Part it doesn't buy, so there the other lots are refused.
+  const fromOthers = own.length || !held.purchaseable ? [] : others
   const changes = held.supplierParts.length ? [] : additions(lot, ask, [...own, ...fromOthers])
   // A preparation refuses two numbers for one Part and supplier, so each is asked about alone.
   const available = (changes.length ? changes : [undefined]).flatMap((change) =>

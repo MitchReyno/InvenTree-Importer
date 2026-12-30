@@ -1,6 +1,7 @@
 import { assert, describe, test } from 'vitest'
+import type { ClaimOutcome } from '#/execution/claims.service.ts'
 import type { HeldSupplierPart, OrderReader } from '#/inventory/order-reads.ts'
-import { heldParts } from './lot-bought-as.service.ts'
+import { heldParts, isAdded } from './lot-bought-as.service.ts'
 import { NEW_PART } from './lot-supplier-part.ts'
 
 const reel: HeldSupplierPart = { pk: '3002', sku: 'A-REEL', pack: '1', packaging: null }
@@ -55,5 +56,17 @@ describe('lot-bought-as.service', () => {
       const { answers } = reader(shown)
       assert.isNull(await heldParts(answers, { part: '144' }, { supplierPk: '72' }))
     }
+  })
+
+  test('a lot counts as added once InvenTree has it, not while its round may still add it', () => {
+    const added = (outcome: ClaimOutcome) => isAdded({ live: { outcome } })
+    assert.deepEqual((['made', 'kept', 'gone'] as const).map(added), [true, true, true])
+    assert.deepEqual((['waiting', 'unknown', 'not_made'] as const).map(added), [
+      false,
+      false,
+      false,
+    ])
+    assert.isFalse(isAdded({ live: null }))
+    assert.isFalse(isAdded(undefined))
   })
 })

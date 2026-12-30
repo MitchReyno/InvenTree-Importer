@@ -7,6 +7,7 @@ import type {
 import { assert, describe, test, type TestContext } from 'vitest'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { orderedBatch, ORDERED_PART } from '#test/support/ordered-batch.ts'
+import { applyInProcess } from '#test/support/in-process-apply.ts'
 import { pick, seededRandom } from '#test/support/seeded-sequence.ts'
 
 useSystemClock()
@@ -18,8 +19,8 @@ const TWO = [
 ]
 
 /** An ordered batch whose Part Mouser sells as these, with what Records asks and says of its lot. */
-async function boughtAs(t: TestContext, parts = TWO) {
-  const batch = await orderedBatch(t, parts)
+async function boughtAs(t: TestContext, parts = TWO, extraLots = 0) {
+  const batch = await orderedBatch(t, parts, extraLots)
   const { fixture, batchId, a } = batch
   const read = async (lot = a) => {
     const { status, value } = await fixture.http(`/batches/${batchId}/lots/${lot}/bought-as`)
@@ -133,20 +134,30 @@ describe('lot-bought-as.service', () => {
     // Prepared without the lot that adds it, the choice is asked about and not passed over.
     const [alone] = await issues([a])
     assert.strictEqual(alone!.code, 'order_supplier_part_unclear')
-    assert.include(alone!.message, 'Prepare it with the lot that adds it')
+    assert.include(alone!.message, 'with the lot that adds it, or after')
   })
 
-  test('a lot already added has nothing left to add to the Part', async (t) => {
-    const { accepted, apply, b, companyPart, fixture, mouser, prepared, shown } = await boughtAs(
-      t,
-      [],
-    )
+  test('a lot adds its supplier part until InvenTree has the lot, and nothing after', async (t) => {
+    const batch = await boughtAs(t, [], 1)
+    const { accepted, apply, approve, b, choose, companyPart, fixture, lots, mouser } = batch
+    const { prepared, shown } = batch
+    // The order has to be made already: while a round makes it, no lot is asked about.
+    await apply(await prepared([lots[2]!]))
     await accepted(companyPart('supplier', { company: mouser, number: 'M-REEL' }, { lot_id: b }))
-    assert.strictEqual((await shown()).outcome, 'found')
-    await apply(await prepared([b]))
-    assert.deepInclude((await shown()).options[0], { number: 'M-REEL', from_other_lot: false })
+    await choose({ number: 'M-REEL' })
+    const waiting = await shown()
+    assert.deepEqual([waiting.outcome, waiting.options[0]?.from_other_lot], ['found', true])
+
+    const { status, value } = await approve(await prepared([b]))
+    assert.strictEqual(status, 200, JSON.stringify(value))
+    assert.deepEqual(await shown(), waiting)
+
+    await applyInProcess(fixture, value.run_id as string)
+    const added = await shown()
+    assert.deepEqual([added.outcome, added.options[0]?.from_other_lot], ['found', false])
     await fixture.db.pool.query("DELETE FROM fake_supported WHERE family = 'supplier'")
-    assert.deepInclude(await shown(), { outcome: 'none', options: [] })
+    const deleted = await shown()
+    assert.deepEqual([deleted.outcome, deleted.options], ['gone', []])
   })
 
   test('the lots a split or merge makes were bought as what they came from was', async (t) => {

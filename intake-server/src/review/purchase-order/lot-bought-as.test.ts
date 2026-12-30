@@ -138,8 +138,14 @@ describe('lot-bought-as', () => {
       const made = next() < 0.3
       // The first lot's new Part, or that Part once a round has made it, or another InvenTree has.
       const lot = made ? requestedLot(1, { part: EXISTING_PART }) : requestedLot(pick(next, [1, 2]))
+      const newPart = next() < 0.5 ? { supplier: null } : {}
+      const isNew = lot.partSubjectId === id(401)
+      // A new Part's own number is the only one it can have confirmed.
+      const named = isNew ? (orderInput({ newPart }).parts[0]!.spec.supplier?.sku ?? null) : 'A-1'
+      // A supplier this plan makes, of which InvenTree has no supplier parts.
+      const drafted = !isNew && next() < 0.2 ? supplierBinding() : null
       const numbers = {
-        confirmed: some(['A-1']),
+        confirmed: named === null ? [] : some([named]),
         read: some(['a-1', 'B-1', 'A-REEL']),
         ...pick(next, [
           {},
@@ -149,25 +155,34 @@ describe('lot-bought-as', () => {
           { chosen: { no_number: true as const } },
         ]),
       }
-      const own = lot.partSubjectId === id(401) ? [] : numbers.confirmed
-      // A preparation refuses two numbers for one Part before it plans the order.
-      const others = lot.part === null ? [] : own.length ? some(own) : some(['A-2'])
+      const own = isNew ? [] : numbers.confirmed
       const purchaseable = lot.part === null || next() < 0.8
-      const supplierParts = purchaseable && lot.part !== null ? some([reel, madeUp]) : []
+      // Before it plans the order, a preparation refuses two numbers for one Part, and a lot that
+      // adds one to a Part InvenTree doesn't buy.
+      const others =
+        lot.part === null || !purchaseable ? [] : own.length ? some(own) : some(['A-2'])
+      const supplierParts =
+        purchaseable && lot.part !== null && !drafted ? some([reel, madeUp]) : []
       const missingSku = pick(next, ['link', 'ask', 'placeholder'] as const)
 
       const added = supplierParts.length ? [] : [...new Set([...own, ...others])]
       const input = orderInput({
-        ask: { missingSku },
+        ask: {
+          missingSku,
+          ...(drafted && {
+            supplierPk: null,
+            spec: { supplier: { draftId: drafted.draftId }, number: null, date: null },
+          }),
+        },
         lots: [lot],
         existingPart: { purchaseable, supplierParts },
-        newPart: next() < 0.5 ? { supplier: null } : {},
+        newPart,
         numbers: { [lot.lotId]: numbers },
         changes: added.map((sku) => ({
           kind: 'add_supplier_part',
           partSubjectId: lot.partSubjectId,
           part: EXISTING_PART,
-          supplier: ORDER_SUPPLIER,
+          supplier: drafted ? { draftId: drafted.draftId } : ORDER_SUPPLIER,
           sku,
           manufacturerPart: null,
           expected: { row: null },
@@ -175,15 +190,16 @@ describe('lot-bought-as', () => {
       })
       const ask = input.request.ask!
       const parts = input.parts.filter(({ subjectId }) => subjectId === lot.partSubjectId)
+      const companies = drafted ? [drafted] : []
       const said = lotBoughtAs(
-        { ask, lot, parts, companies: [], numbers, others },
+        { ask, lot, parts, companies, numbers, others },
         { purchaseable, supplierParts },
       )
       validate('LotBoughtAs', said)
       assert(said.state === 'read')
-      const does = supplierPartOf(lot, ask, { ...input, parts })
+      const does = supplierPartOf(lot, ask, { ...input, parts, companies })
 
-      const failed = `seed ${seed}: ${JSON.stringify({ lot, numbers, others, supplierParts, missingSku })}`
+      const failed = `seed ${seed}: ${JSON.stringify({ lot, newPart, drafted, numbers, others, purchaseable, supplierParts, missingSku })}`
       if ('issue' in does) {
         const code = said.outcome === 'none' ? missingSku : said.outcome
         assert.strictEqual(REFUSED[code], does.issue.code, failed)
@@ -195,5 +211,10 @@ describe('lot-bought-as', () => {
         assert.deepEqual(said.found, found, failed)
       }
     }
+  })
+
+  test('another lot can’t add to a Part InvenTree doesn’t buy, so the batch’s setting decides', () => {
+    const refused = told(2, { others: ['M-REEL'], purchaseable: false })
+    assert.deepInclude(refused, { outcome: 'none', options: [] })
   })
 })

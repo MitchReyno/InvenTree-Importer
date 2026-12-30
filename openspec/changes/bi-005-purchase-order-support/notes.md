@@ -376,15 +376,28 @@ My own pass read each page against the server's rules for the same setting, look
 
 **PR-I, review round 2 (`f7d1ec894`, Claude Opus 5.6).** Nothing blocking. All were introduced here, and all are fixed but the one listed last.
 
-- **Records and preparation were given different inputs in four more cases,** the class round 1 found. So the design changed instead of each case: both now use one decision (`decideSupplierPart`) and one read of the Part (`readPart`), and which lots are already added comes from the round's own list. A seeded test compares what Records says with what a preparation does, over 400 generated lots. It fails when any of three of the rules is broken on purpose. The cases were a Part an earlier round made, a Part that isn't purchaseable with a new supplier or with placeholders, and a lot already added whose supplier part was then deleted.
+- **Records and preparation were given different inputs in four more cases,** the class round 1 found. So the design changed instead of each case: both now use one decision (`decideSupplierPart`) and one read of the Part (`readPart`), and what other lots add leaves out those InvenTree has. A seeded test compares what Records says with what a preparation does, over 400 generated lots. It fails when any of three of the rules is broken on purpose. The cases were a Part an earlier round made, a Part that isn't purchaseable with a new supplier or with placeholders, and a lot already added whose supplier part was then deleted.
 - **A deleted choice on a Part that isn't purchaseable** was said to be gone, though the app couldn't tell. Both now say that the Part isn't purchaseable, which is an outcome of its own.
 - **Records didn't say what happens to a lot prepared before the one that adds its supplier part.** It now does, and lets the operator choose that supplier part so that the lot waits for it.
 - **A merge compared numbers more strictly than a choice does,** so lots read with other spacing lost theirs.
-- **Kept as it is: a split's lots count the choice only once they have the same numbers.** A split doesn't carry a confirmed company part, for any use of one, and that was so before this change. Records asks again when a lot needs a choice. The spec, README and state table say so.
+- **Kept as it is: a split's lots count the choice only once they have the same numbers.** A split doesn't carry a confirmed company part, for any use of one, and that was so before this change. Records asks again when a lot needs a choice, but one whose read number is a supplier part's goes on that without being asked. The spec, README and state table say so.
 
 **PR-I, own pass before round 3.** Searched for every caller of `supplierPartOf`, `readPart`, `availableParts` and `carryBoughtAs`, and every reader of the outcome.
 
 - **A preparation's refusals are the same** but for one: a Part that isn't purchaseable is refused as that before anything else about its supplier part. A confirmed number on such a Part was already refused, earlier, with the same code.
-- **A Part that wasn't shown** still stops a preparation as before, and Records still says that InvenTree couldn't be read.
-- **A lot in a round that is still running** counts as added, as it does for a preparation, so its number isn't offered until InvenTree has it.
+- **A Part that wasn't shown** still stops a preparation as before, and Records still says that the supplier parts weren't read.
 - **Several lots adding different numbers** aren't in the generated cases, because a preparation refuses them before it plans the order. Records offers each.
+
+**PR-I, review round 3 (`515d20309`, Claude Opus 5.6).** One blocking finding and two minor ones, all introduced here and all fixed. The reviewer compared the shared decision with the old one case by case, and found no preparation it changes wrongly.
+
+- **Blocking: Records said that a waiting lot's choice was gone while the lot it waits for was being added.** A lot counted as added from its approval, which was my fix for round 2. It now counts once InvenTree has the lot. A test looks after approval, after adding and after deleting. It needs an order that exists: while a round is making the batch's order, Records doesn't show the section, because no lot can be prepared for that order yet.
+- **On a Part that isn't purchaseable, Records was stricter than a preparation of the lot alone.** Another lot can't add a supplier part there, so none is offered.
+- **With several supplier parts still to be added, Records didn't say what happens before that.** It now does.
+- The generated lots now have only numbers a new Part can have, and some have a new supplier.
+
+**PR-I, own pass before round 4.** Went through each outcome a claim can have, and each point at which Records can read.
+
+- **The claims are read before InvenTree,** so a lot that is added in between shows its supplier part as InvenTree's. The other order could have shown neither.
+- **A stopped round, or one with an unknown result,** still counts as adding, because it can go on.
+- **A round that was given up** has no live claim, so its lot can be prepared again and still counts.
+- **The sentence "after that one is added"** in Changes is true before approval, while a round runs and after it.

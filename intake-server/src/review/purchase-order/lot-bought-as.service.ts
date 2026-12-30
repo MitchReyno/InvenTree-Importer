@@ -9,7 +9,7 @@ import { companyPartChoices, snapshotTargets } from '#/capture/existing-part-cho
 import { fail } from '#/capture/model.ts'
 import { requireCurrentTargetContext } from '#/capture/target-context.service.ts'
 import { readTransaction } from '#/db/read-transaction.ts'
-import { claimsReader } from '#/execution/claims.service.ts'
+import { claimsReader, type Claim } from '#/execution/claims.service.ts'
 import type { OrderReader } from '#/inventory/order-reads.ts'
 import { deploymentBinding, type ManualConfig } from '#/review/authority.service.ts'
 import { knownCompanies, knownPartBindings } from '#/review/effects-plan.service.ts'
@@ -20,6 +20,13 @@ import { NEW_PART } from './lot-supplier-part.ts'
 import { othersNumbers } from './order-numbers.ts'
 import { askedRound } from './order-preparation.service.ts'
 import { readPart } from './order-reading.service.ts'
+
+/**
+ * Whether InvenTree got the lot, which then has nothing left to add to its Part. A lot whose round
+ * is approved, running or stopped may still add its supplier part.
+ */
+export const isAdded = (chain: { live: Pick<Claim, 'outcome'> | null } | undefined) =>
+  chain?.live != null && ['made', 'kept', 'gone'].includes(chain.live.outcome)
 
 /** What a preparation of this lot alone would ask of the order, or null for a lot on none. */
 async function askedForLot(
@@ -50,21 +57,24 @@ async function askedForLot(
   if (!ask || !lot || !numbers) {
     return null
   }
-  // One an earlier round added has nothing left to add.
-  const added = round.otherLots.flatMap((other) => (other.state === 'added' ? [other.lotId] : []))
-  const others = othersNumbers(await othersOfPart(client, snapshot, lot, added), ask)
-  return { ask, lot, numbers, others, parts, companies }
+  const chains = await claims.lots(
+    config.targetId,
+    snapshot.lots.map((item) => item.contribution_key),
+  )
+  const added = snapshot.lots.filter((item) => isAdded(chains.get(item.contribution_key)))
+  const others = await othersOfPart(client, snapshot, lot, new Set(added))
+  return { ask, lot, numbers, others: othersNumbers(others, ask), parts, companies }
 }
 
-/** What other lots of the lot's Part would add to it, unless they are left out of the batch. */
+/** What other lots of the lot's Part would still add to it, unless they are left out of the batch. */
 async function othersOfPart(
   client: PoolClient,
   { id: batchId, lots, parts }: Pick<CaptureSnapshotDto, 'id' | 'lots' | 'parts'>,
   { lotId, part }: RequestedLot,
-  added: readonly string[],
+  added: ReadonlySet<CaptureSnapshotDto['lots'][number]>,
 ) {
   const others = lots.filter(
-    ({ id, retired, excluded }) => id !== lotId && !retired && !excluded && !added.includes(id),
+    (item) => item.id !== lotId && !item.retired && !item.excluded && !added.has(item),
   )
   const targets = snapshotTargets(
     { lots, parts },

@@ -68,6 +68,6 @@ export function chosenPartGone(
   const text =
     'pk' in chosen
       ? `The supplier part ${from} chosen for this lot in Records is no longer on its Part in InvenTree. Choose again there.`
-      : `Its Part has no ${quoted(shownSku(chosen.number))} ${from}, which was chosen for this lot in Records. Prepare it with the lot that adds it, or choose again there.`
+      : `Its Part has no ${quoted(shownSku(chosen.number))} ${from}, which was chosen for this lot in Records. Prepare it with the lot that adds it, or after that one is added, or choose again there.`
   return refusal('order_supplier_part_unclear', text, lotId)
 }

@@ -96,10 +96,10 @@ test('a number another lot adds is said to be that lot’s, and needs it', () =>
   // Choosing it stops the lot from going on without it.
   expect(offersChoice(found)).toBe(true)
   expect(boughtAsText({ ...found, chosen: added.choice })).toMatch(
-    /Before that, it can’t be prepared/,
+    /Before that, this lot has to wait/,
   )
   expect(boughtAsText(read({ ...numbered('M-CT'), options: [added] }))).toBe(
-    'This lot’s part number is “M-CT”, and another lot adds “M-ND” from Mouser to its Part. Choose which one it was bought as.',
+    'This lot’s part number is “M-CT”, and another lot adds “M-ND” from Mouser to its Part. Choose which one it was bought as. Before one is added, this lot has to wait.',
   )
   expect(boughtAsChoices(found)[0]!.label).toBe('M-ND · added with another lot')
 })

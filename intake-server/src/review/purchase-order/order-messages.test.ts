@@ -38,6 +38,9 @@ describe('order-messages', () => {
     assert.strictEqual(said({ pk: '1' }).code, 'order_supplier_part_unclear')
     assert.include(said({ pk: '1' }).message, 'is no longer on its Part in InvenTree. Choose again')
     assert.include(said({ number: 'M-1' }).message, 'Its Part has no “M-1” from “Mouser”')
-    assert.include(said({ number: 'M-1' }).message, 'Prepare it with the lot that adds it')
+    assert.include(
+      said({ number: 'M-1' }).message,
+      'with the lot that adds it, or after that one is added',
+    )
   })
 })

@@ -75,6 +75,9 @@ export function boughtAsText(read: BoughtAsRead) {
   const number = own.length
     ? `This lot’s part number is ${listed(own)}`
     : 'This lot has no part number'
+  // What happens to the lot while its supplier part is still another lot's to add.
+  const settled = own.length || (chosen && !('no_number' in chosen))
+  const before = settled ? 'this lot has to wait' : 'batch settings decide'
   const has = listed(options.map((option) => option.number))
   switch (outcome) {
     case 'found': {
@@ -83,13 +86,11 @@ export function boughtAsText(read: BoughtAsRead) {
       if (!option.from_other_lot) {
         return `It goes on the order as ${as}.`
       }
-      const settled = own.length || (chosen && !('no_number' in chosen))
-      const before = settled ? 'it can’t be prepared' : 'batch settings decide'
       return `Prepared with the lot that adds it, or after, it goes on the order as ${as}. Before that, ${before}.`
     }
     case 'unclear':
       return options.some((option) => option.from_other_lot)
-        ? `${number}, and another lot adds ${has} from ${supplier} to its Part. Choose which one it was bought as.`
+        ? `${number}, and another lot adds ${has} from ${supplier} to its Part. Choose which one it was bought as. Before one is added, ${before}.`
         : `${number}, and its Part has ${has} from ${supplier}. Choose which one it was bought as.`
     case 'missing':
       return `${number}, and its Part has none from ${supplier}. Add it to the Part, or say that the lot has no number.`
