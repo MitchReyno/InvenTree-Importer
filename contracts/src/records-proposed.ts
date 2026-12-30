@@ -1008,12 +1008,8 @@ function creditedIdentity(
     ]
     const ordered = currentFirst(retained)
 
-    // An MPN is the lot's only under the maker its output names, or another of the lot's when it
-    // names none.
-    const mpn = ordered.find(({ named }) => {
-      const maker = named('manufacturer')
-      return named('mpn') === held.mpn && (!maker || isHeldMaker(maker))
-    })
+    // Under a maker the lot was given: Research can refine the maker of an MPN that Examine read.
+    const mpn = ordered.find(({ named }) => named('mpn') === held.mpn)
     const maker = ordered.find(({ named }) => isHeldMaker(named('manufacturer')))
     if (!maker) {
       return []

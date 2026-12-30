@@ -828,11 +828,12 @@ const extraObservations = [
 const MPNS = ['LM337T', 'LM317T', 'LM337K']
 const NAMES = ['Regulator', 'Adjustable regulator']
 const TEXTS = ['Negative adjustable regulator.', 'Positive adjustable regulator.']
-const MAKERS = ['National Semiconductor', 'Texas Instruments', 'Unknown Maker Co']
+/** The last is part of the first's name, which Research can refine to the whole. */
+const MAKERS = ['National Semiconductor', 'Texas Instruments', 'National Semi']
 const level = fc.constantFrom('high', 'medium', 'low')
 const index = (length: number) => fc.integer({ min: 0, max: length - 1 })
 
-// TODO(#1100): no parameters, Research amendments or several proposals per Part are drawn.
+// TODO(#1100): no parameters are drawn, nor several lots of a Part.
 const world = fc.record({
   research: fc.option(
     fc.record({
@@ -847,6 +848,8 @@ const world = fc.record({
   /** What Research gave earlier in its session, in an output it has replaced. */
   replaced: fc.option(fc.record({ company: index(2), mpn: index(3), level })),
   examine: fc.record({ mpn: fc.option(index(3)), maker: fc.option(index(3)), level }),
+  /** What Research may add to Examine's identity, or refine in it (`addedTo`). */
+  amended: fc.option(fc.record({ mpn: fc.option(index(3)), maker: fc.option(index(2)), level })),
   spec: fc.record({
     name: index(2),
     category: index(2),
@@ -855,6 +858,14 @@ const world = fc.record({
   }),
 })
 type World = typeof world extends fc.Arbitrary<infer T> ? T : never
+
+/** What Research's amendment gives: a value Examine didn't, or the whole of a partial maker. */
+function addedTo({ amended, examine }: World) {
+  const mpn = examine.mpn === null ? (amended?.mpn ?? null) : null
+  const refines = examine.maker === null || (examine.maker === 2 && amended?.maker === 0)
+  const maker = refines ? (amended?.maker ?? null) : null
+  return mpn === null && maker === null ? null : { mpn, maker, level: amended!.level }
+}
 
 function projected(drawn: World, spec: Record<string, unknown>) {
   const r = drawn.research
@@ -949,13 +960,37 @@ function projected(drawn: World, spec: Record<string, unknown>) {
         }
       : {}),
   })
+  const added = addedTo(drawn)
+  const evidence = added && { confidence: added.level, sources: [datasheet] }
+  const amendment =
+    added &&
+    checked({
+      schema_version: 'research-identity/1',
+      subject_id: lot,
+      summary: 'Research read the maker’s datasheet.',
+      sources: [datasheet],
+      relies_on: { fields: ['identity'], sources: [{ kind: 'proposal', proposal_id: id(600) }] },
+      resolution: 'resolved',
+      ...(added.mpn !== null ? { mpn: MPNS[added.mpn], mpn_evidence: evidence } : {}),
+      ...(added.maker !== null
+        ? { manufacturer: MAKERS[added.maker], manufacturer_evidence: evidence }
+        : {}),
+    })
+  const from = (field: string, value: string, amends: boolean) => ({
+    field,
+    value,
+    stage: amends ? 'research' : 'examine',
+    proposal_id: amends ? id(724) : id(600),
+  })
+  const [mpn, maker] = [added?.mpn ?? e.mpn, added?.maker ?? e.maker]
   const merged = [
-    ...(e.mpn !== null
-      ? [{ field: 'mpn', value: MPNS[e.mpn], stage: 'examine', proposal_id: id(600) }]
-      : []),
-    ...(e.maker !== null
-      ? [{ field: 'manufacturer', value: MAKERS[e.maker], stage: 'examine', proposal_id: id(600) }]
-      : []),
+    ...(mpn !== null ? [from('mpn', MPNS[mpn]!, added?.mpn === mpn)] : []),
+    ...(maker !== null ? [from('manufacturer', MAKERS[maker]!, added?.maker === maker)] : []),
+  ]
+  const researched = [
+    ...(output ? [proposal(720, output)] : []),
+    ...(amendment ? [proposal(724, amendment)] : []),
+    ...(output && earlier ? [earlier] : []),
   ]
   const held = capture()
   held.parts = [{ ...held.parts[0], choice: { mode: 'create', spec } }] as never
@@ -964,9 +999,7 @@ function projected(drawn: World, spec: Record<string, unknown>) {
     capture: held,
     processing: processing([
       job(700, 'examine', [proposal(600, identity)]),
-      ...(output
-        ? [job(701, 'research', [proposal(720, output), ...(earlier ? [earlier] : [])])]
-        : []),
+      ...(researched.length ? [job(701, 'research', researched)] : []),
     ]),
     match: match(merged),
   })
@@ -978,10 +1011,16 @@ function giving(drawn: World, field: 'mpn' | 'manufacturer') {
   const gives = (company: number | null | undefined, mpn: number | null | undefined) =>
     held !== null && company === held.company && (field === 'manufacturer' || mpn === held.mpn)
   const { examine, replaced, research: now } = drawn
+  const added = addedTo(drawn)
+  // An identity's MPN counts under any maker the lot's identities name.
+  const makers = [examine.maker, added?.maker]
+  const names = ({ maker, mpn }: { maker: number | null; mpn: number | null }) =>
+    (field === 'mpn' ? makers : [maker]).some((company) => gives(company, mpn))
   return {
     current: [
       ...(gives(now?.manufacturer?.company, now?.manufacturer?.mpn) ? [id(720)] : []),
-      ...(gives(examine.maker, examine.mpn) ? [id(600)] : []),
+      ...(names(examine) ? [id(600)] : []),
+      ...(added && names(added) ? [id(724)] : []),
     ],
     stale: now && gives(replaced?.company, replaced?.mpn) ? [id(722)] : [],
   }
@@ -1035,13 +1074,18 @@ test('a confirmed field credits a stage only with the level and summary its prop
         replacedCredits.add(field)
         continue
       }
+      if (origin.proposal_id === id(724)) {
+        assert.strictEqual(origin.confidence, drawn.amended!.level, `${field}: an amended level`)
+        continue
+      }
       if (field === 'manufacturer' && origin.step === 'examine' && drawn.examine.mpn === null) {
         // A maker alone is never proposed, so it has only its own level to show.
         assert.strictEqual(origin.confidence, drawn.examine.level, `${field}: a lone maker's level`)
         continue
       }
       // Research's value is proposed over Examine's, which is credited as it was proposed alone.
-      const own = origin.proposal_id === id(600) ? { ...drawn, research: null } : drawn
+      const own =
+        origin.proposal_id === id(600) ? { ...drawn, amended: null, research: null } : drawn
       const unconfirmed = projected(own, without)
       const open = byKey(unconfirmed, `part:${part}`)
       // Before it was confirmed the value was proposed, or accepted and so already in its field.

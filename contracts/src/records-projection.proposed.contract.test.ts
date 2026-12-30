@@ -1,4 +1,4 @@
-import { EMPTY_CAPTURE, examineIdentity } from './testing/index.ts'
+import { EMPTY_CAPTURE, examineIdentity, processingJob } from './testing/index.ts'
 import { DEFAULT_DECISION_SETTINGS } from './agents.ts'
 import { assert, describe, test } from 'vitest'
 import {
@@ -580,15 +580,34 @@ describe('an accepted MPN and manufacturer', () => {
       },
     })
 
+  const amendment = (manufacturer: string) => ({
+    schema_version: 'research-identity/1' as const,
+    subject_id: lot,
+    summary: 'Research read the maker’s datasheet.',
+    sources: [note],
+    relies_on: {
+      fields: ['identity' as const],
+      sources: [{ kind: 'proposal' as const, proposal_id: id(711) }],
+    },
+    resolution: 'resolved' as const,
+    manufacturer,
+    manufacturer_evidence: said,
+  })
+  type Output = ProcessingSnapshotDto['jobs'][number]['proposals'][number]
+  const published = (n: number, value: object, stale?: true) =>
+    proposal(n, value, stale ? 'stale' : 'current') as Output
+
   interface World {
     /** Examine's identities, newest first: all but one in force are stale. */
     identities: { mpn: string; maker: string; stale?: true }[]
     /** The MPN Research gives, from a session before the lot was started fresh. */
     research?: string
+    /** The maker Research's amendment gives. */
+    refined?: { maker: string; stale?: true }
   }
 
   /** Who the two are credited to, and the MPNs offered. */
-  function read({ identities, research: given }: World) {
+  function read({ identities, refined, research: given }: World) {
     const outputs = identities.map((item, index) => ({ ...item, id: id(711 + index) }))
     // Match merges the identity in force, and gives none when that is stale.
     const inForce = outputs.find(({ stale }) => !stale)
@@ -609,22 +628,25 @@ describe('an accepted MPN and manufacturer', () => {
         }),
       ]),
       processing: processing([
-        job(
-          700,
-          lot,
-          'examine',
-          outputs.map(({ mpn, maker: named, stale }, index) =>
-            proposal(711 + index, identity(mpn, named), stale ? 'stale' : 'current'),
+        processingJob({
+          id: id(700),
+          subject_id: null,
+          stage: 'examine',
+          state: 'ready',
+          can_cancel: false,
+          proposals: outputs.map(({ mpn, maker: named, stale }, index) =>
+            published(711 + index, identity(mpn, named), stale),
           ),
-        ),
-        ...(given
-          ? [
-              {
-                ...job(701, lot, 'research', [proposal(720, researched(given))]),
-                state: 'unclaimed',
-              },
-            ]
-          : []),
+        }),
+        processingJob({
+          id: id(701),
+          subject_id: lot,
+          state: 'unclaimed',
+          proposals: [
+            ...(given ? [published(720, researched(given))] : []),
+            ...(refined ? [published(724, amendment(refined.maker), refined.stale)] : []),
+          ],
+        }),
       ]),
     })
     const origins = ['mpn', 'company'].map((name) => {
@@ -675,16 +697,24 @@ describe('an accepted MPN and manufacturer', () => {
     assert.deepEqual(offered, [['BAV99', id(720)]])
   })
 
-  test('are the operator’s where no output gives the MPN under that maker', () => {
+  test('stay credited when Research refined the maker and both then went stale', () => {
+    const { origins } = read({
+      identities: [{ mpn: held, maker: 'Diodes', stale: true }],
+      refined: { maker, stale: true },
+    })
+
+    assert.deepEqual(origins, [
+      [id(711), 'high'],
+      [id(724), 'medium'],
+    ])
+  })
+
+  test('are the operator’s where the lot was never given that maker', () => {
     const vishay = { mpn: held, maker: 'Vishay', stale: true as const }
 
     assert.deepEqual(read({ identities: [vishay] }).origins, ['operator', 'operator'])
     // The operator corrected the MPN and kept the maker.
     assert.deepEqual(read({ identities: [{ mpn: 'BAV99', maker, stale: true }] }).origins, [
-      'operator',
-      [id(711), 'high'],
-    ])
-    assert.deepEqual(read({ identities: [{ mpn: 'BAV99', maker }, vishay] }).origins, [
       'operator',
       [id(711), 'high'],
     ])
