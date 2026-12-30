@@ -31,7 +31,7 @@ type Content = Record<string, { schema: Schema }>
 type Operation = {
   'x-intake-browser-resource'?: true
   parameters?: Parameter[]
-  requestBody?: { content: Content }
+  requestBody?: { required?: boolean; content: Content }
   responses: Record<string, { content?: Content }>
 }
 type PathItem = Record<string, Operation> & { parameters?: Parameter[] }
@@ -55,7 +55,8 @@ const HAND_PARSED_QUERIES: Readonly<Record<string, readonly string[]>> = {
   'GET /api/v1/batches/{batchId}/media/previews/{resourceId}': ['size?'],
   'GET /api/v1/batches/{batchId}/media/removal-impact': ['evidence_ids'],
 }
-const HAND_PARSED_HEADERS: Readonly<Record<string, readonly string[]>> = {
+/** The headers the document publishes, which no route declares. */
+const PUBLISHED_HEADERS: Readonly<Record<string, readonly string[]>> = {
   'POST /api/v1/batches/{batchId}/media/originals': [
     'x-intake-media-label',
     'x-intake-media-revision',
@@ -232,7 +233,7 @@ function differences(key: string, route: RouteOptions, operation: Operation): st
 
   for (const [place, read] of [
     ['query', schema.querystring ? undefined : (HAND_PARSED_QUERIES[key] ?? [])],
-    ['header', HAND_PARSED_HEADERS[key] ?? []],
+    ['header', PUBLISHED_HEADERS[key] ?? []],
   ] as const) {
     const names = parameters
       .filter((parameter) => parameter.in === place)
@@ -246,6 +247,9 @@ function differences(key: string, route: RouteOptions, operation: Operation): st
   const body = rawBody ? [[rawBody, null]] : declaredContent(schema.body)
   if (!sameSchema(body, publishedContent(operation.requestBody?.content))) {
     found.push(`${key}: takes another body`)
+  }
+  if (body.length > 0 && !operation.requestBody?.required) {
+    found.push(`${key}: requires its body`)
   }
 
   const succeeds = ([status]: [string, unknown]) => status.startsWith('2')
