@@ -16,7 +16,7 @@ import {
   stageJob,
   tools,
 } from '#test/support/stage-outputs.ts'
-import { inputOf } from '#test/support/stage-sessions.ts'
+import { inputOf, running } from '#test/support/stage-sessions.ts'
 import { recordingScheduler } from '#test/support/continuation.ts'
 import { wakePendingSessions } from '#/agents/session/session-execution.service.ts'
 import { transaction } from '#/db/database.ts'
@@ -29,13 +29,18 @@ useSystemClock()
 const LED = { mpn: 'LTST-C191KRKT', manufacturer: 'Lite-On' }
 const OTHER = { mpn: 'LTST-C191KGKT', manufacturer: 'Lite-On' }
 
-/** A Research group of two lots, one of them named; it has had a turn unless `started` is false. */
+/**
+ * A Research group of two lots, one of them named, which has had a turn and read its inbox. With
+ * `started` false it has had none, and its lot keeps the identity the group was sealed with.
+ */
 async function group(t: TestContext, started = true) {
   const batch = await formedBatch(t, { lotsPerSession: { research: 2, images: 2 } })
   const { fixture, batchId } = batch
   const pool = fixture.db.pool
-  await publishIdentity(batch, await ledLot(batch), LED)
-  await settleClear(fixture)
+  if (started) {
+    await publishIdentity(batch, await ledLot(batch), LED)
+    await settleClear(fixture)
+  }
   const research = await stageJob(batch, 'led 0603 red', 'research')
   const peer = await stageJob(batch, '16 mhz crystal', 'research')
   assert.strictEqual(research.attemptId, peer.attemptId)
@@ -48,6 +53,7 @@ async function group(t: TestContext, started = true) {
     return Number(rows.rows[0].generation)
   }
   if (started) {
+    await acknowledgeInbox(batch, research.attemptId)
     await pool.query('UPDATE agent_session SET turn_count=1 WHERE attempt_id=$1', [
       research.attemptId,
     ])
@@ -96,6 +102,19 @@ async function group(t: TestContext, started = true) {
     },
     name: async (candidate: typeof LED, more: object = {}) =>
       publishIdentity(batch, await ledLot(batch), candidate, more),
+    /** The lead publishes the lot's identity again with only its summary changed. */
+    nameAgain: async () => {
+      const rows = await pool.query<{ value: Record<string, unknown> }>(
+        `SELECT convert_from(p.value_bytes,'UTF8')::jsonb AS value FROM processing_proposal p
+         JOIN processing_match m ON convert_from(m.identity_bytes,'UTF8')::jsonb->>'proposal_id'=p.id::text
+         WHERE m.lot_id=$1`,
+        [lotId],
+      )
+      const lead = await running(fixture, batch.leadAttempt)
+      const proposal = { ...rows.rows[0].value, summary: 'Looked at again.' }
+      const published = await result(tools(batch).propose(lead, { proposal }))
+      assert.strictEqual(published.ok, true, JSON.stringify(published))
+    },
     settle: () => settleClear(fixture),
     check: () => fixture.http(`/batches/${batchId}/match/checks`, { lot_ids: [lotId] }),
     membership: async () => {
@@ -183,9 +202,20 @@ describe('what a group is told while its lot’s identity changes', () => {
     assert.deepEqual(await sent(), ['match +1'])
   })
 
+  test('a second search of an identity the session has not read yet promises nothing before Match’s item', async (t) => {
+    const { name, check, settle, sent } = await group(t)
+    await name(OTHER)
+    assert.strictEqual((await check()).status, 202)
+    assert.deepEqual(await sent(), ['search hold +1'])
+
+    await settle()
+
+    assert.deepEqual(await sent(), ['search hold +1', 'match +2'])
+  })
+
   test('a lot whose group has had no turn is told of an identity that replaced its own', async (t) => {
-    const { name, settle, sent, membership } = await group(t, false)
-    await name(LED, { summary: 'Red LEDs, looked at again.' })
+    const { nameAgain, settle, sent, membership } = await group(t, false)
+    await nameAgain()
     assert.deepEqual(await sent(), ['identity_decision +1'])
     await settle()
     assert.strictEqual(await membership(), 'active')

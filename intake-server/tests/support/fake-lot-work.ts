@@ -138,7 +138,7 @@ export function fakeLotWork({
   /** The jobs whose previous group failed too, with no Start fresh since. */
   const failedBefore = new Set<unknown>()
   /** Each lot's outputs its session must decide on. */
-  const undecided = new Map<unknown, readonly { id: string; kind: string }[]>()
+  const undecided = new Map<unknown, readonly { id: string; kind: string; reason: string }[]>()
   /** What Capture binds a lot to now, where it is not what Match last saw. */
   const rebound = new Map<unknown, MatchBindingDto>()
   const bump = (row: Row, change: Row) =>

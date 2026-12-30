@@ -139,7 +139,7 @@ describe('queue.service', () => {
 
   test('the outputs to decide on come with the mode, once for each search', async () => {
     const { settle, told, undecided } = await world()
-    undecided.set(LOT, [{ id: OTHERS, kind: 'research/1' }])
+    undecided.set(LOT, [{ id: OTHERS, kind: 'research/1', reason: 'answer_received' }])
 
     await settle(SECOND)
     // The session has published another since, and the settlement is read again.
@@ -153,7 +153,7 @@ describe('queue.service', () => {
       proposal_id: OTHERS,
       proposal_kind: 'research/1',
       state: 'stale',
-      reason: 'source_superseded',
+      reason: 'answer_received',
     })
     assert.include(item!.reason, 'publish a revised one')
   })

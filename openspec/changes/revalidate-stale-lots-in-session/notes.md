@@ -654,6 +654,12 @@ Checked at `6648a6699`, 186 commits after the plan's own check. Read from the co
 - **2026-12-30T12:10+11:00, the sequence test's databases.** Its first version kept every run's database until the end, which could have filled the shared test server. Each run now drops its own, and so does the facts and identity sequence, which had the same fault.
 - **2026-12-30T13:20+11:00, tests that expected a released lot (4.4).** The facts and identity sequence now checks that a republish or a correction ends no membership. Its model of flags and questions expects a refusal while the session is behind its lot's identity. Two Match gate tests expected a held lot to have no session; it now waits in the ones it had.
 - **2026-12-30T14:00+11:00, the functional case waits for PR-D.** The design extends `stage-briefs.functional.test.ts` with a reading corrected mid-turn, after which the session keeps an output. Keeping needs `keep_output`, so the case lands with it. Until then the stale-lots sequence test covers the lot staying and the other lot publishing.
+- **2026-12-30T14:50+11:00, PR-C review round 1 (Opus 5.6 subagent, `c0eef9af8`).** Nothing blocking. Three integration files not run before the review failed: two expected the lot to leave its session, and the Records read sends one more query for the closures, so its limit is now 170. Fixed as well:
+  - A second search of an identity the session hadn't read yet said the lot could be worked on again. It can't until Match's item moves the session to that revision, so the same-revision item is no longer sent to a session behind it.
+  - A decision item gave every output the reason `source_superseded`. It now gives the reason stored for it.
+  - The sequence test gains an operator's stated identity, evidence removal and restore, same-item marks, Check again and an unavailable Match. It checks that each hold had its cause, and that the slot scan and the claim agree. A retired lot stays out of it: retirement ends the membership, which the group turn tests cover.
+  - Not a defect: an output published after Match's item but before the session reads it is stale at once, because it was worked out under the earlier outcome. The item says to acknowledge it before publishing. This was so before the change.
+  - Left for follow-up, pre-existing: a search that settles while its batch is archived tells the lot's sessions nothing, so the lot waits after a restore until Check again (#1650). Reproduced.
 
 ## Open items
 

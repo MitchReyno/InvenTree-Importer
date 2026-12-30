@@ -6,7 +6,7 @@ import { grantMedia } from '#/media/grants.ts'
 import { transaction } from '#/db/database.ts'
 
 import { formedBatch, settleClear, type Batch } from '#test/support/lot-pipeline.ts'
-import { researcher } from '#test/support/relied-values.ts'
+import { readLotEntries, researcher } from '#test/support/relied-values.ts'
 import { seedPhoto } from '#test/support/sessions.ts'
 import { inlineEntries } from '#test/support/stage-briefs.ts'
 
@@ -185,7 +185,7 @@ describe('a Research brief’s values entry', () => {
     await publishIdentity(batch, led, { mpn: 'LTST-C190KRKT' })
     await publishFacts(batch, led, { quantity: '500' })
     await settleClear(fixture)
-    const { manifest } = await researcher(batch)
+    const { manifest, attemptId } = await researcher(batch)
     const delivered = async () =>
       transaction(fixture.db.pool, async (client) => {
         const kept = await withoutRemovedMedia(client, batchId, inlineEntries(manifest))
@@ -202,10 +202,11 @@ describe('a Research brief’s values entry', () => {
     await publishIdentity(batch, left, { mpn: 'LTST-C190KRKT' })
     await publishFacts(batch, left, { quantity: '500' })
     await settleClear(fixture)
-    const again = await researcher(batch)
-    const kept = await transaction(fixture.db.pool, (client) =>
-      withoutRemovedMedia(client, batchId, inlineEntries(again.manifest)),
-    )
+    // The lot stays in its session, whose sealed brief still withholds them; reading the lot gives them.
+    const { attemptId: again } = await researcher(batch)
+    assert.strictEqual(again, attemptId)
+    assert.deepEqual(await delivered(), [])
+    const kept = await readLotEntries(batch, attemptId, led.lot.id)
     assert.includeMembers(
       kept.map(({ kind }) => kind),
       WITHHELD,

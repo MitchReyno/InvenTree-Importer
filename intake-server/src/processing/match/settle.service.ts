@@ -313,6 +313,7 @@ export async function settleOutcomeStages(
   keptOutcome = false,
 ) {
   const lot = snapshot.lots.find((candidate) => candidate.id === lotId)
+  // TODO(#1650): after a restore, nothing sends what an archived batch's settlement leaves out here.
   if (!lot || lot.retired || snapshot.archived) {
     return []
   }

@@ -18,11 +18,14 @@ import {
   type MemberWork,
 } from '#/agents/session/group/group-turn.service.ts'
 import { queryDatabase, transaction } from '#/db/database.ts'
+import { editMedia } from '#/media/edit.service.ts'
+import { grantMedia } from '#/media/grants.ts'
 import type { MatchReader } from '#/inventory/match-reads.ts'
 import { edit, matchOf, snapshotOf } from '#test/support/batch-routes.ts'
 import { jobRevision, recordingScheduler } from '#test/support/continuation.ts'
 import { ledLot } from '#test/support/lead-facts.ts'
 import { problem, sessionIssues, shownFlags } from '#test/support/lot-flags.ts'
+import { catalogue } from '#test/support/field-figures.ts'
 import { formedBatch, settleClear, settleMatch, type Batch } from '#test/support/lot-pipeline.ts'
 import { answer } from '#test/support/match-lots.ts'
 import { fakeMatchReader } from '#test/support/match-reader.ts'
@@ -30,12 +33,12 @@ import { citations, researchOutput, result, tools } from '#test/support/stage-ou
 import { running } from '#test/support/stage-sessions.ts'
 import { identityFailuresSql } from './inputs.repository.ts'
 import { selectOutputsToDecide } from './identity-notices.repository.ts'
-import { lotMayRunSql } from './match/held.repository.ts'
+import { attemptNotHeld, lotMayRunSql } from './match/held.repository.ts'
 import { applyPendingIdentityWork } from './match/identity-work.service.ts'
 import { identityPinCurrent, identitySources, lotMayRun } from './match/modes.service.ts'
 import { currentOutcome, readMatch, searchPending } from './match/state.service.ts'
 import { proposalCurrentnessFacts } from './read.service.ts'
-import { processingJobs } from './schema.ts'
+import { processingAttempts, processingJobs } from './schema.ts'
 import { replaceSession } from './sessions/session-replacement.service.ts'
 
 useSystemClock()
@@ -90,6 +93,27 @@ const outside = fc.oneof(
   // The operator puts the lot on a draft Part, then on another.
   { arbitrary: fc.record({ kind: fc.constant('relink' as const), lot }), weight: 1 },
   { arbitrary: fc.record({ kind: fc.constant('move' as const), from: lot }), weight: 1 },
+  // The operator says what the lot is: a draft with its maker and part number.
+  {
+    arbitrary: fc.record({
+      kind: fc.constant('state' as const),
+      lot,
+      mpn: fc.constantFrom(NAMED[0], NAMED[1]),
+    }),
+    weight: 1,
+  },
+  // `evidenceRemoved`, and the photo put back.
+  {
+    arbitrary: fc.record({
+      kind: fc.constant('media' as const),
+      change: fc.constantFrom('remove' as const, 'restore' as const),
+    }),
+    weight: 2,
+  },
+  { arbitrary: fc.record({ kind: fc.constant('same_item' as const), lot }), weight: 1 },
+  // Check again, and a search InvenTree doesn't answer.
+  { arbitrary: fc.record({ kind: fc.constant('check' as const), lot }), weight: 2 },
+  { arbitrary: fc.constant({ kind: 'unavailable' as const }), weight: 1 },
 )
 type Outside = typeof outside extends fc.Arbitrary<infer T> ? T : never
 
@@ -194,6 +218,8 @@ function underTest(batch: Batch, reader: MatchReader, trace: string[]) {
   /** The session that published each output. */
   const publishedBy = new Map<string, string>()
   const ended = new Set<string>()
+  /** Each lot's identity revision after the step before. */
+  const revisionAt = new Map<string, bigint>()
   let asks = 0
   let publishes = 0
   let parts = 0
@@ -273,6 +299,9 @@ function underTest(batch: Batch, reader: MatchReader, trace: string[]) {
         : {}),
     }
     const published = await result(session.propose(lead, { proposal }))
+    if (published.error === 'media_evidence_removed') {
+      return 'its evidence is removed'
+    }
     assert.ok(published.ok, `an identity was refused: ${JSON.stringify(published)}`)
     named[step.lot] = mpn
     // The very same again, while it is current: nothing is stored and no one is told.
@@ -401,6 +430,78 @@ function underTest(batch: Batch, reader: MatchReader, trace: string[]) {
     return 'moved'
   }
 
+  async function state(step: Extract<Outside, { kind: 'state' }>) {
+    const own = await lotNow(step.lot)
+    const refs = await catalogue(batch)
+    const label = `Stated ${parts}`
+    parts += 1
+    await edit(fixture, batchId, {
+      kind: 'start_part',
+      label,
+      lot_ids: [own.id],
+      spec: {
+        name: label,
+        category: refs.category,
+        parameters: [],
+        manufacturer: { company: refs.company, mpn: step.mpn },
+        supplier: null,
+        tags: [],
+      },
+    })
+    excused.add(own.id)
+    return `stated ${step.mpn}`
+  }
+
+  /** The first photo leaves the batch or comes back, with every observation on it. */
+  async function media(step: Extract<Outside, { kind: 'media' }>) {
+    const rows = await pool.query<{ revision: string; evidence_id: string }>(
+      `SELECT b.revision::text, v.evidence_id FROM media_batch b
+       JOIN capture_evidence_observation o ON o.batch_id=b.batch_id
+       JOIN media_version v ON v.id=o.evidence_version_id
+       WHERE b.batch_id=$1 ORDER BY o.id LIMIT 1`,
+      [batchId],
+    )
+    const { revision, evidence_id: evidenceId } = rows.rows[0]!
+    return editMedia(fixture.api.pool, fixture.config, batchId, randomUUID(), {
+      expected_revision: revision,
+      change: { kind: step.change, evidence_ids: [evidenceId] },
+    }).then(
+      () => 'done',
+      (error: unknown) => `refused: ${(error as { code?: string }).code}`,
+    )
+  }
+
+  async function sameItem(step: Extract<Outside, { kind: 'same_item' }>) {
+    const own = await lotNow(step.lot)
+    const [first, second] = own.evidence_observation_ids
+    if (!first || !second) {
+      return 'one observation'
+    }
+    const snapshot = await snapshotOf(fixture, batchId)
+    const marked = snapshot.evidence_observations.find((item) => item.id === second)?.same_item_as
+    await edit(fixture, batchId, {
+      kind: 'observation_same_item',
+      observation_id: second,
+      same_as: marked ? null : first,
+    })
+    return marked ? 'unmarked' : 'marked'
+  }
+
+  async function checkAgain(step: Extract<Outside, { kind: 'check' }>) {
+    const checked = await fixture.http(`/batches/${batchId}/match/checks`, {
+      lot_ids: [lotIds[step.lot]],
+    })
+    return `${checked.status}`
+  }
+
+  /** Match settles while InvenTree can't be read. */
+  async function unavailable() {
+    const down: MatchReader = new Proxy(reader, {
+      get: () => async () => ({ kind: 'unavailable' }),
+    })
+    return `settled ${(await settleMatch(fixture, down)).join()}`
+  }
+
   function happens(step: Outside) {
     switch (step.kind) {
       case 'identity':
@@ -425,6 +526,16 @@ function underTest(batch: Batch, reader: MatchReader, trace: string[]) {
         return relink(step)
       case 'move':
         return move(step)
+      case 'state':
+        return state(step)
+      case 'media':
+        return media(step)
+      case 'same_item':
+        return sameItem(step)
+      case 'check':
+        return checkAgain(step)
+      case 'unavailable':
+        return unavailable()
     }
   }
 
@@ -737,6 +848,7 @@ function underTest(batch: Batch, reader: MatchReader, trace: string[]) {
         continue
       }
       saw(`${cause} hold`)
+      await checkCause(lotId!, BigInt(generation!), cause!)
       const group = live.find((each) => each.lineage === item.lineage)
       const member = group?.members.find((each) => each.lotId === lotId)
       const earlier = (holds.get(item.lineage) ?? []).filter((held) => held.lotId === lotId)
@@ -751,6 +863,46 @@ function underTest(batch: Batch, reader: MatchReader, trace: string[]) {
       ])
     }
     return { live, decisions, answered }
+  }
+
+  /** A new hold had its cause: an identity no longer current, or a search for another one. */
+  async function checkCause(lotId: string, generation: bigint, cause: string) {
+    const { row, stopped } = await read(async (client) => {
+      const sources = await identitySources(client, lotId)
+      const facts = await proposalCurrentnessFacts(client, batchId, sources)
+      return {
+        row: (await readMatch(client, lotId))!,
+        stopped: sources.some((id) => facts.get(id)?.stale),
+      }
+    })
+    // A later search in the same step may have replaced what stopped it.
+    if (row.searchGeneration > generation) {
+      return
+    }
+    assert.isTrue(
+      stopped || (cause === 'search' && row.identityRevision > (revisionAt.get(lotId) ?? 0n)),
+      `a ${cause} hold for ${lotId} with its identity current`,
+    )
+  }
+
+  /** The slot scan takes a group exactly while one of its lots can run. */
+  async function checkSlotScan(live: Awaited<ReturnType<typeof groups>>) {
+    for (const group of live) {
+      const [scan, runnable] = await read(async (client) => {
+        const db = queryDatabase(client)
+        const rows = await db
+          .select({ takes: sql<boolean>`${attemptNotHeld(db, { slotOrder: true })}` })
+          .from(processingAttempts)
+          .innerJoin(processingJobs, eq(processingJobs.id, processingAttempts.jobId))
+          .where(eq(processingAttempts.id, group.attemptId))
+        const can = []
+        for (const member of group.members) {
+          can.push(await memberRunnable(client, group.attemptId, member))
+        }
+        return [rows[0]!.takes, can.includes(true)]
+      })
+      assert.strictEqual(scan, runnable, `the slot scan and the claim disagree: ${group.attemptId}`)
+    }
   }
 
   async function checkAll(kind: string) {
@@ -792,7 +944,7 @@ function underTest(batch: Batch, reader: MatchReader, trace: string[]) {
         wasCurrent.add(row.id)
       } else if (
         wasCurrent.delete(row.id) &&
-        ['correct', 'answer', 'move', 'relink'].includes(kind)
+        ['correct', 'answer', 'move', 'relink', 'state', 'media', 'same_item'].includes(kind)
       ) {
         // A count or an answer can stale it with the identity as it was.
         const match = await read((client) => readMatch(client, row.lot))
@@ -844,6 +996,11 @@ function underTest(batch: Batch, reader: MatchReader, trace: string[]) {
       'a flag was lost',
     )
 
+    for (const lotId of lotIds) {
+      const row = await read((client) => readMatch(client, lotId))
+      revisionAt.set(lotId, row?.identityRevision ?? 0n)
+    }
+    await checkSlotScan(live)
     for (const group of live) {
       for (const member of group.members) {
         await checkMember(group, member, {
@@ -930,6 +1087,7 @@ function underTest(batch: Batch, reader: MatchReader, trace: string[]) {
 
   return {
     async start() {
+      await grantMedia(pool, fixture.api.name, 'api')
       const snapshot = await snapshotOf(fixture, batchId)
       lotIds = LABELS.map((label) => snapshot.lots.find((item) => item.label === label)!.id)
       for (const item of await inbox()) {
@@ -958,6 +1116,7 @@ function underTest(batch: Batch, reader: MatchReader, trace: string[]) {
     },
     /** Names each lot again and settles: every lot still in a session can go on. */
     async converge() {
+      await media({ kind: 'media', change: 'restore' })
       for (const [index] of LABELS.entries()) {
         await publishIdentity({
           kind: 'identity',

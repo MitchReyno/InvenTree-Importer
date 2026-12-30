@@ -69,13 +69,13 @@ export async function staleReason(batch: Pick<Batch, 'fixture'>, proposalId: str
   return rows.rows[0]?.reason ?? null
 }
 
-/** The `values` entry the lot's brief gives its session now, or by `revision` the one sealed. */
-export async function readValues(
+/** The entries of the lot's brief as its session reads it now, or by `revision` the one sealed. */
+export async function readLotEntries(
   batch: Batch,
   attemptId: string,
   lotId: string,
   revision?: string,
-): Promise<ValuesEntry | undefined> {
+): Promise<BriefEntryDto[]> {
   const token = await running(batch.fixture, attemptId)
   const entries: BriefEntryDto[] = []
   let request: { page_token?: string; revision?: string } = revision ? { revision } : {}
@@ -84,10 +84,17 @@ export async function readValues(
     assert.equal(page.ok, true, JSON.stringify(page))
     entries.push(...page.brief!.entries)
     if (!page.brief!.next_page_token) {
-      return entries.find((entry): entry is ValuesEntry => entry.kind === 'values')
+      return entries
     }
     request = { page_token: page.brief!.next_page_token }
   }
+}
+
+/** The `values` entry the lot's brief gives its session now, or by `revision` the one sealed. */
+export async function readValues(...read: Parameters<typeof readLotEntries>) {
+  return (await readLotEntries(...read)).find(
+    (entry): entry is ValuesEntry => entry.kind === 'values',
+  )
 }
 
 /**

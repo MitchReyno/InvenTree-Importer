@@ -160,12 +160,12 @@ export async function decisionChanges(
   return {
     changes: [
       { kind: 'identity', lot_id: row.lotId, from: earlier, to, fields },
-      ...outputs.rows.map(({ id, kind }) => ({
+      ...outputs.rows.map(({ id, kind, reason }) => ({
         kind: 'proposal' as const,
         proposal_id: id,
         proposal_kind: kind,
         state: 'stale' as const,
-        reason: 'source_superseded' as const,
+        reason,
       })),
       ...questions.map(({ id, identity_revision: askedUnder }) => ({
         kind: 'open_question' as const,
@@ -227,6 +227,10 @@ async function tellSameRevision(
   replaced: boolean,
 ) {
   const under = await worksUnder(client, held)
+  // One still behind the lot's revision can't run yet: Match's item brings it there and answers its hold.
+  if (BigInt(under?.identity_revision ?? row.identityRevision) < row.identityRevision) {
+    return
+  }
   const basis = (await currentOutcome(client, row))?.outcome.basis
   if (!bindingContinues(under?.binding, await currentBinding(client, row.lotId), basis)) {
     return
