@@ -1,6 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 // Random orders of identity changes, operator edits and Match settlements against the real turns of
-// lot groups whose sessions read, publish, amend, ask, flag and close questions. An outside event
+// lot groups whose sessions read, publish, keep outputs, amend, ask, flag and close questions. An outside event
 // inside a turn lands between two of its tool calls. The invariants of the design's "Verification
 // strategy" are checked after every step.
 import { randomUUID } from 'node:crypto'
@@ -8,7 +8,14 @@ import { eq, sql } from 'drizzle-orm'
 import { assert, beforeEach, describe, test } from 'vitest'
 import { cleanupScope, runs, type TestHooks } from '@invimport/test-kit'
 import { check, fc } from '@invimport/test-kit/sequence'
-import type { ProcessingInputV7Dto, RevisionChangeDto } from '@invimport/contracts'
+import {
+  applyOutputPatch,
+  conforms,
+  type OutputPatchDto,
+  type ProcessingInputV7Dto,
+  type RevisionChangeDto,
+  type StageProposalDto,
+} from '@invimport/contracts'
 import { runSessionTurn, type SessionDriver } from '#/agents/session/session-runner.service.ts'
 import { wakePendingSessions } from '#/agents/session/session-execution.service.ts'
 import {
@@ -123,6 +130,17 @@ const inTurn = fc.oneof(
   { arbitrary: fc.constant({ kind: 'read_inbox' as const }), weight: 4 },
   { arbitrary: fc.record({ kind: fc.constant('read_lot' as const), lot }), weight: 4 },
   { arbitrary: fc.record({ kind: fc.constant('publish' as const), lot }), weight: 6 },
+  {
+    // `keep_output`, of any output its lineage published for the lot.
+    arbitrary: fc.record({
+      kind: fc.constant('keep' as const),
+      lot,
+      pick,
+      patches: fc.boolean(),
+      restates: fc.boolean(),
+    }),
+    weight: 5,
+  },
   { arbitrary: fc.record({ kind: fc.constant('amend' as const), lot, alias: pick }), weight: 3 },
   {
     arbitrary: fc.record({ kind: fc.constant('ask' as const), lot, blocks: fc.boolean() }),
@@ -184,8 +202,12 @@ const OPENING: Event[] = [
     reads: false,
     steps: [
       { kind: 'ask', lot: 0, blocks: false },
+      { kind: 'keep', lot: 0, pick: 0, patches: false, restates: false },
       { kind: 'read_inbox' },
       { kind: 'read_lot', lot: 0 },
+      { kind: 'keep', lot: 0, pick: 0, patches: false, restates: false },
+      { kind: 'keep', lot: 0, pick: 0, patches: false, restates: false },
+      { kind: 'keep', lot: 0, pick: 0, patches: true, restates: true },
       { kind: 'publish', lot: 0 },
     ],
   },
@@ -253,6 +275,7 @@ function underTest(batch: Batch, reader: MatchReader, trace: string[]) {
   const excused = new Map<string, bigint>()
   const flags = new Set<string>()
   const known = new Set<string>()
+  const checkedKept = new Set<string>()
   const holds = new Map<string, Hold[]>()
   /** Outputs that stopped being current for another cause than an identity change. */
   const otherwiseStale = new Set<string>()
@@ -264,6 +287,7 @@ function underTest(batch: Batch, reader: MatchReader, trace: string[]) {
   const revisionAt = new Map<string, bigint>()
   let asks = 0
   let publishes = 0
+  let keeps = 0
   let parts = 0
 
   const lotNow = async (index: number) => {
@@ -611,6 +635,98 @@ function underTest(batch: Batch, reader: MatchReader, trace: string[]) {
     }
   }
 
+  const isCurrent = async (id: string) =>
+    !(await read((client) => proposalCurrentnessFacts(client, batchId, [id]))).get(id)?.stale
+
+  /** Keeps one of the lot's outputs, whole or patched, with its reliance moved or restated. */
+  async function keep(
+    step: Extract<InTurn, { kind: 'keep' }>,
+    {
+      token,
+      member,
+      pins,
+      current,
+    }: {
+      token: string
+      member: MemberWork
+      /** The lot's identity as the session last read it. */
+      pins: readonly string[] | undefined
+      current: boolean
+    },
+  ) {
+    const rows = await pool.query<{ id: string }>(
+      `SELECT p.id FROM processing_proposal p JOIN processing_message m ON m.id=p.message_id
+       WHERE processing_proposal_job(p.id)=$1
+         AND convert_from(p.value_bytes,'UTF8')::jsonb->>'schema_version'='research/1'
+       ORDER BY m.sequence`,
+      [member.jobId],
+    )
+    const earlier = rows.rows[step.pick % Math.max(rows.rows.length, 1)]?.id
+    if (!earlier) {
+      return 'nothing to keep'
+    }
+    keeps += 1
+    const { reliesOn } = citations({
+      ...(member.manifest as ProcessingInputV7Dto),
+      pinned_proposal_ids: [...(pins ?? member.manifest.pinned_proposal_ids)],
+    })
+    const kept = await result(
+      session.keep_output(token, {
+        proposal_id: earlier,
+        ...(step.patches
+          ? { patch: [{ op: 'set', path: ['summary'], value: `Kept ${keeps}.` }] }
+          : {}),
+        ...(step.restates ? { relies_on: reliesOn } : {}),
+      }),
+    )
+    // Outputs here rely on the lot's note and identity alone, so the identity decides a keep.
+    if (step.restates) {
+      assert.isTrue(!kept.ok || current, 'an output was kept under another identity')
+    } else {
+      assert.strictEqual(kept.ok, current, `kept: ${JSON.stringify(kept)}`)
+    }
+    if (!kept.ok) {
+      assert.strictEqual(kept.error, 'stale', JSON.stringify(kept))
+      return 'refused as stale'
+    }
+    assert.isTrue(await isCurrent(String(kept.id)), `kept ${kept.id}, which is not current`)
+    const stored = !rows.rows.some((row) => row.id === kept.id)
+    assert.strictEqual(stored, !kept.unchanged, JSON.stringify(kept))
+    assert.isTrue(stored || !step.patches, 'a patched keep stored nothing')
+    return stored ? `stored ${step.patches ? 'patched' : 'whole'}` : 'current already'
+  }
+
+  /** Every kept output is its source with the stored patch applied and its reliance replaced. */
+  async function checkKept() {
+    const rows = await pool.query<{
+      id: string
+      earlier: StageProposalDto
+      now: StageProposalDto
+      patch: OutputPatchDto
+      same_job: boolean
+    }>(
+      `SELECT k.proposal_id AS id, convert_from(e.value_bytes,'UTF8')::jsonb AS earlier,
+         convert_from(p.value_bytes,'UTF8')::jsonb AS now,
+         convert_from(k.patch_bytes,'UTF8')::jsonb AS patch,
+         processing_proposal_job(e.id)=processing_proposal_job(p.id) AS same_job
+       FROM processing_proposal_kept k JOIN processing_proposal p ON p.id=k.proposal_id
+       JOIN processing_proposal e ON e.id=k.kept_from
+       JOIN processing_match m ON m.lot_id=k.lot_id WHERE m.batch_id=$1`,
+      [batchId],
+    )
+    for (const row of rows.rows.filter((each) => !checkedKept.has(each.id))) {
+      checkedKept.add(row.id)
+      const applied = applyOutputPatch(row.earlier, row.patch)
+      assert.isTrue(applied.ok && row.same_job, `kept output ${row.id} has no source`)
+      assert.deepEqual<unknown>(
+        row.now,
+        { ...(applied.ok ? (applied.value as object) : {}), relies_on: row.now.relies_on },
+        `kept output ${row.id} is not its source with the patch`,
+      )
+      assert.isTrue(conforms('ResearchV1', row.now), `kept output ${row.id} conforms`)
+    }
+  }
+
   /** One tool call of a group's session, whose stores use what it last read of each lot. */
   async function calls(
     step: InTurn,
@@ -688,6 +804,8 @@ function underTest(batch: Batch, reader: MatchReader, trace: string[]) {
         assert.isTrue(published.ok || published.error === 'stale', JSON.stringify(published))
         return `published: ${published.ok || published.error}`
       }
+      case 'keep':
+        return keep(step, { token, member, pins: view.get(member.lotId), current })
       case 'amend': {
         if (member.manifest.stage !== 'research') {
           return 'Images amends nothing'
@@ -796,6 +914,7 @@ function underTest(batch: Batch, reader: MatchReader, trace: string[]) {
             'read_inbox',
             'read_lot',
             'publish',
+            'keep',
             'amend',
             'ask',
             'flag',
@@ -985,6 +1104,7 @@ function underTest(batch: Batch, reader: MatchReader, trace: string[]) {
 
   async function checkAll(kind: string) {
     const { live, decisions, answered } = await checkHolds()
+    await checkKept()
 
     // No membership ended because of an identity change.
     const gone = await pool.query<{ id: string; lot: string; state: string }>(
@@ -1289,6 +1409,10 @@ describe('stale-lots-sequence', () => {
         'unavailable: settled unavailable',
         'wake: woke some',
         'amend: amended: true',
+        'keep: refused as stale',
+        'keep: stored whole',
+        'keep: current already',
+        'keep: stored patched',
         'same_item: marked',
         'media: remove done',
         'media: restore done',

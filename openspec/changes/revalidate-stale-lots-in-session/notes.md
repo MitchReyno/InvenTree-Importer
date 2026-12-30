@@ -692,6 +692,7 @@ Checked at `6648a6699`, 186 commits after the plan's own check. Read from the co
 - **Whether a question predates the identity comes from the Match read.** That read has the lot's revision now. Review reads it only for a lot whose open question has a revision, under the key the Match step uses.
 - **2026-12-30T19:32+11:00, task 10: the scripted session keeps what a decision item lists.** Images keeps its output whole. Research patches the summary, in full mode only, since gaps mode takes fewer fields than an earlier output may have. A keep refused as `stale` is published anew; any other refusal fails the turn. A stale output with no identity change (a changed quantity) is still published anew.
 - **The decision item's own reason now names `keep_output`.** It said to publish a revised output, which would have contradicted the pack.
+- **2026-12-30T19:46+11:00, task 11: the sequence test keeps Research outputs only.** Its Images group publishes nothing, so it has nothing to keep; the integration file covers kept images. Outputs there rely on the lot's note and identity alone, so a keep without `relies_on` must be accepted exactly when the session is under the lot's current identity, and the test requires that.
 
 ## Open items
 

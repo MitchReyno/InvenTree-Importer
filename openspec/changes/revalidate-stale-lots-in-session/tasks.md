@@ -313,7 +313,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: none.
 
-- [ ] 11.1 Extend the generator and the invariants.
+- [x] 11.1 Extend the generator and the invariants.
 
 - [ ] 11.2 Run the seed search at `TEST_PROFILE=deep`; add a regression for each failure found and fix it.
 
