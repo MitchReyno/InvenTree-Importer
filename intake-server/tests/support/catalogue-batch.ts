@@ -8,6 +8,7 @@ import type {
   ManualWorkspaceDto,
   PreparationTreeDto,
 } from '@invimport/contracts'
+import type { MatchReader } from '#/inventory/match-reads.ts'
 import { applyInProcess } from './in-process-apply.ts'
 import { observe } from './batch-routes.ts'
 import { manualFixture } from './manual.ts'
@@ -31,8 +32,15 @@ export async function catalogueBatch(
   t: TestContext,
   version: 'fourth' | 'fifth' = 'fifth',
   designated = false,
+  wrapMatchReader?: (reader: MatchReader) => MatchReader,
 ) {
-  const fixture = await manualFixture({ media: true, [version]: true, designated, orders: true })
+  const fixture = await manualFixture({
+    media: true,
+    [version]: true,
+    designated,
+    orders: true,
+    wrapMatchReader,
+  })
   testCleanup(t).after(() => fixture.dispose())
   const { fake } = fixture
   await fake.seedMatch({ categories: [{ pk: COMPONENTS, name: 'Components' }] })

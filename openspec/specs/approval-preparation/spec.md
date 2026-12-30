@@ -642,6 +642,13 @@ A new supplier that InvenTree would refuse, because it already has a company of 
 - **WHEN** a later lot that uses it is prepared
 - **THEN** it uses that company, and no name is looked for.
 
+#### Scenario: Supplier made while another lot is prepared
+
+- **GIVEN** lots A and B both use the new supplier "Rockby", and lot A is prepared
+- **WHEN** lot A is approved and its run creates the supplier after lot B's preparation looked for the name, and before that preparation is stored
+- **THEN** lot B's preparation plans the supplier as new and can still be read, and its approval is refused with `stale_preparation`
+- **AND** preparing lot B again uses the company the run created.
+
 ### Requirement: Catalogue text is planned as InvenTree stores it
 
 A drafted name, unit or choice SHALL be planned as InvenTree 1.5.0 stores it, with its spaces trimmed and control characters removed. A draft whose text InvenTree would refuse as HTML, or that cleaning leaves empty or with repeated choices, SHALL block its lots with `catalogue_draft_refused`, naming the draft and the reason.
@@ -690,6 +697,16 @@ A value that holds a number is left to InvenTree, because only InvenTree knows w
 - **GIVEN** a new Part whose "Forward voltage", measured in V, is "typical"
 - **WHEN** a lot of that Part is prepared
 - **THEN** the lot is blocked with `catalogue_value_refused`, saying the value has no number.
+
+### Requirement: A new Part gives each parameter once
+
+A new Part that names one parameter template twice, once by its draft and once as the record an earlier round made of that draft, SHALL be blocked at preparation with `part_parameter_repeated`, naming the lot and both parameters. A Part an earlier round made SHALL NOT be blocked by it, because its parameters aren't sent again.
+
+#### Scenario: Template given by its draft and as the record made of it
+
+- **GIVEN** an earlier round created the template "Grade" from its draft, and lot B's new Part has a value for the draft and another for InvenTree's "Grade"
+- **WHEN** lot B is prepared
+- **THEN** it is blocked with `part_parameter_repeated`, naming "Grade", and nothing is planned.
 
 ### Requirement: Existing-Part changes expect the value Review showed
 

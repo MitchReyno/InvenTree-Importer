@@ -126,6 +126,7 @@ import {
   draftedValueIssues,
   existingTemplateIssues,
   partTextIssues,
+  repeatedParameterIssues,
   type ReadTemplate,
 } from './new-record-issues.ts'
 import { evidenceWithinBounds, materializeWithMedia } from './media/media-material.service.ts'
@@ -602,6 +603,12 @@ export async function prepareSelection(
             { companies, refused: refusedSuppliers },
           ),
           ...partTextIssues(selected.material, parts, selected.capture.snapshot),
+          ...repeatedParameterIssues(
+            selected.material,
+            parts,
+            catalogue,
+            selected.capture.snapshot,
+          ),
           ...batchRecordTextIssues(selected.material, companies),
           ...draftedValueIssues(selected.material, parts, catalogue),
         ]
@@ -873,6 +880,8 @@ export async function prepareSelection(
     if (!issues.length && isEffectsBinding(binding)) {
       const records = {
         ...(await knownRecordBindings(client, capture.source, material, retained.parts, claims)),
+        // Those the reads were made for: approval refuses a plan whose drafts a round made since.
+        companies: retained.companies,
         catalogue: retained.catalogue,
       }
       if (order && orderReading) {

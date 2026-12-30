@@ -19,6 +19,7 @@ import type { ManualMaterial } from './model.ts'
 
 type Effects = Pick<ManualMaterial, 'effects'>
 type Parameter = CapturePartSpecDto['parameters'][number]
+type Snapshot = Pick<CaptureSnapshotDto, 'observations' | 'catalogue_drafts' | 'reference_drafts'>
 
 /** Each new Part's plan with each lot that needs it. One an earlier run made is sent nothing. */
 function newPartLots({ effects }: Effects, parts: readonly PartBinding[]) {
@@ -47,7 +48,7 @@ function textRefusal(text: string, optional = false) {
 export function partTextIssues(
   material: Effects,
   parts: readonly PartBinding[],
-  snapshot: Pick<CaptureSnapshotDto, 'observations' | 'catalogue_drafts' | 'reference_drafts'>,
+  snapshot: Snapshot,
 ): ManualIssueDto[] {
   const valueOf = ({ template }: Parameter) =>
     `value for “${shortened(specReferenceLabel(snapshot, template) ?? 'a parameter', 40)}”`
@@ -152,25 +153,58 @@ export interface ReadTemplate {
   values: TemplateValues
 }
 
+/** The PK of a parameter's template, or undefined while it is still to be made. */
+function templatePk({ template }: Parameter, catalogue: readonly CatalogueBinding[]) {
+  return isDraftReference(template)
+    ? catalogue.find((item) => item.draftId === template.draft_id)?.prior?.pk
+    : template.pk
+}
+
 /**
- * The values of new Parts that a template InvenTree already has wouldn't take.
- * TODO(#1598): a Part that names one template by its draft and by its PK isn't caught.
+ * New Parts that give one parameter twice: by a template's draft, and by the template an earlier
+ * run made of it. Capture compares only how each is named, so it takes both.
  */
+export function repeatedParameterIssues(
+  material: Effects,
+  parts: readonly PartBinding[],
+  catalogue: readonly CatalogueBinding[],
+  snapshot: Snapshot,
+): ManualIssueDto[] {
+  const named = ({ template }: Parameter) =>
+    `“${shortened(specReferenceLabel(snapshot, template) ?? 'a parameter')}”`
+
+  return newPartLots(material, parts).flatMap(({ spec, lotId }) => {
+    const first = new Map<string, Parameter>()
+    return spec.parameters.flatMap((parameter) => {
+      const pk = templatePk(parameter, catalogue)
+      const earlier = pk && first.get(pk)
+      if (pk && !earlier) {
+        first.set(pk, parameter)
+      }
+      return earlier
+        ? [
+            issue(
+              'part_parameter_repeated',
+              `This lot’s new Part gives one parameter twice: ${named(earlier)} and ${named(parameter)} are the same template in InvenTree, which an earlier round made. Remove one.`,
+              lotId,
+            ),
+          ]
+        : []
+    })
+  })
+}
+
+/** The values of new Parts that a template InvenTree already has wouldn't take. */
 export function existingTemplateIssues(
   material: Effects,
   parts: readonly PartBinding[],
   catalogue: readonly CatalogueBinding[],
   templates: ReadonlyMap<string, ReadTemplate>,
 ) {
-  const pkOf = ({ template }: Parameter) =>
-    isDraftReference(template)
-      ? catalogue.find((item) => item.draftId === template.draft_id)?.prior?.pk
-      : template.pk
-
   return newPartLots(material, parts).flatMap(({ spec, lotId }) =>
     spec.parameters.flatMap((parameter) => {
       // One that couldn't be read has its own issue.
-      const read = templates.get(pkOf(parameter) ?? '')
+      const read = templates.get(templatePk(parameter, catalogue) ?? '')
       return read
         ? valueIssue(
             parameter,
