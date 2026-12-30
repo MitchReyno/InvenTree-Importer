@@ -569,6 +569,7 @@
       "process": true,
       "server": [
         "intake-server/src/agents/tools/image-tools.service.functional.test.ts",
+        "intake-server/src/agents/tools/keep-output.service.integration.test.ts",
         "intake-server/tests/agents/image-tools.dispatcher.functional.test.ts"
       ],
       "ui": []
@@ -605,6 +606,7 @@
       "process": true,
       "server": [
         "intake-server/src/agents/catalogue-lookup/serve.service.integration.test.ts",
+        "intake-server/src/agents/session/session-runner.service.synthetic.integration.test.ts",
         "intake-server/tests/processing/stage-briefs.functional.test.ts"
       ],
       "ui": []
