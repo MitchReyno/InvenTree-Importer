@@ -3,10 +3,10 @@
 ## Plan context
 
 - Change name: `forms-keep-their-revision` (appears in every delivering branch and commit/PR subject).
-- Related changes: `evidence-selection-lifetime` owns file selections. `bi-081-split-processing-workspace-batch-and-app` moves code in the same files; its PR-B and this change's PR-C shouldn't be open together.
+- Related changes: `evidence-selection-lifetime` owns file selections. `bi-081-split-processing-workspace-batch-and-app` moves code in the same files; its PR-B and this change's PR-D shouldn't be open together.
 - Artifacts: [proposal](proposal.md), [design](design.md) and the delta specs under `specs/`.
-- Reuse decision: extend `Replan`, `useFieldDraft` and `InstructionForm`'s pinned revision; no new dependency.
-- Source to reuse: branch `fix/batch-page-read-order` (#1674, closed) holds the simulated server, the sequence tests, `useFailedReadRetry` and, in its `notes.md`, what each caller relied on a remount to clear. Delete it once PR-G has merged.
+- Reuse decision: extend `Replan`, `useFieldDraft` and `useRetainedCommand`; no new dependency.
+- Source to reuse: branch `fix/batch-page-read-order` (#1674, closed) holds the simulated server and the sequence tests. Delete it once PR-D has merged, or keep it if #1698 is being worked on.
 
 ## Completion and commit ordering
 
@@ -14,29 +14,23 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 ## Task map and dependencies
 
-| Task | Type             | Outcome                                                                                           | Prerequisites                            |
-| ---- | ---------------- | ------------------------------------------------------------------------------------------------- | ---------------------------------------- |
-| 1    | Behaviour        | Capture's settings and instructions are never saved over values they didn't show (#1676, #1694)   | #1686 merged                             |
-| 2    | Behaviour        | Processing's edits carry their own base and are planned again when it still holds (#1307, #1317)  | PR-A merged                              |
-| 3    | Behaviour        | Processing shows the newest batch over drafts, and only a discard clears them                     | PR-B merged                              |
-| 4    | Behaviour        | Changes outlives a revision, and Mark reviewed and Prepare are repeated as sent (#1561, #1695)    | PR-C merged                              |
-| 5    | Behaviour        | Review, Records and Capture's group forms carry their base, and their pages show the newest batch | PR-D merged                              |
-| 6    | Behaviour        | One rule decides every banner (#1558)                                                             | PR-E merged                              |
-| 7    | Behaviour        | Every failed read on the page recovers by itself                                                  | PR-A merged; any order with PR-B to PR-F |
-| 8    | Sync and archive | Specs synced and change archived                                                                  | Every other bundle merged                |
+| Task | Type             | Outcome                                                                                         | Prerequisites             |
+| ---- | ---------------- | ----------------------------------------------------------------------------------------------- | ------------------------- |
+| 1    | Behaviour        | Capture's settings and instructions are never saved over values they didn't show (#1676, #1694) | #1686 merged              |
+| 2    | Behaviour        | Processing's edits carry their base and are planned again when it still holds (#1307, #1317)    | PR-A merged               |
+| 3    | Behaviour        | Review, Records, Map and Capture edits carry their base, and it becomes required (#1696, #1558) | PR-B merged               |
+| 4    | Behaviour        | Commands are repeated as sent until answered (#1695, #1561)                                     | PR-C merged               |
+| 5    | Sync and archive | Specs synced and change archived                                                                | Every other bundle merged |
 
 ## PR delivery map
 
-| Bundle | Outcome and included work                                                                                                 | Task/checklist coverage | Why this boundary is sensible                                                                   | Prerequisites and merge order            | Base, branch and subject                                                                                                                                     | Verification and merge gates                                                                                                |
-| ------ | ------------------------------------------------------------------------------------------------------------------------- | ----------------------- | ----------------------------------------------------------------------------------------------- | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
-| PR-A   | Capture's settings and instructions are never saved over values they didn't show (#1676, #1694)                           | Task 1                  | The two cases that lose saved data today; one panel                                             | #1686 merged                             | Base `main`; branch `fix/forms-keep-their-revision-settings`; subject `fix(forms-keep-their-revision): save only what was changed in the batch settings`     | The task's checks, a clean exact-head review and green CI                                                                   |
-| PR-B   | Processing's edits carry their own base and are planned again when it still holds (#1307, #1317)                          | Task 2                  | Adds the rule while the page still behaves as before, so it is reviewed alone                   | PR-A merged                              | Base `main`; branch `fix/forms-keep-their-revision-edits`; subject `fix(forms-keep-their-revision): save a correction after an unrelated change`             | The task's checks, a clean exact-head review and green CI                                                                   |
-| PR-C   | Processing shows the newest batch over drafts, and only a discard clears them                                             | Task 3                  | Needs PR-B, since drafts must hold their base first; one page                                   | PR-B merged                              | Base `main`; branch `fix/forms-keep-their-revision-processing`; subject `fix(forms-keep-their-revision): keep what is open on Processing through every read` | The task's checks, a clean exact-head review and green CI                                                                   |
-| PR-D   | Changes outlives a revision, and Mark reviewed and Prepare are repeated as sent (#1561, #1695)                            | Task 4                  | Commands without a draft, apart from Review's forms; safe alone, as Review's key doesn't change | PR-C merged                              | Base `main`; branch `fix/forms-keep-their-revision-changes`; subject `fix(forms-keep-their-revision): keep an approval's round through a newer batch`        | The task's checks, a clean exact-head review and green CI                                                                   |
-| PR-E   | Review, Records and Capture's group forms carry their base, and their pages show the newest batch                         | Task 5                  | The same two steps as PR-B and PR-C, once proven on Processing                                  | PR-D merged                              | Base `main`; branch `fix/forms-keep-their-revision-review`; subject `fix(forms-keep-their-revision): keep every page's drafts through every read`            | The task's checks, a clean exact-head review and green CI                                                                   |
-| PR-F   | One rule decides every banner (#1558)                                                                                     | Task 6                  | Replaces the last comparisons, once no form depends on them                                     | PR-E merged                              | Base `main`; branch `fix/forms-keep-their-revision-banners`; subject `fix(forms-keep-their-revision): announce only what is held back`                       | The task's checks, a clean exact-head review and green CI                                                                   |
-| PR-G   | Every failed read on the page recovers by itself                                                                          | Task 7                  | Independent of forms; adds reads, so it is judged alone                                         | PR-A merged; any order with PR-B to PR-F | Base `main`; branch `fix/forms-keep-their-revision-retry`; subject `fix(forms-keep-their-revision): read a failed read again until it works`                 | The task's checks, a clean exact-head review and green CI                                                                   |
-| PR-Z   | Sync delta specs into main specs and archive the change. Fully archived only after merge and post-merge checkout cleanup. | Task 8                  | Closes the change once all delivered work has merged                                            | Every other bundle merged                | Base `main`; branch `docs/forms-keep-their-revision-archive`; subject `docs(forms-keep-their-revision): sync specs and archive`                              | Overlap check, strict validation, no unchecked box in `tasks.md`, review, CI green; post-merge checkout cleanup after merge |
+| Bundle | Outcome and included work                                                                                                 | Task/checklist coverage | Why this boundary is sensible                                                              | Prerequisites and merge order | Base, branch and subject                                                                                                                                 | Verification and merge gates                                                                                                |
+| ------ | ------------------------------------------------------------------------------------------------------------------------- | ----------------------- | ------------------------------------------------------------------------------------------ | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| PR-A   | Capture's settings and instructions are never saved over values they didn't show (#1676, #1694)                           | Task 1                  | Saved data is lost today; one panel with its own queue                                     | #1686 merged                  | Base `main`; branch `fix/forms-keep-their-revision-settings`; subject `fix(forms-keep-their-revision): save only what was changed in the batch settings` | The task's checks, a clean exact-head review and green CI                                                                   |
+| PR-B   | Processing's edits carry their base and are planned again when it still holds (#1307, #1317)                              | Task 2                  | Adds the base and its check on one page, so the rule is reviewed before every form uses it | PR-A merged                   | Base `main`; branch `fix/forms-keep-their-revision-processing`; subject `fix(forms-keep-their-revision): save a correction after an unrelated change`    | The task's checks, a clean exact-head review and green CI                                                                   |
+| PR-C   | Review, Records, Map and Capture edits carry their base, and it becomes required (#1696, #1558)                           | Task 3                  | The same rule for every other caller, then the type that finds a missed one                | PR-B merged                   | Base `main`; branch `fix/forms-keep-their-revision-review`; subject `fix(forms-keep-their-revision): never save over a change the operator didn't see`   | The task's checks, a clean exact-head review and green CI                                                                   |
+| PR-D   | Commands are repeated as sent until answered (#1695, #1561)                                                               | Task 4                  | Commands, not edits; needs nothing from PR-B or PR-C but shares their sequence test        | PR-C merged                   | Base `main`; branch `fix/forms-keep-their-revision-commands`; subject `fix(forms-keep-their-revision): repeat an unanswered command as it was sent`      | The task's checks, a clean exact-head review and green CI                                                                   |
+| PR-Z   | Sync delta specs into main specs and archive the change. Fully archived only after merge and post-merge checkout cleanup. | Task 5                  | Closes the change once all delivered work has merged                                       | Every other bundle merged     | Base `main`; branch `docs/forms-keep-their-revision-archive`; subject `docs(forms-keep-their-revision): sync specs and archive`                          | Overlap check, strict validation, no unchecked box in `tasks.md`, review, CI green; post-merge checkout cleanup after merge |
 
 ## 1. Capture's settings and instructions
 
@@ -56,175 +50,97 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: the operator's own saves must not lock the instructions, or typing would stop after each autosave.
 
-- [ ] 1.1 Set #1676 and #1694 to In progress. Confirm both on current `main`.
+- [ ] 1.1 Set #1676 and #1694 to In progress. Confirm both on current `main`. If #1694 can't happen, close it with the evidence and drop its part.
 
 - [ ] 1.2 RED: another client's note replaced after "Keep my edits"; one failing test for each route in #1676; and one that the operator's own save leaves the instructions editable.
 
 - [ ] 1.3 GREEN: rebuild the kept settings from the newer batch, and hold the field at every `queue.reset` and `queue.rebase`.
 
-- [ ] 1.4 Extend `App.capture-review.feature.test.tsx` with a kept settings save over another client's, then the panel's order test with a second client's settings, and with late, failed and missing review reads.
+- [ ] 1.4 Extend `App.capture-review.feature.test.tsx` with a kept save over another client's change, then the panel's order test with a second client's settings and with late, failed and missing review reads.
 
 ## 2. Edits on Processing carry their base
 
 - PR delivery: PR-B.
 
-- Outcome: a correction, instruction or answer names the revision its form was opened on, and is saved after a change that doesn't touch it.
+- Outcome: a correction or answer names the batch its first change was made on, and is saved after a change that doesn't touch it.
 
-- Scope and approach: add `useFormBase`; make `edit`, `answerField` and the instruction save take the base; generalise `Replan` to compare the values a form was opened over; send Processing's instructions through `useRetainedCommand`, which keeps their key until answered; compare retries by what was asked. The page still takes newer batches as it does after #1686.
+- Scope and approach: add `EditBase` and `useFormBase`; `edit` accepts a base beside today's arguments until PR-C; compare `depends` before a resend; name what changed when it differs; compare retries by what was asked.
 
 - Prerequisites: PR-A merged.
 
-- Acceptance: `live-updates`, "An edit belongs to the read it started from" and the identity scenario of "An unanswered command is repeated as sent".
+- Acceptance: `live-updates`, "An edit belongs to the read it started from", for Processing, and the identity scenario of "An unanswered command is repeated as sent".
 
-- TDD approach: failing scenarios for #1307 and #1317 first; then a seeded sequence of corrections, agent writes, refusals and lost replies.
+- TDD approach: failing scenarios for #1307 and #1317 first, then the seeded sequence.
 
 - Verification: the named test files, frontend typecheck, lint and `pnpm test:obligations` locally; the full tiers in CI.
 
 - Risks and decisions: an edit is sent again only after a definite refusal, never after a lost reply.
 
-- [ ] 2.1 Set #1307 and #1317 to In progress. Check the design's PR-B rows against the code, and list for each form which values it sends that the operator didn't change.
+- [ ] 2.1 Set #1307 and #1317 to In progress. List what each edit on Processing depends on.
 
-- [ ] 2.2 RED: a correction refused after an unrelated agent write; an unchanged identity answer refused as different; a correction whose own reading changed; an instruction save sent twice after a lost reply.
+- [ ] 2.2 RED: a correction refused after an unrelated agent write; an unchanged identity answer refused as different; a correction whose own reading changed, saved only on the second press.
 
-- [ ] 2.3 GREEN: `useFormBase`, the comparison and its resend, and the choice between the draft and the new value.
+- [ ] 2.3 GREEN: the base, the comparison and the message.
 
-- [ ] 2.4 Bring over the simulated server from `fix/batch-page-read-order`, check each behaviour it models against the server code it cites, and add the seeded sequence. Move #1686's follow tests onto it, which settles the three test findings of that pull request's round 7: a start changes the next Processing read, split lots name their predecessor and carry quantities, and the sequence waits on query settlement.
+- [ ] 2.4 Bring over the simulated server, check each behaviour it models against the server code it cites, and add the seeded sequence. Move #1686's follow tests onto it, so that a start changes the next Processing read, split lots name their predecessor and carry quantities, a saved answer keeps the value given, and the sequence waits on query settlement.
 
 - [ ] 2.5 Remove the `TODO(#1307)` and `TODO(#1317)` markers.
 
-## 3. Processing never drops what is open
+## 3. Every other edit carries its base
 
 - PR delivery: PR-C.
 
-- Outcome: Processing shows the newest batch whatever is unsaved, and only a discard clears a draft.
+- Outcome: no edit from the batch page replaces a saved value the operator wasn't shown.
 
-- Scope and approach: key the page by the batch and the discard counter; clear each form's state where its own command is confirmed; keep unanswered starts, answers and Match keys through any save; clear named drafts at the press of a discard; keep a form whose lot, photo or question has gone, locked and discardable; let an answer be sent while a sibling in the drawer holds a draft.
+- Scope and approach: move the starting list's PR-C rows, then make the base required, delete the old arguments and add the lint rule for `pressedOn`. Move the callers the compiler finds. Pass Review's banner whether something unsaved holds the page back.
 
 - Prerequisites: PR-B merged.
 
-- Acceptance: `live-updates`, "The batch page shows one batch", "Only the operator drops unsent input" and "An unanswered command is repeated as sent", on Processing.
+- Acceptance: `live-updates`, "An edit belongs to the read it started from" and "Only a change held back is announced", and `review-records`, "Record-level edits with stated scope".
 
-- TDD approach: port the scenarios of #1674 rounds 2 and 3 that failed, and see each fail.
+- TDD approach: #1696's two orders and #1558 first, each failing.
 
 - Verification: the named test files, frontend typecheck, lint and `pnpm test:obligations` locally; the full tiers in CI.
 
-- Risks and decisions: stop and return to the design if a review round finds a draft lost by a route the table doesn't list.
+- Risks and decisions: a whole-lot editor sends every field, so its plan must take the unchanged ones from the newer batch.
 
-- [ ] 3.1 Recheck #1674's table of what a remount clears against the code, and record every row in `notes.md` with its new owner.
+- [ ] 3.1 Reproduce #1696, for a move and for "Same item as…", and #1558 with failing tests. If #1696 can't happen, close it with the evidence and narrow this task to the required base. Set those that do to In progress.
 
-- [ ] 3.2 RED: the first keystroke after a newer read is kept; a correction begun while a discard loads is kept; a drawer stays open through its own answer, with the other question's draft; an answer typed for a lot that is then split stays; two drafts begun at different revisions each name their own; archiving elsewhere locks and keeps each form.
+- [ ] 3.2 RED: a lot edit and a record edit refused after an unrelated agent write; a second save that restores a lot's older quantity; a real change by another client still announced under a draft.
 
-- [ ] 3.3 GREEN: remove the revision from the key, then the store that brought drawers back.
+- [ ] 3.3 GREEN: move each form, then make the base required.
 
-- [ ] 3.4 Lift #1686's limits: lots are current under a draft, and its save-or-discard banner goes from Processing.
+- [ ] 3.4 Add the lint rule, with tests of what it refuses and allows, and type tests for the base.
 
-- [ ] 3.5 Add drawers, answers, Match, starts, tab changes, split and merged lots, archiving and discards to the sequence.
+- [ ] 3.5 Add these edits to the sequence, and to the tests the design names for the core flows.
 
-## 4. Changes and the shared workspace
+## 4. Commands are repeated as sent
 
 - PR delivery: PR-D.
 
-- Outcome: an approval finds its round, and a lost Prepare makes one preparation.
+- Outcome: a command whose reply was lost runs once.
 
-- Scope and approach: on Changes, key `ManualWorkspace` by the batch and the discard counter, and clear what the revision in the key used to reset. On Review the key keeps the revision until PR-E, so untouched editors still remount on a newer batch. Send Mark reviewed and Prepare through `useRetainedCommand`.
+- Scope and approach: add the owner to `Batch` and `CommandKey` to the page's Processing, operator and manual clients; move the starting list's PR-D rows; hold the page on its batch while one is unanswered; lock the controls it was made from.
 
-- Prerequisites: PR-C merged.
+- Prerequisites: PR-C merged. It needs no code of PR-B or PR-C.
 
-- Acceptance: `live-updates`, the approval scenario of "The batch page shows one batch" and the preparation scenario of "An unanswered command is repeated as sent".
+- Acceptance: `live-updates`, "An unanswered command is repeated as sent".
 
-- TDD approach: #1561 in one fixed order, failing first, from #1674's test; then a lost Prepare.
-
-- Verification: the named test files, frontend typecheck, lint and `pnpm test:obligations` locally; the full tiers in CI.
-
-- Risks and decisions: selections, blocking issues and the last preview are cleared by the remount today. List each with its new owner before the key changes.
-
-- [ ] 4.1 Set #1561 and #1695 to In progress. List what the workspace's remount clears, in `notes.md`.
-
-- [ ] 4.2 RED: #1561; a Prepare and a Mark reviewed sent twice after a lost reply; a newer batch read under an open round; a reopened round refused as `stale_preparation`, and as `lot_retired`.
-
-- [ ] 4.3 GREEN: the key on Changes, its owners and the retained commands.
-
-- [ ] 4.4 Add approvals and preparations to the sequence.
-
-## 5. Review, Records and Capture's group forms
-
-- PR delivery: PR-E.
-
-- Outcome: these forms keep their base, and their pages show the newest batch.
-
-- Scope and approach: the design's PR-E rows, form by form, then the revision leaves Review's key and the wait under a draft goes from Review and Capture. A form whose lot, Part, warning or group has gone stays, locked.
-
-- Prerequisites: PR-D merged.
-
-- Acceptance: the `live-updates` requirements on Review, Records and Capture, and `review-records`, "Record-level edits with stated scope".
-
-- TDD approach: a failing case for each group of forms: lot fields, Records fields, previews, warnings, the Map and a media group.
+- TDD approach: #1695's three commands and #1561 first, each failing.
 
 - Verification: the named test files, frontend typecheck, lint and `pnpm test:obligations` locally; the full tiers in CI.
 
-- Risks and decisions: split Records from the lot forms if the first review round finds more than one class of problem.
+- Risks and decisions: a command never answered must leave a way out: press again, or reload the page.
 
-- [ ] 5.1 Set #1696 to In progress. Check the design's PR-E rows against the code.
+- [ ] 4.1 Reproduce #1695 for each of its three commands, and #1561, with failing tests. If neither can happen, close them with the evidence and drop this pull request. Set those that do to In progress.
 
-- [ ] 5.2 RED: a lot edit and a record edit refused after an unrelated agent write; a preview refused and its choices lost; the lot being edited merged elsewhere; a warning resolved while its reason is typed; an untouched editor showing new values once the revision leaves the key; a region moved elsewhere after its lot was chosen; an edit whose reply was lost, changed after loading current values; archiving elsewhere under a draft on each tab; a group location discarded without a reload of the page.
+- [ ] 4.2 RED: a Prepare repeated while the first still runs, then again once it is done; one repeated after another tab was opened; a newer batch read while an approval is unanswered.
 
-- [ ] 5.3 GREEN: move each form to `useFormBase`; preview again after a refusal, with the choices kept.
+- [ ] 4.3 GREEN: the owner, then each command.
 
-- [ ] 5.4 Make the base a required argument of `edit`, so a form without one doesn't compile.
+- [ ] 4.4 Add type tests for `CommandKey`, and commands to the sequence, and to the tests the design names for the core flows.
 
-- [ ] 5.5 Add these forms to the sequence, and a lot and a record edit to `App.capture-review.feature.test.tsx`.
-
-## 6. The banners
-
-- PR delivery: PR-F.
-
-- Outcome: a banner shows only what is held back.
-
-- Scope and approach: one banner function in place of the comparisons in `Batch`, `ReviewWorkspace`, `ManualWorkspace` and `RecordsStage`.
-
-- Prerequisites: PR-E merged.
-
-- Acceptance: `live-updates`, "Only a change held back is announced".
-
-- TDD approach: #1558 in one fixed order, failing first, from #1674's test.
-
-- Verification: the named test files, frontend typecheck, lint and `pnpm test:obligations` locally; the full tiers in CI.
-
-- Risks and decisions: a real change by another client must still be announced; each removed banner needs a test of the case that keeps it.
-
-- [ ] 6.1 Set #1558 to In progress. List every comparison of two revisions that ends in a banner or a disabled command.
-
-- [ ] 6.2 RED: #1558, and a real change by another client under a draft and under an open round.
-
-- [ ] 6.3 GREEN: the banner function.
-
-- [ ] 6.4 Add the banner to the sequence's checks.
-
-## 7. Failed reads
-
-- PR delivery: PR-G.
-
-- Outcome: a failed read on the page recovers without the operator.
-
-- Scope and approach: bring over `useFailedReadRetry`, and check the refusal, visibility and connection again when the timer fires.
-
-- Prerequisites: PR-A merged. Any order with PR-B to PR-F.
-
-- Acceptance: `live-updates`, "A failed read of the batch is read again".
-
-- TDD approach: the waits with a fake clock, and a refusal that arrives while a retry is due.
-
-- Verification: the named test files, frontend typecheck, lint and `pnpm test:obligations` locally; the full tiers in CI.
-
-- Risks and decisions: extra reads happen only while something has failed; a test counts none after a recovery.
-
-- [ ] 7.1 List every read of the batch on screen and what repeats it today.
-
-- [ ] 7.2 RED: each read that has no retry, and the refusal that arrives while one is due.
-
-- [ ] 7.3 GREEN: one hook for all of them; remove the Capture read's own retry.
-
-## 8. Sync specs and archive
+## 5. Sync specs and archive
 
 - PR delivery: PR-Z, the change's final PR.
 
@@ -234,11 +150,11 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Verification: `pnpm openspec:overlap --change forms-keep-their-revision`, strict validation, no unchecked box in the PR head's `tasks.md`, then post-merge checkout cleanup after PR-Z merges into `main`.
 
-- [ ] 8.1 Reconcile `tasks.md` so every box outside this task is checked (check already-done lines in this PR; never check undone work).
+- [ ] 5.1 Reconcile `tasks.md` so every box outside this task is checked (check already-done lines in this PR; never check undone work).
 
-- [ ] 8.2 Run `pnpm openspec:overlap --change forms-keep-their-revision`, then sync the delta specs into the main specs.
+- [ ] 5.2 Run `pnpm openspec:overlap --change forms-keep-their-revision`, then sync the delta specs into the main specs.
 
-- [ ] 8.3 Record final open items in `notes.md`, archive the change and repair active links to its new path.
+- [ ] 5.3 Record final open items in `notes.md`, archive the change and repair active links to its new path.
 
 After PR-Z merges into `main`, read and follow `openspec/schemas/bench-intake/guides/archive.md#post-merge-checkout-cleanup` to remove this change's safe worktrees and local branches and report any unsafe or ambiguous checkout. Do not add a checkbox for this removal; the change is fully archived only once every belonging checkout is removed or the user says to leave it.
 
