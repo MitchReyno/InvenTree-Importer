@@ -276,3 +276,10 @@ My own pass read each page against the server's rules for the same setting, look
 - The note above said an order can always be turned off. It now says what that needs, and task 8.3 does it.
 
 **My own pass before round 2.** Searched each rule's other readers: every place that turns a 404 into a deletion, every use of an order's last read and of `order_plan`, and every sentence that says an order is or stays open. Then followed the new settings code through a save already on its way when the round is approved elsewhere, a refusal that arrives after another change, and an order that hasn't ended. The server's answer settles each. Found and fixed: a round with none of its lots on the order still listed the order's outstanding lines.
+
+**PR-F, round 2** (`4401d090e`, the same reviewer). Nothing blocking, one minor finding and three nits. All introduced here, apart from the part marked #1611. All fixed:
+
+- A new supplier being edited when another window approved the round wasn't put back. A cleared name then held every later save, out of sight, and a renamed one was saved. The page now puts the supplier's saved draft back with it. The server compared only the draft's ID (#1611), so a rename sent before the page read the round was kept. It now compares the name too.
+- A comment had moved off its function, D10 still said the closing warning needs lots to remain, and the feature test's round left out three empty lists the server always sends.
+
+**My own pass after round 2.** Searched each reader of the supplier's draft and of `changedOrderFields`. Tried a rename with only spaces added, one of a draft's other fields, a form that holds another draft such as a location, a refusal of the rename, and a batch with an existing supplier or none. `main` had taken client level 14, so this PR takes 15.

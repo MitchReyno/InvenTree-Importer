@@ -362,6 +362,27 @@ test('a number being typed when another window approves the round goes back', as
   })
 })
 
+test('a new supplier being edited when another window approves the round goes back', async () => {
+  const { user, order, approve } = setup(settled({ purchase_order: ORDER }))
+  await user.clear(screen.getByDisplayValue('Rockby'))
+  await approve(rounds({}))
+  expect(await screen.findByText('Rockby')).toBeVisible()
+  // A cleared name would hold every later setting back.
+  await user.click(order.getByRole('radio', { name: 'Only link their stock' }))
+  const { change } = await saved(1)
+  expect(change.intent.purchase_order).toMatchObject({ receiving: 'link' })
+  expect(change.drafts).toMatchObject([{ draft_id: SUPPLIER, value: { name: 'Rockby' } }])
+})
+
+test('a rename the server refuses, sent before the round was read, goes back', async () => {
+  const { user } = setup(settled({ purchase_order: ORDER }))
+  await user.type(screen.getByDisplayValue('Rockby'), 'X')
+  const sent = await saved(1)
+  expect(sent.change.drafts).toMatchObject([{ value: { name: 'RockbyX' } }])
+  await act(async () => sent.refuse('order_already_made', ['supplier']))
+  expect(await screen.findByDisplayValue('Rockby')).toBeVisible()
+})
+
 test('an order kept as InvenTree has it holds nothing', async () => {
   const { order } = setup(settled({ purchase_order: ORDER }), rounds({ made: 'kept' }))
   expect(await order.findByText(/though it isn’t what this batch asked for/)).toBeVisible()

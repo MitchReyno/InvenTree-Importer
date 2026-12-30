@@ -1,20 +1,23 @@
 import {
   ORDER_NUMBER_MAX_CHARACTERS,
   storedText,
+  type CaptureReferenceDraftDto,
   type CaptureSettingsIntentDto,
 } from '@invimport/contracts'
 
 type Settings = CaptureSettingsIntentDto
+type Drafts = readonly Pick<CaptureReferenceDraftDto, 'draft_id' | 'value'>[]
 
 /** The settings an order is made with, as they reach it. */
-function madeWith({ supplier, order }: Settings) {
+function madeWith({ supplier, order }: Settings, drafts: Drafts = []) {
   const { absent, selection } = supplier
   const { reference, purchase_date: date } = order
   let chosen: string | null = null
   if (!absent && selection.mode === 'existing') {
     chosen = `company:${selection.reference.pk}`
   } else if (!absent && selection.mode === 'draft') {
-    chosen = `draft:${selection.draft_id}`
+    const draft = drafts.find((item) => item.draft_id === selection.draft_id)
+    chosen = `draft:${selection.draft_id}:${storedText(draft?.value.name ?? '')}`
   }
   return {
     supplier: chosen,
@@ -42,8 +45,11 @@ export function takesOrder(was: Settings | undefined, now: Settings) {
 }
 
 /** What a save changes of the settings an order was made with, by name. */
-export function changedOrderFields(was: Settings, now: Settings) {
-  const [before, after] = [madeWith(was), madeWith(now)]
+export function changedOrderFields(
+  was: { intent: Settings; drafts: Drafts },
+  now: { intent: Settings; drafts: Drafts },
+) {
+  const [before, after] = [madeWith(was.intent, was.drafts), madeWith(now.intent, now.drafts)]
   return (['supplier', 'order_number', 'purchase_date'] as const).filter(
     (field) => before[field] !== after[field],
   )

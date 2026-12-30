@@ -149,6 +149,32 @@ describe('the order in a batch’s settings', () => {
     expect(changesOrder(settingsValues(had), had)).toBe(false)
   })
 
+  it('puts a new supplier back as saved, and leaves another new record as entered', () => {
+    const supplier = { absent: false, selection: { mode: 'draft' as const, draft_id } }
+    const company = {
+      draft_id,
+      kind: 'company' as const,
+      value: { name: 'Rockby', description: '', also_manufacturer: false, logo: null },
+    }
+    const shelf = { draft_id: 'shelf', kind: 'location' } as unknown as typeof company
+    const had = {
+      ...batch,
+      settings_intent: {
+        value: { ...emptySettingsIntent(), supplier },
+        default_location_draft: null,
+      },
+      reference_drafts: [company],
+    } as unknown as CaptureSnapshotDto
+    const renamed = { ...company, value: { ...company.value, name: '' } }
+    const now = { ...settingsValues(had), drafts: [renamed, shelf] }
+    expect(changesOrder(now, had)).toBe(true)
+    const all = { supplier: true, order_number: true, purchase_date: true }
+    const back = { ...now, ...withSavedOrder(now, had, all) }
+    expect(back.drafts).toEqual([shelf, company])
+    expect(changesOrder(back, had)).toBe(false)
+    expect(withSavedOrder(now, had, { ...all, supplier: false }).drafts).toEqual(now.drafts)
+  })
+
   it('needs a supplier the batch names', () => {
     const intent = emptySettingsIntent()
     expect(supplierUnset(intent)).toBe(true)

@@ -75,6 +75,7 @@ import {
   type CaptureLotContextDto,
   type CaptureLotStockDto,
   type CaptureListQueryDto,
+  type CaptureBatchSettingsChangeDto,
   type CaptureSettingsIntentDto,
   type CaptureSnapshotDto,
   type CaptureObservationDto,
@@ -1669,7 +1670,7 @@ export interface OrderSettingsHook {
   allow(
     client: PoolClient,
     before: CaptureSnapshotDto,
-    settings: CaptureSettingsIntentDto,
+    change: Pick<CaptureBatchSettingsChangeDto, 'intent' | 'drafts'>,
     left: LeftOrder | null,
   ): Promise<void>
 }
@@ -1924,13 +1925,13 @@ export function captureService(pool: Pool, config: Binding, hooks?: CaptureHooks
     },
     async edit(id: string, key: string, input: CaptureEditDto) {
       const { change } = input
-      const settings = change.kind === 'batch_settings' ? change.intent : null
-      const left = settings && ((await hooks?.orderSettings?.before(id, settings)) ?? null)
+      const settings = change.kind === 'batch_settings' ? change : null
+      const left = settings && ((await hooks?.orderSettings?.before(id, settings.intent)) ?? null)
       return command('capture_edit', id, key, input, async (c) => {
         const locked = await lockCaptureForEdit(c, config, id, input.expected_revision)
         if (settings && hooks?.orderSettings) {
           await hooks.orderSettings.allow(c, locked.snapshot, settings, left)
-        } else if (settings?.purchase_order) {
+        } else if (settings?.intent.purchase_order) {
           fail('purchase_order_unavailable', 409)
         }
         // A manufacturer drafted ahead of the answer carries its basis but answers nothing yet.

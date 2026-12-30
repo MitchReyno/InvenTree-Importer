@@ -285,12 +285,24 @@ export function withOrder(
   }
 }
 
-const orderMadeWith = ({ supplier, order }: CaptureSettingsIntentDto) =>
-  canonical({ supplier, order })
+/** The new supplier the settings name, with what was entered of it. */
+function supplierDraft({ intent, drafts }: SettingsValues) {
+  const { selection } = intent.supplier
+  return selection.mode === 'draft'
+    ? drafts.find((draft) => draft.draft_id === selection.draft_id)
+    : undefined
+}
+
+const orderMadeWith = (values: SettingsValues) =>
+  canonical({
+    supplier: values.intent.supplier,
+    draft: supplierDraft(values) ?? null,
+    order: values.intent.order,
+  })
 
 /** Whether anything an order is made with was changed here and isn't saved. */
-export const changesOrder = ({ intent }: SettingsValues, batch: Snapshot) =>
-  orderMadeWith(intent) !== orderMadeWith(settingsValues(batch).intent)
+export const changesOrder = (values: SettingsValues, batch: Snapshot) =>
+  orderMadeWith(values) !== orderMadeWith(settingsValues(batch))
 
 /** Puts back the settings named, of those an order is made with, as they are saved. */
 export function withSavedOrder(
@@ -299,7 +311,7 @@ export function withSavedOrder(
   fields: { supplier: boolean; order_number: boolean; purchase_date: boolean },
 ): Pick<SettingsValues, 'intent' | 'drafts'> {
   const saved = settingsValues(batch)
-  const known = new Set(drafts.map((draft) => draft.draft_id))
+  const draft = fields.supplier ? supplierDraft(saved) : undefined
   const { reference, purchase_date: date } = saved.intent.order
   return {
     intent: {
@@ -310,7 +322,7 @@ export function withSavedOrder(
         purchase_date: fields.purchase_date ? date : intent.order.purchase_date,
       },
     },
-    drafts: [...drafts, ...saved.drafts.filter((draft) => !known.has(draft.draft_id))],
+    drafts: draft ? [...drafts.filter(({ draft_id: id }) => id !== draft.draft_id), draft] : drafts,
   }
 }
 

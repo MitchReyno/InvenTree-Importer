@@ -473,13 +473,13 @@ export function ReadyToAdd({
   )
 }
 
-/** Left-out lots under each reason, in the order the reasons first appear. */
 /** Whether the operator left the order open though no lot is left to add to it. */
 function leftOpen(preview: ManualPreviewDto | null) {
   const finishes = preview?.order_plan?.finishes
   return Boolean(finishes?.offered && !finishes.chosen && !preview!.remaining_lot_ids.length)
 }
 
+/** Left-out lots under each reason, in the order the reasons first appear. */
 function groupByReason(lots: ReturnType<typeof leftOutLots>) {
   const groups = new Map<
     string,

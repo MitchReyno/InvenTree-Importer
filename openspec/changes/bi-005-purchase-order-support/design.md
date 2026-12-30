@@ -173,7 +173,7 @@ A line's quantity and price are per pack. The app holds pieces and a price per p
 
 A round holds ten lots. Preparation reads the order, the server's settings and which lots remain.
 
-- **Automatic completion is on, lots remain, and every line would be received:** a warning says that InvenTree will close the order after this round, that the remaining lots then can't have lines, and which InvenTree setting to turn off. The operator can go on.
+- **Automatic completion is on, every line would be received, and the round doesn't finish the order itself:** a warning says that InvenTree will close the order after this round, that any remaining lots then can't have lines, and which InvenTree setting to turn off. The operator can go on.
 - **The order is already complete:** the remaining lots are linked without a line, and preparation says so. **Rejected: a second order,** which would split the purchase.
 - **The order is on hold:** the round stops with `order_not_open` until it is taken off hold in InvenTree.
 - **The order is cancelled, lost, returned or deleted:** the round stops with `order_ended`, since InvenTree can't reopen it. Turning the setting off and on starts a new one. Turning it off alone adds the remaining lots with no order.

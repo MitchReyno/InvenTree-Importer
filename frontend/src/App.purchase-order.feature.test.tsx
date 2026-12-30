@@ -216,6 +216,9 @@ const round: ManualRunDto = {
       pk: '9101',
     }),
   ],
+  part_attachments: [],
+  part_outputs: [],
+  attachments: [],
   round_order: {
     draft_id: DRAFT,
     pk: '12',

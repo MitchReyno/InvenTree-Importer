@@ -1,4 +1,5 @@
 import { assert, describe, test } from 'vitest'
+import { DRAFTED_SUPPLIER, NEW_SUPPLIER } from '#test/support/order-batch.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { foundOrder, orderedCapture, orderedRound } from '#test/support/ordered-capture.ts'
 
@@ -33,6 +34,22 @@ describe('order-settings.service', () => {
       assert.strictEqual((await save(linked)).code, 'saved')
       assert.isEmpty(asked)
     }
+  })
+
+  test('once approved, a new supplier it is made with keeps its name', async () => {
+    const { save, order } = orderedCapture()
+    const named = (name: string, description = '') =>
+      save({ supplier: DRAFTED_SUPPLIER }, undefined, [
+        {
+          draft_id: NEW_SUPPLIER,
+          kind: 'company',
+          value: { name, description, also_manufacturer: false, logo: null },
+        },
+      ])
+    assert.strictEqual((await named('Rockby')).code, 'saved')
+    await order('made')
+    assert.deepEqual(await named('RockbyX'), { ...MOVED, fields: ['supplier'] })
+    assert.strictEqual((await named('Rockby', 'Surplus')).code, 'saved')
   })
 
   test('one InvenTree refused holds nothing', async () => {
