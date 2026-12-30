@@ -717,6 +717,7 @@ Checked at `6648a6699`, 186 commits after the plan's own check. Read from the co
   - A keep after Start fresh marks a new category or suggested tag as unchecked when the new session hasn't searched for it by then, even if the replaced session had, and the copy stays marked so. Left as it is and written in design D6: a check belongs to the session that made it, and the mark only asks for more care.
   - The server's release code was compared with the sequence test's new rule, and they match.
 - **2026-12-30T21:22+11:00, PR-D review round 5 (Opus 5.6, `4e548ea6e`): nothing blocking.** Design D6 said a copy's unchecked mark ends when the session searches; it stays, since the mark is stored with the copy. Corrected.
+- **2026-12-30T21:32+11:00, the deep sequence run found the test too strict about a keep.** It expected one to succeed whenever the lot's identity was current. Match can ask about a lot again under the same identity, such as after its Part is added to InvenTree, and then nothing may be stored for it (design D6). The test now asks Match's gate, fails if anything is stored for a held lot, and a direct case covers the refusal.
 
 ## Open items
 

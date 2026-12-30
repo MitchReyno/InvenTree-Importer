@@ -5,7 +5,7 @@ import { edit, setAutoTags, snapshotOf } from '#test/support/batch-routes.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { catalogue } from '#test/support/field-figures.ts'
 import { ledLot } from '#test/support/lead-facts.ts'
-import { formedBatch, settleClear, type Batch } from '#test/support/lot-pipeline.ts'
+import { formedBatch, settleClear, settleMatch, type Batch } from '#test/support/lot-pipeline.ts'
 import {
   acknowledgeInbox,
   citations,
@@ -15,6 +15,7 @@ import {
   stageJob,
   tools,
 } from '#test/support/stage-outputs.ts'
+import { fakeMatchReader } from '#test/support/match-reader.ts'
 import { jobRevision } from '#test/support/continuation.ts'
 import { running } from '#test/support/stage-sessions.ts'
 import { amendment } from '#test/support/identify-lots.ts'
@@ -255,6 +256,29 @@ describe('keeping an earlier output', () => {
       assert.strictEqual(output.proposal_id, kept.id)
       assert.deepInclude(output, { kept_from: id, step: 'research', job_id: research.jobId })
     }
+  })
+
+  test('waits while Match asks the operator about the lot, though its identity is current', async (t) => {
+    const { keep, correct, settleAs, outputs, batch, research } = await published(t)
+    const { fake, reader } = await fakeMatchReader(t, batch.fixture)
+    await fake.seedMatch({
+      categories: [{ pk: 80, name: 'LEDs' }],
+      parts: [{ pk: 144, name: 'A known LED', category: 80 }],
+      manufacturerParts: [
+        { pk: 501, part: 144, mpn: OTHER.mpn, manufacturer: 61, manufacturer_name: 'Lite-On' },
+      ],
+    })
+    await correct()
+    await settleAs(OTHER)
+    // Someone added the Part to InvenTree since.
+    const checked = await batch.fixture.http(`/batches/${batch.batchId}/match/checks`, {
+      lot_ids: [research.lot.id],
+    })
+    assert.strictEqual(checked.status, 202, JSON.stringify(checked.value))
+    await settleMatch(batch.fixture, reader)
+
+    refused(await keep(), 'stale', /Match holds this lot/)
+    assert.strictEqual((await outputs()).size, 1)
   })
 
   test('one that is current, or has a current whole copy, is returned and nothing is stored', async (t) => {

@@ -42,6 +42,7 @@ import { running } from '#test/support/stage-sessions.ts'
 import { identityFailuresSql } from './inputs.repository.ts'
 import { selectOutputsToDecide } from './identity-notices.repository.ts'
 import { attemptNotHeld, lotMayRunSql } from './match/held.repository.ts'
+import { matchGate } from './match/gate.service.ts'
 import { applyPendingIdentityWork } from './match/identity-work.service.ts'
 import { identityPinCurrent, identitySources, lotMayRun } from './match/modes.service.ts'
 import { currentOutcome, readMatch, searchPending } from './match/state.service.ts'
@@ -645,6 +646,13 @@ function underTest(batch: Batch, reader: MatchReader, trace: string[]) {
   const isCurrent = async (id: string) =>
     !(await read((client) => proposalCurrentnessFacts(client, batchId, [id]))).get(id)?.stale
 
+  async function heldByMatch(attemptId: string, { lotId, jobId, manifest }: MemberWork) {
+    const match = 'match' in manifest ? manifest.match : undefined
+    const work = { attemptId, lineageId: jobId }
+    const gate = await read((client) => matchGate(client, lotId, 'research', match, work))
+    return !gate.allowed && gate.reason !== 'outcome_changed'
+  }
+
   /** Keeps one of the lot's outputs, whole or patched, with its reliance moved or restated. */
   async function keep(
     step: Extract<InTurn, { kind: 'keep' }>,
@@ -653,12 +661,15 @@ function underTest(batch: Batch, reader: MatchReader, trace: string[]) {
       member,
       pins,
       current,
+      held,
     }: {
       token: string
       member: MemberWork
       /** The lot's identity as the session last read it. */
       pins: readonly string[] | undefined
       current: boolean
+      /** Whether Match lets nothing be stored for the lot now, as `refuseHeldLot` asks it. */
+      held: boolean
     },
   ) {
     if (member.manifest.stage !== 'research') {
@@ -683,11 +694,11 @@ function underTest(batch: Batch, reader: MatchReader, trace: string[]) {
         ...(step.restates ? { relies_on: reliesOn } : {}),
       }),
     )
-    // Outputs here rely on the lot's note and identity alone, so the identity decides a keep.
-    if (step.restates) {
-      assert.isTrue(!kept.ok || current, 'an output was kept under another identity')
-    } else {
-      assert.strictEqual(kept.ok, current, `kept: ${JSON.stringify(kept)}`)
+    assert.isTrue(!kept.ok || current, 'an output was kept under another identity')
+    assert.isTrue(!kept.ok || kept.unchanged || !held, 'an output was stored for a held lot')
+    // Outputs here rely on the lot's note and identity alone, so nothing else refuses a plain keep.
+    if (!step.restates) {
+      assert.isTrue(kept.ok || !current || held, `kept: ${JSON.stringify(kept)}`)
     }
     if (!kept.ok) {
       assert.strictEqual(kept.error, 'stale', JSON.stringify(kept))
@@ -809,7 +820,13 @@ function underTest(batch: Batch, reader: MatchReader, trace: string[]) {
         return `published: ${published.ok || published.error}`
       }
       case 'keep':
-        return keep(step, { token, member, pins: view.get(member.lotId), current })
+        return keep(step, {
+          token,
+          member,
+          pins: view.get(member.lotId),
+          current,
+          held: await heldByMatch(attemptId, member),
+        })
       case 'amend': {
         if (member.manifest.stage !== 'research') {
           return 'Images amends nothing'
