@@ -1,9 +1,11 @@
 import { testId } from '@invimport/contracts/testing'
-import { assert, describe, test } from 'vitest'
+import { assert, describe, test, type TestContext } from 'vitest'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { BATCH, LOTS, OWNER } from '#test/support/fake-lot-group.ts'
 import { lotInput } from '#test/support/fake-lot-work.ts'
 import { fakeTables, type Row } from '#test/support/fake-tables.ts'
+import { useSystemClock } from '#test/support/clocks.ts'
+import { captureLogs } from '#test/support/logs.ts'
 import { activeHeaderSessions } from './active-sessions.service.ts'
 
 const config = {
@@ -14,6 +16,8 @@ const config = {
 const INPUT = lotInput(LOTS[0]!.lot)
 const at = (minute: number) => new Date(Date.UTC(2026, 0, 1, 0, minute)).toISOString()
 
+useSystemClock()
+
 interface Session {
   /** The attempt's state; `running` unless given. */
   state?: string
@@ -23,6 +27,8 @@ interface Session {
   /** Its job has gone on to a later attempt. */
   replaced?: boolean
   owner?: Partial<typeof OWNER>
+  /** Its input's bytes no longer match their digest. */
+  corrupt?: boolean
 }
 
 /** The sessions the header lists, the first of `given` queued first. */
@@ -66,9 +72,9 @@ async function listed(given: Session[], batchId?: string) {
       state: session.state ?? 'running',
       last_sequence: '0',
     })),
-    processing_input: table((n) => ({
+    processing_input: table((n, session) => ({
       id: ids(n).input,
-      manifest_bytes: INPUT.bytes,
+      manifest_bytes: session.corrupt ? Buffer.from('{}') : INPUT.bytes,
       manifest_digest: INPUT.digest,
     })),
     processing_job: table((n, session) => ({
@@ -96,6 +102,14 @@ async function listed(given: Session[], batchId?: string) {
 }
 
 describe('active-sessions.service', () => {
+  test('a session whose input can’t be read is left out, and the list says it is partial', async (t: TestContext) => {
+    captureLogs(t)
+    const { order, truncated } = await listed([{ corrupt: true }, {}])
+
+    assert.deepEqual(order, [2])
+    assert.isTrue(truncated)
+  })
+
   test('a session says what it runs, how far it is and its latest status', async () => {
     const { sessions, truncated } = await listed([{ holdsSlot: true }, { state: 'queued' }])
 

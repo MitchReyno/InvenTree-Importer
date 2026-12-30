@@ -1,5 +1,5 @@
 import type { Pool, PoolClient } from 'pg'
-import { strictJson } from '@invimport/contracts/json'
+import { DecodeError, strictJson } from '@invimport/contracts/json'
 import { targetAgrees } from '@invimport/contracts'
 import type {
   DecidedTarget,
@@ -112,7 +112,7 @@ function coveredParts(covered: string, decided: Pick<MatchResult, 'candidates'> 
   const parts = new Map<string, CoveredPart>()
   const items = strictJson(covered)
   if (!Array.isArray(items)) {
-    throw new Error('match_outcome_corrupt')
+    throw new DecodeError('match_outcome_corrupt')
   }
   for (const item of items) {
     if (typeof item !== 'string' || !item.startsWith('part:')) {
@@ -161,7 +161,7 @@ function decodeResult(bytes: Buffer | null, digest: Buffer | null): MatchResult 
     return undefined
   }
   if (!sha256(bytes).equals(digest)) {
-    throw new Error('match_result_corrupt')
+    throw new DecodeError('match_result_corrupt')
   }
   return strictJson(bytes.toString('utf8')) as MatchResult
 }

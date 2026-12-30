@@ -1,16 +1,20 @@
 import { testId } from '@invimport/contracts/testing'
+import { DatabaseError } from 'pg'
 import { assert, describe, expect, test } from 'vitest'
 import { fieldQuestionMemory } from '#/processing/field-question-memory.ts'
 import { processingActivity } from '#/processing/read.service.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { BATCH, LOTS } from '#test/support/fake-lot-group.ts'
 import { fakeProcessingRead } from '#test/support/fake-processing-read.ts'
+import { captureLogs } from '#test/support/logs.ts'
 import { batchesToCount, processingHeaderWork } from './processing.service.ts'
 
 useSystemClock()
 
 const [FIRST, SECOND, THIRD] = LOTS as [(typeof LOTS)[0], (typeof LOTS)[0], (typeof LOTS)[0]]
 const ASKED = testId('5', 1)
+/** A batch whose own rows can't be read; every other answers as the fake batch. */
+const UNREADABLE = testId('b', 71)
 /** The fake batch's stream head. */
 const HEAD = '7'
 
@@ -21,6 +25,8 @@ async function world(setup?: Parameters<typeof fakeProcessingRead>[0]) {
     waiting: [] as { batch_id: string; asks: boolean }[],
     /** The batches with a doubtful value, and how many fields each still asks about. */
     doubtful: new Map<string, number>(),
+    /** What the database refuses a query about the unreadable batch with, if it does. */
+    refusal: undefined as Error | undefined,
   }
   const memory = fieldQuestionMemory()
   const fake = await fakeProcessingRead({
@@ -44,6 +50,20 @@ async function world(setup?: Parameters<typeof fakeProcessingRead>[0]) {
       },
     ],
   })
+  const query = fake.client.query.bind(fake.client) as (
+    ...args: readonly unknown[]
+  ) => Promise<unknown>
+  fake.client.query = (async (...args: readonly unknown[]) => {
+    const values = (args[1] ?? (args[0] as { values?: unknown[] }).values ?? []) as unknown[]
+    // `selectBatch` finds no row, which the capture read refuses.
+    if (values[0] === UNREADABLE) {
+      if (state.refusal) {
+        throw state.refusal
+      }
+      return { rows: [], rowCount: 0 }
+    }
+    return query(...args)
+  }) as typeof fake.client.query
   const work = async (batchId?: string, paused?: string[]) =>
     processingHeaderWork(
       fake.client,
@@ -57,6 +77,75 @@ async function world(setup?: Parameters<typeof fakeProcessingRead>[0]) {
 }
 
 describe('processing.service', () => {
+  describe('a batch whose records can’t be read', () => {
+    test('is left out of the counts, and more are said to wait', async (t) => {
+      const { records } = captureLogs(t)
+      const { seen, work } = await world()
+      seen.waiting = [
+        { batch_id: UNREADABLE, asks: true },
+        { batch_id: BATCH, asks: true },
+      ]
+
+      const read = await work()
+
+      assert.deepEqual(
+        read.batchSteps.map(({ batch_id }) => batch_id),
+        [BATCH],
+      )
+      assert.lengthOf(read.work, 2)
+      assert.isTrue(read.waitingTruncated)
+      assert.isFalse(read.unread)
+      assert.deepEqual(
+        records.map(({ batch_id }) => batch_id),
+        [UNREADABLE],
+      )
+    })
+
+    test('is still listed when it is paused, so no more are said to wait', async (t) => {
+      const { records } = captureLogs(t)
+      const { work } = await world()
+
+      const read = await work(undefined, [UNREADABLE])
+
+      assert.lengthOf(records, 1)
+      assert.lengthOf(read.batchSteps, 1)
+      assert.isFalse(read.waitingTruncated)
+    })
+
+    test('fails the whole read when it was the database that refused', async () => {
+      const { seen, work } = await world()
+      seen.refusal = new DatabaseError('canceling statement due to statement timeout', 1, 'error')
+      seen.waiting = [{ batch_id: UNREADABLE, asks: true }]
+
+      await expect(work()).rejects.toBe(seen.refusal)
+      await expect(work(UNREADABLE)).rejects.toBe(seen.refusal)
+    })
+
+    test('open, leaves the other batches listed and says its own work is missing', async (t) => {
+      captureLogs(t)
+      const { work } = await world()
+
+      const read = await work(UNREADABLE)
+
+      assert.lengthOf(read.work, 2)
+      assert.deepEqual(
+        read.batchSteps.map(({ batch_id }) => batch_id),
+        [BATCH],
+      )
+      assert.isTrue(read.unread)
+    })
+
+    test('has its jobs left out of the account’s activity, which says it is partial', async (t) => {
+      captureLogs(t)
+      const { client, config, tables } = await world()
+      for (const input of tables.processing_input!) {
+        input.manifest_bytes = Buffer.from('{}')
+      }
+
+      assert.deepEqual(await processingActivity(client, config), { jobs: [], truncated: true })
+    })
+  })
+
   test('lists the open batch’s jobs, and counts its lots by step', async () => {
     const { attempt, work } = await world({ questions: [{ id: ASKED, lot: FIRST.lot }] })
 

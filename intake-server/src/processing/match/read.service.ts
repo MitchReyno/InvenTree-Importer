@@ -1,5 +1,5 @@
 import type { Pool, PoolClient } from 'pg'
-import { strictJson } from '@invimport/contracts/json'
+import { DecodeError, strictJson } from '@invimport/contracts/json'
 import {
   validate,
   type BatchMatchDto,
@@ -44,7 +44,7 @@ const MAX_READ_QUESTIONS = 200
 
 function decodeResult(bytes: Buffer, digest: Buffer): MatchResult {
   if (!sha256(bytes).equals(digest)) {
-    throw new Error('match_result_corrupt')
+    throw new DecodeError('match_result_corrupt')
   }
   return strictJson(bytes.toString('utf8')) as MatchResult
 }
@@ -174,7 +174,7 @@ async function questionsOf(client: PoolClient, batchId: string): Promise<MatchQu
     let record: MatchAnswerRecordDto | undefined
     if (answer) {
       if (!sha256(answer.answerBytes).equals(answer.answerDigest)) {
-        throw new Error('match_answer_corrupt')
+        throw new DecodeError('match_answer_corrupt')
       }
       record = strictJson(answer.answerBytes.toString('utf8')) as MatchAnswerRecordDto
     }

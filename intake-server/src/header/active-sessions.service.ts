@@ -3,6 +3,7 @@ import type { HeaderWorkDto } from '@invimport/contracts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { latestStatuses } from '#/agents/tools/outbox.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
+import { unreadableBatches, type UnreadableBatches } from '#/processing/unreadable-batches.ts'
 import { selectActiveSessions } from './active-sessions.repository.ts'
 
 /** One more than the header lists, so it can say there are more. */
@@ -13,6 +14,7 @@ export async function activeHeaderSessions(
   client: PoolClient,
   binding: ProcessingConfig,
   batchId?: string,
+  unreadable: UnreadableBatches = unreadableBatches(),
 ) {
   const rows = await selectActiveSessions(
     client,
@@ -27,8 +29,15 @@ export async function activeHeaderSessions(
     rows.slice(0, 50).map((row) => row.attempt.id),
   )
   const sessions: HeaderWorkDto['active_sessions'] = []
+  let truncated = rows.length > 50
   for (const row of rows.slice(0, 50)) {
-    const input = decodeSessionInput(row.bytes, row.digest)
+    const input = await unreadable.readable(row.attempt.batchId, () =>
+      decodeSessionInput(row.bytes, row.digest),
+    )
+    if (!input) {
+      truncated = true
+      continue
+    }
     sessions.push({
       attempt_id: row.attempt.id,
       batch_id: row.attempt.batchId,
@@ -44,5 +53,5 @@ export async function activeHeaderSessions(
       current: row.currentAttempt === row.attempt.id,
     })
   }
-  return { sessions, truncated: rows.length > 50 }
+  return { sessions, truncated }
 }

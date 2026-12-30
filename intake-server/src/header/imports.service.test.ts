@@ -1,8 +1,12 @@
 import { testId } from '@invimport/contracts/testing'
 import { assert, describe, test } from 'vitest'
+import { useSystemClock } from '#test/support/clocks.ts'
+import { captureLogs } from '#test/support/logs.ts'
 import { journalCreate, RUN } from '#test/support/fake-executor.ts'
 import { BATCH, dispatchRow, fakeManualRun } from '#test/support/fake-manual-run.ts'
 import { importHeaderWork } from './imports.service.ts'
+
+useSystemClock()
 
 /** The header's import work, seen from `batchId` or from no batch. */
 function header(state: string) {
@@ -11,7 +15,7 @@ function header(state: string) {
     journalCreate(tables, testId('c', 1), { id: testId('9', 1) })
     journalCreate(tables, testId('c', 2), { id: testId('9', 2), remotePk: '7102' })
   }
-  return { finish, work: (batchId?: string) => importHeaderWork(client, config, batchId) }
+  return { finish, tables, work: (batchId?: string) => importHeaderWork(client, config, batchId) }
 }
 
 describe('imports.service', () => {
@@ -45,5 +49,12 @@ describe('imports.service', () => {
     assert.lengthOf((await work()).work, 0)
     assert.lengthOf((await work(testId('7', 9))).work, 0)
     assert.lengthOf((await work(BATCH)).work, 1)
+  })
+  test('a run whose preparation can’t be read is left out, and the list says it is partial', async (t) => {
+    captureLogs(t)
+    const { tables, work } = header('running')
+    tables.manual_preparation![0]!.preview_bytes = Buffer.from('{}')
+
+    assert.deepEqual(await work(), { work: [], truncated: true })
   })
 })
