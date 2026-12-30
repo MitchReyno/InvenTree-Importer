@@ -232,7 +232,9 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 7.3 GREEN: seal the list, build and send the zip, and show what it holds and what it leaves out.
 
-- [ ] 7.4 Verify the scenarios.
+- [ ] 7.4 Count the sender's own read of an order in a round's last read of it (`order-last-read.service.ts`), so an order it finds deleted isn't shown as it was before.
+
+- [ ] 7.5 Verify the scenarios.
 
 ## 8. Prove it and turn it on
 
