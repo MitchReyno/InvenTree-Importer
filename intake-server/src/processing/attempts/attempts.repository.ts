@@ -10,6 +10,7 @@ import type {
   ProposalCurrentnessFacts,
   QueuedLot,
 } from '#/processing/model.ts'
+import { NEWEST_FOR_LOT } from '#/processing/lot-order.ts'
 import { builtOnSql } from '#/processing/proposal-links.repository.ts'
 import { processingAttempts, processingJobs } from '#/processing/schema.ts'
 
@@ -239,7 +240,7 @@ export function selectProposalsByJob(client: PoolClient, chunk: string[]) {
        JOIN public.processing_input i ON i.id = member.input_id
        JOIN public.processing_message m ON m.id = p.message_id
       WHERE member.job_id = ANY($1::uuid[])
-      ORDER BY member.job_id, member.joined_at DESC, a.number DESC, a.id DESC, m.sequence DESC`,
+      ORDER BY member.job_id, ${NEWEST_FOR_LOT}`,
     [chunk],
   )
 }

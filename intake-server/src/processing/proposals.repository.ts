@@ -2,6 +2,7 @@ import { eq, sql } from 'drizzle-orm'
 import type { PoolClient } from 'pg'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { versionRemovedSql } from '#/media/removal/removals.repository.ts'
+import { NEWEST_FOR_LOT } from './lot-order.ts'
 import type { CropRow } from './model.ts'
 import { processingProposals } from './schema.ts'
 
@@ -274,37 +275,49 @@ export function selectProposalAttemptId(client: PoolClient, proposalId: string) 
   )
 }
 
-/** The lot's current proposals under its outcome and identity, newest attempt first. */
+interface LotProposalRow {
+  value_bytes: Buffer
+  value_digest: Buffer
+  stale: boolean
+}
+
+/** The lot's proposals under this outcome and identity, newest first, the stale ones marked. */
 export function selectLotProposals(
   client: PoolClient,
   lotId: string,
   facts: { outcome_revision: string; identity_revision: string },
 ) {
-  return client.query<{ value_bytes: Buffer; value_digest: Buffer }>(
-    `SELECT p.value_bytes, p.value_digest FROM public.processing_proposal p
+  return client.query<LotProposalRow>(
+    `SELECT p.value_bytes, p.value_digest, st.proposal_id IS NOT NULL AS stale
+     FROM public.processing_proposal p
      JOIN public.processing_proposal_match pm ON pm.proposal_id = p.id
      JOIN public.processing_message m ON m.id = p.message_id
      LEFT JOIN public.processing_attempt a ON a.id = p.attempt_id
+     LEFT JOIN public.processing_attempt_lot member
+       ON member.attempt_id = a.id AND member.job_id = public.processing_proposal_job(p.id)
+     LEFT JOIN public.processing_proposal_stale st ON st.proposal_id = p.id
      WHERE pm.lot_id = $1 AND pm.outcome_revision = $2 AND pm.identity_revision = $3
-       AND NOT EXISTS (SELECT 1 FROM public.processing_proposal_stale s WHERE s.proposal_id = p.id)
-     ORDER BY a.number DESC NULLS LAST, m.sequence DESC, p.id DESC`,
+     ORDER BY ${NEWEST_FOR_LOT}`,
     [lotId, facts.outcome_revision, facts.identity_revision],
   )
 }
 
-/** A lot's proposals under its outcome and identity as Match has them now, newest first. */
+/** A lot's proposals under its outcome and identity as Match has them now, as above. */
 export function selectCurrentLotProposals(client: PoolClient, lotId: string) {
-  return client.query<{ value_bytes: Buffer; value_digest: Buffer }>(
-    `SELECT p.value_bytes, p.value_digest FROM public.processing_proposal p
+  return client.query<LotProposalRow>(
+    `SELECT p.value_bytes, p.value_digest, st.proposal_id IS NOT NULL AS stale
+     FROM public.processing_proposal p
      JOIN public.processing_proposal_match pm ON pm.proposal_id = p.id
      JOIN public.processing_match current ON current.lot_id = pm.lot_id
        AND current.outcome_revision = pm.outcome_revision
        AND current.identity_revision = pm.identity_revision
      JOIN public.processing_message m ON m.id = p.message_id
      LEFT JOIN public.processing_attempt a ON a.id = p.attempt_id
+     LEFT JOIN public.processing_attempt_lot member
+       ON member.attempt_id = a.id AND member.job_id = public.processing_proposal_job(p.id)
+     LEFT JOIN public.processing_proposal_stale st ON st.proposal_id = p.id
      WHERE pm.lot_id = $1
-       AND NOT EXISTS (SELECT 1 FROM public.processing_proposal_stale s WHERE s.proposal_id = p.id)
-     ORDER BY a.number DESC NULLS LAST, m.sequence DESC, p.id DESC`,
+     ORDER BY ${NEWEST_FOR_LOT}`,
     [lotId],
   )
 }

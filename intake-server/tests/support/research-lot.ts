@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { assert } from 'vitest'
+import type { ProcessingInputV7Dto } from '@invimport/contracts'
 import type { TestHooks } from '@invimport/test-kit'
 import { edit, snapshotOf } from './batch-routes.ts'
 import { replace } from './continuation.ts'
@@ -8,7 +9,7 @@ import { formedBatch, settleClear } from './lot-pipeline.ts'
 import { recordsWithProcessing } from './records-read.ts'
 import { shownJobs } from './shown-outputs.ts'
 import { citations, result, tools } from './stage-outputs.ts'
-import { inputOf, lotInputOf, running } from './stage-sessions.ts'
+import { inputOf, running } from './stage-sessions.ts'
 import { setSessionState } from '#/agents/session/session-transition.service.ts'
 import { transaction } from '#/db/database.ts'
 import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
@@ -16,15 +17,20 @@ import { applyPendingIdentityWork } from '#/processing/match/identity-work.servi
 
 const EVIDENCE = { confidence: 'medium' as const }
 
-/** A lot in Research whose Part the operator started, in a batch Match has cleared. */
-export async function researchingLot(t: TestHooks) {
-  const batch = await formedBatch(t, { note: 'LED 0603 red ×500', profileId: 'shared-vm-agent/4' })
+/**
+ * A lot in Research whose Part the operator started, in a batch Match has cleared. `grouped` puts
+ * it in a session with another lot whose job numbers the session's attempts.
+ */
+export async function researchingLot(t: TestHooks, { grouped = false } = {}) {
+  const batch = await formedBatch(t, {
+    note: grouped ? '16 MHz crystal; LED 0603 red ×500' : 'LED 0603 red ×500',
+    profileId: 'shared-vm-agent/4',
+    ...(grouped ? { lotsPerSession: { research: 2, images: 2 } } : {}),
+  })
   const { fixture, batchId } = batch
   const { pool } = fixture.db
   const session = tools(batch)
-  const [{ id: lotId }] = (await snapshotOf(fixture, batchId)).lots.filter(
-    (lot) => lot.origin === 'agent',
-  )
+  const lots = (await snapshotOf(fixture, batchId)).lots.filter((lot) => lot.origin === 'agent')
   const { category } = await catalogue(batch)
   const spec = {
     name: 'LED',
@@ -34,9 +40,18 @@ export async function researchingLot(t: TestHooks) {
     supplier: null,
     tags: [],
   }
-  await edit(fixture, batchId, { kind: 'start_part', label: 'LED', lot_ids: [lotId], spec })
+  for (const { id } of lots) {
+    await edit(fixture, batchId, { kind: 'start_part', label: 'LED', lot_ids: [id], spec })
+  }
   await settleClear(fixture)
-  const { job_id: jobId } = (await batch.successors(lotId)).find((row) => row.stage === 'research')!
+  const held = await pool.query<{ lot: string; job: string }>(
+    `SELECT j.subject_id AS lot, j.id AS job FROM processing_job j
+     JOIN processing_attempt a ON a.id=j.current_attempt_id
+     WHERE j.batch_id=$1 AND j.stage='research' AND (a.job_id=j.id)=$2`,
+    [batchId, !grouped],
+  )
+  assert.lengthOf(held.rows, 1)
+  const { lot: lotId, job: jobId } = held.rows[0]!
 
   const now = async () =>
     (
@@ -46,6 +61,15 @@ export async function researchingLot(t: TestHooks) {
         [jobId],
       )
     ).rows[0]
+  /** The lot's own input in the session, not that of the lot its group is numbered on. */
+  const manifestOf = async (attempt: string) => {
+    const input = await pool.query<{ manifest_bytes: Buffer }>(
+      `SELECT i.manifest_bytes FROM processing_attempt_lot m
+       JOIN processing_input i ON i.id=m.input_id WHERE m.attempt_id=$1 AND m.job_id=$2`,
+      [attempt, jobId],
+    )
+    return JSON.parse(input.rows[0]!.manifest_bytes.toString('utf8')) as ProcessingInputV7Dto
+  }
   const partOf = async () => {
     const snapshot = await snapshotOf(fixture, batchId)
     const lot = snapshot.lots.find(({ id }) => id === lotId)!
@@ -61,7 +85,7 @@ export async function researchingLot(t: TestHooks) {
   }
   const propose = async (proposal: object) => {
     const { attempt } = await now()
-    const { manifest } = await lotInputOf(fixture, attempt!)
+    const manifest = await manifestOf(attempt!)
     const { note, reliesOn } = citations(manifest)
     return result(
       session.propose(await running(fixture, attempt!), {
@@ -70,7 +94,7 @@ export async function researchingLot(t: TestHooks) {
     )
   }
   const said = async (value: object) => {
-    const { manifest } = await lotInputOf(fixture, (await now()).attempt!)
+    const manifest = await manifestOf((await now()).attempt!)
     return { ...value, ...EVIDENCE, sources: [citations(manifest).note] }
   }
 
@@ -79,11 +103,12 @@ export async function researchingLot(t: TestHooks) {
     jobId,
     lotId,
     now,
-    /** Research's own output, naming the Part; undefined when it was refused. */
-    publish: async (name: string) => {
+    /** Research's own output, naming the Part and maybe its datasheet; undefined when refused. */
+    publish: async (name: string, datasheet?: string) => {
       const { observation } = await observed()
-      const { manifest } = await lotInputOf(fixture, (await now()).attempt!)
-      const { reliesOn } = citations(manifest)
+      const manifest = await manifestOf((await now()).attempt!)
+      const { note, reliesOn } = citations(manifest)
+      const page = datasheet ? { kind: 'web_page', url: datasheet } : undefined
       const counted = observation && {
         kind: 'evidence_observation',
         evidence_observation_id: observation.id,
@@ -94,6 +119,7 @@ export async function researchingLot(t: TestHooks) {
         summary: 'A red LED.',
         relies_on: { ...reliesOn, sources: [...reliesOn.sources, ...(counted ? [counted] : [])] },
         name: await said({ text: name }),
+        ...(page ? { sources: [note, page], datasheet: { url: page.url, sources: [page] } } : {}),
       })
       return published.ok ? String(published.id) : undefined
     },

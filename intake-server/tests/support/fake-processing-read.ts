@@ -191,7 +191,7 @@ export async function fakeProcessingRead({
       },
       // `selectProposalsByJob`, given newest first, and `selectQuestionsByJob`
       {
-        match: 'member.joined_at DESC, a.number DESC, a.id DESC, m.sequence DESC',
+        match: 'ORDER BY member.job_id, member.joined_at DESC',
         reply: ([ids]) =>
           proposals
             .filter(({ lot }) => among(ids, jobOf(lot)))

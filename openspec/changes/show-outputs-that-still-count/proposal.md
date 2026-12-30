@@ -7,6 +7,7 @@ Processing and Review read only the outputs of a job's current attempt. When a l
 - Research's identity amendment stays current and Match keeps its values, but its level and sources can't be found. A part number Research gave at Low or Medium then counts as accepted, and a new Part's plan uses it without the operator confirming it ([#1697](https://github.com/MitchReyno/InvenTree-Importer/issues/1697)).
 - A value the operator accepted from Research reads as the operator's own ([#1682](https://github.com/MitchReyno/InvenTree-Importer/issues/1682)). An accepted name does so as soon as its output goes stale ([#1680](https://github.com/MitchReyno/InvenTree-Importer/issues/1680)).
 - A lot whose wait ends before a session claims it isn't listed in Processing at all ([#454](https://github.com/MitchReyno/InvenTree-Importer/issues/454)).
+- A lot in a group can use an earlier session's datasheet instead of the newer one, because the datasheet queries order by attempt number ([#1690](https://github.com/MitchReyno/InvenTree-Importer/issues/1690)).
 
 What a lot's outputs are should not depend on which attempt is current.
 

@@ -1,5 +1,5 @@
 import { assert, describe, test } from 'vitest'
-import { runs } from '@invimport/test-kit'
+import { cleanupScope, runs } from '@invimport/test-kit'
 import { check, fc } from '@invimport/test-kit/sequence'
 import type { BatchRecordDto } from '@invimport/contracts'
 import { matchOf } from '#test/support/batch-routes.ts'
@@ -132,6 +132,21 @@ async function holds(lot: Lot) {
   }
 }
 
+/** Takes the steps in turn, checking the rule after each. */
+async function follow(lot: Lot, kind: string, steps: readonly Event[]) {
+  const trace: string[] = []
+  try {
+    for (const [index, step] of steps.entries()) {
+      const outcome = await act(lot, step, 20 + index)
+      trace.push(`${JSON.stringify(step)} ${outcome}`)
+      saw(`${kind} ${step.kind} ${outcome}`)
+      await holds(lot)
+    }
+  } catch (error) {
+    throw new Error(`${String(error)}\ntrace:\n${trace.join('\n')}`, { cause: error })
+  }
+}
+
 describe('counting-outputs', () => {
   test('a lot started fresh keeps its output until the new session publishes one', async (t) => {
     const lot = await researchingLot(t)
@@ -154,6 +169,20 @@ describe('counting-outputs', () => {
     assert.notInclude(offering(all), first)
     // The accepted name is no output's now, so it is the operator's.
     assert.isUndefined(nameFrom(part))
+  })
+
+  test('a lot takes its own newest session, not the one numbered highest on its group’s first lot', async (t) => {
+    const lot = await researchingLot(t, { grouped: true })
+    // Two outputs, so the group's message sequence passes the next session's too.
+    await lot.publish(NAMES[1])
+    const first = await lot.publish(NAMES[0])
+    assert.ok(first)
+    await lot.end('failed')
+    assert.strictEqual(await lot.fresh(true), 'accepted')
+    assert.deepEqual((await lot.shown())?.outputs, [[first, 'current']])
+
+    const second = await lot.publish(NAMES[1])
+    assert.deepEqual((await lot.shown())?.outputs, [[second, 'current']])
   })
 
   test('a session that finishes without publishing a kind leaves the lot’s earlier one', async (t) => {
@@ -229,30 +258,30 @@ describe('counting-outputs', () => {
 
   test(
     'random orders of publishing, restarts, Cancel, regroups and corrections show what the rule says',
-    { timeout: runs('intake/counting-outputs') * RUN_MS + 60_000 },
+    { timeout: 2 * runs('intake/counting-outputs') * RUN_MS + 60_000 },
     async (t) => {
-      await check(
-        'intake/counting-outputs',
-        'lot',
-        [fc.array(event, { minLength: STEPS, maxLength: STEPS }), fc.boolean()],
-        async (events, retires) => {
-          const lot = await researchingLot(t)
-          const trace: string[] = []
-          try {
-            const steps = [...OPENING, ...events, ...(retires ? [{ kind: 'retire' as const }] : [])]
-            for (const [index, step] of steps.entries()) {
-              const outcome = await act(lot, step, 20 + index)
-              trace.push(`${JSON.stringify(step)} ${outcome}`)
-              saw(`${step.kind} ${outcome}`)
-              await holds(lot)
-            }
-          } catch (error) {
-            throw new Error(`${String(error)}\ntrace:\n${trace.join('\n')}`, { cause: error })
-          }
-        },
-      )
+      for (const grouped of [false, true]) {
+        const variant = grouped ? 'grouped lot' : 'lot'
+        await check(
+          'intake/counting-outputs',
+          variant,
+          [fc.array(event, { minLength: STEPS, maxLength: STEPS }), fc.boolean()],
+          // Each run drops its database, so a long search holds one at a time.
+          (events, retires) =>
+            cleanupScope(async (scope) => {
+              const lot = await researchingLot(scope, { grouped })
+              await follow(lot, variant, [
+                ...OPENING,
+                ...events,
+                ...(retires ? [{ kind: 'retire' as const }] : []),
+              ])
+            }, t),
+        )
+      }
       console.log(`counting-outputs: ${JSON.stringify(Object.fromEntries(seen))}`)
-      const wanted = process.env.SEQUENCE_REPLAY ? [] : ['unclaimed with outputs', 'stale shown']
+      const wanted = process.env.SEQUENCE_REPLAY
+        ? []
+        : ['grouped lot publish published', 'stale shown']
       for (const what of wanted) {
         assert.isAbove(seen.get(what) ?? 0, 0, `${what}: ${JSON.stringify([...seen])}`)
       }

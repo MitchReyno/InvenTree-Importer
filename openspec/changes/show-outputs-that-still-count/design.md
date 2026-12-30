@@ -45,15 +45,16 @@ A value whose output can't be found has no level. [#1700](https://github.com/Mit
 
 Found by searching for `selectCurrentProposalsByJob`, `snapshot.jobs`, `proposals` and `current_attempt_id` in the server, contracts and frontend.
 
-| Reader                                                                                         | What it does now                                                                                        |
-| ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `processingSnapshot` (`processing/read.service.ts`)                                            | Applies the rule once, in `shownOutputs`. Every reader below takes its result                           |
-| Records (`contracts/src/records-projection.ts`)                                                | Offers from outputs that count, credits from those and then stale ones                                  |
-| Lot fields, field questions, plans and preparation (`records-proposed.ts`, `value-outcome.ts`) | Use outputs that count, whatever the job's state                                                        |
-| Header counts (`header/processing.service.ts`)                                                 | Counts a job that ended with no attempt in its step                                                     |
-| Doubtful values (`selectDoubtfulBatches`)                                                      | Looks at every attempt of the lead for a batch worth reading in full. The count itself follows the rule |
-| Session tools and notices                                                                      | Unchanged. They read outputs by ID or by what a session published, not by current attempt               |
-| Session history                                                                                | Unchanged. It shows each attempt's own outputs                                                          |
+| Reader                                                                                         | What it does now                                                                                                      |
+| ---------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `processingSnapshot` (`processing/read.service.ts`)                                            | Applies the rule once, in `shownOutputs`. Every reader below takes its result                                         |
+| Records (`contracts/src/records-projection.ts`)                                                | Offers from outputs that count, credits from those and then stale ones                                                |
+| Lot fields, field questions, plans and preparation (`records-proposed.ts`, `value-outcome.ts`) | Use outputs that count, whatever the job's state                                                                      |
+| Header counts (`header/processing.service.ts`)                                                 | Counts a job that ended with no attempt in its step                                                                   |
+| Doubtful values (`selectDoubtfulBatches`)                                                      | Looks at every attempt of the lead for a batch worth reading in full. The count itself follows the rule               |
+| The lot's datasheet (`research-datasheet.service.ts`)                                          | Takes the newest `research/1` in the same order (`NEWEST_FOR_LOT` in `lot-order.ts`), and none once that one is stale |
+| Session tools and notices                                                                      | Unchanged. They read outputs by ID or by what a session published, not by current attempt                             |
+| Session history                                                                                | Unchanged. It shows each attempt's own outputs                                                                        |
 
 ## Limits
 

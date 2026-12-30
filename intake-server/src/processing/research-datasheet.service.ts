@@ -4,8 +4,13 @@ import { strictJson } from '@invimport/contracts/json'
 import { verifyBytes } from '#/db/authority.ts'
 import { selectCurrentLotProposals, selectLotProposals } from './proposals.repository.ts'
 
-/** The datasheet of the newest `research/1` proposal among these, newest first. */
-function datasheetOf(rows: readonly { value_bytes: Buffer; value_digest: Buffer }[]) {
+/**
+ * The datasheet of the newest `research/1` proposal among these, newest first. Once that one is
+ * stale there is none: the one it replaced doesn't count again.
+ */
+function datasheetOf(
+  rows: readonly { value_bytes: Buffer; value_digest: Buffer; stale: boolean }[],
+) {
   for (const row of rows) {
     verifyBytes(row.value_bytes, row.value_digest)
     const value = strictJson(row.value_bytes.toString('utf8')) as {
@@ -13,7 +18,7 @@ function datasheetOf(rows: readonly { value_bytes: Buffer; value_digest: Buffer 
       datasheet?: ResearchDatasheet
     }
     if (value.schema_version === 'research/1') {
-      return value.datasheet
+      return row.stale ? undefined : value.datasheet
     }
   }
   return undefined
