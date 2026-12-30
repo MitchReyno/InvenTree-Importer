@@ -35,8 +35,8 @@ export function lotInput(
   stageInstructions?: string,
   match = SEALED,
   pins: readonly string[] = [],
+  capture = manualInputFixture(),
 ) {
-  const capture = manualInputFixture()
   capture.id = BATCH
   capture.lots[0]!.id = lotId
   capture.notes[0]!.subject_id = lotId

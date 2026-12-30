@@ -80,6 +80,8 @@ With Auto tags on, Research suggests tags for each new Part and the operator add
 
 - **2026-12-30T20:06+11:00, archive review on 7d3812de1, that commit alone (Codex):** 1 blocking, in the test: a lot is identified by Research only when Examine named nothing to search by, and the brief gave it an operator's identity. Its briefs now have Examine's identity from the lot's photo, with Research's amendment on top once the lot is named.
 
+- **2026-12-30T20:17+11:00, archive review on fd57b1b2d, that commit alone (Codex):** 1 blocking, in the test again: Examine's identity cited an observation set the sealed lot did not have. Each of these findings was a brief that disagreed with its sealed input, because the test built the two apart. Both now come from one Capture read, with the brief's scope from `briefScope` and the Auto note from the batch's saved settings.
+
 ## Open items
 
 - \#1680, pre-existing: an accepted Part name reads as the operator's once the Research that gave it is stale.

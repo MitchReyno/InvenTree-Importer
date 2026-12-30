@@ -11,14 +11,16 @@ import {
 } from '@invimport/contracts'
 import { checked, examineIdentity, nextCapture, testId } from '@invimport/contracts/testing'
 import { assert, describe, expect, test } from 'vitest'
+import { automationRequested } from '#/capture/context-input.ts'
 import { sha256 } from '#/digest.ts'
 import { briefDigest, briefPages } from '#/processing/brief/brief-pages.service.ts'
 import type { BriefValuesEntry } from '#/processing/brief/brief-values.service.ts'
 import { projectBrief } from '#/processing/brief/brief.service.ts'
 import { sealedMatchFor } from '#/processing/match-outcome.ts'
 import { decisionModes, IDENTIFY_MODES, outcomeRecord } from '#/processing/match/outcome.ts'
-import { decodeSessionInput } from '#/processing/session-input.ts'
-import { autoTagsNote } from '#test/support/auto-tags.ts'
+import { briefScope, decodeSessionInput } from '#/processing/session-input.ts'
+import { autoTagsIntent } from '#test/support/auto-tags.ts'
+import { BATCH } from '#test/support/fake-lot-group.ts'
 import { lotInput } from '#test/support/fake-lot-work.ts'
 import { UNBOUND } from '#test/support/match-results.ts'
 import { mediaInputs, originalVersion } from '#test/support/media-inputs.ts'
@@ -59,6 +61,56 @@ const outcomeOf = (identify: boolean) =>
     ? outcomeRecord(LOT, 1n, { kind: 'identify' }, IDENTIFY_MODES)
     : outcomeRecord(LOT, 2n, { kind: 'clear' }, decisionModes('new_part', undefined))
 
+/** What Examine read in the lot's photo. */
+const SEEN = {
+  id: testId('5', 1),
+  evidence_version_id: PHOTO.versionId,
+  page: 1,
+  region: {
+    kind: 'pixels' as const,
+    x: 0,
+    y: 0,
+    width: 100,
+    height: 100,
+    source_width: PAGE.width,
+    source_height: PAGE.height,
+  },
+  readings: { markings: ['LOT 7'] },
+  visible_count: null,
+  supersedes_observation_id: null,
+  origin: 'agent' as const,
+  agent_session_id: null,
+  operator_edited: false,
+  lot_id: LOT,
+  suggested_lot_ids: [],
+  status: 'active' as const,
+  revision: '1',
+}
+
+/** The batch every input here is sealed from and every brief is read from. */
+const CAPTURED = manualInputFixture()
+CAPTURED.id = BATCH
+CAPTURED.lots[0]!.id = LOT
+CAPTURED.updated_at = '2026-11-01T00:00:00.000Z'
+Object.assign(CAPTURED.notes[0]!, {
+  subject_id: LOT,
+  actor_id: CAPTURED.actor_id,
+  created_at: CAPTURED.updated_at,
+})
+
+/** That batch, with the lot's photo read or Auto tags on when the test has them. */
+function capturedWith({ photo = false, autoTags = false }) {
+  const capture = structuredClone(CAPTURED)
+  if (photo) {
+    capture.evidence_observations = [SEEN]
+    Object.assign(capture.lots[0]!, {
+      evidence_observation_ids: [SEEN.id],
+      observation_set_version: '1',
+    })
+  }
+  return autoTags ? { ...capture, settings_intent: autoTagsIntent() } : capture
+}
+
 /** A lot's sealed Research input, with what the test changes: its note, mode, stage or photo. */
 function manifest({
   lot = LOT,
@@ -66,13 +118,22 @@ function manifest({
   note,
   photo = false,
   stage = 'research',
-}: { lot?: string; mode?: string; note?: string | null; photo?: boolean; stage?: string } = {}) {
+  autoTags = false,
+}: {
+  lot?: string
+  mode?: string
+  note?: string | null
+  photo?: boolean
+  stage?: string
+  autoTags?: boolean
+} = {}) {
   const identify = mode === 'identify'
   const { bytes, digest } = lotInput(
     lot,
     undefined,
     undefined,
     identify ? [EXAMINED] : [EXAMINED, PIN],
+    capturedWith({ photo, autoTags }),
   )
   const input = decodeSessionInput(bytes, digest) as Extract<
     ProcessingInputV7Dto,
@@ -221,8 +282,6 @@ describe('synthetic-turn', () => {
     const refusal = (error: string, issues?: { path: string; rule: string; reason: string }[]) =>
       answer({ ok: false, error, message: 'Refused.', ...(issues ? { issues } : {}) })
 
-    /** The Capture read each brief starts from, so its IDs are the same on every read. */
-    const captured = manualInputFixture()
     const NAMED = { mpn: '1N4148', manufacturer: 'onsemi' }
 
     const identifies = (sealed: ReturnType<typeof manifest>) =>
@@ -268,31 +327,6 @@ describe('synthetic-turn', () => {
       })
     }
 
-    /** What Examine read in the lot's photo. */
-    const seen = {
-      id: testId('5', 1),
-      evidence_version_id: PHOTO.versionId,
-      page: 1,
-      region: {
-        kind: 'pixels' as const,
-        x: 0,
-        y: 0,
-        width: 100,
-        height: 100,
-        source_width: PAGE.width,
-        source_height: PAGE.height,
-      },
-      readings: { markings: ['LOT 7'] },
-      visible_count: null,
-      supersedes_observation_id: null,
-      origin: 'agent' as const,
-      agent_session_id: null,
-      operator_edited: false,
-      lot_id: LOT,
-      suggested_lot_ids: [],
-      status: 'active' as const,
-      revision: '1',
-    }
     const examined = examineIdentity({
       subject_id: LOT,
       summary: 'A bag with no part number on it.',
@@ -301,7 +335,7 @@ describe('synthetic-turn', () => {
         fields: ['identity'],
         sources: [CITED, { kind: 'observation_set', lot_id: LOT, version: '1' }],
       },
-      markings: [{ observation_id: seen.id, text: ['LOT 7'] }],
+      markings: [{ observation_id: SEEN.id, text: ['LOT 7'] }],
       candidates: [],
     })
 
@@ -335,19 +369,10 @@ describe('synthetic-turn', () => {
         return { field, value, ...given, ref: valueRef(LOT, field, value) }
       })
       const identify = identifies(sealed)
-      // The Capture read `lotInput` seals its input from.
-      const before = structuredClone(captured)
-      before.id = sealed.batch_id
-      before.actor_id = sealed.notes[0]!.actor_id
-      before.lots[0]!.id = LOT
-      before.lots[0]!.evidence_observation_ids = [seen.id]
-      before.evidence_observations = [seen]
-      before.updated_at = '2026-11-01T00:00:00.000Z'
-      before.notes[0] = {
-        ...before.notes[0]!,
-        ...sealed.notes[0]!,
-        created_at: before.updated_at,
-      }
+      const before = capturedWith({
+        photo: sealed.media.manifest.includes(PHOTO.versionId),
+        autoTags: automationRequested(sealed),
+      })
       const capture =
         quantity === SEALED
           ? before
@@ -358,34 +383,23 @@ describe('synthetic-turn', () => {
                 quantity: { mode: 'set', value: quantity },
               })),
             }))
-      const whole = projectBrief(
-        capture,
-        {
-          stage: 'research',
-          lotId: LOT,
-          versions: [PHOTO],
-          mediaContext: { groups: [], evidenceNotes: [] },
-          pinnedProposalIds: sealed.pinned_proposal_ids,
-          web: { public_pages: false, prefer_datasheets: false },
-        },
-        {
-          instructions: [],
-          questions: [],
-          answers: new Map(),
-          corrections: [],
-          unkeptCorrections: new Set(),
-          reexamineReasons: [],
-          labels: new Map(),
-          identities: [
-            { proposalId: EXAMINED, stale: false, proposal: examined },
-            ...(identify ? [] : [{ proposalId: PIN, stale: false, proposal: amendment(sealed) }]),
-          ],
-          values: { kind: 'values', lot_id: LOT, values } as BriefValuesEntry,
-          matches: [matchOf(identify)],
-          dropped: [],
-          targetContextId: capture.target_context_id,
-        },
-      )
+      const whole = projectBrief(capture, briefScope(sealed), {
+        instructions: [],
+        questions: [],
+        answers: new Map(),
+        corrections: [],
+        unkeptCorrections: new Set(),
+        reexamineReasons: [],
+        labels: new Map(),
+        identities: [
+          { proposalId: EXAMINED, stale: false, proposal: examined },
+          ...(identify ? [] : [{ proposalId: PIN, stale: false, proposal: amendment(sealed) }]),
+        ],
+        values: { kind: 'values', lot_id: LOT, values } as BriefValuesEntry,
+        matches: [matchOf(identify)],
+        dropped: [],
+        targetContextId: capture.target_context_id,
+      })
       const [{ page }] = briefPages(whole)
       const { stage, lot_id, revision, sections } = whole
       return answer({
@@ -408,10 +422,7 @@ describe('synthetic-turn', () => {
 
     test('suggests one tag when the batch asked for some, as InvenTree spells it', async () => {
       const input = manifest({ photo: true })
-      const asked = {
-        ...input,
-        notes: [...input.notes, autoTagsNote(input.batch_id)],
-      } as typeof input
+      const asked = manifest({ photo: true, autoTags: true })
       const replied = {
         status: () => answer({ ok: true }),
         read_inbox: () => answer({ ok: true, items: [] }),
