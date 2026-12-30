@@ -18,7 +18,7 @@ export async function importHeaderWork(
   const runs = await importHeaderRuns(client, config, IMPORT_RUNS + 1, batchId)
   let truncated = runs.length > IMPORT_RUNS
   for (const row of runs.slice(0, IMPORT_RUNS)) {
-    const run = await unreadable.readable(row.batchId, () =>
+    const run = await unreadable.readable(row.batchId, `import ${row.id}`, () =>
       manualRunSnapshot(client, config, row.id),
     )
     if (!run) {

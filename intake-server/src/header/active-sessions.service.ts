@@ -32,12 +32,16 @@ export async function activeHeaderSessions(
   let truncated = rows.length > 50
   for (const row of rows.slice(0, 50)) {
     const status = statuses.get(row.attempt.id) ?? null
-    const input = await unreadable.readable(row.attempt.batchId, () => {
-      if (status) {
-        validate('SessionLatestStatus', status)
-      }
-      return decodeSessionInput(row.bytes, row.digest)
-    })
+    const input = await unreadable.readable(
+      row.attempt.batchId,
+      `session ${row.attempt.id}`,
+      () => {
+        if (status) {
+          validate('SessionLatestStatus', status)
+        }
+        return decodeSessionInput(row.bytes, row.digest)
+      },
+    )
     if (!input) {
       truncated = true
       continue

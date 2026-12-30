@@ -534,7 +534,7 @@ export async function processingActivity(
   let truncated = batches.length > MAX_ACTIVITY_BATCHES
 
   for (const batch of batches.slice(0, MAX_ACTIVITY_BATCHES)) {
-    const active = await unreadable.readable(batch.batchId, () =>
+    const active = await unreadable.readable(batch.batchId, 'jobs', () =>
       activeJobs(client, config, batch.batchId),
     )
     if (!active) {

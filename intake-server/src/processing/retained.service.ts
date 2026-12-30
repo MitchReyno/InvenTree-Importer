@@ -40,8 +40,10 @@ function acceptedSessionMessage(seal: MessageSeal): SessionEnvelopeDto {
 
 /** Whether a retained message's own bytes name the session envelope. */
 export function isSessionMessage(seal: Pick<MessageSeal, 'envelopeBytes' | 'envelopeDigest'>) {
-  const value = unseal(seal.envelopeBytes, seal.envelopeDigest) as { schema_version?: unknown }
-  return value.schema_version === 'bench-intake-session/1'
+  const value = unseal(seal.envelopeBytes, seal.envelopeDigest) as {
+    schema_version?: unknown
+  } | null
+  return value?.schema_version === 'bench-intake-session/1'
 }
 
 /** Batch media version identity used to validate session proposal citations. */

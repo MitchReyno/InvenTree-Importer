@@ -301,7 +301,7 @@ The workflow details SHALL then say what is missing:
 - A batch whose jobs or import can't be read, or the open batch when it can't be read: that work coverage is partial.
 - An agent session that can't be read: that active-session coverage is partial.
 - A batch only waiting for the operator or an agent: that more batches have work waiting than are listed, with the link to Batches.
-- A batch still listed as at work or paused: its known state, with no counts.
+- A batch still listed as at work or paused: the state of its listed jobs and how many are in it, with no step or question counts.
 
 #### Scenario: Another batch can't be read
 

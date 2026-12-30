@@ -1,10 +1,6 @@
 import { DecodeError } from '@invimport/contracts/json'
 import { IntakeError } from '#/errors/intake-error.ts'
-import { log } from '#/events/log.ts'
-import { clock } from '#/time/clock.ts'
-
-/** How long a batch's failure is logged once for: the header is read every few seconds. */
-export const UNREADABLE_LOG_MS = 10 * 60_000
+import { keyedFailureRun } from '#/events/failure-run.ts'
 
 /** The refusals that mean a batch's own stored records are inconsistent or over a limit. */
 const UNREADABLE_CODES: ReadonlySet<string> = new Set([
@@ -33,25 +29,32 @@ function unreadable(error: unknown) {
  * transaction unusable or a batch that isn't there, fails the whole read.
  */
 export function unreadableBatches() {
-  const logged = new Map<string, number>()
+  const runs = keyedFailureRun({
+    failed: 'batch_left_out_unreadable',
+    recovered: 'batch_readable_again',
+  })
 
   return {
-    /** What `read` gives for the batch, or undefined when its records can't be read. */
+    /**
+     * What `read` gives, or undefined when the batch's records can't be read. `part` names what of
+     * the batch it reads, since one part can fail while another goes through.
+     */
     async readable<T extends object | number>(
       batchId: string,
+      part: string,
       read: () => T | Promise<T>,
     ): Promise<T | undefined> {
+      const key = `${batchId} ${part}`
+      const fields = { batch_id: batchId, part }
       try {
-        return await read()
+        const value = await read()
+        runs.succeeded(key, fields)
+        return value
       } catch (error) {
         if (!unreadable(error)) {
           throw error
         }
-        const last = logged.get(batchId)
-        if (last === undefined || clock.now() - last >= UNREADABLE_LOG_MS) {
-          logged.set(batchId, clock.now())
-          log.warn({ event: 'batch_left_out_unreadable', batch_id: batchId, error })
-        }
+        runs.failed(key, { ...fields, error })
         return undefined
       }
     },

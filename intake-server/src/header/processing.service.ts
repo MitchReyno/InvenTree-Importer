@@ -135,7 +135,7 @@ export async function processingHeaderWork(
   }
 
   const openJobs = batchId
-    ? await unreadable.readable(batchId, () => currentJobs(batchId))
+    ? await unreadable.readable(batchId, 'counts', () => currentJobs(batchId))
     : undefined
   if (batchId && openJobs) {
     for (const job of openJobs) {
@@ -234,7 +234,7 @@ export async function processingHeaderWork(
   // A batch at work or paused is still listed without its counts; any other would show nowhere.
   let hidden = false
   for (const id of counted) {
-    const jobs = await unreadable.readable(id, () => currentJobs(id))
+    const jobs = await unreadable.readable(id, 'counts', () => currentJobs(id))
     hidden ||= !jobs && !active.includes(id) && !pausedIds.includes(id)
   }
   return {

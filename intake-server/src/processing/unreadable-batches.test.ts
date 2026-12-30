@@ -5,17 +5,18 @@ import { DatabaseError } from 'pg'
 import { assert, describe, expect, test } from 'vitest'
 import { CaptureError, fail as refuseCapture } from '#/capture/model.ts'
 import { verifyBytes } from '#/digest.ts'
-import { manualClock, useClock } from '#test/support/clocks.ts'
+import { useSystemClock } from '#test/support/clocks.ts'
 import { captureLogs } from '#test/support/logs.ts'
 import { fail as refuseProcessing, ProcessingError } from './model.ts'
-import { UNREADABLE_LOG_MS, unreadableBatches } from './unreadable-batches.ts'
+import { unreadableBatches } from './unreadable-batches.ts'
+
+useSystemClock()
 
 const BATCH = testId('b', 1)
 const OTHER = testId('b', 2)
 
 describe('unreadableBatches', () => {
   test('leaves out a batch whose records are over a limit or don’t decode', async (t) => {
-    useClock(t, manualClock().clock)
     captureLogs(t)
     const failures: Record<string, () => never | void> = {
       'over a limit': () => refuseProcessing('processing_capacity'),
@@ -25,17 +26,16 @@ describe('unreadableBatches', () => {
       'broken JSON': () => void strictJson('{'),
     }
     for (const [name, read] of Object.entries(failures)) {
-      const seen = await unreadableBatches().readable(BATCH, () => {
+      const seen = await unreadableBatches().readable(BATCH, 'jobs', () => {
         read()
         return 1
       })
       assert.isUndefined(seen, name)
     }
-    assert.strictEqual(await unreadableBatches().readable(BATCH, () => 1), 1)
+    assert.strictEqual(await unreadableBatches().readable(BATCH, 'jobs', () => 1), 1)
   })
 
   test('any other failure fails the read', async (t) => {
-    useClock(t, manualClock().clock)
     const { records } = captureLogs(t)
     const timeout = new DatabaseError('canceling statement due to statement timeout', 1, 'error')
     const others = [
@@ -46,33 +46,36 @@ describe('unreadableBatches', () => {
       new ProcessingError('processing_media_scope_missing'),
     ]
     for (const error of others) {
-      await expect(unreadableBatches().readable(BATCH, () => Promise.reject(error))).rejects.toBe(
-        error,
-      )
+      await expect(
+        unreadableBatches().readable(BATCH, 'jobs', () => Promise.reject(error)),
+      ).rejects.toBe(error)
     }
     assert.isEmpty(records)
   })
 
-  test('logs each batch once in a while, not at every read', async (t) => {
-    const time = manualClock()
-    useClock(t, time.clock)
+  test('logs when part of a batch stops being readable and when it is again, not at every read', async (t) => {
     const { records } = captureLogs(t)
     const { readable } = unreadableBatches()
-    const read = (id: string) => readable(id, () => refuseProcessing('processing_capacity'))
+    const refused = () => refuseProcessing('processing_capacity')
 
-    for (const id of [BATCH, BATCH, OTHER]) {
-      await read(id)
+    for (const [id, part] of [
+      [BATCH, 'jobs'],
+      [BATCH, 'jobs'],
+      [OTHER, 'jobs'],
+    ] as const) {
+      await readable(id, part, refused)
     }
+    await readable(BATCH, 'counts', () => 1)
+    await readable(BATCH, 'jobs', () => 1)
+    await readable(BATCH, 'jobs', () => 1)
+
     assert.deepEqual(
-      records.map(({ event, batch_id }) => [event, batch_id]),
+      records.map(({ event, batch_id, part }) => [event, batch_id, part]),
       [
-        ['batch_left_out_unreadable', BATCH],
-        ['batch_left_out_unreadable', OTHER],
+        ['batch_left_out_unreadable', BATCH, 'jobs'],
+        ['batch_left_out_unreadable', OTHER, 'jobs'],
+        ['batch_readable_again', BATCH, 'jobs'],
       ],
     )
-
-    time.advance(UNREADABLE_LOG_MS)
-    await read(BATCH)
-    assert.lengthOf(records, 3)
   })
 })

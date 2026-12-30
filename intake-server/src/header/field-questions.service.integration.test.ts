@@ -245,7 +245,7 @@ describe('field questions in the header', () => {
     const { fixture, batchId } = await formedBatch(t)
     await expect(
       transaction(fixture.api.pool, (client) =>
-        unreadableBatches().readable(batchId, () => client.query('SELECT 1/0')),
+        unreadableBatches().readable(batchId, 'counts', () => client.query('SELECT 1/0')),
       ),
     ).rejects.toMatchObject({ code: '22012' })
   })

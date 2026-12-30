@@ -40,7 +40,7 @@ export async function fieldQuestionBatches(
     let count = known?.count
     if ((!known || known.due) && checks < MAX_FIELD_QUESTION_CHECKS) {
       checks += 1
-      count = await unreadable.readable(id, async () =>
+      count = await unreadable.readable(id, 'field questions', async () =>
         workOutFieldQuestions(client, config, await readBatch(id), memory),
       )
       if (count === undefined) {
