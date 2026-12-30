@@ -26,6 +26,7 @@ export const lotOutputsSql = (job: string, lot: string) =>
   `SELECT p.id, convert_from(p.value_bytes,'UTF8')::jsonb->>'schema_version' AS kind,
      COALESCE(st.reason,'source_superseded') AS reason,
      pm.outcome_revision=match.outcome_revision AND pm.identity_revision=match.identity_revision
+       AND public.processing_match_binding(pm.lot_id) IS NOT DISTINCT FROM pm.binding
        AND st.proposal_id IS NULL AS holds,
      row_number() OVER (ORDER BY ${NEWEST_FOR_LOT}) AS age
    FROM public.processing_proposal_match pm

@@ -841,22 +841,25 @@ test('a later output of markings alone leaves the NSN Examine read', () => {
 })
 
 test('markings a later output replaced are not offered again once that output is stale', () => {
-  const identity = (text: string) => ({
+  const observations = { kind: 'observation_set', lot_id: lot, version: '1' }
+  const identity = (text: string, more: object) => ({
     schema_version: 'examine-identity/2',
     subject_id: lot,
-    relies_on: { fields: ['identity'], sources: [note] },
+    relies_on: { fields: ['markings'], sources: [note] },
     sources: [note],
     markings: [{ observation_id: id(801), text: [text] }],
     candidates: [],
+    ...more,
+  })
+  const named = identity('LM358M', {
+    relies_on: { fields: ['identity', 'markings'], sources: [note, observations] },
+    candidates: [{ mpn: 'LM358', confidence: 'high', sources: [noteReference] }],
   })
   const notes = (state: 'current' | 'stale') =>
     stockRecord({
       capture: capture({}),
       processing: processing([
-        job(702, 'examine', [
-          proposal(740, identity('LM358N'), state),
-          proposal(742, identity('LM358M')),
-        ]),
+        job(702, 'examine', [proposal(740, identity('LM358N', {}), state), proposal(742, named)]),
       ]),
     }).proposed_values?.find(({ field }) => field === 'stock_notes')?.value
 

@@ -2,7 +2,7 @@
 
 ### Requirement: An accepted value keeps the output it came from
 
-A Part's or lot's value SHALL be credited, field by field and its name included, to an output that gives that value: one that still counts, or else one shown as stale. It SHALL read as the operator's only when no shown output gives it. A stale output SHALL credit values already accepted and SHALL NOT offer any.
+A Part's value, its name included, and a lot's packaging, date code, condition and tags SHALL be credited, field by field, to an output that gives that value: one that still counts, or else one shown as stale. It SHALL read as the operator's only when no shown output gives it. A stale output SHALL credit values already accepted and SHALL NOT offer any.
 
 #### Scenario: Accepted before a restart
 

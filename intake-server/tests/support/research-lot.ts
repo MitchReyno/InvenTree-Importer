@@ -103,6 +103,16 @@ export async function researchingLot(t: TestHooks, { grouped = false } = {}) {
     jobId,
     lotId,
     now,
+    /** The operator gives the lot a Part of its own that isn't described yet. */
+    changePart: async () => {
+      const label = 'Another LED'
+      const { parts } = await edit(fixture, batchId, { kind: 'add_part', label })
+      await edit(fixture, batchId, {
+        kind: 'lot',
+        id: lotId,
+        part_subject_id: parts.find((part) => part.label === label)!.id,
+      })
+    },
     /** Research's own output, naming the Part and maybe its datasheet; undefined when refused. */
     publish: async (name: string, datasheet?: string) => {
       const { observation } = await observed()

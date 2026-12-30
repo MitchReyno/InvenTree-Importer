@@ -748,6 +748,7 @@ function stockFields(
   }
   unknown('condition', 'condition')
   if (effective.notes) {
+    // TODO(#1713): accepted notes, and the approximate mark below, lose the step that gave them.
     push('notes', effective.notes, OPERATOR)
   }
   unknown('notes', 'notes')

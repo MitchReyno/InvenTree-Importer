@@ -37,5 +37,9 @@ describe('research-datasheet.service', () => {
     const newer = 'https://maker.example/newer'
     assert.ok(await lot.publish('LED', newer))
     assert.deepEqual(await read(), [newer, newer])
+
+    // Research was about the Part the lot had, so another Part takes nothing from it.
+    await lot.changePart()
+    assert.deepEqual(await read(), [undefined, undefined])
   })
 })
