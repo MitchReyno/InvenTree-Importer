@@ -65,9 +65,16 @@ Each integration and functional shard starts a fresh disposable PostgreSQL conta
 
 ## Before merging
 
-Obtain independent review of the exact head and wait for every selected check to pass. This project rule also covers jobs outside GitHub’s required list, except **Test speed**. A skipped job provides no test evidence.
+Obtain independent review of the exact head and wait for every selected check to pass. This project rule also covers jobs outside GitHub’s required list, except **Test speed** and coverage. A skipped job provides no test evidence.
 
 A failed **Test speed** does not block a merge, but read its report first. If the change made the tests slow, fix them. Otherwise link the [known issue](KNOWN_ISSUES.md) that tracks the slow test on the PR, or file one. Do not rerun the test jobs just to turn it green.
+
+A failed coverage check is advisory. That means the **Coverage** job and the statuses Coveralls posts (`coverage/coveralls` and `Coveralls - <flag>`). It does not block a merge by itself, but read its report and judge the case.
+
+- **Address it** when it shows a real gap, such as new behaviour that no test runs, or a test that was deleted or weakened.
+- **Let the merge proceed** when it raises no significant concern, such as a small percentage drop because the total grew.
+
+Say on the PR, in a line, which it was and why. New logic still [ships with unit tests](../TESTING.md#what-a-change-ships), and the required checks, the review and who may merge stay the same.
 
 A draft skips heavier jobs. Marking it ready after clean review triggers the full selection. Wait for that run.
 A run skips them only when its event says draft and the pull request still is one when the run reads it; a failed read runs them. **Draft check** ends a run that skipped, and fails when the pull request is not known to be a draft.
