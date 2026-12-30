@@ -109,6 +109,7 @@ Task 2 merged as [#1728](https://github.com/MitchReyno/InvenTree-Importer/pull/1
 ## Task 3: sync specs and archive
 
 - **Impact and adversarial pass before review:** each synced requirement and scenario was compared with the merged code. No other active change edits these requirements, and no active link names the old path.
+- **Review round 1, on `63d16f34`:** one scenario said that a reused key answers `payload_conflict` on any route that takes one. A chat message takes its key in the body and answers `idempotency_conflict`, so the scenario now names commands that keep a receipt. The formatter had also trimmed the spaces from a code span in an unrelated scenario of `server-logging`. It would do so again, so the scenario now says in words that the password stands between other words. The register lists `command-refusals` under `approval-prepare` too, whose tests prove most of it.
 
 ## Open items
 

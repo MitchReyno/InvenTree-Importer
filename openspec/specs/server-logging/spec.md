@@ -37,7 +37,7 @@ Every log record an intake-server process writes SHALL be one JSON line on stder
 #### Scenario: A credential that spells the role
 
 - **GIVEN** a process whose role is `web`, holding a registered database password that is also the string `web`
-- **WHEN** it writes a record whose message contains `web`
+- **WHEN** it writes a record whose message contains `web` between other words
 - **THEN** the line keeps `role: "web"` unchanged, and the message has the password replaced by a marker
 
 #### Scenario: A credential in the event field
