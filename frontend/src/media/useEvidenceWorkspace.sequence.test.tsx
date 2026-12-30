@@ -455,6 +455,16 @@ test('a selection or Undo acts only on the batch as the operator last saw it', a
     const groupOf = (id: string) =>
       now().snapshot!.evidence.find((item) => item.id === id)?.group_id
 
+    /** Runs a command and checks that it reached the server when it can be sent. */
+    function dispatched<T>(run: () => T, sendable = !now().unavailable) {
+      const { calls } = vi.mocked(server.client.edit).mock
+      const before = calls.length
+      const expected = sendable ? before + 1 : before
+      const outcome = run()
+      expect(calls, 'a command that can be sent is sent').toHaveLength(expected)
+      return outcome
+    }
+
     async function move(
       ids: string[],
       to: string | null,
@@ -469,10 +479,17 @@ test('a selection or Undo acts only on the batch as the operator last saw it', a
         toast: by === 'operator',
       }
       const mine = sending
-      const outcome = now().move(ids, to, revision, {
-        readConfirmed: by === 'upload',
-        conflictMessage: by === 'undo' ? UNDO_REFUSED : undefined,
-      })
+      const changes = !ids.every((id) => groupOf(id) === to)
+      // An upload has just read the batch itself.
+      const readable = by === 'upload' || !now().unavailable
+      const outcome = dispatched(
+        () =>
+          now().move(ids, to, revision, {
+            readConfirmed: by === 'upload',
+            conflictMessage: by === 'undo' ? UNDO_REFUSED : undefined,
+          }),
+        changes && readable,
+      )
       if (vi.mocked(server.client.edit).mock.calls.length > calls) {
         moves.set(lastKey(), mine)
       }
@@ -534,12 +551,13 @@ test('a selection or Undo acts only on the batch as the operator last saw it', a
         const id = FILES[next.file]!
         if (shown.evidence.some((item) => item.id === id)) {
           server.expect(BigInt(shown.revision), next.loss)
-          await now().send({ kind: 'remove', evidence_ids: [id] })
+          await dispatched(() => now().send({ kind: 'remove', evidence_ids: [id] }))
         }
       } else if (next.kind === 'delete-selected' && picked.length) {
         server.expect(seen, next.loss)
         const revision = now().selectedRevision()!
-        await now().send({ kind: 'remove', evidence_ids: now().selected }, revision)
+        const change = { kind: 'remove' as const, evidence_ids: now().selected }
+        await dispatched(() => now().send(change, revision))
       } else if (next.kind === 'move-selected' && picked.length) {
         server.expect(seen, next.loss)
         const revision = now().revisionFor(now().selected)!

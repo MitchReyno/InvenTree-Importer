@@ -220,6 +220,25 @@ test('a confirmed delete sends remove, and Undo sends restore and focuses the fi
   expect(screen.queryByText('Deleted Front label')).toBeNull()
 })
 
+test('a saved delete can’t be sent again while the page reads the batch', async () => {
+  const user = userEvent.setup()
+  const client = mediaClient()
+  vi.mocked(client.edit).mockResolvedValueOnce(afterRemoval)
+  const reread = deferred<MediaSnapshotDto>()
+  renderWorkspace(client)
+  await chooseDelete(user, 'Front label')
+  const dialog = await screen.findByRole('dialog', { name: 'Delete Front label?' })
+  vi.mocked(client.snapshot).mockReturnValueOnce(reread.promise)
+  await user.click(within(dialog).getByRole('button', { name: 'Delete file' }))
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Open Front label' })).toBeNull())
+  await user.click(within(dialog).getByRole('button', { name: 'Delete file' }))
+
+  expect(client.edit).toHaveBeenCalledTimes(1)
+  await act(async () => reread.resolve(afterRemoval))
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  expect(await screen.findByText('Deleted Front label')).toBeVisible()
+})
+
 test('Deleted files lists each file with its thumbnail and label, and Restore sends restore', async () => {
   const user = userEvent.setup()
   const client = mediaClient(afterRemoval)

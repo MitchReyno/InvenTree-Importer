@@ -60,6 +60,15 @@ PR-A carries the selection rule and Undo. PR-Z archives the change.
   - **Every writer of the message** (search: `git grep -n "setErrorText\|setError(\|report(" frontend/src/media/useEvidenceWorkspace.ts`): four failed reads, all through `startReporting`; a refused Undo and two checks before sending, at once. Nothing outside the hook writes it.
   - **Every caller of `refresh`** (search: `git grep -n "refresh\b" frontend/src/components/media/MediaWorkspace.tsx`): the two in the upload queue handle their own failure and stay silent here. Refresh now also clears an old message when it starts, as a reload does.
 
+- **2026-12-30T21:20+11:00, review round 5 (`c4561028f`):** nothing blocking.
+  - Pre-existing, from #206: after a delete was saved, its dialog's Delete could be pressed again while the page read the batch, and the second request was refused as a conflict. Reproduced and fixed here, since it is one line in the same flow. Cancel still closes the dialog.
+  - Introduced: the sequence test couldn't see a command that silently does nothing. It now checks that every command the page allows is sent.
+  - Recorded, not reviewed again: the restored file in the removal tests keeps an attachment choice the server would have cleared. Those tests don't read it.
+
+- **2026-12-30T21:20+11:00, before review round 6, impact and adversarial pass:**
+  - **Other controls that could send again during the read after a save** (search: `git grep -n "state.send(\|state.edit(\|state.move(\|restore(" frontend/src/components/media/MediaWorkspace.tsx`): the saved snapshot is shown before that read, so a moved file is in its group, a restored file has left Deleted files, and each editor closes before the read starts. Only the delete dialog kept its old files.
+  - **Broken on purpose:** a delete of several files that does nothing, as in #1678, now fails the sequence test.
+
 ## Open items
 
 - [#1689](https://github.com/MitchReyno/InvenTree-Importer/issues/1689) (Low, Introduced): an unrelated media edit since the move refuses Undo too. Left because it is rare, nothing is lost, and the fix needs a contract field.

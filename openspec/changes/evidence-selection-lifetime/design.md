@@ -70,7 +70,7 @@ A lost answer keeps the request, and an exact retry settles the selection as the
 
 ## Verification strategy
 
-- `useEvidenceWorkspace.sequence.test.tsx`: random sequences, whose seed a failure prints, against a simulated server. Events are select, delete, move, drag, Undo, upload, read, reload, retry, discard and changes elsewhere, with lost requests and answers. A second event can land before the server handles a request, before its answer arrives, before a read and before the read's answer. The test keeps its own account of what the operator saw. It checks that no command lands over another change, that none is refused when nothing changed, that a retry repeats its request, and that no failed command goes unreported. Two scripted overlaps with random details reach cases that random steps seldom do.
+- `useEvidenceWorkspace.sequence.test.tsx`: random sequences, whose seed a failure prints, against a simulated server. Events are select, delete, move, drag, Undo, upload, read, reload, retry, discard and changes elsewhere, with lost requests and answers. A second event can land before the server handles a request, before its answer arrives, before a read and before the read's answer. The test keeps its own account of what the operator saw. It checks that no command lands over another change, that none is refused when nothing changed, that every command the page allows is sent, that a retry repeats its request, and that no failed command goes unreported. Two scripted overlaps with random details reach cases that random steps seldom do.
 - `useEvidenceWorkspace.test.tsx`: one regression for each case above.
 - `MediaWorkspace.groups.test.tsx`: the toast's Undo sends the move's revision, and waits while files are selected.
 

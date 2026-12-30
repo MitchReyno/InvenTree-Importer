@@ -25,6 +25,8 @@ type Props = {
   name: (item: MediaEvidenceDto) => string
   /** A media command is being sent, this one or another. */
   busy: boolean
+  /** This delete was sent. It stays true while the page then reads the batch again. */
+  sent: boolean
   /** Why Delete waits, such as an unread snapshot; shown here, since the page behind is inert. */
   waitReason: string | null
   onConfirm: () => void
@@ -150,6 +152,7 @@ export function RemovalDialog({
   revision,
   name,
   busy,
+  sent,
   waitReason,
   onConfirm,
   onClose,
@@ -233,7 +236,7 @@ export function RemovalDialog({
           </Button>
           <Button
             variant="warn"
-            disabled={busy || waitReason !== null || !impact}
+            disabled={busy || sent || waitReason !== null || !impact}
             onClick={onConfirm}
           >
             {confirmLabel}
