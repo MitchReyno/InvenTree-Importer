@@ -500,7 +500,7 @@ export function manufacturerClash(batch: CaptureSnapshotDto, name: string) {
     (draft) => draft.kind === 'company' && companyDraftKey(draft.value.name) === key,
   )
   return supplier
-    ? `${name} is already a new supplier in this batch, and InvenTree keeps one company per name. Use one company for both, or rename one.`
+    ? `${name} is already a new supplier in this batch, and a batch’s new suppliers and manufacturers can’t share a name. Use one company for both, or rename one.`
     : undefined
 }
 
@@ -518,7 +518,7 @@ export function supplierClash(
     (draft) => draft.kind === 'company' && manufacturers.has(companyDraftKey(draft.value.name)),
   )
   return clash
-    ? `${clash.value.name} is already a new manufacturer in Review, and InvenTree keeps one company per name. Use one company for both, or rename this supplier.`
+    ? `${clash.value.name} is already a new manufacturer in Review, and a batch’s new suppliers and manufacturers can’t share a name. Use one company for both, or rename this supplier.`
     : undefined
 }
 

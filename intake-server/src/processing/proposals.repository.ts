@@ -129,6 +129,7 @@ export async function selectDoubtfulBatches(
   fields: readonly string[],
   openBatchId: string | null,
 ) {
+  // TODO(#1665): bytes that aren't JSON fail this for every batch.
   const result = await client.query<{ batch_id: string; head: string }>(
     `WITH record AS MATERIALIZED (
        SELECT b.id AS batch_id, e.head, p.value_bytes
@@ -140,7 +141,6 @@ export async function selectDoubtfulBatches(
          AND b.id IS DISTINCT FROM $5::uuid
          AND NOT EXISTS (SELECT 1 FROM public.processing_proposal_stale s WHERE s.proposal_id=p.id)
      ), value AS MATERIALIZED (
-       -- TODO(#1665): bytes that aren't JSON fail this for every batch.
        SELECT batch_id, head, convert_from(value_bytes,'UTF8')::jsonb AS v FROM record
      )
      SELECT DISTINCT batch_id, head::text AS head FROM value

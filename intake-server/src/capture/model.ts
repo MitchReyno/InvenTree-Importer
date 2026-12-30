@@ -29,10 +29,10 @@ export class FieldQuestionChangedError extends CaptureError {
   }
 }
 
-/** An identity answer refused because several companies the batch has read have the name it gave. */
-export class ManufacturerAmbiguousError extends CaptureError {
+/** An edit refused because several companies the batch has read have the name it gave. */
+export class CompanyAmbiguousError extends CaptureError {
   constructor(public readonly companies: readonly { pk: string; name: string }[]) {
-    super(409, 'manufacturer_ambiguous')
+    super(409, 'company_ambiguous')
   }
 }
 

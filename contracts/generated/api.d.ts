@@ -8611,6 +8611,7 @@ export interface components {
                     };
                     number: string;
                 } | null;
+                company_name?: string;
                 base?: {
                     company: {
                         observation_id: string;
