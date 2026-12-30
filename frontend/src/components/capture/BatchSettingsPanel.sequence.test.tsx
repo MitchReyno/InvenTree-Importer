@@ -65,7 +65,7 @@ async function sequence(seed: number, seen: Record<string, number>) {
   const replaced = new Set<string>()
   let revision = 1
   const typed: Partial<Record<Field, string>> = {}
-  // What a field held before the operator typed in it, until they keep it over another batch.
+  // What a field held before the operator typed in it, until what they typed is sent.
   const opened: Partial<Record<Field, string>> = {}
   const shown = new Set<string>()
   let keptDraft = false
@@ -281,6 +281,7 @@ async function sequence(seed: number, seen: Record<string, number>) {
       trace.push(`${name} undone`)
       delete typed[name]
       delete opened[name]
+      keptDraft &&= name !== 'instructions'
       fireEvent.change(input, { target: { value: before } })
     },
     compose() {
@@ -311,7 +312,6 @@ async function sequence(seed: number, seen: Record<string, number>) {
     keep() {
       if (press('Keep my edits and save them over the newer version')) {
         keptDraft = typed.instructions !== undefined
-        FIELDS.forEach((name) => delete opened[name])
       }
     },
     retry: () => void press('Retry the same save'),

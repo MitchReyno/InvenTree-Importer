@@ -138,8 +138,8 @@ export function BatchSettingsPanel({
   const [tagInput, setTagInput] = useState(0)
   const textEdit = useRef(false)
   const instructionsTouched = useRef(false)
-  // The saved instructions the field last took, by version and text.
-  const instructionsTaken = useRef<string>(undefined)
+  // The revision the operator's last instructions were saved at: a review of an earlier one lacks them.
+  const instructionsSavedAt = useRef<string>(undefined)
   // A newer batch taken from another client whose instructions aren't shown yet: a save would name
   // it and replace text the operator never saw. The operator's own saves don't set it.
   const [takenAt, setTakenAt] = useState<string>()
@@ -221,7 +221,10 @@ export function BatchSettingsPanel({
         {
           send: (text, revision, key) => latest.current.ports!.instruct!(text, revision, key),
           revisionOf: (_review, revision) => revisionAfter(revision),
-          onAcknowledged: (review) => void latest.current.adoptRead(review.revision),
+          onAcknowledged: (review) => {
+            instructionsSavedAt.current = review.revision
+            void latest.current.adoptRead(review.revision)
+          },
         },
         latest.current.instructionText,
       )
@@ -278,23 +281,22 @@ export function BatchSettingsPanel({
         ? { state: 'failed', message: LOGO_HELD }
         : logo
 
-  // Instructions can arrive after Capture. A new saved version becomes the lane's acknowledged
-  // baseline; the textbox follows it until the operator types, otherwise the draft is compared again.
-  const instructionVersion = instructionRecord?.version
+  // Instructions can arrive after Capture. With no draft, the textbox and the lane's baseline are
+  // the newest ones read; a draft holds them back until it is saved or put back as it was.
+  const reviewRevision = operatorReview?.revision
+  const instructionLaneState = state.lanes.instructions
   const savedInstructions = operatorReview
     ? (latestInstructions(operatorReview)?.text ?? '')
     : undefined
   useEffect(() => {
-    if (savedInstructions === undefined) {
+    // Composing in any field holds the text back, so it is taken once that ends.
+    if (savedInstructions === undefined || reviewRevision === undefined || composingText) {
+      return
+    }
+    if (instructionsSavedAt.current && newer(instructionsSavedAt.current, reviewRevision)) {
       return
     }
     const text = savedInstructions
-    // Composing in any field holds the text back, so it is taken once that ends.
-    const taking = `${instructionVersion ?? ''}:${text}`
-    if (composingText || instructionsTaken.current === taking) {
-      return
-    }
-    instructionsTaken.current = taking
     // A clean lane (no draft, nothing unacknowledged) follows the newer saved text without sending;
     // an outstanding draft or a composition in progress keeps the operator's text.
     const clean = queue.adoptSaved('instructions', text)
@@ -302,9 +304,7 @@ export function BatchSettingsPanel({
       instructionsTouched.current = false
       setInstructions(text)
     }
-    // Only a new saved version (or the projection's first arrival) is adopted, or the one shown
-    // again once edits are kept over a newer batch.
-  }, [composingText, instructionVersion, savedInstructions, takenAt, queue])
+  }, [composingText, instructionLaneState, reviewRevision, savedInstructions, queue])
 
   const instructionsRead =
     takenAt === undefined ||
@@ -583,8 +583,6 @@ export function BatchSettingsPanel({
       // TODO(#1694): this also sends the settings the operator left alone, over newer ones.
       // A default the operator changed that was saved since holds the draft until they choose.
       queueSettings(snapshot)
-      // The saved instructions are compared again, as a draft of them may be dropped below.
-      instructionsTaken.current = undefined
       setTakenAt(snapshot.revision)
       queue.rebase(snapshot.revision, ['instructions'])
     } catch {

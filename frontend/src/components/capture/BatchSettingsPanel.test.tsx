@@ -491,6 +491,23 @@ test('instructions put back only after edits were kept once show the newer ones 
   expect(instructionsField()).toHaveValue('Theirs')
 })
 
+test('instructions put back after edits were kept show the newer ones read meanwhile', async () => {
+  const newer = { ...batch, revision: '5' }
+
+  const read = async () => newer
+
+  const { user, title, view } = setup({ read })
+  await user.type(title, ' A')
+  await user.type(instructionsField(), 'x')
+  await keepOverNewer(user)
+  view.rerender(<Host read={read} operatorReview={theirs('Theirs', '5')} />)
+  await user.clear(instructionsField())
+  await act(async () => saves[1].resolve(nextSnapshot(newer, saves[1])))
+  await idle()
+  expect(instructionsField()).toHaveValue('Theirs')
+  expect(instructs).toEqual([])
+})
+
 test('the operator’s own saves leave the instructions free to edit', async () => {
   const { user, title } = setup()
   await user.type(title, ' A')
