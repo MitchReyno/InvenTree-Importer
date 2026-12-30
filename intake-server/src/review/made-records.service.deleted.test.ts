@@ -3,19 +3,13 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { LATER_RUN } from '#test/support/effects-run.ts'
 import { journalRead } from '#test/support/fake-executor.ts'
 import { deletedReply } from '#test/support/fake-inventory.ts'
-import { newRecordsBatch } from '#test/support/made-records.ts'
+import { appliedRecordsBatch } from '#test/support/made-records.ts'
 
 useSystemClock()
 
-async function applyAll() {
-  const run = await newRecordsBatch({ makes: 'records', photographed: false })
-  await run.apply()
-  return run
-}
-
 describe('made-records.service', () => {
   test('what a round made goes once a later round finds it deleted, and is back if it is found again', async () => {
-    const run = await applyAll()
+    const run = await appliedRecordsBatch()
     const { keys, read, states, tables } = run
     const made = await states()
     const pkOf = (key: string) => made.find((state) => state.operationKey === key)!.remotePks[0]!
@@ -48,7 +42,7 @@ describe('made-records.service', () => {
   })
 
   test('a supplier part or a value deleted alone goes once it is checked, and its Part stays', async () => {
-    const { apply, inventory, keys, read, recover, state } = await applyAll()
+    const { apply, inventory, keys, read, recover, state } = await appliedRecordsBatch()
     const { records } = inventory
     const checked = [keys.supplier, keys.parameter]
     const outcomes = async (): Promise<Record<string, string>> =>

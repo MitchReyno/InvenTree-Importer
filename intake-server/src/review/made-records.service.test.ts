@@ -3,20 +3,13 @@ import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { assert, describe, test } from 'vitest'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { RUN } from '#test/support/fake-executor.ts'
-import { newRecordsBatch } from '#test/support/made-records.ts'
+import { appliedRecordsBatch } from '#test/support/made-records.ts'
 
 useSystemClock()
 
-async function applyAll() {
-  const run = await newRecordsBatch({ makes: 'records', photographed: false })
-  const before = await run.read()
-  await run.apply()
-  return { ...run, before }
-}
-
-let applied: ReturnType<typeof applyAll> | undefined
+let applied: ReturnType<typeof appliedRecordsBatch> | undefined
 /** One applied run for every test that only reads it, since applying one takes a second. */
-const appliedRecords = () => (applied ??= applyAll())
+const appliedRecords = () => (applied ??= appliedRecordsBatch())
 
 describe('made-records.service', () => {
   test('each is named by what the round made, with its number, and none before it is sent', async () => {
