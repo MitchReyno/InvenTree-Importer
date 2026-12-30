@@ -287,7 +287,10 @@ describe('what agents flagged on the lot', () => {
       'unknown',
       'It isn’t known yet whether round 1 added this lot. That round shows what can settle it.',
     ],
-    ['gone', /^Round 1 added this lot, and its stock item was deleted in InvenTree\./],
+    [
+      'gone',
+      /^Round 1 sent this lot to InvenTree, and its stock item has been deleted there since\./,
+    ],
   ] as const)('says once on a New lot’s record that its round is %s', (outcome, text) => {
     const round = { round_number: '1', run_id: null, outcome, live: true } satisfies LotRoundDto
     show(lot({ state: 'new' }), { rounds: new Map([[lotId, round]]) })

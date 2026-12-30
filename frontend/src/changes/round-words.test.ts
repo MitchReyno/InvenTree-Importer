@@ -289,7 +289,7 @@ describe('what became of a lot in its last round', () => {
     [{ ...live, outcome: 'made' }, 'Round 2 added this lot to InvenTree.'],
     [
       { ...live, outcome: 'gone', stock_item: '60' },
-      'Round 2 added this lot, and its stock item was deleted in InvenTree. It isn’t added again.',
+      'Round 2 sent this lot to InvenTree, and its stock item has been deleted there since. It isn’t added again.',
     ],
     [
       { ...live, outcome: 'kept', stock_item: '60' },

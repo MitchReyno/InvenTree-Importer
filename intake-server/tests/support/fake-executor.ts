@@ -228,9 +228,8 @@ const SEQUENCED = [
 
 /**
  * A read of one record that a run's journal kept, newer than all these tables hold. A run they don't
- * have yet is another of the first run's source, approved on its own (0003's unique keys), with its
- * steps (0010's foreign key). Asked again it is a selected check, since `effects-journal.service.ts`
- * refuses the same request twice without one.
+ * have yet is another of the first run's source, with its steps (0010's foreign key). The first step
+ * that hasn't made this read makes it: `effects-journal.service.ts` refuses a step the same one twice.
  */
 export function journalRead(
   tables: Tables,
@@ -238,32 +237,27 @@ export function journalRead(
   request: { kind: string; pk: string },
   reply: { status: number; body: unknown },
 ) {
-  const { operation_key } = stepOf(tables, runId)
   const intents = tables.executor_supported_intent!
   const next = nextIntent(tables, 'executor_supported_intent', request)
-  const ofStep = intents.filter(
-    (row) => row.run_id === runId && row.operation_key === operation_key,
+  const readsOf = (key: unknown) =>
+    intents.filter(
+      (row) => row.run_id === runId && row.operation_key === key && row.kind === 'read',
+    )
+  const step = stepsOf(tables, runId).find(({ operation_key }) =>
+    readsOf(operation_key).every(
+      (row) => !(row.request_bytes as Buffer).equals(next.request_bytes),
+    ),
   )
-  const asked = ofStep.some((row) => (row.request_bytes as Buffer).equals(next.request_bytes))
-  const kind = asked ? 'verify' : 'read'
-  const recovery = {
-    id: testId('5', tables.executor_supported_recovery!.length + 1),
-    run_id: runId,
-    operation_key,
-    actor_id: RUN.actorId,
-    cancel_version: 0n,
-    kind: 'verify_effect',
-  }
-  if (asked) {
-    tables.executor_supported_recovery!.push(recovery)
+  if (!step) {
+    throw new Error('every_step_has_read_it')
   }
   intents.push({
     ...next,
     run_id: runId,
-    operation_key,
-    recovery_id: asked ? recovery.id : null,
-    kind,
-    attempt: ofStep.filter((row) => row.kind === kind).length + 1,
+    operation_key: step.operation_key,
+    recovery_id: null,
+    kind: 'read',
+    attempt: readsOf(step.operation_key).length + 1,
   })
   tables.executor_supported_result!.push(response(next.id, reply))
 }
@@ -284,8 +278,8 @@ function approveAgain(tables: Tables, runId: string) {
   }
 }
 
-/** A run's first step, once the run is there. */
-function stepOf(tables: Tables, runId: string) {
+/** A run's steps, once the run is there. */
+function stepsOf(tables: Tables, runId: string) {
   const [first] = tables.executor_run!
   if (!tables.executor_run!.some((row) => row.id === runId)) {
     approveAgain(tables, runId)
@@ -295,7 +289,7 @@ function stepOf(tables: Tables, runId: string) {
     const ofFirst = steps.filter((row) => row.run_id === first!.id)
     steps.push(...ofFirst.map((row) => ({ ...row, run_id: runId })))
   }
-  return steps.find((row) => row.run_id === runId)!
+  return steps.filter((row) => row.run_id === runId)
 }
 
 /** The read of its record that the provenance pass kept before it would send a run's file. */

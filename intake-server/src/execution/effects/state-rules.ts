@@ -568,6 +568,8 @@ type CreatedRecord = Pick<
  * and not inspected as missing, changed or unreadable. A stock create doesn't ask this of its new
  * Part: it reads the Part again before it sends (`effects-preconditions.service.ts`), and stops if
  * the Part is gone or no longer has its approved name, category and tags.
+ *
+ * TODO(#1651): a record its own run found deleted stays unusable once it is restored.
  */
 export function recordUsable(create: CreatedRecord | undefined): create is CreatedRecord {
   const inspectedBad =

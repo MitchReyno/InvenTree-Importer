@@ -412,7 +412,7 @@ export function lotRoundText(round: LotRoundDto, { closed = false } = {}): strin
     case 'made':
       return `${name} added this lot to InvenTree${round.stock_item ? ` as ${item}` : ''}.`
     case 'gone':
-      return `${name} added this lot, and its stock item was deleted in InvenTree. ${PROMISES.never_again('added')}`
+      return `${name} sent this lot to InvenTree, and its stock item has been deleted there since. ${PROMISES.never_again('added')}`
     case 'kept':
       return `You kept ${item} for this lot in ${later}.`
     case 'unknown':
