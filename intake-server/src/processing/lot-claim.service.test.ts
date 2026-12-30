@@ -10,7 +10,7 @@ import { manualClock, useClock, useSystemClock } from '#test/support/clocks.ts'
 import { fakeLotClaim, longestAlone, notedPhotos } from '#test/support/fake-lot-claim.ts'
 import { BATCH, GROUP, LOTS } from '#test/support/fake-lot-group.ts'
 import { outcomeRow } from '#test/support/fake-lot-work.ts'
-import { photoIds } from '#test/support/fake-media-batch.ts'
+import { type FakeMediaBatch, photoIds } from '#test/support/fake-media-batch.ts'
 import { captureLogs } from '#test/support/logs.ts'
 import { partCandidate, UNBOUND } from '#test/support/match-results.ts'
 import { decisionModes, outcomeRecord } from './match/outcome.ts'
@@ -337,11 +337,7 @@ describe('lot-claim.service', () => {
   })
 
   /** The lots' group failed, having finished these. */
-  function failedGroup(
-    t: TestContext,
-    done: readonly (typeof LOTS)[0][],
-    batch?: NonNullable<Parameters<typeof fakeLotClaim>[0]>['batch'],
-  ) {
+  function failedGroup(t: TestContext, done: readonly (typeof LOTS)[0][], batch?: FakeMediaBatch) {
     const fake = world(t, { batch })
     for (const [index, { job: id }] of LOTS.entries()) {
       Object.assign(fake.job(id)!, { current_attempt_id: GROUP.attempt, unclaimed_since: null })

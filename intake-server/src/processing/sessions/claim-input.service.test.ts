@@ -4,6 +4,7 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { fakeLotClaim, longestAlone, notedPhotos } from '#test/support/fake-lot-claim.ts'
 import { BATCH, LOTS } from '#test/support/fake-lot-group.ts'
 import { EXAMINED } from '#test/support/fake-lot-work.ts'
+import type { FakeMediaBatch } from '#test/support/fake-media-batch.ts'
 import { UNBOUND } from '#test/support/match-results.ts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import { decisionModes, outcomeRecord } from '#/processing/match/outcome.ts'
@@ -16,7 +17,7 @@ useSystemClock()
 const [LOT] = LOTS as [(typeof LOTS)[0]]
 
 /** Three waiting lots, each claimed alone, and the first as sealed before its claim. */
-function world(batch?: NonNullable<Parameters<typeof fakeLotClaim>[0]>['batch']) {
+function world(batch?: FakeMediaBatch) {
   const fake = fakeLotClaim({ cap: 1, batch })
   const sealing = async () => {
     const client = await fake.pool.connect()

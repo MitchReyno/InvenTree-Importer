@@ -132,3 +132,8 @@
 
 - **Fixed (Introduced, tests only):** the identifying lot's search kept the default's strong key and generation. Its request and result now come from one place, with the weak key Examine's identity gives.
 - **Fixed (Introduced, tests only):** a lot that was Done, and that Match can't queue for its media, is never excused in the sequence: not for its size (`outgrew`), nor to wait for Start (`needsStart`).
+
+**Round 9 (`df3a350f6`):** clean, with two test points.
+
+- **Fixed (Pre-existing helper, relied on by a new test):** the fake's Examine identity cited another lot's observation set.
+- **Fixed (Introduced, tests only):** two new helpers took the batch type from an argument position and now name `FakeMediaBatch`.

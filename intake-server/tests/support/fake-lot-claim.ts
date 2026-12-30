@@ -537,7 +537,13 @@ export function fakeLotClaim({
   }
   /** Examine, not the operator, said what the lot is, in this proposal. */
   const examine = (lot: string, proposal_id: string) => {
-    examined.set(proposal_id, Buffer.from(canonicalRecord(examineIdentity({ subject_id: lot }))))
+    const { relies_on } = examineIdentity()
+    // An identity cites its own lot's observations (`agents/tools/handlers.service.ts`).
+    const sources = relies_on.sources.map((source) =>
+      source.kind === 'observation_set' ? { ...source, lot_id: lot } : source,
+    )
+    const given = examineIdentity({ subject_id: lot, relies_on: { ...relies_on, sources } })
+    examined.set(proposal_id, Buffer.from(canonicalRecord(given)))
     const identity = { kind: 'examine', proposal_id }
     work.find('processing_match', { lot_id: lot })[0]!.identity_bytes = Buffer.from(
       canonicalRecord(identity),
