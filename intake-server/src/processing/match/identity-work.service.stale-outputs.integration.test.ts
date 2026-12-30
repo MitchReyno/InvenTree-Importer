@@ -996,12 +996,8 @@ describe('identity work beside stale outputs', () => {
       })
     }
 
-    for (const next of [
-      'for the drop alone',
-      'once its Part is chosen',
-      'once Examine names it again',
-    ] as const) {
-      test(`is given a later drop, with what it said, in its first prompt when it starts again ${next}`, async (t) => {
+    for (const next of ['its Part is chosen', 'Examine names it again'] as const) {
+      test(`is given a later drop, with what it said, in its first prompt when it next starts, once ${next}`, async (t) => {
         // The session that gave both amendments, so its finished work isn't pinned to either.
         const lot = await researchedTwice(t, { restarted: false })
         const { fixture } = lot
@@ -1013,12 +1009,16 @@ describe('identity work beside stale outputs', () => {
 
         await staleAmendments(lot)
         await lot.settle()
+        // No session has the lot now, so nothing starts to read the notice.
         assert.lengthOf(await toldDropped(lot, researchJob), 1)
-        if (next === 'once its Part is chosen') {
+        await wake(fixture)
+        assert.deepInclude(await lot.recover(), { attempt, state: 'ready' })
+
+        if (next === 'its Part is chosen') {
           await lot.fake.seedMatch(FOUND_BY_OWN_KEY)
           await checkAgain(lot, 'question')
           assert.strictEqual((await answer(lot, 'fill_gaps_1')).status, 200)
-        } else if (next === 'once Examine names it again') {
+        } else {
           await lot.publishIdentity('1N4148WS')
           assert.deepEqual(await lot.settle(), ['clear'])
         }
@@ -1553,8 +1553,7 @@ describe('identity work beside stale outputs', () => {
 
   // Random orders of an amendment dropped at a kept revision with Research finishing, failing and
   // being recovered. Nothing it finished with a dropped amendment counts, everything else it
-  // finished does unless a notice waits, and it starts again at most once for each drop and each
-  // failure.
+  // finished does, and it starts again at most once for each drop and each failure.
   test(
     'in any order of drops, failures and reruns, Research ends on current amendments',
     SEQUENCE_TIME,
@@ -1595,20 +1594,6 @@ describe('identity work beside stale outputs', () => {
                 [lot.job.job_id],
               )
               return held.rowCount === 1
-            }
-            /**
-             * Whether a failed session finished the work and a notice nobody acknowledged waits for
-             * the next one. Every notice Research gets here wakes a session (`TOLD`).
-             */
-            const noticed = async (attempt: string | null) => {
-              const unread = await pool.query(
-                `SELECT 1 FROM processing_attempt a
-               JOIN agent_session_inbox x ON x.session_lineage_id=a.job_id
-               LEFT JOIN agent_session_cursor c ON c.session_lineage_id=x.session_lineage_id
-               WHERE a.id=$1 AND a.state='failed' AND x.seq>COALESCE(c.acked_seq,0)`,
-                [attempt],
-              )
-              return (unread.rowCount ?? 0) > 0
             }
             const steps = {
               stale: async () => {
@@ -1659,8 +1644,7 @@ describe('identity work beside stale outputs', () => {
               const before = await lot.now()
               await steps[name]()
               const after = await lot.now()
-              const owed = (await stale(before.pins)) || (await noticed(before.attempt))
-              if (before.state === 'ready' && !owed) {
+              if (before.state === 'ready' && !(await stale(before.pins))) {
                 assert.strictEqual(after.attempt, before.attempt, `${name} repeated finished work`)
               }
               assert.strictEqual((await lot.row()).identityRevision, revision)

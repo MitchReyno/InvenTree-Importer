@@ -2,15 +2,17 @@
 
 ## Changes to the plan
 
-- **Task 1:** `drop-stale-amendments` said that no session starts for a drop alone when the lot's Research session is over. A drop's notice is one like any other here, so the delta changes that scenario too.
+- **Task 1:** the change first covered every notice, those that leave the output in force included. After round 2 the coordinator chose, on 2026-12-30, to start a lot again only when its output is no longer in force. The rest is [#1638](https://github.com/MitchReyno/InvenTree-Importer/issues/1638). What `drop-stale-amendments` says of a drop alone stands as it was.
 
 ## Decisions made during implementation
 
-- **Task 1:** the fix covers notices that leave the output in force as well as those that stale it, such as a count correction. Only a new identity already started a finished lot again.
+- **Task 1:** the pass checks that a lot fits before queueing it, with the claim's own checks, rather than restoring an old attempt once the claim has refused it.
 
 ## Unexpected challenges
 
 - **Task 1:** the first sequence test passed with the pass removed, because its random orders seldom finished work before failing it. Its rounds are now one turn each, with a notice possible at every point, and it checks after each pass that no notice is without a session.
+
+- **Task 1:** the test fixture's HTTP helper runs a claim pass after every command, so a corrected count or quantity in the sequence was always recovered at once and could never land between two steps. The sequence now makes those edits without that pass (`beforeClaim`).
 
 ## Review findings
 
@@ -30,3 +32,17 @@
 - **Fixed (Introduced, tests only):** the older sequence counted acknowledged notices as waiting; a context notice, which only Examine gets, was sent to Research; a value notice was made up instead of coming from a changed quantity; and a notice couldn't land between recovery and the read that follows it.
 - **Left (Pre-existing):** Match can start such a lot once more past the limit when a search settles before the next pass ([#1637](https://github.com/MitchReyno/InvenTree-Importer/issues/1637)).
 - **Impact check before round 2:** every caller that ends a queued lot was read (search: `git grep "endUnclaimedLot\|endQueuedLot"`). Only the claim ends one as failed, for inputs over the limits. Cancel, regroup and a skipped stage end it otherwise and still clear its attempt. A lot no session ever took, or one released from its group, has no failed attempt to keep, so it stays unlisted as before (#454).
+
+**Round 2 (`6869c8c62`):**
+
+- **Fixed (Introduced):** starting a lot again whose output was in force hid that output from Processing, Records and Review. Such a lot is now left alone ([#1638](https://github.com/MitchReyno/InvenTree-Importer/issues/1638)).
+- **Fixed (Introduced):** restoring the last attempt of a lot that no longer fits left three gaps: a lot over the media limit still read as superseded, Start fresh could be refused after a new identity, and a message moved by an earlier Start fresh could be stranded. Nothing restores an attempt any more. The first is Pre-existing in what Processing shows and is [#1639](https://github.com/MitchReyno/InvenTree-Importer/issues/1639). Round 1's gap for unfinished lots queued again is open again as before this change ([#454](https://github.com/MitchReyno/InvenTree-Importer/issues/454)).
+- **Fixed (Introduced, tests only):** no event could land between a delivery and its acknowledgement, and a made-up drop notice lacked its stale proposal. Drops now name real amendments and are sent by the code that sends them.
+- **Impact check before round 3:**
+  - What is in force is one SQL fragment, read by the pass and by `finishedIn` (search: `git grep inForceLotProposalSql`).
+  - The claim's checks were split so that the pass shares them (search: `git grep "sealable("`). The claim asks the same questions in the same order.
+  - The fit check locks media before `restartFinishedLot` locks the job, as the claim does.
+  - Nothing reads or writes a restored attempt now (search: `git grep "updateFailedJobAttempt\|selectLastFailedAttempt"` finds only this line).
+  - Setters of a finished lot's `failed` state: only `restartFinishedLot`, which the pass reaches only without output in force, so a Failed lot never hides output that stands.
+  - What was tried: a drop and a count correction in either order; a stale output whose notice hasn't settled; too large an input and too many photos; a lot whose inputs fit again; a count corrected before recovery, which takes the unfinished lot's path; two and three failures in a row; notices between any two steps of a turn and of a pass. Removing the in-force condition, the fit check, the limit or the whole pass each fails a test, and all but the fit check also fail the sequence.
+  - Found and fixed: the sequence passed with the in-force condition or the limit removed, because finished work seldom stood. Half of its rounds now leave what was published in force until the pass is over.

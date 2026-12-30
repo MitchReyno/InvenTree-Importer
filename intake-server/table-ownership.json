@@ -618,7 +618,7 @@
         {
           "file": "src/processing/attempts/attempts.repository.ts",
           "function": "selectNoticedFinishedLots",
-          "fingerprint": "6c703459002ee3cc",
+          "fingerprint": "2b0437607e1810f2",
           "count": 1
         }
       ]
@@ -1439,6 +1439,29 @@
           "file": "src/processing/match/match.repository.ts",
           "function": "driftedLots",
           "fingerprint": "7e0c212490d7602d",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "producer": {
+        "owner": "processing",
+        "file": "src/processing/proposals.repository.ts",
+        "name": "inForceLotProposalSql",
+        "fingerprint": "5057e36444cf5c19"
+      },
+      "constants": [],
+      "consumers": [
+        {
+          "file": "src/processing/attempts/attempts.repository.ts",
+          "function": "selectNoticedFinishedLots",
+          "fingerprint": "2b0437607e1810f2",
+          "count": 1
+        },
+        {
+          "file": "src/processing/proposals.repository.ts",
+          "function": "selectInForceLotProposal",
+          "fingerprint": "541b9e1e00fbec88",
           "count": 1
         }
       ]
@@ -2561,7 +2584,7 @@
     },
     {
       "file": "src/processing/attempts/attempts.repository.ts",
-      "fingerprint": "6c703459002ee3cc",
+      "fingerprint": "2b0437607e1810f2",
       "count": 1,
       "access": "read",
       "tables": {
@@ -2574,7 +2597,7 @@
         "processing_attempt_lot": "processing",
         "processing_job": "processing"
       },
-      "reason": "Finds the lots a failed group had finished that hold an unread notice which would wake a session, in batches neither paused nor archived, in one statement, so a lot's work, its batch and its inbox are read from one snapshot."
+      "reason": "Finds the lots a failed group had finished whose output is no longer in force and that hold an unread notice which would wake a session, in batches neither paused nor archived, in one statement, so a lot's work, its batch and its inbox are read from one snapshot."
     },
     {
       "file": "src/processing/attempts/attempts.repository.ts",
@@ -2941,19 +2964,6 @@
         "processing_proposal_stale": "processing"
       },
       "reason": "Reads the lot's unstale proposals under the lot's current Match outcome and identity revision, newest first, so Fetch PDF fetches only the address Research has on the lot now."
-    },
-    {
-      "file": "src/processing/proposals.repository.ts",
-      "fingerprint": "084f846891b0d011",
-      "count": 1,
-      "access": "read",
-      "tables": {
-        "processing_match": "processing/match",
-        "processing_proposal": "processing",
-        "processing_proposal_match": "processing",
-        "processing_proposal_stale": "processing"
-      },
-      "reason": "Reads whether an attempt published an unstale Research or Images proposal for the lot under the lot's current Match outcome and identity revision."
     },
     {
       "file": "src/processing/proposals.repository.ts",

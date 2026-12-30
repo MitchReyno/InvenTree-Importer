@@ -18,6 +18,9 @@ import { lockMediaInputScopes } from '#/media/locked-inputs.service.ts'
 import { ProcessingError, processingSubjectScope, waitingInputBlocker } from './model.ts'
 import { sealedMatchFor } from './match-outcome.ts'
 import { matchGate } from './match/gate.service.ts'
+import { effectiveMatch } from './match/modes.service.ts'
+import { selectInputManifest } from './inputs.repository.ts'
+import { decodeSessionInput } from './session-input.ts'
 import { pinsOf } from './match/identity.service.ts'
 import { decodeIdentity, lockMatch, sameBinding } from './match/state.service.ts'
 import { pinnedIdentityCurrent } from './stable-identity.service.ts'
@@ -57,7 +60,7 @@ export class FailedGroupSettleFailed extends IntakeError {
   readonly code = 'failed_group_settle_failed'
 }
 
-/** A finished lot's notice could not start it again; the next pass retries it. */
+/** A finished lot could not be started again for its notice; the next pass retries it. */
 export class FinishedLotRestartFailed extends IntakeError {
   readonly code = 'finished_lot_restart_failed'
 }
@@ -420,6 +423,36 @@ async function claimable(
   stage: LotGroupStage,
   job: QueuedLot,
 ): Promise<Candidate | 'superseded' | 'failed' | undefined> {
+  const work = await sealable(client, config, snapshot, stage, job)
+  if (!work || typeof work === 'string') {
+    return work
+  }
+  const inputs = decodeMediaInputs(
+    Buffer.from(work.media.manifest, 'utf8'),
+    Buffer.from(work.media.manifestDigest, 'hex'),
+  )
+  const parent = await selectLatestMemberInput(client, job.id)
+  return {
+    ...work,
+    jobId: job.id,
+    generation: job.generation,
+    lotId: job.subject_id,
+    waitedMs: job.waited_ms,
+    mode: canonical(work.match.mode).toString(),
+    versions: inputs.versions.map((version) => version.versionId),
+    parentInputId: parent.rows[0]?.input_id ?? null,
+    stepInstructions: job.step_instructions,
+  }
+}
+
+/** What `claimable` asks of a lot, queued yet or not, and what its input would be sealed with. */
+async function sealable(
+  client: PoolClient,
+  config: ProcessingConfig,
+  snapshot: CaptureSnapshotDto,
+  stage: LotGroupStage,
+  job: Pick<QueuedLot, 'subject_id' | 'retry_match'>,
+): Promise<Pick<Candidate, 'pins' | 'match' | 'media'> | 'superseded' | 'failed' | undefined> {
   const row = await lockMatch(client, job.subject_id)
   if (!row) {
     return undefined
@@ -482,23 +515,63 @@ async function claimable(
   if (waitingInputBlocker(snapshot, job.subject_id, descriptor)) {
     return undefined
   }
-  const inputs = decodeMediaInputs(
-    Buffer.from(media.manifest, 'utf8'),
-    Buffer.from(media.manifestDigest, 'hex'),
+  return { pins, match, media }
+}
+
+/**
+ * Whether one session could take the lot's inputs as they are now, sealed as its claim would seal
+ * them. False only when they are over a limit: anything else that holds the lot back leaves it
+ * waiting in the queue with its reason. Takes media locks, so it comes before any job lock.
+ */
+async function fitsSession(
+  client: PoolClient,
+  config: ProcessingConfig,
+  snapshot: CaptureSnapshotDto,
+  lot: { jobId: string; lotId: string; stage: LotGroupStage; attemptId: string; inputId: string },
+) {
+  const { rows } = await selectInputManifest(client, lot.inputId)
+  const input = decodeSessionInput(rows[0].manifest_bytes, rows[0].manifest_digest)
+  const retained = await effectiveMatch(
+    client,
+    lot.attemptId,
+    'match' in input ? input.match : undefined,
+    lot.lotId,
   )
-  const parent = await selectLatestMemberInput(client, job.id)
-  return {
-    jobId: job.id,
-    generation: job.generation,
-    lotId: job.subject_id,
-    waitedMs: job.waited_ms,
-    pins,
-    match,
-    mode: canonical(match.mode).toString(),
-    media,
-    versions: inputs.versions.map((version) => version.versionId),
-    parentInputId: parent.rows[0]?.input_id ?? null,
-    stepInstructions: job.step_instructions,
+  const work = await sealable(client, config, snapshot, lot.stage, {
+    subject_id: lot.lotId,
+    retry_match: retained ?? null,
+  })
+  if (!work || typeof work === 'string') {
+    return work !== 'failed'
+  }
+  const settings = await readAgentSettings(client, config, false)
+  if (config.profileId !== 'synthetic-session/1' && !resolveSelection(settings, lot.stage)) {
+    return true
+  }
+  try {
+    await prepareSessionAttempt(
+      client,
+      config,
+      config.profileId,
+      snapshot,
+      { id: lot.jobId, subject_id: lot.lotId, stage: lot.stage },
+      work.media,
+      {
+        lockSettings: false,
+        settings,
+        pinnedProposalIds: work.pins,
+        superseding: true,
+        match: work.match,
+        group: { lot_ids: [lot.lotId], lots_per_session: lotsPerSession(settings, lot.stage) },
+        queuedStep: { text: input.stage_instructions ?? null },
+      },
+    )
+    return true
+  } catch (error) {
+    if (error instanceof ProcessingError && error.code === 'processing_input_capacity') {
+      return false
+    }
+    throw error
   }
 }
 
@@ -561,10 +634,10 @@ async function settleFailedGroups(
 }
 
 /**
- * Starts each lot again that a failed group had finished and that has an unread notice, whenever
- * the notice came: before the failed turn, during it or since. Every kind of notice counts that
- * would wake a session, once it would (`wakingInboxItem`). A lot Match wouldn't let start now is
- * left as it is until it would.
+ * Starts each lot again that a failed group had finished, once its output is no longer in force
+ * and it has an unread notice that would wake a session (`wakingInboxItem`), whenever that came:
+ * before the failed turn, during it or since. While the output is in force the lot is left alone,
+ * because queueing it would hide that output. So is a lot Match wouldn't let start, until it would.
  */
 async function restartFinishedLots(
   writerPool: Pool,
@@ -595,11 +668,13 @@ async function restartFinishedLots(
       ) {
         return
       }
-      await restartFinishedLot(client, config, lot.attempt_id, {
-        jobId,
-        lotId: lot.lot_id,
-        inputId: lot.input_id,
+      const member = { jobId, lotId: lot.lot_id, inputId: lot.input_id }
+      const fits = await fitsSession(client, config, capture.snapshot, {
+        ...member,
+        stage: lot.stage,
+        attemptId: lot.attempt_id,
       })
+      await restartFinishedLot(client, config, lot.attempt_id, member, { fits })
       await appendEvent(client, capture.streamId, 'processing_changed', { batch_id: batchId })
     }).then(
       () => run.succeeded(jobId, context),

@@ -24,17 +24,13 @@ import {
   updateJobClaimed,
   updateUnclaimedJobEnded,
   updateDetachedJobSuperseded,
-  updateFailedJobAttempt,
   updateFinishedJobFailed,
   updateLeavingJobState,
   updateJobUnclaimed,
 } from './jobs/lot-jobs.repository.ts'
 import { lockJobWithInput, selectLotInputPins } from './inputs.repository.ts'
 import { selectInForceLotProposal } from './proposals.repository.ts'
-import {
-  selectLastFailedAttempt,
-  selectPreviousGroupFailed,
-} from './attempts/attempt-lots.repository.ts'
+import { selectPreviousGroupFailed } from './attempts/attempt-lots.repository.ts'
 import { MembershipEnd, UnclaimedEnd, type LotMember } from './model.ts'
 
 /**
@@ -46,7 +42,7 @@ import { MembershipEnd, UnclaimedEnd, type LotMember } from './model.ts'
  * - release, finish, cancel, fail: the lot leaves the group holding it, which goes on with its
  *   other lots;
  * - end: an unclaimed entry ends (superseded, cancelled or failed) without ever running;
- * - requeue: a released or failed lot, or a finished one a notice reached after its group failed,
+ * - requeue: a released or failed lot, or a finished one whose output a notice took out of force,
  *   waits unclaimed again, under a new generation.
  *
  * A transition that names a generation applies only while the job still has it, so an effect
@@ -150,8 +146,7 @@ async function queuedStepInstructions(
 
 /**
  * Ends a lot job's unclaimed queue entry without it ever running: the entry with `generation`
- * when given, any unclaimed one otherwise. One that fails after a failed session keeps that
- * session's attempt, so the operator still sees it. Returns whether it ended.
+ * when given, any unclaimed one otherwise. Returns whether it ended.
  */
 export async function endUnclaimedLot(
   client: PoolClient,
@@ -160,16 +155,7 @@ export async function endUnclaimedLot(
   generation?: string,
 ) {
   const ended = await updateUnclaimedJobEnded(client, jobId, state, generation ?? null)
-  if (!ended.rowCount) {
-    return false
-  }
-  if (state === 'failed') {
-    const last = (await selectLastFailedAttempt(client, jobId)).rows[0]
-    if (last) {
-      await updateFailedJobAttempt(client, jobId, last.attempt_id)
-    }
-  }
-  return true
+  return (ended.rowCount ?? 0) > 0
 }
 
 /** Ends every unclaimed entry of a lot's stages, as a regroup or a skipping outcome does. */
@@ -257,7 +243,7 @@ export async function settleFailedGroup(
   }
   for (const member of await attemptMembers(client, attemptId)) {
     if (await finishedIn(client, attemptId, member.lotId)) {
-      // A notice it hasn't read, or gets later, starts it again (`restartFinishedLot`).
+      // A notice starts it again once its output is no longer in force (`restartFinishedLot`).
       await leaveGroup(client, group, member.jobId, 'finished', 'ready', { tell: false })
       continue
     }
@@ -270,18 +256,20 @@ export async function settleFailedGroup(
 }
 
 /**
- * Starts a lot again that its failed group had finished, because an unread notice has no session
- * to go to: the lot's next one reads it first. The same limit as unfinished work, so notices to a
- * lot whose sessions keep failing never start sessions without end: when its group before this
- * one failed too, finished or not, it is Failed until Start fresh, and keeps its output.
+ * Starts a lot again that its failed group had finished, because its output is no longer in force
+ * and an unread notice has no session to go to: the lot's next one reads it first. The lot is
+ * Failed on this attempt instead, until Start fresh, when a session can't take its inputs (`fits`)
+ * or its group before this one failed too, finished or not. So notices to a lot whose sessions
+ * keep failing never start sessions without end.
  */
 export async function restartFinishedLot(
   client: PoolClient,
   config: ProcessingConfig,
   attemptId: string,
   member: FailedMember,
+  { fits }: { fits: boolean },
 ) {
-  if (await previousGroupFailed(client, member.jobId, attemptId, { finished: true })) {
+  if (!fits || (await previousGroupFailed(client, member.jobId, attemptId, { finished: true }))) {
     await updateFinishedJobFailed(client, member.jobId, attemptId, 'failed')
     return
   }

@@ -224,20 +224,24 @@ export function selectBatchProposalImages(client: PoolClient, batchId: string) {
   )
 }
 
-export function selectInForceLotProposal(client: PoolClient, attemptId: string, lotId: string) {
-  return client.query(
-    `SELECT 1 FROM public.processing_proposal p
-     WHERE p.attempt_id=$1
-       AND convert_from(p.value_bytes,'UTF8')::jsonb->>'subject_id'=$2::text
-       AND convert_from(p.value_bytes,'UTF8')::jsonb->>'schema_version' = ANY($3::text[])
+/**
+ * SQL that finds an output of `attempt` for `lot` that is in force: not stale, and published under
+ * the lot's Match outcome and identity now. Both name a column or parameter.
+ */
+export function inForceLotProposalSql(attempt: string, lot: string) {
+  return `SELECT 1 FROM public.processing_proposal p
+     WHERE p.attempt_id=${attempt}
+       AND convert_from(p.value_bytes,'UTF8')::jsonb->>'subject_id'=${lot}::text
+       AND convert_from(p.value_bytes,'UTF8')::jsonb->>'schema_version' IN ('research/1','images/1')
        AND NOT EXISTS (SELECT 1 FROM public.processing_proposal_stale s WHERE s.proposal_id=p.id)
        AND EXISTS (SELECT 1 FROM public.processing_proposal_match pm
                    JOIN public.processing_match m ON m.lot_id=pm.lot_id
                    WHERE pm.proposal_id=p.id AND pm.outcome_revision=m.outcome_revision
-                     AND pm.identity_revision=m.identity_revision)
-     LIMIT 1`,
-    [attemptId, lotId, ['research/1', 'images/1']],
-  )
+                     AND pm.identity_revision=m.identity_revision)`
+}
+
+export function selectInForceLotProposal(client: PoolClient, attemptId: string, lotId: string) {
+  return client.query(`${inForceLotProposalSql('$1', '$2')} LIMIT 1`, [attemptId, lotId])
 }
 
 export function selectProposalSealedValue(client: PoolClient, proposalId: string) {

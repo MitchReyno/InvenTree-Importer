@@ -257,44 +257,34 @@ describe('lot-work.service', () => {
       assert.deepEqual(job(FIRST.job)!.retry_match, SEALED)
     })
 
-    test('a lot it finished starts again for a notice, unless its group before failed too', async () => {
+    test('a lot it finished starts again for a notice, unless it no longer fits or its group before failed too', async () => {
       const lots = await world()
       const { client, config, failedBefore, job, members, states } = lots
       lots.fail()
-      for (const lot of [FIRST, SECOND]) {
+      for (const lot of LOTS) {
         lots.finished.add(lot.lot)
       }
       failedBefore.add(SECOND.job)
       await settleFailedGroup(client, config, GROUP.attempt)
-      const restart = ({ job: jobId, lot: lotId, input: inputId }: typeof FIRST) =>
-        restartFinishedLot(client, config, GROUP.attempt, { jobId, lotId, inputId })
+      const restart = (
+        { job: jobId, lot: lotId, input: inputId }: typeof FIRST,
+        { fits = true } = {},
+      ) => restartFinishedLot(client, config, GROUP.attempt, { jobId, lotId, inputId }, { fits })
 
       await restart(FIRST)
       await restart(SECOND)
+      await restart(THIRD, { fits: false })
 
-      assert.deepEqual(states(), ['unclaimed', 'failed', 'unclaimed'])
+      assert.deepEqual(states(), ['unclaimed', 'failed', 'failed'])
       assert.deepInclude(job(FIRST.job), {
         queue_generation: '2',
         retry_match: SEALED,
         step_instructions: 'Prefer the datasheet.',
       })
-      assert.strictEqual(job(SECOND.job)!.current_attempt_id, GROUP.attempt)
-      assert.deepEqual(members().slice(0, 2), ['finished', 'finished'])
-    })
-
-    test('a lot that then fails while it waits keeps the failed attempt, and one released from its group has none', async () => {
-      const { client, config, fail, job, requeue } = await world()
-      await requeue(THIRD)
-      fail()
-      job(THIRD.job)!.state = 'unclaimed'
-      await settleFailedGroup(client, config, GROUP.attempt)
-
-      for (const lot of [FIRST, THIRD]) {
-        assert.isTrue(await endUnclaimedLot(client, lot.job, 'failed'))
+      for (const lot of [SECOND, THIRD]) {
+        assert.strictEqual(job(lot.job)!.current_attempt_id, GROUP.attempt)
       }
-
-      assert.deepInclude(job(FIRST.job), { state: 'failed', current_attempt_id: GROUP.attempt })
-      assert.deepInclude(job(THIRD.job), { state: 'failed', current_attempt_id: null })
+      assert.deepEqual(members(), ['finished', 'finished', 'finished'])
     })
 
     test('a session of one lot’s own is left to its caller', async () => {

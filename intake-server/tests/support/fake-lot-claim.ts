@@ -164,29 +164,35 @@ export function fakeLotClaim({
             )
             .map(({ id }) => ({ attempt_id: id, batch_id: BATCH })),
       },
-      // `selectNoticedFinishedLots`
+      // `selectNoticedFinishedLots`: `finished` holds the lots whose output is in force
       {
         match: "WHERE j.state='ready' AND j.stage IN ('research','images')",
         reply: ([only]) =>
-          LOTS.filter(({ job }) => state.noticed.has(job) && (!only || only === job)).flatMap(
-            ({ job, lot }) => {
-              const attempt_id = work.job(job)!.current_attempt_id
-              const [member] = work.find('processing_attempt_lot', { attempt_id, job_id: job })
-              const failed = work.stateOf('processing_attempt', attempt_id) === 'failed'
-              return failed && work.job(job)!.state === 'ready' && member?.state === 'finished'
-                ? [
-                    {
-                      job_id: job,
-                      batch_id: BATCH,
-                      lot_id: lot,
-                      stage: 'research',
-                      attempt_id,
-                      input_id: member.input_id,
-                    },
-                  ]
-                : []
-            },
-          ),
+          LOTS.filter(
+            ({ job, lot }) =>
+              state.noticed.has(job) && !work.finished.has(lot) && (!only || only === job),
+          ).flatMap(({ job, lot }) => {
+            const attempt_id = work.job(job)!.current_attempt_id
+            const [member] = work.find('processing_attempt_lot', { attempt_id, job_id: job })
+            const failed = work.stateOf('processing_attempt', attempt_id) === 'failed'
+            return failed && work.job(job)!.state === 'ready' && member?.state === 'finished'
+              ? [
+                  {
+                    job_id: job,
+                    batch_id: BATCH,
+                    lot_id: lot,
+                    stage: 'research',
+                    attempt_id,
+                    input_id: member.input_id,
+                  },
+                ]
+              : []
+          }),
+      },
+      // `selectInputManifest`
+      {
+        match: 'SELECT manifest_bytes,manifest_digest FROM processing_input WHERE id=$1',
+        reply: ([id]) => work.find('processing_input', { id }),
       },
       // `tryLockLotClaim`
       { match: 'pg_try_advisory_xact_lock', reply: () => [{ free: !state.taken }] },

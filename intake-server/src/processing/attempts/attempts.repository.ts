@@ -4,6 +4,7 @@ import type { Pool, PoolClient } from 'pg'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { commands } from '#/db/schema.ts'
 import { wakingInboxItem } from '#/agents/tools/inbox.repository.ts'
+import { inForceLotProposalSql } from '#/processing/proposals.repository.ts'
 import { RELIED_FIELDS } from './attempt-currentness.repository.ts'
 import type {
   ImagesProposalRow,
@@ -144,9 +145,11 @@ export function selectFailedGroups(
 }
 
 /**
- * The lots a failed group had finished that have an unread notice which would wake a session: no
- * message to that session alone, which only Start fresh moves on. With `jobId`, that lot alone.
+ * The lots a failed group had finished whose output is no longer in force and that have an unread
+ * notice which would wake a session: no message to that session alone, which only Start fresh
+ * moves on. With `jobId`, that lot alone.
  */
+// TODO(#1638): a notice that leaves the output in force waits here, and nothing shows it.
 export function selectNoticedFinishedLots(
   client: Pool | PoolClient,
   binding: { actorId: string; targetId: string; targetContextId: string },
@@ -169,6 +172,7 @@ export function selectNoticedFinishedLots(
      JOIN public.capture_batch b ON b.id=j.batch_id
      WHERE j.state='ready' AND j.stage IN ('research','images')
        AND a.state='failed' AND m.state='finished'
+       AND NOT EXISTS (${sql.raw(inForceLotProposalSql('a.id', 'j.subject_id'))})
        AND (${jobId}::uuid IS NULL OR j.id=${jobId}::uuid)
        AND b.actor_id=${binding.actorId}::uuid AND b.target_id=${binding.targetId}::uuid
        AND b.target_context_id=${binding.targetContextId} AND NOT b.archived

@@ -29,9 +29,9 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - PR delivery: PR-A.
 
-- Outcome: a notice to a lot that a failed session had finished reaches a new session, or leaves the lot Failed at the limit.
+- Outcome: a notice to a lot that a failed session had finished, whose output is no longer in force, reaches a new session or leaves the lot Failed.
 
-- Scope and approach: `intake-server/src/processing/` (`lot-claim`, `lot-work`, `start-fresh-eligibility` and their repositories), as DA-1 to DA-4 say.
+- Scope and approach: `intake-server/src/processing/` (`lot-claim`, `lot-work`, `start-fresh-eligibility` and their repositories), as DA-1 to DA-5 say.
 
 - Prerequisites: None.
 
@@ -43,7 +43,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: see the design's risks.
 
-- [x] 1.1 Add failing cases for notices that do and don't leave the output in force.
+- [x] 1.1 Add failing cases for notices that take the output out of force, and a case that others leave the lot alone.
 
 - [x] 1.2 Find and queue the lots in the claim pass, with the limit.
 
@@ -53,7 +53,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [x] 1.5 Update the Processing architecture guide and remove the code’s open-issue marker for #1604.
 
-- [x] 1.6 Say in the spec that a drop starts Research again when its session had failed.
+- [x] 1.6 Check that a lot fits a session before queueing it, and mark it Failed on its attempt when it doesn't.
 
 ## 2. Sync specs and archive
 

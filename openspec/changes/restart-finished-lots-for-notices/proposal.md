@@ -4,7 +4,7 @@
 
 When a group's session fails after finishing a lot, recovery takes the lot out of the group and leaves it Done. No session is left for the lot, so a notice it has or gets later is never read ([#1604](https://github.com/MitchReyno/InvenTree-Importer/issues/1604)). An operator who corrects a count then sees Research's output go stale and nothing revise it, and Start fresh is refused.
 
-Such a notice should start the lot's stage again, as it would wake a session that hadn't failed, without letting a lot whose sessions keep failing start new ones for ever.
+A notice that takes the lot's output out of force should start the lot's stage again, without letting a lot whose sessions keep failing start new ones for ever.
 
 ## Change identity and linked items
 
@@ -20,9 +20,11 @@ Such a notice should start the lot's stage again, as it would wake a session tha
 
 ## Scope and non-goals
 
-In scope: Research and Images lots that a failed group had finished; every kind of notice; the limit; Start fresh for these lots.
+In scope: Research and Images lots that a failed group had finished and whose output is no longer in force; every kind of notice; the limit; lots whose inputs no longer fit a session; Start fresh for these lots.
 
-Out of scope: which notices exist and which of them wake a session; a session that was interrupted or can't resume, which still holds its lots; messages that name the failed session, which only Start fresh moves on; how Match reacts to a new identity revision.
+Out of scope, with an issue: a notice that leaves the output in force, which waits until the stage next starts ([#1638](https://github.com/MitchReyno/InvenTree-Importer/issues/1638)).
+
+Also out of scope: which notices exist and which of them wake a session; a session that was interrupted or can't resume, which still holds its lots; messages that name the failed session, which only Start fresh moves on; how Match reacts to a new identity revision.
 
 ## Reuse and dependency assessment
 
@@ -36,7 +38,7 @@ None.
 
 ### Modified capabilities
 
-- `processing-agent-sessions`: a notice starts a lot again that a failed session had finished, up to a limit, and so does a dropped amendment's notice.
+- `processing-agent-sessions`: a notice starts a lot again that a failed session had finished, once its output is no longer in force, up to a limit.
 
 ## Impact and dependencies
 

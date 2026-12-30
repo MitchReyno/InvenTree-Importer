@@ -6,9 +6,11 @@
 
 A lot whose identity is changed after the claim by anyone but the group's own session SHALL be released and requeued, with the session told. A failed session's incomplete lots SHALL be requeued one by one, and Start fresh on a lot SHALL move it to a new session.
 
-A lot that a failed session had finished SHALL keep its output and read as Done while it has no notice waiting that would wake a session. When it has one, whatever the notice says and whether it came before, during or after the failure, the system SHALL queue the lot's stage again once Match lets it start, and its next session SHALL be given the notice. A notice that would wake no session yet, such as a value notice still settling or one sent as context, SHALL NOT queue it by itself.
+A lot that a failed session had finished SHALL read as Done and keep its output. An output is in force while it isn't stale and the lot still has the Match outcome and identity it was published under. Once the lot has no output in force from that session, and has an unread notice that would wake a session, whether it came before, during or after the failure, the system SHALL queue the lot's stage again when Match lets it start, and its next session SHALL be given every unread notice. A notice that would wake no session yet, such as a value notice still settling or one sent as context, SHALL NOT queue it by itself.
 
-This SHALL be limited. When the failed session had finished the lot, and the lot's group before that failed too, with no Start fresh since, a waiting notice SHALL leave the lot Failed instead of queueing it, whether or not the earlier group had finished it. A session started for a notice that fails before finishing the lot SHALL still get the one retry any unfinished lot gets. The lot's output SHALL stand as the notice left it, Processing SHALL show it as Failed with Start fresh, and a session started that way SHALL be given the notice.
+While such a lot's output is in force, a notice SHALL NOT queue it, and the output SHALL stay visible. The notice SHALL wait, and SHALL be given to the lot's next session, whatever starts it.
+
+Restarting SHALL be limited. When the failed session had finished the lot, and the lot's group before that failed too, with no Start fresh since, a notice that would queue the lot SHALL leave it Failed instead, whether or not the earlier group had finished it. A session started for a notice that fails before finishing the lot SHALL still get the one retry any unfinished lot gets. A lot whose photos and notes are over what one session can take when the notice would queue it SHALL be marked Failed without being queued. In both cases the lot SHALL keep its last session's attempt, Start fresh SHALL be available once nothing else prevents it, and a session started that way SHALL be given the notice.
 
 #### Scenario: Amendment releases one Images lot
 
@@ -41,21 +43,22 @@ This SHALL be limited. When the failed session had finished the lot, and the lot
 
 #### Scenario: A notice that leaves the output in force
 
-- **GIVEN** a lot left Done by a session that finished it and then failed, once
-- **WHEN** its Research is sent a notice that stales nothing it published
-- **THEN** its Research is queued again to read the notice, and its earlier output stays current until another replaces it.
+- **GIVEN** a lot left Done by a session that finished it and then failed
+- **WHEN** its Research is told that an amendment was dropped, which stales nothing in the output
+- **THEN** no session starts for the notice alone, and the lot stays Done with its output shown and Start fresh available
+- **AND** its next session, from Start fresh, Match or a later notice that stales the output, is given the notice.
 
 #### Scenario: A notice the failed session never read
 
-- **GIVEN** a session that finished a lot, was then sent a notice about it, and failed before reading it
-- **WHEN** recovery takes the lot out of the failed group
+- **GIVEN** a session that finished a lot, was then told that a count the output relied on had changed, and failed before reading it
+- **WHEN** the failed group is recovered
 - **THEN** the lot is queued again and its next session is given the notice.
 
 #### Scenario: The sessions keep failing
 
 - **GIVEN** a lot started again for a notice, whose new session finished it and then failed too
-- **WHEN** another notice that would wake a session waits for it
-- **THEN** no third session starts, the lot shows as Failed with Start fresh, and its last output is kept
+- **WHEN** the operator then corrects a count that its output relied on
+- **THEN** no third session starts, and the lot shows as Failed with Start fresh
 - **AND** Start fresh gives a new session the notice.
 
 #### Scenario: The session started for the notice fails before finishing
@@ -66,36 +69,12 @@ This SHALL be limited. When the failed session had finished the lot, and the lot
 
 #### Scenario: The lot no longer fits a session
 
-- **GIVEN** a lot left Done by a session that finished it and then failed, whose photos and notes have since grown past what one session can take
-- **WHEN** a notice that would wake a session waits for it
-- **THEN** no session starts and the lot shows as Failed, with Start fresh once its inputs fit again.
+- **GIVEN** a lot left Done by a session that finished it and then failed, whose notes have since grown past the size limit of one session's input
+- **WHEN** the operator corrects a count that its output relied on
+- **THEN** no session starts and the lot shows as Failed, with Start fresh once its input fits again.
 
 #### Scenario: A new identity after the failure
 
 - **GIVEN** a lot left Done by a session that finished it and then failed
 - **WHEN** Examine names the lot as something else
 - **THEN** Match queues its stages under the new identity as for any finished lot, once, and the session that starts reads every notice waiting for the lot.
-
-### Requirement: Briefs list dropped amendments as context only
-
-The briefs of the lot's Research and of the Examine lead SHALL list a dropped amendment with what it said, marked as context only, including for a Research session that starts after the drop, and after the identity it was merged into is replaced. A proposal citing it SHALL be refused.
-
-#### Scenario: Citing a dropped amendment
-
-- **GIVEN** a Research session whose brief lists a dropped amendment
-- **WHEN** it publishes a new amendment that cites the dropped one
-- **THEN** the new one is refused as stale.
-
-#### Scenario: The lot's Research session had failed at the drop
-
-- **GIVEN** a lot whose Research finished, whose session then failed, once, and whose amendment gave the MPN 1N4148W-7-F
-- **WHEN** the amendment is dropped
-- **THEN** Research starts again once Match lets it, even when the identity is unchanged
-- **AND** the new session's brief lists the amendment with 1N4148W-7-F and why it went stale, and its inbox still has the unread notice, before it can publish.
-
-#### Scenario: The lot has no Research session at the drop
-
-- **GIVEN** a lot whose Research is Failed because its last two sessions failed, and whose amendment gave the MPN 1N4148W-7-F
-- **WHEN** the amendment is dropped
-- **THEN** no session is started for the drop alone
-- **AND** once the operator starts Research fresh, or Match starts it for a new identity, the new session's brief lists the amendment and its inbox still has the unread notice, before it can publish.

@@ -300,12 +300,15 @@ describe('lot-claim.service', () => {
       [FIRST.input, THIRD.input],
     )
   })
-  test('a lot a failed group had finished starts again once it has a notice', async (t) => {
-    const { claim, groups, state, states } = failedGroup(t, LOTS)
+  test('a lot a failed group had finished starts again for a notice once its output is out of force', async (t) => {
+    const { claim, finished, groups, state, states } = failedGroup(t, LOTS)
     assert.strictEqual(await claim(), 0)
     assert.deepEqual(states(), ['ready', 'ready', 'ready'])
 
     state.noticed.add(SECOND.job)
+    assert.strictEqual(await claim(), 0)
+    assert.deepEqual(states(), ['ready', 'ready', 'ready'])
+    finished.delete(SECOND.lot)
 
     assert.strictEqual(await claim(), 1)
     assert.deepEqual(states(), ['ready', 'queued', 'ready'])
@@ -313,7 +316,9 @@ describe('lot-claim.service', () => {
   })
 
   test('a noticed lot stays Done while Match would not let it start', async (t) => {
-    const { claim, find, state, states } = failedGroup(t, LOTS)
+    const { claim, find, finished, state, states } = failedGroup(t, LOTS)
+    assert.strictEqual(await claim(), 0)
+    finished.delete(FIRST.lot)
     const [match] = find('processing_match', { lot_id: FIRST.lot })
     const before = match!.state
     match!.state = 'question'
