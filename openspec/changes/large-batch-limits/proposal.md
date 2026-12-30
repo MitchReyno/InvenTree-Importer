@@ -38,11 +38,12 @@ None.
 ### Modified capabilities
 
 - `review-workspace`: a limit blocks only what passes it, and Review opens at any size a batch allows.
+- `capture-batch-settings`: a draft waiting behind a retried save keeps that save's revision.
 - `capture-grouped-evidence`: media edits are saved at any size, and what a replay returns.
 
 ## Impact and dependencies
 
-Intake server (media, review, operator review), and the frontend's evidence selection and problem links. No migration and no contract change.
+Intake server (media, review, operator review), and the frontend's evidence selection, settings queue and problem links. No migration and no contract change.
 
 ## Open decisions and assumptions
 

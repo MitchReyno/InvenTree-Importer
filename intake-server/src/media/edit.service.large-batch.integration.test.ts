@@ -21,7 +21,9 @@ describe('editMedia, of a batch whose media is larger than a retained answer', (
     const { pool } = fixture.api
     const media = mediaService(pool, fixture.config, fixture.store!)
     const snapshot = async () => (await media.snapshot(batch.id)) as MediaSnapshotDto
-    const [first, second] = await seedLinkedPhotos(fixture, batch.id, a.id, 33, 8192)
+    const [first, second] = await seedLinkedPhotos(fixture, batch.id, a.id, 33, {
+      noteLength: 8192,
+    })
     const before = await snapshot()
     assert.isAbove(Buffer.byteLength(JSON.stringify(before)), RETAINED_LIMIT)
     const send = (key: string, expected_revision: string, change: MediaEditDto['change']) =>

@@ -78,14 +78,15 @@ export type Original = Awaited<ReturnType<typeof seedOriginal>>
 
 /**
  * `count` more photos of one ready original's bytes, as separate uploads leave them, each linked to
- * the subject and with a note of `noteLength` characters when one is given.
+ * the subject and with a note of `noteLength` characters when one is given. Decoding them is still
+ * waiting unless `decoded`.
  */
 export async function seedLinkedPhotos(
   fixture: Fixture,
   batchId: string,
   subjectId: string,
   count: number,
-  noteLength = 0,
+  { noteLength = 0, decoded = true } = {},
 ) {
   const { digest } = await seedOriginal(fixture, batchId)
   const actor = fixture.identity.actor
@@ -110,11 +111,13 @@ export async function seedLinkedPhotos(
        SELECT id,$3,version,'stage-preparation/1' FROM unnest($1::uuid[],$2::uuid[]) photo(id,version)`,
       [decodes, versions, batchId],
     )
-    await client.query(
-      `INSERT INTO media_decode_result(command_id,state,decoder_build)
-       SELECT id,'ready','stage-preparation/1' FROM unnest($1::uuid[]) id`,
-      [decodes],
-    )
+    if (decoded) {
+      await client.query(
+        `INSERT INTO media_decode_result(command_id,state,decoder_build)
+         SELECT id,'ready','stage-preparation/1' FROM unnest($1::uuid[]) id`,
+        [decodes],
+      )
+    }
     await client.query(
       `INSERT INTO media_subject_link(id,batch_id,evidence_id,subject_id,linked,revision,actor_id)
        SELECT id,$3,item,$4,true,1,$5 FROM unnest($1::uuid[],$2::uuid[]) photo(id,item)`,

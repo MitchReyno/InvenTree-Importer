@@ -50,7 +50,7 @@ Use reviewed SQL migrations and the existing transaction client throughout a com
 The runner records migrations by file name, so never rename an applied one. Two open branches can each pass with the same new number: run the migration file test against the updated base after the first merges, because rerunning an old workflow checks the earlier merge commit.
 
 `db/authority.ts` exposes payload-bound idempotency inside the caller-owned transaction, byte verification and commit-ordered event allocation.
-A command answered with the state it leaves, such as a media edit, retains only a receipt (`db/answered-by-read.ts`), because a retained answer holds at most 256 KiB. Its replay changes nothing and is answered with the state as it is by then.
+Media edits, warning dismissals and instructions are answered with a state that can be larger than the 256 KiB a retained answer holds, so they retain only the revision they made (`db/answered-by-read.ts`). A replay of one changes nothing and is answered with the state as it is by then. Other commands, such as Capture edits, replay their first answer.
 Idempotency serializes absent as well as present keys using a transaction advisory lock; exact canonical bytes are compared as well as their digest.
 Different property order is equivalent; changed semantic payload conflicts. Domain writes and dedup result must commit together.
 A lost commit acknowledgement is **not automatically retried**; consuming features must inspect stable keys read-only and retain uncertainty.

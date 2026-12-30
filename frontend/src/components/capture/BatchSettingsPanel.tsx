@@ -44,6 +44,7 @@ import {
   type SettingsValues,
 } from '#/capture/settings-model'
 import type { QueueState } from '#/capture/save-queue'
+import { revisionAfter } from '#/operator/revision-after'
 import { useSaveQueue } from '#/capture/useSaveQueue'
 import { useWritesBlocked } from '#/context'
 import { useCatalogue } from '#/catalogue/useCatalogue'
@@ -195,7 +196,7 @@ export function BatchSettingsPanel({
         'instructions',
         {
           send: (text, revision, key) => latest.current.ports!.instruct!(text, revision, key),
-          revisionOf: (review) => review.revision,
+          revisionOf: (_review, revision) => revisionAfter(revision),
           onAcknowledged: (review) => void latest.current.adoptRead(review.revision),
         },
         latest.current.instructionText,
@@ -214,8 +215,7 @@ export function BatchSettingsPanel({
             ),
             draftId: payload!.draft_id,
           }),
-          // Every retained command advances the batch revision by exactly one.
-          revisionOf: (_result, revision) => (BigInt(revision) + 1n).toString(),
+          revisionOf: (_result, revision) => revisionAfter(revision),
           onAcknowledged: (result) => latest.current.attachLogo(result),
           onRejected: () => {
             setLogo({ state: 'failed', message: LOGO_REFUSED })

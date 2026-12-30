@@ -63,7 +63,14 @@ type Save = {
 }
 
 let saves: Save[]
-let instructs: { text: string; revision: string; key: string; resolve: () => void }[]
+let instructs: {
+  text: string
+  revision: string
+  key: string
+  /** Answers with the review as it is by then: right after this save unless `now` is given. */
+  resolve: (now?: string) => void
+  reject: (error: unknown) => void
+}[]
 
 function nextSnapshot(base: CaptureSnapshotDto, save: Save): CaptureSnapshotDto {
   return { ...base, title: save.change.title, revision: (BigInt(save.revision) + 1n).toString() }
@@ -98,12 +105,14 @@ function Host({
     accept: (snapshot) => setCurrent(snapshot),
     read: read ?? (async () => current),
     instruct: (text, revision, key) =>
-      new Promise((resolve) =>
+      new Promise((resolve, reject) =>
         instructs.push({
           text,
           revision,
           key,
-          resolve: () => resolve({ ...review, revision: (BigInt(revision) + 1n).toString() }),
+          resolve: (now = (BigInt(revision) + 1n).toString()) =>
+            resolve({ ...review, revision: now }),
+          reject,
         }),
       ),
     catalogue,
@@ -298,6 +307,21 @@ test('custom instructions save separately in the same serialized revision queue'
   expect(screen.getAllByRole('status').map((item) => item.textContent)).toContain(
     'Custom instructions: Saving…',
   )
+})
+
+test('a draft waiting behind retried instructions never takes in a change saved in between', async () => {
+  const { user, title, panel } = setup()
+  await user.type(within(panel).getByRole('textbox', { name: 'Custom instructions' }), 'Keep lots')
+  await idle()
+  await user.type(title, ' A')
+  await act(async () => instructs[0].reject(new TypeError('network')))
+  await idle()
+  await user.click(screen.getByRole('button', { name: 'Retry the same save' }))
+  // The instructions were saved at 2 the first time, and another change made the batch 3.
+  await act(async () => instructs[1].resolve('3'))
+  await settle()
+
+  expect(saves).toEqual([expect.objectContaining({ revision: '2' })])
 })
 
 test('a disconnected API disables fields, keeps drafts and reads before resuming', async () => {

@@ -1,10 +1,11 @@
 import { fakePool } from '@invimport/test-kit/fake-pool'
+import type { PoolClient } from 'pg'
 import { assert, describe, expect, test } from 'vitest'
 import { answeredByRead } from './answered-by-read.ts'
 
 describe('answeredByRead', () => {
   const database = () => fakePool([{ match: /./, reply: () => [{ state: 'now' }] }])
-  const read = async (client: Parameters<Parameters<typeof answeredByRead>[1]>[0]) =>
+  const read = async (client: PoolClient) =>
     (await client.query<{ state: string }>('SELECT state')).rows[0]!.state
   const sent = ({ queries }: ReturnType<typeof database>) => queries.map(({ text }) => text)
 

@@ -377,11 +377,12 @@ describe('operator-review.service', () => {
     assert.lengthOf(tables.capture_instruction!, 2)
   })
 
-  test('a batch of a hundred lots opens, and is dismissed and instructed once under a key', async () => {
+  test('a batch of 99 lots of one Part opens, and is dismissed and instructed once under a key', async () => {
     const world = operator()
     const { capture_lot: lots, capture_subject: subjects } = world.tables as Required<Tables>
     const [lot, subject] = [lots![0]!, subjects!.find(({ id }) => id === FIRST)!]
-    for (let n = lots!.length; n < 100; n += 1) {
+    // With their Part, as many Parts and lots as a batch takes.
+    for (let n = lots!.length; n < 99; n += 1) {
       const id = testId('9', n)
       lots!.push({ ...lot, id, contribution_key: id })
       subjects!.push({ ...subject, id, label: `Lot ${n + 1}` })
@@ -390,7 +391,7 @@ describe('operator-review.service', () => {
 
     const opened = await world.read()
 
-    assert.lengthOf(opened.lots, 100)
+    assert.lengthOf(opened.lots, 99)
     assert.isAbove(Buffer.byteLength(JSON.stringify(opened)), RETAINED_LIMIT)
     const instructed = await world.service.instruct(BATCH, 'instruct', instruction)
     const warning = instructed.lots

@@ -24,12 +24,18 @@ When a Part or lot has more photos, documents or note text than one can take, Re
 - **WHEN** the operator opens Review
 - **THEN** both lots show a problem that names the Part
 
+#### Scenario: Another file is still being prepared
+
+- **GIVEN** a shared Part with 65 photos, and a photo of one of its lots that isn't decoded yet
+- **WHEN** the operator opens Review
+- **THEN** that lot shows both problems, and the Part's other lot shows only the Part's
+
 ### Requirement: Review opens at any size a batch allows
 
 Review SHALL open, and dismissing a warning and saving an instruction SHALL work, for any number of lots a batch can hold. A replay of either SHALL change nothing and SHALL return the review as it is by then.
 
-#### Scenario: A hundred lots of one Part
+#### Scenario: As many lots as a batch takes
 
-- **GIVEN** a batch of 100 lots that share one Part
+- **GIVEN** a batch of 99 lots that share one Part
 - **WHEN** the operator opens Review and dismisses a warning
 - **THEN** all the lots are shown and the dismissal is saved

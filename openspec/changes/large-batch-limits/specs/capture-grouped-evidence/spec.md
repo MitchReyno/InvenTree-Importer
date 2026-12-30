@@ -41,3 +41,9 @@ A media edit SHALL be saved however large the batch's media snapshot is, so an e
 - **GIVEN** a saved edit whose answer was lost, and a later edit to the same batch
 - **WHEN** the first request is sent again unchanged
 - **THEN** nothing is saved again, and the answer shows both edits
+
+#### Scenario: Delete a selection made before another change
+
+- **GIVEN** two selected files, one of them deleted by a request whose answer was lost, and a change made elsewhere since
+- **WHEN** the operator retries the delete and then deletes the rest of the selection
+- **THEN** the second delete waits until the operator reloads the selection

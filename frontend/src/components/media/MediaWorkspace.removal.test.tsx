@@ -539,6 +539,32 @@ test('an uncertain delete confirmed by Retry shows its toast and keeps the rest 
   expect(screen.getByRole('checkbox', { name: 'Select Back marking' })).toBeChecked()
 })
 
+test('Delete N files refuses a selection made before a change that a retry brought in', async () => {
+  const user = userEvent.setup()
+  const later = { ...afterRemoval, revision: '6' }
+  const client = mediaClient()
+  vi.mocked(client.edit).mockRejectedValueOnce(new Error('lost')).mockResolvedValueOnce(later)
+  renderWorkspace(client)
+  await user.click(await screen.findByRole('checkbox', { name: 'Select Back marking' }))
+  await chooseDelete(user, 'Front label')
+  await user.click(await screen.findByRole('button', { name: 'Delete file' }))
+  vi.mocked(client.snapshot).mockResolvedValue(later)
+  await user.click(await screen.findByRole('button', { name: 'Retry exact media request' }))
+  await screen.findByText('Deleted Front label')
+
+  await user.click(screen.getByRole('button', { name: 'Delete 1 file…' }))
+  const dialog = await screen.findByRole('dialog')
+  expect(await within(dialog).findByRole('status')).toHaveTextContent(
+    'The saved evidence changed after you selected these files.',
+  )
+  expect(within(dialog).getByRole('button', { name: 'Delete file' })).toBeDisabled()
+
+  await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+  await user.click(screen.getByRole('button', { name: 'Reload membership for a new move' }))
+  await user.click(screen.getByRole('button', { name: 'Delete 1 file…' }))
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Delete file' })).toBeEnabled())
+})
+
 test('an earlier uncertain move keeps the delete confirmation disabled and claims no delete', async () => {
   const user = userEvent.setup()
   const client = mediaClient()

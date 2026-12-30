@@ -83,12 +83,16 @@ type Confirmation = {
 type PendingRemoval = {
   items: MediaEvidenceDto[]
   revision: string
+  /** The files are the held selection, which stays at the revision it was made on. */
+  selection: boolean
   /** The remove has been sent; the snapshot it confirms then moves past `revision`. */
   sending?: boolean
 }
 
 const EVIDENCE_CHANGED =
   'The saved evidence changed after this opened. Close it and choose Delete again.'
+const SELECTION_CHANGED =
+  'The saved evidence changed after you selected these files. Close this and choose “Reload membership for a new move”.'
 
 /**
  * Marks a region that script is about to focus, so it shows the focus ring even when the action
@@ -340,7 +344,7 @@ export function MediaWorkspace({
   )
   const bulkDeleteRefusal = bulkApprovalRefusal(selectedItems, fileName)
 
-  function requestRemoval(items: MediaEvidenceDto[]) {
+  function requestRemoval(items: MediaEvidenceDto[], selection = false) {
     // A request in flight would move the revision the dialog pins.
     if (!snapshot || !items.length || command.busy) {
       return
@@ -351,7 +355,8 @@ export function MediaWorkspace({
     removalOpener.current = active instanceof HTMLElement ? active : null
     removalConfirmed.current = false
     removalOpener.current?.blur()
-    setRemoval({ items, revision: snapshot.revision })
+    const revision = (selection && state.selectedRevision()) || snapshot.revision
+    setRemoval({ items, revision, selection })
   }
 
   function focusAfterRemoval(pending: PendingRemoval) {
@@ -384,7 +389,7 @@ export function MediaWorkspace({
       return null
     }
     if (snapshot && snapshot.revision !== pending.revision) {
-      return EVIDENCE_CHANGED
+      return pending.selection ? SELECTION_CHANGED : EVIDENCE_CHANGED
     }
     return waitReason('Delete')
   }
@@ -627,7 +632,7 @@ export function MediaWorkspace({
                 variant="warn"
                 aria-describedby={bulkDeleteRefusal ? bulkRefusalId : undefined}
                 disabled={blocked('selection') || bulkDeleteRefusal !== null}
-                onClick={() => requestRemoval(selectedItems)}
+                onClick={() => requestRemoval(selectedItems, true)}
               >
                 Delete {plural(state.selected.length, 'file')}…
               </Button>

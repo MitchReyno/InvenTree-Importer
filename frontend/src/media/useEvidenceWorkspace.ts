@@ -6,6 +6,7 @@ import { useFreshRead } from '#/queries/useFreshRead'
 import { readReplacingCancels } from '#/queries/fresh-reads'
 import { useMountSignal } from '#/lifecycle/useMountSignal'
 import { useDirtySources } from '#/operator/useDirtySources'
+import { revisionAfter } from '#/operator/revision-after'
 import { useRetainedCommand } from '#/operator/useRetainedCommand'
 import type { MediaClient } from './types'
 import { useServerScope, useRetainedPollInterval } from '#/context'
@@ -122,7 +123,7 @@ export function useEvidenceWorkspace(
     if (!kept.length) {
       selectionRevision.current = null
     } else if (input?.expected_revision === selectionRevision.current) {
-      selectionRevision.current = String(BigInt(input.expected_revision) + 1n)
+      selectionRevision.current = revisionAfter(input.expected_revision)
     }
     drafts.forSource('selection')(kept.length > 0)
   }
@@ -281,6 +282,8 @@ export function useEvidenceWorkspace(
     /** The last accepted snapshot, as a handler reads it after awaiting a command. */
     current: () => accepted.current,
     selected,
+    /** The revision the selection was made on, which every command on it is sent against. */
+    selectedRevision: () => selectionRevision.current,
     select,
     move,
     reconcile,

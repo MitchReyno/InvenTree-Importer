@@ -4,12 +4,15 @@ import { expect, test, vi } from 'vitest'
 import type { MediaSnapshotDto } from '@invimport/contracts'
 import { ServerStateProvider } from '#/components/query/ServerStateProvider'
 import { fixtureScope } from '#/test/render'
+import { IntakeRequestError } from '@invimport/contracts/client'
 import type { MediaClient } from './types'
 import { useEvidenceWorkspace } from './useEvidenceWorkspace'
 
 const batchId = '10000000-0000-4000-8000-000000000001'
 const front = '60000000-0000-4000-8000-000000000006'
 const back = '70000000-0000-4000-8000-000000000007'
+
+const group = '80000000-0000-4000-8000-000000000008'
 
 function snapshot(revision: string): MediaSnapshotDto {
   return {
@@ -83,20 +86,22 @@ test('a selection never takes in a change made between a delete and its retry', 
   const media = client()
   // The delete was saved at 5 and its answer lost; another change made the batch 6 before the retry.
   vi.mocked(media.edit).mockRejectedValueOnce(new Error('lost'))
-  vi.mocked(media.edit).mockImplementation(async () => snapshot('6'))
+  vi.mocked(media.edit).mockResolvedValueOnce(snapshot('6'))
+  vi.mocked(media.edit).mockRejectedValueOnce(new IntakeRequestError(412, 'revision_conflict'))
   const { result } = await mount(media)
   act(() => result.current.select([front, back], '4'))
 
   await act(async () => {
     await result.current.send({ kind: 'remove', evidence_ids: [front] })
   })
+  vi.mocked(media.snapshot).mockResolvedValue(snapshot('6'))
   await act(async () => {
     await result.current.retry()
   })
-  expect(result.current.selected).toEqual([back])
   await act(async () => {
-    await result.current.move([back], front)
+    await result.current.move([back], group)
   })
 
+  expect(result.current.selected).toEqual([back])
   expect(vi.mocked(media.edit).mock.calls[2][1]).toMatchObject({ expected_revision: '5' })
 })

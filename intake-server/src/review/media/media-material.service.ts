@@ -10,7 +10,6 @@ import {
   stockSources,
 } from '@invimport/contracts'
 import { batchAgentState, lotAgentOutcomes } from '#/processing/field-questions.service.ts'
-import { CaptureError } from '#/capture/model.ts'
 import { lockMediaRevision } from '#/media/batches.service.ts'
 import { mediaSnapshot } from '#/media/read.service.ts'
 import { mediaSupportedSubjects } from '#/media/supported-subjects.ts'
@@ -219,10 +218,10 @@ interface BatchReads {
 }
 
 /**
- * Stands for the media of a Part or lot that is over the limit. No digest reads this way, so a
- * review of the media it held before never counts as a review of it now.
+ * Stands for the media of a Part or lot that can't be read into its review yet. No digest reads
+ * this way, so a review of the media it held before never counts as a review of it now.
  */
-const OVER_LIMIT = 'over_limit'
+const UNAVAILABLE = 'unavailable'
 
 /** Scope media per subject so lot-only edits do not invalidate unrelated lots. */
 async function materialOf(
@@ -270,42 +269,40 @@ async function materialOf(
   const media = await reads.batchMedia()
   const inputsBySubject = new Map<string, MediaInputs>()
   const digests = new Map<string, string>()
-  const limits: ManualIssueDto[] = []
-  for (const subject of base.subjects) {
+  const mediaIssues: ManualIssueDto[] = []
+  let waiting = false
+  for (const { subjectId } of base.subjects) {
     let inputs: MediaInputs
     try {
-      inputs = scopeMediaInputs(media, [subject.subjectId])
+      inputs = scopeMediaInputs(media, [subjectId])
     } catch (error) {
-      if (error instanceof CaptureError && error.code === 'media_not_ready') {
-        base.issues.push(
-          issue(
-            'media_not_ready',
-            'Wait for linked media preparation or remove that evidence link from this scope.',
-          ),
-        )
-        return base
-      }
-      if (!(error instanceof MediaInputUnavailableError) || error.reason !== 'capacity') {
+      if (!(error instanceof MediaInputUnavailableError)) {
         throw error
       }
-      limits.push(subjectLimit(snapshot, subject.subjectId))
-      digests.set(subject.subjectId, OVER_LIMIT)
+      digests.set(subjectId, UNAVAILABLE)
+      if (error.reason === 'capacity') {
+        mediaIssues.push(...subjectLimits(snapshot, selectedIds, subjectId))
+      } else {
+        waiting = true
+      }
       continue
     }
     if (inputs.versions.length || inputs.attachments.length) {
-      inputsBySubject.set(subject.subjectId, inputs)
-      digests.set(subject.subjectId, inputs.digest.toString('hex'))
+      inputsBySubject.set(subjectId, inputs)
+      digests.set(subjectId, inputs.digest.toString('hex'))
     }
   }
-  if (!requireBoundedClosure(inputsBySubject)) {
-    base.issues.push(
-      ...limits,
+  if (waiting) {
+    mediaIssues.push(
       issue(
-        'media_scope_limit',
-        'Choose a smaller scope: one preparation supports at most 64 media versions and 256 MiB of exact retained bytes.',
+        'media_not_ready',
+        'Wait for linked media preparation or remove that evidence link from this scope.',
       ),
     )
-    return base
+  }
+  const bounded = requireBoundedClosure(inputsBySubject)
+  if (!bounded) {
+    mediaIssues.push(scopeLimit())
   }
   const stage = lotStageInputs(await reads.stageState(), snapshot, selectedIds)
   const material = materialize(
@@ -320,7 +317,7 @@ async function materialOf(
     stage.blocks,
     createsCatalogue,
   )
-  material.issues.push(...limits)
+  material.issues.push(...mediaIssues)
   material.mediaConfigured = true
   material.mediaInputs = inputsBySubject
   material.partAttachments = partAttachmentModes(media)
@@ -336,26 +333,42 @@ async function materialOf(
   }
   // The approved closure includes a new supplier logo and its original.
   const logos = material.companies.flatMap((company) => company.logoVersions ?? [])
-  if (logos.length && !requireBoundedClosure(inputsBySubject, logos)) {
-    material.issues.push(
-      issue(
-        'media_scope_limit',
-        'Choose a smaller scope: one preparation supports at most 64 media versions and 256 MiB of exact retained bytes.',
-      ),
-    )
+  if (bounded && logos.length && !requireBoundedClosure(inputsBySubject, logos)) {
+    material.issues.push(scopeLimit())
   }
   return material
 }
 
-/** Names the Part or lot whose own media is over what one takes, and the way back under it. */
-function subjectLimit(snapshot: CaptureSnapshotDto, subjectId: string) {
-  const isLot = snapshot.lots.some((lot) => lot.id === subjectId)
-  const { label } = [...snapshot.lots, ...snapshot.parts].find((item) => item.id === subjectId)!
+function scopeLimit() {
   return issue(
     'media_scope_limit',
-    `${isLot ? 'Lot' : 'The shared Part'} “${quotedLabel(label)}” has too many photos and documents linked or attached, or too much text in their notes. Remove some of them, or shorten the notes.`,
-    isLot ? subjectId : null,
+    'Choose a smaller scope: one preparation supports at most 64 media versions and 256 MiB of exact retained bytes.',
   )
+}
+
+/**
+ * Tells each selected lot that its own media, or its Part's, is over what one of them takes, and
+ * the way back under it.
+ */
+function subjectLimits(
+  snapshot: CaptureSnapshotDto,
+  selectedIds: readonly string[],
+  subjectId: string,
+) {
+  const part = snapshot.parts.find((item) => item.id === subjectId)
+  return snapshot.lots
+    .filter((lot) => selectedIds.includes(lot.id))
+    .filter((lot) => (part ? lot.part_subject_id === part.id : lot.id === subjectId))
+    .map((lot) => {
+      const named = part
+        ? `The shared Part “${quotedLabel(part.label)}”`
+        : `Lot “${quotedLabel(lot.label)}”`
+      return issue(
+        'media_scope_limit',
+        `${named} has too many photos and documents linked or attached, or too much text in their notes. Remove some of them, or shorten the notes.`,
+        lot.id,
+      )
+    })
 }
 
 function logoUnavailable() {

@@ -1,4 +1,4 @@
-import type { MediaSnapshotDto, OperatorReviewDto } from '@invimport/contracts'
+import type { MediaSnapshotDto, OperatorLotDto, OperatorReviewDto } from '@invimport/contracts'
 import { testCleanup, type TestHooks } from '@invimport/test-kit'
 import { randomUUID } from 'node:crypto'
 import { assert, describe, test } from 'vitest'
@@ -15,22 +15,27 @@ useSystemClock()
 const ONE_TOO_MANY = 65
 
 describe('a Part or lot with more media than one takes', () => {
+  const codes = (lot: OperatorLotDto) => lot.issues.map((found) => found.code)
+
   async function seeded(t: TestHooks) {
     const fixture = await manualFixture({ media: true })
     testCleanup(t).after(() => fixture.dispose())
     const { batch, partId, a, b } = await fixture.seedCapture()
 
-    /** Each lot's problems with its media, as Review words them. */
-    async function limits() {
+    async function review() {
       const read = await fixture.http(`/batches/${batch.id}/operator-review`)
       assert.strictEqual(read.status, 200, JSON.stringify(read.value))
       const { lots } = read.value as OperatorReviewDto
-      const messages = (lotId: string) =>
-        lots
-          .find((lot) => lot.lot_id === lotId)!
-          .issues.filter((found) => found.code === 'media_scope_limit')
-          .map((found) => found.message)
-      return { a: messages(a.id), b: messages(b.id) }
+      const of = (lotId: string) => lots.find((lot) => lot.lot_id === lotId)!
+      return { a: of(a.id), b: of(b.id) }
+    }
+
+    /** What Review says of each lot's media being over the limit. */
+    async function limits() {
+      const lots = await review()
+      const messages = (lot: OperatorLotDto) =>
+        lot.issues.filter(({ code }) => code === 'media_scope_limit').map(({ message }) => message)
+      return { a: messages(lots.a), b: messages(lots.b) }
     }
 
     async function unlink(evidenceId: string, subjectId: string) {
@@ -43,7 +48,7 @@ describe('a Part or lot with more media than one takes', () => {
       })
     }
 
-    return { fixture, batchId: batch.id, partId, a, b, limits, unlink }
+    return { fixture, batchId: batch.id, partId, a, b, limits, review, unlink }
   }
 
   test('blocks the lot alone until enough of its media is unlinked', async (t) => {
@@ -86,5 +91,22 @@ describe('a Part or lot with more media than one takes', () => {
     assert.lengthOf(over.b, 1)
     assert.include(over.a, over.b[0])
     assert.match(over.b[0]!, /^The shared Part “/)
+  })
+
+  test('is told beside media still being prepared, and an earlier review doesn’t count', async (t) => {
+    const { fixture, batchId, partId, a, b, review } = await seeded(t)
+    await prepare(fixture, batchId, [a.id, b.id])
+    assert.strictEqual((await review()).a.review_state, 'reviewed')
+    await seedLinkedPhotos(fixture, batchId, partId, ONE_TOO_MANY)
+    await seedLinkedPhotos(fixture, batchId, a.id, 1, { decoded: false })
+
+    const lots = await review()
+
+    assert.deepEqual(codes(lots.a), ['media_scope_limit', 'media_not_ready'])
+    assert.deepEqual(codes(lots.b), ['media_scope_limit'])
+    assert.deepEqual(
+      [lots.a.review_state, lots.b.review_state],
+      ['changed_after_review', 'changed_after_review'],
+    )
   })
 })

@@ -51,7 +51,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [x] 1.4 Drop the review's byte limit and the two codes that can no longer occur.
 
-- [x] 1.5 Keep a selection at the revision its own edit made.
+- [x] 1.5 Keep a selection, and a draft waiting behind a retried save, at the revision its own command made.
 
 - [x] 1.6 Update the architecture and media guides.
 

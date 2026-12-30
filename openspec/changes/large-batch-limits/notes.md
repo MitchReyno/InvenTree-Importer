@@ -22,6 +22,11 @@ None.
   - **Codes:** nothing outside a contained read now throws `media_input_capacity` to a read across batches, and `operator_review_capacity` is gone.
   - **Tried:** a replay after another edit, a replay with another payload, a Part and its lot both over the limit, a lot reviewed with no media that then goes over it (`over_limit` keeps that review from counting), and a failed read inside a command (it rolls back).
 
+- **2026-12-30T18:20+11:00, review round 1 (`b5f2226e0`), all Introduced:** three met the bar.
+  - The settings panel's queue took the revision of a replayed instruction for the draft behind it, and Delete N files took the revision on screen for an older selection. Both share the rule DL-3 now states. The search for the first pass had stopped at the callers and missed the queue's `revisionOf`. This pass searched every `revisionOf` and every revision a draft holds (`git grep -i "revision" frontend/src/components/media frontend/src/components/capture`): the note editor and the crop dialog already keep their own.
+  - Media still being prepared hid the limit. All media problems are now gathered.
+  - Also fixed: a test with one lot more than a batch takes, a test whose move couldn't succeed, a Part's limit that named no lot, and two claims in the guides that said too much.
+
 ## Open items
 
-None.
+- [#1672](https://github.com/MitchReyno/InvenTree-Importer/issues/1672) (Low, Pre-existing): one lot over the media limit stops Start, and the work its answers queue, for every lot sent with it. Both callers reserved the lots' media together before this change.
