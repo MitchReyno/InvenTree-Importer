@@ -142,6 +142,27 @@ describe('the inline answer', () => {
     </BatchCommandsProvider>
   )
 
+  it('shows a question its session closed, with its reason, and not another lot’s', () => {
+    const closed = (more: object) => ({
+      ...question,
+      state: 'superseded',
+      closure: {
+        reason: 'invalid',
+        note: 'The reel is a different part.',
+        closed_at: '2026-12-30T00:00:00.000Z',
+      },
+      ...more,
+    })
+
+    render(panel([closed({}), closed({ id: blocking.id, subject_id: 'other' })]))
+    const notice = screen.getByText(/^How many/).closest('[data-closed-question]')
+    expect(notice).toHaveTextContent(
+      'Closed by the agent because it no longer applies: The reel is a different part.',
+    )
+    expect(document.querySelectorAll('[data-closed-question]')).toHaveLength(1)
+    expect(screen.queryByRole('button', { name: 'Answer here' })).toBeNull()
+  })
+
   it('waits for the lot editor, and the lot editor waits for it', async () => {
     const user = userEvent.setup()
     render(panel([question]))

@@ -160,8 +160,12 @@ export async function plan(fixture: ManualFixture, preview: ManualPreviewDto) {
 }
 
 /** Lots decided as add stock to RES-0144 (or fill what's missing), Match settled. */
-export async function decided(fixture: ManualFixture, option: 'add_stock_1' | 'fill_gaps_1') {
-  const batch = await draftLots(fixture)
+export async function decided(
+  fixture: ManualFixture,
+  option: 'add_stock_1' | 'fill_gaps_1',
+  extraLots = 0,
+) {
+  const batch = await draftLots(fixture, extraLots)
   await settle(fixture)
   for (const lotId of batch.lots) {
     await answer(fixture, batch.batchId, lotId, option)

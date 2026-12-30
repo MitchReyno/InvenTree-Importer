@@ -22,6 +22,16 @@ A Part's or lot's value SHALL be credited, field by field and its name included,
 - **WHEN** the operator opens the Part
 - **THEN** the accepted name reads as the operator's.
 
+### Requirement: A confirmed fill follows the newest output
+
+A parameter value the operator confirmed from Research SHALL be planned only while the lot's newest Research output is current and gives that value. Otherwise it SHALL wait for the operator again.
+
+#### Scenario: Research gives another value
+
+- **GIVEN** a parameter the operator confirmed at 16 MHz from Research
+- **WHEN** Research publishes again for the lot with 20 MHz
+- **THEN** the plan fills neither until the operator confirms one.
+
 ### Requirement: An agent value without a level is provisional
 
 A part number or manufacturer an agent gave SHALL be provisional when the level it was given at can't be found, whatever the batch's settings, and SHALL NOT enter a plan until the operator confirms it. A value the operator confirmed or entered SHALL stay accepted.

@@ -25,7 +25,7 @@ describe('what an order’s file says', () => {
       const files = (await run.files()).filter(({ recordModel }) => recordModel === 'purchaseorder')
       assert.lengthOf(files, 1)
       const [{ fileBytes }] = await selectFileBytes(pool, files[0]!.id)
-      const document = JSON.parse(fileBytes.toString('utf8')) as Document
+      const document = JSON.parse(fileBytes!.toString('utf8')) as Document
       const told = document.changes.map(({ kind, outcome }) => [kind, outcome])
       return { runId: run.runId, digest: files[0]!.fileDigest.toString('hex'), document, told }
     }
@@ -72,7 +72,7 @@ describe('what an order’s file says', () => {
     await run.send()
     const file = (await run.files()).find(({ recordModel }) => recordModel === 'purchaseorder')!
     const [{ fileBytes }] = await selectFileBytes(f.fixture.db.pool, file.id)
-    const { changes } = JSON.parse(fileBytes.toString('utf8')) as Document
+    const { changes } = JSON.parse(fileBytes!.toString('utf8')) as Document
     const told = changes.map((change) => [change.kind, change.outcome, 'sent_at' in change])
     assert.deepEqual(told, [
       ['create_order', 'already_done', false],

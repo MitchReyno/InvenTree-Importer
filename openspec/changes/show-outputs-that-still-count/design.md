@@ -2,7 +2,7 @@
 
 ## The rule
 
-An output belongs to its lot, not to its attempt. Its kind is its `schema_version`. The newest is from the attempt that took the lot last, then by message order. An attempt number can't order them: a lot group numbers its attempts on its first lot's job, so another lot's numbers don't compare.
+An output belongs to its lot, not to its attempt. Its kind is its `schema_version`. An Examine identity gives two things, the identity and the markings. One of markings alone replaces only markings, so the identity before it stands, as it does in Match. The newest is from the attempt that took the lot last, then by message order. An attempt number can't order them: a lot group numbers its attempts on its first lot's job, so another lot's numbers don't compare.
 
 | Output                                    | Processing and Review show it               | Offers and plans use it             |
 | ----------------------------------------- | ------------------------------------------- | ----------------------------------- |
@@ -14,6 +14,10 @@ An output belongs to its lot, not to its attempt. Its kind is its `schema_versio
 | Output of a retired lot                   | Only from the current attempt, marked stale | No                                  |
 
 Amendments (`research-identity/1`) add to each other, so a newer one doesn't replace an older one. The other kinds do replace.
+
+A kept output (`keep_output`) is a new output of its kind, whole or patched, so it is the newest and what it was kept from is replaced. Its source is never offered beside it.
+
+A session decides by the same rule. A lot is finished in it only while the newest output it published for the lot holds (`finishedIn`). It is asked about the newest output of a kind when that one doesn't hold, though an older one still does, and keeping the older one stores a copy, which then counts. Both `selectOutputsToDecide` and `selectHeldCopy` take the newest first and then ask whether it holds.
 
 Match holds an amendment while it is in the lot's identity, isn't settled yet, or has its question open. That is how one the operator refused, or that a newer Examine identity dropped, is told from one that still counts. A withdrawn or refused output therefore never counts, whatever its age.
 
@@ -37,9 +41,13 @@ A listed job without an attempt has no attempt fields and can't be cancelled onc
 
 ## Credit
 
-A value the operator has accepted is credited per field, from outputs that count first and then from stale ones. The name follows the same rule. When a newer output gives a different value, the kept value matches no shown output and reads as the operator's.
+A value the operator has accepted, on a Part or on a lot's stock, is credited per field, from outputs that count first and then from stale ones. The name follows the same rule. When a newer output gives a different value, the kept value matches no shown output and reads as the operator's.
 
 A value whose output can't be found has no level. [#1700](https://github.com/MitchReyno/InvenTree-Importer/pull/1700) makes such a value provisional, and this change makes the output findable.
+
+## Confirmed fills
+
+The operator confirms a parameter value from a Research output, which the plan then fills. It stands while that output isn't stale and the lot's newest one is current and gives the same value. A newer output that gives another value, or goes stale, leaves the fill for the operator to confirm again (`proposalBacksFill`), as a stale source already did.
 
 ## Readers
 
@@ -53,7 +61,11 @@ Found by searching for `selectCurrentProposalsByJob`, `snapshot.jobs`, `proposal
 | Header counts (`header/processing.service.ts`)                                                 | Counts a job that ended with no attempt in its step                                                                   |
 | Doubtful values (`selectDoubtfulBatches`)                                                      | Looks at every attempt of the lead for a batch worth reading in full. The count itself follows the rule               |
 | The lot's datasheet (`research-datasheet.service.ts`)                                          | Takes the newest `research/1` in the same order (`NEWEST_FOR_LOT` in `lot-order.ts`), and none once that one is stale |
-| Session tools and notices                                                                      | Unchanged. They read outputs by ID or by what a session published, not by current attempt                             |
+| Confirmed fills (`records/fills.service.ts`)                                                   | Also ask whether the newest `research/1` is current and gives the value                                               |
+| Images review (`images-review.service.ts`)                                                     | Unchanged. It already shows each lot's newest `images/1` in this order                                                |
+| Whether a lot is finished (`finishedIn`)                                                       | Asks about the attempt's newest output for the lot                                                                    |
+| Decision notices and `keep_output`                                                             | Take the newest of a kind before asking whether it holds                                                              |
+| Other session tools and notices                                                                | Unchanged. They read outputs by ID or by what a session published, not by current attempt                             |
 | Session history                                                                                | Unchanged. It shows each attempt's own outputs                                                                        |
 
 ## Limits

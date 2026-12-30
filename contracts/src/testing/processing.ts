@@ -15,12 +15,15 @@ import { checkEvents, ProcessingStepInput, raised } from './steps.ts'
  * A queued Research job for the default lot. The read always says whether it can be cancelled; a
  * queued current attempt of a live batch can (`canCancelProcessingAttempt`, `processing/state.service.ts`).
  * An unclaimed job gets no attempt defaults, as its row carries none (`processing/read.service.ts`),
- * nor does one whose wait ended without a session, which names `attempt_id: undefined`.
+ * nor does one whose wait `ended` without a session.
  */
-export function processingJob(overrides: Partial<ProcessingJobDto> = {}): ProcessingJobDto {
+export function processingJob(
+  overrides: Partial<ProcessingJobDto> = {},
+  { ended = false }: { ended?: boolean } = {},
+): ProcessingJobDto {
   checkedArgument('ProcessingJob', overrides)
   const attempt =
-    overrides.state === 'unclaimed' || endedUnclaimed(overrides)
+    overrides.state === 'unclaimed' || ended
       ? {}
       : {
           attempt_id: TEST_IDS.attempt,
@@ -35,7 +38,7 @@ export function processingJob(overrides: Partial<ProcessingJobDto> = {}): Proces
     revision: '1',
     state: 'queued',
     ...attempt,
-    can_cancel: true,
+    can_cancel: !ended,
     proposals: [],
     questions: [],
     ...overrides,
@@ -203,15 +206,6 @@ const WAITING_BLOCKERS = new Set(['unsupported_processing_input', 'retained_evid
 
 /** The states a wait ends in when no session took the lot (`processing_job_unclaimed_check`). */
 const ENDED_STATES: ReadonlySet<string> = new Set(['superseded', 'cancelled', 'failed'])
-
-function endedUnclaimed(job: Partial<ProcessingJobDto>) {
-  return (
-    job.state !== undefined &&
-    ENDED_STATES.has(job.state) &&
-    'attempt_id' in job &&
-    job.attempt_id === undefined
-  )
-}
 
 const CLAIMED_FIELDS = ['attempt_id', 'input_sha256', 'attempt_number', 'qualification'] as const
 

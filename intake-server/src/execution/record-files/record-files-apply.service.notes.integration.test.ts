@@ -29,7 +29,7 @@ async function notedRound() {
     Promise.all(
       (await run.files()).map(async ({ id, fileDigest, state }) => {
         const [{ fileBytes }] = await selectFileBytes(f.fixture.db.pool, id)
-        const document = JSON.parse(fileBytes.toString('utf8')) as Document
+        const document = JSON.parse(fileBytes!.toString('utf8')) as Document
         const note = document.changes.find(({ kind }) => kind === 'stock_note')!
         return { document, note, digest: fileDigest.toString('hex'), reason: state.reason }
       }),

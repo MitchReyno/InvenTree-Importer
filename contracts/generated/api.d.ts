@@ -9343,6 +9343,16 @@ export interface components {
             number?: string;
             category_check?: "checked" | "name_exists" | "unchecked";
         };
+        RecordKeptOutput: {
+            proposal_id: string;
+            step: components["schemas"]["ProcessingStage"];
+            lot_id: string;
+            job_id: string;
+            kept_from: string;
+            /** Format: int64 */
+            kept_under?: string;
+            patched_fields?: string[];
+        };
         BatchRecord: {
             key: string;
             type: components["schemas"]["RecordType"];
@@ -9445,6 +9455,7 @@ export interface components {
                 };
             };
             proposed_values?: components["schemas"]["RecordProposedValue"][];
+            kept_outputs?: components["schemas"]["RecordKeptOutput"][];
             confirm_all?: components["schemas"]["RecordConfirmChange"];
             /** @constant */
             stock_details_unapplied?: true;
@@ -10258,6 +10269,7 @@ export interface components {
             expected_batch_revision: string;
             selected_lot_ids: string[];
             finishes_order?: boolean;
+            attaches_archive?: boolean;
         };
         ManualIssue: {
             code: string;
@@ -10318,6 +10330,16 @@ export interface components {
             tags?: string[];
             not_set?: ("batch" | "tags" | "packaging" | "condition" | "notes" | "price" | "approximate")[];
         };
+        ManualEvidenceArchive: {
+            chosen: boolean;
+            held_already: boolean;
+            byte_size: string;
+            file_count: string;
+            left_out: {
+                name: string;
+                byte_size: string;
+            }[];
+        };
         ManualPreview: {
             id: string;
             batch_id: string;
@@ -10346,6 +10368,7 @@ export interface components {
                 count: string;
             }[];
             order_plan?: components["schemas"]["ManualOrderPlan"];
+            evidence_archive?: components["schemas"]["ManualEvidenceArchive"];
             effects: components["schemas"]["ManualEffect"][];
         };
         ManualAttachment: {
@@ -10515,6 +10538,14 @@ export interface components {
                     pk: string;
                     reason: "not_sent" | "refused" | "not_allowed" | "not_known" | "changed" | "record_deleted";
                 }[];
+                round_archive?: {
+                    file_count: string;
+                    left_out: {
+                        name: string;
+                        byte_size: string;
+                    }[];
+                    result: "attached" | "held_already" | "not_sent" | "refused" | "not_allowed" | "not_known" | "changed" | "record_deleted";
+                };
                 can_attach: boolean;
                 can_stop: boolean;
             };
@@ -19561,6 +19592,7 @@ export type RecordConfirmChange = components['schemas']['RecordConfirmChange']
 export type RecordProposedValue = components['schemas']['RecordProposedValue']
 export type RecordSources = components['schemas']['RecordSources']
 export type RecordDraftOffer = components['schemas']['RecordDraftOffer']
+export type RecordKeptOutput = components['schemas']['RecordKeptOutput']
 export type BatchRecord = components['schemas']['BatchRecord']
 export type BatchRecords = components['schemas']['BatchRecords']
 export type RecordMapped = components['schemas']['RecordMapped']
@@ -19599,6 +19631,7 @@ export type ManualPrepareScope = components['schemas']['ManualPrepareScope']
 export type ManualIssue = components['schemas']['ManualIssue']
 export type ManualEffect = components['schemas']['ManualEffect']
 export type ManualStockDetails = components['schemas']['ManualStockDetails']
+export type ManualEvidenceArchive = components['schemas']['ManualEvidenceArchive']
 export type ManualPreview = components['schemas']['ManualPreview']
 export type ManualAttachment = components['schemas']['ManualAttachment']
 export type ManualPartAttachment = components['schemas']['ManualPartAttachment']

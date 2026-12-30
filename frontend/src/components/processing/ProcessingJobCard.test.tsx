@@ -42,13 +42,33 @@ it('names the batch for the Examine lead session and the lot otherwise', () => {
 
 it('says a job ended with no session, beside what its earlier one found', () => {
   const props = { batch, disabled: false, cancel: vi.fn(), chooseQuestion: vi.fn() }
-  const value = { subject_id: 'l1', summary: 'Identity 74HC00.', sources: [] }
-  const ended = {
-    ...job('l1'),
-    state: 'failed',
-    attempt_number: undefined,
-    proposals: [{ id: 'p1', message_id: 'm1', value, currentness: { state: 'current' } }],
-  } as unknown as ProcessingJobDto
+  const photo = {
+    kind: 'media_version' as const,
+    evidence_id: TEST_IDS.evidence,
+    version_id: TEST_IDS.version,
+    sha256: 'b'.repeat(64),
+  }
+  const value: ProcessingJobDto['proposals'][number]['value'] = {
+    schema_version: 'research/1',
+    subject_id: TEST_IDS.lot,
+    summary: 'Identity 74HC00.',
+    sources: [photo],
+    relies_on: { fields: ['research'], sources: [photo] },
+  }
+  const ended = processingJob(
+    {
+      state: 'failed',
+      proposals: [
+        {
+          id: testId('d', 1),
+          message_id: testId('d', 2),
+          value,
+          currentness: { state: 'current' },
+        },
+      ],
+    },
+    { ended: true },
+  )
 
   render(<ProcessingJobCard job={ended} {...props} />)
 
@@ -332,7 +352,6 @@ it.each([
       jobs: [
         processingJob({
           id: testId('9', 1),
-          stage: 'images',
           state: 'unclaimed',
           blocked_code: code,
         }),

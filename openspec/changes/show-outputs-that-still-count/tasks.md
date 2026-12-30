@@ -14,7 +14,8 @@
 - [x] 2.4 Show a job with no attempt number in the frontend.
 - [x] 2.5 Order the datasheet queries as the read orders outputs, and use no datasheet once the newest output is stale (#1690).
 - [x] 2.6 Make BI-028's plan refuse an output that no longer counts, not one whose attempt is no longer current.
-- [ ] 2.7 After #1687: count a kept output as the newest of its kind, and have a session decide on a stale newest output though an older one still holds.
+- [x] 2.7 Count a kept output as the newest of its kind, and have a session decide on a stale newest output though an older one still holds.
+- [x] 2.8 Plan a confirmed fill, and call a lot finished, only from the newest output. Keep the credit of accepted stock details.
 
 ## 3. Tests and docs
 

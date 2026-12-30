@@ -20,16 +20,20 @@ import {
 import { mediaEditor } from '#test/support/media-removal.ts'
 import { mediaRole, patternedPage, seedPages } from '#test/support/question-figures.ts'
 import { sweepFigureRenders } from '#/media/figure-renders/figure-renders.service.ts'
-import { running } from '#test/support/stage-sessions.ts'
-import { result, tools } from '#test/support/stage-outputs.ts'
+import { replace } from '#test/support/continuation.ts'
+import { lotInputOf, running } from '#test/support/stage-sessions.ts'
+import { citations, result, tools } from '#test/support/stage-outputs.ts'
 import { readAgentSettings, saveAgentSettings } from '#/agents/settings.service.ts'
 import { lockCaptureForEdit } from '#/capture/capture.service.ts'
+import { setSessionState } from '#/agents/session/session-transition.service.ts'
 import { syntheticQuestion } from '#/agents/session/synthetic-turn.ts'
 import { transaction } from '#/db/database.ts'
 import { processingHeaderWork } from '#/header/processing.service.ts'
 import { prepareMediaTransaction } from '#/media/transaction.ts'
 import { recordsReader } from '#/records/reader.service.ts'
 import { grantManual } from '#/review/grants.ts'
+import { batchAgentState, lotAgentOutcomes } from './field-questions.service.ts'
+import { applyPendingIdentityWork } from './match/identity-work.service.ts'
 import { processingActivity } from './read.service.ts'
 import { RESULT_PROJECTION_BYTES } from './model.ts'
 import { batchResultBytes } from './reads.service.ts'
@@ -933,5 +937,98 @@ describe('field questions', () => {
       (await questionsOf(batch, led.lot.id)).flatMap((item) => item.figures ?? []),
       [],
     )
+  })
+
+  test('a part number Research wasn’t sure of stays out of the plan once its lot is started fresh', async (t) => {
+    const batch = await formedBatch(t, {
+      note: 'LED 0603 red ×500',
+      profileId: 'shared-vm-agent/4',
+    })
+    const { fixture, batchId } = batch
+    const { pool } = fixture.db
+    const [{ id: lotId }] = (await snapshotOf(fixture, batchId)).lots.filter(
+      (lot) => lot.origin === 'agent',
+    )
+    const { category } = await catalogue(batch)
+    await edit(fixture, batchId, {
+      kind: 'start_part',
+      label: 'Red LED',
+      lot_ids: [lotId],
+      spec: {
+        name: 'Red LED',
+        category,
+        parameters: [],
+        manufacturer: null,
+        supplier: null,
+        tags: [],
+      },
+    })
+    await settleClear(fixture)
+    const { job_id: jobId } = (await batch.successors(lotId)).find(
+      (row) => row.stage === 'research',
+    )!
+    const attempt = async () =>
+      (
+        await pool.query<{ id: string }>(
+          'SELECT current_attempt_id AS id FROM processing_job WHERE id=$1',
+          [jobId],
+        )
+      ).rows[0].id
+    /** The lot's part number and maker as its plan uses them, and what its Part takes. */
+    const planned = async () => {
+      const capture = await snapshotOf(fixture, batchId)
+      const state = await transaction(fixture.api.pool, (client) =>
+        batchAgentState(client, fixture.config, capture, { lock: false, fillConfirmations: [] }),
+      )
+      const { outcomes, parts } = lotAgentOutcomes(state, capture, [lotId])
+      return {
+        used: outcomes
+          .get(lotId)!
+          .filter(({ field }) => field.field === 'mpn' || field.field === 'manufacturer')
+          .map(({ field, outcome }) => [field.text, outcome.used]),
+        filled: [...parts.values()].map((part) => part.filled?.spec.manufacturer),
+      }
+    }
+
+    const { manifest } = await lotInputOf(fixture, await attempt())
+    const { note, reliesOn } = citations(manifest)
+    const evidence = { confidence: 'low', sources: [note] }
+    const amended = await result(
+      tools(batch).propose(await running(fixture, await attempt()), {
+        proposal: {
+          schema_version: 'research-identity/1',
+          subject_id: lotId,
+          summary: 'A likely part number.',
+          sources: [note],
+          relies_on: reliesOn,
+          resolution: 'resolved',
+          mpn: 'LTST-C190KRKT',
+          mpn_evidence: evidence,
+          manufacturer: 'Lite-On',
+          manufacturer_evidence: evidence,
+        },
+      }),
+    )
+    assert.strictEqual(amended.ok, true, JSON.stringify(amended))
+    assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [
+      'merged',
+    ])
+    await settleClear(fixture)
+    const unconfirmed = {
+      used: [
+        ['LTST-C190KRKT', 'provisional'],
+        ['Lite-On', 'provisional'],
+      ],
+      filled: [undefined],
+    }
+    assert.deepEqual(await planned(), unconfirmed)
+
+    const failed = await attempt()
+    await running(fixture, failed)
+    await transaction(fixture.runner.pool, (client) =>
+      setSessionState(client, failed, jobId, 'failed'),
+    )
+    assert.strictEqual(await replace(fixture, batchId, jobId, failed), 'accepted')
+    assert.deepEqual(await planned(), unconfirmed)
   })
 })

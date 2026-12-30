@@ -433,6 +433,17 @@ test('processingJob builds an unclaimed row with no attempt, and refuses one giv
   )
 })
 
+test('processingJob builds a job whose wait ended with no attempt, only in a state a wait ends in', () => {
+  const ended = processingJob({ state: 'failed' }, { ended: true })
+  assert.notProperty(ended, 'attempt_id')
+  assert.strictEqual(ended.can_cancel, false)
+  assert.throws(() => processingJob({ state: 'running' }, { ended: true }), /running with no/)
+  assert.throws(
+    () => processingJob({ state: 'failed', can_cancel: true }, { ended: true }),
+    /can be cancelled/,
+  )
+})
+
 test('every builder given a Capture read applies the Capture rules to it', () => {
   const capture = twoLots()
   const badTime = { ...capture, updated_at: 'yesterday' }

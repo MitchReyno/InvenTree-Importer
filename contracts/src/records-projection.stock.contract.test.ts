@@ -763,6 +763,83 @@ function stockOfWorld(drawn: StockWorld, lotStock: Record<string, unknown>) {
   })
 }
 
+test('an accepted stock detail keeps its credit once the output it came from is stale', () => {
+  const said = { confidence: 'high', sources: [noteReference] }
+  const reliance = { fields: ['identity'], sources: [note] }
+  const facts = {
+    schema_version: 'examine-facts/1',
+    subject_id: lot,
+    relies_on: reliance,
+    sources: [note],
+    date_code: { value: '2134', ...said },
+    packaging: { value: { kind: 'Reel', seal: 'unknown' }, ...said },
+    condition: { value: 'OK', ...said },
+    nos_signals: { value: ['Old label'], ...said },
+  }
+  const identity = {
+    schema_version: 'examine-identity/2',
+    subject_id: lot,
+    relies_on: reliance,
+    sources: [note],
+    markings: [],
+    candidates: [],
+    nsn: { value: NSN, ...said },
+  }
+  const origins = (condition: string) => {
+    const lotStock = {
+      lot_id: lot,
+      batch: { mode: 'set', value: '2134' },
+      packaging: { mode: 'set', value: { kind: 'Reel' } },
+      condition: { mode: 'set', value: condition },
+      tags: { mode: 'set', value: ['NOS', `nsn:${NSN}`] },
+    }
+    const record = stockRecord({
+      capture: capture({ stock: { defaults: {}, lots: [lotStock] } }),
+      processing: processing([
+        job(702, 'examine', [
+          proposal(740, { ...facts, date_code: { value: '2240', ...said } }),
+          proposal(742, facts, 'stale'),
+          proposal(744, identity, 'stale'),
+        ]),
+      ]),
+    })
+    return Object.fromEntries(
+      ['batch', 'packaging', 'condition', 'tags'].map((name) => {
+        const { origin } = record.fields.find((field) => field.name === name)!
+        return [name, origin.kind === 'step' ? origin.proposal_id : origin.kind]
+      }),
+    )
+  }
+
+  // The current output's own values are its, and the one only the stale output gave is that one's.
+  const own = { batch: id(742), packaging: id(740), tags: id(740) }
+  assert.deepEqual(origins('ok'), { ...own, condition: id(740) })
+  assert.deepEqual(origins('unopened'), { ...own, condition: 'operator' })
+})
+
+test('a later output of markings alone leaves the NSN Examine read', () => {
+  const identity = {
+    schema_version: 'examine-identity/2',
+    subject_id: lot,
+    relies_on: { fields: ['markings'], sources: [note] },
+    sources: [note],
+    markings: [],
+    candidates: [],
+  }
+  const nsn = { value: NSN, confidence: 'high', sources: [noteReference] }
+  const { proposed_values: values } = stockRecord({
+    capture: capture({}),
+    processing: processing([
+      job(702, 'examine', [proposal(740, identity), proposal(742, { ...identity, nsn })]),
+    ]),
+  })
+
+  assert.deepEqual(
+    values?.map(({ field, value, proposal_id: from }) => [field, value, from]),
+    [['stock_tags', `nsn:${NSN}`, id(742)]],
+  )
+})
+
 test('a confirmed stock field credits Examine only with the level and summary its proposed value shows', async () => {
   const credited = new Set<string>()
   await check('contracts/confirmed-origins', 'stock', [stockWorld], (drawn) => {

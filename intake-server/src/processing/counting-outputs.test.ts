@@ -1,12 +1,23 @@
 import { assert, describe, test } from 'vitest'
-import { shownOutputs, type PublishedOutput } from './counting-outputs.ts'
+import type { StageProposalDto } from '@invimport/contracts'
+import { outputKinds, shownOutputs, type PublishedOutput } from './counting-outputs.ts'
 
 const LOT = 'lot'
 const output = (
   id: string,
   attemptId: string,
-  { kind = 'research/1', subjectId = LOT }: Partial<PublishedOutput> = {},
-): PublishedOutput => ({ id, attemptId, kind, subjectId })
+  { kinds = ['research/1'], subjectId = LOT }: Partial<PublishedOutput> = {},
+): PublishedOutput => ({ id, attemptId, kinds, subjectId })
+
+/** An Examine identity giving its markings and these. */
+const identityOf = (more: object) =>
+  ({
+    schema_version: 'examine-identity/2',
+    relies_on: { fields: ['markings'], sources: [] },
+    markings: [],
+    candidates: [],
+    ...more,
+  }) as unknown as StageProposalDto
 
 /** Each output shown, with whether it is stale, of those given newest first. */
 function shown(
@@ -32,7 +43,7 @@ function shown(
 }
 
 const amendment = (id: string, attemptId: string) =>
-  output(id, attemptId, { kind: 'research-identity/1' })
+  output(id, attemptId, { kinds: ['research-identity/1'] })
 
 describe('shownOutputs', () => {
   test('the newest of a kind counts whichever attempt published it, or with none', () => {
@@ -59,15 +70,30 @@ describe('shownOutputs', () => {
 
   test('kinds and lots don’t replace each other', () => {
     const outputs = [
-      output('facts', 'now', { kind: 'examine-facts/1' }),
-      output('identity', 'before', { kind: 'examine-identity/2' }),
-      output('other', 'before', { kind: 'examine-facts/1', subjectId: 'other' }),
+      output('facts', 'now', { kinds: ['examine-facts/1'] }),
+      output('identity', 'before', { kinds: ['examine-identity/2'] }),
+      output('other', 'before', { kinds: ['examine-facts/1'], subjectId: 'other' }),
     ]
 
     assert.deepEqual(shown(outputs), [
       ['facts', null],
       ['identity', null],
       ['other', null],
+    ])
+  })
+
+  test('markings read again leave the identity standing, until a newer identity gives both', () => {
+    const again = output('markings', 'now', { kinds: outputKinds(identityOf({})) })
+    const named = { kinds: outputKinds(identityOf({ nsn: { value: '5961-00-123-4567' } })) }
+
+    assert.deepEqual(shown([again, output('identity', 'before', named)]), [
+      ['markings', null],
+      ['identity', null],
+    ])
+    assert.deepEqual(shown([output('new', 'now', named), again, output('old', 'now', named)]), [
+      ['new', null],
+      ['markings', 'source_superseded'],
+      ['old', 'source_superseded'],
     ])
   })
 
@@ -91,7 +117,7 @@ describe('shownOutputs', () => {
     const outputs = [
       output('own', 'now'),
       output('gone', 'now', { subjectId: 'gone' }),
-      output('long gone', 'before', { subjectId: 'gone', kind: 'images/1' }),
+      output('long gone', 'before', { subjectId: 'gone', kinds: ['images/1'] }),
     ]
 
     assert.deepEqual(shown(outputs, { retired: ['gone'] }), [

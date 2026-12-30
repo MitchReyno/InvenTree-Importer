@@ -1,5 +1,6 @@
 import { batchVersionDigests, evidenceNotes, versionLabels } from '#/media/reads.service.ts'
 import type { PoolClient } from 'pg'
+import { keptFields } from '#/processing/kept-outputs.service.ts'
 import { questionClosures } from '#/processing/questions/question-closures.service.ts'
 import {
   type CategoryCheckDto,
@@ -158,6 +159,7 @@ interface RetainedProposal {
   value: StageProposalDto
   categoryCheck: CategoryCheckDto | null
   tagChecks: CategoryCheckDto[] | null
+  kept: ReturnType<typeof keptFields>
 }
 
 /**
@@ -213,6 +215,7 @@ async function proposalsOfAttempts(
       value,
       categoryCheck: row.category_check,
       tagChecks: row.tag_checks,
+      kept: keptFields(row),
     })
   }
   return byId
@@ -671,6 +674,7 @@ function proposalEntry(resolved: Resolved, item: OutboxOf<'proposal'>): Built {
       proposal: proposal.value,
       ...(proposal.categoryCheck ? { category_check: proposal.categoryCheck } : {}),
       ...(proposal.tagChecks ? { tag_checks: proposal.tagChecks } : {}),
+      ...proposal.kept,
       currentness,
       cited_observations: citedObservations(resolved, proposal.value),
     },

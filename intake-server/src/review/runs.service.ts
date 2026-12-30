@@ -661,6 +661,7 @@ export async function manualRunSnapshot(
       states: supported!,
       dispatch: dispatchResult[0],
       cancelled: journal.cancellationRequested,
+      archive: preparation.preview.evidence_archive,
     }))
   const order =
     isEffectsPlan(preparation.plan) &&

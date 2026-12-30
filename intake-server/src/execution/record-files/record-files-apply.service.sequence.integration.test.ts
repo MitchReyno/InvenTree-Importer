@@ -189,7 +189,7 @@ describe('record-files-sequence', () => {
   /** The bytes a file was kept with. */
   async function bytesOf(f: FourthEffects, id: string) {
     const [stored] = await selectFileBytes(f.fixture.db.pool, id)
-    return stored.fileBytes
+    return stored.fileBytes!
   }
 
   async function land(f: FourthEffects, step: Event, world: World) {

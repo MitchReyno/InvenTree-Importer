@@ -28,6 +28,16 @@ The Processing read SHALL show the newest output of each kind for its lot, as cu
 - **WHEN** Processing and Review are read
 - **THEN** the newer is shown as stale, the older is not current, and Review is offered values from neither.
 
+### Requirement: A kept output replaces what it was kept from
+
+An output a session kept SHALL count as the newest of its kind for its lot, and the output it was kept from SHALL NOT be offered beside it. When the newest output of a kind no longer holds, the session SHALL be asked to decide on it even if an older one still holds. Keeping that older output SHALL store a copy.
+
+#### Scenario: An older output still holds
+
+- **GIVEN** a lot whose session published output A and then output B, and B goes stale while A doesn't
+- **WHEN** the session keeps A
+- **THEN** a copy of A is stored and is the lot's only current output of that kind.
+
 ### Requirement: An identity amendment counts while Match holds it
 
 Research's identity amendments add to each other. Each SHALL be shown as current while it is not stale and Match holds it: in the lot's identity, waiting to be applied, or with its question open. One that was refused or dropped SHALL NOT become current again.

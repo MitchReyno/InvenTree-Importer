@@ -1,6 +1,6 @@
-# Provenance files
+# Provenance files and the import archive
 
-**Purpose** — Check what a round's provenance files say, when they are sent and what may go wrong with one.
+**Purpose** — Check what a round's files say and hold, when they are sent and what may go wrong with one.
 
 **Include** — What each file is made from, the request that sends them, their own journal and how a file settles.
 
@@ -22,9 +22,21 @@ Each record a `/5` round wrote to gets one JSON file: Parts, companies, manufact
 - **A lot prepared again is told of by the round that made it.** Each round's files come from its own plan and journal, so a step an earlier round never made is in that round's files only beside something else it wrote to the same record.
 - **All of a round's files are kept before the first is sent,** and a kept file never changes. When a step is resumed later, its record gets a second file that names the first in `follows_sha256`. The first stays in InvenTree.
 
+## The import archive
+
+A round that writes to a purchase order can also give it one zip of the batch's evidence. It is a file of the same round, sent by the same request, with the purpose `archive` in `executor_record_file`. A record's latest file and what is due are found for each purpose.
+
+- **Its list comes from preparation** (`evidence-archive.ts`), kept in `manual_preparation_archive` and bound to the plan by `recordFiles.archiveDigest`. It holds each photo and document as it was uploaded or fetched, and no crops. The largest are left out until the zip fits InvenTree's upload limit, and `Files left out.txt` in the zip names them.
+- **One list always gives the same bytes** (`stored-zip.ts`), so they aren't kept. They are built once for each pass and checked against the row's digest. A test pins a zip's digest. Anything that changes the bytes needs a new `EVIDENCE_ARCHIVE_VERSION`.
+- **It is looked for before every send,** the first included. It is named by its own bytes, so one an earlier round sent and lost the reply to is found.
+- **It isn't sent when any archive confirmed on the order has the same list,** whichever round sent that one. `orderArchive` in `due-files.service.ts` is the one place that asks. The sender and every round's page use it, also for a round whose own archive was refused or lost, so no two rounds can say different things of one order. The check uses the journal alone, so an archive someone deletes in InvenTree isn't sent again until the batch's evidence changes.
+- **It holds what was approved.** Approval refuses when a file it holds or leaves out was removed since preparing. One removed after approval is still sent, as every approved file is.
+- **A stored file, or a whole media store, that can't be read** holds up only the archive. The store is opened only to build one. The log says `evidence_archive_not_built`, the request ends as `failed`, and **Try again** builds it again.
+- **It says nothing of the round's steps,** so a step resumed later gives its order a second provenance file and no second archive.
+
 ## When they are sent
 
-The runner's loop sends them (`review/runner/record-files-pass.service.ts`), in a second apply child that holds the same writer claim. It does this once no dispatch is waiting, and one round at a time. A runner that only verifies sends none.
+The runner's loop sends a round's files (`review/runner/record-files-pass.service.ts`), in a second apply child that holds the same writer claim. It does this once no dispatch is waiting, and one round at a time. A runner that only verifies sends none.
 
 `executor_record_file_request` is what makes them due. The runner adds one when a dispatch of the round ends that no request covers, and **Try again** adds one by hand. A request is `queued`, then `sending`, then `ended` with a reason, and an ended one never changes.
 

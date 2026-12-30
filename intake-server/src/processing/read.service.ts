@@ -54,7 +54,12 @@ import {
   questionFigureStatesForQuestions,
   type FigureStates,
 } from './questions/question-figures.service.ts'
-import { shownOutputs, type PublishedOutput, type ShownOutput } from './counting-outputs.ts'
+import {
+  outputKinds,
+  shownOutputs,
+  type PublishedOutput,
+  type ShownOutput,
+} from './counting-outputs.ts'
 import { heldAmendments } from './match/reads.service.ts'
 import { onBrokenBasis } from './identity-basis.service.ts'
 import {
@@ -82,6 +87,7 @@ import { selectAnyBatchJob } from './jobs/jobs.repository.ts'
 import { selectEarlierSessionCounts } from './attempts/attempt-lots.repository.ts'
 import { selectAttemptOpenCounts } from './questions/questions.repository.ts'
 import { Currentness, ProposalCurrentnessFacts } from './model.ts'
+import { keptFields } from './kept-outputs.service.ts'
 
 const JOB_BATCH_CHUNK_SIZE = 50
 
@@ -100,6 +106,7 @@ type RetainedProposalRow = {
   envelopeBytes: Buffer
   envelopeDigest: Buffer
   disposition: string
+  kept: ReturnType<typeof keptFields>
 }
 
 type RetainedQuestionRow = {
@@ -150,7 +157,7 @@ async function shownProposals(
         id: row.id,
         attemptId: row.attemptId,
         subjectId: value.subject_id,
-        kind: value.schema_version,
+        kinds: outputKinds(value),
         row,
       }
     })
@@ -196,6 +203,7 @@ async function proposalsByJob(
         envelopeBytes: row.envelope_bytes,
         envelopeDigest: row.envelope_digest,
         disposition: row.disposition,
+        kept: keptFields(row),
       })
       grouped.set(row.job_id, list)
     }
@@ -280,6 +288,7 @@ async function projectProposalsForJob(
       ...(row.categoryCheck ? { category_check: row.categoryCheck } : {}),
       ...(row.tagChecks ? { tag_checks: row.tagChecks } : {}),
       ...(state ? { currentness: state } : {}),
+      ...row.kept,
     })
   }
   return projected

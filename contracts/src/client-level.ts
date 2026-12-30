@@ -12,13 +12,14 @@
  * unknown step goes on; level 14 sends the name a company part's company was filled in from;
  * level 15 reads whether a batch can ask for a purchase order in a connection check's reply;
  * level 16 takes the answer to a retried media edit, dismissal or instruction as the batch by then,
- * which can hold later changes, not as what that write made.
+ * which can hold later changes, not as what that write made;
+ * level 17 says whether a round attaches the batch's photos and documents to its order.
  *
  * `contracts/tests/fixtures/client-write-levels.json` records each level with a digest of what
  * writes accept and answer. A new level needs an entry there, and the test beside this file fails
  * when that contract changes without one.
  */
-export const CLIENT_LEVEL = 16
+export const CLIENT_LEVEL = 17
 export const CLIENT_LEVEL_HEADER = 'x-intake-client-level'
 /**
  * The read contract a browser build speaks, sent with every request. An older build validates
@@ -54,9 +55,11 @@ export const CLIENT_LEVEL_HEADER = 'x-intake-client-level'
  * level 25 reads whether a batch can ask for a purchase order, and what a round last read of its order;
  * level 26 reads the identity revision a question was asked under and how its session closed it, that
  * a lot's identity changed before an answer, and what a session is told while one changes;
- * level 27 reads the tags Research suggests for a Part.
+ * level 27 reads the tags Research suggests for a Part;
+ * level 28 reads the zip of a batch's files its order can get, and what became of it;
+ * level 29 reads the output one was kept from, the identity it was kept under and what was patched.
  */
-export const READ_LEVEL = 27
+export const READ_LEVEL = 29
 export const READ_LEVEL_HEADER = 'x-intake-read-level'
 /**
  * The database history a response came from, or `none` without a database. A browser sends back

@@ -227,18 +227,21 @@ export function selectBatchProposalImages(client: PoolClient, batchId: string) {
   )
 }
 
+/** Whether the newest stage output the attempt published for the lot still holds. */
 export function selectInForceLotProposal(client: PoolClient, attemptId: string, lotId: string) {
   return client.query(
-    `SELECT 1 FROM public.processing_proposal p
-     WHERE p.attempt_id=$1
-       AND convert_from(p.value_bytes,'UTF8')::jsonb->>'subject_id'=$2::text
-       AND convert_from(p.value_bytes,'UTF8')::jsonb->>'schema_version' = ANY($3::text[])
-       AND NOT EXISTS (SELECT 1 FROM public.processing_proposal_stale s WHERE s.proposal_id=p.id)
+    `SELECT 1 FROM (
+       SELECT p.id FROM public.processing_proposal p
+       JOIN public.processing_message msg ON msg.id=p.message_id
+       WHERE p.attempt_id=$1
+         AND convert_from(p.value_bytes,'UTF8')::jsonb->>'subject_id'=$2::text
+         AND convert_from(p.value_bytes,'UTF8')::jsonb->>'schema_version' = ANY($3::text[])
+       ORDER BY msg.sequence DESC, p.id DESC LIMIT 1) newest
+     WHERE NOT EXISTS (SELECT 1 FROM public.processing_proposal_stale s WHERE s.proposal_id=newest.id)
        AND EXISTS (SELECT 1 FROM public.processing_proposal_match pm
                    JOIN public.processing_match m ON m.lot_id=pm.lot_id
-                   WHERE pm.proposal_id=p.id AND pm.outcome_revision=m.outcome_revision
-                     AND pm.identity_revision=m.identity_revision)
-     LIMIT 1`,
+                   WHERE pm.proposal_id=newest.id AND pm.outcome_revision=m.outcome_revision
+                     AND pm.identity_revision=m.identity_revision)`,
     [attemptId, lotId, ['research/1', 'images/1']],
   )
 }
@@ -276,6 +279,7 @@ export function selectProposalAttemptId(client: PoolClient, proposalId: string) 
 }
 
 interface LotProposalRow {
+  id: string
   value_bytes: Buffer
   value_digest: Buffer
   stale: boolean
@@ -288,7 +292,7 @@ export function selectLotProposals(
   facts: { outcome_revision: string; identity_revision: string },
 ) {
   return client.query<LotProposalRow>(
-    `SELECT p.value_bytes, p.value_digest, st.proposal_id IS NOT NULL AS stale
+    `SELECT p.id, p.value_bytes, p.value_digest, st.proposal_id IS NOT NULL AS stale
      FROM public.processing_proposal p
      JOIN public.processing_proposal_match pm ON pm.proposal_id = p.id
      JOIN public.processing_message m ON m.id = p.message_id
@@ -305,7 +309,7 @@ export function selectLotProposals(
 /** A lot's proposals under its outcome and identity as Match has them now, as above. */
 export function selectCurrentLotProposals(client: PoolClient, lotId: string) {
   return client.query<LotProposalRow>(
-    `SELECT p.value_bytes, p.value_digest, st.proposal_id IS NOT NULL AS stale
+    `SELECT p.id, p.value_bytes, p.value_digest, st.proposal_id IS NOT NULL AS stale
      FROM public.processing_proposal p
      JOIN public.processing_proposal_match pm ON pm.proposal_id = p.id
      JOIN public.processing_match current ON current.lot_id = pm.lot_id

@@ -229,16 +229,22 @@ export function selectProposalsByJob(client: PoolClient, chunk: string[]) {
     envelope_bytes: Buffer
     envelope_digest: Buffer
     disposition: string
+    kept_from: string | null
+    kept_under: string | null
+    patch_bytes: Buffer | null
   }>(
     `SELECT p.id, p.attempt_id, p.message_id, p.value_bytes, p.value_digest, p.category_check,
             p.tag_checks, member.job_id, a.command_id, i.id AS input_id, i.manifest_digest,
-            m.envelope_bytes, m.envelope_digest, m.disposition
+            m.envelope_bytes, m.envelope_digest, m.disposition,
+            k.kept_from, pm.identity_revision::text AS kept_under, k.patch_bytes
        FROM public.processing_proposal p
        JOIN public.processing_attempt a ON a.id = p.attempt_id
        JOIN public.processing_attempt_lot member
          ON member.attempt_id = a.id AND member.job_id = public.processing_proposal_job(p.id)
        JOIN public.processing_input i ON i.id = member.input_id
        JOIN public.processing_message m ON m.id = p.message_id
+       LEFT JOIN public.processing_proposal_kept k ON k.proposal_id = p.id
+       LEFT JOIN public.processing_proposal_match pm ON pm.proposal_id = k.proposal_id
       WHERE member.job_id = ANY($1::uuid[])
       ORDER BY member.job_id, ${NEWEST_FOR_LOT}`,
     [chunk],
