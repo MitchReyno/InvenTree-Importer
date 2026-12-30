@@ -206,6 +206,8 @@ test('a start with no answer is repeated as it was sent once the batch has moved
   await waitFor(() => expectAvailable(queue))
   await user.click(queue)
   await waitFor(() => expect(client.start).toHaveBeenCalledTimes(1))
+  // What it repeats stays chosen until it is answered.
+  await waitFor(() => expect(screen.getByRole('checkbox', { name: 'Packet A' })).toBeDisabled())
 
   client.read.mockResolvedValue({ ...snapshot, capture_revision: '9' })
   rerender(
@@ -229,6 +231,7 @@ test('a start with no answer is repeated as it was sent once the batch has moved
 
   // Refused, so it was never taken: the next press is a new start on the batch as it is.
   await waitFor(() => expectAvailable(queue))
+  expect(screen.getByRole('checkbox', { name: 'Packet A' })).toBeEnabled()
   await user.click(queue)
   await waitFor(() => expect(client.start).toHaveBeenCalledTimes(3))
   expect(client.start.mock.calls[2][1]).toMatchObject({ expected_capture_revision: '9' })
@@ -492,7 +495,9 @@ test('a start blocked by an update says so, unless an earlier send of it got no 
     await waitFor(() => expect(client.start).toHaveBeenCalledTimes(index + 1))
     expect(await screen.findByText(said)).toBeVisible()
   }
-  expect(new Set(client.start.mock.calls.map((call) => call[2])).size).toBe(1)
+  // The first was never sent, so only the sends after it repeat one key.
+  const keys = client.start.mock.calls.map((call) => call[2])
+  expect(new Set(keys.slice(1)).size).toBe(1)
 })
 
 test('a first visit shows the Processing skeleton, not a reading line', async () => {

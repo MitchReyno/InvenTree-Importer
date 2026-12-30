@@ -46,10 +46,10 @@ afterEach(() => sessionStorage.clear())
  * change raises the batch's revision and its event sequence, and the operator review names the
  * same revision (`lockCaptureForEdit` in `intake-server/src/capture/capture.service.ts`).
  */
-function mount(tab = 'processing/overview') {
+function mount(tab = 'processing/overview', start: CaptureSnapshotDto = batch) {
   history.replaceState(null, '', `#${batchId}/${tab}`)
   const cache = createServerQueryClient()
-  let current: CaptureSnapshotDto = batch
+  let current = start
   let review: OperatorReviewDto = operatorReview
 
   const change = (next: (read: CaptureSnapshotDto) => CaptureSnapshotDto) => {
@@ -76,16 +76,19 @@ function mount(tab = 'processing/overview') {
     chat: vi.fn(),
   } as unknown as ProcessingClient
 
-  render(
+  const manual = manualClient()
+
+  const page = (route: string) => (
     <Batch
       id={batchId}
-      route={`${batchId}/${tab}`}
+      route={`${batchId}/${route}`}
       client={client as unknown as Client}
-      manual={manualClient()}
+      manual={manual}
       onDirtyChange={vi.fn()}
-    />,
-    { cache, clients: { operator, processing } },
+    />
   )
+
+  const view = render(page(tab), { cache, clients: { operator, processing } })
 
   const readAgain = (resource: string) =>
     act(async () => {
@@ -97,7 +100,8 @@ function mount(tab = 'processing/overview') {
     operator,
     readAgain,
     saved: () => current,
-    archives: () => change((read) => ({ ...read, archived: true })),
+    show: (route: string) => view.rerender(page(route)),
+    resumes: () => change((read) => ({ ...read, archived: false })),
     addLotUnread,
     async agentAddsLot({ waitForCapture = true } = {}) {
       addLotUnread()
@@ -260,16 +264,16 @@ test('a newer batch waits for a save with no answer, which is sent again as it w
 
 test('a save whose reply lands after a newer read leaves the newer batch to follow', async () => {
   const user = userEvent.setup()
-  const page = mount()
+  const page = mount('processing/overview', { ...batch, archived: true })
   const reply = deferred<CaptureSnapshotDto>()
   page.client.edit.mockReturnValueOnce(reply.promise)
-  await user.click(await screen.findByRole('button', { name: 'Archive batch' }))
-  const archived = page.archives()
+  await user.click(await screen.findByRole('button', { name: 'Resume archived batch' }))
+  const resumed = page.resumes()
   await page.agentAddsLot()
 
-  await act(async () => reply.resolve(archived))
+  await act(async () => reply.resolve(resumed))
   expect((await lots(4)).length).toBeGreaterThan(0)
-  expect(screen.getByRole('button', { name: 'Resume archived batch' })).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Archive batch' })).toBeVisible()
   await waitFor(() => expect(banner()).not.toBeInTheDocument())
 })
 
@@ -329,4 +333,23 @@ test('Capture gives no count for a photo of a split lot until the review says wh
   await act(async () => review.resolve(operatorReview))
   expect((await screen.findAllByText(/\b1 lot\b/)).length).toBeGreaterThan(0)
   expect(operatorReview.retired_lots[0].successor_lot_ids).toEqual([d])
+})
+
+test('a read that recovers after a move to Processing leaves its drawer open', async () => {
+  const user = userEvent.setup()
+  const page = mount('review/records')
+  await screen.findByRole('button', { name: 'Archive batch' })
+  const read = deferred<CaptureSnapshotDto>()
+  page.client.read.mockRejectedValueOnce(new Error('offline')).mockReturnValueOnce(read.promise)
+  await page.readAgain('capture')
+  await user.click(await screen.findByRole('button', { name: 'Try now' }))
+
+  page.show('processing/research')
+  await user.click(await screen.findByRole('button', { name: /^Open session: Research/ }))
+  const drawer = screen.getByRole('dialog', { name: /^Research/ })
+  page.addLotUnread()
+  await act(async () => read.resolve(page.saved()))
+  await page.readAgain('operator-review')
+  expect((await lots(4)).length).toBeGreaterThan(0)
+  expect(drawer).toBeInTheDocument()
 })

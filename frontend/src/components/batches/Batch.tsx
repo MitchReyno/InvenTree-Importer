@@ -150,6 +150,11 @@ export function Batch({
   const batchRoute = parsed.kind === 'route' ? parsed.route : null
   const legacySubject = parsed.kind === 'route' ? parsed.legacySubject : undefined
   const processingSelected = batchRoute?.tab === 'processing' && processing !== undefined
+  // The open tab, as a handler reads it after awaiting a read.
+  const onProcessing = useRef(processingSelected)
+  useEffect(() => {
+    onProcessing.current = processingSelected
+  }, [processingSelected])
   const stage = manualStage(batchRoute)
 
   // Old links move to their new routes; the navigation guard still blocks this with a dirty draft.
@@ -638,17 +643,13 @@ export function Batch({
     }
     try {
       const value = await readSavedValues(mountSignal(), { joinRunning: true })
-      // Drafts keep their pinned revision; their saves meet the usual conflict checks. Values at
-      // the revision shown change nothing, so the workspaces aren't remounted for them. An
+      // Drafts keep their pinned revision; their saves meet the usual conflict checks. An
       // unconfirmed save can only be retried on the batch it was sent for.
       const held = dirtyNow.current || editPending.current || editIntent.current !== null
-      if (held || value.revision === shownRevision.current) {
+      if (held || !isNewer(value, { revision: shownRevision.current ?? '0' })) {
         return
       }
-      if (processingSelected) {
-        if (!isNewer(value, { revision: shownRevision.current ?? '0' })) {
-          return
-        }
+      if (onProcessing.current) {
         followBatch(value, Date.now())
         setCurrent(null)
         setError('')

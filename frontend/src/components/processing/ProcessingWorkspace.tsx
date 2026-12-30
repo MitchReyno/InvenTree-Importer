@@ -389,12 +389,11 @@ export function ProcessingWorkspace({
     savedUnread !== null && freshReads(queryClient).lastReadOrder(queryKey) === savedUnread.lastRead
   const mountSignal = useMountSignal()
   const [selected, setSelected] = useState<string[]>([])
-  const [startUnanswered, setStartUnanswered] = useState(false)
-  const startSubmission = useRef<{
-    selected: string[]
+  // A start that got no answer may have been taken, so it is repeated exactly as it was sent, and
+  // its lots stay chosen until it is answered.
+  const [unansweredStart, setUnansweredStart] = useState<{
     input: ProcessingStartDto
     key: string
-    unanswered: boolean
   } | null>(null)
   // Pins the first exact question/context read for this URL, during render so no frame shows it
   // as unavailable. Polling cannot substitute another; warm cache data cannot establish one.
@@ -608,39 +607,28 @@ export function ProcessingWorkspace({
   }
 
   function start() {
-    const input: ProcessingStartDto = {
-      schema_version: 'bench-intake-processing/1',
-      expected_capture_revision: batch.revision,
-      subject_ids: startable,
-      stages: ['research', 'images'],
+    const unanswered = unansweredStart !== null
+    const { input, key } = unansweredStart ?? {
+      input: {
+        schema_version: 'bench-intake-processing/1',
+        expected_capture_revision: batch.revision,
+        subject_ids: startable,
+        stages: ['research', 'images'],
+      } satisfies ProcessingStartDto,
+      key: crypto.randomUUID(),
     }
-    const earlier = startSubmission.current
-    // One that got no answer may have been taken, so the same selection repeats it as it was sent,
-    // even once the batch has moved on or a lot of it was retired.
-    const repeats = earlier?.unanswered
-      ? JSON.stringify(earlier.selected) === JSON.stringify(selected)
-      : JSON.stringify(earlier?.input) === JSON.stringify(input)
-    if (!repeats) {
-      if (!startable.length) {
-        return
-      }
-      startSubmission.current = { selected, input, key: crypto.randomUUID(), unanswered: false }
-    }
-    const submission = startSubmission.current!
 
     const send = async () => {
       try {
-        await client.start(batch.id, submission.input, submission.key)
-        startSubmission.current = null
-        setStartUnanswered(false)
+        await client.start(batch.id, input, key)
+        setUnansweredStart(null)
       } catch (failure) {
-        submission.unanswered = outcomeUnknown(failure, submission.unanswered)
-        setStartUnanswered(submission.unanswered)
+        setUnansweredStart(outcomeUnknown(failure, unanswered) ? { input, key } : null)
         throw failure
       }
     }
 
-    void perform(send, { unanswered: submission.unanswered }).catch(() => {})
+    void perform(send, { unanswered }).catch(() => {})
   }
 
   /**
@@ -1209,6 +1197,7 @@ export function ProcessingWorkspace({
             <input
               type="checkbox"
               checked={selected.includes(subject.id)}
+              disabled={unansweredStart !== null}
               onChange={() =>
                 setSelected((previous) =>
                   previous.includes(subject.id)
@@ -1226,7 +1215,7 @@ export function ProcessingWorkspace({
           disabled={
             !waitReason &&
             (runnerDisabled ||
-              !(startUnanswered ? selected : startable).length ||
+              (!startable.length && !unansweredStart) ||
               snapshot.capture_revision !== batch.revision)
           }
           reasonDisplay="quiet"
