@@ -24,6 +24,7 @@ import {
 } from '#/execution/effects/state-rules.ts'
 import type { ManualConfig } from './authority.service.ts'
 import { plannedKeys, type PlannedKey } from './earlier-rounds.service.ts'
+import { lastLook, recordOutcome, type LastLook } from './last-look.service.ts'
 import { readableRunIds } from './run-access.service.ts'
 import { selectRoundNumbers } from './runs.repository.ts'
 
@@ -75,10 +76,13 @@ function stepFacts(plan: EffectsPlan, states: readonly SupportedState[], state: 
   }
 }
 
-function lotRound({ plan, states, state, live, outcome }: Claim, round: Round): LotRoundDto {
-  const found = state && isEffectsPlan(plan) ? stepFacts(plan, states, state) : { outcome }
-  // InvenTree deletes a Part's stock with it.
-  const facts = state?.parentDeleted ? { ...found, outcome: 'gone' as const } : found
+function lotRound(claim: Claim, round: Round, look: LastLook): LotRoundDto {
+  const { plan, states, live, outcome } = claim
+  const state = claim.state && look(claim, claim.state)
+  const facts =
+    state && isEffectsPlan(plan)
+      ? { ...stepFacts(plan, states, state), outcome: recordOutcome(state) }
+      : { outcome }
   const item = state?.remotePks.length === 1 ? { stock_item: state.remotePks[0] } : {}
   return { ...round.ref, ...facts, live, ...item }
 }
@@ -95,10 +99,14 @@ export async function lotRounds(
     reader,
     last.map(([, { runId }]) => runId),
   )
+  const look = await lastLook(
+    client,
+    last.map(([, claim]) => claim),
+  )
   return new Map(
     last.flatMap(([key, claim]) => {
       const round = rounds.get(claim.runId)
-      return round ? [[key, lotRound(claim, round)] as const] : []
+      return round ? [[key, lotRound(claim, round, look)] as const] : []
     }),
   )
 }
@@ -169,6 +177,8 @@ export async function batchLotRounds(
     config,
     claims.map(({ runId }) => runId),
   )
+  const live = [...chains.values()].flatMap((chain) => chain.live ?? [])
+  const look = await lastLook(client, live)
   const claimed = lots.filter((lot) => chains.has(lot.contribution_key))
   const confirmed = await confirmationTimes(
     client,
@@ -214,7 +224,7 @@ export async function batchLotRounds(
     return {
       lot_id: lot.id,
       approved: Boolean(chain.live),
-      claimed_by: chain.live && round ? lotRound(chain.live, round) : null,
+      claimed_by: chain.live && round ? lotRound(chain.live, round, look) : null,
       steps: stepsOf(lot.id, chain),
     }
   })

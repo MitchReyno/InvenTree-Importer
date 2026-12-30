@@ -44,6 +44,7 @@ export const CI_COUNTS = {
   'intake/examine-lead-evidence': 4,
   'intake/header-questions': 2,
   'intake/record-files-pass': 8,
+  'intake/last-found-deleted': 200,
   'intake/released-rounds': 2,
   'intake/stale-amendments': 4,
   'intake/kept-reads': 3000,
