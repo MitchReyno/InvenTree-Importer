@@ -20,7 +20,7 @@ export function attentionReader(
 ) {
   return (batchId: string): Promise<BatchAttentionDto> =>
     readTransaction(pool, async (client) => {
-      // Before the first read: later projections are given answers read under this search path.
+      // Set before the first read: setting it later forgets what was read.
       await prepareMediaTransaction(client)
       const review = await operatorReview(client, manualConfig, batchId)
       const manual = await manualWorkspace(client, manualConfig, batchId)

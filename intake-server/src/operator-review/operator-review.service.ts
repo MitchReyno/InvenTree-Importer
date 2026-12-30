@@ -14,6 +14,7 @@ import {
 } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
 import { readTransaction } from '#/db/read-transaction.ts'
+import { prepareMediaTransaction } from '#/media/transaction.ts'
 import { idempotent, type CommandScope } from '#/db/authority.ts'
 import {
   lockCaptureForOperatorCommand,
@@ -239,7 +240,11 @@ export function operatorReviewService(pool: Pool, config: ManualConfig) {
 
   return {
     read(batchId: string): Promise<OperatorReviewDto> {
-      return readTransaction(pool, (client) => operatorReview(client, config, batchId))
+      return readTransaction(pool, async (client) => {
+        // Set before the first read: setting it later forgets what was read.
+        await prepareMediaTransaction(client)
+        return operatorReview(client, config, batchId)
+      })
     },
 
     dismiss(batchId: string, key: string, input: IssueDispositionDto) {

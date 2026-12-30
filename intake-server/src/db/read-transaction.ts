@@ -5,11 +5,17 @@ import { transaction } from './database.ts'
 const NOT_KEPT =
   /\b(clock_timestamp|statement_timestamp|timeofday|random|gen_random_uuid|nextval|set_config|current_setting|pg_\w*lock\w*|pg_stat_\w+)\b/i
 
+/** Marks a place to roll back to, or drops one: no answer or setting changes. */
+const MARKS_SAVEPOINT = /^(SAVEPOINT|RELEASE)\b/i
+
 /**
  * Runs `work` in a repeatable-read, read-only transaction that asks PostgreSQL each question once.
  * The snapshot can't change and nothing can write to it, so a statement run again with the same
  * values would get the answer it got before; it is given that answer instead. Checks shared with
  * commands then stay as they are, and only a read of many lots skips their repeats.
+ *
+ * Any statement that isn't a plain read (a setting, a lock, a write or a rollback) can change what
+ * a later one answers, as `search_path` does, so everything kept is forgotten when one is sent.
  */
 export function readTransaction<T>(
   pool: Pool,
@@ -26,15 +32,30 @@ type Ask = (statement: string | QueryConfig, values?: unknown[]) => Promise<Quer
 /** The client, keeping each answer it reads for the next time it is asked. */
 function askingOnce(client: PoolClient): PoolClient {
   const answers = new Map<string, Promise<QueryResult>>()
-  // The last `SET LOCAL`, which is still in force until another one or a rollback to a savepoint.
-  let setting: { text: string; result: QueryResult } | undefined
+  // The last `SET LOCAL`, in force until something that isn't a plain read may change it.
+  let setting: { text: string; result: Promise<QueryResult> } | undefined
+
+  const forget = () => {
+    answers.clear()
+    setting = undefined
+  }
 
   const set = async (text: string) => {
-    if (setting?.text !== text) {
-      setting = undefined
-      setting = { text, result: await client.query(text) }
+    if (setting?.text === text) {
+      return setting.result
     }
-    return setting.result
+    forget()
+    // Recorded as it is sent, so of two sent together the later is the one in force.
+    const made = { text, result: client.query(text) }
+    setting = made
+    try {
+      return await made.result
+    } catch (error) {
+      if (setting === made) {
+        setting = undefined
+      }
+      throw error
+    }
   }
 
   const ask: Ask = async (statement, values) => {
@@ -44,11 +65,11 @@ function askingOnce(client: PoolClient): PoolClient {
     if (/^SET LOCAL\b/i.test(text)) {
       return set(text)
     }
-    if (/^ROLLBACK\b/i.test(text)) {
-      setting = undefined
-    }
     const key = questionKey(statement, values)
     if (key === undefined) {
+      if (!MARKS_SAVEPOINT.test(text)) {
+        forget()
+      }
       return send()
     }
     const answer = answers.get(key) ?? send()

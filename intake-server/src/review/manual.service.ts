@@ -9,6 +9,7 @@ import {
 } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
 import { readTransaction } from '#/db/read-transaction.ts'
+import { prepareMediaTransaction } from '#/media/transaction.ts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import { partSpecReferences } from '#/capture/part-spec.ts'
 import { canonical } from '@invimport/contracts/json'
@@ -227,7 +228,11 @@ export function manualService(
       })
     },
     workspace(batchId: string): Promise<ManualWorkspaceDto> {
-      return readTransaction(pool, (client) => manualWorkspace(client, config, batchId))
+      return readTransaction(pool, async (client) => {
+        // Set before the first read: setting it later forgets what was read.
+        await prepareMediaTransaction(client)
+        return manualWorkspace(client, config, batchId)
+      })
     },
   }
 }

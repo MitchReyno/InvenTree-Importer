@@ -11,6 +11,7 @@ import {
   type SessionOutboxItemDto,
 } from '@invimport/contracts'
 import { readTransaction } from '#/db/read-transaction.ts'
+import { prepareMediaTransaction } from '#/media/transaction.ts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { fail } from '#/processing/model.ts'
@@ -352,6 +353,8 @@ export async function readSessionHistory(
 ): Promise<SessionHistoryDto> {
   const before = options.before === undefined ? undefined : decodeHistoryCursor(options.before)
   return readTransaction(pool, async (client) => {
+    // Set before the first read: setting it later forgets what was read.
+    await prepareMediaTransaction(client)
     const job = await scopedSessionJob(client, config, batchId, jobId)
     const { snapshot } = await captureInTransaction(client, config, batchId)
     const read = await historyAttempts(client, config, job)
