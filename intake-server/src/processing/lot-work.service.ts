@@ -24,13 +24,14 @@ import {
   updateJobClaimed,
   updateUnclaimedJobEnded,
   updateDetachedJobSuperseded,
+  updateFinishedJobFailed,
   updateLeavingJobState,
   updateJobUnclaimed,
 } from './jobs/lot-jobs.repository.ts'
 import { lockJobWithInput, selectLotInputPins } from './inputs.repository.ts'
 import { selectInForceLotProposal } from './proposals.repository.ts'
-import { selectPreviousMembershipFailed } from './attempts/attempt-lots.repository.ts'
-import { MembershipEnd, UnclaimedEnd } from './model.ts'
+import { selectPreviousGroupFailed } from './attempts/attempt-lots.repository.ts'
+import { MembershipEnd, UnclaimedEnd, type LotMember } from './model.ts'
 
 /**
  * The state machine of a Research or Images lot job (Mitch's decision, 2026-12-01). Every
@@ -41,7 +42,8 @@ import { MembershipEnd, UnclaimedEnd } from './model.ts'
  * - release, finish, cancel, fail: the lot leaves the group holding it, which goes on with its
  *   other lots;
  * - end: an unclaimed entry ends (superseded, cancelled or failed) without ever running;
- * - requeue: a released or failed lot waits unclaimed again, under a new generation.
+ * - requeue: a released or failed lot, or a finished one a notice reached after its group failed,
+ *   waits unclaimed again, under a new generation.
  *
  * A transition that names a generation applies only while the job still has it, so an effect
  * decided on one queue entry never changes a newer one.
@@ -241,39 +243,70 @@ export async function settleFailedGroup(
   }
   for (const member of await attemptMembers(client, attemptId)) {
     if (await finishedIn(client, attemptId, member.lotId)) {
-      // TODO(#1604): no session is left to read a notice the lot has or gets later.
+      // A notice it hasn't read, or gets later, starts it again (`restartFinishedLot`).
       await leaveGroup(client, group, member.jobId, 'finished', 'ready', { tell: false })
       continue
     }
-    const failedBefore = await previousMembershipFailed(client, member.jobId, attemptId)
+    const failedBefore = await previousGroupFailed(client, member.jobId, attemptId)
     await leaveGroup(client, group, member.jobId, 'failed', 'failed', { tell: false })
-    if (failedBefore) {
-      continue
-    }
-    const job = await lockJobWithInput(client, member.jobId, attemptId, member.inputId)
-    const row = job.rows[0]
-    if (row) {
-      const input = decodeSessionInput(row.manifest_bytes, row.manifest_digest)
-      const retryMatch = await effectiveMatch(
-        client,
-        attemptId,
-        'match' in input ? input.match : undefined,
-        member.lotId,
-      )
-      await queueLotWork(
-        client,
-        config,
-        row.batch_id,
-        { id: member.jobId, subject_id: row.subject_id, stage: row.stage },
-        {
-          requeue: true,
-          why: 'failed',
-          retryMatch,
-          step: { kept: input.stage_instructions ?? null },
-        },
-      )
+    if (!failedBefore) {
+      await requeueFailedLot(client, config, attemptId, member)
     }
   }
+}
+
+/**
+ * Starts a lot again that its failed group had finished, because an unread notice has no session
+ * to go to: the lot's next one reads it first. The same limit as unfinished work, so notices to a
+ * lot whose sessions keep failing never start sessions without end: when its group before this
+ * one failed too, finished or not, it is Failed until Start fresh, and keeps its output.
+ */
+export async function restartFinishedLot(
+  client: PoolClient,
+  config: ProcessingConfig,
+  attemptId: string,
+  member: FailedMember,
+) {
+  if (await previousGroupFailed(client, member.jobId, attemptId, { finished: true })) {
+    await updateFinishedJobFailed(client, member.jobId, attemptId, 'failed')
+    return
+  }
+  await requeueFailedLot(client, config, attemptId, member)
+}
+
+type FailedMember = Pick<LotMember, 'jobId' | 'lotId' | 'inputId'>
+
+/** Queues a failed group's lot again, in the mode it worked in and with its input's step text. */
+async function requeueFailedLot(
+  client: PoolClient,
+  config: ProcessingConfig,
+  attemptId: string,
+  member: FailedMember,
+) {
+  const job = await lockJobWithInput(client, member.jobId, attemptId, member.inputId)
+  const row = job.rows[0]
+  if (!row) {
+    return
+  }
+  const input = decodeSessionInput(row.manifest_bytes, row.manifest_digest)
+  const retryMatch = await effectiveMatch(
+    client,
+    attemptId,
+    'match' in input ? input.match : undefined,
+    member.lotId,
+  )
+  await queueLotWork(
+    client,
+    config,
+    row.batch_id,
+    { id: member.jobId, subject_id: row.subject_id, stage: row.stage },
+    {
+      requeue: true,
+      why: 'failed',
+      retryMatch,
+      step: { kept: input.stage_instructions ?? null },
+    },
+  )
 }
 
 /**
@@ -295,10 +328,15 @@ export async function finishedIn(client: PoolClient, attemptId: string, lotId: s
 }
 
 /**
- * Whether the lot's previous membership ended in a failure its requeue already answered. A Start
- * fresh since then queued it under a newer generation, which earns it a retry again.
+ * Whether the lot's previous group failed before finishing it, or with `finished` even after. A
+ * Start fresh since then queued it under a newer generation, which earns it a retry again.
  */
-async function previousMembershipFailed(client: PoolClient, jobId: string, attemptId: string) {
-  const rows = await selectPreviousMembershipFailed(client, jobId, attemptId)
+async function previousGroupFailed(
+  client: PoolClient,
+  jobId: string,
+  attemptId: string,
+  { finished = false }: { finished?: boolean } = {},
+) {
+  const rows = await selectPreviousGroupFailed(client, jobId, attemptId, finished)
   return (rows.rowCount ?? 0) > 0
 }

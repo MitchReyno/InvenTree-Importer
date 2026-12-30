@@ -1,11 +1,13 @@
 import type { CategoryCheckDto, ProcessingQuestionDto } from '@invimport/contracts'
-import { and, eq, inArray } from 'drizzle-orm'
+import { and, eq, inArray, sql } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { commands } from '#/db/schema.ts'
+import { wakingInboxItem } from '#/agents/tools/inbox.repository.ts'
 import { RELIED_FIELDS } from './attempt-currentness.repository.ts'
 import type {
   ImagesProposalRow,
+  LotGroupStage,
   LotMember,
   ProposalCurrentnessFacts,
   QueuedLot,
@@ -138,6 +140,48 @@ export function selectFailedGroups(
          AND b.actor_id=$1 AND b.target_id=$2 AND b.target_context_id=$3
        ORDER BY 1 LIMIT $4`,
     [configActorId, configTargetId, configTargetContextId, pairsPerPass],
+  )
+}
+
+/**
+ * The lots a failed group had finished that have an unread notice which would wake a session: no
+ * message to that session alone, which only Start fresh moves on. With `jobId`, that lot alone.
+ */
+export function selectNoticedFinishedLots(
+  client: Pool | PoolClient,
+  binding: { actorId: string; targetId: string; targetContextId: string },
+  jobId: string | null = null,
+) {
+  return executeDatabaseQuery(
+    queryDatabase(client).execute<{
+      job_id: string
+      batch_id: string
+      lot_id: string
+      stage: LotGroupStage
+      attempt_id: string
+      input_id: string
+    }>(
+      sql`SELECT j.id AS job_id, j.batch_id, j.subject_id AS lot_id, j.stage, a.id AS attempt_id,
+       m.input_id
+     FROM public.processing_job j
+     JOIN public.processing_attempt a ON a.id=j.current_attempt_id
+     JOIN public.processing_attempt_lot m ON m.attempt_id=a.id AND m.job_id=j.id
+     JOIN public.capture_batch b ON b.id=j.batch_id
+     WHERE j.state='ready' AND j.stage IN ('research','images')
+       AND a.state='failed' AND m.state='finished'
+       AND (${jobId}::uuid IS NULL OR j.id=${jobId}::uuid)
+       AND b.actor_id=${binding.actorId}::uuid AND b.target_id=${binding.targetId}::uuid
+       AND b.target_context_id=${binding.targetContextId} AND NOT b.archived
+       AND NOT EXISTS (SELECT 1 FROM public.agent_batch_pause p WHERE p.batch_id=j.batch_id)
+       AND EXISTS (
+         SELECT 1 FROM public.agent_session_inbox x
+         LEFT JOIN public.agent_session_cursor k ON k.session_lineage_id=x.session_lineage_id
+         WHERE x.session_lineage_id=j.id AND x.seq > COALESCE(k.acked_seq,0)
+           AND x.expected_attempt_id IS NULL
+           AND NOT EXISTS (SELECT 1 FROM public.agent_session_inbox_withdrawal w WHERE w.item_id=x.id)
+           AND ${wakingInboxItem(sql.raw('x'))})
+     ORDER BY j.id`,
+    ),
   )
 }
 

@@ -190,7 +190,7 @@ export function fakeLotWork({
           return ids.map((id) => ({ id }))
         },
       },
-      // `selectPreviousMembershipFailed`
+      // `selectPreviousGroupFailed`
       {
         match: 'm.joined_at = (SELECT max(x.joined_at)',
         reply: ([id]) => (failedBefore.has(id) ? [{}] : []),
@@ -319,6 +319,14 @@ export function fakeLotWork({
               (row) =>
                 !ended.includes(String(row.state)) || (row.state === 'failed' && state === 'ready'),
             )
+            .map((row) => bump(row, { state })),
+      },
+      // `updateFinishedJobFailed`
+      {
+        match: "WHERE id=$1 AND current_attempt_id=$2 AND state='ready'",
+        reply: ([id, attempt, state]) =>
+          fake
+            .find('processing_job', { id, current_attempt_id: attempt, state: 'ready' })
             .map((row) => bump(row, { state })),
       },
       // `selectLotReaders`, of which only the queue entry a lot waits in is read here

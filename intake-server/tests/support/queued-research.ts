@@ -98,7 +98,11 @@ export function claimPass(fixture: Fixture, pacing: LotClaimPacing) {
   return claimLotGroups(
     fixture.writer.pool,
     fixture.config,
-    { settle: { ...runs.settle, failed }, claim: { ...runs.claim, failed } },
+    {
+      settle: { ...runs.settle, failed },
+      claim: { ...runs.claim, failed },
+      restart: { ...runs.restart, failed },
+    },
     pacing,
   )
 }

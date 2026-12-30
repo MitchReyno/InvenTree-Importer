@@ -91,6 +91,8 @@ export function fakeLotClaim({
     slots: 1,
     /** Examine's identities that went stale. */
     stale: [] as unknown[],
+    /** Jobs with an unread notice that would wake a session. */
+    noticed: new Set<unknown>(),
   }
   /** The identities Examine gave, by proposal. */
   const examined = new Map<unknown, Buffer>()
@@ -161,6 +163,30 @@ export function fakeLotClaim({
                 .some(({ job_id }) => work.job(job_id)!.current_attempt_id === id),
             )
             .map(({ id }) => ({ attempt_id: id, batch_id: BATCH })),
+      },
+      // `selectNoticedFinishedLots`
+      {
+        match: "WHERE j.state='ready' AND j.stage IN ('research','images')",
+        reply: ([only]) =>
+          LOTS.filter(({ job }) => state.noticed.has(job) && (!only || only === job)).flatMap(
+            ({ job, lot }) => {
+              const attempt_id = work.job(job)!.current_attempt_id
+              const [member] = work.find('processing_attempt_lot', { attempt_id, job_id: job })
+              const failed = work.stateOf('processing_attempt', attempt_id) === 'failed'
+              return failed && work.job(job)!.state === 'ready' && member?.state === 'finished'
+                ? [
+                    {
+                      job_id: job,
+                      batch_id: BATCH,
+                      lot_id: lot,
+                      stage: 'research',
+                      attempt_id,
+                      input_id: member.input_id,
+                    },
+                  ]
+                : []
+            },
+          ),
       },
       // `tryLockLotClaim`
       { match: 'pg_try_advisory_xact_lock', reply: () => [{ free: !state.taken }] },

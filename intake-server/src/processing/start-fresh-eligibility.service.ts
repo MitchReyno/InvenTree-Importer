@@ -34,14 +34,22 @@ const REPLACEABLE_STATES: ReadonlySet<string> = new Set([
   'waiting_for_login',
 ])
 
-/** A grouped lot's own membership decides whether it can move to another session. */
+/**
+ * A grouped lot's own membership decides whether it can move to another session. One its group
+ * finished can once that session failed, as nothing else of the group will take the lot up again.
+ */
 export function replaceableSession(
   grouped: boolean,
   membership: string | null,
   session: string | null,
 ) {
   if (grouped) {
-    return membership === 'active' || membership === 'cancelled' || membership === 'failed'
+    return (
+      membership === 'active' ||
+      membership === 'cancelled' ||
+      membership === 'failed' ||
+      (membership === 'finished' && session === 'failed')
+    )
   }
   return session !== null && REPLACEABLE_STATES.has(session)
 }

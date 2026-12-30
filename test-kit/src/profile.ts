@@ -47,6 +47,7 @@ export const CI_COUNTS = {
   'intake/released-rounds': 2,
   'intake/stale-amendments': 4,
   'intake/dropped-finished-work': 4,
+  'intake/finished-lot-notices': 4,
   'test-kit/cleanup-scope': 300,
   'contracts/sources-summary': 300,
   'contracts/confirmed-origins': 200,

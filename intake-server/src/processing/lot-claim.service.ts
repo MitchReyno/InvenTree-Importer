@@ -28,7 +28,8 @@ import {
   type GroupMemberInput,
   type SealedSessionInput,
 } from './sessions/session-attempts.service.ts'
-import { endUnclaimedLot, settleFailedGroup } from './lot-work.service.ts'
+import { endUnclaimedLot, restartFinishedLot, settleFailedGroup } from './lot-work.service.ts'
+import { preclaimRestartRefusal, subjectRetired } from './start-fresh-eligibility.service.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
 import { keyedFailureRun, type KeyedFailureRun } from '#/events/failure-run.ts'
 import {
@@ -42,6 +43,7 @@ import {
   selectLatestMemberInput,
   selectClaimableJobs,
   selectFailedGroups,
+  selectNoticedFinishedLots,
 } from './attempts/attempts.repository.ts'
 import { type LotGroupStage, QueuedLot } from './model.ts'
 
@@ -55,12 +57,19 @@ export class FailedGroupSettleFailed extends IntakeError {
   readonly code = 'failed_group_settle_failed'
 }
 
+/** A finished lot's notice could not start it again; the next pass retries it. */
+export class FinishedLotRestartFailed extends IntakeError {
+  readonly code = 'finished_lot_restart_failed'
+}
+
 /** The claim sweep's failure runs, kept by the session worker across passes. */
 export interface LotClaimRuns {
   /** Keyed by (batch, stage) pair, or `SCAN` for the read of waiting pairs. */
   claim: KeyedFailureRun
   /** Keyed by attempt, or `SCAN` for the read of failed groups. */
   settle: KeyedFailureRun
+  /** Keyed by lot job, or `SCAN` for the read of finished lots with a notice. */
+  restart: KeyedFailureRun
 }
 
 export function lotClaimRuns(): LotClaimRuns {
@@ -72,6 +81,10 @@ export function lotClaimRuns(): LotClaimRuns {
     settle: keyedFailureRun({
       failed: 'failed_group_retrying',
       recovered: 'failed_group_recovered',
+    }),
+    restart: keyedFailureRun({
+      failed: 'finished_lot_retrying',
+      recovered: 'finished_lot_recovered',
     }),
   }
 }
@@ -145,6 +158,7 @@ export async function claimLotGroups(
 ) {
   const profileId = config.profileId
   await settleFailedGroups(writerPool, config, runs.settle)
+  await restartFinishedLots(writerPool, config, runs.restart)
   // Every pair the actor has waiting, so pairs Match holds never keep a ready pair out of a pass.
   let pairs
   try {
@@ -540,6 +554,60 @@ async function settleFailedGroups(
           error: new FailedGroupSettleFailed('failed_group_settle_failed', {
             cause: error,
             context: { batch_id: row.batch_id, attempt_id: row.attempt_id },
+          }),
+        }),
+    )
+  }
+}
+
+/**
+ * Starts each lot again that a failed group had finished and that has an unread notice, whenever
+ * the notice came: before the failed turn, during it or since. Every kind of notice counts that
+ * would wake a session, once it would (`wakingInboxItem`). A lot Match wouldn't let start now is
+ * left as it is until it would.
+ */
+async function restartFinishedLots(
+  writerPool: Pool,
+  config: ProcessingConfig,
+  run: LotClaimRuns['restart'],
+) {
+  let noticed
+  try {
+    noticed = await selectNoticedFinishedLots(writerPool, config)
+  } catch (error) {
+    run.failed(SCAN, {
+      error: new FinishedLotRestartFailed('finished_lot_restart_failed', { cause: error }),
+    })
+    return
+  }
+  run.succeeded(SCAN)
+  for (const { job_id: jobId, batch_id: batchId } of noticed.rows) {
+    const context = { batch_id: batchId, job_id: jobId }
+    await transaction(writerPool, async (client) => {
+      await prepareMediaTransaction(client)
+      const capture = await lockCaptureForInputs(client, config, batchId)
+      // Read again under the lock: Match or another pass may have queued it since.
+      const lot = (await selectNoticedFinishedLots(client, config, jobId)).rows[0]
+      if (
+        !lot ||
+        subjectRetired(capture.snapshot, lot.lot_id) ||
+        (await preclaimRestartRefusal(client, lot.lot_id, lot.stage))
+      ) {
+        return
+      }
+      await restartFinishedLot(client, config, lot.attempt_id, {
+        jobId,
+        lotId: lot.lot_id,
+        inputId: lot.input_id,
+      })
+      await appendEvent(client, capture.streamId, 'processing_changed', { batch_id: batchId })
+    }).then(
+      () => run.succeeded(jobId, context),
+      (error: unknown) =>
+        run.failed(jobId, {
+          error: new FinishedLotRestartFailed('finished_lot_restart_failed', {
+            cause: error,
+            context,
           }),
         }),
     )

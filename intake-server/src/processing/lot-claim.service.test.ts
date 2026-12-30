@@ -269,14 +269,25 @@ describe('lot-claim.service', () => {
     })
   })
 
-  test('a failed group’s unfinished lots go straight into a new one', async (t) => {
-    const { claim, fail, finished, groups, job, members, states, tables } = world(t)
+  /** The lots' group failed, having finished these. */
+  function failedGroup(t: TestContext, done: readonly (typeof LOTS)[0][]) {
+    const fake = world(t)
     for (const [index, { job: id }] of LOTS.entries()) {
-      Object.assign(job(id)!, { current_attempt_id: GROUP.attempt, unclaimed_since: null })
-      Object.assign(tables.processing_attempt_lot![index]!, { state: 'active', ended_at: null })
+      Object.assign(fake.job(id)!, { current_attempt_id: GROUP.attempt, unclaimed_since: null })
+      Object.assign(fake.tables.processing_attempt_lot![index]!, {
+        state: 'active',
+        ended_at: null,
+      })
     }
-    fail()
-    finished.add(SECOND.lot)
+    fake.fail()
+    for (const { lot } of done) {
+      fake.finished.add(lot)
+    }
+    return fake
+  }
+
+  test('a failed group’s unfinished lots go straight into a new one', async (t) => {
+    const { claim, groups, members, states, tables } = failedGroup(t, [SECOND])
 
     assert.strictEqual(await claim(), 1)
 
@@ -288,5 +299,31 @@ describe('lot-claim.service', () => {
       tables.processing_input!.slice(LOTS.length).map(({ parent_id }) => parent_id),
       [FIRST.input, THIRD.input],
     )
+  })
+  test('a lot a failed group had finished starts again once it has a notice', async (t) => {
+    const { claim, groups, state, states } = failedGroup(t, LOTS)
+    assert.strictEqual(await claim(), 0)
+    assert.deepEqual(states(), ['ready', 'ready', 'ready'])
+
+    state.noticed.add(SECOND.job)
+
+    assert.strictEqual(await claim(), 1)
+    assert.deepEqual(states(), ['ready', 'queued', 'ready'])
+    assert.deepEqual(lots(groups()), [[SECOND.lot]])
+  })
+
+  test('a noticed lot stays Done while Match would not let it start', async (t) => {
+    const { claim, find, state, states } = failedGroup(t, LOTS)
+    const [match] = find('processing_match', { lot_id: FIRST.lot })
+    const before = match!.state
+    match!.state = 'question'
+    state.noticed.add(FIRST.job)
+    assert.strictEqual(await claim(), 0)
+    assert.deepEqual(states(), ['ready', 'ready', 'ready'])
+
+    match!.state = before
+
+    assert.strictEqual(await claim(), 1)
+    assert.deepEqual(states(), ['queued', 'ready', 'ready'])
   })
 })
