@@ -100,6 +100,24 @@ describe('frames', () => {
     const refused = await failure(new Frames(wire).send({ late: true }))
     assert.strictEqual(refused.code, 'runner_disconnected')
 
+    // The error above comes before the read has begun to wait. This one ends its wait.
+    const idle = new PassThrough()
+    const reader = new Frames(idle)
+    const waits = new Promise<void>((resolve) => {
+      idle.on('newListener', (event) => {
+        if (event === 'error') {
+          resolve()
+        }
+      })
+    })
+    const interrupted = failure(reader.read())
+    await waits
+    idle.emit('error', reset)
+    const ended = await interrupted
+    assert.strictEqual(ended.code, 'runner_disconnected')
+    assert.strictEqual(ended.cause, reset)
+    assert.strictEqual(idle.listenerCount('readable'), 0, 'the wait leaves no listener')
+
     // An error that lands while no read waits is kept for the next one.
     const quiet = new PassThrough()
     const frames = new Frames(quiet)

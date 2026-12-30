@@ -311,7 +311,6 @@ export async function retainedPreparation(
     }
   >()
   const catalogue = isEffectsPlan(plan) ? (plan.catalogue ?? []) : []
-  // TODO(#1613): a supplier another round made while this was preparing was never read.
   // The lot's own validation reads a manufacturer only a change names.
   const partDrafts = isEffectsPlan(plan)
     ? draftsOfParts(catalogue, plan.companies ?? [], plan.parts)
