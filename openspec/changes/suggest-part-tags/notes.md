@@ -54,6 +54,8 @@ With Auto tags on, Research suggests tags for each new Part and the operator add
 
 - **Impact of round 9's fix:** `confirmed` from `partProposedValues` feeds field origins alone, so what is offered, Confirm all and the plan are unchanged.
 
+- **2026-12-30T18:47+11:00, round 10 (Codex):** it was given 806885219 again by mistake, so it doesn't count for the head. Its blocking finding, an added tag losing its source once another lot's list came first, was already fixed with round 9's, and now has its own test. The guide's list of an opening's lines names the step and group lines too.
+
 ## Open items
 
 - \#1680, pre-existing: an accepted Part name reads as the operator's once the Research that gave it is stale.

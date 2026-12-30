@@ -88,7 +88,7 @@ They grant no citation and record nothing. Each stage gets its own, as "Stage to
 
 - **Instructions** (migration `0044`): the profile row holds the base instructions shared by every stage (authority, never invent, precedence of human facts, questions and the ask picture guidance, working rules).
   Each stage's pack in `processing_stage_instructions` follows it in the system prompt. `processing/sessions/session-policy.ts` and `processing/stage-policy.service.ts` hold their digests, which the input seals and the claim checks.
-- **Opening:** the packs carry the lead's instructions, the ask guidance and the catalogue guidance, so an opening has only the brief, status-line, inbox and description-style lines, and the per-session web and tag lines.
+- **Opening:** the packs carry the lead's instructions, the ask guidance and the catalogue guidance, so an opening leaves those out. It keeps the brief, status-line, inbox and description-style lines, the per-session web and tag lines, and the step and group lines where they apply.
 - **Guides** (`processing_stage_guide`, immutable): named sections per profile and stage, in order. `read_guide` (`tools/stage-reads.service.ts`, every session) lists a stage's sections with no argument and returns one by name.
   It checks each section's stored digest and the whole guide against the digest its profile records (`stageGuides` in `processing/stage-policy.service.ts`), so a section added later fails the call instead of being served; a section of another stage's guide is a correctable refusal.
   `synthetic-session/1` has one fixture section per stage.

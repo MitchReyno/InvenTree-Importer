@@ -332,5 +332,11 @@ describe('the tags Research suggests for a Part', () => {
     })
     const other = output(2, lots[1]!, { tags: [tag('Oscillator')] })
     assert.deepEqual(read(['Timing', 'Oscillator'], [gone, other]).from, testId('9', 1))
+
+    // Another lot of the Part, whose tags come first, finished after this one's was added.
+    assert.deepEqual(read(['Oscillator'], [crystalOscillator, other]), {
+      from: testId('9', 2),
+      offered: ['Timing', 'Through hole'],
+    })
   })
 })
