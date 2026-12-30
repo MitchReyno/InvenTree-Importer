@@ -57,6 +57,8 @@ None.
 
 - **2026-12-30T19:40+11:00, archive review round 1 (`704ce3bf0`), Introduced:** two synced requirements said more than the code does. A selection moves on only with an edit sent at its own revision, and a retried edit shows a later one only if that one changed something else. Both are corrected here and in the main spec.
 
+- **2026-12-30T19:45+11:00, before archive review round 2, impact and adversarial pass:** read the two corrected requirements against `rebaseSelection` in `useEvidenceWorkspace.ts` and the snapshot read in `media/context.service.ts`, and compared each main spec with its delta. Looked for other synced requirements that promise something unconditionally, and found none.
+
 ## Open items
 
 - [#1672](https://github.com/MitchReyno/InvenTree-Importer/issues/1672) (Low, Pre-existing): one lot over the media limit stops Start, and the work its answers queue, for every lot sent with it. Both callers reserved the lots' media together before this change.
