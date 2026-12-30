@@ -75,7 +75,7 @@ describe('response', () => {
       [-1, 5000],
       [20 * 1024 * 1024 + 8193, 5000],
       [4, 0],
-      [4, 5001],
+      [4, 45_017],
     ] as const) {
       await expect(inventoryBody(reply([]), bytes, timeout)).rejects.toThrow(
         'inventory_body_policy_invalid',
@@ -88,6 +88,16 @@ describe('response', () => {
     useClock(t, manual.clock)
     const read = inventoryBody(reply(['ab'], { open: true }), 4, 100)
     manual.advance(100)
+
+    await expect(read).rejects.toThrow('inventory_body_timeout')
+  })
+
+  test('a body that may hold a large file has longer to arrive', async (t) => {
+    const manual = manualClock()
+    useClock(t, manual.clock)
+    const read = inventoryBody(reply(['ab'], { open: true }), 10 * 1024 * 1024)
+    assert.strictEqual(manual.nextAt(), 25_000)
+    manual.advance(25_000)
 
     await expect(read).rejects.toThrow('inventory_body_timeout')
   })

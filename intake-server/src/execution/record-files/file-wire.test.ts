@@ -7,6 +7,7 @@ import { attachmentOn, listedAs, recordFileMultipart, type RecordFileUpload } fr
 const BYTES = Buffer.from('{"format":"bench-provenance/1"}')
 const NAME = 'provenance-ab12cd34-0123456789ab.json'
 const FILE: RecordFileUpload = {
+  purpose: 'provenance',
   recordModel: 'supplierpart',
   recordPk: '9101',
   name: NAME,

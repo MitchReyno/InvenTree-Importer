@@ -249,6 +249,7 @@
         "manual_match_validation",
         "manual_order_reading",
         "manual_preparation",
+        "manual_preparation_archive",
         "manual_preparation_issue_page",
         "manual_preparation_lot",
         "manual_preparation_media",

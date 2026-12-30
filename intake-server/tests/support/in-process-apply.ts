@@ -3,6 +3,7 @@ import { executeRun, type ApplyDependencies } from '#/execution/apply.service.ts
 import { ExternalGate, WriterConnection } from '#/execution/ownership.service.ts'
 import {
   sendRecordFiles,
+  type RecordFilesDependencies,
   type RecordFilesInput,
 } from '#/execution/record-files/record-files-apply.service.ts'
 import type { ManualDispatchApply, ManualRunnerConfig } from '#/review/runner/runner.service.ts'
@@ -16,6 +17,11 @@ interface InProcessChild {
   stopped?: () => boolean
   profile?: Partial<ApplyDependencies['profile']>
   config?: ManualRunnerConfig
+}
+
+interface InProcessFiles extends InProcessChild {
+  /** Stands in for opening the fixture's media store. */
+  openMediaStore?: RecordFilesDependencies['openMediaStore']
 }
 
 export interface InProcessApply extends InProcessChild {
@@ -32,9 +38,11 @@ export function sendFilesInProcess(
   fixture: Fixture,
   runId: string,
   input: RecordFilesInput,
-  options: InProcessChild = {},
+  { openMediaStore = async () => fixture.store!, ...options }: InProcessFiles = {},
 ) {
-  return asChild(fixture, options, (deps) => sendRecordFiles(deps, runId, input))
+  return asChild(fixture, options, ({ mediaStore: _opened, ...deps }) =>
+    sendRecordFiles({ ...deps, openMediaStore }, runId, input),
+  )
 }
 
 async function asChild<T>(

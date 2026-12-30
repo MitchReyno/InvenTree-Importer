@@ -66,13 +66,26 @@ With Auto tags on, Research suggests tags for each new Part and the operator add
 
 - **2026-12-30T19:14+11:00, round 14 on bc46d31ab, that commit alone (Codex):** 0 blocking, 2 not, both in the same test. Each brief now carries the sealed input's own note, and the Auto refusal carries the server's `/proposal/tags` issue, with the server code each follows named beside it.
 
-- **First full CI run, on bc46d31ab:** two checks failed. The table ownership map still had the old text of the history query that now reads `tag_checks` too, on the same tables, and `stages.md` was seven words over its limit. Both are fixed. Neither is run by the unit suite, so run `pnpm docs:check` and the intake `policy` project after changing a joined query or a guide.
+- **First full CI run, on bc46d31ab:** two checks failed. The table ownership map still had the old text of the history query that now reads `tag_checks` too, on the same tables, and `stages.md` was seven words over its limit. Both are fixed. Neither is run by the unit suite, so run `pnpm docs:check --base origin/main --head HEAD` and the intake `policy` project after changing a joined query or a guide.
 
-- **2026-12-30T19:28+11:00, round 15 on abfd53b60, that commit alone (Codex):** 0 blocking, 3 not, all in the synthetic turn's test. They go in the archive PR.
+- **2026-12-30T19:28+11:00, round 15 on abfd53b60, that commit alone (Codex):** 0 blocking, 3 not, all in the synthetic turn's test. Fixed in the archive PR.
 
-- **Second full CI run, on abfd53b60:** one unit test failed. It still expected an effects plan to take `Ω` and `ω` as two tags, the rule `tagKey` had before round 5. InvenTree has one tag for both, so the plan is right to refuse them, and the test now says so.
+- **Second full CI run, on abfd53b60:** one unit test failed. It still expected an effects plan to take `Ω` and `ω` as two tags, the rule the effects plan kept until round 7. InvenTree has one tag for both, so the plan is right to refuse them, and the test now says so.
+
+- **2026-12-30T19:41+11:00, round 16 on 106498cce, the merge of main and that commit (Codex):** 0 blocking, 1 not: this file named the wrong round for the change to the effects plan. Corrected in the archive PR. #1671 merged at that commit with every CI check green.
+
+- **Archive:** BI-048 also modifies "Stage tool sets" and isn't built yet, so this change syncs first and BI-048's block now carries `read_tags`. No other active change modifies a requirement this one does.
+
+- **2026-12-30T19:55+11:00, archive review on 618aefab9 (Codex):** 2 blocking, 3 not. Two requirements said more than the merged code does, and are corrected in the deltas and the main specs: Research may suggest no tags, and all can be added at once only when the Part has room. The other three are the synthetic briefs again. The shared rule is that a brief and the input it goes with come from one outcome, so the test now builds both from the server's own helpers.
+
+- **2026-12-30T20:06+11:00, archive review on 7d3812de1, that commit alone (Codex):** 1 blocking, in the test: a lot is identified by Research only when Examine named nothing to search by, and the brief gave it an operator's identity. Its briefs now have Examine's identity from the lot's photo, with Research's amendment on top once the lot is named.
+
+- **2026-12-30T20:17+11:00, archive review on fd57b1b2d, that commit alone (Codex):** 1 blocking, in the test again: Examine's identity cited an observation set the sealed lot did not have. Each of these findings was a brief that disagreed with its sealed input, because the test built the two apart. Both now come from one Capture read, with the brief's scope from `briefScope` and the Auto note from the batch's saved settings.
+
+- **2026-12-30T20:27+11:00, archive review on e9679149a, that commit alone (Codex):** the briefs now agree with their sealed input. 2 marked blocking, both pre-existing in tests this change didn't touch, and in the synthetic turn's test only. Filed as #1692 instead of widening this PR.
 
 ## Open items
 
 - \#1680, pre-existing: an accepted Part name reads as the operator's once the Research that gave it is stale.
 - \#1682, pre-existing: an accepted value, tags now included, reads as the operator's after Research is started fresh.
+- \#1692, pre-existing: two synthetic turn tests use input the server never gives.

@@ -25,6 +25,8 @@ No batch can ask for an order yet: the app doesn't pass Capture the hook that le
 
 A preparation that looked at no order has no row.
 
+When the round writes to the order, `evidence-archive.service.ts` also plans [its archive](../../execution/record-files.md#the-import-archive), unless the operator left it out. The page shows what it holds, what it leaves out and whether the order has it already. Approval refuses when a listed file was removed since.
+
 ## What a round's page says of its order
 
 `round-order.service.ts` gives the order's number, what became of the step that makes it, and its status when the round last read it, with the time. All of it comes from the round's own journal, so opening the page asks InvenTree nothing.
