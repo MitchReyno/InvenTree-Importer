@@ -235,6 +235,39 @@ test('a start with no answer is repeated as it was sent once the batch has moved
   expect(client.start.mock.calls[2][2]).not.toBe(client.start.mock.calls[0][2])
 })
 
+test('a start with no answer can be repeated after its only lot is retired', async () => {
+  const user = userEvent.setup()
+  const client = clientFixture()
+  client.start.mockRejectedValueOnce(new Error('acknowledgement_lost'))
+  const { cache, rerender } = mount(client)
+  await screen.findByLabelText('Quantity')
+  await user.click(screen.getByRole('checkbox', { name: 'Packet A' }))
+  const queue = screen.getByRole('button', { name: 'Queue new processing attempts' })
+  await waitFor(() => expectAvailable(queue))
+  await user.click(queue)
+  await waitFor(() => expect(client.start).toHaveBeenCalledTimes(1))
+
+  rerender(
+    <ServerStateProvider scope={scope} client={cache}>
+      <ProcessingWorkspace
+        batch={batch}
+        retiredLotIds={new Set([subjectId])}
+        client={client}
+        view="examine"
+        questionId={questionId}
+        navigate={vi.fn()}
+        onDirtyChange={vi.fn()}
+        onSaved={vi.fn().mockResolvedValue(undefined)}
+      />
+    </ServerStateProvider>,
+  )
+  await waitFor(() => expectAvailable(queue))
+  await user.click(queue)
+  await waitFor(() => expect(client.start).toHaveBeenCalledTimes(2))
+  expect(client.start.mock.calls[1]).toEqual(client.start.mock.calls[0])
+  await waitFor(() => expectUnavailable(queue))
+})
+
 test('a paused read blocks cached commands and stays blocked until the resumed read succeeds', async () => {
   const user = userEvent.setup()
   const client = clientFixture()

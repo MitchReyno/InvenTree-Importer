@@ -1,12 +1,14 @@
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
-import type {
-  CaptureSnapshotDto,
-  MediaSnapshotDto,
-  OperatorReviewDto,
-  ProcessingSnapshotDto,
+import {
+  validate,
+  type CaptureSnapshotDto,
+  type MediaSnapshotDto,
+  type OperatorReviewDto,
+  type ProcessingSnapshotDto,
 } from '@invimport/contracts'
+import { captureLot, nextCapture } from '@invimport/contracts/testing'
 import { IntakeRequestError } from '@invimport/contracts/client'
 import type { Client } from '#/capture/client'
 import type { MediaClient } from '#/media/types'
@@ -21,36 +23,55 @@ import {
   c,
   d,
   installOperatorReviewTest,
-  lot,
   manualClient,
   operatorClient,
   operatorLot,
   operatorReview,
 } from '#/test/operator-review'
 import { waitingHistory } from '#/test/processing-workspace'
+import { photoEvidence } from '#/test/media-evidence'
 import { fixtureScope, render } from '#/test/render'
 import { Batch } from './Batch'
 
 const E = '30000000-0000-4000-8000-000000000007'
+const KEY = '70000000-0000-4000-8000-000000000013'
 const JOB = '70000000-0000-4000-8000-000000000001'
 const ATTEMPT = '70000000-0000-4000-8000-000000000002'
 
 installOperatorReviewTest()
 afterEach(() => sessionStorage.clear())
 
-/** A Capture server with a lot added by `agentAddsLot`, and the reads a live hint asks for. */
+/**
+ * A batch server that an agent or the operator changes, and the reads a live hint asks for. A
+ * change raises the batch's revision and its event sequence, and the operator review names the
+ * same revision (`lockCaptureForEdit` in `intake-server/src/capture/capture.service.ts`).
+ */
 function mount(tab = 'processing/overview') {
   history.replaceState(null, '', `#${batchId}/${tab}`)
   const cache = createServerQueryClient()
-  let current = batch
+  let current: CaptureSnapshotDto = batch
   let review: OperatorReviewDto = operatorReview
+
+  const change = (next: (read: CaptureSnapshotDto) => CaptureSnapshotDto) => {
+    current = nextCapture(current, { events: 1, batch: 1 }, next)
+    review = { ...review, revision: current.revision, cursor: current.cursor }
+    return current
+  }
+
+  function addLotUnread() {
+    change((read) => ({
+      ...read,
+      lots: [...read.lots, captureLot({ id: E, label: 'LED reel', contribution_key: KEY })],
+    }))
+    review = { ...review, lots: [...review.lots, operatorLot(E, 'LED reel', {})] }
+  }
 
   const client = { read: vi.fn(async () => current), edit: vi.fn() } satisfies Partial<Client>
   const operator = operatorClient()
   vi.mocked(operator.read).mockImplementation(async () => review)
 
   const processing = {
-    read: vi.fn(async () => jobs(current.revision)),
+    read: vi.fn(async () => jobs(current)),
     history: vi.fn(async () => waitingHistory()),
     chat: vi.fn(),
   } as unknown as ProcessingClient
@@ -76,17 +97,10 @@ function mount(tab = 'processing/overview') {
     operator,
     readAgain,
     saved: () => current,
+    archives: () => change((read) => ({ ...read, archived: true })),
+    addLotUnread,
     async agentAddsLot({ waitForCapture = true } = {}) {
-      current = {
-        ...batch,
-        revision: '13',
-        lots: [...batch.lots, lot(E, 'LED reel', '70000000-0000-4000-8000-000000000013', null)],
-      }
-      review = {
-        ...operatorReview,
-        revision: '13',
-        lots: [...operatorReview.lots, operatorLot(E, 'LED reel', {})],
-      }
+      addLotUnread()
 
       const capture = () =>
         cache.invalidateQueries({ queryKey: serverQueryKey(fixtureScope, 'capture') })
@@ -103,12 +117,12 @@ function mount(tab = 'processing/overview') {
 }
 
 /** One live Research session, for the drawer. */
-function jobs(revision: string) {
-  return {
+function jobs({ revision, cursor }: CaptureSnapshotDto) {
+  const read: ProcessingSnapshotDto = {
     batch_id: batchId,
     capture_revision: revision,
     runner_status: 'fixture_only',
-    cursor: batch.cursor,
+    cursor,
     jobs: [
       {
         id: JOB,
@@ -125,7 +139,9 @@ function jobs(revision: string) {
         questions: [],
       },
     ],
-  } as unknown as ProcessingSnapshotDto
+  }
+  validate('ProcessingSnapshot', read)
+  return read
 }
 
 const banner = () => screen.queryByText(/The batch has changed|can’t be read right now/)
@@ -242,28 +258,54 @@ test('a newer batch waits for a save with no answer, which is sent again as it w
   expect(again).toEqual(first)
 })
 
+test('a save whose reply lands after a newer read leaves the newer batch to follow', async () => {
+  const user = userEvent.setup()
+  const page = mount()
+  const reply = deferred<CaptureSnapshotDto>()
+  page.client.edit.mockReturnValueOnce(reply.promise)
+  await user.click(await screen.findByRole('button', { name: 'Archive batch' }))
+  const archived = page.archives()
+  await page.agentAddsLot()
+
+  await act(async () => reply.resolve(archived))
+  expect((await lots(4)).length).toBeGreaterThan(0)
+  expect(screen.getByRole('button', { name: 'Resume archived batch' })).toBeVisible()
+  await waitFor(() => expect(banner()).not.toBeInTheDocument())
+})
+
+test('a read that recovers leaves an unconfirmed save to be sent again as it was', async () => {
+  const user = userEvent.setup()
+  const page = mount()
+  page.client.edit.mockRejectedValueOnce(new Error('offline'))
+  await user.click(await screen.findByRole('button', { name: 'Archive batch' }))
+  expect(await screen.findByText(/Save not confirmed/)).toBeVisible()
+  page.client.read.mockRejectedValueOnce(new Error('offline'))
+  await page.readAgain('capture')
+  const retry = await screen.findByRole('button', { name: 'Try now' })
+  const reads = page.client.read.mock.calls.length
+  page.addLotUnread()
+  await user.click(retry)
+  await waitFor(() => expect(page.client.read.mock.calls.length).toBeGreaterThan(reads))
+  await waitFor(() => expect(retry).not.toBeInTheDocument())
+
+  expect(screen.getByText(/Save not confirmed/)).toBeVisible()
+  page.client.edit.mockReturnValueOnce(new Promise(() => {}))
+  await user.click(screen.getByRole('button', { name: 'Archive batch' }))
+  const [first, again] = page.client.edit.mock.calls
+  expect(again).toEqual(first)
+})
+
 test('Capture gives no count for a photo of a split lot until the review says where it went', async () => {
-  const media = {
-    snapshot: vi.fn(
-      async () =>
-        ({
-          batch_id: batchId,
-          revision: '9',
-          groups: [],
-          evidence: [
-            {
-              id: 'photo',
-              label: 'Split bag',
-              group_id: null,
-              linked_subject_ids: [c],
-              versions: [],
-            },
-          ],
-          attachments: [],
-          derivations: [],
-        }) as unknown as MediaSnapshotDto,
-    ),
-  } as unknown as MediaClient
+  const files: MediaSnapshotDto = {
+    batch_id: batchId,
+    revision: '9',
+    groups: [],
+    evidence: [photoEvidence(1, 'Split bag', { linked_subject_ids: [c] })],
+    attachments: [],
+    derivations: [],
+  }
+  validate('MediaSnapshot', files)
+  const media = { snapshot: vi.fn(async () => files) } as unknown as MediaClient
   const operator = operatorClient()
   const review = deferred<OperatorReviewDto>()
   vi.mocked(operator.read).mockReturnValue(review.promise)

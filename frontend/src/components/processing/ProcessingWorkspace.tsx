@@ -389,7 +389,9 @@ export function ProcessingWorkspace({
     savedUnread !== null && freshReads(queryClient).lastReadOrder(queryKey) === savedUnread.lastRead
   const mountSignal = useMountSignal()
   const [selected, setSelected] = useState<string[]>([])
+  const [startUnanswered, setStartUnanswered] = useState(false)
   const startSubmission = useRef<{
+    selected: string[]
     input: ProcessingStartDto
     key: string
     unanswered: boolean
@@ -613,13 +615,16 @@ export function ProcessingWorkspace({
       stages: ['research', 'images'],
     }
     const earlier = startSubmission.current
-    // One that got no answer may have been taken, so the same lots repeat it as it was sent, even
-    // once the batch has moved on.
+    // One that got no answer may have been taken, so the same selection repeats it as it was sent,
+    // even once the batch has moved on or a lot of it was retired.
     const repeats = earlier?.unanswered
-      ? JSON.stringify(earlier.input.subject_ids) === JSON.stringify(startable)
+      ? JSON.stringify(earlier.selected) === JSON.stringify(selected)
       : JSON.stringify(earlier?.input) === JSON.stringify(input)
     if (!repeats) {
-      startSubmission.current = { input, key: crypto.randomUUID(), unanswered: false }
+      if (!startable.length) {
+        return
+      }
+      startSubmission.current = { selected, input, key: crypto.randomUUID(), unanswered: false }
     }
     const submission = startSubmission.current!
 
@@ -627,8 +632,10 @@ export function ProcessingWorkspace({
       try {
         await client.start(batch.id, submission.input, submission.key)
         startSubmission.current = null
+        setStartUnanswered(false)
       } catch (failure) {
         submission.unanswered = outcomeUnknown(failure, submission.unanswered)
+        setStartUnanswered(submission.unanswered)
         throw failure
       }
     }
@@ -1218,7 +1225,9 @@ export function ProcessingWorkspace({
         <Button
           disabled={
             !waitReason &&
-            (runnerDisabled || !startable.length || snapshot.capture_revision !== batch.revision)
+            (runnerDisabled ||
+              !(startUnanswered ? selected : startable).length ||
+              snapshot.capture_revision !== batch.revision)
           }
           reasonDisplay="quiet"
           disabledReason={waitReason ?? tooMany}

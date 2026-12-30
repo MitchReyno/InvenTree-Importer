@@ -266,8 +266,11 @@ export function Batch({
 
   useSnapshotWriter('batch', id, batch ?? undefined)
 
+  /** The reply can land after a newer read, which the cache keeps for the page to take next. */
   function acceptSavedBatch(value: CaptureSnapshotDto) {
-    queryClient.setQueryData(queryKey, value)
+    queryClient.setQueryData<CaptureSnapshotDto>(queryKey, (read) =>
+      isNewer(read, value) ? read : value,
+    )
     setAccepted({ batch: value, shownAt: Date.now(), loaded: value.revision })
   }
 
@@ -636,15 +639,16 @@ export function Batch({
     try {
       const value = await readSavedValues(mountSignal(), { joinRunning: true })
       // Drafts keep their pinned revision; their saves meet the usual conflict checks. Values at
-      // the revision shown change nothing, so the workspaces aren't remounted for them.
-      if (dirtyNow.current || value.revision === shownRevision.current) {
+      // the revision shown change nothing, so the workspaces aren't remounted for them. An
+      // unconfirmed save can only be retried on the batch it was sent for.
+      const held = dirtyNow.current || editPending.current || editIntent.current !== null
+      if (held || value.revision === shownRevision.current) {
         return
       }
       if (processingSelected) {
         if (!isNewer(value, { revision: shownRevision.current ?? '0' })) {
           return
         }
-        editIntent.current = null
         followBatch(value, Date.now())
         setCurrent(null)
         setError('')
