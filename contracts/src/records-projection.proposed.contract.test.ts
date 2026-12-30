@@ -562,13 +562,18 @@ describe('an accepted MPN and manufacturer', () => {
   const maker = 'Diodes Incorporated'
   const observations = { kind: 'observation_set' as const, lot_id: lot, version: '1' }
   const reference = { kind: 'note' as const, note_id: note.note_id }
-  const identity = (mpn: string, manufacturer: string) =>
+  const identity = (mpn: string, manufacturer: string, second?: string) =>
     examineIdentity({
       subject_id: lot,
       sources: [note],
       relies_on: { fields: ['identity'], sources: [note, observations] },
       markings: [{ observation_id: id(801), text: [mpn] }],
-      candidates: [{ mpn, manufacturer, confidence: 'high', sources: [reference] }],
+      candidates: [
+        { mpn, manufacturer, confidence: 'high', sources: [reference] },
+        ...(second
+          ? [{ mpn: second, manufacturer, confidence: 'low' as const, sources: [reference] }]
+          : []),
+      ],
     })
   const said = { confidence: 'medium' as const, sources: [note] }
   const researched = (mpn: string) =>
@@ -599,7 +604,7 @@ describe('an accepted MPN and manufacturer', () => {
 
   interface World {
     /** Examine's identities, newest first: all but one in force are stale. */
-    identities: { mpn: string; maker: string; stale?: true }[]
+    identities: { mpn: string; maker: string; second?: string; stale?: true }[]
     /** The MPN Research gives, from a session before the lot was started fresh. */
     research?: string
     /** The maker Research's amendment gives. */
@@ -634,14 +639,15 @@ describe('an accepted MPN and manufacturer', () => {
           stage: 'examine',
           state: 'ready',
           can_cancel: false,
-          proposals: outputs.map(({ mpn, maker: named, stale }, index) =>
-            published(711 + index, identity(mpn, named), stale),
+          proposals: outputs.map(({ mpn, maker: named, second, stale }, index) =>
+            published(711 + index, identity(mpn, named, second), stale),
           ),
         }),
         processingJob({
           id: id(701),
           subject_id: lot,
-          state: 'unclaimed',
+          state: 'ready',
+          can_cancel: false,
           proposals: [
             ...(given ? [published(720, researched(given))] : []),
             ...(refined ? [published(724, amendment(refined.maker), refined.stale)] : []),
@@ -709,6 +715,15 @@ describe('an accepted MPN and manufacturer', () => {
     ])
   })
 
+  test('are credited to Examine when the operator chose its second candidate', () => {
+    const { origins } = read({ identities: [{ mpn: 'BAV99', maker, second: held }] })
+
+    assert.deepEqual(origins, [
+      [id(711), 'low'],
+      [id(711), 'high'],
+    ])
+  })
+
   test('are the operator’s where the lot was never given that maker', () => {
     const vishay = { mpn: held, maker: 'Vishay', stale: true as const }
 
@@ -734,7 +749,7 @@ describe('the maker Match names, among the companies the batch has read', () => 
 
   /**
    * The company a Part's proposed MPN goes under, or undefined when the operator must choose.
-   * `outputs` holds the makers in what Research published for each of the Part's lots, in order.
+   * `outputs` holds the makers in what Research published for each of the Part's lots, newest first.
    */
   function filled(
     makers: Record<number, string>,
@@ -773,7 +788,7 @@ describe('the maker Match names, among the companies the batch has read', () => 
         const manufacturer = { company: maker, mpn: 'NMC27C16Q', ...said }
         const value = research(lot, maker ? { manufacturer } : {}) as typeof crystalResearch
         validate('ResearchV1', value)
-        return proposal(710 + index * 10 + order, value)
+        return proposal(710 + index * 10 + order, value, order ? 'stale' : 'current')
       })
       return job(700 + index, lot, 'research', proposals)
     })
@@ -833,13 +848,14 @@ describe('the maker Match names, among the companies the batch has read', () => 
     assert.isUndefined(filled({ 72: agreed }, [], [null, agreed]))
   })
 
-  test('none is, once any Research output for the Part gives a maker', () => {
+  test('none is, while the newest Research output of any lot of the Part gives a maker', () => {
     for (const own of ['proposed_new', 'supplier_only'] as const) {
       assert.isUndefined(filled({ 72: agreed }, [[own]]), own)
       assert.isUndefined(filled({ 72: agreed }, [[own], ['none']]), own)
       assert.isUndefined(filled({ 72: agreed }, [['none'], [own]]), own)
       assert.isUndefined(filled({ 72: agreed }, [[own, 'none']]), own)
-      assert.isUndefined(filled({ 72: agreed }, [['none', own]]), own)
+      // What Research published since gives none, and only its newest output counts.
+      assert.strictEqual(filled({ 72: agreed }, [['none', own]]), '72', own)
     }
   })
 })

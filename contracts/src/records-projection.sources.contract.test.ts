@@ -1,4 +1,4 @@
-import { EMPTY_CAPTURE } from './testing/index.ts'
+import { EMPTY_CAPTURE, processingJob } from './testing/index.ts'
 import { DEFAULT_DECISION_SETTINGS } from './agents.ts'
 import { CI_COUNTS, runs } from '@invimport/test-kit'
 import { check, fc } from '@invimport/test-kit/sequence'
@@ -150,27 +150,36 @@ const proposal = (n: number, value: object, state: 'current' | 'stale' = 'curren
   value,
   currentness: state === 'current' ? { state } : { state, reason: 'source_superseded' },
 })
-const job = (n: number, stage: string, proposals: object[]) => ({
-  id: id(n),
-  // Examine's one job is of the batch, not of a lot.
-  subject_id: stage === 'examine' ? null : lot,
-  stage,
-  state: 'ready',
-  proposals,
-  questions: [],
-})
+type Job = ProcessingSnapshotDto['jobs'][number]
+const job = (n: number, stage: 'examine' | 'research', proposals: object[]) =>
+  processingJob({
+    id: id(n),
+    // Examine's one job is of the batch, not of a lot.
+    subject_id: stage === 'examine' ? null : lot,
+    stage,
+    state: 'ready',
+    can_cancel: false,
+    proposals: proposals as Job['proposals'],
+  })
 const processing = (jobs: object[]) =>
   ({ batch_id: id(1), jobs }) as unknown as ProcessingSnapshotDto
 
 /** Match's lot, first merged from Examine's identity, with the fields merged now. */
-const match = (merged: object[]) =>
-  ({
+const match = (merged: { field: string; value: string; stage: string; proposal_id?: string }[]) => {
+  const amendments = [...new Set(merged.flatMap(({ proposal_id: from }) => from ?? []))].filter(
+    (from) => from !== id(600),
+  )
+  return {
     batch_id: id(1),
     capture_revision: '9',
     lots: [
       {
         lot_id: lot,
-        identity: { kind: 'examine', proposal_id: id(600) },
+        identity: {
+          kind: 'examine',
+          proposal_id: id(600),
+          ...(amendments.length ? { amendments } : {}),
+        },
         identity_revision: '2',
         state: 'clear',
         generation: '1',
@@ -183,7 +192,8 @@ const match = (merged: object[]) =>
       },
     ],
     questions: [],
-  }) as unknown as BatchMatchDto
+  } as unknown as BatchMatchDto
+}
 
 function records(input: Partial<RecordsInput>) {
   const result = projectRecords({
@@ -847,7 +857,13 @@ const world = fc.record({
   ),
   /** What Research gave earlier in its session, in an output it has replaced. */
   replaced: fc.option(fc.record({ company: index(2), mpn: index(3), level })),
-  examine: fc.record({ mpn: fc.option(index(3)), maker: fc.option(index(3)), level }),
+  examine: fc.record({
+    mpn: fc.option(index(3)),
+    maker: fc.option(index(3)),
+    level,
+    /** Another candidate it named, less sure. */
+    other: fc.option(index(3)),
+  }),
   /** What Research may add to Examine's identity, or refine in it (`addedTo`). */
   amended: fc.option(fc.record({ mpn: fc.option(index(3)), maker: fc.option(index(2)), level })),
   spec: fc.record({
@@ -858,6 +874,10 @@ const world = fc.record({
   }),
 })
 type World = typeof world extends fc.Arbitrary<infer T> ? T : never
+
+/** Examine's other candidate, when it is one. */
+const otherOf = ({ examine: { mpn, other } }: World) =>
+  mpn === null || other === mpn ? null : other
 
 /** What Research's amendment gives: a value Examine didn't, or the whole of a partial maker. */
 function addedTo({ amended, examine }: World) {
@@ -946,9 +966,17 @@ function projected(drawn: World, spec: Record<string, unknown>) {
       'stale',
     )
   const e = drawn.examine
+  const other = otherOf(drawn)
   const identity = examineIdentity({
     candidates:
-      e.mpn !== null ? [{ mpn: MPNS[e.mpn], confidence: e.level, sources: [photoReference] }] : [],
+      e.mpn !== null
+        ? [
+            { mpn: MPNS[e.mpn], confidence: e.level, sources: [photoReference] },
+            ...(other !== null
+              ? [{ mpn: MPNS[other], confidence: 'low', sources: [photoReference] }]
+              : []),
+          ]
+        : [],
     ...(e.maker !== null
       ? {
           maker: {
@@ -1019,7 +1047,9 @@ function giving(drawn: World, field: 'mpn' | 'manufacturer') {
   return {
     current: [
       ...(gives(now?.manufacturer?.company, now?.manufacturer?.mpn) ? [id(720)] : []),
-      ...(names(examine) ? [id(600)] : []),
+      ...(names(examine) || (field === 'mpn' && names({ maker: null, mpn: otherOf(drawn) }))
+        ? [id(600)]
+        : []),
       ...(added && names(added) ? [id(724)] : []),
     ],
     stale: now && gives(replaced?.company, replaced?.mpn) ? [id(722)] : [],
@@ -1081,6 +1111,12 @@ test('a confirmed field credits a stage only with the level and summary its prop
       if (field === 'manufacturer' && origin.step === 'examine' && drawn.examine.mpn === null) {
         // A maker alone is never proposed, so it has only its own level to show.
         assert.strictEqual(origin.confidence, drawn.examine.level, `${field}: a lone maker's level`)
+        continue
+      }
+      const other = otherOf(drawn)
+      if (field === 'mpn' && origin.step === 'examine' && d.manufacturer!.mpn === other) {
+        // Only the first candidate is proposed, so another has only its own level to show.
+        assert.strictEqual(origin.confidence, 'low', `${field}: another candidate's level`)
         continue
       }
       // Research's value is proposed over Examine's, which is credited as it was proposed alone.

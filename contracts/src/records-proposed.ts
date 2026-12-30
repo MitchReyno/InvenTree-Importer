@@ -987,8 +987,8 @@ function creditedIdentity(
   }
   const { pk } = held.company
 
-  const isHeldMaker = (name: string | undefined) => {
-    const named = name ? manufacturersNamed(input, name) : []
+  const isHeldMaker = (name: string) => {
+    const named = manufacturersNamed(input, name)
     return named.length > 0 && named.every((company) => company.pk === pk)
   }
 
@@ -998,40 +998,49 @@ function creditedIdentity(
       ...retainedOutputs<ResearchIdentityV1Dto>(own, 'research-identity/1').map((output) => ({
         ...output,
         step: 'research' as const,
-        named: (field: IdentityField) => asKey(output.value[field]),
+        named: (field: IdentityField) => [asKey(output.value[field])],
       })),
       ...retainedOutputs<ExamineIdentityV2Dto>(own, 'examine-identity/2').map((output) => ({
         ...output,
         step: 'examine' as const,
-        named: (field: IdentityField) => examinePick(output.value, field),
+        // The operator can choose any candidate, not only the first.
+        named: (field: IdentityField) => [
+          ...(field === 'manufacturer' ? [asKey(output.value.maker?.name)] : []),
+          ...output.value.candidates.map((candidate) => asKey(candidate[field])),
+        ],
       })),
     ]
     const ordered = currentFirst(retained)
 
-    // Under a maker the lot was given: Research can refine the maker of an MPN that Examine read.
-    const mpn = ordered.find(({ named }) => named('mpn') === held.mpn)
-    const maker = ordered.find(({ named }) => isHeldMaker(named('manufacturer')))
+    const credited = (
+      field: IdentityField,
+      isHeld: (name: string) => boolean,
+    ): CreditedValue | undefined => {
+      for (const { current, id, named, step } of ordered) {
+        const value = named(field).find((name) => name !== undefined && isHeld(name))
+        if (value !== undefined) {
+          const shown = identityEvidence(input, id, field, value) ?? { entries: [] }
+          const compare = field === 'mpn' ? 'part_number' : 'company'
+          return {
+            field,
+            step,
+            proposal_id: id,
+            current,
+            evidence: identitySaid(value, compare, shown),
+          }
+        }
+      }
+      return undefined
+    }
+
+    const maker = credited('manufacturer', isHeldMaker)
     if (!maker) {
       return []
     }
+    // Only under a maker the lot was given: Research can refine that of an MPN Examine read.
+    const mpn = credited('mpn', (name) => name === held.mpn)
 
-    const credited = (
-      field: IdentityField,
-      { current, id, named, step }: typeof maker,
-    ): CreditedValue => {
-      const value = named(field)!
-      const shown = identityEvidence(input, id, field, value) ?? { entries: [] }
-      const compare = field === 'mpn' ? 'part_number' : 'company'
-      return {
-        field,
-        step,
-        proposal_id: id,
-        current,
-        evidence: identitySaid(value, compare, shown),
-      }
-    }
-
-    return [...(mpn ? [credited('mpn', mpn)] : []), credited('manufacturer', maker)]
+    return [...(mpn ? [mpn] : []), maker]
   })
   return currentFirst(found)
 }
