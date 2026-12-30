@@ -50,7 +50,7 @@ async function told(named: string, write: Partial<ValueWrite> = {}) {
     { match: 'INSERT INTO public.processing_proposal_stale', reply: () => [] },
     {
       // `selectProposalsCitingProposals`: one of another session's, which cites that output.
-      match: 'unnest($2::uuid[]) AS stale(id)',
+      match: "named.kind='proposal'",
       reply: () => {
         const rows = cascaded ? [] : [{ id: BUILT_ON_IT, lineage: OTHER, fields: ['identity'] }]
         cascaded = true
