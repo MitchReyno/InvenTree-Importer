@@ -222,7 +222,7 @@ export function Batches({ client, onDirtyChange }: Props) {
       {continued && (
         <ContinueCard
           batch={continued}
-          enrichmentPending={enrichmentPending && !continued.workflow}
+          enrichmentPending={enrichmentPending && continued.workflow === undefined}
         />
       )}
       <ListCard aria-labelledby="retained-batches">
@@ -279,7 +279,10 @@ export function Batches({ client, onDirtyChange }: Props) {
             <BatchList>
               {visible.map((b) => (
                 <li key={b.id}>
-                  <BatchRow batch={b} enrichmentPending={enrichmentPending && !b.workflow} />
+                  <BatchRow
+                    batch={b}
+                    enrichmentPending={enrichmentPending && b.workflow === undefined}
+                  />
                 </li>
               ))}
             </BatchList>

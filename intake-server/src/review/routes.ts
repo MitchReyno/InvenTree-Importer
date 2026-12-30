@@ -26,6 +26,7 @@ import {
   fieldQuestionMemory,
   type FieldQuestionMemory,
 } from '#/processing/field-question-memory.ts'
+import { unreadableBatches, type UnreadableBatches } from '#/processing/unreadable-batches.ts'
 import { registerOperatorReview } from '#/operator-review/routes.ts'
 
 const safeCodes = new Set([
@@ -66,6 +67,8 @@ export function registerManual(
   requireFreshAccess: ((request: FastifyRequest) => Promise<void>) | undefined,
   /** The field-question counts the inbox shares with the header. */
   fieldQuestions: FieldQuestionMemory = fieldQuestionMemory(),
+  /** The batches either read has left out as unreadable, so each is logged once. */
+  unreadable: UnreadableBatches = unreadableBatches(),
 ) {
   const freshAccess = (request: FastifyRequest) =>
     requireFreshAccess && (() => requireFreshAccess(request))
@@ -106,7 +109,8 @@ export function registerManual(
     scope.get<{ Querystring: CaptureListQueryDto }>(
       '/api/v1/inbox',
       { schema: { querystring: schemas.CaptureListQuery, response: { 200: schemas.InboxList } } },
-      (request) => inboxProjection(pool, config, request.query, processing, fieldQuestions),
+      (request) =>
+        inboxProjection(pool, config, request.query, processing, fieldQuestions, unreadable),
     )
     scope.get<{ Querystring: CaptureListQueryDto }>(
       '/api/v1/inbox/identities',

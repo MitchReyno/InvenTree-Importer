@@ -8256,7 +8256,7 @@ export interface components {
                 revision: string;
                 archived: boolean;
                 updated_at: string;
-                workflow: components["schemas"]["InboxWorkflow"];
+                workflow: components["schemas"]["InboxWorkflow"] | null;
             }[];
             truncated: boolean;
         };

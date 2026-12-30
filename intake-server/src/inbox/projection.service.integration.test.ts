@@ -24,7 +24,7 @@ describe('projection.service', () => {
       fixture.config,
       fieldQuestionMemory(),
     )
-    return batches.find(({ id }) => id === batchId)!.workflow.open_questions
+    return batches.find(({ id }) => id === batchId)!.workflow!.open_questions
   }
 
   test('a batch whose only question is which match to use counts it, until it is archived', async (t) => {
