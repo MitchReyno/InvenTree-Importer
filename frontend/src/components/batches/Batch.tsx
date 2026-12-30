@@ -15,7 +15,7 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQueryClient } from '@tanstack/react-query'
 import { serverQueryKey } from '#/queries/scope'
 import { useCachedData } from '#/queries/useCachedData'
 import { freshReads, readReplacingCancels } from '#/queries/fresh-reads'
@@ -87,7 +87,7 @@ import { TabSkeleton } from './TabSkeleton'
 import { SavedValuesNotice } from './SavedValuesNotice'
 
 /** How often saved values are read again while they can't be read. */
-const SAVED_VALUES_RETRY_MS = 5000
+const FAILED_READ_RETRY_MS = 5000
 
 /** How often one save is planned again while agents keep changing the batch. */
 const REBASES = 3
@@ -220,12 +220,12 @@ export function Batch({
     requestProcessingRead,
   )
   const operatorKey = serverQueryKey(scope, 'operator-review', id)
-  const operatorQuery = useQuery({
+  const operatorQuery = useFreshRead({
     queryKey: operatorKey,
     queryFn: () => operator!.read(id),
     enabled: operator !== undefined,
     refetchInterval: pollInterval,
-  })
+  }).query
   // This is accepted edit authority, not a mirror of the latest cache value.
   const [accepted, setAccepted] = useState<AcceptedBatch | null>(null)
   const batch = accepted?.batch ?? null
@@ -646,8 +646,8 @@ export function Batch({
   }
 
   /**
-   * Reads saved values again while they can't be read, adopting them only with nothing unsaved.
-   * It runs for Batch's mount: the read that clears the notice is still adopted.
+   * Reads saved values again while they can't be read. The page takes them as it takes any read,
+   * so nothing is remounted; an earlier problem is cleared once nothing is unsaved.
    */
   async function retrySavedValues() {
     if (editPending.current) {
@@ -655,11 +655,11 @@ export function Batch({
     }
     try {
       const value = await readSavedValues(mountSignal(), { joinRunning: true })
-      // Drafts keep their pinned revision; their saves meet the usual conflict checks. Values at
-      // the revision shown change nothing, so the workspaces aren't remounted for them.
       const free = !dirtyNow.current && !commands.inFlightNow()
-      if (free && value.revision !== shownRevision.current) {
-        adoptSavedValues(value)
+      if (free && isNewer(value.revision, shownRevision.current)) {
+        editIntent.current = null
+        setCurrent(null)
+        setError('')
       }
     } catch {
       // Still unavailable, or abandoned: the notice and its timer carry on, or are gone.
@@ -772,7 +772,19 @@ export function Batch({
   const applicationAvailable = useApplicationAvailable(captureQuery.dataUpdatedAt, readUnavailable)
   // Values are shown but can't be read now: only a network read started since clears this.
   const savedValuesUnavailable = accepted !== null && registry.unavailableSinceRead(queryKey)
-  useSavedValuesRetry(savedValuesUnavailable, retrySavedValues)
+  // A first read the server refused outright, such as an unknown batch, isn't asked for again.
+  const mayRecover = accepted !== null || classifyFailure(captureQuery.error).kind === 'uncertain'
+  useFailedReadRetry(registry.unavailableSinceRead(queryKey) && mayRecover, retrySavedValues)
+  const reviewFailed = operator !== undefined && registry.unavailableSinceRead(operatorKey)
+  useFailedReadRetry(
+    // A poll, while live updates are down, reads it again already.
+    reviewFailed &&
+      pollInterval === false &&
+      classifyFailure(operatorQuery.error).kind === 'uncertain',
+    async () => {
+      await operatorQuery.refetch({ cancelRefetch: false })
+    },
+  )
   // With nothing loaded yet there are no values to show, so the read's failure is the error.
   const visibleError =
     error ||
@@ -970,7 +982,8 @@ export function Batch({
       <PageContent $width={batchRoute?.tab === 'review' ? 'review' : 'content'}>
         {operatorUnavailable &&
           !operatorReviewPending &&
-          acceptedOperatorReview &&
+          // Review's lots say it themselves when no review was read before.
+          (acceptedOperatorReview || (reviewFailed && stage !== 'review')) &&
           !visibleError &&
           // The saved values notice covers it: a review at the values shown can't be read either.
           !savedValuesUnavailable && (
@@ -1055,8 +1068,11 @@ const SnapshotFields = styled.pre`
   font-size: ${typeVar.mono.size};
 `
 
-/** While saved values can't be read, reads them again every few seconds until it works. */
-function useSavedValuesRetry(unavailable: boolean, retry: () => Promise<void>) {
+/**
+ * While a read of the batch has failed, reads it again every few seconds until it works: live
+ * updates only read again after a change, so nothing else would.
+ */
+function useFailedReadRetry(unavailable: boolean, retry: () => Promise<void>) {
   const attempt = useEffectEvent(retry)
   // A timer, stopped on recovery or unmount; each attempt waits for the last to finish. An
   // attempt under way is left to finish, so the read that recovers is adopted.
@@ -1074,7 +1090,7 @@ function useSavedValuesRetry(unavailable: boolean, retry: () => Promise<void>) {
             schedule()
           }
         })
-      }, SAVED_VALUES_RETRY_MS)
+      }, FAILED_READ_RETRY_MS)
     }
 
     schedule()

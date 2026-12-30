@@ -119,10 +119,12 @@ export type SharperRequestStore = ReturnType<typeof createSharperRequestStore>
  */
 export function ExamineView({
   batch,
+  draftBatch = batch,
   lead,
   media,
   questionedLots = new Set(),
   edit,
+  closed = false,
   askSharper,
   askSharperReason,
   onDirtyChange,
@@ -132,6 +134,8 @@ export function ExamineView({
   questions,
 }: {
   batch: CaptureSnapshotDto
+  /** The batch an unsaved correction was made on, which its photo or lot keeps showing. */
+  draftBatch?: CaptureSnapshotDto
   lead: Job | undefined
   /** Names photos by file and group; without it they are numbered. */
   media?: MediaSnapshotDto
@@ -139,6 +143,8 @@ export function ExamineView({
   questionedLots?: ReadonlySet<string>
   /** Corrects a reading or region through the capture edit `kind: 'observation'`. */
   edit?: CaptureEdit
+  /** The batch is archived: no correction opens or saves, and one already open is kept. */
+  closed?: boolean
   /** Asks the Examine lead session, through its chat, for a sharper photo of the named file. */
   askSharper?: (name: string, key: string) => Promise<void>
   /** Why asking waits, such as the read naming the lead session still landing. */
@@ -166,7 +172,7 @@ export function ExamineView({
   const dirtyEditor = drafts.forSource
   const anyDirty = drafts.dirty
 
-  const lockedFor = (editor: string) => locked || drafts.hasOtherSources(editor)
+  const lockedFor = (editor: string) => closed || locked || drafts.hasOtherSources(editor)
 
   const saveAnswer: Save = async (change, fieldBasis, after, replan) =>
     (await edit?.(change, after, fieldBasis, replan)) ?? true
@@ -194,10 +200,27 @@ export function ExamineView({
     }
   }
 
-  const observations = batch.evidence_observations.filter((item) => item.status === 'active')
-  const lots = new Map(batch.lots.map((lot) => [lot.id, lot]))
+  const activeIn = (value: CaptureSnapshotDto) =>
+    value.evidence_observations.filter((item) => item.status === 'active')
+
+  const observations = activeIn(batch)
+  const draftObservations = activeIn(draftBatch)
+  const lots = new Map([...draftBatch.lots, ...batch.lots].map((lot) => [lot.id, lot]))
+  // A photo or lot with an unsaved correction stays as it was corrected; the rest show the newest.
+  const heldPhotos = new Set(
+    drafts.isDirtyUnder('reading:') || drafts.isDirty('region') ? [editing, adjusting] : [],
+  )
+  const heldLots = draftBatch.lots.filter((lot) => drafts.isDirtyUnder(`answer:${lot.id}:`))
+  const heldLotIds = new Set(heldLots.map((lot) => lot.id))
   // Photos in the order their first observation was read.
-  const photos = [...new Set(observations.map((item) => item.evidence_version_id))]
+  const photos = [
+    ...new Set([
+      ...observations.map((item) => item.evidence_version_id),
+      ...draftObservations.flatMap((item) =>
+        heldPhotos.has(item.evidence_version_id) ? [item.evidence_version_id] : [],
+      ),
+    ]),
+  ]
   const names = photoNames(media)
   // A lot that has lost its observations keeps its records, now stale, until it is retired.
   const examinedLots = new Set(
@@ -207,15 +230,17 @@ export function ExamineView({
         : [],
     ),
   )
-  const formed = batch.lots.filter(
+  const current = batch.lots.filter(
     (lot) => !lot.retired && (lot.evidence_observation_ids.length > 0 || examinedLots.has(lot.id)),
   )
+  const currentIds = new Set(current.map((lot) => lot.id))
+  const formed = [...current, ...heldLots.filter((lot) => !currentIds.has(lot.id))]
   // A sent answer may be refused and reopen, so its lot shows wherever it comes in the list.
   const shownLots = formed.filter(
-    (lot, index) => allLots || index < LOTS_SHOWN || sentLots.has(lot.id),
+    (lot, index) => allLots || index < LOTS_SHOWN || sentLots.has(lot.id) || heldLotIds.has(lot.id),
   )
   // Removed evidence takes its observations from the batch; their lots' records stay, now stale.
-  if (!observations.length && !formed.length) {
+  if (!photos.length && !formed.length) {
     return null
   }
   const capture = batchHref(batch.id, { tab: 'capture' })
@@ -293,7 +318,8 @@ export function ExamineView({
           <CardTitle>Regions by photo</CardTitle>
           {photos.map((version, index) => {
             const named = names.get(version)
-            const shown = observations.filter((item) => item.evidence_version_id === version)
+            const read = heldPhotos.has(version) ? draftObservations : observations
+            const shown = read.filter((item) => item.evidence_version_id === version)
             // Retired predecessors keep observations but no longer count as lots fed.
             const fed = new Set(
               shown.flatMap((item) =>
@@ -314,7 +340,7 @@ export function ExamineView({
                   <Button as="a" size="sm" variant="ghost" href={capture}>
                     Evidence in Capture
                   </Button>
-                  {edit && (
+                  {edit && !closed && (
                     <>
                       <Button
                         size="sm"
@@ -370,7 +396,7 @@ export function ExamineView({
                     batchId={batch.id}
                     evidence={evidenceOf(version)!}
                     label={named?.name ?? `Photo ${index + 1}`}
-                    observations={observations}
+                    observations={read}
                     // Saving waits for the media read, which checks the region's photo.
                     disabled={lockedFor('region') || !media}
                     save={edit}
@@ -447,7 +473,10 @@ export function ExamineView({
             (proposal) =>
               proposal.value.subject_id === lot.id && !shown.has(proposal.value.schema_version),
           )
-          const members = observations.filter((item) => item.lot_id === lot.id)
+          const held = heldLotIds.has(lot.id)
+          const members = (held ? draftObservations : observations).filter(
+            (item) => item.lot_id === lot.id,
+          )
           return (
             <LotBlock key={lot.id} aria-label={`Lot ${lot.label}`}>
               <LotHead>
@@ -500,7 +529,7 @@ export function ExamineView({
                 known={known}
                 records={examined}
                 review={{
-                  batch,
+                  batch: held ? draftBatch : batch,
                   lotId: lot.id,
                   records,
                   questions,

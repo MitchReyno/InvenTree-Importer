@@ -3,10 +3,10 @@ created: 2026-12-30
 x-planning:
   # Sizing: S — one decision module, the batch page that reads it, and the few
   # commands and forms that relied on being remounted. One delivery PR plus the archive.
-  type: Bug
+  type: Fix
   priority: Medium
   size: S
-  decision: Ready
+  decision: In progress
   prerequisites: []
   intent: The batch page compares revisions from reads that land in any order,
     and takes a difference for another client's change. Decide in one place when

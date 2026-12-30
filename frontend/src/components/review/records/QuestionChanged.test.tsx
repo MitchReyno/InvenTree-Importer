@@ -22,7 +22,7 @@ describe('QuestionChanged', () => {
 describe('QuestionEnded', () => {
   it('says the answer can’t be sent, and discards it only when asked', async () => {
     const onDiscard = vi.fn()
-    render(<QuestionEnded disabled={false} onDiscard={onDiscard} />)
+    render(<QuestionEnded onDiscard={onDiscard} />)
     expect(screen.getByRole('status')).toHaveTextContent(/can’t be sent/)
     expect(onDiscard).not.toHaveBeenCalled()
     await userEvent.click(screen.getByRole('button', { name: 'Discard my answer' }))

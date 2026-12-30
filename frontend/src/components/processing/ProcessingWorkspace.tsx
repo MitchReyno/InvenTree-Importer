@@ -1506,14 +1506,16 @@ export function ProcessingWorkspace({
                         )}
                         {view === 'examine' && (
                           <ExamineView
-                            batch={draftBatch}
+                            batch={batch}
+                            draftBatch={draftBatch}
                             lead={jobs.find(
                               (job) => job.stage === 'examine' && job.subject_id === null,
                             )}
                             media={liveRead(mediaSnapshot) ? mediaSnapshot.data : undefined}
                             // A question on a shared Part questions every lot that uses it, as in Review.
                             questionedLots={questionedLotIds(snapshot, batch, fieldQuestions)}
-                            edit={fenced ? undefined : edit}
+                            edit={displayOnly ? undefined : edit}
+                            closed={batch.archived}
                             locked={answerDirty || drafts.isDirty('instructions')}
                             askSharper={askSharper}
                             askSharperReason={revisionlessReason}

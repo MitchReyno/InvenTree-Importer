@@ -329,7 +329,7 @@ export function useIdentityAnswer({
               : 'Confirming starts the lot’s Part with this MPN and manufacturer, as the operator’s.'}{' '}
             A manufacturer not in InvenTree is added as a new one.
           </Small>
-          {!answerable && !sending && <QuestionEnded disabled={off} onDiscard={close} />}
+          {!answerable && !sending && <QuestionEnded onDiscard={close} />}
           {changed && (
             // The operator checked the values shown, so those stay; only the question moves on.
             <QuestionChanged
@@ -346,7 +346,7 @@ export function useIdentityAnswer({
             onSave={() => void confirm()}
           >
             {unsaved && answerable && (
-              <Button size="sm" variant="ghost" disabled={off} onClick={close}>
+              <Button size="sm" variant="ghost" disabled={sending} onClick={close}>
                 Discard my answer
               </Button>
             )}

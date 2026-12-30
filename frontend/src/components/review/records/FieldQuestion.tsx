@@ -168,7 +168,13 @@ export function FieldQuestion({
             )}
           </Choices>
           {changed && <QuestionChanged disabled={off} onCheck={() => setTypedFor(question)} />}
-          {!question && !busy && <QuestionEnded disabled={off} onDiscard={clear} />}
+          {!question && !busy && <QuestionEnded onDiscard={clear} />}
+          {/* With the field locked, as in an archived batch, typing can't clear the answer. */}
+          {question && dirty && disabled && !busy && (
+            <Button size="sm" variant="ghost" onClick={clear}>
+              Discard my answer
+            </Button>
+          )}
           <Small>{step.assumption}</Small>
         </Panel>
       )}

@@ -28,6 +28,24 @@ On every tab but Changes, the batch page SHALL take a newer batch once it is rea
 - **WHEN** Capture is read again at a newer revision, before the approval is answered
 - **THEN** the page isn't reloaded under it, and the approved round is never called unavailable.
 
+#### Scenario: Examine forms a lot under an unsaved correction
+
+- **GIVEN** Processing's Examine page holds an unsaved reading
+- **WHEN** Examine forms another lot
+- **THEN** Lots formed lists the new lot and the reading stays as typed.
+
+#### Scenario: The batch is archived elsewhere under unsaved input
+
+- **GIVEN** unsaved input on Processing
+- **WHEN** another client archives the batch
+- **THEN** the page shows it as archived, keeps the input locked as typed, and lets the operator discard it.
+
+#### Scenario: Capture reads a newer batch before its instructions
+
+- **GIVEN** Capture is open with nothing unsaved
+- **WHEN** another client changes the batch and Capture's read lands before the operator review's
+- **THEN** the custom instructions can't be edited until the review of that batch is read.
+
 ### Requirement: Only a change held back is announced
 
 The batch page SHALL say that the batch changed elsewhere, or that the operator review changed, only when the batch moved on and the page keeps showing the earlier one: on Changes, under unsaved input in Review or Capture, or when the newer Capture can't be read. While a read, or the operator's own save sent before the change was read, could still explain the difference, commands that need the review SHALL wait without a banner. A read that fails SHALL still say so.
@@ -43,6 +61,22 @@ The batch page SHALL say that the batch changed elsewhere, or that the operator 
 - **GIVEN** an unsaved lot edit in Review
 - **WHEN** another client changes the batch
 - **THEN** the page says the saved capture changed, keeps the edit and offers to load the saved values.
+
+### Requirement: A failed read of the batch is read again
+
+While the batch or its operator review can't be read, the batch page SHALL say so, including when it was never read, and SHALL read it again every few seconds until it works. It SHALL NOT repeat a first read the server refused, and SHALL stop once a read works. The recovery SHALL NOT remount what is open.
+
+#### Scenario: The first operator review fails
+
+- **GIVEN** Capture is open, live updates are connected and the first operator review failed
+- **WHEN** the server can answer again and nothing in the batch changes
+- **THEN** a banner said the review was unavailable, and it goes once the review is read by itself.
+
+#### Scenario: Capture recovers on Changes at a newer batch
+
+- **GIVEN** a round open on Changes and a failed read of Capture
+- **WHEN** Capture is read again at a newer revision
+- **THEN** the round stays as shown and the page says the batch changed elsewhere.
 
 ### Requirement: Unknown lineage is not shown as no lots
 

@@ -177,6 +177,43 @@ describe('LotFields', () => {
     )
   })
 
+  it('an answer typed before the batch was archived can still be discarded', async () => {
+    const user = userEvent.setup()
+    let archived = false
+    const lot = [stock({ asked: [{ field: 'date_code', line: 'question' }] })]
+    const asked = [question('date_code', 'What date is printed?')]
+    const { rerender } = show([facts()], lot, asked, () => archived)
+    await user.click(screen.getByRole('button', { name: 'Answer Date code' }))
+    await user.type(screen.getByRole('textbox', { name: 'Your answer' }), '2318')
+    expect(screen.queryByRole('button', { name: 'Discard my answer' })).not.toBeInTheDocument()
+
+    archived = true
+    rerender([facts()], lot, asked)
+    expect(screen.getByRole('textbox', { name: 'Your answer' })).toHaveValue('2318')
+    expect(screen.getByRole('button', { name: 'Save answer' })).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: 'Discard my answer' }))
+    expect(screen.queryByRole('textbox', { name: 'Your answer' })).not.toBeInTheDocument()
+  })
+
+  it('an identity begun before the batch was archived can still be discarded', async () => {
+    const user = userEvent.setup()
+    let archived = false
+    const lot = [stock({ asked: [{ field: 'mpn', line: 'question' }] })]
+    const asked = [
+      { ...question('mpn', 'Is it LM337T?'), identity: { options: [], mpn: 'LM337T' } },
+    ]
+    const { rerender } = show([], lot, asked, () => archived)
+    await user.click(screen.getByRole('button', { name: 'Answer MPN' }))
+    await user.click(screen.getByRole('button', { name: 'Check and answer' }))
+    await user.type(screen.getByRole('textbox', { name: 'MPN' }), 'X')
+
+    archived = true
+    rerender([], lot, asked)
+    expect(screen.getByRole('textbox', { name: 'MPN' })).toHaveValue('LM337TX')
+    await user.click(screen.getByRole('button', { name: 'Discard my answer' }))
+    expect(screen.queryByRole('textbox', { name: 'MPN' })).not.toBeInTheDocument()
+  })
+
   it('shows a held MPN with its hold, and its question in place', async () => {
     const identity = { mpn: { value: 'LM337T', step: 'examine', proposal_id: 'i', used: 'held' } }
     show(

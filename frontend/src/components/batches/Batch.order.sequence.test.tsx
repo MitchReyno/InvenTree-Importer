@@ -1,11 +1,11 @@
-import { act, cleanup, fireEvent, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, within } from '@testing-library/react'
 import { executedTuples, runs } from '@invimport/test-kit'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { liveBatchServer, openLiveBatch, settle, type ReadName } from '#/test/live-batch'
 import { a } from '#/test/operator-review'
 
 /*
- * Checked over random sequences of an agent's new lots, saves, live hints, reads landing late or
+ * Checked over random sequences of an agent's new lots, archiving elsewhere, saves, live hints, reads landing late or
  * failing, a lost live channel, tab changes and remounts, on the server `live-batch.tsx` models:
  *
  * 1. What the operator typed stays on screen until it is saved or discarded.
@@ -17,7 +17,8 @@ import { a } from '#/test/operator-review'
 const STEPS = 24
 const HARNESS = 'frontend/batch-order'
 const REVIEW = `review/lots/${a}`
-const TABS = ['processing/overview', REVIEW, 'capture', 'changes/ready'] as const
+const EXAMINE = 'processing/examine'
+const TABS = ['processing/overview', EXAMINE, REVIEW, 'capture', 'changes/ready'] as const
 const READS: readonly ReadName[] = ['capture', 'review', 'manual', 'processing']
 
 const generator = (seed: number) => {
@@ -56,18 +57,46 @@ async function sequence(seed: number) {
   const page = openLiveBatch(server, tab)
   let typed: { value: string } | undefined
   let count = 0
+  /** The revision the page last settled on with nothing held back. */
+  let settledAt: string | undefined
   let saves = 0
 
-  const field = () =>
-    tab === REVIEW
-      ? screen.queryByLabelText<HTMLInputElement>('Exact pieces')
-      : screen.queryByLabelText<HTMLTextAreaElement>(/Instructions for the whole batch/)
+  /** The one form each tab's typing goes into, and what the server has saved from it. */
+  const FORMS = {
+    [REVIEW]: {
+      open: 'Edit lot values',
+      label: 'Exact pieces',
+      save: 'Save lot values',
+      discard: 'Discard lot edits',
+      saved: () => server.quantityOf(a),
+    },
+    [EXAMINE]: {
+      open: 'Edit readings',
+      label: /^Marking 1 for .*Packet A$/,
+      save: /^Save readings for .*Packet A$/,
+      discard: 'Discard',
+      saved: () => server.markingOf(a),
+    },
+    'processing/overview': {
+      open: undefined,
+      label: /Instructions for the whole batch/,
+      save: 'Save instructions',
+      discard: 'Discard changes',
+      saved: () => server.text(),
+    },
+  }
+
+  const form = () => (tab in FORMS ? FORMS[tab as keyof typeof FORMS] : undefined)
+
+  const field = () => {
+    const label = form()?.label
+    return label ? screen.queryByLabelText<HTMLInputElement>(label) : null
+  }
 
   /** Whether the server has what was typed, so its form may follow the batch again. */
-  const saved = () =>
-    typed !== undefined && (tab === REVIEW ? server.quantityOf(a) : server.text()) === typed.value
+  const saved = () => typed !== undefined && form()?.saved() === typed.value
 
-  const press = (name: string) => {
+  const press = (name: string | RegExp) => {
     const button = screen.queryByRole<HTMLButtonElement>('button', { name })
     if (button && !button.disabled) {
       fireEvent.click(button)
@@ -76,7 +105,7 @@ async function sequence(seed: number) {
     return false
   }
 
-  const discard = () => press(tab === REVIEW ? 'Discard lot edits' : 'Discard changes')
+  const discard = () => press(form()?.discard ?? '')
 
   function check() {
     if (saved()) {
@@ -96,19 +125,41 @@ async function sequence(seed: number) {
     check()
     expect(server.held(), 'reads left waiting').toEqual([])
     expect(failed(), 'failed read').toEqual([])
-    const lots = `${server.lots().filter((lot) => !lot.retired).length} lots`
-    const shown = screen.queryAllByText(lots).length > 0
+    const changed = server.revision() !== settledAt
+    const inUse = server.lots().filter((lot) => !lot.retired)
+    const lots = `${inUse.length} lots`
+    const shown = screen.queryAllByText(new RegExp(`\\b${lots}`)).length > 0
+    if (tab === EXAMINE) {
+      const formed = within(screen.getByLabelText('Lots formed'))
+      expect(formed.getByText(String(inUse.length)), 'lots formed').toBeInTheDocument()
+    }
     if ((typed && tab === REVIEW) || tab === 'changes/ready') {
-      expect(noted().length > 0, 'a change held back is announced').toBe(!shown)
+      if (!shown) {
+        expect(noted(), 'a change held back is announced').not.toEqual([])
+      }
+      if (!changed) {
+        expect(noted(), 'nothing changed to announce').toEqual([])
+      }
     } else {
       expect(shown, lots).toBe(true)
       expect(noted(), 'nothing is held back').toEqual([])
+    }
+    if (!noted().length) {
+      settledAt = server.revision()
     }
   }
 
   const events: Record<string, () => Promise<void> | void> = {
     quiet,
     lot: () => act(async () => server.agentAddsLot()),
+    lots: () =>
+      act(async () =>
+        server.together(() => {
+          server.agentAddsLot()
+          server.agentAddsLot()
+        }),
+      ),
+    archive: () => act(async () => server.archivedElsewhere(!server.archived())),
     hold: () => server.hold(true),
     release: async () => {
       server.hold(false)
@@ -130,20 +181,23 @@ async function sequence(seed: number) {
     connect: () => page.connect(),
     wait: () => settle(pick([100, 1000, 6000])),
     type: () => {
-      if (typed || (tab !== REVIEW && tab !== 'processing/overview')) {
+      const asked = form()
+      if (typed || !asked) {
         return
       }
-      press('Edit lot values')
+      if (asked.open && !field()) {
+        press(asked.open)
+      }
       const input = field()
       if (input && !input.matches(':disabled')) {
         count += 1
-        const value = String(100 + count)
+        const value = tab === EXAMINE ? `${100 + count} Packet A` : String(100 + count)
         fireEvent.change(input, { target: { value } })
         typed = { value }
       }
     },
     save: () => {
-      press(tab === REVIEW ? 'Save lot values' : 'Save instructions')
+      press(form()?.save ?? '')
     },
     discard: () => {
       if (typed && !server.held('save').length && discard()) {
@@ -168,9 +222,10 @@ async function sequence(seed: number) {
   try {
     await settle()
     for (let step = 0; step < STEPS; step += 1) {
-      const name = pick(
-        typed ? [...names, 'save', 'save', 'lot'] : [...names, 'type', 'type', 'lot'],
-      )
+      const likelier = typed ? ['save', 'save', 'lot'] : ['type', 'type', 'lot']
+      // An archived batch takes no edits, so it is soon resumed.
+      const resume = server.archived() ? Array(names.length).fill('archive') : []
+      const name = pick([...names, ...likelier, ...resume])
       log.push(name)
       await events[name]!()
       await settle()

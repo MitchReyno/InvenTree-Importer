@@ -1,4 +1,4 @@
-import { act, fireEvent, screen } from '@testing-library/react'
+import { act, fireEvent, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { deferred } from '#/test/deferred'
 import { a } from '#/test/operator-review'
@@ -227,4 +227,125 @@ test('Capture counts no lots for a photo of a split lot until the review says wh
   server.land('review')
   await settle()
   expect(screen.getAllByText(/1 lot/)[0]).toBeInTheDocument()
+})
+
+test('Examine lists a new lot while a reading is unsaved, and keeps the correction', async () => {
+  const { server } = await open('processing/examine')
+
+  const formed = () => within(screen.getByLabelText('Lots formed'))
+
+  fireEvent.click(screen.getByRole('button', { name: 'Edit readings' }))
+
+  const marking = () => screen.getByLabelText('Marking 1 for Label of Packet A')
+
+  fireEvent.change(marking(), { target: { value: '100R' } })
+  await act(async () => server.agentAddsLot())
+  await settle(200)
+  expect(formed().getByLabelText('Lot Agent lot 4')).toBeInTheDocument()
+  expect(marking()).toHaveValue('100R')
+})
+
+test('a correction left unsaved outlives the batch being archived elsewhere', async () => {
+  const { server } = await open('processing/examine')
+  fireEvent.click(screen.getByRole('button', { name: 'Edit readings' }))
+
+  const marking = () => screen.getByLabelText('Marking 1 for Label of Packet A')
+
+  fireEvent.change(marking(), { target: { value: '100R' } })
+  await act(async () => server.archivedElsewhere(true))
+  await settle(200)
+  expect(screen.getByText(/read-only while this batch is archived/)).toBeInTheDocument()
+  expect(marking()).toHaveValue('100R')
+  expect(marking()).toBeDisabled()
+
+  await act(async () => server.archivedElsewhere(false))
+  await settle(200)
+  expect(marking()).toHaveValue('100R')
+  expect(marking()).toBeEnabled()
+})
+
+test('instructions left unsaved can be discarded once the batch is archived elsewhere', async () => {
+  const { server } = await open('processing/overview')
+  fireEvent.change(instructions(), { target: { value: 'Count the reels' } })
+  await act(async () => server.archivedElsewhere(true))
+  await settle(200)
+  expect(instructions()).toHaveValue('Count the reels')
+
+  // What is unsaved keeps the batch from being resumed here.
+  const resume = () => screen.getByRole('button', { name: 'Resume archived batch' })
+
+  expect(resume()).toBeDisabled()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Discard changes' }))
+  await settle(200)
+  expect(instructions()).toHaveValue('')
+  expect(resume()).toBeEnabled()
+})
+
+test.each([
+  ['capture', /Batch unavailable|Couldn’t load the latest values/],
+  ['review', /operator review is unavailable/],
+] as const)(
+  'a first %s read that fails says so, and is read again until it works',
+  async (name, notice) => {
+    const server = liveBatchServer()
+    server.hold(true)
+    const page = openLiveBatch(server, 'capture')
+    await settle()
+    page.connect()
+    await settle(200)
+    while (server.held(name).length) {
+      server.land(name, 'fail')
+      await settle()
+    }
+    server.landAll()
+    await settle(200)
+    expect(screen.getAllByText(notice)[0]).toBeInTheDocument()
+
+    server.hold(false)
+    await settle(6000)
+    expect(screen.queryAllByText(notice)).toEqual([])
+    expect(screen.getByRole('textbox', { name: 'Custom instructions' })).toBeInTheDocument()
+
+    // Once it works nothing is read again without a hint.
+    const { capture, operator } = server.clients
+    const reads = [vi.mocked(capture.read), vi.mocked(operator.read)]
+    const before = reads.map((read) => read.mock.calls.length)
+    await settle(12_000)
+    expect(reads.map((read) => read.mock.calls.length)).toEqual(before)
+  },
+)
+
+test('Changes keeps the round shown when Capture recovers at a newer batch', async () => {
+  const server = liveBatchServer()
+  server.prepare()
+  const page = openLiveBatch(server, 'changes/ready')
+  await settle()
+  page.connect()
+  await settle(200)
+  server.hold('capture')
+  await act(async () => server.agentAddsLot())
+  await settle(200)
+  server.land('capture', 'fail')
+  server.hold(false)
+  await settle(6000)
+  expect(screen.queryByText(/Couldn’t load the latest values/)).not.toBeInTheDocument()
+  expect(elsewhere()).not.toEqual([])
+})
+
+test('Capture holds the instructions until the saved text of a newer batch is read', async () => {
+  const { server } = await open('capture')
+
+  const field = () => screen.getByRole('textbox', { name: 'Custom instructions' })
+
+  server.hold('review')
+  await act(async () => server.elsewhereInstructs('Count the bags'))
+  await settle(200)
+  expect(field()).toHaveAttribute('readonly')
+
+  server.hold(false)
+  server.landAll()
+  await settle(200)
+  expect(field()).toHaveValue('Count the bags')
+  expect(field()).not.toHaveAttribute('readonly')
 })

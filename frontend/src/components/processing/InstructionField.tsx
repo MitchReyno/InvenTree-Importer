@@ -166,7 +166,17 @@ export function InstructionField({
           </Small>
         </>
       ) : (
-        <Small>{readOnlyReason ?? 'Instructions are not available in this setup.'}</Small>
+        <>
+          {/* What was typed before the batch closed can only be dropped, and blocks resuming it. */}
+          {dirty && (
+            <Actions>
+              <Button size="sm" variant="ghost" disabled={saving} onClick={discard}>
+                Discard changes
+              </Button>
+            </Actions>
+          )}
+          <Small>{readOnlyReason ?? 'Instructions are not available in this setup.'}</Small>
+        </>
       )}
     </Field>
   )

@@ -49,13 +49,18 @@ export function useDirtySources(onDirtyChange?: DirtyReport) {
     [],
   )
 
+  const isDirtyUnder = useCallback(
+    (prefix: string) => [...sources.current.keys()].some((source) => source.startsWith(prefix)),
+    [],
+  )
+
   const hasOtherSources = useCallback(
     (...allowed: string[]) =>
       [...sources.current.keys()].some((source) => !allowed.includes(source)),
     [],
   )
 
-  return { dirty: sources.current.size > 0, isDirty, forSource, hasOtherSources }
+  return { dirty: sources.current.size > 0, isDirty, isDirtyUnder, forSource, hasOtherSources }
 }
 
 function namedChanges(sources: Map<string, readonly UnsavedChange[]>) {

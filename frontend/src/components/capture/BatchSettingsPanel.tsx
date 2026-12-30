@@ -137,6 +137,16 @@ export function BatchSettingsPanel({
   const [tagInput, setTagInput] = useState(0)
   const textEdit = useRef(false)
   const instructionsTouched = useRef(false)
+  // The newer batch another client's change brought, until its instructions are read: a save would
+  // name it and replace text the operator never saw. The operator's own saves can't bring one.
+  const [takenAt, setTakenAt] = useState<string>()
+  const instructionsRead =
+    takenAt === undefined || (operatorReview && !newer(takenAt, operatorReview.revision))
+  useEffect(() => {
+    if (instructionsRead) {
+      setTakenAt(undefined)
+    }
+  }, [instructionsRead])
   const files = useRef(new Map<string, File>())
   const connected = ports?.connected ?? false
   // The mounting read is current; only a later reconnection must reconcile before writes.
@@ -303,6 +313,7 @@ export function BatchSettingsPanel({
         ...(operatorReview && { instructions: latestInstructions(operatorReview)?.text ?? '' }),
       })
       reset(next)
+      setTakenAt(batch.revision)
       if (operatorReview) {
         instructionsTouched.current = false
         setInstructions(latestInstructions(operatorReview)?.text ?? '')
@@ -556,6 +567,7 @@ export function BatchSettingsPanel({
       followDefaults(snapshot)
       // A default the operator changed that was saved since holds the draft until they choose.
       queueSettings(snapshot)
+      setTakenAt(snapshot.revision)
       queue.rebase(snapshot.revision)
     } catch {
       // Remain blocked; the alert stays visible with its recovery actions.
@@ -891,6 +903,7 @@ export function BatchSettingsPanel({
                 <TextArea
                   data-lane="instructions"
                   value={instructions}
+                  readOnly={!instructionsRead}
                   maxLength={MAX_INSTRUCTION_CHARACTERS * 2}
                   onChange={(event) => updateInstructions(event.target.value)}
                 />

@@ -42,6 +42,8 @@ import {
 } from './operator-review'
 import { fixtureScope } from './render'
 
+type Observation = CaptureSnapshotDto['evidence_observations'][number]
+
 export type ReadName = 'capture' | 'review' | 'manual' | 'processing'
 
 /** One request the page sent, with its reply still to land; an approval is still to arrive. */
@@ -51,10 +53,52 @@ interface Held {
   fail: () => void
 }
 
+const SESSION = '80000000-0000-4000-8000-000000000008'
+
+/** The observation a lot was formed from. */
+function readingId(lot: string) {
+  return `5${lot.slice(1)}`
+}
+
+function reading(lotId: string, marking: string): Observation {
+  return {
+    id: readingId(lotId),
+    evidence_version_id: '40000000-0000-4000-8000-000000000001',
+    page: 1,
+    region: {
+      kind: 'pixels',
+      x: 0,
+      y: 0,
+      width: 10,
+      height: 10,
+      source_width: 768,
+      source_height: 512,
+    },
+    readings: { markings: [marking] },
+    visible_count: null,
+    status: 'active',
+    supersedes_observation_id: null,
+    origin: 'agent',
+    agent_session_id: SESSION,
+    operator_edited: false,
+    revision: '1',
+    lot_id: lotId,
+    suggested_lot_ids: [],
+  }
+}
+
 // The server marks a split lot retired in the capture snapshot too (`capture/capture.service.ts`).
+// Every lot in use has the reading Examine formed it from.
 const batch: CaptureSnapshotDto = {
   ...fixture,
-  lots: fixture.lots.map((item) => (item.id === c ? { ...item, retired: true } : item)),
+  lots: fixture.lots.map((item) =>
+    item.id === c
+      ? { ...item, retired: true }
+      : { ...item, evidence_observation_ids: [readingId(item.id)] },
+  ),
+  evidence_observations: fixture.lots.flatMap((item) =>
+    item.id === c ? [] : [reading(item.id, `Label of ${item.label}`)],
+  ),
 }
 
 const lotId = (index: number) =>
@@ -64,14 +108,19 @@ const lotId = (index: number) =>
  * One batch on a server that keeps moving, with every reply landed by the test. It follows
  * `intake-server/src`:
  * - a read answers with the batch as it is when the request arrives, however late the reply lands;
- * - a capture edit is refused with 412 at any other revision, else raises it by one and commits one
- *   event (`lockCaptureForEdit` and `applyLockedCaptureEdit` in `capture/capture.service.ts`);
+ * - a capture edit is refused with 412 at any other revision, else raises it and its lot's by one,
+ *   commits one event and then reads its reply (`edit` in `capture/capture.service.ts`,
+ *   `reviseSubject` in `capture/subjects.repository.ts`);
+ * - an archived batch refuses every edit but its resuming, with 409 (`applyLockedCaptureEdit`);
+ * - a corrected reading is marked the operator's (`applyOneObservationEdit` in
+ *   `capture/evidence-observations.service.ts`);
  * - an agent's new lot raises the revision the same way (`formLots`, through the same lock);
  * - saved instructions raise it too, under the same check (`instruct` in
  *   `operator-review/operator-review.service.ts`);
- * - an approval records its round and an event, and no revision (`approve` in
- *   `review/approval.service.ts`);
- * - each committed event sends one `changed` frame to a live socket (`live/projection.service.ts`).
+ * - an approval records its round and an event, and no revision (`approvePreparation` in
+ *   `review/approve-preparation.service.ts`);
+ * - a live socket's pass sends one `changed` frame for a stream whose head moved, however many
+ *   events that covers (`passFrames` in `live/pass-frames.ts`).
  */
 export function liveBatchServer() {
   let sequence = 20
@@ -83,6 +132,7 @@ export function liveBatchServer() {
   let holding: boolean | Held['name'] = false
   let socket: FakeLiveSocket | undefined
   const seen = new Set<FakeLiveSocket>()
+  let passHeld = false
 
   const cursor = () => ({ ...batch.cursor, sequence: String(sequence) })
 
@@ -113,11 +163,18 @@ export function liveBatchServer() {
     capture_revision: state.revision,
     runner_status: 'fixture_only',
     cursor: cursor(),
-    jobs: [],
+    jobs: [examineLead],
   })
 
-  function changed() {
+  /** One committed event; a pass of the live socket then sends the stream's newest head. */
+  function commitEvent() {
     sequence += 1
+    if (!passHeld) {
+      sendHint()
+    }
+  }
+
+  function sendHint() {
     socket?.frame({
       type: 'changed',
       protocol: LIVE_PROTOCOL,
@@ -146,11 +203,16 @@ export function liveBatchServer() {
     return promise
   }
 
-  const next = () => String(BigInt(state.revision) + 1n)
+  const raised = (revision: string) => String(BigInt(revision) + 1n)
+
+  const next = () => raised(state.revision)
 
   function edit(_id: string, { expected_revision: expected, change }: CaptureEditDto) {
     if (expected !== state.revision) {
       return Promise.reject(new IntakeRequestError(412, 'revision_conflict'))
+    }
+    if (state.archived && !(change.kind === 'batch' && change.archived === false)) {
+      return Promise.reject(new IntakeRequestError(409, 'batch_archived'))
     }
     state = {
       ...state,
@@ -160,34 +222,50 @@ export function liveBatchServer() {
         ? {
             lots: state.lots.map((item) =>
               item.id === change.id && change.quantity
-                ? { ...item, quantity: change.quantity }
+                ? { ...item, revision: raised(item.revision), quantity: change.quantity }
+                : item,
+            ),
+          }
+        : {}),
+      ...(change.kind === 'observation'
+        ? {
+            evidence_observations: state.evidence_observations.map((item) =>
+              item.id === change.observation_id && change.readings
+                ? {
+                    ...item,
+                    readings: change.readings,
+                    operator_edited: true,
+                    revision: next(),
+                  }
                 : item,
             ),
           }
         : {}),
     }
-    const answer = reply('save', capture())
-    changed()
-    return answer
+    commitEvent()
+    return reply('save', capture())
+  }
+
+  function saveInstructions(text: string) {
+    state = { ...state, revision: next() }
+    instructions = [
+      {
+        group_id: null,
+        version: String(BigInt(instructions[0]?.version ?? '0') + 1n),
+        text,
+        actor_id: actor,
+        created_at: '2026-11-02T12:00:00Z',
+      },
+    ]
+    commitEvent()
   }
 
   function instruct(_id: string, input: InstructionEditDto) {
     if (input.expected_revision !== state.revision) {
       return Promise.reject(new IntakeRequestError(412, 'revision_conflict'))
     }
-    state = { ...state, revision: next() }
-    instructions = [
-      {
-        group_id: null,
-        version: String(BigInt(instructions[0]?.version ?? '0') + 1n),
-        text: input.text,
-        actor_id: actor,
-        created_at: '2026-11-02T12:00:00Z',
-      },
-    ]
-    const answer = reply('save', review())
-    changed()
-    return answer
+    saveInstructions(input.text)
+    return reply('save', review())
   }
 
   const server = {
@@ -215,7 +293,7 @@ export function liveBatchServer() {
           await reply('approve', null)
           runs = [approved]
           preparations = []
-          changed()
+          commitEvent()
           return { run_id: ROUND }
         }),
       } as unknown as ManualClient,
@@ -235,6 +313,7 @@ export function liveBatchServer() {
       } as unknown as MediaClient,
     },
     revision: () => state.revision,
+    archived: () => state.archived,
     lots: () => state.lots,
     quantityOf(id: string) {
       const quantity = state.lots.find((item) => item.id === id)?.quantity
@@ -247,24 +326,46 @@ export function liveBatchServer() {
     /** An agent forms a lot. */
     agentAddsLot() {
       const index = state.lots.length
+      const id = lotId(index)
       state = {
         ...state,
         revision: next(),
+        evidence_observations: [
+          ...state.evidence_observations,
+          reading(id, `Label of agent lot ${index}`),
+        ],
         lots: [
           ...state.lots,
           {
             ...lot(
-              lotId(index),
+              id,
               `Agent lot ${index}`,
               `71000000-0000-4000-8000-${String(index).padStart(12, '0')}`,
               null,
             ),
             origin: 'agent',
-            agent_session_id: '80000000-0000-4000-8000-000000000008',
+            agent_session_id: SESSION,
+            evidence_observation_ids: [readingId(id)],
           },
         ],
       }
-      changed()
+      commitEvent()
+    },
+    /** Another client archives the batch, or resumes it. */
+    archivedElsewhere(archived: boolean) {
+      state = { ...state, revision: next(), archived }
+      commitEvent()
+    },
+    markingOf: (lot: string) =>
+      state.evidence_observations.find((item) => item.lot_id === lot)?.readings.markings[0] ?? '',
+    /** Another client saves the batch's instructions. */
+    elsewhereInstructs: saveInstructions,
+    /** Commits everything `change` does before the live socket's next pass, which sends one hint. */
+    together(change: () => void) {
+      passHeld = true
+      change()
+      passHeld = false
+      sendHint()
     },
     /** Holds every reply from now on, only those of one name, or none. */
     hold(value: boolean | Held['name']) {
@@ -313,6 +414,20 @@ export function liveBatchServer() {
 }
 
 export type LiveBatchServer = ReturnType<typeof liveBatchServer>
+
+const examineLead: ProcessingSnapshotDto['jobs'][number] = {
+  id: '20000000-0000-4000-8000-0000000000e1',
+  subject_id: null,
+  stage: 'examine',
+  revision: '1',
+  state: 'running',
+  attempt_id: '30000000-0000-4000-8000-0000000000e1',
+  input_sha256: 'a'.repeat(64),
+  attempt_number: '1',
+  qualification: 'fixture_only',
+  proposals: [],
+  questions: [],
+}
 
 const PREPARATION = 'b0000000-0000-4000-8000-000000000001'
 export const ROUND = 'b0000000-0000-4000-8000-000000000002'

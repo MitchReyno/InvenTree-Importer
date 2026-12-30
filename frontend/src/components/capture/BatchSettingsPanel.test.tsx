@@ -284,6 +284,38 @@ test('a conflict keeps local input and only an explicit choice sends it over the
   expect(saves[1]).toMatchObject({ revision: '5', change: { title: 'Two packets A' } })
 })
 
+test('settings kept over a newer batch hold the instructions until that batch’s are read', async () => {
+  const newer = { ...batch, revision: '5', title: 'Other operator' }
+
+  const read = async () => newer
+
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+  const { rerender } = render(<Host read={read} />)
+
+  const field = () => screen.getByRole('textbox', { name: 'Custom instructions' })
+
+  await user.type(screen.getByRole('textbox', { name: 'Batch title' }), ' A')
+  await idle()
+  await act(async () => saves[0].reject(new IntakeRequestError(412, 'revision_conflict')))
+  await settle()
+  await user.click(
+    screen.getByRole('button', { name: 'Keep my edits and save them over the newer version' }),
+  )
+  await settle()
+  await user.type(field(), 'Lost')
+  expect(field()).toHaveValue('')
+
+  const saved = { ...review, revision: '6', instructions: [savedInstruction] } as OperatorReviewDto
+  await act(async () => saves[1].resolve(nextSnapshot(newer, saves[1])))
+  rerender(<Host read={read} operatorReview={saved} />)
+  expect(field()).toHaveValue(savedInstruction.text)
+  await user.type(field(), '!')
+  await idle()
+  expect(instructs).toEqual([
+    expect.objectContaining({ text: `${savedInstruction.text}!`, revision: '6' }),
+  ])
+})
+
 test('custom instructions save separately in the same serialized revision queue', async () => {
   const { user, title, panel } = setup()
   await user.type(title, ' A')
