@@ -1,10 +1,19 @@
 import { linkRecovery, type LinkRecovery, type LinkState } from './link-recovery.ts'
+import { orderRecovery, type OrderRecovery, type OrderStepState } from './order-recovery.ts'
 import { tagsRecovery, type TagsRecovery, type TagsState } from './tags-recovery.ts'
 
-export type StepState = LinkState & TagsState
+export type StepState = LinkState & TagsState & OrderStepState
 
 /** Recoveries offered by a step's own rule; the rest offer a resume or a verification. */
-const STEP_CHOICES = ['resend_link', 'settle_without_link', 'resend_tags'] as const
+const STEP_CHOICES = [
+  'resend_link',
+  'settle_without_link',
+  'resend_tags',
+  'resend_receive',
+  'settle_not_received',
+  'resend_order_action',
+  'leave_order_as_is',
+] as const
 export type StepChoice = (typeof STEP_CHOICES)[number]
 
 export function isStepChoice(kind: unknown): kind is StepChoice {
@@ -12,14 +21,14 @@ export function isStepChoice(kind: unknown): kind is StepChoice {
 }
 
 /**
- * The one recovery an unknown link or tags step offers. Review's offer, recovery selection, the
- * runner and the journal's resend check all ask this.
+ * The one recovery an unknown link, tags step, receive, issue or completion offers. Review's offer,
+ * recovery selection, the runner and the journal's resend check all ask this.
  */
 export function stepRecovery(
   state: StepState,
   states: readonly StepState[],
-): LinkRecovery | TagsRecovery | null {
-  return linkRecovery(state, states) ?? tagsRecovery(state, states)
+): LinkRecovery | TagsRecovery | OrderRecovery | null {
+  return linkRecovery(state, states) ?? tagsRecovery(state, states) ?? orderRecovery(state, states)
 }
 
 /** A recovery as the operator selected it: the effect and what to do with it. */

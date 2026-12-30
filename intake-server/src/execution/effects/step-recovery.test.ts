@@ -15,6 +15,7 @@ const base: StepState = {
   conflict: null,
   linkFacts: null,
   tagsFacts: null,
+  orderFacts: null,
   verification: null,
   recordDeleted: false,
 }
@@ -72,7 +73,15 @@ describe('step-recovery', () => {
   test('only resends and a settle are step choices, and a dispatch selects nothing else with them', () => {
     const chosen = (...kinds: string[]) =>
       onlyStepChoices(kinds.map((kind) => ({ operationKey: 'step', kind })))
-    for (const kind of ['resend_link', 'settle_without_link', 'resend_tags']) {
+    for (const kind of [
+      'resend_link',
+      'settle_without_link',
+      'resend_tags',
+      'resend_receive',
+      'settle_not_received',
+      'resend_order_action',
+      'leave_order_as_is',
+    ]) {
       assert.ok(isStepChoice(kind))
       assert.ok(chosen(kind))
     }
@@ -104,5 +113,20 @@ describe('step-recovery', () => {
     assert.ok(stepChoicesOffered(resend, tagsRun('missing_or_changed')))
     assert.ok(!stepChoicesOffered(resend, tagsRun('unavailable')))
     assert.ok(!stepChoicesOffered(resend, [base]))
+  })
+
+  test('an order’s issue is offered again once, then left', () => {
+    const issue = (resent: boolean): StepState => ({
+      ...base,
+      operationKey: 'issue',
+      kind: 'issue_order',
+      certainty: 'unknown',
+      orderFacts: { sentAt: new Date(0), resent, refused: false, unchangedBy: 'check' },
+    })
+    const resend = [{ operationKey: 'issue', kind: 'resend_order_action' }]
+    assert.strictEqual(stepRecovery(issue(false), [issue(false)]), 'resend_order_action')
+    assert.ok(stepChoicesOffered(resend, [issue(false)]))
+    assert.strictEqual(stepRecovery(issue(true), [issue(true)]), 'leave_order_as_is')
+    assert.ok(!stepChoicesOffered(resend, [issue(true)]))
   })
 })

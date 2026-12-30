@@ -10,7 +10,11 @@ import {
   type CapabilityKind,
   type GatedCapability,
 } from '#/execution/effects/effects-capability.ts'
-import { MAX_RECORD_FILE_BYTES, RECORD_FILE_MODELS } from '#/execution/record-files/model.ts'
+import {
+  MAX_RECORD_FILE_BYTES,
+  RECORD_FILE_MODELS,
+  type RecordFileModel,
+} from '#/execution/record-files/model.ts'
 import { STOCK_DETAIL_FIELDS } from '#/execution/effects/stock-line-details.ts'
 import { STOCK_NOTE_TITLE } from './note-html.ts'
 import {
@@ -174,17 +178,13 @@ interface NewestStockRead {
   offset: number
 }
 
-/** The records whose files the app lists: those it files provenance on, and purchase orders. */
-const ATTACHMENT_LIST_MODELS = [...RECORD_FILE_MODELS, 'purchaseorder'] as const
-type AttachmentListModel = (typeof ATTACHMENT_LIST_MODELS)[number]
-
 /**
  * A record's attachments, newest first. InvenTree filters by model and orders by the day of upload
  * (1.7.8's API schema, and common/api.py:754-807 in 1.5.0), so a file sent today is among the first
  * unless a hundred others were too.
  */
-export function newestAttachmentsPath(model: AttachmentListModel, pk: string) {
-  if (!ATTACHMENT_LIST_MODELS.includes(model) || !isPk(pk)) {
+export function newestAttachmentsPath(model: RecordFileModel, pk: string) {
+  if (!RECORD_FILE_MODELS.includes(model) || !isPk(pk)) {
     throw new Error('list_operation_refused')
   }
   const query = new URLSearchParams({
@@ -965,7 +965,7 @@ export function inventoryTransport(
       const path = newestStockPath(input)
       return request(path, 'GET', undefined, {}, LIST_MAX_TIMEOUT_MS)
     },
-    async listNewestAttachments(binding: TargetBinding, model: AttachmentListModel, pk: string) {
+    async listNewestAttachments(binding: TargetBinding, model: RecordFileModel, pk: string) {
       assertBinding(binding)
       const path = newestAttachmentsPath(model, pk)
       return request(path, 'GET', undefined, {}, LIST_MAX_TIMEOUT_MS)
@@ -1291,7 +1291,8 @@ export function inventoryTransport(
         inventoryPath(
           SUPPORTED_PATHS[kind as keyof typeof SUPPORTED_PATHS],
           pk,
-          kind === 'create_part',
+          // InvenTree leaves tags out of a plain read of either.
+          kind === 'create_part' || kind === 'create_order',
         ),
         'GET',
       )

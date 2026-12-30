@@ -1,5 +1,6 @@
 import type { Pool, PoolClient } from 'pg'
 import type { CaptureSettingsIntentDto, CaptureSnapshotDto } from '@invimport/contracts'
+import { hasEnded } from '#/execution/effects/order-steps.ts'
 import { captureInTransaction, type OrderSettingsHook } from '#/capture/capture.service.ts'
 import { fail, type CaptureBinding } from '#/capture/model.ts'
 import { claimsReader } from '#/execution/claims.service.ts'
@@ -7,7 +8,6 @@ import { transaction } from '#/db/database.ts'
 import type { OrderReader } from '#/inventory/order-reads.ts'
 import { LIST_MAX_TIMEOUT_MS } from '#/inventory/transport.ts'
 import { changedOrderFields, leavesOrder, refusedNumber, takesOrder } from './order-settings.ts'
-import { hasEnded } from './order-state.ts'
 
 /** The claim that makes, or made, the order of a batch's settings, while nothing released it. */
 async function heldOrder(
@@ -70,7 +70,8 @@ export function orderSettings(
       const held = was?.purchase_order?.enabled
         ? await heldOrder(client, config, sourceKey, was)
         : null
-      if (!was || !held || held.outcome === 'gone') {
+      // No round adds to one that was deleted, or that the operator kept though it differs.
+      if (!was || !held || held.outcome === 'gone' || held.outcome === 'kept') {
         return
       }
       if (leavesOrder(was, now)) {

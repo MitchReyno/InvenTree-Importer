@@ -4,7 +4,7 @@
 
 ### Requirement: Apply purchase order create
 
-A new order SHALL be created once, after its supplier and before its lines, without a number, so that InvenTree gives it one. It SHALL carry a tag that only this order has. The orders with that tag SHALL be read before the create, and after a lost or unreadable reply: exactly one is this order, none after a lost reply leaves it unknown for the operator's answer, and more than one stops the round. No order SHALL be adopted by its supplier, number or other values.
+A new order SHALL be created once, after its supplier and before its lines, without a number, so that InvenTree gives it one. It SHALL carry a tag that only this order has. The orders with that tag SHALL be read before the create, and after a lost or unreadable reply: exactly one is this order, none after a lost reply leaves it unknown for the operator's answer, and more than one, or one that differs, stops the round until a later round finds it put right. No order SHALL be adopted by its supplier, number or other values.
 
 #### Scenario: Created
 
@@ -23,6 +23,12 @@ A new order SHALL be created once, after its supplier and before its lines, with
 - **GIVEN** a create the operator answered as not made, which then landed
 - **WHEN** the lots are prepared again
 - **THEN** the plan uses that order, and makes no other
+
+#### Scenario: Changed before it was found
+
+- **GIVEN** a create whose reply was lost, and whose order someone then gave another number or copied
+- **WHEN** the operator checks it, puts the order right in InvenTree and prepares again
+- **THEN** the check says what differs, and the next round uses that order and makes no other
 
 #### Scenario: Reply lost, nothing found
 
@@ -92,7 +98,7 @@ A received lot's stock SHALL be made by one receive of its own line, carrying it
 
 ### Requirement: Apply receive after a lost reply
 
-A receive whose reply was lost, or whose refusal is about its barcode, SHALL be settled by scanning its key and then reading its line. With no owner and nothing received, the operator SHALL be offered one resend. With something received and still no owner on a second scan, it SHALL settle as `order_line_received`. After the resend, or a refusal of it, "Not received" SHALL be accepted five minutes after the last send, when both reads still show nothing.
+A receive whose reply was lost, or whose refusal is about its barcode, SHALL be settled by scanning its key and then reading its line. With no owner and nothing received, the operator SHALL be offered one resend, sent only if the reads before a first receive still allow it. Otherwise it SHALL settle with their reason, no sooner than five minutes after the first send, and its lot can be prepared again. With something received and still no owner on a second scan, it SHALL settle as `order_line_received`. After the resend, or a refusal of it, "Not received" SHALL be accepted five minutes after the last send, when both reads still show nothing.
 
 #### Scenario: Landed
 
@@ -105,6 +111,18 @@ A receive whose reply was lost, or whose refusal is about its barcode, SHALL be 
 - **GIVEN** a receive and its resend whose replies were lost, more than five minutes ago, with no owner and nothing received
 - **WHEN** the operator answers Not received
 - **THEN** the receive settles, and its lot can be prepared again
+
+#### Scenario: Changed before the resend
+
+- **GIVEN** a lost receive that made nothing, whose line someone then changed to 40
+- **WHEN** the operator sends it again after five minutes
+- **THEN** nothing is received, the result says that the line isn't as planned, and the lot can be prepared again
+
+#### Scenario: Order deleted after it landed
+
+- **GIVEN** a receive that landed with its reply lost, whose order someone then deleted
+- **WHEN** the operator checks it
+- **THEN** the item is confirmed as this lot's
 
 #### Scenario: Item deleted before the resend
 

@@ -33,6 +33,12 @@ test('a confirmed new record is named and an uncertain one stays unresolved', ()
   ).toBeVisible()
 })
 
+test('a batch’s order is named without saying this round sent it', () => {
+  const effect = { ...result('confirmed'), kind: 'create_order' as const, remote_pks: ['61'] }
+  render(<EffectOutcome effect={effect} busy={false} recover={() => {}} />)
+  expect(screen.getByText('InvenTree has this batch’s new purchase order as #61')).toBeVisible()
+})
+
 const fill = (extra: Partial<SupportedEffectResultDto>): SupportedEffectResultDto => ({
   operation_key: id(3),
   part_subject_id: id(2),
@@ -827,4 +833,65 @@ test('a supplier part of no manufacturer part doesn’t blame one', () => {
     />,
   )
   expect(screen.getByText(/the Part, or the company it names, was deleted/)).toBeVisible()
+})
+
+const orderStep = (extra: Partial<SupportedEffectResultDto>): SupportedEffectResultDto => ({
+  ...fill({}),
+  kind: 'issue_order',
+  label: 'Issue the order',
+  inputs: { order: '12' },
+  ...extra,
+})
+
+test('an issue whose result isn’t known offers a check, one more send, then its end', () => {
+  const recover = vi.fn()
+  const lost = { certainty: 'unknown' as const, remote_pks: ['12'] }
+
+  const show = (extra: Partial<SupportedEffectResultDto>) => (
+    <EffectOutcome effect={orderStep({ ...lost, ...extra })} busy={false} recover={recover} />
+  )
+
+  const { rerender } = render(show({ recovery_action: 'verify_effect' }))
+  expect(screen.getByText(/A check reads the order’s status\.$/)).toBeVisible()
+
+  rerender(show({ recovery_action: 'resend_order_action' }))
+  expect(screen.getByText(/hasn’t changed the order\. This can be sent once more\.$/)).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: 'Send it once more: Issue the order' }))
+
+  rerender(show({ recovery_action: 'leave_order_as_is' }))
+  expect(screen.getByText(/didn’t change the order either time/)).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: 'Leave the order as it is: Issue the order' }))
+  expect(recover).toHaveBeenCalledTimes(2)
+})
+
+test('a stopped step of an order says what stopped it, and never that nothing changed', () => {
+  const show = (extra: Partial<SupportedEffectResultDto>) => {
+    const { container, unmount } = render(
+      <EffectOutcome effect={orderStep(extra)} busy={false} recover={() => {}} />,
+    )
+    const text = container.querySelector('p')!.textContent
+    unmount()
+    return text
+  }
+
+  expect(
+    show({
+      conflict: 'order_status_changed',
+      existing_record: { pk: '12', value: 'Cancelled' },
+    }),
+  ).toBe('Stopped: the order is “Cancelled” in InvenTree. It isn’t sent again.')
+  expect(show({ conflict: 'order_left_as_is' })).toMatch(/^Stopped: InvenTree didn’t change/)
+  expect(show({ kind: 'create_order_line', conflict: 'own_record_missing' })).toBe(
+    'No longer in InvenTree: the purchase order was deleted, with anything this round added to it. It isn’t sent again.',
+  )
+  expect(show({ rejected: true, remote_pks: ['12'] })).toBe(
+    'InvenTree refused this change, so the order wasn’t issued. It isn’t sent again.',
+  )
+  expect(show({ kind: 'create_order_line', rejected: true })).toBe(
+    'InvenTree refused this order line without naming a field, so nothing was created. It isn’t sent again.',
+  )
+  // A line's own `part` is a supplier part.
+  expect(
+    show({ kind: 'create_order_line', inputs: { part: '5001' }, target_deleted: true }),
+  ).toMatch(/: the purchase order, or the supplier part it names, was deleted/)
 })

@@ -30,18 +30,50 @@ export function attributedPks(value: unknown): string[] {
 export interface ReplyRules {
   real: boolean
   list: boolean
+  /** Sent fields a read of the record isn't compared by. */
+  ignored?: ReadonlySet<string>
 }
+
+/** What a check of an order that may be ours isn't decided by: its tag, supplier, number and date are. */
+const ORDER_DETAILS = ['description', 'order_currency']
+/** What someone may change of an order known to be ours, so only its supplier is compared. */
+const ORDER_EDITABLE = [...ORDER_DETAILS, 'tags', 'supplier_reference', 'creation_date']
+
 export const EXACT_REPLIES: ReplyRules = { real: false, list: false }
 
-/** One decoder per plan version and kind, shared by a create's confirmation and its verification. */
-export function replyRules(version: string, kind: string, verification = false): ReplyRules {
+/**
+ * One decoder per plan version and kind, shared by a create's confirmation and its verification.
+ * `checked` is the state of the step a verification is of.
+ */
+export function replyRules(
+  version: string,
+  kind: string,
+  checked?: { certainty: 'confirmed' | 'unknown' | 'none' },
+): ReplyRules {
   const real = isRealServerVersion(version)
   // A verification reads the record's detail, which is an object even for stock.
-  return { real, list: real && kind === 'create_stock' && !verification }
+  const rules = { real, list: real && kind === 'create_stock' && !checked }
+  if (!checked || kind !== 'create_order') {
+    return rules
+  }
+  const ignored = checked.certainty === 'confirmed' ? ORDER_EDITABLE : ORDER_DETAILS
+  return { ...rules, ignored: new Set(ignored) }
 }
 
 /** InvenTree's content-type label for each model such a create names. */
-const MODEL_LABELS: Record<string, string> = { part: 'part.part', stockitem: 'stock.stockitem' }
+const MODEL_LABELS: Record<string, string> = {
+  part: 'part.part',
+  stockitem: 'stock.stockitem',
+  purchaseorder: 'order.purchaseorder',
+}
+
+/** What a create asks of InvenTree that no reply or read of its record gives back. */
+const NOT_READ_BACK: ReadonlySet<string> = new Set([
+  'copy_category_parameters',
+  'merge_items',
+  'auto_pricing',
+  'use_pack_size',
+])
 
 /** A plan quantity and a reply's number name the same decimal; anything unclear does not. */
 export function sameDecimal(observed: unknown, expected: string) {
@@ -87,11 +119,11 @@ export function differingFields(
   rules: ReplyRules = EXACT_REPLIES,
 ) {
   const matches = ([key, expected]: [string, SentFields[string]]) => {
+    if (NOT_READ_BACK.has(key) || rules.ignored?.has(key)) {
+      return true
+    }
     if (key === 'tags' && Array.isArray(expected)) {
       return approvedTagsPresent(expected, row.tags)
-    }
-    if (key === 'copy_category_parameters') {
-      return true
     }
     if (key === 'image' && expected === true) {
       return typeof row.image === 'string' && row.image.length > 0

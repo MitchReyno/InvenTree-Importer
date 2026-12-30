@@ -925,7 +925,8 @@ function storableQuantity(quantity: string) {
 /** A created item: no barcode field is stored, and its key hash starts empty. */
 export async function insertStock(
   client: Client,
-  requestId: string,
+  /** Null for an item someone added in InvenTree. */
+  requestId: string | null,
   part: string,
   location: string | null,
   quantity: string,

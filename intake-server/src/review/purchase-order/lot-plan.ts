@@ -4,7 +4,7 @@ import type { OrderLine } from '#/execution/effects/purchase-order-plan.ts'
 import { sameDecimal } from '#/inventory/exact-decimals.ts'
 import { supplierPartOf, type ChosenPart, type PartOutcome } from './lot-supplier-part.ts'
 import type { OrderAsk, OrderInput, OrderReading, RequestedLot } from './order-facts.ts'
-import { lineAmounts, lineDifference } from './order-lines.ts'
+import { lineAmounts, earlierLineDifference } from './order-lines.ts'
 import {
   lineName,
   orderName,
@@ -131,7 +131,7 @@ export function planLot(
     const text = `${quoted(part.sku)} comes in packs of ${part.pack} in InvenTree, and this lot’s quantity of ${operation.quantity} or its price doesn’t divide into them exactly. Change the lot, or the pack size there.`
     return { issues: [refusal('order_pack_mismatch', text, lotId)] }
   }
-  const differs = line && lineDifference(line, amounts, part)
+  const differs = line && earlierLineDifference(line, amounts, part)
   if (differs) {
     const text = `The line ${about} has for this lot in InvenTree (${lineName(line)}) has another ${differs} than the lot. Change the line there or the lot here, so both agree.`
     return { issues: [refusal('order_line_differs', text, lotId)] }
