@@ -136,6 +136,19 @@ describe('lot-bought-as.service', () => {
     assert.include(alone!.message, 'Prepare it with the lot that adds it')
   })
 
+  test('a lot already added has nothing left to add to the Part', async (t) => {
+    const { accepted, apply, b, companyPart, fixture, mouser, prepared, shown } = await boughtAs(
+      t,
+      [],
+    )
+    await accepted(companyPart('supplier', { company: mouser, number: 'M-REEL' }, { lot_id: b }))
+    assert.strictEqual((await shown()).outcome, 'found')
+    await apply(await prepared([b]))
+    assert.deepInclude((await shown()).options[0], { number: 'M-REEL', from_other_lot: false })
+    await fixture.db.pool.query("DELETE FROM fake_supported WHERE family = 'supplier'")
+    assert.deepInclude(await shown(), { outcome: 'none', options: [] })
+  })
+
   test('the lots a split or merge makes were bought as what they came from was', async (t) => {
     const { a, choose, fixture, batchId, read } = await boughtAs(t)
     await choose({ pk: REEL })

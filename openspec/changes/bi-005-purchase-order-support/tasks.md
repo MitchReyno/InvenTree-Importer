@@ -288,7 +288,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [x] 9.3 GREEN: ignore placeholders in Match, and label them wherever a supplier part number is shown.
 
-- [ ] 9.4 Verify the scenarios on a wide and a narrow page, and record a demo.
+- [x] 9.4 Verify the scenarios on a wide and a narrow page, and record a demo.
 
 ## 10. Sync specs and archive
 

@@ -21602,7 +21602,6 @@
               "supplier_name",
               "basis",
               "options",
-              "purchaseable",
               "outcome",
               "found",
               "chosen"
@@ -21656,9 +21655,6 @@
                   }
                 }
               },
-              "purchaseable": {
-                "type": "boolean"
-              },
               "outcome": {
                 "anyOf": [
                   {
@@ -21679,6 +21675,10 @@
                   },
                   {
                     "const": "gone",
+                    "type": "string"
+                  },
+                  {
+                    "const": "not_purchaseable",
                     "type": "string"
                   }
                 ]

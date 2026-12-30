@@ -27,7 +27,6 @@ const READ: BoughtAsRead = {
       from_other_lot: false,
     },
   ],
-  purchaseable: true,
   outcome: 'unclear',
   found: null,
   chosen: null,

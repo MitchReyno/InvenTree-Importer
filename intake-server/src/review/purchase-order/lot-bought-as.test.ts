@@ -3,13 +3,25 @@ import { assert, describe, test } from 'vitest'
 import type { CompanyBinding } from '#/execution/effects/effects-plan.ts'
 import type { HeldSupplierPart } from '#/inventory/order-reads.ts'
 import { EXISTING_PART, id } from '#test/support/effects-run-plan.ts'
+import { ORDER_SUPPLIER } from '#test/support/order-plan.ts'
+import { pick, seededRandom } from '#test/support/seeded-sequence.ts'
 import { orderInput, requestedLot, type OrderRound } from '#test/support/order-round.ts'
 import { supplierBinding } from '#test/support/new-supplier.ts'
 import { lotBoughtAs } from './lot-bought-as.ts'
+import { supplierPartOf } from './lot-supplier-part.ts'
 import type { LotNumbers } from './order-facts.ts'
 
 const reel = { pk: '3002', sku: 'A-REEL', pack: '2500', packaging: 'Reel' }
-const made = { pk: '3003', sku: 'NO-SKU-1A2B3C4D', pack: '1', packaging: null }
+const madeUp = { pk: '3003', sku: 'NO-SKU-1A2B3C4D', pack: '1', packaging: null }
+
+/** The code a preparation refuses each outcome with. `none` is by the batch's setting. */
+const REFUSED: Record<string, string> = {
+  unclear: 'order_supplier_part_unclear',
+  gone: 'order_supplier_part_unclear',
+  missing: 'order_sku_required',
+  ask: 'order_sku_required',
+  not_purchaseable: 'part_not_purchaseable',
+}
 
 interface Told extends Pick<OrderRound, 'ask'> {
   companies?: CompanyBinding[]
@@ -38,7 +50,7 @@ function told(
 
 describe('lot-bought-as', () => {
   test('InvenTree’s supplier parts are offered with their packs, and a made-up one as such', () => {
-    const { basis, options, outcome, chosen } = told(2, { held: [reel, made] })
+    const { basis, options, outcome, chosen } = told(2, { held: [reel, madeUp] })
     assert.deepEqual(options, [
       {
         choice: { pk: '3002' },
@@ -49,7 +61,7 @@ describe('lot-bought-as', () => {
       },
       {
         choice: { pk: '3003' },
-        number: made.sku,
+        number: madeUp.sku,
         pack_size: '1',
         placeholder: true,
         from_other_lot: false,
@@ -89,12 +101,12 @@ describe('lot-bought-as', () => {
 
   test('what was chosen is said, and settles it while it is still there', () => {
     const chosen = { pk: '3002' }
-    assert.deepInclude(told(2, { held: [reel, made], numbers: { chosen } }), {
+    assert.deepInclude(told(2, { held: [reel, madeUp], numbers: { chosen } }), {
       outcome: 'found',
       found: chosen,
       chosen,
     })
-    const gone = told(2, { held: [made], numbers: { chosen } })
+    const gone = told(2, { held: [madeUp], numbers: { chosen } })
     assert.deepInclude(gone, { outcome: 'gone', found: null, chosen })
     assert.strictEqual(told(2, { numbers: { read: ['X'] } }).outcome, 'missing')
     assert.strictEqual(told(2).outcome, 'none')
@@ -119,8 +131,69 @@ describe('lot-bought-as', () => {
     assert.lengthOf(told(1, { others }).options, 1)
   })
 
-  test('a Part InvenTree doesn’t buy is said to be one', () => {
-    assert.isFalse(told(2, { purchaseable: false }).purchaseable)
-    assert.isTrue(told(2).purchaseable)
+  test('Records says what a preparation of every lot of the Part does', () => {
+    for (let seed = 1; seed <= 400; seed += 1) {
+      const next = seededRandom(seed)
+      const some = <T>(values: T[]) => values.filter(() => next() < 0.4)
+      const made = next() < 0.3
+      // The first lot's new Part, or that Part once a round has made it, or another InvenTree has.
+      const lot = made ? requestedLot(1, { part: EXISTING_PART }) : requestedLot(pick(next, [1, 2]))
+      const numbers = {
+        confirmed: some(['A-1']),
+        read: some(['a-1', 'B-1', 'A-REEL']),
+        ...pick(next, [
+          {},
+          {},
+          { chosen: { pk: '3002' } },
+          { chosen: { number: 'A-1' } },
+          { chosen: { no_number: true as const } },
+        ]),
+      }
+      const own = lot.partSubjectId === id(401) ? [] : numbers.confirmed
+      // A preparation refuses two numbers for one Part before it plans the order.
+      const others = lot.part === null ? [] : own.length ? some(own) : some(['A-2'])
+      const purchaseable = lot.part === null || next() < 0.8
+      const supplierParts = purchaseable && lot.part !== null ? some([reel, madeUp]) : []
+      const missingSku = pick(next, ['link', 'ask', 'placeholder'] as const)
+
+      const added = supplierParts.length ? [] : [...new Set([...own, ...others])]
+      const input = orderInput({
+        ask: { missingSku },
+        lots: [lot],
+        existingPart: { purchaseable, supplierParts },
+        newPart: next() < 0.5 ? { supplier: null } : {},
+        numbers: { [lot.lotId]: numbers },
+        changes: added.map((sku) => ({
+          kind: 'add_supplier_part',
+          partSubjectId: lot.partSubjectId,
+          part: EXISTING_PART,
+          supplier: ORDER_SUPPLIER,
+          sku,
+          manufacturerPart: null,
+          expected: { row: null },
+        })),
+      })
+      const ask = input.request.ask!
+      const parts = input.parts.filter(({ subjectId }) => subjectId === lot.partSubjectId)
+      const said = lotBoughtAs(
+        { ask, lot, parts, companies: [], numbers, others },
+        { purchaseable, supplierParts },
+      )
+      validate('LotBoughtAs', said)
+      assert(said.state === 'read')
+      const does = supplierPartOf(lot, ask, { ...input, parts })
+
+      const failed = `seed ${seed}: ${JSON.stringify({ lot, numbers, others, supplierParts, missingSku })}`
+      if ('issue' in does) {
+        const code = said.outcome === 'none' ? missingSku : said.outcome
+        assert.strictEqual(REFUSED[code], does.issue.code, failed)
+      } else if (does.part === null || does.part.placeholder) {
+        assert.strictEqual(said.outcome, 'none', failed)
+      } else {
+        const { target, sku } = does.part
+        const found = 'pk' in target ? { pk: target.pk } : { number: sku }
+        assert.deepEqual(said.found, found, failed)
+      }
+    }
   })
 })

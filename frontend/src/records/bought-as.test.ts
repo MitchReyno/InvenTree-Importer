@@ -27,7 +27,6 @@ function read(fields: Partial<BoughtAsRead>): BoughtAsRead {
     supplier_name: 'Mouser',
     basis: { part: { pk: '144' }, supplier: { pk: '72' }, numbers: [] },
     options: [CUT, REEL],
-    purchaseable: true,
     outcome: 'unclear',
     found: null,
     chosen: null,
@@ -92,7 +91,12 @@ test('a number another lot adds is said to be that lot’s, and needs it', () =>
   const added = { ...option('1', 'M-ND'), choice: { number: 'M-ND' }, from_other_lot: true }
   const found = read({ options: [added], outcome: 'found', found: added.choice })
   expect(boughtAsText(found)).toBe(
-    'Prepared with the lot that adds it, or after, it goes on the order as “M-ND” from Mouser.',
+    'Prepared with the lot that adds it, or after, it goes on the order as “M-ND” from Mouser. Before that, batch settings decide.',
+  )
+  // Choosing it stops the lot from going on without it.
+  expect(offersChoice(found)).toBe(true)
+  expect(boughtAsText({ ...found, chosen: added.choice })).toMatch(
+    /Before that, it can’t be prepared/,
   )
   expect(boughtAsText(read({ ...numbered('M-CT'), options: [added] }))).toBe(
     'This lot’s part number is “M-CT”, and another lot adds “M-ND” from Mouser to its Part. Choose which one it was bought as.',
@@ -101,11 +105,11 @@ test('a number another lot adds is said to be that lot’s, and needs it', () =>
 })
 
 test('a Part InvenTree doesn’t buy has to be changed there first', () => {
-  const said = (fields: Partial<BoughtAsRead>) =>
-    boughtAsText(read({ options: [], purchaseable: false, ...fields }))
-
-  expect(said({ ...numbered('X'), outcome: 'missing' })).toMatch(/purchaseable, so change that/)
-  expect(said({ outcome: 'none' })).not.toMatch(/purchaseable/)
+  const refused = read({ options: [], outcome: 'not_purchaseable' })
+  expect(boughtAsText(refused)).toMatch(/purchaseable, so it takes no supplier part from Mouser/)
+  // A lot with a number can still be said to have none, which batch settings may then allow.
+  expect(offersChoice(refused)).toBe(false)
+  expect(offersChoice({ ...refused, ...numbered('X') })).toBe(true)
 })
 
 test('a choice by number names its option, however either is written', () => {

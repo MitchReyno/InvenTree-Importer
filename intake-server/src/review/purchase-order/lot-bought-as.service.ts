@@ -16,8 +16,10 @@ import { knownCompanies, knownPartBindings } from '#/review/effects-plan.service
 import { materializeWithMedia } from '#/review/media/media-material.service.ts'
 import { lotBoughtAs, type AskedLot, type HeldParts } from './lot-bought-as.ts'
 import type { OrderAsk, RequestedLot } from './order-facts.ts'
+import { NEW_PART } from './lot-supplier-part.ts'
 import { othersNumbers } from './order-numbers.ts'
 import { askedRound } from './order-preparation.service.ts'
+import { readPart } from './order-reading.service.ts'
 
 /** What a preparation of this lot alone would ask of the order, or null for a lot on none. */
 async function askedForLot(
@@ -48,7 +50,9 @@ async function askedForLot(
   if (!ask || !lot || !numbers) {
     return null
   }
-  const others = othersNumbers(await othersOfPart(client, snapshot, lot), ask)
+  // One an earlier round added has nothing left to add.
+  const added = round.otherLots.flatMap((other) => (other.state === 'added' ? [other.lotId] : []))
+  const others = othersNumbers(await othersOfPart(client, snapshot, lot, added), ask)
   return { ask, lot, numbers, others, parts, companies }
 }
 
@@ -57,8 +61,11 @@ async function othersOfPart(
   client: PoolClient,
   { id: batchId, lots, parts }: Pick<CaptureSnapshotDto, 'id' | 'lots' | 'parts'>,
   { lotId, part }: RequestedLot,
+  added: readonly string[],
 ) {
-  const others = lots.filter(({ id, retired, excluded }) => id !== lotId && !retired && !excluded)
+  const others = lots.filter(
+    ({ id, retired, excluded }) => id !== lotId && !retired && !excluded && !added.includes(id),
+  )
   const targets = snapshotTargets(
     { lots, parts },
     others.map(({ id }) => id),
@@ -68,29 +75,28 @@ async function othersOfPart(
   return choices.flatMap(({ role, choice }) => (role === 'supplier' ? [choice] : []))
 }
 
-/** The Part's supplier parts from the order's supplier, or null when InvenTree didn't show them. */
+/** What a preparation would read of the lot's Part, or null when InvenTree didn't show it all. */
 export async function heldParts(
   reader: OrderReader,
   { part }: Pick<RequestedLot, 'part'>,
   { supplierPk }: Pick<OrderAsk, 'supplierPk'>,
 ): Promise<HeldParts | null> {
-  if (part === null || supplierPk === null) {
-    return { purchaseable: true, supplierParts: [] }
-  }
-  // InvenTree refuses to list the supplier parts of a Part it doesn't buy.
-  const flags = await reader.part(part)
-  if (flags.kind !== 'found') {
-    return null
-  }
-  const { purchaseable } = flags.value
-  if (!purchaseable) {
-    return { purchaseable, supplierParts: [] }
+  if (part === null) {
+    return NEW_PART
   }
   const page = { limit: MAX_HELD_SUPPLIER_PARTS, offset: 0 }
-  const read = { kind: 'list_supplier_parts', part, supplier: supplierPk, ...page } as const
-  const listed = await reader.supplierParts(read)
-  const whole = listed.kind === 'found' && listed.rows.length === listed.count
-  return whole ? { purchaseable, supplierParts: listed.rows } : null
+  const reads = {
+    async part(pk: string) {
+      const read = await reader.part(pk)
+      return read.kind === 'found' ? read.value : null
+    },
+    async supplierParts(of: string, supplier: string) {
+      const read = { kind: 'list_supplier_parts', part: of, supplier, ...page } as const
+      const listed = await reader.supplierParts(read)
+      return listed.kind === 'found' && listed.rows.length === listed.count ? listed.rows : null
+    },
+  }
+  return readPart(reads, part, supplierPk)
 }
 
 /**

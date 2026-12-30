@@ -52,13 +52,15 @@ export function boughtAsChoices({ options }: BoughtAsRead) {
   return [...parts, { choice: NONE, value: boughtAsValue(NONE), label: NO_NUMBER }]
 }
 
-/** Whether there is anything to say: the Part has several, or the lot's number is none of them. */
-export const offersChoice = ({ outcome, options, chosen }: BoughtAsRead) =>
-  chosen !== null ||
-  outcome === 'unclear' ||
-  outcome === 'missing' ||
-  outcome === 'gone' ||
-  options.length > 1
+/** Whether there is anything to say: the lot isn't settled, or could be something else. */
+export function offersChoice({ basis, outcome, options, chosen }: BoughtAsRead) {
+  if (outcome === 'not_purchaseable') {
+    return chosen !== null || basis.numbers.length > 0
+  }
+  const asks = outcome === 'unclear' || outcome === 'missing' || outcome === 'gone'
+  const several = options.length > 1 || options.some((option) => option.from_other_lot)
+  return chosen !== null || asks || several
+}
 
 function listed(numbers: readonly string[]) {
   const shown = numbers.slice(0, 2).map((number) => `“${shownSku(number)}”`)
@@ -66,9 +68,8 @@ function listed(numbers: readonly string[]) {
   return more ? `${shown.join(', ')} and ${more} more` : shown.join(' and ')
 }
 
-const NOT_BOUGHT = ' InvenTree doesn’t have its Part as purchaseable, so change that there first.'
-
-function outcomeText(read: BoughtAsRead) {
+/** What the lot goes on the order as, or why that isn't known yet. */
+export function boughtAsText(read: BoughtAsRead) {
   const { basis, chosen, found, options, outcome, supplier_name: supplier } = read
   const own = chosen && 'no_number' in chosen ? [] : basis.numbers
   const number = own.length
@@ -79,9 +80,12 @@ function outcomeText(read: BoughtAsRead) {
     case 'found': {
       const option = optionOf(read, found)!
       const as = `${listed([option.number])} from ${supplier}`
-      return option.from_other_lot
-        ? `Prepared with the lot that adds it, or after, it goes on the order as ${as}.`
-        : `It goes on the order as ${as}.`
+      if (!option.from_other_lot) {
+        return `It goes on the order as ${as}.`
+      }
+      const settled = own.length || (chosen && !('no_number' in chosen))
+      const before = settled ? 'it can’t be prepared' : 'batch settings decide'
+      return `Prepared with the lot that adds it, or after, it goes on the order as ${as}. Before that, ${before}.`
     }
     case 'unclear':
       return options.some((option) => option.from_other_lot)
@@ -91,14 +95,12 @@ function outcomeText(read: BoughtAsRead) {
       return `${number}, and its Part has none from ${supplier}. Add it to the Part, or say that the lot has no number.`
     case 'none':
       return `${number}, and its Part has none from ${supplier}. Batch settings decide what such lots go on the order as.`
+    case 'not_purchaseable':
+      return `InvenTree doesn’t have this lot’s Part as purchaseable, so it takes no supplier part from ${supplier} for it. Change that there first.`
     case 'gone':
       return `What was chosen for this lot is no longer one of its Part’s from ${supplier}. Choose again.`
   }
 }
-
-/** What the lot goes on the order as, or why that isn't known yet. */
-export const boughtAsText = (read: BoughtAsRead) =>
-  `${outcomeText(read)}${read.purchaseable || read.outcome === 'none' ? '' : NOT_BOUGHT}`
 
 /** Whether the lot goes on the order under a number the app made up. */
 export function usesPlaceholder(read: BoughtAsRead) {

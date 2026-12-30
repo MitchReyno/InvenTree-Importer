@@ -103,8 +103,7 @@ async function recordLineage(
 
 /**
  * Children keep the Part proposal, location, context, stock details and what the lot was bought as;
- * each quantity is an
- * explicit human value.
+ * each quantity is an explicit human value.
  */
 async function splitLot(client: PoolClient, scope: OperatorCommandScope, change: SplitLot) {
   requireActiveLots(scope, [change.lot_id])

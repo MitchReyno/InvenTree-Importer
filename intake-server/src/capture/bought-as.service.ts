@@ -122,7 +122,11 @@ export async function carryBoughtAs(
 ) {
   const kept = await keptBoughtAs(client, saved.batchId, sourceIds)
   const [first, ...rest] = sourceIds.map((id) => kept.get(id))
-  if (first && rest.every((other) => canonical(other ?? null) === canonical(first))) {
+
+  const agrees = (other: KeptBoughtAs | undefined) =>
+    canonical(countingBoughtAs(other, first!.basis) ?? null) === canonical(first!.choice)
+
+  if (first && rest.every(agrees)) {
     await insertBoughtAs(client, rowOf(lotId, first, saved))
   }
 }

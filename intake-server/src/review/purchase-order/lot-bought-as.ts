@@ -1,10 +1,9 @@
 import { isPlaceholderSku, type BoughtAsDto, type LotBoughtAsDto } from '@invimport/contracts'
 import type { SupplierPartAddition } from '#/execution/effects/existing-part-changes.ts'
-import type { HeldSupplierPart } from '#/inventory/order-reads.ts'
-import { availableParts } from './lot-supplier-part.ts'
-import type { LotNumbers, OrderAsk, OrderInput, RequestedLot } from './order-facts.ts'
+import { availableParts, decideSupplierPart } from './lot-supplier-part.ts'
+import type { LotNumbers, OrderAsk, OrderInput, ReadPart, RequestedLot } from './order-facts.ts'
 import { boughtAsBasis } from './order-numbers.ts'
-import { chooseSupplierPart, type AvailablePart } from './supplier-part-choice.ts'
+import type { AvailablePart } from './supplier-part-choice.ts'
 
 /** Numbers confirmed for a Part InvenTree has, which are added only while it has none there. */
 function additions(
@@ -38,11 +37,8 @@ export interface AskedLot extends Pick<OrderInput, 'parts' | 'companies'> {
   others: string[]
 }
 
-/** The supplier parts InvenTree has for the lot's Part, and whether it takes more. */
-export interface HeldParts {
-  purchaseable: boolean
-  supplierParts: HeldSupplierPart[]
-}
+/** What InvenTree has for the lot's Part, from the order's supplier. */
+export type HeldParts = Pick<ReadPart, 'purchaseable' | 'supplierParts'>
 
 /**
  * What the lot goes on the order as, given its Part's supplier parts, decided as a preparation of
@@ -50,22 +46,18 @@ export interface HeldParts {
  */
 export function lotBoughtAs(
   { ask, lot, numbers, others, parts, companies }: AskedLot,
-  { purchaseable, supplierParts }: HeldParts,
+  held: HeldParts,
 ): LotBoughtAsDto {
+  // The number a new Part came with isn't added again once the Part is made.
   const isNew = parts.some(({ subjectId }) => subjectId === lot.partSubjectId)
-  const adds = !isNew && !supplierParts.length
-  const fromOthers = adds && !numbers.confirmed.length ? others : []
-  const changes = adds ? additions(lot, ask, [...numbers.confirmed, ...fromOthers]) : []
+  const own = isNew ? [] : numbers.confirmed
+  const fromOthers = own.length ? [] : others
+  const changes = held.supplierParts.length ? [] : additions(lot, ask, [...own, ...fromOthers])
   // A preparation refuses two numbers for one Part and supplier, so each is asked about alone.
   const available = (changes.length ? changes : [undefined]).flatMap((change) =>
-    availableParts(
-      lot,
-      ask,
-      { supplierParts },
-      { parts, companies, changes: change ? [change] : [] },
-    ),
+    availableParts(lot, ask, held, { parts, companies, changes: change ? [change] : [] }),
   )
-  const decided = chooseSupplierPart(numbers, available)
+  const decided = decideSupplierPart(numbers, available, held, ask.missingSku)
   return {
     state: 'read',
     supplier_name: ask.supplierLabel,
@@ -75,9 +67,8 @@ export function lotBoughtAs(
       number: part.sku,
       pack_size: part.pack,
       placeholder: isPlaceholderSku(part.sku),
-      from_other_lot: fromOthers.includes(part.sku),
+      from_other_lot: !('pk' in part.target) && fromOthers.includes(part.sku),
     })),
-    purchaseable,
     outcome: decided.kind,
     found: decided.kind === 'found' ? choiceOf(decided.part) : null,
     chosen: numbers.chosen ?? null,

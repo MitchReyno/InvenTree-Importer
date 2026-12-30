@@ -125,10 +125,12 @@ describe('bought-as.service', () => {
     await choose({ pk: '3001' })
     await carry([LOT, other], made)
     assert.lengthOf(saved, 1)
-    await choose({ pk: '3001' }, { lot_id: other })
+    // Its label was read with other spacing, and in another order.
+    const alike = { ...BASIS, numbers: ['m-2', 'M -1'] }
+    await choose({ pk: '3001' }, { lot_id: other, basis: alike })
     await carry([LOT, other], made)
     assert.deepEqual(saved.at(-1), { ...saved[0]!, lot_id: made })
-    await choose({ pk: '3002' }, { lot_id: other, base: { pk: '3001' } })
+    await choose({ pk: '3002' }, { lot_id: other, basis: alike, base: { pk: '3001' } })
     await carry([LOT, other], made)
     assert.lengthOf(saved, 4)
   })

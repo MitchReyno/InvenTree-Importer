@@ -33,7 +33,6 @@ function shown(fields: Partial<Read> = {}) {
         from_other_lot: false,
       },
     ],
-    purchaseable: true,
     outcome: 'unclear',
     found: null,
     chosen: null,

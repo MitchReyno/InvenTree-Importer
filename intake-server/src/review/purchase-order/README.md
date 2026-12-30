@@ -23,7 +23,7 @@ No batch can ask for an order yet: the app doesn't pass Capture the hook that le
 
 `supplier-part-choice.ts` picks it from the lot's own number, or from what the operator said in Records. `GET /api/v1/batches/:id/lots/:lot_id/bought-as` (`lot-bought-as.service.ts`) prepares that one lot in a read and gives what it goes on the order as and the supplier parts it could be. It decides by the same rules, as if every lot of the Part were prepared together.
 
-Capture keeps the answer with the Part, supplier and numbers it was given for (`capture/bought-as.service.ts`), and it counts only while all three are the same. One that the Part no longer has is asked about again. The lots of a split keep it, and so does a merge of lots that agree. Choosing one InvenTree has settles a confirmed number that InvenTree can no longer take.
+Capture keeps the answer with the Part, supplier and numbers it was given for (`capture/bought-as.service.ts`), and it counts only while all three are the same. One that the Part no longer has is asked about again. The lots of a split keep it, and so does a merge of lots that agree, but it counts only once the new lot has the same numbers. Choosing one InvenTree has settles a confirmed number that InvenTree can no longer take.
 
 A placeholder number identifies nothing. Match never searches for it, and every page shows it with `shownSku`.
 

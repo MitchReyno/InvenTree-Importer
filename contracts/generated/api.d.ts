@@ -9896,8 +9896,7 @@ export interface components {
                 placeholder: boolean;
                 from_other_lot: boolean;
             }[];
-            purchaseable: boolean;
-            outcome: "found" | "unclear" | "missing" | "none" | "gone";
+            outcome: "found" | "unclear" | "missing" | "none" | "gone" | "not_purchaseable";
             found: components["schemas"]["BoughtAs"] | null;
             chosen: components["schemas"]["BoughtAs"] | null;
         };
