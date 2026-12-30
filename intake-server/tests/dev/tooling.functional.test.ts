@@ -469,6 +469,26 @@ appendFileSync(${JSON.stringify(record)}, JSON.stringify({
     })
   }
 
+  for (const action of ['test', 'test:functional']) {
+    test(`${action} refuses a file name and names test:files, before Docker`, () => {
+      const file = 'src/header/routes.integration.test.ts'
+      for (const rest of [[file], ['--', file], ['--test-only']]) {
+        const h = harness()
+        const pnpm = fakePnpm(h.root)
+        try {
+          const env = { INTAKE_DEV_STATE: h.directory, PATH: pnpm.path }
+          const result = h.invoke({}, { action, rest, env })
+          assert.strictEqual(result.status, 1, rest.join(' '))
+          assert.match(result.stderr, /takes no arguments.*: pnpm db:intake test:files <files>$/m)
+          assert.deepEqual(h.recorded(), [])
+          assert.deepEqual(pnpm.calls(), [])
+        } finally {
+          rmSync(h.root, { recursive: true })
+        }
+      }
+    })
+  }
+
   test('test:files refuses anything but existing integration and functional files, before Docker', (t) => {
     // A file with a matching name outside the package, which exists while the test runs.
     const outside = mkdtempSync(resolve(tmpdir(), 'intake-outside-'))

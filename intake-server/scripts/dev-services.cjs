@@ -40,6 +40,9 @@ const TEST_FILES = 'test:files'
 const TEST_FILE = /\.(integration|functional|functional\.serial)\.test\.ts$/
 const TEST_FILES_LAUNCHER = 'scripts/run-test-files.cjs'
 
+/** A command given in a way it doesn't take, whose message is safe to show as it is. */
+class UsageError extends Error {}
+
 const ACTIONS = [
   'start',
   'test',
@@ -76,6 +79,15 @@ async function writePrivate(path, content) {
   const temporary = `${path}.${randomBytes(6).toString('hex')}`
   await writeFile(temporary, content, { mode: 0o600, flag: 'wx' })
   await rename(temporary, path)
+}
+
+/** A tier runs whole, so a file named after it would be ignored. */
+function refuseTierArguments(action, argv) {
+  if (argv.some((argument) => argument !== '--')) {
+    throw new UsageError(
+      `${action} runs the whole tier and takes no arguments. To run named files, use: pnpm db:intake ${TEST_FILES} <files>`,
+    )
+  }
 }
 
 async function runTestTier(command, env, docker, run) {
@@ -157,6 +169,9 @@ async function runEndToEnd(script, rest, env, docker, run) {
 async function main() {
   const action = process.argv[2] ?? 'status'
   // Refused before anything is inspected or started.
+  if (TEST_ACTIONS[action]) {
+    refuseTierArguments(action, process.argv.slice(3))
+  }
   const files = action === TEST_FILES ? testFiles(process.argv.slice(3)) : []
   // Tests never read root `.env`; the test server keeps no checkout state to find through it.
   const settings =
@@ -330,6 +345,11 @@ main().catch((error) => {
       process.stderr.write(`${DOCKER_NOT_RUNNING_MESSAGE}\n`)
     }
     process.exitCode = DOCKER_NOT_RUNNING_STATUS
+    return
+  }
+  if (error instanceof UsageError) {
+    process.stderr.write(`${error.message}\n`)
+    process.exitCode = 1
     return
   }
   // Driver/child-process diagnostics may carry configuration; surface only safe codes.
