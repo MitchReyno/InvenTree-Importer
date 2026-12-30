@@ -4,7 +4,7 @@
 
 ### Requirement: The batch page shows one batch
 
-The batch page SHALL show the newest batch it has read on every tab, whatever is unsaved or unanswered, and SHALL never go back to an older one. A form with unsaved input MAY show its own older values and SHALL mark those that changed since. Changes SHALL keep showing the round that is open and say when the batch has moved on.
+The batch page SHALL show the newest batch it has read on every tab, whatever is unsaved or unanswered, and SHALL never go back to an older one. A form with unsaved input MAY show its own older values and SHALL mark those that changed since. Changes SHALL keep showing the round that is open, and SHALL say when a newer batch is read under it. A round reopened later that no longer fits the batch SHALL be refused by the server when approved, with an offer to prepare again.
 
 #### Scenario: An agent forms a lot under unsaved input
 
@@ -48,7 +48,7 @@ An edit SHALL name the revision its form showed when its first change was made, 
 
 ### Requirement: Only the operator drops unsent input
 
-A read, a reply or a refusal SHALL NOT clear unsent input, close a session drawer that is in use or forget an unanswered command. A discard SHALL drop what was unsaved when it was pressed and nothing typed since. A drawer with nothing typed MAY close when its session no longer exists.
+A read, a reply or a refusal SHALL NOT clear unsent input, close a session drawer that is in use or forget an unanswered command. A discard SHALL drop what was unsaved when it was pressed and nothing typed since. A drawer with nothing typed MAY close when its session no longer exists. A form whose lot, Part, question or group is no longer in the batch SHALL stay in place, locked, saying what happened, until it is discarded.
 
 #### Scenario: A save is answered while another form is in use
 
@@ -61,6 +61,12 @@ A read, a reply or a refusal SHALL NOT clear unsent input, close a session drawe
 - **GIVEN** a session drawer open on two questions
 - **WHEN** the operator answers one
 - **THEN** the drawer stays open, focus moves to the other question, and a draft there is kept.
+
+#### Scenario: The lot being edited is split elsewhere
+
+- **GIVEN** an unsaved edit of a lot in Examine or Review
+- **WHEN** another client splits or merges that lot
+- **THEN** its form stays where it was, locked with what was typed, says what happened to the lot, and goes once it is discarded.
 
 #### Scenario: Typing while a discard loads
 
@@ -84,6 +90,12 @@ A command SHALL keep its request and key from its first send until it is confirm
 - **WHEN** the operator sends the same answer again
 - **THEN** the first request is repeated with its key, and is not refused as a different one.
 
+#### Scenario: A preparation is sent again
+
+- **GIVEN** a Prepare whose reply was lost
+- **WHEN** the operator presses it again with the same lots
+- **THEN** the first request is repeated with its key, and one preparation exists.
+
 #### Scenario: Another save while a start is unanswered
 
 - **GIVEN** a start of lots that got no answer
@@ -92,7 +104,7 @@ A command SHALL keep its request and key from its first send until it is confirm
 
 ### Requirement: Only a change held back is announced
 
-The page SHALL say that something changed elsewhere only when a form's own values changed under unsaved input, or an open round is for an older batch. While a read, or the operator's own save sent before the change was read, could still explain a difference, commands that need the newer read SHALL wait without a banner. A read that fails SHALL still say so.
+The page SHALL say that something changed elsewhere only when a form's own values changed under unsaved input, or a newer batch was read under an open round. While a read, or the operator's own save sent before the change was read, could still explain a difference, commands that need the newer read SHALL wait without a banner. A read that fails SHALL still say so.
 
 #### Scenario: A save's reads land before its reply
 

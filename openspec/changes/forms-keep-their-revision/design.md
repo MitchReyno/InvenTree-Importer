@@ -15,7 +15,7 @@ Its invariants on the batch page:
 3. **A save moves to a newer revision only after a check.** Every saved value the form was opened over must be the same in the latest batch. Otherwise it is refused and the operator decides.
 4. **Only the operator drops input.** No read, reply or refusal clears a draft, closes an open drawer or forgets an unanswered command. A discard drops what was there when it was pressed, nothing typed since. A drawer with nothing typed may close when its session no longer exists.
 5. **An unanswered command is repeated exactly.** It keeps its request and key from the first send until it is confirmed or definitely refused, and the choices it was made from can't change meanwhile.
-6. **A banner says what is held back.** It shows only when a form's values changed elsewhere, a round is for an older batch, or a read failed. A wait, or the operator's own save, shows no banner.
+6. **A banner says what is held back.** It shows only when a form's values changed elsewhere, the batch moved on while a round was open, or a read failed. A wait, or the operator's own save, shows no banner.
 7. **A failed read recovers by itself** once the server answers, unless asking again can't help.
 
 ## Decisions and alternatives
@@ -34,7 +34,23 @@ Instructions are compared with the operator review read at that revision. For a 
 
 A form that sends values the operator didn't change takes them from the latest batch. Commands made from a preview (restructure, bulk edit) are previewed again instead, because the operator agreed to an impact, not to values.
 
+Record edits already carry the value they were made from, and the server refuses one that would replace another. They keep that check, and gain only the resend.
+
 Rejected: always resending at the newest revision. That would silently overwrite another client.
+
+### Batch settings send only what the operator changed
+
+The settings save sends every setting. After "Keep my edits", the settings the operator didn't change come from the newer batch, as the stock defaults already do, and the operator's own go over it (#1694). Custom instructions wait until the field shows the text a save would replace (#1676).
+
+### A form outlives its lot
+
+A list built only from the newest batch would drop a form whose lot was split, merged or removed elsewhere, and its draft with it. Each page keeps the subjects of its unsaved forms: a subject no longer in the batch stays where it was, taken from the form's base, marked with what happened to it. Its form is locked, shows what was typed, and can be discarded. It goes once it is. This covers Examine's lots, photos and questions, Review's lots and Parts, and a media group with a note, instruction or location open.
+
+Rejected: lifting every draft into a store above the pages. It keeps the text but not a place to show it.
+
+### Every command path owns its retry
+
+`commit` covers edits and answers only. Commands sent another way use the existing `useRetainedCommand`, which keeps the request and key until it is answered: Processing's instructions and Queue work, and Prepare on Changes, which makes a new key at each press today.
 
 ### Retries compare what was asked
 
@@ -42,17 +58,19 @@ Rejected: always resending at the newest revision. That would silently overwrite
 
 ### Nothing but a discard remounts
 
-The page's key is the batch and a discard counter. Each form and store clears its own state when its own command is confirmed. #1674's notes list what each caller relied on the remount to clear; that table is the checklist for PR-C.
+Each page's key is the batch and a discard counter. Each form and store clears its own state when its own command is confirmed. #1674's notes list what each caller relied on the remount to clear; that table is the checklist for PR-C. A control that takes "still mounted" to mean the reload failed, as `GroupLocationControl` does, uses the reload's result instead.
 
 A discard clears the named drafts when pressed. The read that follows is taken like any other.
 
 ### Changes and its approval
 
-The manual workspace is keyed by the batch alone. An approval in flight keeps its workspace, so the round it makes is found by the list read after it (#1561). A round keeps the revision it was made at, and the page says when the batch has moved on.
+`ManualWorkspace` holds both Review's lots and Changes, so its key loses the revision before Review can follow a newer batch. An approval in flight then keeps its workspace, and the round it makes is found by the list read after it (#1561).
+
+A preparation carries no batch revision, so the page can't tell from it whether the batch moved on. It says so only when a newer batch is read while the round is open. On reopening, the server decides: an approval of a round that no longer fits is refused as `stale_preparation`, and the page offers to prepare again. Mark reviewed and Prepare name the batch on screen.
 
 ### Banner rule
 
-One function takes the forms' changed values, the round's revision, failed reads and unanswered commands, and gives the banner or none. It replaces the comparisons in `Batch`, `ReviewWorkspace`, `ManualWorkspace` and `RecordsStage`. A revision first read while a command is unanswered waits for the answer before anything is called a change (#1558).
+One function takes the forms' changed values, whether the batch moved on under an open round, failed reads and unanswered commands, and gives the banner or none. It replaces the comparisons in `Batch`, `ReviewWorkspace`, `ManualWorkspace` and `RecordsStage`. A revision first read while a command is unanswered waits for the answer before anything is called a change (#1558).
 
 ### One retry for failed reads
 
@@ -60,32 +78,35 @@ One function takes the forms' changed values, the round's revision, failed reads
 
 ## Every form and command that names a revision
 
-| Form or command                                                          | Revision named today                                       | After                                                         | PR         |
-| ------------------------------------------------------------------------ | ---------------------------------------------------------- | ------------------------------------------------------------- | ---------- |
-| Batch settings (`BatchSettingsPanel`)                                    | Its save queue's, which follows while clean                | Same                                                          | None       |
-| Custom instructions (same queue)                                         | The queue's, even when the text shown is older             | The queue's, once its instructions are shown                  | PR-A       |
-| Instructions on Processing (`InstructionField`)                          | The page's                                                 | Its base; text compared before a resend                       | PR-B       |
-| Readings and regions in Examine (`ReadingEdit`, region lens)             | The page's                                                 | Its base; the observation compared before a resend            | PR-B       |
-| Field answers (`FieldQuestion`, Examine and Records)                     | The page's; planned again on a conflict                    | Its base; same check                                          | PR-B       |
-| Identity answers (`useIdentityAnswer`)                                   | The page's or the last save's; planned again on a conflict | Its base; retry compared by what was asked                    | PR-B       |
-| Lot edit, exclusion, flags (`QuickLotEdit`, `ExcludeLot`, `FlagLine`)    | The page's; flags name none                                | Its base; edited fields compared                              | PR-D       |
-| Records editors (stock details, drafts, Part changes and fills, matches) | The page's; `useFieldDraft` holds the old value            | Its base; the held value compared                             | PR-D       |
-| Lot and Part editor in Review (`ReviewSubjectEditor`)                    | The page's                                                 | Its base; edited fields compared                              | PR-D       |
-| Archive, resume, titles, notes, observation moves and suggestions        | The page's, at the press                                   | The page's, at the press; its target compared                 | PR-D       |
-| Queue work                                                               | The page's, kept while unanswered (#1686)                  | Same, and kept through any save                               | PR-C       |
-| Restart a session                                                        | Processing's capture revision and the job's                | Same                                                          | None       |
-| Cancel an attempt                                                        | The job's                                                  | Same                                                          | None       |
-| Session answers (page, drawer, session page, Decision panel)             | The question's, and the capture revision it was pinned at  | Same; the form outlives reads and other saves                 | PR-C       |
-| Match answers                                                            | The question's                                             | Same; a save elsewhere no longer clears an unconfirmed key    | PR-C       |
-| Image choices and redo (`ImagesProposalSection`)                         | The media revision they were confirmed on                  | Same                                                          | None       |
-| Bulk edit and restructure                                                | Preview: the page's. Apply: the preview's                  | Same; refused, they are previewed again with the choices kept | PR-D       |
-| Group instructions (`InstructionForm`)                                   | The one it was opened at                                   | Its base, through the shared hook                             | PR-D       |
-| Dismiss a warning                                                        | The page's, at the press                                   | Its base                                                      | PR-D       |
-| Crop dialog                                                              | The media revision it was opened at                        | Same                                                          | None       |
-| Region and link on the Map (`RegionStage`, `ReviewMapStage`)             | The page's for a region; the media snapshot's for a link   | Its base for a region; a link's stays                         | PR-D       |
-| Mark reviewed, prepare, approve, stop files (`ManualWorkspace`)          | The page's; the round's or run's                           | The round's; the page isn't reloaded while one is unanswered  | PR-E       |
-| Message to a session, Tell Examine, ask an agent, datasheet fetch        | None                                                       | None; their text is a draft that no read drops                | PR-C, PR-D |
-| File moves, groups, deletes, Undo and uploads (`useEvidenceWorkspace`)   | The selection's                                            | `evidence-selection-lifetime`                                 | None       |
+| Form or command                                                          | Revision named today                                       | After                                                                                 | PR         |
+| ------------------------------------------------------------------------ | ---------------------------------------------------------- | ------------------------------------------------------------------------------------- | ---------- |
+| Batch settings (`BatchSettingsPanel`)                                    | Its save queue's, which follows while clean                | Same; after "Keep my edits", only what the operator changed goes over the newer batch | PR-A       |
+| Group location (`GroupLocationControl`)                                  | The page's                                                 | Its base; the saved location compared                                                 | PR-E       |
+| Custom instructions (same queue)                                         | The queue's, even when the text shown is older             | The queue's, once its instructions are shown                                          | PR-A       |
+| Instructions on Processing (`InstructionField`)                          | The page's                                                 | Its base; text compared before a resend                                               | PR-B       |
+| Readings and regions in Examine (`ReadingEdit`, region lens)             | The page's                                                 | Its base; the observation compared before a resend                                    | PR-B       |
+| Field answers (`FieldQuestion`, Examine and Records)                     | The page's; planned again on a conflict                    | Its base; same check                                                                  | PR-B       |
+| Identity answers (`useIdentityAnswer`)                                   | The page's or the last save's; planned again on a conflict | Its base; retry compared by what was asked                                            | PR-B       |
+| Lot edit, exclusion, flags (`QuickLotEdit`, `ExcludeLot`, `FlagLine`)    | The page's; flags name none                                | Its base; edited fields compared                                                      | PR-E       |
+| Records editors (stock details, drafts, Part changes and fills, matches) | The page's; `useFieldDraft` holds the old value            | Its base; the held value compared                                                     | PR-E       |
+| Lot and Part editor in Review (`ReviewSubjectEditor`)                    | The page's                                                 | Its base; edited fields compared                                                      | PR-E       |
+| Archive, resume, titles, notes, observation moves and suggestions        | The page's, at the press                                   | The page's, at the press; its target compared                                         | PR-E       |
+| Queue work                                                               | The page's, kept while unanswered (#1686)                  | Same, and kept through any save                                                       | PR-C       |
+| Restart a session                                                        | Processing's capture revision and the job's                | Same                                                                                  | None       |
+| Cancel an attempt                                                        | The job's                                                  | Same                                                                                  | None       |
+| Session answers (page, drawer, session page, Decision panel)             | The question's, and the capture revision it was pinned at  | Same; the form outlives reads and other saves                                         | PR-C       |
+| Match answers                                                            | The question's                                             | Same; a save elsewhere no longer clears an unconfirmed key                            | PR-C       |
+| Image choices and redo (`ImagesProposalSection`)                         | The media revision they were confirmed on                  | Same                                                                                  | None       |
+| Bulk edit and restructure                                                | Preview: the page's. Apply: the preview's                  | Same; refused, they are previewed again with the choices kept                         | PR-E       |
+| Group instructions (`InstructionForm`)                                   | The one it was opened at                                   | Its base, through the shared hook                                                     | PR-E       |
+| Dismiss a warning                                                        | The page's, at the press                                   | Its base                                                                              | PR-E       |
+| Crop dialog                                                              | The media revision it was opened at                        | Same                                                                                  | None       |
+| Region and link on the Map (`RegionStage`, `ReviewMapStage`)             | The page's for a region; the media snapshot's for a link   | Its base for a region; a link's stays                                                 | PR-E       |
+| Mark reviewed (`ManualWorkspace`)                                        | The page's                                                 | The page's, at the press                                                              | None       |
+| Prepare                                                                  | The page's, with a new key each press                      | The page's at the first press, kept with its key until answered                       | PR-D       |
+| Approve, stop files                                                      | The preparation's target revision; the run's               | Same; the page isn't reloaded while one is unanswered                                 | PR-D       |
+| Message to a session, Tell Examine, ask an agent, datasheet fetch        | None                                                       | None; their text is a draft that no read drops                                        | PR-C, PR-E |
+| File moves, groups, deletes, Undo and uploads (`useEvidenceWorkspace`)   | The selection's                                            | `evidence-selection-lifetime`                                                         | None       |
 
 ## State, authority and failure behavior
 
@@ -99,13 +120,13 @@ Nothing is persisted. State held by the mounted page:
 | Discard counter    | How often the operator discarded              | The discard button    | Page unmount                               | Page key                   | No read, reply or save raises it               |
 | Retry step         | How long the next read of a failed one waits  | A failure             | A read that works                          | `useFailedReadRetry`       | At most one timer for each read                |
 
-A save's reply updates the shown batch only if it is newer. Every revision check on the server stays, so a mistake here gives a refusal, never a silent overwrite. The exception today is #1676, where the page names a revision whose text it never showed, so it goes first.
+A save's reply updates the shown batch only if it is newer. Every revision check on the server stays, so an edit that names its own base gives a refusal, never a silent overwrite. The exceptions today are in Capture's settings, where the page names a newer revision than the values it sends (#1676, #1694), so they go first.
 
 ## Verification strategy
 
 - **Rules**: `useFormBase`, the comparison before a resend, the banner function and the retry are tested alone.
 - **Scenarios**: each issue in one fixed order, failing first, through the mounted page and a simulated server that cites the intake server for each behaviour it models.
-- **Sequences**: a seeded test of saves, refusals, late replies, hints, failed reads, tab changes, agent writes, archiving and discards, with events between any two calls of a save. After each step it checks invariants 1 to 6, and that the page settles on the newest batch. PR-B adds it for corrections and each later PR adds its forms and events.
+- **Sequences**: a seeded test of saves, refusals, late replies, hints, failed reads, tab changes, agent writes, lots split, merged and removed, archiving and discards, with events between any two calls of a save. After each step it checks invariants 1 to 6, and that the page settles on the newest batch. PR-B adds it for corrections and each later PR adds its forms and events.
 - **Table check**: each PR confirms its rows against the code by searching for each `expected_*revision`, `useReportDirty` and `forSource`.
 - **Core flows touched:** None. What a confirmed save sends and stores is unchanged.
 - **Limits**: overlap in a real browser is checked against the mock only.
@@ -119,4 +140,4 @@ None. Each PR can be reverted alone, in reverse order.
 - **Resending hides a conflict that matters.** It happens only when every value the form showed is unchanged. A lot whose Part changed is not equal, as the Part is among the values shown.
 - **A form left out of the table.** `edit` requires a base, so the compiler finds it.
 - **`Batch.tsx` is also in BI-081's plan.** PR-C and BI-081's PR-B shouldn't be open together.
-- **PR-D is the largest.** If its first review round finds more than one class of problem, Records and Review's lot forms are split into two PRs.
+- **PR-E is the largest.** If its first review round finds more than one class of problem, Records and Review's lot forms are split into two PRs.
