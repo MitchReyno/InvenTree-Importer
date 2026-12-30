@@ -672,6 +672,7 @@ describe('inventree-1.5.0-fifth-fake', () => {
     await fake.seedCatalogue({ companies: [seller] })
     await fake.holdTag('PROCURED one')
     await fake.holdTag('Procured 10\u2126')
+    await fake.holdTag('Stra\u00dfe')
     const ordered = await send('POST', '/api/order/po/', {
       supplier: 4590,
       tags: ['Procured', 'Procured ONE', 'Procured 10\u2126', 'Procured 10\u03a9'],
@@ -687,6 +688,7 @@ describe('inventree-1.5.0-fifth-fake', () => {
     // The order took the spelling already held, so that tag is listed once. The ohm sign and Greek
     // omega differ in upper case, so those are two.
     assert.deepEqual(await list('search=procured&'), [4, ['Procured']])
+    assert.deepEqual(await list('search=STRASSE&'), [0, []])
     assert.deepEqual(await list('search=procured+one&'), [1, ['PROCURED one']])
     assert.isAtLeast((await list(''))[0] as number, 4)
   })

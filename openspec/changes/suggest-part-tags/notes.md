@@ -60,6 +60,8 @@ With Auto tags on, Research suggests tags for each new Part and the operator add
 
 - **Third finding about who gave a tag, after rounds 9 and 10:** the shared rule is that a tag is credited as any other value is, from the outputs the Processing read holds. It is now written in D5.
 
+- **2026-12-30T19:01+11:00, round 12 on beb2d32e7 (Codex):** 0 blocking, 2 not, both fixtures. The synthetic briefs now start from the revision and quantity the input sealed, and the fake's list search compares in PostgreSQL's upper case. Only tests, fixtures and this file changed after it, and that change has its own review.
+
 ## Open items
 
 - \#1680, pre-existing: an accepted Part name reads as the operator's once the Research that gave it is stale.
