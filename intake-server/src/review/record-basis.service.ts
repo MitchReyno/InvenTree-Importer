@@ -16,7 +16,8 @@ const admitted = () => Promise.resolve(true)
 
 /**
  * The basis of a `/5` plan's provenance files, read in the transaction that prepares it, and the
- * plan naming it. Earlier plans have no files and are returned as they are.
+ * plan naming it, with the batch's evidence as read for it. Earlier plans have no files and are
+ * returned as they are.
  */
 export async function planWithBasis(
   client: PoolClient,
@@ -26,7 +27,7 @@ export async function planWithBasis(
   plan: EffectsPlan,
 ) {
   if (plan.version !== FIFTH_EFFECTS_VERSION) {
-    return { plan, basis: null }
+    return { plan, basis: null, evidence: [] }
   }
   const read = await recordsIn(
     client,
@@ -55,11 +56,18 @@ export async function planWithBasis(
     media: read.media?.snapshot,
     madeAt: clock.wallNow(),
   })
-  return { plan: namingBasis(plan, basis.digest.toString('hex')), basis }
+  return {
+    plan: namingFiles(plan, { basisDigest: basis.digest.toString('hex') }),
+    basis,
+    evidence: read.media?.snapshot.evidence ?? [],
+  }
 }
 
-export function namingBasis(plan: EffectsPlan, basisDigest: string): EffectsPlan {
-  return plan.version === FIFTH_EFFECTS_VERSION ? { ...plan, recordFiles: { basisDigest } } : plan
+type RecordFilesPlan = NonNullable<EffectsPlan['recordFiles']>
+
+/** The plan naming what its preparation kept for its files. */
+export function namingFiles(plan: EffectsPlan, recordFiles: RecordFilesPlan): EffectsPlan {
+  return plan.version === FIFTH_EFFECTS_VERSION ? { ...plan, recordFiles } : plan
 }
 
 /** The basis a preparation kept, if it is the one its plan names; null for a plan with none. */

@@ -9,7 +9,7 @@ import { everyEffectPlan } from '#test/support/effects-run-plan.ts'
 import { fakeManualBatch, LOTS } from '#test/support/fake-manual-batch.ts'
 import { BATCH } from '#test/support/fake-manual-run.ts'
 import { newRecordsPlan } from '#test/support/new-records-plan.ts'
-import { namingBasis, planWithBasis, preparationBasis } from './record-basis.service.ts'
+import { namingFiles, planWithBasis, preparationBasis } from './record-basis.service.ts'
 
 useSystemClock()
 
@@ -67,8 +67,9 @@ describe('record-basis.service', () => {
     assert.deepEqual(await planWithBasis(client, config, undefined, snapshot, fourth), {
       plan: fourth,
       basis: null,
+      evidence: [],
     })
-    assert.strictEqual(namingBasis(fourth, 'a'.repeat(64)), fourth)
+    assert.strictEqual(namingFiles(fourth, { basisDigest: 'a'.repeat(64) }), fourth)
     assert.isNull(await preparationBasis(client, PREPARATION, fourth))
   })
 
@@ -87,7 +88,7 @@ describe('record-basis.service', () => {
     })
     const kept = await preparationBasis(client, PREPARATION, named.plan)
     assert.strictEqual(kept?.batch.id, BATCH)
-    const other = namingBasis(named.plan, 'a'.repeat(64))
+    const other = namingFiles(named.plan, { basisDigest: 'a'.repeat(64) })
     await expect(preparationBasis(client, PREPARATION, other)).rejects.toThrow()
   })
 })

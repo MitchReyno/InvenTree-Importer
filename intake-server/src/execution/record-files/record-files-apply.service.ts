@@ -13,7 +13,10 @@ import { executorTransaction as transaction } from '#/execution/transaction.ts'
 import { LIST_BODY_MAX_BYTES } from '#/inventory/match-reads.ts'
 import { inventoryTransport, qualifiedAttachmentPath } from '#/inventory/transport.ts'
 import { decodeRecordBasis } from './basis.ts'
-import { keepDueFiles } from './due-files.service.ts'
+import { keepDueArchive, keepDueFiles } from './due-files.service.ts'
+import { buildArchive, decodeEvidenceArchive } from './evidence-archive.ts'
+import { log } from '#/events/log.ts'
+import type { BlobStore } from '#/media/blobs/blob-store.service.ts'
 import {
   attachmentOn,
   listedAs,
@@ -36,6 +39,8 @@ export interface RecordFilesInput {
   approvedAt: string
   /** The basis the preparation kept, checked here against the plan's digest. */
   basis: string
+  /** The list of the order's archive, checked in the same way; null for a round without one. */
+  archive: string | null
 }
 
 export interface RecordFilesResult {
@@ -54,15 +59,21 @@ const UNAVAILABLE = [
   'external_epoch_mismatch',
 ]
 
+export type RecordFilesDependencies = Omit<ApplyDependencies, 'mediaStore'> & {
+  /** Opens the stored photos and documents. Only an archive needs them. */
+  openMediaStore?: () => Promise<Pick<BlobStore, 'read'>>
+}
+
 type Transport = ReturnType<typeof inventoryTransport>
 type Reply = { status: number; bytes: Buffer; intentId: string }
 
 /**
- * Sends a settled round's provenance files, one request at a time. It reads the round's effects
- * and never writes them, takes no lock on the run or its source, and keeps its own journal.
+ * Sends a settled round's provenance files and its order's archive, one request at a time. It reads
+ * the round's effects and never writes them, takes no lock on the run or its source, and keeps its
+ * own journal.
  */
 export async function sendRecordFiles(
-  deps: ApplyDependencies,
+  deps: RecordFilesDependencies,
   runId: string,
   input: RecordFilesInput,
   transport: Transport = inventoryTransport(deps.profile),
@@ -82,9 +93,9 @@ export async function sendRecordFiles(
 }
 
 async function sendAll(
-  deps: ApplyDependencies,
+  deps: RecordFilesDependencies,
   runId: string,
-  { requestId, round, approvedAt, basis }: RecordFilesInput,
+  { requestId, round, approvedAt, basis, archive }: RecordFilesInput,
   transport: Transport,
 ): Promise<RecordFilesResult> {
   const { pool, profile, gate, writer } = deps
@@ -116,6 +127,26 @@ async function sendAll(
   if (!kept) {
     return { ended: 'not_settled' }
   }
+
+  let archiveBuilt: Promise<Buffer | null> | undefined
+
+  /** The archive's zip, built once. A store that can't be read holds up no other file. */
+  const archiveBytes = () => {
+    archiveBuilt ??= archiveOf(deps, plan.recordFiles?.archiveDigest, archive).catch(
+      (error: unknown) => {
+        log.error({ event: 'evidence_archive_not_built', run_id: runId, error })
+        return null
+      },
+    )
+    return archiveBuilt
+  }
+
+  const { heldAlready } = await keepDueArchive(
+    pool,
+    plan,
+    { runId, requestId, batchName: checked.batch.name },
+    archiveBytes,
+  )
 
   /** One kept intent, at most one send, then its outcome. A refusal before the send is thrown. */
   async function request(
@@ -203,7 +234,7 @@ async function sendAll(
       : null
   }
 
-  /** `sent` when the file may be in InvenTree already: it is looked for before it is sent again. */
+  /** Whether the record has the file already, by its name and then its bytes. */
   async function find(file: JournalledFile): Promise<'attached' | 'absent' | 'stop'> {
     const { recordModel, recordPk } = file
     const reply = await request(
@@ -262,6 +293,11 @@ async function sendAll(
     return 'next'
   }
 
+  async function storedBytes(file: JournalledFile) {
+    const [stored] = await selectFileBytes(pool, file.id)
+    return stored.fileBytes
+  }
+
   async function send(file: JournalledFile): Promise<'next' | 'stop'> {
     const { recordModel, recordPk, name } = file
     const { kind, gone } = RECORD_READS[recordModel]
@@ -276,15 +312,19 @@ async function sendAll(
     if (!read || readable(() => responsePk(read.pk)) !== recordPk) {
       return 'stop'
     }
-    if (file.state.maybeSent) {
+    // An archive's name is its bytes', so one an earlier round sent and lost track of is found.
+    if (file.state.maybeSent || file.purpose === 'archive') {
       const found = await find(file)
       if (found !== 'absent') {
         return found === 'attached' ? 'next' : 'stop'
       }
     }
-    const [stored] = await selectFileBytes(pool, file.id)
-    verifyBytes(stored.fileBytes, file.fileDigest)
-    const { body, contentType, digest } = recordFileMultipart(file, stored.fileBytes)
+    const bytes = file.purpose === 'archive' ? await archiveBytes() : await storedBytes(file)
+    if (!bytes) {
+      return 'next'
+    }
+    verifyBytes(bytes, file.fileDigest)
+    const { body, contentType, digest } = recordFileMultipart(file, bytes)
     const reply = await request(
       file,
       'upload',
@@ -307,11 +347,25 @@ async function sendAll(
   }
 
   for (const file of sendOrder(latestFiles(await runFiles(pool, runId)))) {
-    if (!file.state.over && (await send(file)) === 'stop') {
+    const over = file.state.over || (heldAlready && file.purpose === 'archive')
+    if (!over && (await send(file)) === 'stop') {
       break
     }
   }
   return { ended: 'sent' }
+}
+
+async function archiveOf(
+  { openMediaStore }: RecordFilesDependencies,
+  listDigest: string | undefined,
+  list: string | null,
+) {
+  if (!openMediaStore || !listDigest || list === null) {
+    throw new Error('evidence_archive_unavailable')
+  }
+  const decoded = decodeEvidenceArchive(Buffer.from(list), listDigest)
+  const store = await openMediaStore()
+  return buildArchive(decoded, (digest) => store.read(digest))
 }
 
 function readable<T>(read: () => T): T | null {

@@ -128,9 +128,15 @@ A `/7` Research or Images session SHALL be able to keep an earlier `research/1` 
 
 #### Scenario: Keeping a current output
 
-- **GIVEN** output P is current, or a plain kept copy of P is current
+- **GIVEN** output P, or a plain kept copy of P, is the lot's newest current output of its kind
 - **WHEN** the session keeps P with no patch
 - **THEN** the current one is returned and nothing is stored
+
+#### Scenario: Keeping an output again after a patched copy
+
+- **GIVEN** the session kept P with a patch, so the patched copy is the lot's newest current output of its kind
+- **WHEN** the session keeps P with no patch
+- **THEN** a new copy of P is stored and is the newest
 
 #### Scenario: The lot stays reviewed
 

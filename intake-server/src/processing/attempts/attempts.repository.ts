@@ -227,6 +227,9 @@ export function selectCurrentProposalsByJob(
     envelope_bytes: Buffer
     envelope_digest: Buffer
     disposition: string
+    kept_from: string | null
+    kept_under: string | null
+    patch_bytes: Buffer | null
   }>(
     `WITH ranked AS (
          SELECT
@@ -235,6 +238,7 @@ export function selectCurrentProposalsByJob(
            member.job_id, a.command_id,
            i.manifest_digest,
            m.envelope_bytes, m.envelope_digest, m.disposition,
+           k.kept_from, pm.identity_revision::text AS kept_under, k.patch_bytes,
            ROW_NUMBER() OVER (PARTITION BY member.job_id ORDER BY p.id) AS rn
          FROM public.processing_proposal p
          INNER JOIN public.processing_attempt a ON a.id = p.attempt_id
@@ -243,10 +247,13 @@ export function selectCurrentProposalsByJob(
          INNER JOIN public.processing_job j ON j.id = member.job_id AND j.current_attempt_id = a.id
          INNER JOIN public.processing_input i ON i.id = member.input_id
          INNER JOIN public.processing_message m ON m.id = p.message_id
+         LEFT JOIN public.processing_proposal_kept k ON k.proposal_id = p.id
+         LEFT JOIN public.processing_proposal_match pm ON pm.proposal_id = k.proposal_id
          WHERE member.job_id = ANY($1::uuid[])
        )
        SELECT id, attempt_id, message_id, value_bytes, value_digest, category_check, tag_checks,
-              job_id, command_id, manifest_digest, envelope_bytes, envelope_digest, disposition
+              job_id, command_id, manifest_digest, envelope_bytes, envelope_digest, disposition,
+              kept_from, kept_under, patch_bytes
        FROM ranked
        WHERE rn <= $2
        ORDER BY job_id, id`,

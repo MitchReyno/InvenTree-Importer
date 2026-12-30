@@ -62,7 +62,8 @@ function used(field: LotField, settings: AgentDecisionSettingsDto): Omit<ValueOu
   if (field.conflict) {
     reasons.push('conflict')
   }
-  if (field.confidence === 'high' && field.sources === 0 && matters) {
+  // No level means the output that gave the value isn't in the read, so nothing vouches for it.
+  if (!field.confidence || (field.confidence === 'high' && field.sources === 0 && matters)) {
     reasons.push('no_sources')
   }
   return reasons.length

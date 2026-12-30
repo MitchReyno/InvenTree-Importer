@@ -1,7 +1,8 @@
-import { screen } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import type { OpenQuestion } from '#/operator/review-model'
+import type { ProcessingClient } from '#/processing/types'
 import { render } from '#/test/render'
 import { AgentQuestion } from './AgentQuestion'
 
@@ -103,5 +104,36 @@ describe('AgentQuestion', () => {
     view.rerender(at(null))
     expect(onFocused).toHaveBeenCalledOnce()
     expect(document.body).toHaveFocus()
+  })
+
+  describe('on a lot whose identity can change', () => {
+    const under = (revision: string) => {
+      const open = asked(true)
+      const question = { ...open.question, subject_id: 'lot', identity_revision: revision }
+      return { ...open, question }
+    }
+
+    const matchClient = () => {
+      const lots = [{ lot_id: 'lot', identity_revision: '4' }]
+      return { match: vi.fn(async () => ({ lots })) } as unknown as ProcessingClient
+    }
+
+    const mark = 'It was asked before the lot’s identity changed. You can still answer it.'
+
+    it('marks a question asked under an earlier identity, which still holds approval', async () => {
+      render(<AgentQuestion batchId="batch" question={under('3')} onAnswer={() => {}} />, {
+        clients: { processing: matchClient() },
+      })
+      expect(await screen.findByText(mark)).toBeVisible()
+      expect(screen.getByText('Holds approval')).toBeVisible()
+      expect(screen.getByRole('button', { name: 'Answer here' })).toBeEnabled()
+    })
+
+    it('marks none asked under the identity it has now', async () => {
+      const processing = matchClient()
+      render(<AgentQuestion batchId="batch" question={under('4')} />, { clients: { processing } })
+      await waitFor(() => expect(processing.match).toHaveResolved())
+      expect(screen.queryByText(mark)).toBeNull()
+    })
   })
 })

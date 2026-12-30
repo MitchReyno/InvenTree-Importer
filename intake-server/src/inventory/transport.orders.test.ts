@@ -1,5 +1,4 @@
 import { assert, describe, expect, test } from 'vitest'
-import { INVENTREE_UPLOAD_LIMIT_BYTES } from '@invimport/contracts/media'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { without } from '#test/fixtures/inventree-1.5.0-shared.ts'
 import { LINE, ORDER, ORDER_NOTE, ORDER_TAG, RECEIVED } from '#test/support/order-bodies.ts'
@@ -38,7 +37,6 @@ function recording(effectsCapability: string) {
 }
 
 const ITEM = { ...RECEIVED, barcode: `bi1:${SOURCE}:${LOT}` }
-const FILE = 'multipart/form-data; boundary=bench-0a'
 const receive = (item: object) => JSON.stringify({ items: [item] })
 
 describe('transport-orders', () => {
@@ -79,7 +77,6 @@ describe('transport-orders', () => {
       await transport.sendOrderAction(binding, 'issue', '7', '{}')
       await transport.sendReceive(binding, '7', receive(ITEM))
       await transport.sendOrderAction(binding, 'complete', '7', '{}')
-      await transport.sendOrderFile(binding, Buffer.from('zip'), FILE)
       await transport.readSupported(binding, 'create_order', '7')
       await transport.readSupported(binding, 'create_order_line', '9')
       await transport.readSupported(binding, 'order_note', '11')
@@ -90,7 +87,6 @@ describe('transport-orders', () => {
         'POST /api/order/po/7/issue/ {}',
         `POST /api/order/po/7/receive/ ${receive(ITEM)}`,
         'POST /api/order/po/7/complete/ {}',
-        'POST /api/attachment/',
         'GET /api/order/po/7/?tags=true',
         'GET /api/order/po-line/9/',
         'GET /api/note/11/',
@@ -105,7 +101,6 @@ describe('transport-orders', () => {
       transport.readOrders(binding, operation as OrderRead, timeout)
     const send = (kind: 'create_order' | 'create_order_line' | 'order_note', body: object) =>
       transport.sendSupported(binding, kind, JSON.stringify(body))
-    const file = (body: Buffer, type: string) => transport.sendOrderFile(binding, body, type)
     const stock = { part: '1', quantity: '1', location: '3', supplier_part: '5' }
     const refused: Record<string, (() => Promise<unknown>)[]> = {
       order_read_refused: [
@@ -126,10 +121,6 @@ describe('transport-orders', () => {
           transport.sendReceive(binding, '7', receive({ ...ITEM, barcode: `bi1:${LOT}:${LOT}` })),
         () => transport.sendReceive(binding, '7', receive(without(ITEM, ['barcode']))),
         () => transport.sendReceive(binding, '7/../8', receive(ITEM)),
-      ],
-      order_file_send_refused: [
-        () => file(Buffer.from('zip'), 'application/zip'),
-        () => file(Buffer.alloc(INVENTREE_UPLOAD_LIMIT_BYTES + 8193), FILE),
       ],
       stock_create_fields_refused: [
         () => transport.sendSupported(binding, 'create_stock', JSON.stringify(stock)),
@@ -172,7 +163,6 @@ describe('transport-orders', () => {
         issue: () => transport.sendOrderAction(binding, 'issue', '7', '{}'),
         receive: () => transport.sendReceive(binding, '7', receive(ITEM)),
         complete: () => transport.sendOrderAction(binding, 'complete', '7', '{}'),
-        file: () => transport.sendOrderFile(binding, Buffer.from('zip'), FILE),
         readBack: () => transport.readSupported(binding, 'create_order', '7'),
         stock: () => transport.sendSupported(binding, 'create_stock', JSON.stringify(linked)),
       }

@@ -24,12 +24,13 @@ import {
   type SessionReadLotArgsDto,
   type SessionReadInboxArgsDto,
   type SessionReadGuideArgsDto,
+  type SessionKeepOutputArgsDto,
   type SessionProposeImagesArgsDto,
   type SessionToolErrorDto,
   webPageUrlAccepted,
 } from '@invimport/contracts'
 import { cancelRunningStatement } from '#/db/database.ts'
-import { notCurrent, recordIdentityBasis } from '#/processing/identity-basis.service.ts'
+import { recordIdentityBasis } from '#/processing/identity-basis.service.ts'
 import {
   builtOn,
   earlierIdentities,
@@ -64,11 +65,7 @@ import { refuseMisplacedValues, requireCurrentValues } from './relied-values.ser
 import { foreignFieldRefusal, stageOutputRefusal, suggestedTagsRefusal } from './stage-outputs.ts'
 import { matchGate } from '#/processing/match/gate.service.ts'
 import { recordIdentityWork } from '#/processing/match/identity-work.service.ts'
-import {
-  effectiveMatch,
-  markModesContinued,
-  reliesOnMovedOutcome,
-} from '#/processing/match/modes.service.ts'
+import { effectiveMatch, markModesContinued } from '#/processing/match/modes.service.ts'
 import { readMatch } from '#/processing/match/state.service.ts'
 import type { MatchStage } from '#/processing/match-outcome.ts'
 import {
@@ -103,10 +100,7 @@ import { lotEvidenceIds, recipePages, type ToolPage } from './image-tools.servic
 import {
   activeLotMember,
   activeNamedMembers,
-  anyLotRetired,
-  changedObservation,
   lotInBatch,
-  movedLot,
   observationInBatch,
 } from '#/capture/reads.service.ts'
 import { proposalJobId, proposalStaleRow } from '#/processing/reads.service.ts'
@@ -122,7 +116,7 @@ import {
   setQuestionState,
 } from '#/processing/writes.service.ts'
 import { lockInboxReply, selectReplyForItem } from './outbox.repository.ts'
-import { selectRemovedSources, selectReplacedNote } from './evidence-reads.repository.ts'
+import { selectRemovedSources } from './evidence-reads.repository.ts'
 import {
   AGENT_IMAGE_LONG_EDGE,
   type SessionToolContext,
@@ -159,6 +153,9 @@ import {
 } from './image-delivery.service.ts'
 import { briefWithFlags, flagTool } from './flag-tool.service.ts'
 import { closeQuestionTool } from './close-question-tool.service.ts'
+import { requireCurrentReliance } from './current-reliance.service.ts'
+import { namingOperations, outputLot, prepareKeep } from './keep-output.service.ts'
+import { recordKeptOutput, type KeptFrom } from '#/processing/kept-outputs.service.ts'
 import { lotIdentityCites, refuseChangedIdentity } from './lot-identity.service.ts'
 import { lotIdentityRevision } from '#/processing/questions/question-closures.service.ts'
 import {
@@ -659,76 +656,6 @@ async function requireDeliveredSources(
         refuse('source_not_delivered', 'A relied-on observation was not delivered to this session.')
       }
     }
-  }
-}
-
-/**
- * A proposal relies only on what is current: no proposal already stale, every observation
- * active and at the revision it cites (not one the operator has corrected since the session read it), and every
- * lot's observation set at the version it cites. Anything else is refused as stale, so the
- * session reads its brief again and cites the current facts.
- */
-async function requireCurrentReliance(client: PoolClient, proposal: StageProposalDto) {
-  const proposals: string[] = []
-  const observations: { id: string; revision: string }[] = []
-  const sets: { lot: string; version: string }[] = []
-  for (const source of proposal.relies_on.sources) {
-    if (source.kind === 'proposal') {
-      proposals.push(source.proposal_id)
-    } else if (source.kind === 'evidence_observation') {
-      observations.push({ id: source.evidence_observation_id, revision: source.revision })
-    } else if (source.kind === 'observation_set') {
-      sets.push({ lot: source.lot_id, version: source.version })
-    }
-  }
-  // Stale, or resting on an identity whose lot no longer matches Capture, at any depth.
-  if (proposals.length && (await notCurrent(client, proposals)).size) {
-    refuse('stale', 'A relied-on proposal is no longer current; read your brief again and revise.')
-  }
-  // Or published under a Match outcome, identity or binding its lot has moved on from.
-  if (proposals.length && (await reliesOnMovedOutcome(client, proposals))) {
-    refuse('stale', 'A relied-on proposal was published under an earlier Match outcome; revise it.')
-  }
-  // A suggestion isn't Capture's yet and may be dismissed, so only an active observation is current.
-  const changed = await changedObservation(
-    client,
-    observations.map((item) => item.id),
-    observations.map((item) => item.revision),
-  )
-  if (changed.rowCount) {
-    refuse(
-      'stale',
-      'A relied-on observation is not active at the revision cited; read your brief again and cite its current revision.',
-    )
-  }
-  const moved = await movedLot(
-    client,
-    sets.map((item) => item.lot),
-    sets.map((item) => item.version),
-  )
-  // Notes it relies on, and notes it cites anywhere in its value.
-  const notes = [...proposal.relies_on.sources, ...proposalCitations(proposal)].flatMap((source) =>
-    source.kind === 'note' ? [source.note_id] : [],
-  )
-  const replaced = await selectReplacedNote(client, notes)
-  if (replaced.rowCount) {
-    refuse(
-      'stale',
-      'A relied-on note was replaced; read your brief again and cite the current note.',
-    )
-  }
-  const retired = await anyLotRetired(
-    client,
-    sets.map((item) => item.lot),
-  )
-  if (retired.rowCount) {
-    refuse('stale', 'A relied-on lot was retired; read your brief again and cite current lots.')
-  }
-  if (moved.rowCount) {
-    refuse(
-      'stale',
-      'A relied-on lot’s observations are not at the version cited; read your brief again and cite its current observation set.',
-    )
   }
 }
 
@@ -1490,7 +1417,8 @@ export function sessionTools(context: SessionToolContext) {
    * Checks and stores a proposal under the call's capture lock: its lot, its delivered and current
    * sources, then the message, row and outbox item, and what a lead's identity stops and has Match
    * search. Returns its ID and the stream to publish the change on. A lead's identity that repeats
-   * the lot's current one is not stored: `unchanged`, with that one's ID.
+   * the lot's current one is not stored: `unchanged`, with that one's ID. `kept` is the earlier
+   * output a kept one came from, recorded with it.
    */
   const publish = async (
     client: PoolClient,
@@ -1498,6 +1426,7 @@ export function sessionTools(context: SessionToolContext) {
     capture: LockedCapture,
     onWriter: boolean,
     proposal: StageProposalDto,
+    kept?: KeptFrom,
   ) => {
     refuseUnacceptedWebPages(proposal)
     // The lead session proposes for any live lot of its batch; a lot session for its own lot.
@@ -1577,7 +1506,12 @@ export function sessionTools(context: SessionToolContext) {
     }
     const material = await requireMaterialFigures(client, principal, proposal)
     const envelope = await sealSessionEnvelope(client, principal, 'proposal', proposal)
-    await requireRoom(client, principal, 'proposals', sealed(proposal).bytes.length)
+    await requireRoom(
+      client,
+      principal,
+      'proposals',
+      sealed(proposal).bytes.length + (kept?.patch.bytes.length ?? 0),
+    )
     const { messageId, streamId } = await retainSessionMessage(client, capture, principal, envelope)
     const value = sealed(proposal)
     const id = randomUUID()
@@ -1596,6 +1530,9 @@ export function sessionTools(context: SessionToolContext) {
           ? await checkTags(client, principal.attemptId, proposal.tags)
           : null,
     })
+    if (kept) {
+      await recordKeptOutput(client, id, proposal.subject_id, kept)
+    }
     await appendSessionOutbox(client, principal.attemptId, {
       kind: 'proposal',
       payload: { proposal_id: id },
@@ -1665,6 +1602,31 @@ export function sessionTools(context: SessionToolContext) {
       await recordLotEstimate(client, writer(principal), proposal.subject_id, estimate)
     }
     return { id, streamId, unchanged: undefined }
+  }
+
+  /** Publishes an `images/1` whose crops are all of the lot's photos, with its crop rows. */
+  const publishImages = async (
+    client: PoolClient,
+    principal: SessionPrincipal,
+    capture: LockedCapture,
+    onWriter: boolean,
+    proposal: ImagesProposalDto,
+    kept?: KeptFrom,
+  ) => {
+    const deliverable = await deliverableVersions(client, principal)
+    const { pages, pageOf } = await recipePages(
+      client,
+      principal.batchId,
+      deliverable,
+      proposal.images.map((image, index) => ({
+        recipe: image.recipe,
+        path: `/proposal/images/${index}/recipe`,
+      })),
+    )
+    await requireLotScope(client, principal.batchId, proposal.subject_id, pages, pageOf)
+    const published = await publish(client, principal, capture, onWriter, proposal, kept)
+    await storeProposalImages(client, principal.batchId, published.id, proposal)
+    return published
   }
 
   return {
@@ -1915,6 +1877,53 @@ export function sessionTools(context: SessionToolContext) {
         },
       ),
 
+    keep_output: (token: string, args: unknown) => {
+      let call: SessionKeepOutputArgsDto
+      return withSession(
+        context,
+        token,
+        {
+          capture: true,
+          lot: (principal, client) => {
+            if (principal.manifest.stage === 'examine') {
+              refuse('tool_not_allowed', 'Only a Research or Images session keeps an output.')
+            }
+            call = validated<SessionKeepOutputArgsDto>('SessionKeepOutputArgs', args)
+            return outputLot(client, principal, call.proposal_id)
+          },
+        },
+        async (client, principal, capture, onWriter) => {
+          const prepared = await prepareKeep(client, principal, call)
+          if ('held' in prepared) {
+            return ok(client, principal, { ...prepared.held, unchanged: true })
+          }
+          const { value: proposal, kept } = prepared
+          const match = await currentMatch(client, principal)
+          const { id, streamId } = await namingOperations(call.patch ?? [], () =>
+            proposal.schema_version === 'images/1'
+              ? publishImages(
+                  client,
+                  principal,
+                  capture!,
+                  onWriter,
+                  imagesProposal(principal, { proposal }, match),
+                  kept,
+                )
+              : publish(
+                  client,
+                  principal,
+                  capture!,
+                  onWriter,
+                  publishedProposal(principal, { proposal }, match),
+                  kept,
+                ),
+          )
+          await appendEvent(client, streamId, 'processing_changed', { batch_id: principal.batchId })
+          return ok(client, principal, { id, kept_from: kept.proposalId })
+        },
+      )
+    },
+
     ask: async (token: string, args: unknown): Promise<SessionToolOutput> => {
       let previews: QueuedPreview | undefined
       const asked = await withSession(
@@ -2091,19 +2100,13 @@ export function sessionTools(context: SessionToolContext) {
         { capture: true, lot: (principal) => publicationLot(principal, args, 'propose_images') },
         async (client, principal, capture, onWriter) => {
           const proposal = imagesProposal(principal, args, await currentMatch(client, principal))
-          const deliverable = await deliverableVersions(client, principal)
-          const { pages, pageOf } = await recipePages(
+          const { id, streamId } = await publishImages(
             client,
-            principal.batchId,
-            deliverable,
-            proposal.images.map((image, index) => ({
-              recipe: image.recipe,
-              path: `/proposal/images/${index}/recipe`,
-            })),
+            principal,
+            capture!,
+            onWriter,
+            proposal,
           )
-          await requireLotScope(client, principal.batchId, proposal.subject_id, pages, pageOf)
-          const { id, streamId } = await publish(client, principal, capture!, onWriter, proposal)
-          await storeProposalImages(client, principal.batchId, id, proposal)
           await appendEvent(client, streamId, 'processing_changed', { batch_id: principal.batchId })
           return ok(client, principal, { id })
         },

@@ -8,7 +8,7 @@ For sessions whose input is `/7`, the intake tool server SHALL add these tools t
 
 - Every stage: flag.
 - Examine: read_batch with full readings, inspect_region, match_logo and read_guide, and match_advice and read_match_question for a lead sealed with `native-session-stage-tools/2`.
-- Research: read_lot, read_vocabulary, match_logo and read_guide.
+- Research: read_lot, read_vocabulary, match_logo and read_guide, and read_tags when its input was sealed with Auto tags on.
 - Images: read_lot, inspect_region, preview_images, propose_images and read_guide.
 
 This requirement does not change the guest built-in and web tools a shared VM profile adds outside the intake tool server.
