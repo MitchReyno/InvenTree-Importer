@@ -173,10 +173,10 @@ export const manualListReadIntents = pgTable('manual_list_read_intent', {
   batchId: uuid('batch_id').notNull(),
   prepareCommandId: uuid('prepare_command_id').notNull(),
   subjectKind: text('subject_kind')
-    .$type<'lot' | 'catalogue_draft' | 'purchase_order'>()
+    .$type<'lot' | 'catalogue_draft' | 'part' | 'purchase_order'>()
     .notNull()
     .default('lot'),
-  /** The lot, or for `catalogue_draft` the draft and for `purchase_order` the batch, it was for. */
+  /** The lot, or for another kind the draft, new Part or batch (`purchase_order`), it was for. */
   lotId: uuid('lot_id').notNull(),
   sequence: integer('sequence').notNull(),
   intentBytes: bytea('intent_bytes').notNull(),

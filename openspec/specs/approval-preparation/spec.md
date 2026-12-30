@@ -698,6 +698,38 @@ A value that holds a number is left to InvenTree, because only InvenTree knows w
 - **WHEN** a lot of that Part is prepared
 - **THEN** the lot is blocked with `catalogue_value_refused`, saying the value has no number.
 
+### Requirement: Parameter values checked against InvenTree's lists
+
+A new Part's value SHALL also block its lots with `catalogue_value_refused` when its template takes values from a selection list that has entries in use and the value isn't one of them, in the same case, or when the template takes each value once and another record has it, or another new Part of the same preparation is given it. The issue SHALL name the value, the template and, for a repeated value, the Part that has it. A selection list SHALL replace the template's own choices, and one with no entry in use SHALL take any value.
+
+Repeated values SHALL be compared as InvenTree compares them: text in any case, a value of a template with units as a number, and a checkbox's word with the `True` or `False` InvenTree stored for the other. Existing Parts' values SHALL be compared by InvenTree, which converts units. Those of other records, and of two new Parts, SHALL be compared as numbers only when the unit is written the same way; InvenTree settles the rest when the value is sent. A template that takes each value once among Parts SHALL ignore other records.
+
+A list that is refused or not read in full SHALL block with `inventory_read_unavailable`, saying to prepare again. When there are more values to compare than preparation reads, the issue SHALL instead say what to change, because preparing again would find the same. These reads SHALL be kept with the preparation, and reopening it SHALL refuse it when one it kept is altered or unanswered, or a later one is there without it.
+
+#### Scenario: Value outside a selection list
+
+- **GIVEN** InvenTree's template "Range" takes its values from a list whose only entry in use is "Commercial", and a new Part's value for it is "Industrial"
+- **WHEN** a lot of that Part is prepared
+- **THEN** the lot is blocked with `catalogue_value_refused`, naming the value and "Range".
+
+#### Scenario: Selection list with nothing in use
+
+- **GIVEN** a template whose selection list has no entry in use
+- **WHEN** a new Part with any value for it is prepared
+- **THEN** the value is planned, because InvenTree takes it.
+
+#### Scenario: Value another Part has in other units
+
+- **GIVEN** a template in ohms that takes each value once, Part 29 whose value is "1 kΩ", and a new Part whose value is "1000"
+- **WHEN** a lot of the new Part is prepared
+- **THEN** the lot is blocked with `catalogue_value_refused`, naming Part 29.
+
+#### Scenario: Two rounds given one value
+
+- **GIVEN** lots A and B, whose new Parts have the same value for a template that takes each value once, and a preparation of lot B
+- **WHEN** lot A's round is applied, and then lot B's preparation is approved and applied
+- **THEN** InvenTree refuses lot B's value, and that step's result says it was refused and names the field.
+
 ### Requirement: A new Part gives each parameter once
 
 A new Part that names one parameter template twice, once by its draft and once as the record an earlier round made of that draft, SHALL be blocked at preparation with `part_parameter_repeated`, naming the lot and both parameters. A Part an earlier round made SHALL NOT be blocked by it, because its parameters aren't sent again.
