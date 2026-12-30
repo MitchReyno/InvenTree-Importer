@@ -3,7 +3,7 @@ import {
   insertPreparationMedia,
   selectPreparationMedia,
 } from '#/review/preparation/preparations.repository.ts'
-import { canonical } from '@invimport/contracts/json'
+import { canonical, DecodeError } from '@invimport/contracts/json'
 import { decodeMediaInputs, type MediaInputs } from '#/media/inputs.service.ts'
 import type { ExecutablePlan } from '#/execution/media-plan.ts'
 import { mediaManifestDigest, retainedEvidence } from './media-plan.ts'
@@ -44,7 +44,7 @@ export async function requirePreparationMedia(
       !sameSubject ||
       !reviewedSubjectIds.includes(retained.subjectId)
     ) {
-      throw new Error('prepared_media_scope_mismatch')
+      throw new DecodeError('prepared_media_scope_mismatch')
     }
     inputsBySubject.set(retained.subjectId, inputs)
   }
@@ -77,7 +77,7 @@ export async function requirePreparationMedia(
       [...expected.values()].sort((left, right) => left.versionId.localeCompare(right.versionId)),
     ) === canonical(plan.evidence)
   if (!sameManifest || !sameEvidence) {
-    throw new Error('prepared_media_authority_changed')
+    throw new DecodeError('prepared_media_authority_changed')
   }
   for (const attachment of plan.attachments) {
     if (
@@ -98,7 +98,7 @@ export async function requirePreparationMedia(
       selection.subject_id !== attachment.stockOperationKey ||
       selection.destination !== 'lot_attachment'
     ) {
-      throw new Error('prepared_attachment_selection_changed')
+      throw new DecodeError('prepared_attachment_selection_changed')
     }
   }
 }
