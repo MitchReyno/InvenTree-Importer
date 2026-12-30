@@ -135,27 +135,28 @@ describe('made-records.service', () => {
     assert.deepEqual(await outcomes(), { ...all('gone'), draft: 'gone' })
   })
 
-  test('a supplier part or a value deleted alone goes, and its Part stays', async () => {
-    const { keys, read, states, tables } = await applyAll()
-    const made = await states()
+  test('a supplier part or a value deleted alone goes once it is checked, and its Part stays', async () => {
+    const { apply, inventory, keys, read, recover, state } = await applyAll()
+    const { records } = inventory
     for (const [kind, key] of [
       ['supplier_part', keys.supplier],
       ['parameter', keys.parameter],
     ] as const) {
-      const { kind: step, remotePks } = made.find((state) => state.operationKey === key)!
-      const round = async (of: string) => (await read()).find((item) => item.kind === of)!.round
-      assert.strictEqual((await round(kind)).outcome, 'made')
-      const asked = { kind: step, pk: remotePks[0]! }
-      journalRead(tables, LATER_RUN.runId, asked, deletedReply(step))
-      assert.strictEqual((await round(kind)).outcome, 'gone')
-      assert.strictEqual((await round('part')).outcome, 'made')
-      journalRead(tables, LATER_RUN.runId, asked, { status: 200, body: { pk: Number(asked.pk) } })
-      assert.strictEqual((await round(kind)).outcome, 'made')
-      // A later round that uses the Part may check the same record under its own step's kind.
-      const change = kind === 'parameter' ? 'parameter_change' : 'add_supplier_part'
-      const again = { kind: change, pk: asked.pk }
-      journalRead(tables, LATER_RUN.runId, again, deletedReply(step))
-      assert.strictEqual((await round(kind)).outcome, 'gone')
+      const outcome = async (of: string) =>
+        (await read()).find((item) => item.kind === of)!.round.outcome
+      const check = async () => apply([await recover(key, 'verify_effect')])
+      const [pk] = (await state(key)).remotePks
+      const stored = [...records.keys()].find((name) => name.endsWith(`:${pk}`))!
+      const row = records.get(stored)!
+
+      records.delete(stored)
+      assert.strictEqual(await outcome(kind), 'made', 'nothing has looked yet')
+      await check()
+      assert.strictEqual(await outcome(kind), 'gone')
+      assert.strictEqual(await outcome('part'), 'made')
+      records.set(stored, row)
+      await check()
+      assert.strictEqual(await outcome(kind), 'made')
     }
   })
 })

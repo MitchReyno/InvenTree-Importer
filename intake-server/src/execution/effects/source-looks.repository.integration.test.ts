@@ -40,7 +40,12 @@ describe('source-looks.repository', () => {
     assert.isAbove(ofItem.length, 1)
     assert.isTrue(ofItem.every(([, , asked]) => asked === String(pk)))
 
-    const { part } = first.plan.operations[0]!
+    const { operationKey, part } = first.plan.operations[0]!
+    const check = await f.recover(first.runId, operationKey, 'verify_effect')
+    await f.apply(first.runId, { recoveryIds: [check] })
+    const checked = await looks([404], [String(pk)])
+    assert.deepEqual(checked, [missing, [404, 'create_stock', String(pk)]], 'a selected check')
+
     const read = await looks([200], [part!])
     const later = await f.reserve({ operations: [f.stock('b')] })
     await f.apply(later.runId)
