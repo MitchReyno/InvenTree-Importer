@@ -339,6 +339,7 @@ async function observePreparation(
       const observation = context.capture.snapshot.observations.find(
         (item) => item.id === reference.observation_id,
       )!
+      // TODO(#1633): the last read a Part cites replaces another's, so only it is compared.
       requests.set(`${reference.model}:${reference.pk}`, {
         model: reference.model,
         pk: reference.pk,

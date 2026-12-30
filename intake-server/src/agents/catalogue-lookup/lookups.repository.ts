@@ -1,5 +1,5 @@
 import type { Pool, PoolClient } from 'pg'
-import type { CatalogueLookupKindDto } from '@invimport/contracts'
+import type { VocabularyKindDto } from '@invimport/contracts'
 import { and, asc, eq, gt, isNotNull, sql } from 'drizzle-orm'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { agentCatalogueLookups } from '#/agents/schema.ts'
@@ -26,8 +26,8 @@ export function insertLookup(
 ) {
   return client.query(
     `INSERT INTO agent_catalogue_lookup
-       (id,attempt_id,batch_id,actor_id,target_id,target_context_id,model,query,pk,expires_at)
-     VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+       (id,attempt_id,batch_id,actor_id,target_id,target_context_id,model,query,pk,category,expires_at)
+     VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
     [
       lookup.id,
       lookup.attemptId,
@@ -38,6 +38,7 @@ export function insertLookup(
       lookup.model,
       'query' in lookup ? lookup.query : null,
       'pk' in lookup ? lookup.pk : null,
+      'category' in lookup ? lookup.category : null,
       lookup.expiresAt,
     ],
   )
@@ -65,6 +66,7 @@ export async function selectLookup(client: Pool | PoolClient, id: string) {
         matches: agentCatalogueLookups.matches,
         total: agentCatalogueLookups.total,
         observationId: agentCatalogueLookups.observationId,
+        templateObservationId: agentCatalogueLookups.templateObservationId,
         late: sql<boolean>`${agentCatalogueLookups.expiresAt} <= clock_timestamp()`,
       })
       .from(agentCatalogueLookups)
@@ -93,6 +95,7 @@ export function selectPendingLookups(client: Pool, scope: Scope, limit: number) 
         model: agentCatalogueLookups.model,
         query: agentCatalogueLookups.query,
         pk: agentCatalogueLookups.pk,
+        category: agentCatalogueLookups.category,
       })
       .from(agentCatalogueLookups)
       .where(
@@ -111,7 +114,7 @@ export function selectPendingLookups(client: Pool, scope: Scope, limit: number) 
 
 export type LookupOutcome =
   | { state: 'answered'; matches: FoundRecord[]; total: number }
-  | { state: 'answered'; observationId: string }
+  | { state: 'answered'; observationId: string; templateObservationId?: string }
   | { state: Exclude<CatalogueLookupState, 'pending' | 'answered' | 'expired'> }
 
 /** Keeps a lookup's outcome while the session still waits for it; a late one changes nothing. */
@@ -134,7 +137,7 @@ export function settleLookup(client: Pool, id: string, outcome: LookupOutcome) {
 export function selectAnsweredSearches(
   client: PoolClient,
   attemptId: string,
-  model: CatalogueLookupKindDto,
+  model: VocabularyKindDto,
 ) {
   return executeDatabaseQuery(
     queryDatabase(client)
