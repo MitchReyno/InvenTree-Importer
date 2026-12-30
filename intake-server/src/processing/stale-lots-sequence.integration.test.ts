@@ -5,8 +5,8 @@ import { useSystemClock } from '#test/support/clocks.ts'
 // strategy" are checked after every step.
 import { randomUUID } from 'node:crypto'
 import { eq, sql } from 'drizzle-orm'
-import { assert, describe, test } from 'vitest'
-import { cleanupScope, runs } from '@invimport/test-kit'
+import { assert, beforeEach, describe, test } from 'vitest'
+import { cleanupScope, runs, type TestHooks } from '@invimport/test-kit'
 import { check, fc } from '@invimport/test-kit/sequence'
 import type { ProcessingInputV7Dto, RevisionChangeDto } from '@invimport/contracts'
 import { runSessionTurn, type SessionDriver } from '#/agents/session/session-runner.service.ts'
@@ -30,6 +30,7 @@ import { formedBatch, settleClear, settleMatch, type Batch } from '#test/support
 import { answer } from '#test/support/match-lots.ts'
 import { fakeMatchReader } from '#test/support/match-reader.ts'
 import { citations, researchOutput, result, tools } from '#test/support/stage-outputs.ts'
+import { seedPhoto } from '#test/support/sessions.ts'
 import { running } from '#test/support/stage-sessions.ts'
 import { identityFailuresSql } from './inputs.repository.ts'
 import { selectOutputsToDecide } from './identity-notices.repository.ts'
@@ -45,7 +46,7 @@ useSystemClock()
 
 const STEPS = 12
 /** A run forms its batch and takes its steps, each up to a few seconds with its checks. */
-const RUN_MS = 60_000
+const RUN_MS = 90_000
 const LABELS = ['led 0603 red', '16 mhz crystal'] as const
 /** What an identity says: two part numbers InvenTree lacks, and one it has under a maker. */
 const NAMED = ['LTST-C191KRKT', 'LTST-C191KGKT', 'KNOWN-1'] as const
@@ -190,6 +191,47 @@ const OPENING: Event[] = [
   },
 ]
 
+/** After the opening, each other kind of event with something for it to change. */
+const EACH_KIND: Event[] = [
+  // Searched twice before the session reads it, once without an answer from InvenTree.
+  { kind: 'identity', lot: 0, named: NAMED[0], confidence: 'high', nsn: false },
+  { kind: 'settle', clear: true },
+  { kind: 'check', lot: 0 },
+  { kind: 'unavailable' },
+  { kind: 'check', lot: 0 },
+  { kind: 'settle', clear: true },
+  { kind: 'wake' },
+  {
+    kind: 'turn',
+    stage: 'research',
+    reads: true,
+    steps: [
+      { kind: 'publish', lot: 0 },
+      { kind: 'amend', lot: 0, alias: 1 },
+    ],
+  },
+  { kind: 'settle', clear: true },
+  // Caught up, then its identity stops holding and comes back the same.
+  {
+    kind: 'turn',
+    stage: 'research',
+    reads: true,
+    steps: [
+      { kind: 'publish', lot: 0 },
+      { kind: 'correct', lot: 0, what: 'reading' },
+    ],
+  },
+  { kind: 'identity', lot: 0, named: 'the same', confidence: 'high', nsn: false },
+  { kind: 'settle', clear: true },
+  { kind: 'same_item', lot: 0 },
+  { kind: 'same_item', lot: 0 },
+  { kind: 'media', change: 'remove' },
+  { kind: 'media', change: 'restore' },
+  { kind: 'state', lot: 1, mpn: NAMED[1] },
+  { kind: 'identity', lot: 0, named: NAMED[0], confidence: 'high', nsn: false },
+  { kind: 'settle', clear: true },
+]
+
 type Item = {
   id: string
   lineage: string
@@ -208,7 +250,7 @@ function underTest(batch: Batch, reader: MatchReader, trace: string[]) {
   let lotIds: string[] = []
   const named: string[] = []
   /** Lots whose work may leave a session for a cause other than an identity change. */
-  const excused = new Set<string>()
+  const excused = new Map<string, bigint>()
   const flags = new Set<string>()
   const known = new Set<string>()
   const holds = new Map<string, Hold[]>()
@@ -338,6 +380,19 @@ function underTest(batch: Batch, reader: MatchReader, trace: string[]) {
     return `corrected a ${step.what}`
   }
 
+  async function outcomeOf(lotId: string) {
+    const found = await pool.query<{ revision: string | null }>(
+      'SELECT outcome_revision::text AS revision FROM processing_match WHERE lot_id=$1',
+      [lotId],
+    )
+    return BigInt(found.rows[0]?.revision ?? 0)
+  }
+
+  /** Lets a lot leave its sessions until Match next decides it, which can be several searches on. */
+  async function excuse(lotId: string) {
+    excused.set(lotId, await outcomeOf(lotId))
+  }
+
   async function settle(clear: boolean) {
     const merged = await applyPendingIdentityWork(fixture.writer.pool, fixture.config)
     const found = clear ? await settleClear(fixture) : await settleMatch(fixture, reader)
@@ -396,7 +451,7 @@ function underTest(batch: Batch, reader: MatchReader, trace: string[]) {
       answer(question, option),
     )
     // The decision may skip a stage, or bind the lot to a Part.
-    excused.add(question.lot_id)
+    await excuse(question.lot_id)
     return `decided ${option}: ${decided.status}`
   }
 
@@ -410,7 +465,7 @@ function underTest(batch: Batch, reader: MatchReader, trace: string[]) {
       id: own.id,
       part_subject_id: drafts.find((part) => part.label === label)!.id,
     })
-    excused.add(own.id)
+    await excuse(own.id)
     return 'relinked'
   }
 
@@ -425,13 +480,16 @@ function underTest(batch: Batch, reader: MatchReader, trace: string[]) {
       lot_id: lotIds[1 - step.from],
     })
     for (const lotId of lotIds) {
-      excused.add(lotId)
+      await excuse(lotId)
     }
     return 'moved'
   }
 
   async function state(step: Extract<Outside, { kind: 'state' }>) {
     const own = await lotNow(step.lot)
+    if (own.part_subject_id) {
+      return 'the lot has a Part'
+    }
     const refs = await catalogue(batch)
     const label = `Stated ${parts}`
     parts += 1
@@ -448,7 +506,7 @@ function underTest(batch: Batch, reader: MatchReader, trace: string[]) {
         tags: [],
       },
     })
-    excused.add(own.id)
+    await excuse(own.id)
     return `stated ${step.mpn}`
   }
 
@@ -474,8 +532,22 @@ function underTest(batch: Batch, reader: MatchReader, trace: string[]) {
   async function sameItem(step: Extract<Outside, { kind: 'same_item' }>) {
     const own = await lotNow(step.lot)
     const [first, second] = own.evidence_observation_ids
-    if (!first || !second) {
-      return 'one observation'
+    if (!first) {
+      return 'no observation'
+    }
+    if (!second) {
+      const photo = await seedPhoto(fixture, batchId, { width: 768, height: 512 }, 'Another view')
+      const size = { source_width: 768, source_height: 512 }
+      await edit(fixture, batchId, {
+        kind: 'observation',
+        evidence_version_id: photo.version,
+        page: 1,
+        region: { kind: 'pixels', x: 10, y: 10, width: 100, height: 100, ...size },
+        lot_id: own.id,
+      })
+      // `lotRegrouped`: a session that hasn't started gives up the lot.
+      await excuse(own.id)
+      return 'given another view'
     }
     const snapshot = await snapshotOf(fixture, batchId)
     const marked = snapshot.evidence_observations.find((item) => item.id === second)?.same_item_as
@@ -806,7 +878,7 @@ function underTest(batch: Batch, reader: MatchReader, trace: string[]) {
     if (!row) {
       return 'no session'
     }
-    excused.add(lotId)
+    await excuse(lotId)
     return replaceSession(fixture.api.pool, fixture.config, batchId, row.job_id, randomUUID(), {
       expected_capture_revision: (await snapshotOf(fixture, batchId)).revision,
       expected_revision: await jobRevision(fixture, row.job_id),
@@ -844,6 +916,12 @@ function underTest(batch: Batch, reader: MatchReader, trace: string[]) {
     for (const item of items.filter((each) => !known.has(each.id))) {
       known.add(item.id)
       const [kind, lotId, generation, cause] = item.key.split(':')
+      if (kind === 'identity_decision') {
+        // One behind the lot's revision can't go on until Match's item moves it there.
+        const said = item.changes.find((change) => change.kind === 'identity')
+        assert.strictEqual(said?.from, said?.to, `a session behind was told to go on: ${item.key}`)
+        saw('a decision under the same revision')
+      }
       if (kind !== 'identity_hold') {
         continue
       }
@@ -1113,6 +1191,13 @@ function underTest(batch: Batch, reader: MatchReader, trace: string[]) {
       }
       note(step.kind === 'turn' ? { ...step, steps: [] } : step, await did())
       await checkAll(step.kind)
+      if (step.kind === 'settle') {
+        for (const [lotId, since] of excused) {
+          if ((await outcomeOf(lotId)) > since) {
+            excused.delete(lotId)
+          }
+        }
+      }
     },
     /** Names each lot again and settles: every lot still in a session can go on. */
     async converge() {
@@ -1146,7 +1231,65 @@ function underTest(batch: Batch, reader: MatchReader, trace: string[]) {
   }
 }
 
+/** Runs the events on a batch of its own, dropped after, so a deep run holds one at a time. */
+function run(t: TestHooks, events: Event[]) {
+  return cleanupScope(async (step) => {
+    const batch = await formedBatch(step, { lotsPerSession: { research: 2, images: 2 } })
+    const { fake, reader } = await fakeMatchReader(step, batch.fixture)
+    await fake.seedMatch({
+      categories: [{ pk: 80, name: 'LEDs' }],
+      parts: [{ pk: 144, name: 'A known LED', category: 80 }],
+      manufacturerParts: [
+        {
+          pk: 501,
+          part: 144,
+          mpn: 'KNOWN-1',
+          manufacturer: 61,
+          manufacturer_name: 'Lite-On',
+        },
+      ],
+    })
+    const trace: string[] = []
+    try {
+      const sequence = underTest(batch, reader, trace)
+      await sequence.start()
+      for (const event of events) {
+        await sequence.step(event)
+      }
+      await sequence.converge()
+    } catch (error) {
+      throw new Error(`${String(error)}\ntrace:\n${trace.join('\n')}`, { cause: error })
+    }
+  }, t)
+}
+
+function reached(...what: string[]) {
+  for (const each of what) {
+    assert.isAbove(seen.get(each) ?? 0, 0, `${each}: ${JSON.stringify([...seen])}`)
+  }
+}
+
 describe('stale-lots-sequence', () => {
+  beforeEach(() => seen.clear())
+
+  test(
+    'each kind of event in turn keeps each lot in its sessions',
+    { timeout: 3 * RUN_MS },
+    async (t) => {
+      await run(t, [...OPENING, ...EACH_KIND])
+      reached(
+        'a decision under the same revision',
+        'check: 202',
+        'unavailable: settled unavailable',
+        'wake: woke 1',
+        'amend: amended: true',
+        'same_item: marked',
+        'media: done',
+        `state: stated ${NAMED[1]}`,
+      )
+    },
+  )
+
   test(
     'random orders of identity changes, edits, settlements and turns keep each lot in its sessions',
     { timeout: runs('intake/stale-lots') * RUN_MS + 60_000 },
@@ -1155,45 +1298,9 @@ describe('stale-lots-sequence', () => {
         'intake/stale-lots',
         'groups-and-operator',
         [fc.array(event, { minLength: STEPS, maxLength: STEPS })],
-        (events) =>
-          cleanupScope(async (step) => {
-            // Drops its database before the next case, so a deep run holds one at a time.
-            const batch = await formedBatch(step, { lotsPerSession: { research: 2, images: 2 } })
-            const { fake, reader } = await fakeMatchReader(step, batch.fixture)
-            await fake.seedMatch({
-              categories: [{ pk: 80, name: 'LEDs' }],
-              parts: [{ pk: 144, name: 'A known LED', category: 80 }],
-              manufacturerParts: [
-                {
-                  pk: 501,
-                  part: 144,
-                  mpn: 'KNOWN-1',
-                  manufacturer: 61,
-                  manufacturer_name: 'Lite-On',
-                },
-              ],
-            })
-            const trace: string[] = []
-            try {
-              const sequence = underTest(batch, reader, trace)
-              await sequence.start()
-              for (const event of [...OPENING, ...events]) {
-                await sequence.step(event)
-              }
-              await sequence.converge()
-            } catch (error) {
-              throw new Error(`${String(error)}\ntrace:\n${trace.join('\n')}`, { cause: error })
-            }
-          }, t),
+        (events) => run(t, [...OPENING, ...events]),
       )
-      for (const what of [
-        'stale hold',
-        'search hold',
-        'an output to decide on',
-        'a question to decide on',
-      ]) {
-        assert.isAbove(seen.get(what) ?? 0, 0, `${what}: ${JSON.stringify([...seen])}`)
-      }
+      reached('stale hold', 'search hold', 'an output to decide on', 'a question to decide on')
       console.log(`stale-lots-sequence: ${JSON.stringify(Object.fromEntries(seen))}`)
     },
   )

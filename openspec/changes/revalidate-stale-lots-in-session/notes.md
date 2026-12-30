@@ -668,3 +668,8 @@ Checked at `6648a6699`, 186 commits after the plan's own check. Read from the co
 - `drop-stale-amendments` must be archived before this change: PR-C's `processing-match` delta modifies a requirement it adds.
 - The three MODIFIED blocks drafted from BI-072's delta are re-copied from the main specs at PR-Z (task 13.2); until BI-072 is archived, `openspec validate` notes that archive would refuse "A session can ask a question that blocks approval".
 - BI-068's open question "whether a released lot may rejoin the session it left" now arises only from Start fresh and failures; its plan should say so.
+- **2026-12-30T16:20+11:00, review round 2** (Opus 5.6 subagent, `475292ed4`): nothing blocking.
+  - The events added after round 1 rarely ran at CI's four cases, and none was required. A fixed run now takes each kind once and requires its result. It fails when `tellSameRevision` tells a session behind the revision to go on, checked by removing that return.
+  - A lot excused from the membership check stayed excused. It is now excused until Match records its next outcome. One settlement is too short: a changed draft Part takes effect at the lot's next search.
+  - Read level 24 was safe only behind #1618, which has since merged with 23.
+- **An observation added to or moved from a lot still releases it from a session that hasn't started** (`lotRegrouped`), as the proposal keeps it. The fixed run covers it.
