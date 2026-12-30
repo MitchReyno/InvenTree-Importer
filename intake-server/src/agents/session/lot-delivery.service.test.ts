@@ -717,6 +717,22 @@ describe('lot-delivery.service', () => {
       assert.include(next?.text, items[1])
     })
 
+    test('a group’s first control stays pending when it is refused, with those after it', async () => {
+      const { add, client, pool } = await world()
+      const first = add(GROUP.lineage, HOLD)
+      add(GROUP.lineage, HOLD)
+      const given = new TurnDeliveries()
+      await nextTurnDelivery(pool, groupSession, given)
+      const second = await nextTurnDelivery(pool, groupSession, given)
+      given.accept(second!.seq)
+
+      // No control has been acknowledged yet, so the lane has no cursor row to read.
+      await acknowledgeDeliveries(client, groupSession, given)
+
+      const next = await nextTurnDelivery(pool, groupSession, new TurnDeliveries())
+      assert.include(next?.text, first)
+    })
+
     test('a refused item the agent read for itself holds nothing back', async () => {
       const { add, client, cursorOf, pool } = await world()
       add(OWN.job)
