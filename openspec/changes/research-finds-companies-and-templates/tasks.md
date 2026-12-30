@@ -71,17 +71,17 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Verification: as task 1.
 
-- Risks and decisions: none beyond the design's.
+- Risks and decisions: this uses migration 0118. Check the number and the pack digests again before merging.
 
-- [ ] 2.1 Confirm what InvenTree's link and template lists answer, from the 1.7.8 recordings.
+- [x] 2.1 Confirm what InvenTree's link and template lists answer, from the 1.7.8 recordings.
 
-- [ ] 2.2 RED: add the cases above and see them fail.
+- [x] 2.2 RED: add the cases above and see them fail.
 
-- [ ] 2.3 GREEN: add both kinds, the paired save, the lower limit and the instructions.
+- [x] 2.3 GREEN: add both kinds, the paired save, the lower limit and the instructions.
 
-- [ ] 2.4 Add both kinds to the sequence test and run it.
+- [x] 2.4 Add both kinds to the sequence test and run it.
 
-- [ ] 2.5 Update the documents and run the checks.
+- [x] 2.5 Update the documents and run the checks.
 
 ## 3. Sync specs and archive
 

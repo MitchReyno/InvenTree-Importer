@@ -13,7 +13,7 @@
 
 ### Requirement: Research looks the catalogue up in InvenTree
 
-`read_vocabulary` with a search and the kind category, company or parameter template SHALL also search the configured InvenTree for that kind. With a kind and a record's ID, it SHALL read that record into the batch, unless the batch holds it, and return its entry with the reference to cite.
+`read_vocabulary` with a search and the kind category, company or parameter template SHALL also search the configured InvenTree for that kind. With a kind and a record's ID, it SHALL read that record from InvenTree and return its entry with the reference to cite, saving it unless the batch holds it as InvenTree has it now. When InvenTree can't be read or no lookups are left, it SHALL give no reference, and say how to list what the batch holds.
 
 #### Scenario: An existing category in a new batch
 
@@ -33,6 +33,24 @@
 - **WHEN** Research searches templates for "access" and asks for it by ID
 - **THEN** its reference is returned, and a proposal whose parameter cites it without a link is accepted
 
+#### Scenario: A template linked to a category above
+
+- **GIVEN** InvenTree linking "Mounting Type" to "Semiconductors", the category above "Memory"
+- **WHEN** Research lists the links of "Memory"
+- **THEN** the link is listed as inherited, with no link reference to cite
+
+#### Scenario: A template no Part can use
+
+- **GIVEN** InvenTree has the template "Access Mode" disabled
+- **WHEN** Research searches for it and asks for it by ID
+- **THEN** the search says it can't be used, the read is refused, and nothing is read into the batch
+
+#### Scenario: An unusable template already in the batch
+
+- **GIVEN** a disabled template that the operator read into the batch
+- **WHEN** Research reads its brief or searches for it
+- **THEN** no citable reference to it is given, and the search says it can't be used
+
 #### Scenario: A category InvenTree no longer has
 
 - **GIVEN** a category the batch holds, deleted from InvenTree since
@@ -43,7 +61,7 @@
 
 - **GIVEN** a category the batch already holds from the current InvenTree
 - **WHEN** Research asks for it by ID
-- **THEN** the held entry is returned with no InvenTree read and no second observation
+- **THEN** the held entry is returned, with no second observation
 
 #### Scenario: A category that holds only subcategories
 
@@ -103,7 +121,7 @@ Research's instructions SHALL say to search InvenTree for a category, company or
 
 ### Requirement: Research carries on without InvenTree
 
-When InvenTree can't be reached, doesn't answer in time or gives an unusable answer, a search SHALL return the batch's own records of that kind and say InvenTree wasn't searched, and a read by ID that leaves the batch without the record SHALL say it isn't known whether InvenTree has it. Neither SHALL say that InvenTree has no such record. The session SHALL NOT wait for InvenTree to return. A proposal for a new record SHALL be accepted whether or not InvenTree was searched.
+When InvenTree can't be reached, doesn't answer in time or gives an unusable answer, a search SHALL return the batch's own records of that kind and say InvenTree wasn't searched, and a read by ID SHALL say it isn't known whether InvenTree has it. Neither SHALL say that InvenTree has no such record. The session SHALL NOT wait for InvenTree to return. A proposal for a new record SHALL be accepted whether or not InvenTree was searched.
 
 #### Scenario: InvenTree unreachable
 
@@ -111,11 +129,11 @@ When InvenTree can't be reached, doesn't answer in time or gives an unusable ans
 - **WHEN** Research searches for "diode" and then proposes "Diodes" as a new category
 - **THEN** the search answers within its bound, saying InvenTree wasn't searched, and the proposal is accepted
 
-#### Scenario: Another session reads the record first
+#### Scenario: Another session reads the record meanwhile
 
 - **GIVEN** a read by ID that InvenTree doesn't answer in time, while another session reads the same company into the batch
 - **WHEN** the first read ends
-- **THEN** its answer is the reference the batch now holds
+- **THEN** its answer says it isn't known whether InvenTree has the company, and how to list the companies the batch holds
 
 #### Scenario: A match that can't be read
 
@@ -137,9 +155,25 @@ When InvenTree can't be reached, doesn't answer in time or gives an unusable ans
 
 ## ADDED Requirements
 
+### Requirement: A lookup cites a record only as InvenTree has it now
+
+A search or listing that InvenTree answered, and a read by ID, SHALL give the reference of a record the batch holds only when that read agrees with what InvenTree says of the record now. This SHALL cover the results and the batch's own list beside them, which leaves out any record InvenTree didn't list. A search InvenTree didn't answer lists the batch's records as last read.
+
+#### Scenario: A record its old name no longer finds
+
+- **GIVEN** a batch holding the template "Access Time", since renamed "Latency" or deleted in InvenTree
+- **WHEN** Research searches for "access time"
+- **THEN** InvenTree lists nothing and no reference to the earlier read is given
+
+#### Scenario: A record changed since the batch read it
+
+- **GIVEN** a batch holding the template "Access Time", disabled or renamed in InvenTree since
+- **WHEN** Research searches for it
+- **THEN** the match shows how it is now, no reference to the earlier read is given, and asking for it by ID reads it again or refuses it
+
 ### Requirement: A catalogue search lists its matches
 
-A catalogue search SHALL return each match's ID and name, and its citable reference when the batch already holds it. A category SHALL also have its path and whether it holds only subcategories, and a company whether it isn't set up as a manufacturer. The search SHALL list the matches within its limit and never choose between them.
+A catalogue search SHALL return each match's ID and name, and its citable reference when the batch already holds it. A category SHALL also have its path and whether it holds only subcategories, a template its units and whether a Part can't use it, and a company whether it isn't set up as a manufacturer. The search SHALL list the matches within its limit and never choose between them.
 
 #### Scenario: A maker under a fuller name
 

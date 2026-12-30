@@ -383,10 +383,16 @@ describe('inventree-1.5.0-fifth-fake', () => {
     const read = await send('GET', `/api/part/category/parameters/${linked[1]}/`)
     assert.deepEqual(read, { status: 200, body: withPks(link, linked) })
     const listed = await send('GET', '/api/part/category/parameters/?category=3122&limit=100')
-    assert.deepEqual((listed.body as { results: Json[] }).results, [
-      { pk: linked[1], category: 3122, template: pks[2], default_value: '' },
-    ])
     const template = await send('GET', `/api/parameter/template/${pks[2]}/`)
+    assert.deepEqual((listed.body as { results: Json[] }).results, [
+      {
+        pk: linked[1],
+        category: 3122,
+        template: pks[2],
+        template_detail: template.body,
+        default_value: '',
+      },
+    ])
     assert.deepEqual(
       template.body,
       withPks(caseNamed('template_create_units').response.body, pks) as Json,
