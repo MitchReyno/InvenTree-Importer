@@ -7,7 +7,7 @@ x-planning:
   type: Maintenance
   priority: Medium
   size: M
-  decision: In progress
+  decision: Done
   prerequisites: []
   conditions: Best merged before `revalidate-stale-lots-in-session` PR-C, which
     replaces a caller of `failingSql` with its own pin check. Neither blocks the other.
