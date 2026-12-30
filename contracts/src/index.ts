@@ -1,4 +1,5 @@
 import { Type, type Static, type TProperties } from '@sinclair/typebox'
+import { DecodeError } from './json.ts'
 import { copyValidationIssues, listableInFull } from './validation-issues.ts'
 import { sharedValidationSchemas } from './validation-schemas.ts'
 export type { ValidationIssue } from './validation-issues.ts'
@@ -233,7 +234,7 @@ export const ErrorDto = object({
   step_id: Type.Optional(QuestionStepId),
   /** `field_question_changed` only: the lot's field questions as they are now. */
   questions: Type.Optional(FieldQuestionChanged.properties.questions),
-  /** `manufacturer_ambiguous` only: the companies the name could be. */
+  /** `company_ambiguous` only: the companies the name could be. */
   companies: Type.Optional(
     Type.Array(object({ pk: PositivePk, name: Type.String({ minLength: 1, maxLength: 256 }) }), {
       minItems: 2,
@@ -453,7 +454,7 @@ function listingValidatorFor(name: ContractName) {
 
 export function validate(name: keyof typeof schemas, value: unknown): void {
   if (!conforms(name, value)) {
-    throw new Error('invalid_contract')
+    throw new DecodeError('invalid_contract')
   }
 }
 

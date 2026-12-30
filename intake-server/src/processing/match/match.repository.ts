@@ -3,6 +3,7 @@ import { and, eq } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { anyFailingSql } from '../inputs.repository.ts'
+import { restsOnSql } from '../proposal-links.repository.ts'
 import { processingMatches, type MatchRowState } from './schema.ts'
 
 type MatchRow = typeof processingMatches.$inferSelect
@@ -14,15 +15,8 @@ type Scope = { actorId: string; targetId: string; targetContextId: string }
  * Match outcome or identity its lot has moved on from.
  */
 const movedOutcomeSql = (ids: string) => `EXISTS (
-  WITH RECURSIVE relied(id) AS (
-    SELECT unnest(${ids})
-    UNION
-    SELECT (src->>'proposal_id')::uuid FROM relied r
-    JOIN public.processing_proposal p ON p.id=r.id
-    CROSS JOIN LATERAL jsonb_array_elements(p.relies_on->'sources') AS src
-    WHERE src->>'kind'='proposal'
-  )
-  SELECT 1 FROM relied r
+  WITH RECURSIVE ${restsOnSql(`SELECT unnest(${ids}) AS id`)}
+  SELECT 1 FROM rests r
   JOIN public.processing_proposal_match pm ON pm.proposal_id=r.id
   JOIN public.processing_match m ON m.lot_id=pm.lot_id
   WHERE m.outcome_revision<>pm.outcome_revision OR m.identity_revision<>pm.identity_revision

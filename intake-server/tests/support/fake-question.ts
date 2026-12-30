@@ -191,7 +191,7 @@ export function fakeQuestion({ about, asker }: { about: string | null; asker: st
       { match: 'has_table_privilege', reply: () => [{ visible: true, match: false }] },
       {
         // `selectProposalsOnFields`: work naming each value that changed isn't found by the field
-        match: 'WITH direct AS',
+        match: '?| (CASE',
         reply: ([, subject, fields, changed], text) => {
           superseded.push({ subject, fields, countsFacts: !text.includes("- 'quantity'") })
           const named = state.named !== null && changed !== '[]'
@@ -230,7 +230,7 @@ export function fakeQuestion({ about, asker }: { about: string | null; asker: st
       },
       {
         // `selectProposalsCitingProposals`
-        match: 'unnest($2::uuid[]) AS stale(id)',
+        match: "named.kind='proposal'",
         reply: ([, ids]) => {
           const citing = [
             { of: CITED_IDENTITY, id: OWN_IDENTITY, lineage: ASKER },

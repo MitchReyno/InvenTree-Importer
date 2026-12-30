@@ -31,17 +31,10 @@ const SERVICES = {
 const MANAGEMENT = new Set(['bench-claude-management', 'bench-codex-management'])
 const MOUNTS = {
   'bench-claude-egress': ['egress'],
-  'bench-claude-management': ['claude-store', 'claude-versions', 'egress', 'guest'],
+  'bench-claude-management': ['claude-versions', 'egress', 'guest'],
   'bench-claude-catalog': ['claude-versions', 'claude-versions/key/checks', 'egress', 'guest'],
   'bench-codex-egress': ['codex-egress', 'codex-management-egress'],
-  'bench-codex-management': [
-    'codex-egress',
-    'codex-management-egress',
-    'codex-state',
-    'codex-threads/subscription',
-    'codex-versions',
-    'guest',
-  ],
+  'bench-codex-management': ['codex-egress', 'codex-management-egress', 'codex-versions', 'guest'],
 }
 /** The keeper's retire socket's directory, which only the management containers mount. */
 const EXTERNAL_MOUNTS = {
@@ -134,9 +127,9 @@ async function world(t, initial = {}) {
     // The keeper's admission, as the installer, the fence and `open` leave it.
     admission: 'none',
     containers: {},
-    // Readiness probes each management container answers "not ready" before its import finishes;
-    // `fail` with `never ready <name>` keeps it importing.
-    importingProbes: {},
+    // Readiness probes each management container answers "not ready" before it serves;
+    // `fail` with `never ready <name>` keeps it starting.
+    startingProbes: {},
     // Readiness answers and keeper opens, in order.
     admissionLog: [],
     reader: false,
@@ -341,17 +334,13 @@ async function world(t, initial = {}) {
         return ''
       }
       if (rest[0] === 'exec') {
-        // Only the management processes' readiness file, which their tmpfs holds once imported.
+        // Only the management processes' readiness file, which their tmpfs holds once they serve.
         const name = rest[1]
         assert.ok(MANAGEMENT.has(name), name)
         assert.deepEqual(rest.slice(2), ['test', '-s', '/tmp/bench-status/ready'])
-        const importing = (state.importingProbes[name] ?? 0) > 0
-        if (
-          !state.containers[name]?.running ||
-          importing ||
-          state.fail.has(`never ready ${name}`)
-        ) {
-          state.importingProbes[name] = Math.max(0, (state.importingProbes[name] ?? 0) - 1)
+        const starting = (state.startingProbes[name] ?? 0) > 0
+        if (!state.containers[name]?.running || starting || state.fail.has(`never ready ${name}`)) {
+          state.startingProbes[name] = Math.max(0, (state.startingProbes[name] ?? 0) - 1)
           state.admissionLog.push(`not ready ${name}`)
           throw new Error('command_failed')
         }
@@ -632,9 +621,9 @@ test('a fresh setup runs every step in order and stops the VM it started', async
   assert.match(text, /INTAKE_RUN_AGENTS_IN_VM=true/)
 })
 
-test('setup reopens admission only once each management process has imported its credentials', async (t) => {
+test('setup reopens admission only once each management process serves', async (t) => {
   const fake = await world(t)
-  fake.state.importingProbes = { 'bench-claude-management': 2, 'bench-codex-management': 1 }
+  fake.state.startingProbes = { 'bench-claude-management': 2, 'bench-codex-management': 1 }
   await fake.setup()
   assert.deepEqual(fake.state.admissionLog, [
     'not ready bench-claude-management',
@@ -647,7 +636,7 @@ test('setup reopens admission only once each management process has imported its
   assert.equal(fake.state.admission, 'open')
 })
 
-test('a management process that never finishes importing stops setup with admission closed', async (t) => {
+test('a management process that never serves stops setup with admission closed', async (t) => {
   const fake = await world(t)
   fake.state.fail.add('never ready bench-codex-management')
   await assert.rejects(fake.setup({ readyTimeoutMs: 0 }), (error) => {
@@ -1155,10 +1144,10 @@ test('a current runner image, services and policy refresh nothing', async (t) =>
   assert.deepEqual(fake.actions, [])
 })
 
-test('a refresh that reuses running services still waits for their credential import', async (t) => {
+test('a refresh that reuses running services still waits for them to serve', async (t) => {
   const fake = await prepared(t)
   fake.state.admissionLog.length = 0
-  fake.state.importingProbes = { 'bench-codex-management': 1 }
+  fake.state.startingProbes = { 'bench-codex-management': 1 }
   assert.equal(await fake.refresh(), false)
   assert.deepEqual(fake.state.admissionLog, [
     'ready bench-claude-management',
@@ -1174,7 +1163,7 @@ test('a refresh that reuses running services still waits for their credential im
   assert.deepEqual(fake.actions, [])
 })
 
-test('a refresh that reprovisions the services waits for the new processes to import', async (t) => {
+test('a refresh that reprovisions the services waits for the new processes to serve', async (t) => {
   const fake = await prepared(t)
   fake.state.guestLabel = 'old'
   fake.state.fail.add('never ready bench-claude-management')

@@ -1,7 +1,19 @@
 import { assert, describe, test } from 'vitest'
 import { validate, type SessionAskArgsV2Dto } from '@invimport/contracts'
 import { ProcessingError, sealed } from './model.ts'
-import { retainedSessionQuestion, type RetainedQuestionSeal } from './retained.service.ts'
+import {
+  isSessionMessage,
+  retainedSessionQuestion,
+  type RetainedQuestionSeal,
+} from './retained.service.ts'
+
+describe('isSessionMessage', () => {
+  test('stored bytes that hold no object are no session message', () => {
+    const { bytes, digest } = sealed(null)
+
+    assert.isFalse(isSessionMessage({ envelopeBytes: bytes, envelopeDigest: digest }))
+  })
+})
 
 describe('retained session question', () => {
   const id = (n: number) => `6b2d4c10-83fa-4e5d-9c21-${n.toString(16).padStart(12, '0')}`

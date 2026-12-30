@@ -1,6 +1,7 @@
 import { assert, describe, test } from 'vitest'
 import { held, heldLine, heldOrder, orderInput, requestedLot } from '#test/support/order-round.ts'
-import { hasEnded, orderIssues, orderStatus, receivedIssues } from './order-state.ts'
+import { hasEnded } from '#/execution/effects/order-steps.ts'
+import { orderIssues, orderStatus, receivedIssues } from './order-state.ts'
 
 const { request, reading } = orderInput()
 const ask = request.ask!

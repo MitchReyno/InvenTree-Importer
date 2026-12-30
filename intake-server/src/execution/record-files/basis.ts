@@ -1,6 +1,5 @@
 import { canonical, strictJson } from '@invimport/contracts/json'
-import { verifyBytes } from '#/db/authority.ts'
-import { sha256 } from '#/digest.ts'
+import { decodeStored, sha256, verifyBytes } from '#/digest.ts'
 
 export const RECORD_BASIS_VERSION = 'bench-record-basis/1'
 /** The most the basis table keeps. */
@@ -85,10 +84,12 @@ export function encodeRecordBasis(basis: RecordBasis): EncodedRecordBasis {
 
 /** The basis the approved plan names, or a refusal. */
 export function decodeRecordBasis(bytes: Buffer, basisDigest: string): RecordBasis {
-  verifyBytes(bytes, Buffer.from(basisDigest, 'hex'))
-  const basis = strictJson(bytes.toString('utf8'), MAX_RECORD_BASIS_BYTES) as RecordBasis
-  if (basis.version !== RECORD_BASIS_VERSION) {
-    throw new Error('record_basis_version_unknown')
-  }
-  return basis
+  return decodeStored(() => {
+    verifyBytes(bytes, Buffer.from(basisDigest, 'hex'))
+    const basis = strictJson(bytes.toString('utf8'), MAX_RECORD_BASIS_BYTES) as RecordBasis
+    if (basis.version !== RECORD_BASIS_VERSION) {
+      throw new Error('record_basis_version_unknown')
+    }
+    return basis
+  })
 }

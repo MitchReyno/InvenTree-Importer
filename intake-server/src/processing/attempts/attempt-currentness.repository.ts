@@ -9,6 +9,7 @@ import {
   processingProposals,
   processingProposalStale,
 } from '#/processing/schema.ts'
+import { builtOnSql, namesSql, notStaleSql } from '#/processing/proposal-links.repository.ts'
 
 /**
  * Processing-only fragment: the fields the proposal aliased `p` relies on, for supersession and
@@ -43,25 +44,16 @@ export function selectProposalsOnFields(
   } = {},
 ) {
   return client.query<{ id: string; lineage: string }>(
-    `WITH direct AS (
-       SELECT p.id, j.id AS lineage FROM public.processing_proposal p
-       JOIN public.processing_attempt a ON a.id=p.attempt_id
-       JOIN public.processing_job j ON j.id=public.processing_proposal_job(p.id)
-       WHERE j.batch_id=$1 AND p.relies_on IS NOT NULL
-         AND COALESCE(j.subject_id,
-               (convert_from(p.value_bytes,'UTF8')::jsonb->>'subject_id')::uuid)=$2::uuid
-         AND ${factsQuantity ? "(p.relies_on->'fields')" : RELIED_FIELDS} ?| (CASE
-               WHEN $4::jsonb <> '[]' AND p.relies_on->'values' @> $4::jsonb
-               THEN array_remove($3::text[],'quantity') ELSE $3::text[] END)
-         AND NOT EXISTS (SELECT 1 FROM public.processing_proposal_stale s WHERE s.proposal_id=p.id)
-     ), downstream AS (
-       SELECT p.id, j.id AS lineage FROM public.processing_proposal p
-       JOIN public.processing_attempt a ON a.id=p.attempt_id
-       JOIN public.processing_job j ON j.id=public.processing_proposal_job(p.id)
-       JOIN direct d ON p.relies_on->'sources' @> jsonb_build_array(jsonb_build_object('kind','proposal','proposal_id',d.id::text))
-       WHERE NOT EXISTS (SELECT 1 FROM public.processing_proposal_stale s WHERE s.proposal_id=p.id)
-     )
-     SELECT id, lineage FROM direct UNION SELECT id, lineage FROM downstream`,
+    `SELECT p.id, j.id AS lineage FROM public.processing_proposal p
+     JOIN public.processing_attempt a ON a.id=p.attempt_id
+     JOIN public.processing_job j ON j.id=public.processing_proposal_job(p.id)
+     WHERE j.batch_id=$1 AND p.relies_on IS NOT NULL
+       AND COALESCE(j.subject_id,
+             (convert_from(p.value_bytes,'UTF8')::jsonb->>'subject_id')::uuid)=$2::uuid
+       AND ${factsQuantity ? "(p.relies_on->'fields')" : RELIED_FIELDS} ?| (CASE
+             WHEN $4::jsonb <> '[]' AND p.relies_on->'values' @> $4::jsonb
+             THEN array_remove($3::text[],'quantity') ELSE $3::text[] END)
+       AND ${notStaleSql('p.id')}`,
     [
       inputBatchId,
       inputSubjectId,
@@ -111,8 +103,8 @@ export function selectProposalsCitingObservation(
      FROM public.processing_proposal p
      JOIN public.processing_attempt a ON a.id=p.attempt_id JOIN public.processing_job j ON j.id=public.processing_proposal_job(p.id)
      WHERE j.batch_id=(SELECT l.batch_id FROM public.capture_lot l WHERE l.id=$2)
-       AND p.relies_on->'sources' @> jsonb_build_array(jsonb_build_object('kind','evidence_observation','evidence_observation_id',$1::text))
-       AND NOT EXISTS (SELECT 1 FROM public.processing_proposal_stale s WHERE s.proposal_id=p.id)`,
+       AND ${namesSql('p.id', ['relied'], 'evidence_observation', 'ARRAY[$1::uuid]')}
+       AND ${notStaleSql('p.id')}`,
     [observationId, lotId],
   )
 }
@@ -130,9 +122,8 @@ export function selectProposalsCitingProposals(
      WHERE j.batch_id=(SELECT j2.batch_id FROM public.processing_proposal p2
                        JOIN public.processing_attempt a2 ON a2.id=p2.attempt_id
                        JOIN public.processing_job j2 ON j2.id=a2.job_id WHERE p2.id=$1::uuid)
-       AND EXISTS (SELECT 1 FROM unnest($2::uuid[]) AS stale(id)
-         WHERE p.relies_on->'sources' @> jsonb_build_array(jsonb_build_object('kind','proposal','proposal_id',stale.id::text)))
-       AND NOT EXISTS (SELECT 1 FROM public.processing_proposal_stale s WHERE s.proposal_id=p.id)`,
+       AND ${namesSql('p.id', ['relied'], 'proposal', '$2::uuid[]')}
+       AND ${notStaleSql('p.id')}`,
     [ids, [...ids2]],
   )
 }
@@ -192,34 +183,18 @@ export function selectProposalsCitingEvidence(
      JOIN public.processing_input i ON i.id=a.input_id
      JOIN public.processing_job j ON j.id=public.processing_proposal_job(p.id)
      WHERE j.batch_id=$1 AND p.relies_on IS NOT NULL
-       AND NOT EXISTS (SELECT 1 FROM public.processing_proposal_stale s WHERE s.proposal_id=p.id)
-       AND (EXISTS (
-         SELECT 1 FROM (
-           SELECT jsonb_array_elements(p.relies_on->'sources') AS source
-           UNION ALL
-           SELECT jsonb_path_query(convert_from(p.value_bytes,'UTF8')::jsonb, 'lax $.**.sources[*]')
-           UNION ALL
-           -- research/1 names a retained datasheet PDF outside any sources list.
-           SELECT jsonb_path_query(convert_from(p.value_bytes,'UTF8')::jsonb, 'lax $.datasheet.version')
-           UNION ALL
-           -- examine-identity/2's markings rest on their observations.
-           SELECT jsonb_build_object('kind','evidence_observation','evidence_observation_id',m)
-           FROM jsonb_path_query(convert_from(p.value_bytes,'UTF8')::jsonb, 'lax $.markings[*].observation_id') AS m
-         ) cited
-         WHERE (cited.source->>'kind'='media_version'
-                AND cited.source->>'version_id' = ANY($2::text[]))
-            OR (cited.source->>'kind'='evidence_observation'
-                AND cited.source->>'evidence_observation_id' = ANY($3::text[]))
-            OR (cited.source->>'kind'='note' AND cited.source->>'note_id' = ANY($4::text[])))
-       -- A stable identity kept its lot as it was. Removing a member's evidence changes that lot.
+       AND ${notStaleSql('p.id')}
+       AND (${namesSql('p.id', ['relied', 'cited'], 'media_version', '$2::uuid[]')}
+       OR ${namesSql('p.id', ['relied', 'cited', 'marked'], 'evidence_observation', '$3::text[]::uuid[]')}
+       OR ${namesSql('p.id', ['relied', 'cited'], 'note', '$4::uuid[]')}
+       -- A stable identity kept its lot as it was; removing a member's evidence changes that lot.
        OR EXISTS (
          SELECT 1 FROM public.processing_identity_basis b
          CROSS JOIN LATERAL jsonb_each(b.members) kept
          CROSS JOIN LATERAL jsonb_array_elements(kept.value) member
          WHERE b.proposal_id=p.id AND member->>'id' = ANY($3::text[]))
        -- A proposal citing the observation set of a lot whose member's evidence went.
-       OR EXISTS (SELECT 1 FROM jsonb_array_elements(p.relies_on->'sources') src
-                  WHERE src->>'kind'='observation_set' AND src->>'lot_id' = ANY($5::text[])))
+       OR ${namesSql('p.id', ['relied'], 'observation_set', '$5::uuid[]')})
      ORDER BY p.id`,
     [inputBatchId, versions, observations, notes, lotsOf],
   )
@@ -239,22 +214,18 @@ export function selectProposalsOnObservations(
      JOIN public.processing_input i ON i.id=a.input_id
      JOIN public.processing_job j ON j.id=public.processing_proposal_job(p.id)
      WHERE j.batch_id=$1
-       AND EXISTS (SELECT 1 FROM unnest($2::text[]) AS altered(id)
-         WHERE p.relies_on->'sources' @> jsonb_build_array(jsonb_build_object(
-                 'kind','evidence_observation','evidence_observation_id',altered.id))
-            -- Examine's markings of the observation, verbatim, rest on its reading too.
-            OR jsonb_path_exists(convert_from(p.value_bytes,'UTF8')::jsonb,
-              '$.markings[*] ? (@.observation_id == $id)', jsonb_build_object('id', altered.id))
-            -- An identity whose kept lots hold it rests on it too, cited or not.
-            OR EXISTS (SELECT 1 FROM public.processing_identity_basis b
-                       CROSS JOIN LATERAL jsonb_each(b.members) kept
-                       CROSS JOIN LATERAL jsonb_array_elements(kept.value) member
-                       WHERE b.proposal_id=p.id AND member->>'id' = altered.id))
+       -- Examine's markings of the observation, verbatim, rest on its reading too.
+       AND (${namesSql('p.id', ['relied', 'marked'], 'evidence_observation', '$2::text[]::uuid[]')}
+         -- An identity whose kept lots hold it rests on it too, cited or not.
+         OR EXISTS (SELECT 1 FROM public.processing_identity_basis b
+                    CROSS JOIN LATERAL jsonb_each(b.members) kept
+                    CROSS JOIN LATERAL jsonb_array_elements(kept.value) member
+                    WHERE b.proposal_id=p.id AND member->>'id' = ANY($2::text[])))
        -- Neither Examine's identity nor Research's amendment can rely on the quantity.
        AND NOT ($3::boolean AND (
          EXISTS (SELECT 1 FROM public.processing_identity_basis b WHERE b.proposal_id=p.id)
          OR convert_from(p.value_bytes,'UTF8')::jsonb->>'schema_version'='research-identity/1'))
-       AND NOT EXISTS (SELECT 1 FROM public.processing_proposal_stale s WHERE s.proposal_id=p.id)
+       AND ${notStaleSql('p.id')}
      ORDER BY p.id`,
     [inputBatchId, [inputObservationId, ...inputAlsoAlters], identityStands],
   )
@@ -308,24 +279,11 @@ export function selectFreshJobProposals(client: PoolClient, jobId: string, clien
   )
 }
 
-export function selectProposalsBuiltOn(
-  client: PoolClient,
-  batchId: string,
-  ids: readonly string[],
-) {
+export function selectProposalsBuiltOn(client: PoolClient, ids: readonly string[]) {
   return client.query<{ id: string }>(
-    `WITH RECURSIVE built(id) AS (
-       SELECT unnest($2::uuid[])
-       UNION
-       -- UNION keeps each proposal once, so a cycle ends and the closure is complete.
-       SELECT p.id FROM built b
-       JOIN public.processing_proposal p
-         ON p.relies_on->'sources' @> jsonb_build_array(jsonb_build_object('kind','proposal','proposal_id',b.id::text))
-       JOIN public.processing_attempt a ON a.id=p.attempt_id AND a.batch_id=$1
-       WHERE NOT EXISTS (SELECT 1 FROM public.processing_proposal_stale s WHERE s.proposal_id=p.id)
-     )
-     SELECT DISTINCT id FROM built`,
-    [batchId, [...ids]],
+    `WITH RECURSIVE ${builtOnSql('SELECT unnest($1::uuid[]) AS id', { throughStale: false })}
+     SELECT id FROM built`,
+    [[...ids]],
   )
 }
 
@@ -374,11 +332,12 @@ export function selectStableLotIdentity(client: PoolClient, batchId: string, lot
      JOIN public.processing_job j ON j.id=a.job_id AND j.stage='examine' AND j.batch_id=$1
      JOIN public.processing_message m ON m.id=p.message_id
      JOIN public.capture_lot l ON l.id=$2
+     JOIN public.processing_proposal_link held
+       ON held.proposal_id=p.id AND held.relation='relied' AND held.kind='observation_set'
+         AND held.source_id=l.id AND held.version=l.observation_set_version
      WHERE p.relies_on->'fields' ? 'identity'
        AND convert_from(p.value_bytes,'UTF8')::jsonb->>'subject_id'=$2::text
-       AND p.relies_on->'sources' @> jsonb_build_array(jsonb_build_object(
-         'kind','observation_set','lot_id',$2::text,'version',l.observation_set_version::text))
-       AND NOT EXISTS (SELECT 1 FROM public.processing_proposal_stale s WHERE s.proposal_id=p.id)
+       AND ${notStaleSql('p.id')}
      ORDER BY a.number DESC, m.sequence DESC
      LIMIT 1`,
     [batchId, lotId],

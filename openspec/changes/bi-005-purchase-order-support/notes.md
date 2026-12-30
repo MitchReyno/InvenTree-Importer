@@ -190,3 +190,51 @@ Recorded on 2026-12-29 from the local InvenTree 1.7.8, on records made for it an
 - **Fixed, minor, from the round 1 fix:** a lot left for later whose supplier is unknown no longer counted as one still to add. So the order was offered as finished, and nothing warned that it would close without the lot. Whether a lot is on the order now and whether it could still be are now told apart. A lot marked No supplier, or with another one, is the only kind that never comes back.
 - **Fixed, small:** two comments still named only lots of another supplier.
 - **For task 5:** no integration test prepares a second round of an order that exists, because nothing makes one yet.
+
+**PR-E, own pass before round 1.** Read each write against D11, and tried to get a second order, line or item, a write to an order someone had changed, or a step with no way to end.
+
+- **Fixed:** a received lot's photo was never sent. The upload waited for the lot's barcode link, and a received item has none. It now waits for whatever steps it names. Tags and notes already did.
+- **Fixed:** a round that wrote to an order, and to each of the five other kinds of record, failed to prepare. The count of provenance files allowed five kinds. The limit is now the number of kinds.
+- **Fixed:** the pages didn't say that an order's note goes again when the order was never made. It now goes with the order.
+- **Departure:** the seeded test has no split or excluded lot. Both happen in Capture, which an approved round never reads. Preparation's tests cover them.
+- **Departure:** `apply-purchase-order` has only its server side in the register, since a flow's page side must arrive with its test. PR-F adds it.
+- **Limit for PR-F:** a later round that only links stock to an order an earlier round made doesn't name the order when InvenTree deleted it. The lot says that its Part, or a location it needs, has gone. PR-F owns the pages' words for orders.
+- **Accepted:** an issue that did nothing twice, and was left as it is, isn't marked as able to go again, though the next round does plan it. Its lots are.
+
+**PR-E, round 1** (`395a67f8d`, a fresh Claude Opus 5.6 reviewer). One finding blocked. All seven were introduced here and are fixed.
+
+- **Blocking:** checking an order the app made always said it had changed, because InvenTree leaves tags out of a plain read. Later rounds were then blocked. A check now asks for the tags, and compares only the supplier once the order is known to be ours.
+- **A second receipt skipped the reads a first one makes.** It could then be received on a changed line, or complete an order meant to stay open. It now makes them all. One they stop ends with the reason, and its lot can be prepared again.
+- Checking an order or line that was found, not sent, failed each time.
+- A receipt that landed was called someone else's when its order was then deleted.
+- A provenance file and the page said this round made an order it had only found.
+- A create that stopped after its reply named a record left what needed it waiting.
+- Two sentences of the guide were wrong about a lost receipt.
+
+**Own pass before round 2.** Listed every reader of `neverMade`, `saidNotMade`, `createIntentId` and `replyRules`, and looked for what the fixes break.
+
+- **Fixed:** a line, Part or supplier part that a check found changed could never be read again before a second receipt, so that receipt could never end.
+- **Fixed:** a lot freed by a stopped second receipt could be split, which loses the link to what was sent. It is now refused as after "not received".
+- **Fixed in the seeded test:** a run that stopped just as it finished kept the batch. The runner frees it, and the test now does too.
+- The seeded test now checks confirmed steps, renames the order, stops most rounds just before a receipt, and changes InvenTree between choosing a second one and sending it.
+- **Departure:** its seven fixed seeds no longer require linked stock or a refused line. Longer searches reach linked stock, and each has its own tests.
+
+**PR-E, round 2** (`752d95ed1`, the same reviewer). All seven fixes hold. Two new findings, both introduced here.
+
+- **Blocking, fixed:** an order whose reply was lost, and which someone then edited or copied, was later called deleted. Putting it right as the page asks never helped, and the only way on was a second order. Its claim is now released, so the next round finds it by its tag.
+- **For PR-F:** a second receipt stopped within five minutes of the first says nothing about why, or that it can be ended later. The step is right to wait. PR-F owns the pages' words for orders.
+
+**Own pass before round 3.** The fault was one rule read two ways: a step that was sent and then stopped was taken to mean "deleted". Listed every reader of that outcome, and every kind and reason that gives it.
+
+- **Fixed:** an order the operator kept as found could be neither added to nor left. Batch settings now lets go of it, and preparing says why it isn't used.
+- **Fixed:** a lot whose lost receipt found its line received, or its barcode taken, was said to be added and then deleted. It now says that its stock may be there.
+- **Fixed in the tests:** both order promises are also checked for an order that was sent. The seeded test loses more order creates, then has someone rename or copy the order, and put it right before the next round. CI runs a fixed list of seeds, since no short run of them reaches every outcome.
+- **For PR-F:** a lot ruled out by an order kept as found is told to choose another record. For an order that means starting a new one.
+
+**PR-E, round 3** (`42241b0c1` and the merge of `main`, `dc6457065`, the same reviewer). Nothing blocking. Round 2's fix held under two longer sequences. Three small findings, all introduced here.
+
+- **Fixed:** after an order was deleted, or kept as found, and the batch's settings then changed, preparing said to set them back, which couldn't help. It now says what became of the order and how to start another.
+- **Fixed:** a code comment and the guide misdescribed a step that was sent and then stopped.
+- **For PR-F:** Review and Records still say "already added" of a lot whose lost receipt can't be told apart from one received by hand. It is right to hold the lot.
+
+**PR-E, CI.** Three new unit files were over the speed budget. Nothing in them stands out: each in-memory round costs about 100 ms of query building, and they run up to 15. They are split by topic, with their shared steps in `tests/support/order-changes.ts`.

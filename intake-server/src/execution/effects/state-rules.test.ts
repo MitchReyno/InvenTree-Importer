@@ -6,8 +6,16 @@ import {
   supportedState,
 } from '#test/support/effects-run-plan.ts'
 import { newRecordsPlan } from '#test/support/new-records-plan.ts'
+import {
+  ORDER_DRAFT,
+  orderLot,
+  orderOf,
+  orderPlan,
+  PLANNED_SUPPLIER_PART,
+} from '#test/support/order-plan.ts'
 import type { TargetRecord } from './deleted-records.ts'
 import type { SupportedState } from './effects-state.service.ts'
+import { orderStepKey } from './purchase-order-plan.ts'
 import {
   createdRecord,
   deletedNeed,
@@ -318,6 +326,13 @@ describe('state-rules', () => {
       { conflict: 'earlier_stock_found' },
       { ruledOutBy: 'not_made' },
       { targetDeleted: true },
+      { ...sent, kind: 'create_stock', conflict: 'order_settings_changed' },
+      { ...sent, kind: 'create_stock', conflict: 'order_line_differs' },
+      { ...sent, kind: 'create_stock', conflict: 'order_status_changed' },
+      { ...sent, kind: 'create_stock', conflict: 'order_differs' },
+      { ...sent, kind: 'create_stock', conflict: 'part_virtual' },
+      { ...sent, kind: 'create_order', conflict: 'order_differs' },
+      { ...sent, kind: 'create_order', conflict: 'order_not_unique' },
     ] as const) {
       assert.isTrue(neverMade(supportedState(state)), JSON.stringify(state))
     }
@@ -330,6 +345,10 @@ describe('state-rules', () => {
       { ...sent, conflict: 'record_kept_as_found' },
       { ...sent, conflict: 'part_missing' },
       { ...sent, conflict: 'own_record_missing' },
+      { ...sent, kind: 'create_stock', conflict: 'order_line_received' },
+      { ...sent, kind: 'create_stock', conflict: 'attribution_key_taken' },
+      { ...sent, kind: 'create_order_line', conflict: 'order_line_differs' },
+      { ...sent, kind: 'issue_order', conflict: 'order_differs' },
     ] as const) {
       assert.isFalse(neverMade(supportedState(state)), JSON.stringify(state))
     }
@@ -443,6 +462,112 @@ describe('state-rules', () => {
         assert.isTrue(neverSent(supportedState(fields)))
         assert.isFalse(resumable(supportedState(fields)))
       }
+    })
+  })
+
+  describe('a purchase order', () => {
+    const order = orderPlan(
+      orderOf({
+        lots: [orderLot(1, { supplierPart: PLANNED_SUPPLIER_PART }), orderLot(2)],
+        finishes: true,
+      }),
+    ).plan
+    const [first, second] = order.operations.map(({ operationKey }) => operationKey) as [
+      string,
+      string,
+    ]
+    const own = (kind: Parameters<typeof orderStepKey>[1], of: string = ORDER_DRAFT) =>
+      orderStepKey(of, kind)
+    const ORDER = own('create_order')
+    const ISSUE = own('issue_order')
+    const COMPLETE = own('complete_order')
+    const [firstLine, secondLine] = [first, second].map((lot) => own('create_order_line', lot)) as [
+      string,
+      string,
+    ]
+    const made = (pk: string): Partial<SupportedState> => ({
+      certainty: 'confirmed',
+      remotePks: [pk],
+    })
+    const NOT_MADE: Partial<SupportedState> = { conflict: 'create_not_made' }
+
+    const orderRun = (sent: Record<string, Partial<SupportedState>>) =>
+      [
+        ...order.effects,
+        ...order.operations.map(({ operationKey }) => ({ operationKey, kind: 'create_stock' })),
+      ].map(({ operationKey, kind }) =>
+        supportedState({ operationKey, kind, ...sent[operationKey] }),
+      )
+    const onOrder = [ORDER, firstLine, secondLine, ISSUE, first, second, COMPLETE]
+    const keysOf = (states: SupportedState[], marked: (state: SupportedState) => unknown) =>
+      states
+        .filter(marked)
+        .flatMap(({ operationKey }) => (onOrder.includes(operationKey) ? [operationKey] : []))
+    const unmade = (sent: Record<string, Partial<SupportedState>>) =>
+      keysOf(withUnmadeNeeds(order, orderRun(sent)), ({ ruledOutBy }) => ruledOutBy)
+    const waits = (sent: Record<string, Partial<SupportedState>>) =>
+      keysOf(
+        withUnconfirmedDependencies(order, orderRun(sent)),
+        ({ dependencyUnconfirmed }) => dependencyUnconfirmed,
+      )
+
+    test('one never made rules out everything on it', () => {
+      const all = onOrder.filter((key) => key !== ORDER)
+      assert.sameMembers(unmade({ [ORDER]: { rejected: true } }), all)
+      assert.sameMembers(unmade({ [ORDER]: NOT_MADE }), all)
+    })
+
+    test('a line never made rules out its own lot, and the order’s end', () => {
+      assert.sameMembers(unmade({ [ORDER]: made('61'), [firstLine]: NOT_MADE }), [first, COMPLETE])
+      const neither = { [firstLine]: NOT_MADE, [secondLine]: { rejected: true } }
+      assert.sameMembers(unmade({ [ORDER]: made('61'), ...neither }), [
+        ISSUE,
+        first,
+        second,
+        COMPLETE,
+      ])
+    })
+
+    test('one never issued receives nothing', () => {
+      const left: Partial<SupportedState> = { conflict: 'order_left_as_is', remotePks: ['61'] }
+      const sent = { [ORDER]: made('61'), [firstLine]: made('84'), [secondLine]: made('85') }
+      assert.sameMembers(unmade({ ...sent, [ISSUE]: left }), [first, second, COMPLETE])
+    })
+
+    test('stock waits until every line has settled and the order is issued', () => {
+      const part = Object.fromEntries(
+        order.effects
+          .filter(({ kind }) => ['create_part', 'manufacturer', 'supplier'].includes(kind))
+          .map(({ operationKey }, index) => [operationKey, made(String(900 + index))]),
+      )
+      const ordered = { ...part, [ORDER]: made('61'), [secondLine]: made('85') }
+      assert.sameMembers(waits({ ...part, [ORDER]: { certainty: 'unknown' } }), [
+        firstLine,
+        secondLine,
+        ISSUE,
+        first,
+        second,
+        COMPLETE,
+      ])
+      assert.sameMembers(waits(ordered), [ISSUE, first, second, COMPLETE])
+      const lines = { ...ordered, [firstLine]: made('84') }
+      assert.sameMembers(waits(lines), [first, second, COMPLETE])
+      const issued = { ...lines, [ISSUE]: made('61') }
+      assert.sameMembers(waits(issued), [COMPLETE])
+      assert.isEmpty(waits({ ...issued, [first]: made('7101'), [second]: made('7102') }))
+    })
+
+    test('a deleted order or line stops what needed it', () => {
+      const sent = { [ORDER]: made('61'), [firstLine]: made('84'), [secondLine]: made('85') }
+      const stopped = (record: TargetRecord) =>
+        keysOf(
+          withDeletedTargets(order, orderRun(sent), deleted(record)),
+          ({ targetDeleted }) => targetDeleted,
+        )
+      assert.includeMembers(stopped({ model: 'PurchaseOrder', pk: '61' }), [ISSUE, first, second])
+      const line = stopped({ model: 'PurchaseOrderLineItem', pk: '84' })
+      assert.include(line, first)
+      assert.notInclude(line, second)
     })
   })
 })

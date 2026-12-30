@@ -218,6 +218,7 @@ describe('a record in the list', () => {
       { kind: 'supplier', inputs: { SKU: 'S-47' }, remote_pks: ['12'] },
       { kind: 'create_company', inputs: { name: 'Acme' }, remote_pks: ['5'] },
       { kind: 'parameter', inputs: { name: 'Not a company' }, remote_pks: ['6'] },
+      { kind: 'create_order', inputs: { supplier_reference: 'SO-1' }, remote_pks: ['12'] },
     ],
   } as unknown as ManualRunDto
   const batch = {
@@ -237,6 +238,7 @@ describe('a record in the list', () => {
     ['supplierpart', '12', 'Supplier part 12 · S-47', 'web/purchasing/supplier-part/12/'],
     ['company', '5', 'Company 5 · Acme', 'web/company/5/'],
     ['company', '6', 'Company 6', 'web/company/6/'],
+    ['purchaseorder', '12', 'Purchase order 12 · SO-1', 'web/purchasing/purchase-order/12/'],
   ] as const)('%s %s is %s', (model, pk, name, path) => {
     expect(recordShown({ model, pk, reason: 'refused' }, run, batch)).toEqual({ name, path })
   })

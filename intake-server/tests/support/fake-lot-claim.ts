@@ -89,6 +89,8 @@ export function fakeLotClaim({
     /** How long each lot has waited, by its job. */
     waited: new Map<unknown, number>(),
     slots: 1,
+    /** How many groups a pass has slots for. */
+    perPass: Infinity,
     /** Examine's identities that went stale. */
     stale: [] as unknown[],
   }
@@ -271,9 +273,6 @@ export function fakeLotClaim({
             FAKE_BINDING.targetId,
             FAKE_BINDING.targetContextId,
             '1',
-            'claude',
-            'subscription',
-            'claude-opus-5',
             3,
             cap,
             cap,
@@ -317,7 +316,8 @@ export function fakeLotClaim({
           { next: String(work.find('processing_attempt', { job_id: job }).length + 1) },
         ],
       },
-      { match: 'SAVEPOINT group_media', reply: () => [] },
+      { match: 'SAVEPOINT group_inputs', reply: () => [] },
+      { match: 'INSERT INTO public.processing_input_page', reply: () => [] },
       // The brief: nothing was asked, corrected or flagged in this batch
       { match: 'FROM public.processing_question q', reply: () => [] },
       {
@@ -391,14 +391,17 @@ export function fakeLotClaim({
     profileId: PROFILE,
   } as ProcessingConfig
   const runs = lotClaimRuns()
+  let made = 0
   const pacing: LotClaimPacing = {
     quietMs: 20_000,
     maxWaitMs: 60_000,
-    slotsToSpare: async () => state.slots,
+    slotsToSpare: async () => (groups().length - made < state.perPass ? state.slots : 0),
   }
   /** One pass, with how many groups it made. */
-  const claim = (change: Partial<ProcessingConfig> = {}) =>
-    claimLotGroups(work.pool, { ...config, ...change }, runs, pacing)
+  const claim = (change: Partial<ProcessingConfig> = {}) => {
+    made = groups().length
+    return claimLotGroups(work.pool, { ...config, ...change }, runs, pacing)
+  }
   /** The groups made since, each with its lots' sealed inputs in order. */
   const groups = () =>
     work.tables

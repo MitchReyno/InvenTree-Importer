@@ -13,7 +13,7 @@ import {
 } from './credential-command.ts'
 import { VersionStore } from './credential-versions.ts'
 import { checkClaudeToken } from './claude-token-check.ts'
-import { prepareClaude, prepareCodex } from './credential-start.ts'
+import { prepareSignIns } from './credential-intent.ts'
 import { CREDENTIAL_COMMAND_BUDGET_MS } from '@invimport/contracts'
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
@@ -28,14 +28,10 @@ const TOKEN_CHECK_MS = CREDENTIAL_COMMAND_BUDGET_MS.claude - 3_000
 
 /** Where one credential process keeps its state and serves its paired endpoints. */
 export interface CredentialProcessPaths {
-  claudeStore: string
   /** `claude-versions`, which only this container mounts read-write. */
   claudeVersions: string
   /** `codex-versions`, which only the Codex management container mounts read-write. */
   codexVersions: string
-  /** `codex-threads/subscription`, the durable thread store the import moves threads into. */
-  codexThreads: string
-  codexState: string
   pairDirectory: string
   statusSocket: string
   commandSocket: string
@@ -82,9 +78,9 @@ export async function startCredentialProcess(
   const tokens = new VersionStore(join(paths.claudeVersions, 'token'))
   // A start whose store can't be opened or prepared throws here, so it never reports ready.
   if (account) {
-    await prepareCodex(paths, signins, { keeper })
+    await prepareSignIns(signins)
   } else {
-    await prepareClaude(paths, tokens, { keeper })
+    await tokens.sweepIncomplete()
   }
 
   const status = await startStatusService(

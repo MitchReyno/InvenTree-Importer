@@ -26,7 +26,20 @@ const BY_HAND = {
   item: 'Set it on the stock item in InvenTree instead.',
   itemRecord: 'Add it to the stock item in InvenTree instead.',
   makerFile: 'Add it to the manufacturer part in InvenTree instead.',
+  orderRecord: 'Add it to the purchase order in InvenTree instead.',
+  order: 'Complete the order in InvenTree instead.',
 } as const
+
+const ORDER_STEPS: ReadonlySet<StepKind> = new Set([
+  'create_order',
+  'order_note',
+  'create_order_line',
+  'issue_order',
+  'complete_order',
+])
+
+/** Whether a step makes, or changes, its round's purchase order. */
+export const isOrderStep = ({ kind }: Pick<Effect, 'kind'>) => ORDER_STEPS.has(kind)
 
 /** Null for a record of its own. */
 const WRITTEN_TO: Record<StepKind, keyof typeof BY_HAND | null> = {
@@ -54,10 +67,10 @@ const WRITTEN_TO: Record<StepKind, keyof typeof BY_HAND | null> = {
   stock_tags: 'item',
   stock_note: 'itemRecord',
   create_order: null,
-  order_note: null,
+  order_note: 'orderRecord',
   create_order_line: null,
   issue_order: null,
-  complete_order: null,
+  complete_order: 'order',
 }
 
 /** Whether InvenTree has the record a step was to be written to, as far as its round says. */
@@ -68,6 +81,11 @@ function hasTarget(effect: Effect, effects: readonly Effect[]) {
   }
   if (target === 'item' || target === 'itemRecord') {
     return effect.stock_item !== undefined
+  }
+  if (target === 'order' || target === 'orderRecord') {
+    return effects.every(
+      ({ kind, certainty }) => kind !== 'create_order' || certainty === 'confirmed',
+    )
   }
   const makers: ReadonlySet<StepKind> = new Set(['manufacturer', 'add_manufacturer_part'])
   const needed = effects.filter(({ kind, part_subject_id: part, operation_key: key }) =>

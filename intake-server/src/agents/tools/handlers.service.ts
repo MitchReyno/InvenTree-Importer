@@ -49,7 +49,12 @@ import {
   type LotFormingResult,
 } from '#/capture/evidence-observations.service.ts'
 import { sealed } from '#/processing/model.ts'
-import { examineReferences, proposalCitations, referenceRelied } from '#/processing/provenance.ts'
+import {
+  examineReferences,
+  markedObservations,
+  proposalCitations,
+  referenceRelied,
+} from '#/processing/provenance.ts'
 import { storableText } from '#/db/storable-text.ts'
 import { sha256 } from '#/db/authority.ts'
 import { capabilityDigest, principalForLot, type SessionPrincipal } from './capability.service.ts'
@@ -474,7 +479,6 @@ async function refuseRelyingOnRetired(
   const earlier = new Set(
     await builtOn(
       client,
-      principal.batchId,
       await earlierIdentities(client, principal.batchId, proposal.subject_id, proposalId),
     ),
   )
@@ -953,18 +957,6 @@ function refuseUnsupportedSourceKind(proposal: StageProposalDto) {
       [{ path: fault.path, rule: 'not_allowed', reason: fault.reason }],
     )
   }
-}
-
-/** Examine's markings rest on their observations, as a relied-on observation does. */
-function markedObservations(proposal: StageProposalDto) {
-  if (proposal.schema_version !== 'examine-identity/2') {
-    return []
-  }
-  return proposal.markings.map((marking) => ({
-    kind: 'evidence_observation' as const,
-    evidence_observation_id: marking.observation_id,
-    revision: '1',
-  }))
 }
 
 /**
@@ -1585,13 +1577,12 @@ export function sessionTools(context: SessionToolContext) {
     const { messageId, streamId } = await retainSessionMessage(client, capture, principal, envelope)
     const value = sealed(proposal)
     const id = randomUUID()
-    await addProposal(client, {
+    await addProposal(client, proposal, {
       id,
       attemptId: principal.attemptId,
       messageId,
       valueBytes: value.bytes,
       valueDigest: value.digest,
-      reliesOn: proposal.relies_on,
       categoryCheck:
         proposal.schema_version === 'research/1' && proposal.category?.choice === 'proposed_new'
           ? await checkNewCategory(client, principal.attemptId, proposal.category.name)

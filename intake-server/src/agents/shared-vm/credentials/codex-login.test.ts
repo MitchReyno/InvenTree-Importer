@@ -104,7 +104,6 @@ describe('shared-vm-codex-login', () => {
     const chosen = await store.create(async (home) => writeFile(join(home, 'auth.json'), '{}'), {
       checked: 'provider',
       modelCount: null,
-      contentHash: 'chosen',
     })
     await store.setDefault(chosen)
     const codex = fakeCodex()
@@ -200,7 +199,7 @@ describe('shared-vm-codex-login', () => {
     const store = await signins(t)
     const inUse = await store.create(
       async (home) => writeFile(join(home, 'auth.json'), '{"in":"use"}'),
-      { checked: 'imported', modelCount: null, contentHash: 'h' },
+      { checked: 'imported', modelCount: null },
     )
     await store.setDefault(inUse)
     const codex = fakeCodex()
@@ -354,7 +353,6 @@ describe('shared-vm-codex-login', () => {
         checked: 'provider',
         modelCount: null,
         ownerId: owner,
-        contentHash: String(Math.random()),
       })
     const held = await make()
     const spare = await make()
@@ -383,7 +381,6 @@ describe('shared-vm-codex-login', () => {
       store.create(async (home) => writeFile(join(home, 'auth.json'), tag), {
         checked: 'provider',
         modelCount: null,
-        contentHash: tag,
       })
     const first = await make('first')
     const second = await make('second')
@@ -424,7 +421,6 @@ describe('shared-vm-codex-login', () => {
     const chosen = await store.create(async (home) => writeFile(join(home, 'auth.json'), '{}'), {
       checked: 'provider',
       modelCount: null,
-      contentHash: 'chosen',
     })
     await store.setDefault(chosen)
     const codex = fakeCodex()

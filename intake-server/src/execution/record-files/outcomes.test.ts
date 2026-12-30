@@ -25,6 +25,10 @@ describe('outcomes', () => {
         { outcome: 'written', pk: '7' },
       ],
       [
+        { certainty: 'confirmed', remotePks: ['7'], foundDone: true },
+        { outcome: 'already_done', pk: '7' },
+      ],
+      [
         { rejected: true, refusedFields: ['units', 'name'] },
         { outcome: 'refused', fields: ['name', 'units'] },
       ],

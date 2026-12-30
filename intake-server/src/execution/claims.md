@@ -8,7 +8,7 @@
 
 ## What a claim is
 
-Approval reserves one claim for each lot (`executor_operation`), new Part (`executor_part_identity`), record made from a draft (`executor_record_identity`) and file sent to a Part (`executor_part_transfer`). Together, the claims on one key form a chain. The first has no `replaces_run_id`, and each other one names the run it follows. The database keeps one first claim per key and one follower per claim, so two approvals racing for a key can't both have it.
+Approval reserves one claim for each lot (`executor_operation`), new Part (`executor_part_identity`), record made from a draft (`executor_record_identity`), purchase order (the same table, by its `draft_id`) and file sent to a Part (`executor_part_transfer`). Together, the claims on one key form a chain. The first has no `replaces_run_id`, and each other one names the run it follows. The database keeps one first claim per key and one follower per claim, so two approvals racing for a key can't both have it.
 
 `claims.service.ts` is the only code that says which claim is live. When adding a reader, ask it rather than reading a claim table. A reader that goes on to write must hold the source's guard.
 
@@ -16,19 +16,22 @@ Approval reserves one claim for each lot (`executor_operation`), new Part (`exec
 
 Only the last claim of a chain can be live. It is released once both hold:
 
-- **Its step was never made** (`neverMade` in `effects/state-rules.ts`): InvenTree refused it, the operator said nothing was made, or it was never sent and never will be. This is final.
+- **Its step was never made** (`neverMade` in `effects/state-rules.ts`): InvenTree refused it, the operator said nothing was made, a lost receipt was found to have made nothing, or it was never sent and never will be. An order that stopped as `order_differs` or `order_not_unique` counts too: InvenTree has it, and a later round uses it once it is put right. This is final.
 - **Its run is over.** The run no longer holds the source, and knows what became of every step.
 
 Nothing about a release is stored. What was made, kept or deleted since stays claimed, and so does a step that waits to be resumed. The operator resumes that one in its own round. Runs from before effects plans keep every claim.
 
 ## What guards a released claim
 
-A refusal and a step never sent are certain. The operator's word isn't, because the record can be there or land later. Each guard counts every earlier round that got that answer (`saidNotMade`).
+A refusal and a step never sent are certain. The operator's word isn't, because the record can be there or land later. Nor is a lost receipt that made nothing. Each guard counts every earlier round that ended either way (`saidNotMade`).
 
 | Released            | Guard                                                                                                                                                                                                                   |
 | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | New Part or record  | InvenTree refuses a second one with the same name. Preparation refuses with `claim_name_changed` while the name, parent or pair differs from what was sent (`effects/claimed-names.ts`)                                 |
 | Stock               | InvenTree accepts a second identical item, so `effects/earlier-stock.service.ts` looks for the earlier one just before the create. One found settles the line as `earlier_stock_found`. A look that fails sends nothing |
+| Purchase order      | Its tag is looked for before the create. An order found is used, and nothing is sent ([keys](purchase-orders.md#the-apps-own-keys))                                                                                     |
+| Order line          | It has no claim of its own. Its reference is looked for before the create, in the same way                                                                                                                              |
+| Receipt             | The scan for the lot's barcode before any stock is sent. One found settles the lot as `attribution_key_taken`                                                                                                           |
 | Split or merged lot | Refused with `lot_said_not_made`, since the new lots would lose the link to what was sent                                                                                                                               |
 | File                | None on a Part, which can get a second copy, stored under a name with a suffix, which `attachmentDifferences` allows. A manufacturer part's files are read first ([datasheets](datasheets.md#the-re-read))              |
 

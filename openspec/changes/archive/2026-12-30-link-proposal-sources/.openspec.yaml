@@ -7,7 +7,7 @@ x-planning:
   type: Maintenance
   priority: Medium
   size: M
-  decision: Proposed
+  decision: Done
   prerequisites: []
   conditions: Best merged before `revalidate-stale-lots-in-session` PR-C, which
     replaces a caller of `failingSql` with its own pin check. Neither blocks the other.
@@ -15,3 +15,9 @@ x-planning:
     value, so each staleness query works it out again in its own SQL. Record
     each link once, when the proposal is published, and have every query read
     it.
+  delivery:
+    mergedImplementation: "#1662"
+    acceptance: "The table and its links merged in #1582 and the queries moved in
+      #1662. Every CI tier passed on both pull requests. The queries' tests
+      passed on the old SQL first, and the old and new queries agreed on 24
+      random databases."

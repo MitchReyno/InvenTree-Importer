@@ -47,17 +47,17 @@ Branch names follow the repository convention, or the branch a hosted session is
 
 - Risks and decisions: fixtures that insert proposals with SQL ([design.md](design.md#risks-and-open-decisions)).
 
-- [ ] 1.1 Confirm the source kinds, the places each schema names one, and every insert of a proposal against current `main`.
+- [x] 1.1 Confirm the source kinds, the places each schema names one, and every insert of a proposal against current `main`.
 
-- [ ] 1.2 RED: add the unit tests of `proposalLinks`, the check that fixtures fill every place in the contract, and the agreement test.
+- [x] 1.2 RED: add the unit tests of `proposalLinks`, the check that fixtures fill every place in the contract, and the agreement test.
 
-- [ ] 1.3 GREEN: add the migration, schema, grants, `proposalLinks` and the combined insert. Have `handlers.service.ts` use the same marking source.
+- [x] 1.3 GREEN: add the migration, schema, grants, `proposalLinks` and the combined insert. Have `handlers.service.ts` use the same marking source.
 
-- [ ] 1.4 Move `research-datasheet.ts` to the shared insert, and stop the `0111` migration test at the new migration.
+- [x] 1.4 Move `research-datasheet.ts` to the shared insert, and stop the `0111` migration test at the new migration.
 
-- [ ] 1.5 Update `intake-server/ARCHITECTURE.md` where it describes what a proposal keeps.
+- [x] 1.5 Update `intake-server/src/processing/ARCHITECTURE.md` where it describes what a proposal keeps, and the ownership map.
 
-- [ ] 1.6 Run the owning checks and the migration on an empty and on a refused database.
+- [x] 1.6 Run the owning checks and the migration on an empty and on a refused database.
 
 ## 2. Read the links in every staleness query
 
@@ -77,19 +77,19 @@ Branch names follow the repository convention, or the branch a hosted session is
 
 - Risks and decisions: unit fakes that match queries by their SQL text ([design.md](design.md#verification-strategy)).
 
-- [ ] 2.1 List the queries again on current `main`, with the relations and stale rule of each.
+- [x] 2.1 List the queries again on current `main`, with the relations and stale rule of each.
 
-- [ ] 2.2 Add the missing characterization cases and run them on the old SQL.
+- [x] 2.2 Add the missing characterization cases and run them on the old SQL.
 
-- [ ] 2.3 Add the two walks and move the six queries that walk.
+- [x] 2.3 Add the two walks and move the six queries that walk.
 
-- [ ] 2.4 Move the queries that match one source kind.
+- [x] 2.4 Move the queries that match one source kind.
 
-- [ ] 2.5 Remove the replaced SQL and the agreement test, and confirm the search finds nothing.
+- [x] 2.5 Remove the replaced SQL and the agreement test, and confirm the search finds nothing.
 
-- [ ] 2.6 Compare the plans of `failingSql` and `selectProposalsBuiltOn` before and after on a batch of 33 lots.
+- [x] 2.6 Compare the plans of `failingSql` and `selectProposalsBuiltOn` before and after on a batch of 33 lots.
 
-- [ ] 2.7 Run the owning checks.
+- [x] 2.7 Run the owning checks.
 
 ## 3. Sync specs and archive
 
@@ -101,11 +101,11 @@ Branch names follow the repository convention, or the branch a hosted session is
 
 - Verification: `pnpm openspec:overlap --change link-proposal-sources`, strict validation, no unchecked box in the PR head's `tasks.md`, then post-merge checkout cleanup.
 
-- [ ] 3.1 Reconcile `tasks.md` so every box outside this task is checked.
+- [x] 3.1 Reconcile `tasks.md` so every box outside this task is checked.
 
-- [ ] 3.2 Run `pnpm openspec:overlap --change link-proposal-sources`.
+- [x] 3.2 Run `pnpm openspec:overlap --change link-proposal-sources`.
 
-- [ ] 3.3 Record final open items in `notes.md`, archive the change and repair active links to its new path.
+- [x] 3.3 Record final open items in `notes.md`, archive the change and repair active links to its new path.
 
 After PR-Z merges into `main`, read and follow `openspec/schemas/bench-intake/guides/archive.md#post-merge-checkout-cleanup`. The change is fully archived only once every belonging checkout is removed or the user says to leave it.
 

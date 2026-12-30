@@ -20,6 +20,11 @@ const RECORDS: Record<Model, { one: string; many: string; path: string }> = {
   supplierpart: { one: 'supplier part', many: 'supplier parts', path: 'purchasing/supplier-part' },
   stockitem: { one: 'stock item', many: 'stock items', path: 'stock/item' },
   company: { one: 'company', many: 'companies', path: 'company' },
+  purchaseorder: {
+    one: 'purchase order',
+    many: 'purchase orders',
+    path: 'purchasing/purchase-order',
+  },
 }
 
 const provenanceFiles = (count: number) => `provenance ${count === 1 ? 'file' : 'files'}`
@@ -154,6 +159,7 @@ const MADE_WITH: Partial<Record<Model, { kinds: ReadonlySet<string>; by: string 
   manufacturerpart: { kinds: new Set(['manufacturer', 'add_manufacturer_part']), by: 'MPN' },
   supplierpart: { kinds: new Set(['supplier', 'add_supplier_part']), by: 'SKU' },
   company: { kinds: new Set(['create_company', 'create_manufacturer']), by: 'name' },
+  purchaseorder: { kinds: new Set(['create_order']), by: 'supplier_reference' },
 }
 
 /** What the page calls a record, where its round or the batch names it. */

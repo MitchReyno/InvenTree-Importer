@@ -243,7 +243,7 @@ async function applyDrafts(
   return requestedById
 }
 
-/** InvenTree keeps one company per name, so a supplier draft can't share a manufacturer draft's. */
+/** A batch's supplier drafts can't share a name with its manufacturer drafts. */
 async function refuseManufacturerTwins(
   client: PoolClient,
   batchId: string,

@@ -1,4 +1,4 @@
-import { canonicalRecord } from '@invimport/contracts/json'
+import { canonicalRecord, DecodeError } from '@invimport/contracts/json'
 import { assert, describe, test } from 'vitest'
 import { sha256 } from '#/digest.ts'
 import { partCandidate } from '#test/support/match-results.ts'
@@ -45,6 +45,12 @@ describe('stored-question', () => {
       { candidates: [{ kind: 'part' }] },
     ]) {
       assert.throws(() => decode({ ...content, ...change }), 'invalid_contract')
+    }
+  })
+
+  test('one with no list of keys or candidates can’t be read', () => {
+    for (const change of [{ keys: null }, { candidates: {} }]) {
+      assert.throws(() => decode({ ...content, ...change }), DecodeError)
     }
   })
 })

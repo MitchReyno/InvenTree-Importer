@@ -107,7 +107,7 @@ const REJECTION_MESSAGES: Record<string, string> = {
     'A lot that is already approved can’t be changed this way. Its original run keeps its identity.',
   location_proposal_stale:
     'Match’s proposed location changed, so nothing was saved. Look at what it proposes now, then confirm again.',
-  lot_said_not_made: `You said an earlier round made nothing for this lot. ${PROMISES.looked_for()}, so the lot can’t be split or merged.`,
+  lot_said_not_made: `An earlier round’s stock for this lot was settled as not made. ${PROMISES.looked_for()}, so the lot can’t be split or merged.`,
   issue_not_found: 'This warning no longer applies. Reload to see current issues.',
   stale_issue: 'This warning changed since it was shown. Reload before dismissing it.',
   issue_not_dismissible: 'Blocking issues cannot be dismissed; fix the underlying fact.',
@@ -159,7 +159,7 @@ const REJECTION_MESSAGES: Record<string, string> = {
   catalogue_draft_reference_invalid:
     'A draft this names was retired or is the wrong kind of record. Reload, then choose again.',
   company_draft_name_taken:
-    'This batch already has a new company with this name, as a supplier or a manufacturer, and InvenTree keeps one company per name. Use one company for both, or rename one.',
+    'This batch already has a new company with this name, as a supplier or a manufacturer, and a batch’s new suppliers and manufacturers can’t share a name. Use one company for both, or rename one.',
   category_draft_cycle: 'A category can’t sit under itself or one of its own subcategories.',
   template_checkbox_units: 'A checkbox template has no units. Clear the units or untick Checkbox.',
   record_field_changed:

@@ -1,3 +1,4 @@
+import { DecodeError } from '@invimport/contracts/json'
 import { assert, describe, expect, test } from 'vitest'
 import { newRecordsPlan } from '#test/support/new-records-plan.ts'
 import { recordBasis } from '#test/support/record-files.ts'
@@ -14,6 +15,8 @@ describe('basis', () => {
     expect(() => decodeRecordBasis(other.bytes, other.digest.toString('hex'))).toThrow(
       'record_basis_version_unknown',
     )
+    const none = encodeRecordBasis(null as never)
+    expect(() => decodeRecordBasis(none.bytes, none.digest.toString('hex'))).toThrow(DecodeError)
   })
 
   test('a basis as large as its table keeps is read back', () => {

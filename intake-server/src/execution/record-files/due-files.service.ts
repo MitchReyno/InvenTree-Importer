@@ -86,7 +86,9 @@ export async function keepDueFiles(
     written: writtenRecords(plan, states),
     sentAt: new Map(
       attempts.flatMap((row) =>
-        row.outcome === 'proven_not_sent' ? [] : [[row.operationKey, row.createdAt] as const],
+        row.kind !== 'create' || row.outcome === 'proven_not_sent'
+          ? []
+          : [[row.operationKey, row.createdAt] as const],
       ),
     ),
     named: new Set(

@@ -14518,6 +14518,11 @@
                       }
                     ]
                   },
+                  "company_name": {
+                    "minLength": 1,
+                    "maxLength": 256,
+                    "type": "string"
+                  },
                   "base": {
                     "anyOf": [
                       {
@@ -23544,6 +23549,38 @@
           {
             "const": "earlier_stock_found",
             "type": "string"
+          },
+          {
+            "const": "order_not_unique",
+            "type": "string"
+          },
+          {
+            "const": "order_differs",
+            "type": "string"
+          },
+          {
+            "const": "order_status_changed",
+            "type": "string"
+          },
+          {
+            "const": "order_line_differs",
+            "type": "string"
+          },
+          {
+            "const": "order_line_received",
+            "type": "string"
+          },
+          {
+            "const": "order_settings_changed",
+            "type": "string"
+          },
+          {
+            "const": "order_left_as_is",
+            "type": "string"
+          },
+          {
+            "const": "part_virtual",
+            "type": "string"
           }
         ]
       },
@@ -23969,6 +24006,22 @@
               },
               {
                 "const": "resend_tags",
+                "type": "string"
+              },
+              {
+                "const": "resend_receive",
+                "type": "string"
+              },
+              {
+                "const": "settle_not_received",
+                "type": "string"
+              },
+              {
+                "const": "resend_order_action",
+                "type": "string"
+              },
+              {
+                "const": "leave_order_as_is",
                 "type": "string"
               }
             ]
@@ -24692,7 +24745,7 @@
           },
           "record_file_counts": {
             "minItems": 1,
-            "maxItems": 5,
+            "maxItems": 6,
             "type": "array",
             "items": {
               "additionalProperties": false,
@@ -24722,6 +24775,10 @@
                     },
                     {
                       "const": "company",
+                      "type": "string"
+                    },
+                    {
+                      "const": "purchaseorder",
                       "type": "string"
                     }
                   ]
@@ -25879,6 +25936,10 @@
                         },
                         {
                           "const": "company",
+                          "type": "string"
+                        },
+                        {
+                          "const": "purchaseorder",
                           "type": "string"
                         }
                       ]
