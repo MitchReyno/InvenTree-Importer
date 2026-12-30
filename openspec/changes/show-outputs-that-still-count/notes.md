@@ -18,3 +18,5 @@ Round 3, on `81c49212a`, found three. Two are fixed here: the datasheet, notice 
 Round 4, on `16492f466`, found five. Four are fixed: an accepted MPN and manufacturer lost their credit once Examine's identity went stale, the stock fixtures and the output limit test used states the server can't produce, and a query was written twice. The fifth is pre-existing and left: the Batches list's progress leaves out lots without a session (#1715).
 
 Round 5, on `a08c366ce`, found four, all fixed: the same credit was lost when a newer identity replaced the accepted one, the output limit test gave several sessions one command, a builder's option went unchecked, and `records.md` described the old credit rule.
+
+Round 6, on `42be2a868`, found three, all fixed. Rounds 4 to 6 each found another way for an accepted MPN to lose its credit, so the exceptions are gone: any identity output that Processing shows credits the pair it names, and the confirmed origins sequence now checks that rule where Research gives another value. The new tests' Examine job is the batch's, and the fake read numbers messages within each session.

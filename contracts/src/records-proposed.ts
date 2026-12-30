@@ -966,9 +966,8 @@ function creditedName(input: PartInput, held: string): ConfirmedValue | undefine
 }
 
 /**
- * The Part's MPN and manufacturer as one lot's identities gave them. Match gives only what its
- * lot's identity says now, or nothing once that is stale, and the operator may have accepted an
- * earlier one's values. Where Match does give one, its candidate credits the current output's.
+ * The Part's MPN and manufacturer as one lot's identities gave them, current ones first. The one
+ * value proposed now may be another's: Research's, or a later identity's than the accepted one.
  */
 function creditedIdentity(
   input: PartInput,
@@ -1013,19 +1012,15 @@ function creditedIdentity(
     if (!mpn || !maker) {
       continue
     }
-    const merged = input.matchLots.some((lot) => lot.lot_id === subject && lot.merged?.length)
 
-    const credited = (field: IdentityField, { current, id, named, step }: typeof mpn) => {
-      if (merged && current) {
-        return []
-      }
+    const credited = (field: IdentityField, { id, named, step }: typeof mpn): ConfirmedValue => {
       const value = named(field)!
       const shown = identityEvidence(input, id, field, value) ?? { entries: [] }
       const compare = field === 'mpn' ? 'part_number' : 'company'
-      return [{ field, step, proposal_id: id, evidence: identitySaid(value, compare, shown) }]
+      return { field, step, proposal_id: id, evidence: identitySaid(value, compare, shown) }
     }
 
-    return [...credited('mpn', mpn), ...credited('manufacturer', maker)]
+    return [credited('mpn', mpn), credited('manufacturer', maker)]
   }
   return []
 }

@@ -536,59 +536,75 @@ test('the merged identity proposes an MPN with the observed company its maker na
   })
 })
 
-test('an accepted MPN and manufacturer stay credited once the identity that gave them is stale', () => {
+describe('an accepted MPN and manufacturer', () => {
   const lot = diodeLots[0]!
+  const held = '1N4148W-7-F'
+  const maker = 'Diodes Incorporated'
   const observations = { kind: 'observation_set' as const, lot_id: lot, version: '1' }
-  const identity = (mpn: string, maker: string) =>
+  const reference = { kind: 'note' as const, note_id: note.note_id }
+  const identity = (mpn: string, manufacturer: string) =>
     examineIdentity({
       subject_id: lot,
       sources: [note],
       relies_on: { fields: ['identity'], sources: [note, observations] },
       markings: [{ observation_id: id(801), text: [mpn] }],
-      candidates: [
-        {
-          mpn,
-          manufacturer: maker,
-          confidence: 'high',
-          sources: [{ kind: 'note', note_id: note.note_id }],
-        },
-      ],
+      candidates: [{ mpn, manufacturer, confidence: 'high', sources: [reference] }],
     })
-  /** The Part's origins and proposed values, with a stale identity and any that replaced it. */
-  const read = (mpn: string, maker: string, now?: { mpn: string; maker: string }) => {
-    const spec = {
-      ...diodeSpec,
-      manufacturer: { company: ref(909, 'company'), mpn: '1N4148W-7-F' },
-    }
+  const said = { confidence: 'medium' as const, sources: [note] }
+  const researched = (mpn: string) =>
+    research(lot, {
+      manufacturer: {
+        company: { choice: 'existing', reference: ref(909, 'company'), ...said },
+        mpn,
+        ...said,
+      },
+    })
+
+  interface World {
+    /** Examine's identities, newest first: all but one in force are stale. */
+    identities: { mpn: string; maker: string; stale?: true }[]
+    /** The MPN Research gives, from a session before the lot was started fresh. */
+    research?: string
+  }
+
+  /** Who the two are credited to, and the MPNs offered. */
+  function read({ identities, research: given }: World) {
+    const outputs = identities.map((item, index) => ({ ...item, id: id(711 + index) }))
+    // Match merges the identity in force, and gives none when that is stale.
+    const inForce = outputs.find(({ stale }) => !stale)
+    const merged = inForce && [
+      { field: 'mpn', value: inForce.mpn, stage: 'examine', proposal_id: inForce.id },
+      { field: 'manufacturer', value: inForce.maker, stage: 'examine', proposal_id: inForce.id },
+    ]
+    const spec = { ...diodeSpec, manufacturer: { company: ref(909, 'company'), mpn: held } }
     const result = project({
       capture: captureWith(
         [{ id: diodePart, label: 'Diode', revision: '2', choice: { mode: 'create', spec } }],
         [agentLot(lot, diodePart, 'Diode reel A')],
       ),
-      // Match merges the identity in force, and gives none when that is stale.
       match: match([
-        matchLot(
-          lot,
-          now
-            ? {
-                merged: [
-                  { field: 'mpn', value: now.mpn, stage: 'examine', proposal_id: id(712) },
-                  {
-                    field: 'manufacturer',
-                    value: now.maker,
-                    stage: 'examine',
-                    proposal_id: id(712),
-                  },
-                ],
-              }
-            : {},
-        ),
+        matchLot(lot, {
+          identity: { kind: 'examine', proposal_id: (inForce ?? outputs[0]!).id },
+          ...(merged ? { merged } : {}),
+        }),
       ]),
       processing: processing([
-        job(700, lot, 'examine', [
-          ...(now ? [proposal(712, identity(now.mpn, now.maker))] : []),
-          proposal(711, identity(mpn, maker), 'stale'),
-        ]),
+        // Examine's one job is of the batch, not of a lot.
+        {
+          ...job(700, lot, 'examine', []),
+          subject_id: null,
+          proposals: outputs.map(({ mpn, maker: named, stale }, index) =>
+            proposal(711 + index, identity(mpn, named), stale ? 'stale' : 'current'),
+          ),
+        },
+        ...(given
+          ? [
+              {
+                ...job(701, lot, 'research', [proposal(720, researched(given))]),
+                state: 'unclaimed',
+              },
+            ]
+          : []),
       ]),
     })
     const origins = ['mpn', 'company'].map((name) => {
@@ -597,33 +613,57 @@ test('an accepted MPN and manufacturer stay credited once the identity that gave
       )!
       return origin.kind === 'step' ? [origin.proposal_id, origin.confidence] : origin.kind
     })
-    return { origins, offered: byKey(result, `part:${diodePart}`).proposed_values ?? [] }
+    const values = byKey(result, `part:${diodePart}`).proposed_values ?? []
+    return { origins, offered: values.map(({ value, proposal_id: from }) => [value, from]) }
   }
 
-  const kept = read('1N4148W-7-F', 'Diodes Incorporated')
-  assert.deepEqual(kept.origins, [
-    [id(711), 'high'],
-    [id(711), 'high'],
-  ])
-  assert.isEmpty(kept.offered)
-  // A later identity takes the credit for what it gives too, and offers what it changes.
-  const maker = 'Diodes Incorporated'
-  const corrected = read('1N4148W-7-F', maker, { mpn: 'BAV99', maker })
-  assert.deepEqual(corrected.origins, [
-    [id(711), 'high'],
-    [id(712), 'high'],
-  ])
-  assert.deepEqual(
-    corrected.offered.map(({ value, proposal_id: from }) => [value, from]),
-    [['BAV99', id(712)]],
-  )
-  // The MPN is the lot's only with the maker its identity names.
-  assert.deepEqual(read('1N4148W-7-F', 'Vishay', { mpn: 'BAV99', maker }).origins, [
-    'operator',
-    [id(712), 'high'],
-  ])
-  assert.deepEqual(read('1N4148W-7-F', 'Vishay').origins, ['operator', 'operator'])
-  assert.deepEqual(read('BAV99', 'Diodes Incorporated').origins, ['operator', 'operator'])
+  test('stay credited once the identity that gave them is stale', () => {
+    const { offered, origins } = read({ identities: [{ mpn: held, maker, stale: true }] })
+
+    assert.deepEqual(origins, [
+      [id(711), 'high'],
+      [id(711), 'high'],
+    ])
+    assert.isEmpty(offered)
+  })
+
+  test('stay credited beside a later identity, which offers what it changes', () => {
+    const { offered, origins } = read({
+      identities: [
+        { mpn: 'BAV99', maker },
+        { mpn: held, maker, stale: true },
+      ],
+    })
+
+    assert.deepEqual(origins, [
+      [id(712), 'high'],
+      [id(711), 'high'],
+    ])
+    assert.deepEqual(offered, [['BAV99', id(711)]])
+  })
+
+  test('stay credited to Examine when Research gives another MPN', () => {
+    const { offered, origins } = read({
+      identities: [{ mpn: held, maker }],
+      research: 'BAV99',
+    })
+
+    assert.deepEqual(origins, [
+      [id(711), 'high'],
+      [id(720), 'medium'],
+    ])
+    assert.deepEqual(offered, [['BAV99', id(720)]])
+  })
+
+  test('are the operator’s where no output gives the MPN under that maker', () => {
+    const vishay = { mpn: held, maker: 'Vishay', stale: true as const }
+
+    assert.deepEqual(read({ identities: [vishay] }).origins, ['operator', 'operator'])
+    assert.deepEqual(read({ identities: [{ mpn: 'BAV99', maker }, vishay] }).origins, [
+      'operator',
+      [id(711), 'high'],
+    ])
+  })
 })
 
 describe('the maker Match names, among the companies the batch has read', () => {

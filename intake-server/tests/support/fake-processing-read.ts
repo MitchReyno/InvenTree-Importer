@@ -75,7 +75,7 @@ export async function fakeProcessingRead({
   }
   /** What a message of the session's is kept as (`sealSessionEnvelope`). */
   const message = (
-    n: number,
+    { id: messageId, sequence }: { id: string; sequence: number },
     { session, lot }: FakePublished,
     kind: 'proposal' | 'question',
     payload: object,
@@ -88,7 +88,7 @@ export async function fakeProcessingRead({
       attempt_id: attempt.id,
       command_id: attempt.command_id,
       input_sha256: (input.manifest_digest as Buffer).toString('hex'),
-      sequence: String(n),
+      sequence: String(sequence),
       kind,
       payload,
     })
@@ -98,10 +98,19 @@ export async function fakeProcessingRead({
       command_id: attempt.command_id,
       input_id: input.id,
       manifest_digest: input.manifest_digest,
-      message_id: testId('6', n),
+      message_id: messageId,
       envelope_bytes: envelope.bytes,
       envelope_digest: envelope.digest,
       disposition: 'accepted',
+    }
+  }
+  /** An output's own message, numbered in its session: proposals, oldest first, then questions. */
+  const sent = (published: FakePublished) => {
+    const order = [...proposals.toReversed(), ...questions]
+    const until = order.slice(0, order.indexOf(published) + 1)
+    return {
+      id: testId('6', until.length),
+      sequence: until.filter(({ session }) => session === published.session).length,
     }
   }
   const askOf = ({ fields = ['quantity'], lot }: FakePublished) => ({
@@ -131,10 +140,10 @@ export async function fakeProcessingRead({
   const asked = new Map<string, NonNullable<ReturnType<typeof workOf>>>()
   const questionState = new Map(questions.map(({ id, state: kept = 'open' }) => [id, kept]))
   const questionRows = () =>
-    questions.map((question, index) => {
+    questions.map((question) => {
       const spec = sealed(askOf(question))
       return {
-        ...message(index + 20, question, 'question', askOf(question)),
+        ...message(sent(question), question, 'question', askOf(question)),
         id: question.id,
         batch_id: BATCH,
         revision: '1',
@@ -218,10 +227,10 @@ export async function fakeProcessingRead({
         reply: ([ids]) =>
           proposals
             .filter(({ lot }) => among(ids, jobOf(lot)))
-            .map((proposal, index) => {
+            .map((proposal) => {
               const value = sealed(valueOf(proposal))
               return {
-                ...message(proposals.length - index, proposal, 'proposal', valueOf(proposal)),
+                ...message(sent(proposal), proposal, 'proposal', valueOf(proposal)),
                 id: proposal.id,
                 value_bytes: value.bytes,
                 value_digest: value.digest,

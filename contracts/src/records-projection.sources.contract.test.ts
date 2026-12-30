@@ -980,7 +980,9 @@ test('a confirmed field credits a stage only with the level and summary its prop
       if (origin?.kind !== 'step' || origin.used) {
         continue
       }
-      const unconfirmed = projected(drawn, without)
+      // Research's value is proposed over Examine's, which is credited as it was proposed alone.
+      const own = origin.proposal_id === id(600) ? { ...drawn, research: null } : drawn
+      const unconfirmed = projected(own, without)
       const open = byKey(unconfirmed, `part:${part}`)
       // Before it was confirmed the value was proposed, or accepted and so already in its field.
       const filled = unconfirmed
