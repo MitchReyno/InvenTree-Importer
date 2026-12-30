@@ -62,6 +62,8 @@ With Auto tags on, Research suggests tags for each new Part and the operator add
 
 - **2026-12-30T19:01+11:00, round 12 on beb2d32e7 (Codex):** 0 blocking, 2 not, both fixtures. The synthetic briefs now start from the revision and quantity the input sealed, and the fake's list search compares in PostgreSQL's upper case. Only tests, fixtures and this file changed after it, and that change has its own review.
 
+- **2026-12-30T19:10+11:00, round 13 on 5a84b5ad4, that commit alone (Codex):** 0 blocking, 2 not, both in the synthetic turn's test. Its briefs now come from the Capture read its input is sealed from, and its `propose` refuses by the state of Auto and the quantity, tags first as the server does, instead of by call number.
+
 ## Open items
 
 - \#1680, pre-existing: an accepted Part name reads as the operator's once the Research that gave it is stale.
