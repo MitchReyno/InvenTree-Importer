@@ -156,3 +156,9 @@
 
 - The new kept-lot text promised the next session a notice its last session may have acknowledged. An acknowledged item isn't delivered again, and the next session's input already has the new identity. Every other "is given the notice" in the spec is about an unread one (search: `grep -n "given the notice"`), or says so.
 - Shortening `ARCHITECTURE.md` had dropped that a lot with a new Match outcome stays Done until it fits. It is back.
+
+**Round 12 (`786b59a8e`):** clean, with three points below the bar, all Introduced and fixed.
+
+- The kept-lot text left out the retry limit: a lot whose group before failed too stays Failed.
+- Two unit tests failed a session without failing its attempt, which a real failure does together. Both now fail both (search: `git grep -n "session_state = 'failed'" -- intake-server/src/processing`).
+- A test comment still said Start fresh refuses work of an earlier outcome.

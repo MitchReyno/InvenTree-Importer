@@ -169,6 +169,7 @@ describe('start-fresh-eligibility.service', () => {
           ended_at: 'now',
         })
         find('agent_session', { attempt_id })[0]!.session_state = 'failed'
+        find('processing_attempt', { id: attempt_id })[0]!.state = 'failed'
         job(FIRST.job)!.state = ended === 'finished' ? 'ready' : 'failed'
       } else {
         failUnclaimed()

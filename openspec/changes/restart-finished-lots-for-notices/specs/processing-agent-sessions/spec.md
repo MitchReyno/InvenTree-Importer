@@ -94,11 +94,11 @@ Start fresh SHALL measure a lot's input as the lot's next claim would seal it fo
 
 ### Requirement: A lot its session kept isn't started again for the same notice
 
-A lot that a live session keeps through an identity change SHALL NOT be started again for the notice of that change. If that session fails before it publishes under the new identity, the lot is unfinished and SHALL be queued once, as any unfinished lot.
+A lot that a live session keeps through an identity change SHALL NOT be started again for the notice of that change. If that session fails before it publishes under the new identity, the lot is unfinished and SHALL get the one retry any unfinished lot gets.
 
 #### Scenario: A live session keeps the lot through a new identity
 
-- **GIVEN** a running session that published its output for a lot
+- **GIVEN** a lot's first session, still running, that published its output for the lot
 - **WHEN** the lot gets a new identity, and Match tells the session what to do with it
 - **THEN** the lot stays in that session, and no other session starts for that notice
 - **AND** if the session then fails without publishing again, the lot is queued once. Its next session works under the new identity, and is given the notice only if no session has acknowledged it.

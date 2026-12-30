@@ -687,7 +687,7 @@ describe('a notice to a lot whose group finished it and then failed', () => {
     await lot.pass()
     await lot.changes.decode()
     await lot.pass()
-    // Start fresh refuses it as work of an earlier outcome, so Failed would leave it stuck.
+    // Nothing failed under the new outcome, so it waits Done until it fits.
     assert.deepInclude(await lot.now(), { state: 'ready', attempt: lot.failedAttempt })
 
     await lot.changes.shrink()
