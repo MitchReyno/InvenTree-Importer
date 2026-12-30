@@ -24,19 +24,43 @@ Images and attachments are chosen as evidence in Capture, not listed in Records;
 
 Each type SHALL show counts of new, existing and to-decide records. Each record SHALL show its New, Update, Exists or Choose state, existing against proposed values, a source chip per value, and the lots that use it.
 
-A new record that an import round made SHALL show Exists and count as existing, with that round and the record's number in InvenTree. A record a round may have made, or that its round has found deleted since, SHALL stay New and say so. One changed in the batch after its round made it SHALL say so, with the name it was made with, and that a round needing it can’t be prepared until the two match. One the operator kept as InvenTree has it, after its round couldn’t confirm it, SHALL say that it differs from what is shown.
+A new record that an import round made SHALL show Exists and count as existing, with that round and the record's number in InvenTree. A record a round may have made, or that any round of the batch last found deleted, itself or with the Part it is for, SHALL stay New and say so. Only an answer to a request for that record itself SHALL count: a list, a barcode or another record that names it SHALL NOT. A stock item SHALL say it with its lot's last round, as Lots does, and not a second time as a new record. One changed in the batch after its round made it SHALL say so, with the name it was made with, and that a round needing it can’t be prepared until the two match. One the operator kept as InvenTree has it, after its round couldn’t confirm it, SHALL say that it differs from what is shown.
 
 #### Scenario: New company with a likely match
 
 - **GIVEN** a retained proposal giving a Part's manufacturer as new “GCT”, with a likely match in the existing company “Global Connector Technology”
 - **WHEN** Companies is opened
-- **THEN** GCT shows “Needs a decision” with options to use the existing company (with the reason), pick another, or create GCT as a new manufacturer, and each choice states what changes.
+- **THEN** GCT shows “Needs a decision” with options to use the existing company (with its ID and the reason), pick another, or create GCT as a new manufacturer, and each choice states what changes.
+
+#### Scenario: Several companies fit a proposed one
+
+- **GIVEN** a proposal giving a Part's manufacturer as new “Yageo”, and two companies of that name read into the batch
+- **WHEN** Companies is opened
+- **THEN** neither is offered as the likely match, and the picker lists both with their IDs.
+
+#### Scenario: A company that fits has been renamed
+
+- **GIVEN** a proposal giving a Part's manufacturer as new “GCT”, a company read as “GCT” and read again as “Connector Works”, and another named “Global Connector Technology”
+- **WHEN** Companies is opened
+- **THEN** no likely match is offered.
 
 #### Scenario: A round made a new Part
 
 - **GIVEN** a batch whose first round made a new category and a new Part in it, and another new Part no round has made
 - **WHEN** Records opens
 - **THEN** the category and the first Part show Exists, with round 1 and their InvenTree numbers, and the other Part shows New.
+
+#### Scenario: A later round finds a made Part deleted
+
+- **GIVEN** a Part and lot A's stock item that round 1 made, and a round 2 for lot B on the same Part
+- **WHEN** round 2 finds the Part deleted in InvenTree
+- **THEN** the Part, what round 1 made with it and lot A's stock item show New and say they were deleted, and lot A says the same in Lots.
+
+#### Scenario: A deleted record is back
+
+- **GIVEN** a Part that round 2 found deleted
+- **WHEN** a later round of the batch reads it from InvenTree again
+- **THEN** it shows Exists again, because the last look decides.
 
 #### Scenario: A made record is renamed in the batch
 
@@ -126,6 +150,22 @@ Record edits SHALL cover:
 - **GIVEN** existing Part RES-0144 whose Tolerance reads `5%`, and Research proposing `1%`
 - **WHEN** the operator confirms `1%`
 - **THEN** the record shows Tolerance changing from `5%` to `1%`, and the change is planned against the value `5%`.
+
+### Requirement: A company filled in by name is never picked between like-named ones
+
+When a company part's company is filled in from the name Research proposed, the save SHALL carry that name. Under the batch's lock, the server SHALL find the companies the batch has read in that role with the name in any case. With several, it SHALL refuse the save and name each, and the editor SHALL ask which one it is. The company pickers SHALL show each InvenTree company's ID.
+
+#### Scenario: A session reads a like-named company
+
+- **GIVEN** the editor filled in with "Yageo", which one company the page knows of has
+- **WHEN** a session reads another company of that name into the batch and the operator presses Add
+- **THEN** nothing is saved, the refusal names both with their IDs, and the editor keeps the number and asks for the company
+
+#### Scenario: The operator chooses one
+
+- **GIVEN** that refused save
+- **WHEN** the operator chooses one of the two in the picker and presses Add
+- **THEN** the part is confirmed from that company
 
 ### Requirement: Unsupported record changes are honest
 

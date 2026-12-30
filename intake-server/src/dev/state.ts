@@ -286,7 +286,6 @@ export async function parseDevState(root: string, text: string): Promise<DevStat
   }
   if (
     raw.runnerConfigPath !== join(root, 'retained/runner.json') ||
-    'verifyRunnerConfigPath' in raw ||
     raw.blobRoot !== join(root, 'retained/blobs') ||
     config.mediaBlobRoot !== raw.blobRoot ||
     config.gateRoot !== join(root, 'retained/gate') ||

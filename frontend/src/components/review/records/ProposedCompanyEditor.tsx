@@ -6,7 +6,11 @@ import {
   type BatchRecordDto,
   type CaptureSnapshotDto,
 } from '@invimport/contracts'
-import { companyChoices, type CompanyReference } from '#/records/company-choices'
+import {
+  companyChoices,
+  observedCompanyLabel,
+  type CompanyReference,
+} from '#/records/company-choices'
 import { partName, specOf } from '#/records/model'
 import { makerChange, manufacturerClash, offerReuses } from '#/records/catalogue-drafts'
 import { Small } from '#/components/ui'
@@ -110,7 +114,15 @@ export function ProposedCompanyEditor({
         role={proposed.role}
         proposed={{ name: proposed.name, reason: proposed.reason ?? 'No reason was given.' }}
         likely={
-          proposed.likely ? { label: proposed.likely.label, reason: proposed.likely.why } : null
+          proposed.likely
+            ? {
+                label: observedCompanyLabel({
+                  label: proposed.likely.label,
+                  pk: proposed.likely.reference.pk,
+                }),
+                reason: proposed.likely.why,
+              }
+            : null
         }
         scope={scope}
         disabled={blocked}

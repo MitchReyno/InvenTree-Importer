@@ -37,7 +37,7 @@ import { ExamineView } from './ExamineView'
  * never reloaded for news from elsewhere while something is unsaved (`retrySavedValues`). The
  * server refuses an identity whose question closed or changed since (`checkFieldBasis`, called in
  * intake-server `capture.service.ts`), and one whose manufacturer isn't the only one its name could
- * be (`checkNamedManufacturer`, there too), so only a save it could accept is accepted here. A
+ * be (`checkNamedCompany`, there too), so only a save it could accept is accepted here. A
  * company a session reads joins the server's batch with an event and no new revision (`observe`,
  * there too), and `Batch.tsx` takes what was read since once an answer needs a choice
  * (`takeObservations`). Agents' publishes move the batch's revision on while the page keeps the one

@@ -172,13 +172,11 @@ describe('state', () => {
     }
   })
 
-  test('a mock namespace on effects plan 5 names no verify-only runner and reads with the reader token only', async () => {
+  test('a mock namespace on effects plan 5 reads with the reader token only', async () => {
     const root = await namespace()
     try {
       const state = mockState(root)
       await withRunner(state)
-      const verify = { ...state, verifyRunnerConfigPath: join(root, 'retained/verify.json') }
-      await expect(parseDevState(root, JSON.stringify(verify))).rejects.toThrow(/invalid_dev_paths/)
       for (const readKey of [undefined, FAKE_WRITER_TOKEN, 'owned-fake-token']) {
         const keyed = { ...state, readKey }
         await expect(parseDevState(root, JSON.stringify(keyed))).rejects.toThrow(

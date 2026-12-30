@@ -507,7 +507,7 @@ describe('an edit across Parts another Part joined', () => {
       ],
     })
     await open(user, /^Companies/, 'Yageo')
-    await pickOption(user, 'Use another supplier', 'DigiKey')
+    await pickOption(user, 'Use another supplier', 'DigiKey (#602)')
     await user.click(screen.getByRole('button', { name: 'Save' }))
     expect(sent).toHaveBeenLastCalledWith(expect.objectContaining({ base_parts: [partA] }))
     await load(user)

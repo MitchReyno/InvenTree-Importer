@@ -87,3 +87,10 @@ One reviewer, and no blocking defect in the code. They ran the old and the new q
 - Three sentences were inaccurate: which queries have a case for a source named another way, what reads `version`, and what the staleness queries still read from the sealed value.
 - `table-ownership.json` had been reformatted. It is written by `ownership.cjs generate` again.
 - These notes left out a change to a fixture: `job-rows.ts` now leaves the lot off an Examine job, which the database requires.
+
+## Open items
+
+None was introduced by this change. PR-B fixed [#1218](https://github.com/MitchReyno/InvenTree-Importer/issues/1218).
+
+- [#1525](https://github.com/MitchReyno/InvenTree-Importer/issues/1525) (Pre-existing): a set's earlier observations aren't kept. The links record a set by its lot and version, so they don't lift this.
+- About twenty queries this change didn't touch still spell out "not stale" themselves. `notStaleSql` is there for the next change that edits one.

@@ -159,7 +159,7 @@ const REJECTION_MESSAGES: Record<string, string> = {
   catalogue_draft_reference_invalid:
     'A draft this names was retired or is the wrong kind of record. Reload, then choose again.',
   company_draft_name_taken:
-    'This batch already has a new company with this name, as a supplier or a manufacturer, and InvenTree keeps one company per name. Use one company for both, or rename one.',
+    'This batch already has a new company with this name, as a supplier or a manufacturer, and a batch’s new suppliers and manufacturers can’t share a name. Use one company for both, or rename one.',
   category_draft_cycle: 'A category can’t sit under itself or one of its own subcategories.',
   template_checkbox_units: 'A checkbox template has no units. Clear the units or untick Checkbox.',
   record_field_changed:

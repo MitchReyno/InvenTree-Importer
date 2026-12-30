@@ -946,6 +946,18 @@ BI-042 is archived, so the prerequisite holds. Effects `/5` came after the plan 
 
 - **Issues it fixes.** #1250, #626, #679, #681, #682, #683 and #746. Each named only code that is gone.
 
+### Before round 1
+
+- **Readers.** Searched every dropped table, refusal code, script, Compose service and environment name in code, tests, tooling, docs and active plans. BI-033 plans changes to the upgrade step, so its notes now say the step is gone.
+
+- **Siblings.** The three recovery selections and the reservation each lost the same fence check. The other checks around them are unchanged, and in the same order.
+
+- **Order.** The gate still checks the deployment, the activation and every witness before it binds the claim directory.
+
+- **Tried to break it.** A rejected gate binds nothing, and the right gate still binds after it. A second gate for a target is refused, as is a second target on a listener, also when both insert at once. The runner and API logins can't insert a claim. An owned `[::1]` origin is refused by the runner's configuration, the transport and the database.
+
+- **Found and fixed.** Two exports nothing used any more.
+
 ## Open items
 
 - [#1656](https://github.com/MitchReyno/InvenTree-Importer/issues/1656) (Pre-existing): a sign-in imported from an older image can't be deleted once it is replaced.

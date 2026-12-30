@@ -1,23 +1,15 @@
 import { testId } from '@invimport/contracts/testing'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { assert, describe, test } from 'vitest'
-import { claimsReader } from '#/execution/claims.service.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { RUN } from '#test/support/fake-executor.ts'
-import { kinds, newRecordsBatch } from '#test/support/made-records.ts'
+import { appliedRecordsBatch } from '#test/support/made-records.ts'
 
 useSystemClock()
 
-async function applyAll() {
-  const run = await newRecordsBatch({ makes: 'records', photographed: false })
-  const before = await run.read()
-  await run.apply()
-  return { ...run, before }
-}
-
-let applied: ReturnType<typeof applyAll> | undefined
+let applied: ReturnType<typeof appliedRecordsBatch> | undefined
 /** One applied run for every test that only reads it, since applying one takes a second. */
-const appliedRecords = () => (applied ??= applyAll())
+const appliedRecords = () => (applied ??= appliedRecordsBatch())
 
 describe('made-records.service', () => {
   test('each is named by what the round made, with its number, and none before it is sent', async () => {
@@ -99,25 +91,5 @@ describe('made-records.service', () => {
     }
     // Only a Part may name it now.
     assert.deepEqual(await round(supplied({}, false)), made)
-  })
-
-  test('what was made with a Part goes when the Part is deleted', async () => {
-    const { batch, client, read } = await appliedRecords()
-    const claims = claimsReader(client)
-    /** The claims once InvenTree has said the Part is deleted (`withDeletedTargets`). */
-    const parts: typeof claims.parts = async (...args) => {
-      const chains = await claims.parts(...args)
-      for (const { live } of chains.values()) {
-        live!.states = live!.states.map((state) => ({
-          ...state,
-          recordDeleted: state.kind === 'create_part',
-          parentDeleted: state.kind !== 'create_part' && state.certainty === 'confirmed',
-        }))
-      }
-      return chains
-    }
-    const made = (await read(batch(), { ...claims, parts })).filter(({ kind }) => kind !== 'draft')
-    assert.sameMembers(kinds(made), ['part', 'manufacturer_part', 'supplier_part', 'parameter'])
-    assert.isTrue(made.every(({ round }) => round.outcome === 'gone'))
   })
 })

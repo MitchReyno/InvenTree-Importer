@@ -19,6 +19,7 @@ import {
   selectSupportedCreateAttempts,
 } from './supported-journal.repository.ts'
 import { isRealServerVersion } from './effects-version.ts'
+import { selectSourceLooks } from './source-looks.repository.ts'
 import { linkFactsFor } from './link-facts.service.ts'
 import type { LinkFacts } from './link-recovery.ts'
 import {
@@ -350,6 +351,32 @@ function withWriteTarget(row: CreateAttempt): CreateAttempt {
 /** The records this run's journal proves deleted, from its own retained replies. */
 export async function provenDeleted(client: Pool | PoolClient, runId: string) {
   const replies = await selectMissingReplies(client, runId)
+  verifyReplies(replies)
+  return deletedRecords(replies)
+}
+
+/**
+ * The records any run of a source, or its files' pass, last found deleted. One a later read has again isn't among them.
+ * Only what is shown uses this: a run settles its own steps by its own journal (`provenDeleted`).
+ */
+export async function lastFoundDeleted(
+  client: Pool | PoolClient,
+  source: { targetId: string; originalKey: string },
+) {
+  const missing = await selectSourceLooks(client, source, { statuses: [404] })
+  verifyReplies(missing)
+  const deleted = deletedRecords(missing)
+  if (!deleted.pks.length) {
+    return deleted
+  }
+  const looks = await selectSourceLooks(client, source, { statuses: [200, 404], pks: deleted.pks })
+  verifyReplies(looks)
+  return deletedRecords(looks)
+}
+
+type JournalledReply = Awaited<ReturnType<typeof selectMissingReplies>>[number]
+
+function verifyReplies(replies: readonly JournalledReply[]) {
   for (const reply of replies) {
     if (!reply.responseDigest) {
       throw new DecodeError('supported_result_authority_missing')
@@ -360,7 +387,6 @@ export async function provenDeleted(client: Pool | PoolClient, runId: string) {
       verifyBytes(reply.responseBytes, reply.responseDigest)
     }
   }
-  return deletedRecords(replies)
 }
 
 /** Each `/4` stock line's latest pre-create key scan reply, or null when none was received. */

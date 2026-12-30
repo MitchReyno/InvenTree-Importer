@@ -532,7 +532,7 @@ test('a create may carry the record edit that puts its draft to use', () => {
   )
 })
 
-test('a manufacturer draft and a supplier draft can’t share a name, as InvenTree keeps one company', () => {
+test('a manufacturer draft and a supplier draft can’t share a name', () => {
   // Recorded in intake-server/tests/fixtures/inventree-1.5.0/manufacturer_create_clashes_with_supplier.json.
   refusal(
     () => checkCatalogueDrafts([manufacturer(53, 'GCT')], context, observations, ['GCT']),
