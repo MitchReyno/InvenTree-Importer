@@ -1,4 +1,5 @@
 import type { ConnectionStatusDto } from '@invimport/contracts'
+import { RECORD_FILE_MODELS } from '#/execution/record-files/model.ts'
 import { responsePk } from '#/execution/response.ts'
 import type { AppApi } from './app-api.ts'
 import { inventreeUser, record, rows, token, basic, type InventreeUser } from './inventree-user.ts'
@@ -101,7 +102,11 @@ export async function qualify(given: Qualification): Promise<boolean> {
   let made: MadeRecords | undefined
   await report.section('Making records on the server', async () => {
     made = await makeRecords(accounts, { stamp, ...records })
-    report.check('one of each record that takes a file', 5, Object.keys(made).length)
+    report.check(
+      'one of each record that takes a file',
+      RECORD_FILE_MODELS.length,
+      Object.keys(made).length,
+    )
   })
   // Last, the one that deletes two of them.
   for (const [title, check] of [

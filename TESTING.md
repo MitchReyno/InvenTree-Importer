@@ -137,7 +137,8 @@ A rule the frontend copies from the server, such as how a session continues, is 
 
 ## Coverage
 
-Run `pnpm coverage` for local reports. CI combines reports from selected jobs. Only unit coverage counts towards [written lines](#written-lines-are-covered). See [coverage collection](docs/test-runners.md#coverage) before changing reporting or selection.
+Run `pnpm coverage` for local reports. CI combines reports from selected jobs. Only unit coverage counts towards [written lines](#written-lines-are-covered).
+A failed **Coverage** job or Coveralls status does not block a merge by itself: see [how to judge one](docs/workspace-checks.md#before-merging). See [coverage collection](docs/test-runners.md#coverage) before changing reporting or selection.
 
 ## Commands
 

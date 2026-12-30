@@ -76,7 +76,13 @@ describe('capture-read', () => {
     const rules = { checkbox: false, choices: '', units: 'ohm', selectionlist: null }
     assert.deepEqual(await read(rules), {
       ...base,
-      templateValues: { checkbox: false, choices: [], units: 'ohm', selectionList: false },
+      templateValues: {
+        checkbox: false,
+        choices: [],
+        units: 'ohm',
+        selectionList: null,
+        unique: 'none',
+      },
     })
     assert.deepEqual(await read({}), base)
   })

@@ -707,6 +707,8 @@ const SAVING =
 const KEPT = 'It isn’t known whether InvenTree kept this. This round never sends it again.'
 const SAVED = 'It isn’t known whether InvenTree saved this. This round never sends it again.'
 
+const STATUS_READ = 'It isn’t known whether InvenTree saved this. A check reads the order’s status.'
+
 const createdOr = (record: string) =>
   `The new ${record} may have been created; this round never creates it again`
 
@@ -750,8 +752,8 @@ const UNKNOWN: Record<SupportedEffectResultDto['kind'], [sent: string, stopped: 
   create_order: [ADDING, createdOr('purchase order')],
   order_note: [ADDING, KEPT],
   create_order_line: [ADDING, KEPT],
-  issue_order: [SAVING, SAVED],
-  complete_order: [SAVING, SAVED],
+  issue_order: [SAVING, STATUS_READ],
+  complete_order: [SAVING, STATUS_READ],
 }
 const UNKNOWN_KINDS = Object.entries(UNKNOWN) as [
   SupportedEffectResultDto['kind'],

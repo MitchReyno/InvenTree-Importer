@@ -21,9 +21,9 @@ export function listReadJournal() {
   const rows = () =>
     intents
       .map((intent) => {
-        const read = results.find((result) => result.intent_id === intent.id)!
+        const read = results.find((result) => result.intent_id === intent.id) ?? {}
         const { lot_id, sequence, intent_bytes, intent_digest } = intent
-        const { outcome, receipt_bytes, receipt_digest } = read
+        const { outcome = null, receipt_bytes = null, receipt_digest = null } = read
         return [
           lot_id,
           sequence,

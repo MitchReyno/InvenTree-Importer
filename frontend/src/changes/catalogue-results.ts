@@ -205,6 +205,8 @@ const UNCHANGED: Partial<Record<Effect['kind'], string>> = {
   part_image: 'the Part’s image wasn’t changed',
   link_stock_barcode: 'the stock item’s barcode wasn’t changed',
   stock_tags: 'the stock item’s tags weren’t changed',
+  issue_order: 'the order wasn’t issued',
+  complete_order: 'the order wasn’t completed',
 }
 
 /** The same for an update, which is refused with the record it was sent to still named. */
@@ -222,6 +224,9 @@ const OTHER_NOUNS: Partial<Record<Effect['kind'], string>> = {
   create_location: 'location',
   create_company: 'supplier',
   stock_note: 'stock note',
+  create_order: 'purchase order',
+  order_note: 'order note',
+  create_order_line: 'order line',
 }
 
 /** Why nothing came of a write InvenTree answered as invalid; `ending` says what its round does now. */

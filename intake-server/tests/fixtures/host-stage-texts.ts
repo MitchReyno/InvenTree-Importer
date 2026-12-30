@@ -21,8 +21,8 @@ export const HOST_TEXT_EDITS: HostTextEdit[] = [
   },
   {
     text: 'base',
-    find: '; then earlier stages\' readings and proposals; then web sources.',
-    replace: '; then earlier stages\' readings and proposals.',
+    find: "; then earlier stages' readings and proposals; then web sources.",
+    replace: "; then earlier stages' readings and proposals.",
   },
   {
     text: 'base',

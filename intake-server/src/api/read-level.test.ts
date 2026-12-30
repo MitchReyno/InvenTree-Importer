@@ -345,4 +345,11 @@ describe('read-level', () => {
       issues: [issue],
     })
   })
+
+  test('a build before level 23 reads no reason for a purchase order step that stopped', () => {
+    const step = { operation_key: '1', kind: 'create_stock', outcome: 'conflict' }
+    const value = { effects: [{ ...step, conflict: 'order_line_received' }] }
+    assert.strictEqual(forReadLevel(at(String(READ_LEVEL)), value), value)
+    assert.deepEqual(forReadLevel(at('22'), value) as unknown, { effects: [step] })
+  })
 })

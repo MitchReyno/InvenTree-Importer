@@ -2,7 +2,7 @@
 
 ## Context and grounding
 
-BI-087 built an exchange between the session worker, which holds no InvenTree credential, and the web process, which does ([its design, D4 and D5](../archive/2026-12-28-bi-087-search-inventree-categories/design.md)). This change lets that exchange carry more kinds. Complexity: moderate, with no new process, table or write.
+BI-087 built an exchange between the session worker, which holds no InvenTree credential, and the web process, which does ([its design, D4 and D5](../2026-12-28-bi-087-search-inventree-categories/design.md)). This change lets that exchange carry more kinds. Complexity: moderate, with no new process, table or write.
 
 ## Goals and constraints
 
