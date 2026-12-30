@@ -9,7 +9,7 @@ After this change the page shows one batch, the newest it has read, and each for
 ## Change identity and linked items
 
 - Canonical change name: `forms-keep-their-revision`.
-- Planned fix for [#1694](https://github.com/MitchReyno/InvenTree-Importer/issues/1694), [#1676](https://github.com/MitchReyno/InvenTree-Importer/issues/1676), [#1307](https://github.com/MitchReyno/InvenTree-Importer/issues/1307), [#1317](https://github.com/MitchReyno/InvenTree-Importer/issues/1317), [#1558](https://github.com/MitchReyno/InvenTree-Importer/issues/1558) and [#1561](https://github.com/MitchReyno/InvenTree-Importer/issues/1561). All are Pre-existing.
+- Planned fix for [#1695](https://github.com/MitchReyno/InvenTree-Importer/issues/1695), [#1696](https://github.com/MitchReyno/InvenTree-Importer/issues/1696), [#1694](https://github.com/MitchReyno/InvenTree-Importer/issues/1694), [#1676](https://github.com/MitchReyno/InvenTree-Importer/issues/1676), [#1307](https://github.com/MitchReyno/InvenTree-Importer/issues/1307), [#1317](https://github.com/MitchReyno/InvenTree-Importer/issues/1317), [#1558](https://github.com/MitchReyno/InvenTree-Importer/issues/1558) and [#1561](https://github.com/MitchReyno/InvenTree-Importer/issues/1561). All are Pre-existing.
 - [#1686](https://github.com/MitchReyno/InvenTree-Importer/pull/1686) fixes #1527 and #1413 first, with limits this change lifts.
 - [#1674](https://github.com/MitchReyno/InvenTree-Importer/pull/1674) tried all of it in one pull request and is replaced by this plan. Its branch `fix/batch-page-read-order` stays until this change is delivered, as a source for the simulated server, the sequence tests and the table of what a remount used to reset.
 - `evidence-selection-lifetime` (#1675, #1678, #1679) applies the same rule to file selections in the media workspace. Those are not part of this change.
@@ -29,6 +29,8 @@ After this change the page shows one batch, the newest it has read, and each for
 | A new approval round is called unavailable                                                 | The page remounts while the approval is sent                                      | #1561, reproduced in #1674          |
 | Old custom instructions replace another client's                                           | The save queue moves to a revision whose instructions the field never showed      | #1676                               |
 | "Keep my edits" restores old values of settings nobody changed here                        | The save sends every setting as the form holds it                                 | #1694, found in this plan's review  |
+| A second press after a lost reply is a new command                                         | Three commands make a new key at each press                                       | #1695, found in this plan's review  |
+| Moving a region undoes another client's move                                               | The destination is kept, but not the lot the region was in                        | #1696, found in this plan's review  |
 | A correction begun while "Discard local edits and load saved values" loads is dropped      | The discard applies when the read lands, to whatever is typed by then             | #1674 round 3, reproduced on `main` |
 | A failed read of the operator review, the lots to review or the round stays failed         | Only the Capture read has a retry                                                 | #1674 rounds 1 and 2                |
 

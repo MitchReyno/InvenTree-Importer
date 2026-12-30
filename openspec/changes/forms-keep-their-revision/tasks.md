@@ -14,29 +14,29 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 ## Task map and dependencies
 
-| Task | Type             | Outcome                                                                                            | Prerequisites                            |
-| ---- | ---------------- | -------------------------------------------------------------------------------------------------- | ---------------------------------------- |
-| 1    | Behaviour        | Capture's settings and instructions are never saved over values they didn't show (#1676, #1694)    | #1686 merged                             |
-| 2    | Behaviour        | Processing's edits carry their own base and are planned again when it still holds (#1307, #1317)   | PR-A merged                              |
-| 3    | Behaviour        | Processing shows the newest batch over drafts, and only a discard clears them                      | PR-B merged                              |
-| 4    | Behaviour        | Changes and Review's shared workspace outlives a revision, and Prepare is repeated as sent (#1561) | PR-C merged                              |
-| 5    | Behaviour        | Review, Records and Capture's group forms carry their base, and their pages show the newest batch  | PR-D merged                              |
-| 6    | Behaviour        | One rule decides every banner (#1558)                                                              | PR-E merged                              |
-| 7    | Behaviour        | Every failed read on the page recovers by itself                                                   | PR-A merged; any order with PR-B to PR-F |
-| 8    | Sync and archive | Specs synced and change archived                                                                   | Every other bundle merged                |
+| Task | Type             | Outcome                                                                                           | Prerequisites                            |
+| ---- | ---------------- | ------------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| 1    | Behaviour        | Capture's settings and instructions are never saved over values they didn't show (#1676, #1694)   | #1686 merged                             |
+| 2    | Behaviour        | Processing's edits carry their own base and are planned again when it still holds (#1307, #1317)  | PR-A merged                              |
+| 3    | Behaviour        | Processing shows the newest batch over drafts, and only a discard clears them                     | PR-B merged                              |
+| 4    | Behaviour        | Changes outlives a revision, and Mark reviewed and Prepare are repeated as sent (#1561, #1695)    | PR-C merged                              |
+| 5    | Behaviour        | Review, Records and Capture's group forms carry their base, and their pages show the newest batch | PR-D merged                              |
+| 6    | Behaviour        | One rule decides every banner (#1558)                                                             | PR-E merged                              |
+| 7    | Behaviour        | Every failed read on the page recovers by itself                                                  | PR-A merged; any order with PR-B to PR-F |
+| 8    | Sync and archive | Specs synced and change archived                                                                  | Every other bundle merged                |
 
 ## PR delivery map
 
-| Bundle | Outcome and included work                                                                                                 | Task/checklist coverage | Why this boundary is sensible                                                                                                          | Prerequisites and merge order            | Base, branch and subject                                                                                                                                     | Verification and merge gates                                                                                                |
-| ------ | ------------------------------------------------------------------------------------------------------------------------- | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
-| PR-A   | Capture's settings and instructions are never saved over values they didn't show (#1676, #1694)                           | Task 1                  | The two cases that lose saved data today; one panel                                                                                    | #1686 merged                             | Base `main`; branch `fix/forms-keep-their-revision-settings`; subject `fix(forms-keep-their-revision): save only what was changed in the batch settings`     | The task's checks, a clean exact-head review and green CI                                                                   |
-| PR-B   | Processing's edits carry their own base and are planned again when it still holds (#1307, #1317)                          | Task 2                  | Adds the rule while the page still behaves as before, so it is reviewed alone                                                          | PR-A merged                              | Base `main`; branch `fix/forms-keep-their-revision-edits`; subject `fix(forms-keep-their-revision): save a correction after an unrelated change`             | The task's checks, a clean exact-head review and green CI                                                                   |
-| PR-C   | Processing shows the newest batch over drafts, and only a discard clears them                                             | Task 3                  | Needs PR-B, since drafts must hold their base first; one page                                                                          | PR-B merged                              | Base `main`; branch `fix/forms-keep-their-revision-processing`; subject `fix(forms-keep-their-revision): keep what is open on Processing through every read` | The task's checks, a clean exact-head review and green CI                                                                   |
-| PR-D   | Changes and Review's shared workspace outlives a revision, and Prepare is repeated as sent (#1561)                        | Task 4                  | The parent of Review's forms must stop reloading before they can follow a newer batch; safe alone, as Review still waits under a draft | PR-C merged                              | Base `main`; branch `fix/forms-keep-their-revision-changes`; subject `fix(forms-keep-their-revision): keep an approval's round through a newer batch`        | The task's checks, a clean exact-head review and green CI                                                                   |
-| PR-E   | Review, Records and Capture's group forms carry their base, and their pages show the newest batch                         | Task 5                  | The same two steps as PR-B and PR-C, once proven on Processing                                                                         | PR-D merged                              | Base `main`; branch `fix/forms-keep-their-revision-review`; subject `fix(forms-keep-their-revision): keep every page's drafts through every read`            | The task's checks, a clean exact-head review and green CI                                                                   |
-| PR-F   | One rule decides every banner (#1558)                                                                                     | Task 6                  | Replaces the last comparisons, once no form depends on them                                                                            | PR-E merged                              | Base `main`; branch `fix/forms-keep-their-revision-banners`; subject `fix(forms-keep-their-revision): announce only what is held back`                       | The task's checks, a clean exact-head review and green CI                                                                   |
-| PR-G   | Every failed read on the page recovers by itself                                                                          | Task 7                  | Independent of forms; adds reads, so it is judged alone                                                                                | PR-A merged; any order with PR-B to PR-F | Base `main`; branch `fix/forms-keep-their-revision-retry`; subject `fix(forms-keep-their-revision): read a failed read again until it works`                 | The task's checks, a clean exact-head review and green CI                                                                   |
-| PR-Z   | Sync delta specs into main specs and archive the change. Fully archived only after merge and post-merge checkout cleanup. | Task 8                  | Closes the change once all delivered work has merged                                                                                   | Every other bundle merged                | Base `main`; branch `docs/forms-keep-their-revision-archive`; subject `docs(forms-keep-their-revision): sync specs and archive`                              | Overlap check, strict validation, no unchecked box in `tasks.md`, review, CI green; post-merge checkout cleanup after merge |
+| Bundle | Outcome and included work                                                                                                 | Task/checklist coverage | Why this boundary is sensible                                                                   | Prerequisites and merge order            | Base, branch and subject                                                                                                                                     | Verification and merge gates                                                                                                |
+| ------ | ------------------------------------------------------------------------------------------------------------------------- | ----------------------- | ----------------------------------------------------------------------------------------------- | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
+| PR-A   | Capture's settings and instructions are never saved over values they didn't show (#1676, #1694)                           | Task 1                  | The two cases that lose saved data today; one panel                                             | #1686 merged                             | Base `main`; branch `fix/forms-keep-their-revision-settings`; subject `fix(forms-keep-their-revision): save only what was changed in the batch settings`     | The task's checks, a clean exact-head review and green CI                                                                   |
+| PR-B   | Processing's edits carry their own base and are planned again when it still holds (#1307, #1317)                          | Task 2                  | Adds the rule while the page still behaves as before, so it is reviewed alone                   | PR-A merged                              | Base `main`; branch `fix/forms-keep-their-revision-edits`; subject `fix(forms-keep-their-revision): save a correction after an unrelated change`             | The task's checks, a clean exact-head review and green CI                                                                   |
+| PR-C   | Processing shows the newest batch over drafts, and only a discard clears them                                             | Task 3                  | Needs PR-B, since drafts must hold their base first; one page                                   | PR-B merged                              | Base `main`; branch `fix/forms-keep-their-revision-processing`; subject `fix(forms-keep-their-revision): keep what is open on Processing through every read` | The task's checks, a clean exact-head review and green CI                                                                   |
+| PR-D   | Changes outlives a revision, and Mark reviewed and Prepare are repeated as sent (#1561, #1695)                            | Task 4                  | Commands without a draft, apart from Review's forms; safe alone, as Review's key doesn't change | PR-C merged                              | Base `main`; branch `fix/forms-keep-their-revision-changes`; subject `fix(forms-keep-their-revision): keep an approval's round through a newer batch`        | The task's checks, a clean exact-head review and green CI                                                                   |
+| PR-E   | Review, Records and Capture's group forms carry their base, and their pages show the newest batch                         | Task 5                  | The same two steps as PR-B and PR-C, once proven on Processing                                  | PR-D merged                              | Base `main`; branch `fix/forms-keep-their-revision-review`; subject `fix(forms-keep-their-revision): keep every page's drafts through every read`            | The task's checks, a clean exact-head review and green CI                                                                   |
+| PR-F   | One rule decides every banner (#1558)                                                                                     | Task 6                  | Replaces the last comparisons, once no form depends on them                                     | PR-E merged                              | Base `main`; branch `fix/forms-keep-their-revision-banners`; subject `fix(forms-keep-their-revision): announce only what is held back`                       | The task's checks, a clean exact-head review and green CI                                                                   |
+| PR-G   | Every failed read on the page recovers by itself                                                                          | Task 7                  | Independent of forms; adds reads, so it is judged alone                                         | PR-A merged; any order with PR-B to PR-F | Base `main`; branch `fix/forms-keep-their-revision-retry`; subject `fix(forms-keep-their-revision): read a failed read again until it works`                 | The task's checks, a clean exact-head review and green CI                                                                   |
+| PR-Z   | Sync delta specs into main specs and archive the change. Fully archived only after merge and post-merge checkout cleanup. | Task 8                  | Closes the change once all delivered work has merged                                            | Every other bundle merged                | Base `main`; branch `docs/forms-keep-their-revision-archive`; subject `docs(forms-keep-their-revision): sync specs and archive`                              | Overlap check, strict validation, no unchecked box in `tasks.md`, review, CI green; post-merge checkout cleanup after merge |
 
 ## 1. Capture's settings and instructions
 
@@ -62,7 +62,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 1.3 GREEN: rebuild the kept settings from the newer batch, and hold the field at every `queue.reset` and `queue.rebase`.
 
-- [ ] 1.4 Extend the panel's order test with a second client's settings, and with late, failed and missing review reads.
+- [ ] 1.4 Extend `App.capture-review.feature.test.tsx` with a kept settings save over another client's, then the panel's order test with a second client's settings, and with late, failed and missing review reads.
 
 ## 2. Edits on Processing carry their base
 
@@ -126,7 +126,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Outcome: an approval finds its round, and a lost Prepare makes one preparation.
 
-- Scope and approach: key `ManualWorkspace` by the batch and the discard counter, and clear what the revision in the key used to reset; send Prepare through `useRetainedCommand`. Review still waits under a draft, as today.
+- Scope and approach: on Changes, key `ManualWorkspace` by the batch and the discard counter, and clear what the revision in the key used to reset. On Review the key keeps the revision until PR-E, so untouched editors still remount on a newer batch. Send Mark reviewed and Prepare through `useRetainedCommand`.
 
 - Prerequisites: PR-C merged.
 
@@ -138,11 +138,11 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: selections, blocking issues and the last preview are cleared by the remount today. List each with its new owner before the key changes.
 
-- [ ] 4.1 Set #1561 to In progress. List what the workspace's remount clears, in `notes.md`.
+- [ ] 4.1 Set #1561 and #1695 to In progress. List what the workspace's remount clears, in `notes.md`.
 
-- [ ] 4.2 RED: #1561; a Prepare sent twice after a lost reply; a newer batch read under an open round; a reopened round refused as `stale_preparation`.
+- [ ] 4.2 RED: #1561; a Prepare and a Mark reviewed sent twice after a lost reply; a newer batch read under an open round; a reopened round refused as `stale_preparation`, and as `lot_retired`.
 
-- [ ] 4.3 GREEN: the key, its owners and the retained Prepare.
+- [ ] 4.3 GREEN: the key on Changes, its owners and the retained commands.
 
 - [ ] 4.4 Add approvals and preparations to the sequence.
 
@@ -152,7 +152,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Outcome: these forms keep their base, and their pages show the newest batch.
 
-- Scope and approach: the design's PR-E rows, form by form, then the wait under a draft goes from Review and Capture. A form whose lot, Part or group has gone stays, locked.
+- Scope and approach: the design's PR-E rows, form by form, then the revision leaves Review's key and the wait under a draft goes from Review and Capture. A form whose lot, Part, warning or group has gone stays, locked.
 
 - Prerequisites: PR-D merged.
 
@@ -164,15 +164,15 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: split Records from the lot forms if the first review round finds more than one class of problem.
 
-- [ ] 5.1 Check the design's PR-E rows against the code.
+- [ ] 5.1 Set #1696 to In progress. Check the design's PR-E rows against the code.
 
-- [ ] 5.2 RED: a lot edit and a record edit refused after an unrelated agent write; a preview refused and its choices lost; the lot being edited merged elsewhere; archiving elsewhere under a draft on each tab; a group location discarded without a reload of the page.
+- [ ] 5.2 RED: a lot edit and a record edit refused after an unrelated agent write; a preview refused and its choices lost; the lot being edited merged elsewhere; a warning resolved while its reason is typed; an untouched editor showing new values once the revision leaves the key; a region moved elsewhere after its lot was chosen; an edit whose reply was lost, changed after loading current values; archiving elsewhere under a draft on each tab; a group location discarded without a reload of the page.
 
 - [ ] 5.3 GREEN: move each form to `useFormBase`; preview again after a refusal, with the choices kept.
 
 - [ ] 5.4 Make the base a required argument of `edit`, so a form without one doesn't compile.
 
-- [ ] 5.5 Add these forms to the sequence.
+- [ ] 5.5 Add these forms to the sequence, and a lot and a record edit to `App.capture-review.feature.test.tsx`.
 
 ## 6. The banners
 

@@ -4,7 +4,7 @@
 
 ### Requirement: The batch page shows one batch
 
-The batch page SHALL show the newest batch it has read on every tab, whatever is unsaved or unanswered, and SHALL never go back to an older one. A form with unsaved input MAY show its own older values and SHALL mark those that changed since. Changes SHALL keep showing the round that is open, and SHALL say when a newer batch is read under it. A round reopened later that no longer fits the batch SHALL be refused by the server when approved, with an offer to prepare again.
+The batch page SHALL show the newest batch it has read on every tab, whatever is unsaved or unanswered, and SHALL never go back to an older one. A form with unsaved input MAY show its own older values and SHALL mark those that changed since. Changes SHALL keep showing the round that is open, and SHALL say when a newer batch is read under it. A round reopened later that no longer fits the batch SHALL be refused when approved, saying why, with an offer to prepare again.
 
 #### Scenario: An agent forms a lot under unsaved input
 
@@ -40,6 +40,12 @@ An edit SHALL name the revision its form showed when its first change was made, 
 - **WHEN** the operator saves
 - **THEN** nothing is saved, the draft stays, and both readings show with a choice to keep the draft or use the new one.
 
+#### Scenario: A region is moved elsewhere after its lot is chosen
+
+- **GIVEN** a region in lot A, and lot B chosen as its new lot
+- **WHEN** another client moves it to lot C before the operator presses Move
+- **THEN** it stays in C, and the page says so and asks again.
+
 #### Scenario: Two drafts begun at different times
 
 - **GIVEN** a draft in one form, a newer batch read since, and then a draft begun in another form
@@ -48,7 +54,7 @@ An edit SHALL name the revision its form showed when its first change was made, 
 
 ### Requirement: Only the operator drops unsent input
 
-A read, a reply or a refusal SHALL NOT clear unsent input, close a session drawer that is in use or forget an unanswered command. A discard SHALL drop what was unsaved when it was pressed and nothing typed since. A drawer with nothing typed MAY close when its session no longer exists. A form whose lot, Part, question or group is no longer in the batch SHALL stay in place, locked, saying what happened, until it is discarded.
+A read, a reply or a refusal SHALL NOT clear unsent input, close a session drawer that is in use or forget an unanswered command. A discard SHALL drop what was unsaved when it was pressed and nothing typed since. A drawer with nothing typed MAY close when its session no longer exists. A form whose lot, Part, question, warning or group is no longer in the batch SHALL stay in place, locked, saying what happened, until it is discarded.
 
 #### Scenario: A save is answered while another form is in use
 
@@ -68,6 +74,12 @@ A read, a reply or a refusal SHALL NOT clear unsent input, close a session drawe
 - **WHEN** another client splits or merges that lot
 - **THEN** its form stays where it was, locked with what was typed, says what happened to the lot, and goes once it is discarded.
 
+#### Scenario: A warning being dismissed is resolved elsewhere
+
+- **GIVEN** a reason typed to dismiss a warning
+- **WHEN** another client dismisses the warning or removes its cause
+- **THEN** the reason stays, locked, with what happened, until it is discarded.
+
 #### Scenario: Typing while a discard loads
 
 - **GIVEN** unsaved input, and "Discard local edits and load saved values" pressed
@@ -82,7 +94,7 @@ A read, a reply or a refusal SHALL NOT clear unsent input, close a session drawe
 
 ### Requirement: An unanswered command is repeated as sent
 
-A command SHALL keep its request and key from its first send until it is confirmed or definitely refused, and the choices it was made from SHALL NOT change meanwhile. A retry SHALL be accepted as unchanged when what the operator asked is unchanged. The page SHALL say how to go on.
+A command SHALL keep its request and key from its first send until it is confirmed or definitely refused, or the operator loads current values to see whether it was stored. The choices it was made from SHALL NOT change meanwhile. A retry SHALL be accepted as unchanged when what the operator asked is unchanged. The page SHALL say how to go on.
 
 #### Scenario: An unchanged identity answer is retried
 
