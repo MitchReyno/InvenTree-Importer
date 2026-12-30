@@ -1,6 +1,9 @@
 import { visit } from 'jsonc-parser'
 
-/** A document that isn't what its digest, its JSON or its contract says it is. */
+/**
+ * A document that isn't what its digest, its JSON or its contract says it is, or stored records that
+ * contradict each other.
+ */
 export class DecodeError extends Error {}
 
 const DEFAULT_MAX_BYTES = 262144

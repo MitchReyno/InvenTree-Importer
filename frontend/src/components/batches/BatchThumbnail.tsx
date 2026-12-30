@@ -7,11 +7,15 @@ import { mediaResource } from '#/media/types'
 export function BatchThumbnail({
   batchId,
   thumbnail,
+  unreadable = false,
 }: {
   batchId: string
   thumbnail?: InboxWorkflowDto['thumbnail']
+  /** The batch's records can't be read, so whether it has a photo isn't known. */
+  unreadable?: boolean
 }) {
   const [failed, setFailed] = useState<string | null>(null)
+  const unavailable = unreadable || Boolean(thumbnail)
   return (
     <Frame>
       {thumbnail && failed !== thumbnail.preview_id ? (
@@ -23,9 +27,9 @@ export function BatchThumbnail({
           onError={() => setFailed(thumbnail.preview_id)}
         />
       ) : (
-        // No photo yet, or one that failed to load: a quiet glyph that still says which.
-        <span role="img" aria-label={thumbnail ? 'Preview unavailable' : 'No photos yet'}>
-          {thumbnail ? '⊘' : '✎'}
+        // No photo yet, or one that can't be shown: a quiet glyph that still says which.
+        <span role="img" aria-label={unavailable ? 'Preview unavailable' : 'No photos yet'}>
+          {unavailable ? '⊘' : '✎'}
         </span>
       )}
     </Frame>

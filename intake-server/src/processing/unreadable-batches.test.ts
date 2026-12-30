@@ -5,6 +5,7 @@ import { DatabaseError } from 'pg'
 import { assert, describe, expect, test } from 'vitest'
 import { CaptureError, fail as refuseCapture } from '#/capture/model.ts'
 import { verifyBytes } from '#/digest.ts'
+import { MediaInputUnavailableError } from '#/media/input-errors.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { captureLogs } from '#test/support/logs.ts'
 import { fail as refuseProcessing, ProcessingError } from './model.ts'
@@ -20,6 +21,10 @@ describe('unreadableBatches', () => {
     captureLogs(t)
     const failures: Record<string, () => never | void> = {
       'over a limit': () => refuseProcessing('processing_capacity'),
+      'more media than Review takes': () => {
+        throw new MediaInputUnavailableError('capacity')
+      },
+      'more lots than Review takes': () => refuseCapture('operator_review_capacity', 409),
       'a capture refusal': () => refuseCapture('native_source_binding_invalid', 409),
       'an older shape': () => validate('MatchKey', {}),
       'changed bytes': () => verifyBytes(Buffer.from('a'), Buffer.alloc(32)),
@@ -43,6 +48,7 @@ describe('unreadableBatches', () => {
       new TypeError('undefined is not a function'),
       new Error('x'),
       new CaptureError(404, 'not_found'),
+      new MediaInputUnavailableError('not_ready'),
       new ProcessingError('processing_media_scope_missing'),
     ]
     for (const error of others) {

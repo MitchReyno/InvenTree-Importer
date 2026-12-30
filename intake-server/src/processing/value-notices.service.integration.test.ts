@@ -9,7 +9,6 @@ import { transaction } from '#/db/database.ts'
 import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
 import { notifyRevisionOnce } from '#/processing/currentness.service.ts'
 import { valueNotices } from '#/processing/value-notices.service.ts'
-import { recordsReader } from '#/records/reader.service.ts'
 import type { ManualConfig } from '#/review/authority.service.ts'
 import { checkedSelection } from '#/review/selection.service.ts'
 import { catalogue, estimate, observeMaker } from '#test/support/field-figures.ts'
@@ -24,6 +23,7 @@ import {
 } from '#test/support/value-notices.ts'
 import { snapshotOf, edit } from '#test/support/batch-routes.ts'
 import { ledLot, facts } from '#test/support/lead-facts.ts'
+import { recordsWithProcessing } from '#test/support/records-read.ts'
 
 useSystemClock()
 
@@ -382,12 +382,7 @@ describe('value notices at the other writers', () => {
   test('confirming the agent’s value from its record tells nobody', async (t) => {
     const { batch, lotId, told } = await counted(t)
     const { fixture, batchId } = batch
-    const { records } = await recordsReader(
-      fixture.api.pool,
-      fixture.config,
-      fixture.config,
-      false,
-    ).withProcessing(batchId)
+    const { records } = await recordsWithProcessing(fixture.api.pool, fixture.config, batchId)
     const record = records.records.find((item) => item.key === `stock_item:${lotId}`)!
     const values = record.proposed_values?.filter((item) => item.confirm) ?? []
     assert.isAbove(values.length, 0)

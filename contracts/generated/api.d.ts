@@ -1057,7 +1057,7 @@ export interface paths {
             header?: never;
             path: {
                 id: string;
-                model: string;
+                model: "location" | "supplier" | "category";
             };
             cookie?: never;
         };
@@ -1069,7 +1069,7 @@ export interface paths {
                 header?: never;
                 path: {
                     id: string;
-                    model: string;
+                    model: "location" | "supplier" | "category";
                 };
                 cookie?: never;
             };
@@ -1109,7 +1109,7 @@ export interface paths {
             header?: never;
             path: {
                 id: string;
-                model: string;
+                model: "location" | "supplier" | "category";
             };
             cookie?: never;
         };
@@ -1119,7 +1119,7 @@ export interface paths {
                 header?: never;
                 path: {
                     id: string;
-                    model: string;
+                    model: "location" | "supplier" | "category";
                 };
                 cookie?: never;
             };
@@ -1158,7 +1158,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                model: string;
+                model: "location" | "supplier" | "category";
             };
             cookie?: never;
         };
@@ -1169,7 +1169,7 @@ export interface paths {
                 };
                 header?: never;
                 path: {
-                    model: string;
+                    model: "location" | "supplier" | "category";
                 };
                 cookie?: never;
             };
@@ -1208,7 +1208,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                model: string;
+                model: "location" | "supplier" | "category";
             };
             cookie?: never;
         };
@@ -1217,7 +1217,7 @@ export interface paths {
                 query?: never;
                 header?: never;
                 path: {
-                    model: string;
+                    model: "location" | "supplier" | "category";
                 };
                 cookie?: never;
             };
@@ -2049,7 +2049,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                provider: string;
+                provider: "claude" | "codex";
             };
             cookie?: never;
         };
@@ -3727,6 +3727,8 @@ export interface paths {
                 query?: {
                     /** @description The cursor of the page read last; returns the next older page. */
                     before?: string;
+                    /** @description Only this session of the job; all of its sessions without it. */
+                    attempt_id?: string;
                 };
                 header?: never;
                 path: {
@@ -5145,7 +5147,7 @@ export interface paths {
             path: {
                 batchId: string;
                 proposalId: string;
-                field: string;
+                field: "mpn" | "manufacturer" | "quantity" | "packaging" | "date_code" | "condition";
                 index: number;
                 size: "view" | "thumb";
             };
@@ -5159,7 +5161,7 @@ export interface paths {
                 path: {
                     batchId: string;
                     proposalId: string;
-                    field: string;
+                    field: "mpn" | "manufacturer" | "quantity" | "packaging" | "date_code" | "condition";
                     index: number;
                     size: "view" | "thumb";
                 };
@@ -8256,7 +8258,7 @@ export interface components {
                 revision: string;
                 archived: boolean;
                 updated_at: string;
-                workflow: components["schemas"]["InboxWorkflow"];
+                workflow: components["schemas"]["InboxWorkflow"] | null;
             }[];
             truncated: boolean;
         };

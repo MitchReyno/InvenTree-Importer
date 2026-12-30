@@ -48,12 +48,16 @@ describe('readTransaction', () => {
   test('each caller owns its rows, down to their JSON values', async () => {
     const { pool } = countingPool()
     await readTransaction(pool, async (client) => {
-      const changed = await client.query<{ tags: string[]; bytes: Buffer }>('SELECT a')
+      type Row = { tags: string[]; at: Date; bytes: Buffer }
+      const changed = await client.query<Row>('SELECT a')
       changed.rows[0].tags.push('b')
+      changed.rows[0].at.setTime(1)
+      changed.rows[0].bytes.write('c')
       changed.rows.pop()
-      const { rows } = await client.query<{ tags: string[]; bytes: Buffer }>('SELECT a')
+      const { rows } = await client.query<Row>('SELECT a')
       assert.deepEqual(rows[0].tags, ['a'])
-      assert.isTrue(Buffer.isBuffer(rows[0].bytes))
+      assert.deepEqual(rows[0].at, new Date(0))
+      assert.deepEqual(rows[0].bytes, Buffer.from('b'))
     })
   })
 
@@ -109,5 +113,64 @@ describe('readTransaction', () => {
       await client.query(ours)
     })
     assert.strictEqual(sent(ours), 2)
+  })
+
+  test('nothing kept outlives a statement that could change it', async () => {
+    const { pool, sent } = countingPool()
+    const setting = 'SET LOCAL search_path = public'
+    const configured = "SELECT set_config('search_path', 'other', true)"
+    const changes = [
+      setting,
+      configured,
+      'SELECT pg_advisory_xact_lock(1)',
+      'UPDATE a SET b = 1',
+      'SAVEPOINT here; SET LOCAL search_path = other',
+      'RELEASE here; SELECT 1',
+      'SELECT 1; SET LOCAL search_path = other',
+      'ROLLBACK TO SAVEPOINT here',
+    ]
+    await readTransaction(pool, async (client) => {
+      await client.query('SELECT a')
+      for (const [index, change] of changes.entries()) {
+        await client.query(change)
+        await client.query('SELECT a')
+        await client.query('SELECT a')
+        assert.strictEqual(sent('SELECT a'), index + 2, change)
+      }
+      await client.query(setting)
+      await client.query(configured)
+      await client.query(setting)
+    })
+    assert.strictEqual(sent(setting), 3, 'a setting that may have changed is made again')
+  })
+
+  test('marking or dropping a savepoint, or repeating the setting in force, keeps the answers', async () => {
+    const { pool, sent } = countingPool()
+    const setting = 'SET LOCAL search_path = public'
+    await readTransaction(pool, async (client) => {
+      await client.query(setting)
+      for (const text of ['SELECT a', 'SAVEPOINT here', 'RELEASE SAVEPOINT here', setting]) {
+        await client.query(text)
+        await client.query('SELECT a')
+      }
+    })
+    assert.strictEqual(sent('SELECT a'), 1)
+  })
+
+  test('a setting overtaken while it is sent, or refused, is sent again', async () => {
+    const { pool, sent } = countingPool()
+    const [ours, other] = ['SET LOCAL search_path = public', 'SET LOCAL search_path = other']
+    const refused = 'SET LOCAL fails = 1'
+    await readTransaction(pool, async (client) => {
+      await Promise.all([client.query(ours), client.query(other)])
+      await client.query(ours)
+      await Promise.all([client.query(other), client.query('ROLLBACK TO SAVEPOINT here')])
+      await client.query(other)
+      await expect(client.query(refused)).rejects.toThrow('statement_failed')
+      await expect(client.query(refused)).rejects.toThrow('statement_failed')
+    })
+    assert.strictEqual(sent(ours), 2)
+    assert.strictEqual(sent(other), 3)
+    assert.strictEqual(sent(refused), 2)
   })
 })

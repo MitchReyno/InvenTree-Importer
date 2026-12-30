@@ -352,4 +352,14 @@ describe('read-level', () => {
     assert.strictEqual(forReadLevel(at(String(READ_LEVEL)), value), value)
     assert.deepEqual(forReadLevel(at('22'), value) as unknown, { effects: [step] })
   })
+
+  test('a build before level 24 isn’t told of a batch that can’t be read', () => {
+    const batch = { id: '1', workflow: { lots: 2 } }
+    const value = { batches: [batch, { id: '2', workflow: null }], truncated: false }
+    assert.strictEqual(forReadLevel(at(String(READ_LEVEL)), value), value)
+    assert.deepEqual(forReadLevel(at('23'), value) as unknown, {
+      batches: [batch],
+      truncated: false,
+    })
+  })
 })
