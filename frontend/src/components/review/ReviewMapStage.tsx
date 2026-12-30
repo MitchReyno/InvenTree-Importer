@@ -11,6 +11,7 @@ import type { CaptureEdit } from '#/capture/types'
 import { ReviewMap } from './ReviewMap'
 import { TellExamine } from './TellExamine'
 import { useDirtySources } from '#/operator/useDirtySources'
+import { regionPlace } from '#/operator/useRegionChoice'
 import {
   useApiClients,
   useServerScope,
@@ -33,7 +34,14 @@ type Props = {
 
 /** A lot made from a file (then linked to it) or a region (then moved into it). */
 type LotSource = { kind: 'file'; evidenceId: string } | { kind: 'region'; observationId: string }
-type Unfinished = { from: LotSource; label: string; lotId: string; lotLabel: string }
+type Unfinished = {
+  from: LotSource
+  label: string
+  lotId: string
+  lotLabel: string
+  /** Where the region was when the lot was asked for; finishing the move replaces it. */
+  place: string | null
+}
 
 /** Review › Map: reads the evidence and applies its direct edits through the existing commands. */
 export function ReviewMapStage({
@@ -115,12 +123,24 @@ export function ReviewMapStage({
     return state?.status === 'success' && state.fetchStatus !== 'paused' && adopted
   }
 
+  /** Where a region is now. Linking a file replaces nothing, so a file has no place to keep. */
+  function placeOf(from: LotSource) {
+    return from.kind === 'region'
+      ? regionPlace(batch.evidence_observations, from.observationId)
+      : null
+  }
+
+  function lotOf(observationId: string) {
+    return batch.evidence_observations.find((item) => item.id === observationId)?.lot_id
+  }
+
   /** Makes a lot, then links its file or moves its region into it once the save is confirmed. */
   async function newLot(from: LotSource, label: string, note: string) {
     if (!fresh.commandsReadyNow()) {
       return
     }
     const knownLotIds = batch.lots.map((lot) => lot.id)
+    const place = placeOf(from)
     setBusy(true)
     setError('')
     try {
@@ -144,7 +164,7 @@ export function ReviewMapStage({
       }
       // This closure's batch predates the new lot, so the move names the accepted revision.
       await finish(
-        { from, label, lotId: created.id, lotLabel: created.label },
+        { from, label, lotId: created.id, lotLabel: created.label, place },
         accepted.revision,
         true,
       )
@@ -165,7 +185,7 @@ export function ReviewMapStage({
 
   async function markSameItem(observationId: string, sameAs: string | null) {
     if (!mediaReadCurrent()) {
-      return
+      return false
     }
     setBusy(true)
     setError('')
@@ -178,8 +198,10 @@ export function ReviewMapStage({
       if (saved === false) {
         setError('The region could not be marked. Refresh and try again.')
       }
+      return saved !== false
     } catch {
       setError('The region could not be marked. Refresh and try again.')
+      return false
     } finally {
       setBusy(false)
     }
@@ -241,6 +263,10 @@ export function ReviewMapStage({
     }
   }
 
+  // The move may have been saved without an answer.
+  const landed =
+    unfinished?.from.kind === 'region' && lotOf(unfinished.from.observationId) === unfinished.lotId
+  const overtaken = unfinished !== null && unfinished.place !== placeOf(unfinished.from)
   const disabled = busy || batch.archived || !media || !query.data || !fresh.commandsReady
 
   const tellExamine = !batch.archived && (
@@ -254,20 +280,28 @@ export function ReviewMapStage({
           <Banner tone="bad">{error}</Banner>
         </div>
       )}
-      {unfinished && !busy && (
+      {unfinished && !landed && !busy && (
         <Banner
           tone="warn"
           action={
-            <Button size="sm" onClick={() => void finish(unfinished)}>
-              {unfinished.from.kind === 'file'
-                ? `Link the file to lot ${unfinished.lotLabel}`
-                : `Move ${unfinished.label} into lot ${unfinished.lotLabel}`}
-            </Button>
+            overtaken ? (
+              <Button size="sm" onClick={() => setUnfinished(null)}>
+                Dismiss
+              </Button>
+            ) : (
+              <Button size="sm" onClick={() => void finish(unfinished)}>
+                {unfinished.from.kind === 'file'
+                  ? `Link the file to lot ${unfinished.lotLabel}`
+                  : `Move ${unfinished.label} into lot ${unfinished.lotLabel}`}
+              </Button>
+            )
           }
         >
           Lot {unfinished.lotLabel} was made, but{' '}
           {unfinished.from.kind === 'file' ? 'its file is not linked' : 'its region was not moved'}{' '}
           yet.
+          {overtaken &&
+            ' The region changed since. Move it from the Map if it still belongs there.'}
         </Banner>
       )}
       {fresh.phase === 'failed' && query.data && (
