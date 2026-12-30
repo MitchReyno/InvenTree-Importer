@@ -42,6 +42,10 @@ const matches = {
   'other identity work waiting': false,
 }
 
+type Source =
+  | { kind: 'proposal'; proposal_id: string }
+  | { kind: 'observation_set'; lot_id: string; version: string }
+
 type Case = {
   part: keyof typeof parts
   revision: keyof typeof revisions
@@ -72,22 +76,22 @@ describe('whether a lot may run', () => {
       sealed: 'match' in manifest ? manifest.match : undefined,
     }
 
-    /** A proposal of the lead's, resting on the ones named. */
-    async function proposal(client: PoolClient, restsOn: string[]) {
+    /** A proposal of the lead's, resting on these sources and linked to them as a publish links it. */
+    async function proposal(client: PoolClient, sources: Source[]) {
       const id = randomUUID()
       await client.query(
         `INSERT INTO processing_proposal(id,attempt_id,message_id,value_bytes,value_digest,relies_on)
          SELECT $1,attempt_id,$2,value_bytes,value_digest,$3::jsonb FROM processing_proposal WHERE id=$4`,
-        [
-          id,
-          randomUUID(),
-          JSON.stringify({
-            fields: ['identity'],
-            sources: restsOn.map((proposal_id) => ({ kind: 'proposal', proposal_id })),
-          }),
-          identity.id,
-        ],
+        [id, randomUUID(), JSON.stringify({ fields: ['identity'], sources }), identity.id],
       )
+      for (const source of sources) {
+        const set = source.kind === 'observation_set'
+        await client.query(
+          `INSERT INTO processing_proposal_link(proposal_id,relation,kind,source_id,version)
+           VALUES($1,'relied',$2,$3,$4)`,
+          [id, source.kind, set ? source.lot_id : source.proposal_id, set ? source.version : null],
+        )
+      }
       return id
     }
 
@@ -106,8 +110,14 @@ describe('whether a lot may run', () => {
       if (part === 'its identity stale') {
         await stale(client, identity.id)
       }
-      const other = part.startsWith('an amendment') ? await proposal(client, []) : undefined
-      if (part === 'an amendment resting on an identity of an older lot') {
+      const olderLot = part === 'an amendment resting on an identity of an older lot'
+      const other = part.startsWith('an amendment')
+        ? await proposal(
+            client,
+            olderLot ? [{ kind: 'observation_set', lot_id: lot.id, version: '999' }] : [],
+          )
+        : undefined
+      if (olderLot) {
         // Regrouped since, and nothing has recorded the identity as stale yet.
         await client.query(
           `INSERT INTO processing_identity_basis
@@ -115,14 +125,10 @@ describe('whether a lot may run', () => {
            FROM processing_identity_basis b WHERE b.proposal_id=$2`,
           [other, identity.id],
         )
-        await client.query(
-          `UPDATE processing_proposal SET relies_on=jsonb_build_object('fields','["identity"]'::jsonb,
-             'sources',jsonb_build_array(jsonb_build_object('kind','observation_set','lot_id',$2::text,'version','999')))
-           WHERE id=$1`,
-          [other, lot.id],
-        )
       }
-      const added = part.startsWith('a') ? await proposal(client, other ? [other] : []) : undefined
+      const added = part.startsWith('a')
+        ? await proposal(client, other ? [{ kind: 'proposal', proposal_id: other }] : [])
+        : undefined
       if (part === 'a stale match note') {
         await stale(client, added!)
       }

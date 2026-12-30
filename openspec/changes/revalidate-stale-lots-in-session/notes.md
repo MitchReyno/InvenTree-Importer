@@ -670,6 +670,7 @@ Checked at `6648a6699`, 186 commits after the plan's own check. Read from the co
 - **2026-12-30T17:10+11:00, review round 3** (same reviewer, `950b48463`): nothing blocking. Four nits, fixed: these entries sat under open items, the architecture guide read as if a held lot's question couldn't be closed, and two required results in the fixed run were too loose or too exact.
 - **2026-12-30T17:40+11:00, a deep run left a lot held.** Its last search found InvenTree unavailable, so it waited for Check again, as Match's spec says. The test's final step only republished the same identity, which starts no search; it now checks such a lot again.
 - **2026-12-30T18:30+11:00, migrations now 0122 and 0123.** `main` took 0121.
+- **2026-12-30T19:20+11:00, review round 4** (same reviewer, `9fa845f8d`): no product fault. The merge broke `held.repository.integration.test.ts`, whose proposals are written by hand and had none of the links `main`'s staleness queries now read. They get them now. The files run after a merge must include every test this branch adds, not only those near the conflict.
 
 ## Open items
 
