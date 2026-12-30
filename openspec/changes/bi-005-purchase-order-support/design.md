@@ -173,7 +173,7 @@ A line's quantity and price are per pack. The app holds pieces and a price per p
 
 A round holds ten lots. Preparation reads the order, the server's settings and which lots remain.
 
-- **Automatic completion is on, lots remain, and every line would be received:** a warning says that InvenTree will close the order after this round, that the remaining lots then can't have lines, and which InvenTree setting to turn off. The operator can go on.
+- **Automatic completion is on, every line would be received, and the round doesn't finish the order itself:** a warning says that InvenTree will close the order after this round, that any remaining lots then can't have lines, and which InvenTree setting to turn off. The operator can go on.
 - **The order is already complete:** the remaining lots are linked without a line, and preparation says so. **Rejected: a second order,** which would split the purchase.
 - **The order is on hold:** the round stops with `order_not_open` until it is taken off hold in InvenTree.
 - **The order is cancelled, lost, returned or deleted:** the round stops with `order_ended`, since InvenTree can't reopen it. Turning the setting off and on starts a new one. Turning it off alone adds the remaining lots with no order.
@@ -260,15 +260,15 @@ The fake is written from the replies task 1 records, and each behaviour cites th
 
 **Core flows touched**
 
-| Flow                         | What changes                                                    | Evidence                                                                                                             |
-| ---------------------------- | --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `capture-create-batch`       | Order settings are saved                                        | `intake-server/src/capture/capture-settings.integration.test.ts`, `frontend/src/App.capture-review.feature.test.tsx` |
-| `capture-references`         | A drafted supplier can be used by a Part                        | `intake-server/tests/media/batch-settings-journey.functional.test.ts`                                                |
-| `approval-prepare`           | The order is planned, with its blocks and warnings              | A new `intake-server/src/review/prepare-selection.service.purchase-order.integration.test.ts`                        |
-| `apply-cancel-recover`       | New answers for lost order writes                               | `intake-server/src/review/manual-runner.functional.test.ts`                                                          |
-| `apply-attachments`          | The import archive                                              | `intake-server/src/review/manual-runner.functional.test.ts`                                                          |
-| `target-protection`          | New reads and sends                                             | `intake-server/src/review/manual.integration.test.ts`                                                                |
-| `apply-purchase-order` (new) | A batch's order is made, received and completed over two rounds | A new functional test for the server, and `e2e/journeys/review-apply.spec.ts` for the page                           |
+| Flow                         | What changes                                                    | Evidence                                                                                                                                        |
+| ---------------------------- | --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `capture-create-batch`       | Order settings are saved                                        | `intake-server/src/capture/capture-settings.integration.test.ts`, `frontend/src/App.capture-review.feature.test.tsx`                            |
+| `capture-references`         | A drafted supplier can be used by a Part                        | `intake-server/tests/media/batch-settings-journey.functional.test.ts`                                                                           |
+| `approval-prepare`           | The order is planned, with its blocks and warnings              | A new `intake-server/src/review/prepare-selection.service.purchase-order.integration.test.ts`                                                   |
+| `apply-cancel-recover`       | New answers for lost order writes                               | `intake-server/src/review/manual-runner.functional.test.ts`                                                                                     |
+| `apply-attachments`          | The import archive                                              | `intake-server/src/review/manual-runner.functional.test.ts`                                                                                     |
+| `target-protection`          | New reads and sends                                             | `intake-server/src/review/manual.integration.test.ts`                                                                                           |
+| `apply-purchase-order` (new) | A batch's order is made, received and completed over two rounds | A new functional test for the server, `frontend/src/App.purchase-order.feature.test.tsx` for the page, and a journey once the app offers orders |
 
 ## Migration, rollout and recovery
 

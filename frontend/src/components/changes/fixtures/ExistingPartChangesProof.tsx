@@ -29,7 +29,13 @@ const scope = {
   targetId: 'b0000000-0000-4000-8000-00000000000b',
   targetContextId: partBatch.target_context_id,
 }
-const OWNED = { writes: 'owned_test' as const, label: null, writer: null, stockDetails: true }
+const OWNED = {
+  writes: 'owned_test' as const,
+  label: null,
+  writer: null,
+  stockDetails: true,
+  purchaseOrders: false,
+}
 
 const workspace = (runs: ManualRunDto[]) =>
   ({

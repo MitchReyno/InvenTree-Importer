@@ -103,3 +103,19 @@ test('the trigger is named by exactly what it shows: label, mode and hint or val
   const trigger = screen.getByRole('button', { name: 'Order number Manual Not entered' })
   expect(trigger).toHaveTextContent('Order numberManualNot entered')
 })
+
+test('Auto says what it does here, on the trigger and in the choices', async () => {
+  const user = userEvent.setup()
+  render(
+    <AutoValueField
+      label="Order number"
+      type="text"
+      value={{ mode: 'auto' }}
+      autoHint="No number is sent"
+      onChange={vi.fn()}
+    />,
+  )
+  await user.click(screen.getByRole('button', { name: 'Order number Auto No number is sent' }))
+  const auto = await screen.findByRole('radio', { name: 'Auto' })
+  expect(auto).toHaveAccessibleDescription('No number is sent')
+})

@@ -121,6 +121,7 @@ function show(
     files = new Map(),
     batch: shown = batch,
     claimed = [],
+    later = [],
   }: Shown = {},
 ) {
   const command = vi.fn()
@@ -128,7 +129,7 @@ function show(
     <RoundOutcome
       batch={shown}
       run={run}
-      runs={[run]}
+      runs={[run, ...later]}
       claimed={new Set(claimed)}
       files={files}
       busy={busy}
@@ -142,6 +143,7 @@ function show(
 }
 
 type Shown = {
+  later?: ManualRunDto[]
   claimed?: readonly string[]
   busy?: boolean
   writesTo?: ApprovalTarget
@@ -285,6 +287,7 @@ const writer: ApprovalTarget = {
   label: 'Bench',
   writer: 'importer',
   stockDetails: true,
+  purchaseOrders: false,
 }
 
 test.each([
@@ -847,4 +850,71 @@ test('a filled value kept as it is leads to Records, only while a lot of its rou
 
   show(run, { claimed: [LOT] })
   expect(row()).toBe(keptWords)
+})
+
+test('a round that left its order open stops saying so once a later one finishes it', () => {
+  const orderRead = (status: 'placed' | 'complete', hour: number) => ({
+    draft_id: id(30),
+    pk: '12',
+    number: 'PO-0012',
+    last_read: { status, read_at: `2026-12-30T0${hour}:00:00.000Z` },
+  })
+
+  const first = round({ round_order: orderRead('placed', 1) })
+  show(first)
+  expect(screen.getByText(/It was still open when last read/)).toBeVisible()
+  cleanup()
+
+  const last = { run_id: id(501), round_number: '2', round_order: orderRead('complete', 2) }
+  show(first, { later: [round(last)] })
+  expect(screen.getByText(/^Placed when last read/)).toBeVisible()
+  expect(screen.queryByText(/still open/)).toBeNull()
+})
+
+test('a round’s order is named, and so is one InvenTree deleted under stock only linked to it', () => {
+  const round_order = {
+    draft_id: id(30),
+    pk: '12',
+    number: 'PO-0012',
+    last_read: { status: 'deleted', read_at: '2026-12-30T01:00:00.000Z' },
+  } as const
+  show(
+    round({
+      state: 'settled_incomplete',
+      round_order,
+      operations: [line()],
+      supported_effects: [
+        effect({ operation_key: LOT, kind: 'create_stock', target_deleted: true }),
+      ],
+    }),
+  )
+  expect(screen.getByRole('link', { name: 'PO-0012' })).toHaveAttribute(
+    'href',
+    'https://inventory.example.test/web/purchasing/purchase-order/12/',
+  )
+  expect(
+    screen.getByText(
+      /^Not added: its Part, a location it needs, or its purchase order, PO-0012, was deleted in InvenTree\./,
+    ),
+  ).toBeVisible()
+})
+
+test('a receipt with no answer never says it can’t go again, and offers what can be done', () => {
+  const lost = (recovery_action: SupportedEffectResultDto['recovery_action']) =>
+    round({
+      ...checking,
+      operations: [line({ certainty: 'unknown' })],
+      supported_effects: [
+        effect({ operation_key: LOT, kind: 'create_stock', certainty: 'unknown', recovery_action }),
+      ],
+    })
+
+  show(lost('resend_receive'))
+  expect(screen.getByText('It isn’t known yet whether InvenTree received Packet A.')).toBeVisible()
+  expect(screen.getByText(/InvenTree won’t take it twice/)).toBeVisible()
+  expect(screen.getByRole('button', { name: /^Receive it once more/ })).toBeEnabled()
+  expect(screen.queryByText(/never (?:sends|creates) it again/)).toBeNull()
+  cleanup()
+  show(lost('settle_not_received'))
+  expect(screen.getByRole('button', { name: /^Settle it as not received/ })).toBeEnabled()
 })
