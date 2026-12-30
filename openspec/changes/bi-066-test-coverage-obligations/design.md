@@ -284,7 +284,7 @@ The check runs in two parts:
 
 The required checks do not ask for a branch to be up to date, so a pull request can merge on a result from before a rule existed. Step 3 finds those ahead of time. If one lands anyway, the static job fails on that merge's push to `main`, and the fix is the missing test or a revert. A written-lines violation merged that way is not flagged on `main`; the Coveralls report shows the drop.
 
-A coverage rule added later reports first. Before it fails the job, open pull requests are surveyed: read the Coverage job's report from a CI run on each one's current head, leave out runs that did not measure the level, and check that each reported violation is a true one. Step 3's local survey cannot do this, because the integration level is measured only in CI. Task 9's two measures stay reports in this change. Making them fail the Coverage job belongs to BI-067, and that job stays advisory.
+A rule added later reports first. A static rule is then surveyed as in step 3 before it fails the job. For a coverage rule, open pull requests are surveyed from CI: read the Coverage job's report from a CI run on each one's current head, leave out runs that did not measure the level, and check that each reported violation is a true one. Step 3's local survey cannot do this, because the integration level is measured only in CI. Task 9's two measures stay reports in this change. Making them fail the Coverage job belongs to BI-067, and that job stays advisory.
 
 Rejected: failing the rollup when a level could not be measured because its tests failed or were cancelled. That would let one failure show as two, and a cancelled run fail the job.
 
