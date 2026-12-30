@@ -129,6 +129,7 @@ export async function selectDoubtfulBatches(
   fields: readonly string[],
   openBatchId: string | null,
 ) {
+  // TODO(#1665): bytes that aren't JSON fail this for every batch.
   const result = await client.query<{ batch_id: string; head: string }>(
     `WITH record AS MATERIALIZED (
        SELECT b.id AS batch_id, e.head, p.value_bytes

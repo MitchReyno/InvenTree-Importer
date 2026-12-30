@@ -1,4 +1,5 @@
 import type { PoolClient } from 'pg'
+import { DecodeError } from '@invimport/contracts/json'
 import { selectCancelVersion, selectRecoverySelectionVersions } from './recoveries.repository.ts'
 
 export async function cancellationVersion(client: PoolClient, runId: string): Promise<string> {
@@ -23,7 +24,7 @@ export async function selectionRevoked(
   }
   const selected = await selectRecoverySelectionVersions(client, runId, recoveryIds)
   if (selected.length !== recoveryIds.length) {
-    throw new Error('manual_dispatch_binding_mismatch')
+    throw new DecodeError('manual_dispatch_binding_mismatch')
   }
   return selected.some((row) => row.version !== current)
 }

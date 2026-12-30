@@ -5,7 +5,7 @@ import {
   type OperatorIssueDto,
   type OperatorReviewDto,
 } from '@invimport/contracts'
-import { canonicalRecord } from '@invimport/contracts/json'
+import { canonicalRecord, DecodeError } from '@invimport/contracts/json'
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import { fail } from '#/capture/model.ts'
 import {
@@ -117,7 +117,7 @@ function retiredLots(snapshot: CaptureSnapshotDto, context: CaptureReviewContext
   return context.retired.map((record) => {
     const lot = snapshot.lots.find((value) => value.id === record.lotId)
     if (!lot) {
-      throw new Error('capture_retired_lot_missing')
+      throw new DecodeError('capture_retired_lot_missing')
     }
     return {
       lot_id: record.lotId,

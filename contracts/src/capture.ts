@@ -268,7 +268,13 @@ export const CaptureSummary = object({
   updated_at: Type.String(),
 })
 export const InboxList = object({
-  batches: Type.Array(object({ ...CaptureSummary.properties, workflow: InboxWorkflow })),
+  batches: Type.Array(
+    object({
+      ...CaptureSummary.properties,
+      /** Null when the batch's saved records can't be read. */
+      workflow: Type.Union([InboxWorkflow, Type.Null()]),
+    }),
+  ),
   truncated: Type.Boolean(),
 })
 export const CaptureList = object({

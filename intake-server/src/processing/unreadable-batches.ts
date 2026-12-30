@@ -5,8 +5,10 @@ import { keyedFailureRun } from '#/events/failure-run.ts'
 /** The refusals that mean a batch's own stored records are inconsistent or over a limit. */
 const UNREADABLE_CODES: ReadonlySet<string> = new Set([
   'capture_capacity',
+  'media_input_capacity',
   'native_source_binding_invalid',
   'noncanonical_retained_input',
+  'operator_review_capacity',
   'processing_capacity',
   'processing_media_binding_invalid',
   'retained_message_binding_invalid',
