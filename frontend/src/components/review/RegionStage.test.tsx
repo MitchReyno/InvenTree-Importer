@@ -148,7 +148,7 @@ it.each([
   expect(moved).toEqual(
     open === 'Add a region'
       ? { change }
-      : { problem: expect.stringMatching(/^Its region changed since you opened it/) },
+      : { problem: expect.stringMatching(/^The region changed since you began editing/) },
   )
 })
 

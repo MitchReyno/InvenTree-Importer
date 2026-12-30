@@ -28,21 +28,21 @@ test('an edit is planned again while what it replaces is as it was', () => {
 
 test('a changed value is told once, and again only when it changes again', () => {
   const plan = plans()
-  expect(plan({ label: 'A' }, { label: 'B' })).toEqual(problem(/^Its label changed/))
-  expect(plan({ label: 'A' }, { label: 'C' })).toEqual(problem(/^Its label changed/))
+  expect(plan({ label: 'A' }, { label: 'B' })).toEqual(problem(/^The label changed/))
+  expect(plan({ label: 'A' }, { label: 'C' })).toEqual(problem(/^The label changed/))
   expect(plan({ label: 'A' }, { label: 'C' })).toEqual({ change })
 })
 
 test('what was told about an earlier edit says nothing of the next', () => {
   const plan = plans()
   plan({ label: 'A' }, { label: 'B' })
-  expect(plan({ label: 'C' }, { label: 'B' })).toEqual(problem(/^Its label changed/))
+  expect(plan({ label: 'C' }, { label: 'B' })).toEqual(problem(/^The label changed/))
 })
 
 test('every changed value is named, and one that is gone says so', () => {
   const plan = plans()
   expect(plan({ label: 'A', quantity: '1' }, { label: 'B', quantity: '2' })).toEqual(
-    problem(/^Its label and quantity changed/),
+    problem(/^The label and quantity changed/),
   )
   expect(plan({ label: 'A' }, null)).toEqual(problem(/no longer in the batch/))
 })

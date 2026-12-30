@@ -172,7 +172,7 @@ test('a value typed over one changed since says so, and replaces it on the next 
   }))
   await page.readAgain('manual')
   await save()
-  expect(await screen.findByText(/Its quantity changed since you opened it/)).toBeVisible()
+  expect(await screen.findByText(/The quantity changed since you began editing/)).toBeVisible()
   expect(page.saved().lots[0].quantity).toEqual({ mode: 'set', value: '25' })
   expect(quantity).toHaveValue('40')
 
@@ -185,7 +185,7 @@ test('a value typed for a lot split since is kept, and says the lot is gone', as
   page.splits(a)
   await page.readAgain('manual')
   await save()
-  expect(await screen.findByText(/It is no longer in the batch/)).toBeVisible()
+  expect(await screen.findByText(/no longer in the batch/)).toBeVisible()
   expect(quantity).toHaveValue('40')
 })
 

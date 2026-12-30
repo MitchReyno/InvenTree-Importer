@@ -6,7 +6,7 @@ import type { Replan, Snapshot } from './types'
 /** What an edit replaces, by the name the operator knows each part by. */
 export type Replaced = Record<string, unknown>
 
-const GONE = 'It is no longer in the batch. Discard your changes to see what is.'
+const GONE = 'What you edited is no longer in the batch. Discard your changes to see what is.'
 
 const same = (left: unknown, right: unknown) => hashKey([left ?? null]) === hashKey([right ?? null])
 
@@ -41,7 +41,7 @@ export function useReplan() {
       if (moved.length) {
         told.current = { over, now }
         return {
-          problem: `Its ${moved.join(' and ')} changed since you opened it. Save again to replace that, or discard your changes to see it.`,
+          problem: `The ${moved.join(' and ')} changed since you began editing. Save again to replace that, or discard your changes to see it.`,
         }
       }
       try {

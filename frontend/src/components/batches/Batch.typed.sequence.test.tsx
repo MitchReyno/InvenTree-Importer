@@ -265,7 +265,7 @@ async function sequence(seed: number, seen: Record<string, number>) {
       fireEvent.click(save!)
       await settle()
       await settle()
-      if (screen.queryByText(/changed since you opened it/)) {
+      if (screen.queryByText(/changed since you began editing/)) {
         known.push(lastRead)
         seen.told = (seen.told ?? 0) + 1
       }
