@@ -6,9 +6,9 @@
 
 ## Goals and constraints
 
-- "Refused" means nothing was saved, whichever module found the problem.
-- Never say "nothing was saved" where it isn't certain. When in doubt the answer stays 500, which the browser reads as unknown.
-- Damaged stored data always reaches the log.
+- "Refused" means that this attempt saved nothing, whichever module found the problem.
+- Never say more than the server knows. It knows what became of this attempt, and of an earlier send with the same key. It doesn't know what an earlier click did.
+- Damaged stored data that a request meets always reaches the log.
 - A new refusal needs no edit to any handler.
 
 ## Decisions and alternatives
@@ -40,56 +40,47 @@ Rejected: putting the recovery on the error. The same `revision_conflict` is wor
 An error can say that stored data is damaged: a record contradicts another, doesn't match its digest, or is gone. `isStoredDataFault(error)` in `errors/stored-data-fault.ts` is true for:
 
 - an `IntakeError` marked `damaged`;
-- a `DecodeError`, which `verifyBytes`, `decodeStored` and the stored-record checks throw, except `InvalidContract`.
+- a `DecodeError`, which `verifyBytes`, `decodeStored`, `validate` and the stored-record checks throw.
 
 `failDamaged(code)`, beside each module's `fail`, throws the module's own error with the mark. These codes use it: `retained_preparation_corrupt`, `retained_message_binding_invalid`, `retained_proposal_binding_invalid`, `retained_question_binding_invalid`, `retained_question_figure_missing`, `processing_input_page_corrupt`, `processing_input_page_missing`, `processing_media_binding_invalid`, `native_source_binding_invalid`, `noncanonical_retained_input`, and `run_authority_missing` in `approve-preparation.service.ts`. The plain errors `run_authority_missing` and `original_source_authority_missing` in `execution/` become a marked `IntakeError` with the same message.
 
 `retained_evidence_required` is not one of them. It says that a lot has no photo, document or note yet.
 
-`InvalidContract` extends `DecodeError` in `contracts/`, and `validate` throws it. `validate` also checks what the server is about to write or answer, where a failure is our own defect or a size limit, not damaged data. A stored value that fails it is read through `decodeStored`, which PR-B makes rethrow it as a plain `DecodeError`.
-
 A marked error keeps its class, so every `catch` that looks for `ProcessingError` or `CaptureError` works as before: `optional` in `records/reader.service.ts`, `waitingInputBlocker`, the lot claim, Match's `refused`, and the agent tools. Rejected: a class of its own. Records would then answer 500 for a whole batch because Processing has one damaged record, where today it opens without it.
 
 `unreadable-batches.ts` uses the predicate in place of its list, and keeps the two codes that are limits and not damage: `capture_capacity` and `processing_capacity`. PR-B names any code the predicate adds in `notes.md`.
 
-### A command says when nothing can have been saved
+Records' `optional` absorbs a damaged Processing record without a word today. It logs one now, as the [logging spec](../../specs/server-logging/spec.md) asks of work that goes on without something.
 
-A damaged-data fault on a route answers 500, unless the command has shown that nothing was saved. `idempotent` passes its work a function, `unsaved()`. The command calls it once it has ruled out an earlier acceptance of what the operator asked for. A fault after that call becomes a `StoredDataRefusal`, a `Refusal` with status 409 and code `stored_data_damaged` whose cause is the fault. The caller's transaction rolls back, so nothing is saved.
+### A refusal speaks for this attempt only
 
-A command that forgets the call answers 500, which is never untrue. That is why the command makes the call and `idempotent` doesn't assume it: approving, starting and answering a question each look for an earlier acceptance in their work.
+`idempotent` looks for an earlier send with the same key, does the work, and keeps the receipt. When the work throws, no earlier send had this key, and the caller's transaction rolls back. So **this attempt saved nothing**, always. There a damaged-data fault becomes a `StoredDataRefusal`: a `Refusal` with status 409 and code `stored_data_damaged`, whose cause is the fault.
 
-| Command                                                                    | Calls `unsaved()`                                                                                                                                                                                                                     |
-| -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Approve                                                                    | First, when no approval of this preparation exists. The lookup by its ID moves ahead of reading the preparation. A preparation damaged before its approval can't have been approved, and one approved at the same moment was readable |
-| Start                                                                      | After taking the dispatch lock, when the run has no dispatch                                                                                                                                                                          |
-| Cancel, recover, attach or stop files                                      | After the run's revision matches the one the page sent, since an earlier acceptance would have raised it. A run too damaged to read answers 500                                                                                       |
-| Answer a question                                                          | After the lookup of a retained answer finds none                                                                                                                                                                                      |
-| Prepare                                                                    | At the start of its first step. Nothing is ever approved or sent by preparing                                                                                                                                                         |
-| Commands whose page keeps the key on resend                                | At the start, because the key lookup is then the whole question                                                                                                                                                                       |
-| Credential commands, and the second `idempotent` of a preparation's replay | Never                                                                                                                                                                                                                                 |
+An earlier click is another matter. Review makes a new key for each one, so an approval may exist from a click whose reply was lost. The server doesn't try to prove otherwise. The answer says what is certain, and the message sends the operator to check the rest. Every other refusal already works this way.
 
-PR-B lists every caller, with how its page makes keys, in `notes.md`, and puts each in one of these rows. A caller that fits none doesn't call it.
+| Where the fault is found                                   | Answer                                                |
+| ---------------------------------------------------------- | ----------------------------------------------------- |
+| In the command's work, inside `idempotent`                 | 409 `stored_data_damaged`, logged as `request_failed` |
+| In the stored receipt of an earlier send, which was saved  | 500, logged                                           |
+| Before the lookup, such as `startAccepted` loading the run | 500, logged                                           |
+| In a later step of a preparation, or its replay            | 500, logged                                           |
+| In a read, or a command that keeps no receipt              | 500, logged                                           |
 
-So a fault answers:
+Three callers have already done something when they reach `idempotent`: the two credential commands that act in the VM, and the second call in a preparation's replay. They pass `afterEffect: true`, and their faults go through unchanged. So does `releaseCredential`, because `credentialReceipt` answers for all three commands.
 
-| Where the fault is found                                      | Answer                                                |
-| ------------------------------------------------------------- | ----------------------------------------------------- |
-| After `unsaved()`                                             | 409 `stored_data_damaged`, logged as `request_failed` |
-| In a stored receipt, before `unsaved()`, or before the lookup | 500, logged                                           |
-| In a later step of a preparation, or its replay               | 500, logged                                           |
-| In a read, or a command that keeps no receipt                 | 500, logged                                           |
-
-`answerRefusals` hands a marked error to the root handler, which answers it 500 and logs it whatever its status. It logs a `StoredDataRefusal` as `request_failed` before answering. The code is fixed, because a `DecodeError` can carry any text. The log record keeps the original code, message and stack.
+`answerRefusals` hands a damaged-data fault to the root handler. That handler (`api/server.ts`) asks `isStoredDataFault` before it looks at the error's status, and answers 500 and logs it. Otherwise it would trust a marked error's 409 and log nothing. `answerRefusals` logs a `StoredDataRefusal` as `request_failed` itself. The code is fixed, because a `DecodeError` can carry any text. The log record keeps the original code, message and stack.
 
 Rejected:
 
-- **409 for every fault, as Review does now.** It is untrue whenever an earlier send was saved.
+- **409 for every fault, as Review does now.** It is untrue of a resend whose first send was saved.
 - **500 for every fault, as [#1214](https://github.com/MitchReyno/InvenTree-Importer/issues/1214) first said.** The browser offers a retry that can't work until the data is repaired.
-- **`idempotent` deciding alone.** It knows the key and not what was asked, so it would say "nothing was saved" of a preparation that was approved a click earlier.
+- **Saying "nothing was saved", and having each command prove it.** Earlier drafts did this. Each command needed its own check for an earlier acceptance, in the right place in its lock order, and two reviews found commands where the check was wrong or impossible.
 
 ### The browser says what to do
 
-`stored_data_damaged` gets a message in `REJECTION_MESSAGES`: "Saved data this needs is damaged, so nothing was saved. Trying again won't help; the server's log says what is wrong." Review's `commandMessage` and Processing's `processingCommandRefusal` keep maps of their own, so each uses that message for this code. Otherwise Review would send the operator to "inspect current review", and Processing would end with "before trying again". An older tab shows its general refusal, which is still true.
+`stored_data_damaged` gets a message in `REJECTION_MESSAGES`: "This needs saved data that can't be read, so this attempt saved nothing. Trying again won't help until it is repaired; the server's log says what is wrong. If an earlier attempt got no answer, check whether it was saved."
+
+Review's `commandMessage` and Processing's `processingCommandRefusal` keep maps of their own, so each uses that message for this code. Otherwise Review would send the operator to "inspect current review", and Processing would end with "so nothing was changed". An older tab shows its general refusal.
 
 `classifyFailure` needs no change: a 409 is a definite refusal, and a resend with the same key after a lost reply settles as one, because `idempotent` serialises the sends.
 
@@ -97,14 +88,14 @@ Rejected:
 
 No state is added. These answers change:
 
-| Request                                                                                  | Today                                                       | After                             |
-| ---------------------------------------------------------------------------------------- | ----------------------------------------------------------- | --------------------------------- |
-| One module's refusal raised on another's route                                           | Its status with code `invalid_request`, not logged          | Its own status and code           |
-| `payload_conflict` on a route that doesn't know its class                                | 500, logged                                                 | 409 `payload_conflict`            |
-| A command that meets damaged data after `unsaved()`                                      | 409 with a code of its own, not logged; 500 for some checks | 409 `stored_data_damaged`, logged |
-| A command that meets it before, including a resend or a second approval of a damaged run | The same                                                    | 500, logged                       |
-| A preparation's later steps and its replay                                               | The same                                                    | 500, logged                       |
-| A read that meets damaged data                                                           | The same                                                    | 500, logged                       |
+| Request                                                                       | Today                                                       | After                             |
+| ----------------------------------------------------------------------------- | ----------------------------------------------------------- | --------------------------------- |
+| One module's refusal raised on another's route                                | Its status with code `invalid_request`, not logged          | Its own status and code           |
+| `payload_conflict` on a route that doesn't know its class                     | 500, logged                                                 | 409 `payload_conflict`            |
+| A command whose work meets damaged data                                       | 409 with a code of its own, not logged; 500 for some checks | 409 `stored_data_damaged`, logged |
+| A command that meets it before its work, or in the receipt of an earlier send | The same                                                    | 500, logged                       |
+| A preparation's later steps and its replay                                    | The same                                                    | 500, logged                       |
+| A read that meets damaged data                                                | The same                                                    | 500, logged                       |
 
 Two assertions in `review/manual.integration.test.ts` change on purpose: the 409 for the replay of a damaged preparation, and the code of the refused approval.
 
@@ -112,9 +103,9 @@ Every other refusal keeps its status, code, message and recovery.
 
 ## Verification strategy
 
-- **Unit:** `Refusal`'s fields; `answerRefusals` for a refusal, a foreign error, a 4xx Fastify answers itself, a marked error and a logged `StoredDataRefusal`; `isStoredDataFault` for each kind, with `InvalidContract` and `retained_evidence_required` as controls; `idempotent` for a fault in the receipt, before `unsaved()` and after it.
+- **Unit:** `Refusal`'s fields; `answerRefusals` for a refusal, a foreign error, a 4xx Fastify answers itself, a marked error and a logged `StoredDataRefusal`; `isStoredDataFault` for each kind, with `retained_evidence_required` as a control; the root handler for a marked error with a 4xx status; `idempotent` for a fault in the receipt, in the work, and in the work with `afterEffect`.
 - **Characterization, before any handler moves:** for each of the ten route modules, one refusal it knows, with its whole body. These pass on the old code and stay unchanged.
-- **Integration, through the assembled app on PostgreSQL:** damage a stored preparation and approve it. Approve another, damage its run, and approve again with a new key. Do the same for starting a run and answering a question. Damage the receipt of a saved command and resend it. Each time check the status, the code, what was written and the log. Raise a Processing refusal on a Capture route. Open Records for a batch with a damaged Processing record.
+- **Integration, through the assembled app on PostgreSQL:** damage a stored preparation and approve it. Damage the receipt of a saved command and resend it. Each time check the status, the code, what was written and the log. Raise a Processing refusal on a Capture route. Open Records for a batch with a damaged Processing record, which opens and logs it.
 - **Frontend:** the message on Review and on Processing.
 - **Policy:** no route module calls `setErrorHandler` without `answerRefusals` (PR-A), and none reads `error.message` (PR-B, once `safeCodes` has gone).
 
@@ -132,6 +123,6 @@ No migration, and no stored shape changes. Each PR can be reverted alone, PR-B f
 
 ## Risks and open decisions
 
-- **A command that calls `unsaved()` too early** would say "nothing was saved" of something that was. Each command with a check of its own has a test that saves it first, damages what it reads, and asks again with a new key.
-- **A caller that commits or acts before `idempotent`.** On 2026-12-30 there were 22 calls in 16 files. Preparation commits between steps, the credential commands act in the VM, and fetching a datasheet asks another server between two of them. That fetch saves nothing, and its second call looks again. The rest do everything in one transaction, and none runs outside HTTP.
+- **A new caller that has already committed or acted when it reaches `idempotent`** would say "this attempt saved nothing" untruly unless it passes `afterEffect`. On 2026-12-30 there were 22 calls in 16 files, and the three named above are the only ones. Fetching a datasheet asks another server between two calls, which saves nothing. None runs outside HTTP. The comment on `idempotent` states the rule.
+- **`validate` also checks what the server is about to write or answer.** A failure there is our defect or a size limit, and would be called unreadable data. Nothing is saved and a retry can't help, so the answer is still useful, and the log names the check. Review found no operator action that reaches it. Rejected: leaving `validate` out of the predicate. Many stored values are validated directly, and a batch with one would stop being left out of wider reads.
 - **A read that answered 409 now answers 500.** PR-B checks how each page shows it.

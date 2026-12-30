@@ -13,19 +13,19 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 ## Task map and dependencies
 
-| Task | Type             | Outcome                                                         | Prerequisites         |
-| ---- | ---------------- | --------------------------------------------------------------- | --------------------- |
-| 1    | Improvement      | One class says "refused" and one function answers it            | None                  |
-| 2    | Improvement      | Damaged data is logged, and refused only when nothing was saved | 1                     |
-| 3    | Sync and archive | Specs synced and change archived                                | Every other PR merged |
+| Task | Type             | Outcome                                              | Prerequisites         |
+| ---- | ---------------- | ---------------------------------------------------- | --------------------- |
+| 1    | Improvement      | One class says "refused" and one function answers it | None                  |
+| 2    | Improvement      | Damaged data is logged, and refused for this attempt | 1                     |
+| 3    | Sync and archive | Specs synced and change archived                     | Every other PR merged |
 
 ## PR delivery map
 
-| Bundle | Outcome and included work                                  | Task/checklist coverage | Why this boundary is sensible                                                     | Prerequisites and merge order | Base, branch and subject                                                                                     | Verification and merge gates                                         |
-| ------ | ---------------------------------------------------------- | ----------------------- | --------------------------------------------------------------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------- |
-| PR-A   | `Refusal`, `answerRefusals`, and every handler moved to it | Task 1                  | Mostly a move: only refusals raised on another module's route change their answer | None                          | Base `main`; subject `refactor(answer-refusals-once): answer every refusal in one place`                     | Owning checks, independent review, CI green                          |
-| PR-B   | The damage mark, `unsaved()`, and the log record           | Task 2                  | Changes what an operator is told about an outcome, so it is reviewed on its own   | PR-A                          | Base `main`; subject `fix(answer-refusals-once): log damaged data and refuse it only when nothing was saved` | Owning checks, independent review, CI green                          |
-| PR-Z   | Sync the delta specs and archive the change                | Task 3                  | Closes the change                                                                 | PR-A and PR-B                 | Base `main`; subject `docs(answer-refusals-once): sync specs and archive`                                    | Overlap check, strict validation, no unchecked box, review, CI green |
+| Bundle | Outcome and included work                                     | Task/checklist coverage | Why this boundary is sensible                                                     | Prerequisites and merge order | Base, branch and subject                                                                   | Verification and merge gates                                         |
+| ------ | ------------------------------------------------------------- | ----------------------- | --------------------------------------------------------------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------ | -------------------------------------------------------------------- |
+| PR-A   | `Refusal`, `answerRefusals`, and every handler moved to it    | Task 1                  | Mostly a move: only refusals raised on another module's route change their answer | None                          | Base `main`; subject `refactor(answer-refusals-once): answer every refusal in one place`   | Owning checks, independent review, CI green                          |
+| PR-B   | The damage mark, the rule in `idempotent`, and the log record | Task 2                  | Changes what an operator is told about an outcome, so it is reviewed on its own   | PR-A                          | Base `main`; subject `fix(answer-refusals-once): log damaged data and refuse this attempt` | Owning checks, independent review, CI green                          |
+| PR-Z   | Sync the delta specs and archive the change                   | Task 3                  | Closes the change                                                                 | PR-A and PR-B                 | Base `main`; subject `docs(answer-refusals-once): sync specs and archive`                  | Overlap check, strict validation, no unchecked box, review, CI green |
 
 Branch names follow the repository convention, or the branch a hosted session is assigned.
 
@@ -61,31 +61,31 @@ Branch names follow the repository convention, or the branch a hosted session is
 
 - [ ] 1.7 Run the owning checks.
 
-## 2. Log damaged data, and refuse it only when nothing was saved
+## 2. Log damaged data, and refuse this attempt
 
 - PR delivery: PR-B.
 
-- Outcome: every fault in stored data reaches the log, and "nothing was saved" is said only where it is certain.
+- Outcome: every fault in stored data reaches the log, and "this attempt saved nothing" is said only where it is certain.
 
-- Scope and approach: `errors/stored-data-fault.ts`, `idempotent` and its callers, the throw sites in `execution/`, `review/`, `processing/` and `capture/`, `answerRefusals`, `unreadable-batches.ts`, `InvalidContract` in `contracts/`, and the message in the three frontend files that [proposal.md](proposal.md#impact-and-dependencies) names.
+- Scope and approach: `errors/stored-data-fault.ts`, `idempotent`, the root handler in `api/server.ts`, Records' `optional`, the throw sites in `execution/`, `review/`, `processing/` and `capture/`, `answerRefusals`, `unreadable-batches.ts`, and the message in the three frontend files that [proposal.md](proposal.md#impact-and-dependencies) names.
 
 - Prerequisites: PR-A merged.
 
-- Acceptance: "Damaged stored data is refused only when nothing was saved" and the amended logging requirement.
+- Acceptance: the two requirements on damaged stored data in [command-refusals](specs/command-refusals/spec.md), and the amended logging requirement.
 
 - TDD approach: RED with the resend whose receipt is damaged, which answers 409 today, and the first approval of a damaged plan, which isn't logged today.
 
 - Verification: as task 1, with `manual.integration.test.ts`, `server.web-logging.integration.test.ts` and the frontend's checks.
 
-- Risks and decisions: a command that calls `unsaved()` too early ([design.md](design.md#risks-and-open-decisions)).
+- Risks and decisions: a caller that has already saved or done something ([design.md](design.md#risks-and-open-decisions)).
 
-- [ ] 2.1 List every caller of `idempotent` in `notes.md`: what commits or acts before it, how its page makes keys, whether its work looks for an earlier acceptance, and its row in the design's table.
+- [ ] 2.1 List every caller of `idempotent` in `notes.md`, with what it commits or does before the call. Pass `afterEffect` for each that does, and for `releaseCredential`.
 
-- [ ] 2.2 RED: add the unit and integration cases of both tables in [design.md](design.md#a-command-says-when-nothing-can-have-been-saved), with a second send under a new key for each command that has a check of its own.
+- [ ] 2.2 RED: add a unit or integration case for each row of the table in [design.md](design.md#a-refusal-speaks-for-this-attempt-only).
 
-- [ ] 2.3 GREEN: add the mark, the predicate, `InvalidContract`, `unsaved()` and the log record. Move Approve's lookup ahead of reading the preparation.
+- [ ] 2.3 GREEN: add the mark, the predicate, the rule in `idempotent`, the root handler's check and the log record.
 
-- [ ] 2.4 Check every `instanceof ProcessingError`, `CaptureError` and `DecodeError` in `src` against the mark, then mark the throw sites. Remove `safeCodes`, add the policy test for `error.message`, and use the predicate in `unreadable-batches.ts`.
+- [ ] 2.4 Check every `instanceof ProcessingError`, `CaptureError` and `DecodeError` in `src` against the mark, then mark the throw sites. Remove `safeCodes`, add the policy test for `error.message`, use the predicate in `unreadable-batches.ts`, and log what `optional` absorbs.
 
 - [ ] 2.5 Add the browser's message on all three paths, and check how each page shows a read that answers 500.
 

@@ -22,14 +22,14 @@ When a command or read is refused, the API SHALL answer with the refusal's own s
 - **WHEN** a command is sent with it on any route that takes a key
 - **THEN** the answer is 409 `payload_conflict`
 
-### Requirement: Damaged stored data is refused only when nothing was saved
+### Requirement: A command that meets damaged stored data says what became of this attempt
 
-When a command that keeps a receipt under its key finds stored data it can't trust, it SHALL save nothing. If it has ruled out that what it asks for was already accepted, under this key or another, the API SHALL answer 409 `stored_data_damaged`. Otherwise it SHALL answer 500 `internal_error`. Credential commands keep answers of their own.
+When the work of a command that keeps a receipt under its key finds stored data it can't trust, the attempt SHALL save nothing and the API SHALL answer 409 `stored_data_damaged`. When the damage is in the receipt of an earlier send, is found before that receipt is looked for, or is found after the command has saved or done something, the API SHALL answer 500 `internal_error`. Credential commands keep answers of their own.
 
 #### Scenario: Approving a damaged preparation
 
 - **GIVEN** a preparation whose stored plan no longer matches its digest
-- **WHEN** the operator approves it for the first time
+- **WHEN** the operator approves it
 - **THEN** the answer is 409 `stored_data_damaged`, and no approval or run exists
 
 #### Scenario: Resending a saved command whose receipt is damaged
@@ -38,13 +38,7 @@ When a command that keeps a receipt under its key finds stored data it can't tru
 - **WHEN** the same command is sent again with its key
 - **THEN** the answer is 500 `internal_error`, because the command was saved
 
-#### Scenario: Approving again with a new key
-
-- **GIVEN** a preparation that was approved, whose reply was lost, and whose run is damaged
-- **WHEN** the operator approves it again, which sends a new key
-- **THEN** the answer is 500 `internal_error`, because the approval exists
-
-#### Scenario: A fault found before the earlier send is looked for
+#### Scenario: A fault found before the receipt is looked for
 
 - **GIVEN** a run whose stored plan is damaged, and sign-in mode, where starting a run reads it before looking for an earlier send
 - **WHEN** the operator starts the run
@@ -53,8 +47,8 @@ When a command that keeps a receipt under its key finds stored data it can't tru
 #### Scenario: What the operator reads
 
 - **GIVEN** a command answered with `stored_data_damaged`
-- **WHEN** the page shows the failure
-- **THEN** it says that nothing was saved and that trying again won't help, on Review and Processing as elsewhere
+- **WHEN** Review, Processing or another page shows the failure
+- **THEN** it says that this attempt saved nothing, that trying again won't help until the data is repaired, and that an earlier attempt that got no answer may have been saved
 
 ### Requirement: A read that meets damaged stored data fails as a server error
 
@@ -70,4 +64,4 @@ A read that finds stored data it can't trust SHALL answer 500 `internal_error`, 
 
 - **GIVEN** a batch with one damaged Processing record
 - **WHEN** the operator opens Records
-- **THEN** Records opens without what Processing would add, as it does when Processing can't be read
+- **THEN** Records opens without what Processing would add, and the log names the fault

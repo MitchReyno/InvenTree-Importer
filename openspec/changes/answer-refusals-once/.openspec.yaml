@@ -1,7 +1,7 @@
 schema: bench-intake
 created: 2026-12-30
 x-planning:
-  # Sizing: M — one base class, one mapper and eight route handlers, then one rule
+  # Sizing: M — one base class, one mapper and seven route handlers, then one rule
   # in the command helper and about 65 throw sites, in two PRs plus the archive.
   type: Improvement
   priority: Medium
@@ -12,4 +12,4 @@ x-planning:
     code behind another module's route answers as a server fault, and damaged stored
     data is hidden behind an ordinary 409 that is never logged. Answer every
     refusal in one place, and log damaged data while still telling the operator
-    that nothing was saved.
+    that this attempt saved nothing.
