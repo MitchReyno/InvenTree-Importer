@@ -9,7 +9,7 @@ import {
   valueReason,
   valueRef,
 } from '@invimport/contracts'
-import { checked, nextCapture, testId } from '@invimport/contracts/testing'
+import { checked, examineIdentity, nextCapture, testId } from '@invimport/contracts/testing'
 import { assert, describe, expect, test } from 'vitest'
 import { sha256 } from '#/digest.ts'
 import { briefDigest, briefPages } from '#/processing/brief/brief-pages.service.ts'
@@ -27,6 +27,8 @@ import type { SessionDriverContext } from './session-runner.service.ts'
 import { syntheticTurn, type SyntheticResult } from './synthetic-turn.ts'
 
 const [LOT, OTHER] = [testId('1', 1), testId('1', 2)]
+/** Examine's identity of the lot, which names nothing to search by, and Research's amendment. */
+const EXAMINED = testId('6', 1)
 const PIN = testId('8', 1)
 const PHOTO = originalVersion(1)
 const PAGE = { page: 1, width: 400, height: 200 }
@@ -66,7 +68,12 @@ function manifest({
   stage = 'research',
 }: { lot?: string; mode?: string; note?: string | null; photo?: boolean; stage?: string } = {}) {
   const identify = mode === 'identify'
-  const { bytes, digest } = lotInput(lot, undefined, undefined, identify ? [] : [PIN])
+  const { bytes, digest } = lotInput(
+    lot,
+    undefined,
+    undefined,
+    identify ? [EXAMINED] : [EXAMINED, PIN],
+  )
   const input = decodeSessionInput(bytes, digest) as Extract<
     ProcessingInputV7Dto,
     { match: unknown }
@@ -239,14 +246,14 @@ describe('synthetic-turn', () => {
         ...lot,
         ...(identify
           ? {
-              identity: { kind: 'operator', revision: '1' },
+              identity: { kind: 'examine', proposal_id: EXAMINED },
               state: 'identifying',
               keys: [],
               searchable: false,
               waits: ['images'],
             }
           : {
-              identity: { kind: 'operator', revision: '1', amendments: [PIN] },
+              identity: { kind: 'examine', proposal_id: EXAMINED, amendments: [PIN] },
               state: 'clear',
               keys: [{ kind: 'mpn', ...NAMED }],
               searchable: true,
@@ -260,6 +267,43 @@ describe('synthetic-turn', () => {
             }),
       })
     }
+
+    /** What Examine read in the lot's photo. */
+    const seen = {
+      id: testId('5', 1),
+      evidence_version_id: PHOTO.versionId,
+      page: 1,
+      region: {
+        kind: 'pixels' as const,
+        x: 0,
+        y: 0,
+        width: 100,
+        height: 100,
+        source_width: PAGE.width,
+        source_height: PAGE.height,
+      },
+      readings: { markings: ['LOT 7'] },
+      visible_count: null,
+      supersedes_observation_id: null,
+      origin: 'agent' as const,
+      agent_session_id: null,
+      operator_edited: false,
+      lot_id: LOT,
+      suggested_lot_ids: [],
+      status: 'active' as const,
+      revision: '1',
+    }
+    const examined = examineIdentity({
+      subject_id: LOT,
+      summary: 'A bag with no part number on it.',
+      sources: [CITED],
+      relies_on: {
+        fields: ['identity'],
+        sources: [CITED, { kind: 'observation_set', lot_id: LOT, version: '1' }],
+      },
+      markings: [{ observation_id: seen.id, text: ['LOT 7'] }],
+      candidates: [],
+    })
 
     /** Research's amendment that named the lot, from its note. */
     const amendment = (sealed: ReturnType<typeof manifest>) => {
@@ -296,6 +340,8 @@ describe('synthetic-turn', () => {
       before.id = sealed.batch_id
       before.actor_id = sealed.notes[0]!.actor_id
       before.lots[0]!.id = LOT
+      before.lots[0]!.evidence_observation_ids = [seen.id]
+      before.evidence_observations = [seen]
       before.updated_at = '2026-11-01T00:00:00.000Z'
       before.notes[0] = {
         ...before.notes[0]!,
@@ -317,7 +363,7 @@ describe('synthetic-turn', () => {
         {
           stage: 'research',
           lotId: LOT,
-          versions: [],
+          versions: [PHOTO],
           mediaContext: { groups: [], evidenceNotes: [] },
           pinnedProposalIds: sealed.pinned_proposal_ids,
           web: { public_pages: false, prefer_datasheets: false },
@@ -330,9 +376,10 @@ describe('synthetic-turn', () => {
           unkeptCorrections: new Set(),
           reexamineReasons: [],
           labels: new Map(),
-          identities: identify
-            ? []
-            : [{ proposalId: PIN, stale: false, proposal: amendment(sealed) }],
+          identities: [
+            { proposalId: EXAMINED, stale: false, proposal: examined },
+            ...(identify ? [] : [{ proposalId: PIN, stale: false, proposal: amendment(sealed) }]),
+          ],
           values: { kind: 'values', lot_id: LOT, values } as BriefValuesEntry,
           matches: [matchOf(identify)],
           dropped: [],
@@ -360,7 +407,7 @@ describe('synthetic-turn', () => {
     }
 
     test('suggests one tag when the batch asked for some, as InvenTree spells it', async () => {
-      const input = manifest()
+      const input = manifest({ photo: true })
       const asked = {
         ...input,
         notes: [...input.notes, autoTagsNote(input.batch_id)],
@@ -454,6 +501,7 @@ describe('synthetic-turn', () => {
           sources: [
             note,
             CITED,
+            { kind: 'proposal', proposal_id: EXAMINED },
             { kind: 'proposal', proposal_id: PIN },
             { kind: 'inbox_item', inbox_item_id: testId('7', 1) },
           ],
@@ -471,7 +519,7 @@ describe('synthetic-turn', () => {
         ).relies_on
 
       test('is named by the reference its brief gives, and the new one once it has changed', async () => {
-        const input = manifest()
+        const input = manifest({ photo: true })
         const published = testId('9', 1)
         const first = tools({
           read_lot: () => brief(input, SEALED),
@@ -513,7 +561,7 @@ describe('synthetic-turn', () => {
       })
 
       test('that changed since the read is read again once', async () => {
-        const input = manifest()
+        const input = manifest({ photo: true })
         const quantities = [SEALED, '25']
         const replies = [{ ok: false, error: 'stale' }, { ok: true }]
         const { call, given } = tools({
@@ -530,7 +578,7 @@ describe('synthetic-turn', () => {
       test('is left out where the brief gives no values, and of an amendment', async () => {
         const without = tools()
         await turn(manifest(), without.call)
-        const amended = manifest({ mode: 'identify' })
+        const amended = manifest({ mode: 'identify', photo: true })
         const identify = tools({ read_lot: () => brief(amended, SEALED) })
         await turn(amended, identify.call)
         for (const { proposal } of [without, identify]) {

@@ -78,6 +78,8 @@ With Auto tags on, Research suggests tags for each new Part and the operator add
 
 - **2026-12-30T19:55+11:00, archive review on 618aefab9 (Codex):** 2 blocking, 3 not. Two requirements said more than the merged code does, and are corrected in the deltas and the main specs: Research may suggest no tags, and all can be added at once only when the Part has room. The other three are the synthetic briefs again. The shared rule is that a brief and the input it goes with come from one outcome, so the test now builds both from the server's own helpers.
 
+- **2026-12-30T20:06+11:00, archive review on 7d3812de1, that commit alone (Codex):** 1 blocking, in the test: a lot is identified by Research only when Examine named nothing to search by, and the brief gave it an operator's identity. Its briefs now have Examine's identity from the lot's photo, with Research's amendment on top once the lot is named.
+
 ## Open items
 
 - \#1680, pre-existing: an accepted Part name reads as the operator's once the Research that gave it is stale.
