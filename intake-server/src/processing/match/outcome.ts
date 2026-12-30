@@ -314,11 +314,13 @@ export function nextStep(result: MatchResult, standing: MatchStanding): MatchSte
   const shown = questionCoveredOf(result)
 
   const asking = (questionKind: MatchQuestionKindDto): MatchStep => {
-    // Kept only for the identity and key set it was asked for; under another it is asked anew.
+    // Kept only for the identity, key set and Capture binding it was asked for, as an answer is
+    // taken only for those; under others it is asked anew.
     if (
       standing.openQuestion?.kind === questionKind &&
       standing.openQuestion.covered === shown &&
-      standing.openQuestion.pinned !== false
+      standing.openQuestion.pinned !== false &&
+      standing.openQuestion.bindingCurrent !== false
     ) {
       return { kind: 'keep_question' }
     }

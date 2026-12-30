@@ -33,7 +33,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Outcome: whatever makes Match refuse an answer also gets the lot a new search, once.
 
-- Scope and approach: `intake-server/src/processing/match/`, as DA-1 to DA-3 say.
+- Scope and approach: `intake-server/src/processing/match/`, as DA-1 to DA-4 say.
 
 - Prerequisites: None.
 
@@ -63,7 +63,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Outcome: an operator's identifiers survive a New Part decision, and only theirs count as theirs.
 
-- Scope and approach: `operatorKeysNow` in `intake-server/src/processing/match/match.service.ts`, as DA-4 and DA-5 say.
+- Scope and approach: `operatorKeysNow` in `intake-server/src/processing/match/match.service.ts`, as DA-5 and DA-6 say.
 
 - Prerequisites: None.
 
@@ -73,9 +73,9 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Verification: PostgreSQL cases for each scenario, and a seeded sequence of decisions, edits, notes and photo moves.
 
-- Risks and decisions: DA-5 leaves what happens to the lot's decision to the reproduction.
+- Risks and decisions: DA-6 leaves what happens to the lot's decision to the reproduction.
 
-- [ ] 2.1 Reproduce #1324 and #1325, and settle DA-5.
+- [ ] 2.1 Reproduce #1324 and #1325, and settle DA-6.
 
 - [ ] 2.2 Keep the operator's identifiers until the new Part confirms one.
 

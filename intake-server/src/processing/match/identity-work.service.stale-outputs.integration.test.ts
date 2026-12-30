@@ -63,6 +63,9 @@ const FOUND_BY_NOTE = {
   ],
 }
 
+/** An amendment that leaves what the lot is open. */
+const UNRESOLVED = { resolution: 'unresolved', mpn: undefined, mpn_evidence: undefined }
+
 /** An InvenTree Part the lot's own identity finds. */
 const FOUND_BY_OWN_KEY = {
   parts: [{ pk: 415, name: 'Switching diode', ipn: 'DIO-0415' }],
@@ -473,6 +476,19 @@ async function conflicting(t: TestHooks) {
   return { ...lot, conflict: String(stored.id) }
 }
 
+/** The draft of another lot the operator added, which confirms no identifiers. */
+async function otherDraft({ batch, fixture, batchId }: Pick<Lot, 'batch' | 'fixture' | 'batchId'>) {
+  const { category } = await catalogue(batch)
+  const label = 'Diodes'
+  await edit(fixture, batchId, { kind: 'add_lot', label, note: '', part_subject_id: null })
+  const added = async () =>
+    (await snapshotOf(fixture, batchId)).lots.find((lot) => lot.label === label)!
+  const none = { parameters: [], manufacturer: null, supplier: null, tags: [] }
+  const spec = { name: label, category, ...none }
+  await edit(fixture, batchId, { kind: 'start_part', label, lot_ids: [(await added()).id], spec })
+  return (await added()).part_subject_id!
+}
+
 /** The lot goes on with its note's key, and Research's next output is stored and current. */
 async function goesOn(lot: Lot, noted: string) {
   assert.deepEqual([await lot.gate('research'), await lot.gate('images')], ['allowed', 'allowed'])
@@ -540,11 +556,13 @@ async function droppedInBrief(lot: Lot, by: 'lead' | 'research') {
   return page.brief.entries.filter((entry) => entry.kind === 'dropped_amendment')
 }
 
-const openQuestions = async (lot: Lot) =>
-  (await lot.match()).questions.filter((item) => item.state === 'open')
+type Asked = Pick<Lot, 'match' | 'fixture' | 'batchId' | 'lotId'>
+
+const openQuestions = async (lot: Asked) =>
+  (await lot.match()).questions.filter((item) => item.lot_id === lot.lotId && item.state === 'open')
 
 /** Answers the lot's open match question. */
-async function answer(lot: Lot, option: string) {
+async function answer(lot: Asked, option: string) {
   const [asked] = await openQuestions(lot)
   return lot.fixture.http(`/batches/${lot.batchId}/match/questions/${asked.id}/answers`, {
     expected_question_revision: asked.revision,
@@ -552,7 +570,7 @@ async function answer(lot: Lot, option: string) {
   })
 }
 
-const answerNewPart = (lot: Lot) => answer(lot, 'new_part')
+const answerNewPart = (lot: Asked) => answer(lot, 'new_part')
 
 async function checkAgain(lot: Lot, step: string) {
   const checked = await lot.fixture.http(`/batches/${lot.batchId}/match/checks`, {
@@ -970,6 +988,35 @@ describe('identity work beside stale outputs', () => {
     assert.strictEqual(await lot.searches(), searches)
     await checkAgain(lot, 'clear')
     assert.deepEqual(await openQuestions(lot), [])
+  })
+
+  test('an amendment that goes stale while its question’s lot is searched is told once the question goes', async (t) => {
+    const lot = await researched(t)
+    const other = await lot.amend({}, { mpn: 'BC547B' })
+    assert.strictEqual(other.ok, true, JSON.stringify(other))
+    assert.deepEqual(await lot.applied(), ['question'])
+    // The first goes stale alone, and the search that leaves it out is running when both are.
+    await lot.fixture.db.pool.query(
+      "INSERT INTO processing_proposal_stale(proposal_id,reason) VALUES ($1,'answer_received')",
+      [lot.amendment],
+    )
+    assert.deepEqual(await lot.sweep(), [lot.lotId])
+    await lot.settleRequested(() => staleAmendments(lot))
+    assert.deepEqual(await openQuestions(lot), [])
+    for (const lineage of [lot.job.job_id, lot.batch.leadJob]) {
+      const told = (await toldDropped(lot, lineage)).map(({ key }) => key.split(':').at(-1))
+      assert.sameMembers(told, [lot.amendment, other.id])
+    }
+  })
+
+  test('a question whose identity was replaced while InvenTree was away goes with nobody told of a drop', async (t) => {
+    const lot = await conflicting(t)
+    await staleAmendments(lot)
+    await lot.publishIdentity()
+    assert.deepEqual(await lot.settleOffline(), ['unavailable'])
+    await checkAgain(lot, 'identify')
+    assert.deepEqual(await openQuestions(lot), [])
+    assert.deepEqual(await toldDropped(lot, lot.job.job_id), [])
   })
 
   test('Check again searches while a merged amendment is stale beside another’s question', async (t) => {
@@ -1629,7 +1676,7 @@ describe('identity work beside stale outputs', () => {
         {
           arbitrary: fc.constantFrom(
             ...(['amend', 'conflict', 'steadyConflict', 'note', 'apply'] as const),
-            ...(['sweep', 'settle', 'staleDuring', 'decide'] as const),
+            ...(['sweep', 'settle', 'staleDuring', 'decide', 'vague'] as const),
           ),
           weight: 5,
         },
@@ -1646,13 +1693,14 @@ describe('identity work beside stale outputs', () => {
             ['amend', 'apply', 'settle', 'steadyConflict', 'apply', 'stale', 'check'] as const,
           ),
           fc.array(fc.array(event, { minLength: 2, maxLength: 5 }), { minLength: 1, maxLength: 3 }),
-          fc.boolean(),
+          fc.constantFrom('' as const, 'named' as const, 'moved' as const),
         ],
-        (first, rounds, named) =>
+        (first, rounds, ending) =>
           cleanupScope(async (step) => {
             // The first stale mark leaves this amendment, so a question can be all that is stale.
             const lot = await steadied(step)
             const { pool } = lot.fixture.db
+            const draft = await otherDraft(lot)
             /** The stale amendments merged into the lot's identity or behind its open question. */
             const staleNow = async () => {
               const row = await lot.row()
@@ -1665,6 +1713,25 @@ describe('identity work beside stale outputs', () => {
                 [decodeIdentity(row).amendments ?? [], row.questionId],
               )
               return rows.map(({ id }) => id)
+            }
+            /** Those staled while they had a question open, which the lot's sessions must hear of. */
+            const due = new Set<string>()
+            const opening = async () => {
+              const { rows } = await pool.query<{ id: string }>(
+                `SELECT w.proposal_id AS id FROM processing_identity_work_settlement w
+                 JOIN processing_match_question q ON q.id=w.question_id
+                 WHERE q.lot_id=$1 AND q.state='open'`,
+                [lot.lotId],
+              )
+              return rows.map(({ id }) => id)
+            }
+            const staled = async () => {
+              const asking = await opening()
+              await staleAmendments(lot)
+              const now = await staleNow()
+              for (const id of asking.filter((item) => now.includes(item))) {
+                due.add(id)
+              }
             }
             const pending = async () => {
               const { searchGeneration, settledGeneration } = await lot.row()
@@ -1679,6 +1746,7 @@ describe('identity work beside stale outputs', () => {
               const waits =
                 (await staleNow()).length > 0 ||
                 (await pending()) ||
+                !(await lot.identityCurrent()) ||
                 (await lot.row()).state !== 'question'
               const { status, value } = await answerNewPart(lot)
               assert.strictEqual(status, waits ? 409 : 200, JSON.stringify(value))
@@ -1710,13 +1778,23 @@ describe('identity work beside stale outputs', () => {
                 await lot.acknowledge()
                 await lot.noted()
               },
-              stale: () => staleAmendments(lot),
+              // Read more, but still nothing to search with that it is sure of.
+              vague: async () => {
+                await lot.acknowledge()
+                await lot.amend({}, UNRESOLVED)
+                await lot.applied()
+              },
+              stale: staled,
               apply: () => lot.applied(),
               settle: () => lot.settle(),
               sweep: () => lot.sweep(),
               staleDuring: async () => {
+                // A note is searched for while a question is open, where Check again may be refused.
+                await lot.acknowledge()
+                await lot.noted()
+                await lot.applied()
                 await checked()
-                await lot.settleRequested(() => staleAmendments(lot))
+                await lot.settleRequested(staled)
               },
               // The first settles a search already requested, and the second one of its own.
               away: async () => {
@@ -1734,6 +1812,7 @@ describe('identity work beside stale outputs', () => {
               answer: answered,
               decide: () => post(`lots/${lot.lotId}/question`, {}),
             }
+            let moved = false
             const drained = async () => {
               for (let pass = 0; pass < 3; pass += 1) {
                 await lot.applied()
@@ -1743,7 +1822,7 @@ describe('identity work beside stale outputs', () => {
               assert.deepEqual(await lot.sweep(), [], 'a settled lot was searched again')
               assert.isFalse(await pending())
               const { state } = await lot.row()
-              if (state !== 'unavailable') {
+              if (state !== 'unavailable' && !moved) {
                 assert.deepEqual(await staleNow(), [], 'waits on something stale')
               }
             }
@@ -1757,9 +1836,21 @@ describe('identity work beside stale outputs', () => {
               }
               await drained()
             }
+            if (ending === 'moved') {
+              // What Examine said no longer fits its lot, so Match waits for it to name the lot
+              // again, and meanwhile the lot's sessions still hear of what went stale.
+              await steps.ask()
+              await staled()
+              const to = { id: lot.lotId, part_subject_id: draft }
+              await edit(lot.fixture, lot.batchId, { kind: 'lot', ...to })
+              moved = true
+              await answered()
+              await drained()
+            }
             // Research can't amend what Examine names next, so it comes last.
-            if (named) {
+            if (ending) {
               await lot.publishIdentity()
+              moved = false
             }
             await drained()
             if ((await lot.row()).state === 'unavailable') {
@@ -1775,6 +1866,7 @@ describe('identity work beside stale outputs', () => {
             for (const lineage of [lot.job.job_id, lot.batch.leadJob]) {
               const told = (await toldDropped(lot, lineage)).map(({ key }) => key.split(':').at(-1))
               assert.strictEqual(new Set(told).size, told.length, 'told of one drop twice')
+              assert.includeMembers(told, [...due], 'a question’s amendment left untold')
             }
           }, t),
       )

@@ -27,6 +27,7 @@ import {
 } from './outcome.ts'
 import { matchQuestion } from './questions.ts'
 import { staleOpening } from './amendment-currentness.service.ts'
+import { sameBase, tellStaleAmendments } from './stale-amendments.service.ts'
 import { queuePlannedStages, reconcileOutcomeStages, stageSettings } from './queue.service.ts'
 import {
   requestKeysDigest,
@@ -47,6 +48,7 @@ import { contextBatchIds } from '#/capture/batch.service.ts'
 import {
   insertMatchQuestion,
   selectOpenQuestion,
+  selectOpenQuestionRequest,
   updateQuestionClosed,
 } from './questions.repository.ts'
 import { selectIdentityRevision, updateMatch } from './match.repository.ts'
@@ -180,6 +182,24 @@ export async function requestReason(client: PoolClient, lotId: string, generatio
   return rows.rows[0] ? decodeRequest(rows.rows[0].request_bytes).reason : undefined
 }
 
+/**
+ * Tells the sessions of the stale amendment behind the question being closed, unless the identity
+ * it was asked about was replaced: a merged one is told where the search leaves it out, but this
+ * one may be nowhere else, and can go stale while that search runs.
+ */
+async function tellStaleOpening(client: PoolClient, row: MatchRow, questionId: string) {
+  const stale = await staleOpening(client, questionId)
+  if (!stale.length) {
+    return
+  }
+  const asked = (await selectOpenQuestionRequest(client, questionId)).rows[0]?.request_bytes
+  if (!asked || !sameBase(decodeRequest(asked).identity, decodeIdentity(row))) {
+    return
+  }
+  const { batchId, lotId, identityRevision: at } = row
+  await tellStaleAmendments(client, { batchId, lotId, from: at, to: at }, stale)
+}
+
 /** Closes the lot's open question, if any: answered, or superseded by a newer one. */
 export async function closeQuestion(
   client: PoolClient,
@@ -188,6 +208,9 @@ export async function closeQuestion(
 ) {
   if (!row.questionId) {
     return
+  }
+  if (state === 'superseded') {
+    await tellStaleOpening(client, row, row.questionId)
   }
   await updateQuestionClosed(client, row.questionId, state)
 }

@@ -18,19 +18,23 @@ See the [proposal](proposal.md). An answer against stale evidence must still be 
 
 ### DA-2. The sweep acts on a question once
 
-A search that can't read InvenTree leaves the question open and the lot `unavailable`. The sweep counts a question only while the lot's state is `question`, so it doesn't search such a lot again. The operator is shown that InvenTree couldn't be read, and Check again searches. The same condition covers a question asked because a round had added the lot, which was searched again on every pass.
+A search that can't read InvenTree leaves the question open and the lot `unavailable`. The sweep counts a question only while the lot's state is `question`, so it doesn't search such a lot again. The operator is shown that InvenTree couldn't be read, and Check again searches. The same condition covers a question asked because a round had added the lot (`contributionReleased`), which was searched again on every pass. Answers now ask the same, so one given after the round is over waits for the search.
 
 ### DA-3. The drop is told as before
 
-A search that leaves a question's stale amendment behind tells Research and the Examine lead through the existing notice, and the brief lists what it said. Without that its finding would disappear, since the session that gave it isn't told when it goes stale. The notice says Match no longer uses the amendment, for the identity or for a question.
+Closing a question whose amendment is stale (`closeQuestion`) tells Research and the Examine lead through the existing notice, and the brief lists what it said. It is told there, not where the search is requested, because the amendment can go stale while that search runs. It isn't told when the identity the question was about has been replaced, as for a merged amendment. Without that its finding would disappear, since the session that gave it isn't told when it goes stale. The notice says Match no longer uses the amendment, for the identity or for a question.
 
-### DA-4. An operator's identifiers outlive an empty draft
+### DA-4. A question asked under another Capture binding is asked anew
+
+Answers are refused once Capture binds the lot elsewhere than the question was asked for. Settlement now keeps a question only under the binding it was asked for, whatever kind it is.
+
+### DA-5. An operator's identifiers outlive an empty draft
 
 After a New Part decision, the lot's identifiers stay the ones Match holds for the operator's identity until its new draft first confirms an identifier. From then on the draft decides, so clearing it clears them.
 
 **Rejected:** copying the identifiers into the new draft. Capture would then hold facts the operator didn't enter for that Part.
 
-### DA-5. Only what the operator gave is theirs
+### DA-6. Only what the operator gave is theirs
 
 A lot whose identity is still Examine's when it loses its photos has no identifiers of the operator's in Match, so none of that search's keys become theirs. Task 2 settles what Match then does with the lot's decision, from a reproduction.
 

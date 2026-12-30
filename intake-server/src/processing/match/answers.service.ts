@@ -24,6 +24,7 @@ import { fail } from '#/processing/model.ts'
 import { valueNotices } from '#/processing/value-notices.service.ts'
 import { commandScope } from '#/processing/scope.service.ts'
 import { staleBehind } from './amendment-currentness.service.ts'
+import { contributionReleased, type ContributionScope } from './local-reads.service.ts'
 import { identityPartsCurrent } from './modes.service.ts'
 import { coveredOf, decisionModes } from './outcome.ts'
 import { MATCH_STEP_ID, questionOptions, type MatchOptionEffect } from './questions.ts'
@@ -124,6 +125,7 @@ export type AnswerRefusal = 'stale_question' | 'match_waiting'
  */
 export async function answerRefusal(
   client: PoolClient,
+  config: ContributionScope,
   row: MatchRow | undefined,
   question: QuestionRow,
   expectedRevision: string,
@@ -150,9 +152,12 @@ export async function answerRefusal(
   if (!(await questionPinned(client, row, question.generation, row.settledGeneration))) {
     return 'stale_question'
   }
-  // An amendment behind the question went stale, or Capture rebound the lot since it was asked: a
-  // search asks afresh.
-  if ((await staleBehind(client, { identity, questionId: question.id })).length) {
+  // An amendment behind the question went stale, the round that claimed the lot is over, or Capture
+  // rebound the lot since it was asked: a search asks afresh.
+  if (
+    (await staleBehind(client, { identity, questionId: question.id })).length ||
+    (await contributionReleased(client, config, question))
+  ) {
     return 'match_waiting'
   }
   const askedUnder = question.binding
@@ -174,6 +179,7 @@ export async function answerRefusal(
 /** Refuses an answer Match can't take now, as `answerRefusal` says. */
 async function requireAnswerable(
   client: PoolClient,
+  config: ContributionScope,
   row: MatchRow | undefined,
   planned: Planned,
   retired: boolean,
@@ -181,6 +187,7 @@ async function requireAnswerable(
 ) {
   const refusal = await answerRefusal(
     client,
+    config,
     row,
     planned.question,
     planned.choice.expectedRevision,
@@ -353,6 +360,7 @@ async function applyAnswers(
   for (const item of planned) {
     await requireAnswerable(
       client,
+      config,
       await readMatch(client, item.question.lotId),
       item,
       retired.has(item.question.lotId),
@@ -392,7 +400,7 @@ async function applyAnswers(
     // The decision's own binding is what Match now holds the lot to.
     await adoptBinding(client, item.question.lotId)
     const row = await lockMatch(client, item.question.lotId)
-    await requireAnswerable(client, row, item, retired.has(item.question.lotId), false)
+    await requireAnswerable(client, config, row, item, retired.has(item.question.lotId), false)
     await settleAnswer(
       client,
       config,

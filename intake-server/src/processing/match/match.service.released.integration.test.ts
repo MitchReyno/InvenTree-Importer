@@ -3,6 +3,7 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { releasedBatch } from '#test/support/released-batch.ts'
 import { REFUSED_PRICE } from '#test/support/rounds.ts'
 import { processing, settle } from '#test/support/stage-preparation.ts'
+import { answer } from '#test/support/match-lots.ts'
 import { matchOf } from '#test/support/batch-routes.ts'
 import { requestDriftedSearches } from './match.service.ts'
 import { matchSearch } from './search.service.ts'
@@ -26,7 +27,17 @@ describe('match.service, after a round that never added a lot', () => {
     assert.strictEqual(checked.status, 202, JSON.stringify(checked.value))
     assert.strictEqual(await question(), 'contribution')
 
+    const { questions } = await matchOf(fixture, batchId)
+    const asked = questions.find(({ lot_id, state }) => lot_id === a && state === 'open')!
     await apply(runId)
+
+    // What it asks is over, so an answer waits for the search that asks afresh.
+    const answered = await fixture.http(
+      `/batches/${batchId}/match/questions/${asked.id}/answers`,
+      answer(asked, 'already_imported'),
+    )
+    assert.strictEqual(answered.status, 409, JSON.stringify(answered.value))
+    assert.strictEqual((answered.value as { code: string }).code, 'match_waiting')
 
     assert.notStrictEqual(await question(), 'contribution')
   })

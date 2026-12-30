@@ -400,6 +400,19 @@ describe('outcome', () => {
     assert.deepEqual(asked(false), { kind: 'clear' })
   })
 
+  test('a question asked for the same identity is asked again once Capture binds the lot elsewhere', () => {
+    const identity = { kind: 'examine' as const, proposal_id: PROPOSAL, amendments: [LOT] }
+    const found = matchResult({ searched: 'local_only', keys: [] })
+    const asked = (bindingCurrent: boolean) =>
+      nextStep(found, {
+        identity,
+        openQuestion: { kind: 'unresolved', covered: questionCoveredOf(found), bindingCurrent },
+      })
+
+    assert.deepEqual(asked(true), { kind: 'keep_question' })
+    assert.deepEqual(asked(false), { kind: 'question', questionKind: 'unresolved' })
+  })
+
   test('an outcome whose modes do not fit its basis is refused', () => {
     assert.throws(() => outcomeRecord(LOT, 1n, { kind: 'clear' }, IDENTIFY_MODES))
     assert.throws(() =>

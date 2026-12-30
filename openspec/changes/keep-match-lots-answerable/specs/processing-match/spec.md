@@ -78,9 +78,25 @@ When the amendment that opened a lot's match question goes stale, Match SHALL se
 - **WHEN** the operator answers another question the second reading relied on, which makes it stale
 - **THEN** the lot is matched again as 1N4148W-7-F, the question is gone without an answer, and Research can go on.
 
+### Requirement: A question goes when what it asks about is over
+
+A question SHALL stop taking answers once the round that claimed its lot is over without adding it, or once Capture binds the lot to another Part than it was asked for. Match SHALL then search the lot again with no action from the operator, and ask what applies now or nothing.
+
+#### Scenario: Answered after the round ended
+
+- **GIVEN** a lot asked about as already added by a round, which then ends without adding it
+- **WHEN** the operator answers that it was already imported, before Match has searched it again
+- **THEN** the answer is refused, and the next search replaces or closes the question.
+
+#### Scenario: Moved to another Part with nothing to search with
+
+- **GIVEN** a lot the operator added with no identifiers, and an open question because Research couldn't settle what it is
+- **WHEN** the operator moves it to another draft Part that confirms none either
+- **THEN** the question is asked again for that Part, and takes an answer.
+
 ### Requirement: A question is searched again once
 
-When Match searches a lot again because its question no longer holds, and InvenTree can't be read, the lot SHALL show that InvenTree is unavailable, and Match SHALL NOT search it again by itself while nothing about the lot has changed. Check again SHALL search it.
+When Match searches a lot again because its question no longer holds, and InvenTree can't be read, the lot SHALL show that InvenTree is unavailable. Match SHALL NOT search it again by itself while nothing about the lot has changed. Check again SHALL search it.
 
 #### Scenario: InvenTree is away when a round ends
 

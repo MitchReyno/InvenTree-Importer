@@ -6,7 +6,7 @@ import { restingOnRemoved } from '#/processing/brief/brief-removal.service.ts'
 import { notifyRevision, staleChanges } from '#/processing/currentness.service.ts'
 import type { StaleReason } from '#/processing/model.ts'
 import { leadJobOfBatch, researchJobOfLot, staleReasons } from '#/processing/reads.service.ts'
-import { staleAmendments, staleBehind } from './amendment-currentness.service.ts'
+import { staleAmendments } from './amendment-currentness.service.ts'
 import { amendedFields, identityProposals } from './identity.service.ts'
 import { selectSearchedAmendments } from './searches.repository.ts'
 
@@ -43,20 +43,25 @@ function baseOf(identity: MatchIdentityDto) {
     : `operator:${identity.revision}`
 }
 
-/**
- * The stale amendments a search for a new identity leaves behind while keeping the base they were
- * given for: those merged into the last, and the one whose question the search replaces.
- */
+/** Whether two identities start from the same proposal, or the same words of the operator's. */
+export function sameBase(before: MatchIdentityDto, after: MatchIdentityDto) {
+  return baseOf(before) === baseOf(after)
+}
+
+/** The stale amendments a new identity leaves out while keeping the base they were merged into. */
 export async function droppedBy(
   client: PoolClient,
-  before: { identity: MatchIdentityDto; questionId: string | null },
+  before: MatchIdentityDto,
   after: MatchIdentityDto,
 ) {
-  if (baseOf(before.identity) !== baseOf(after)) {
+  if (!sameBase(before, after)) {
     return []
   }
   const kept = new Set(after.amendments ?? [])
-  return (await staleBehind(client, before)).filter((id) => !kept.has(id))
+  return staleAmendments(
+    client,
+    (before.amendments ?? []).filter((id) => !kept.has(id)),
+  )
 }
 
 /** These amendments as they were published. */

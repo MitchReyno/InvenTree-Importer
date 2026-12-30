@@ -126,6 +126,7 @@ export async function processingHeaderWork(
       steps: countStageWork(counted, live, await fieldQuestionCount(client, config, batch, memory)),
       match_work: await readMatchWork(
         client,
+        config,
         id,
         { lots: match.lots, questions: match.questions, jobs: counted, liveLotIds: live },
         capture.archived,
