@@ -674,6 +674,9 @@ test.each([
   },
 )
 
+/** Passes the two seconds between polls, on fake timers; with 0, only what is already due. */
+const nextPoll = (ms = 2_000) => act(() => vi.advanceTimersByTimeAsync(ms))
+
 test('Approve pins the requested preparation through poll ordering/removal and requires explicit replacement choice', async () => {
   const laterId = 'a0000000-0000-4000-8000-000000000002'
   const later: ManualPreviewDto = {
@@ -718,18 +721,17 @@ test('Approve pins the requested preparation through poll ordering/removal and r
     client,
     navigate,
   }
-  const user = userEvent.setup()
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
   const view = render(<ManualWorkspace {...props} stage="approve" preparationId={prep} />, {
     cache: connectedCache(),
     commands: { edit: vi.fn(async () => undefined), reload: vi.fn(async () => undefined) },
   })
-  await screen.findByText('Packet A · 0.000001')
+  await nextPoll(0)
+  expect(screen.getByText('Packet A · 0.000001')).toBeVisible()
   preparations = [later, preview]
-  await waitFor(
-    // The picker appears once the poll lists a second preparation.
-    () => expect(picker('Prepared selection')).toBeInTheDocument(),
-    { timeout: 4000 },
-  )
+  // The picker appears once the poll lists a second preparation.
+  await nextPoll()
   await user.click(picker('Prepared selection'))
   expect(listedOptions()).toEqual(['Packet B', 'Packet A'])
   await user.keyboard('{Escape}')
@@ -738,17 +740,16 @@ test('Approve pins the requested preparation through poll ordering/removal and r
   expect(screen.getByRole('button', { name: 'Approve 1 lot and add to InvenTree' })).toBeEnabled()
   expect(navigate).not.toHaveBeenCalled()
   preparations = [later]
-  await waitFor(
-    () => expect(screen.getByText(/This preparation can’t be approved here/)).toBeVisible(),
-    { timeout: 4000 },
-  )
+  await nextPoll()
+  expect(screen.getByText(/This preparation can’t be approved here/)).toBeVisible()
   expect(screen.getByText('Packet A · 0.000001')).toBeVisible()
   expect(screen.queryByText('Packet B · 23')).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Approve 1 lot and add to InvenTree' })).toBeDisabled()
   await pickOption(user, 'Prepared selection', 'Packet B')
   expect(navigate).toHaveBeenCalledWith('approve', laterId)
   view.rerender(<ManualWorkspace {...props} stage="approve" preparationId={laterId} />)
-  expect(await screen.findByText('Packet B · 23')).toBeVisible()
+  await nextPoll(0)
+  expect(screen.getByText('Packet B · 23')).toBeVisible()
   await user.click(screen.getByRole('button', { name: 'Approve 1 lot and add to InvenTree' }))
   expect(client.approve).toHaveBeenCalledWith(
     expect.objectContaining({ preparation_id: laterId, selected_lot_ids: [b] }),
@@ -756,7 +757,8 @@ test('Approve pins the requested preparation through poll ordering/removal and r
   )
   view.unmount()
   render(<ManualWorkspace {...props} stage="approve" preparationId={prep} />)
-  await screen.findByText(/This preparation can’t be approved here/)
+  await nextPoll(0)
+  expect(screen.getByText(/This preparation can’t be approved here/)).toBeVisible()
   expect(screen.queryByText('Packet B · 23')).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Approve 0 lots and add to InvenTree' })).toBeDisabled()
 })
@@ -784,7 +786,8 @@ test('poll failure retains the selected review and disables commands until a lat
     return retained
   })
   vi.mocked(client.workspace).mockClear()
-  const user = userEvent.setup()
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
   render(
     <BatchCommandsProvider
       value={batchCommands({
@@ -795,11 +798,12 @@ test('poll failure retains the selected review and disables commands until a lat
       <ManualWorkspace batch={batch} client={client} stage="review" navigate={vi.fn()} />
     </BatchCommandsProvider>,
   )
-  await screen.findByRole('checkbox', { name: 'Select Packet A' })
+  await nextPoll(0)
   await user.click(screen.getByRole('checkbox', { name: 'Select Packet A' }))
   expect(screen.getByRole('button', { name: 'Mark selected reviewed' })).toBeEnabled()
   available = false
-  await screen.findByText(/Showing the last retained snapshot/, {}, { timeout: 4000 })
+  await nextPoll()
+  expect(screen.getByText(/Showing the last retained snapshot/)).toBeVisible()
   expect(screen.getByRole('checkbox', { name: 'Select Packet A' })).toBeChecked()
   expect(screen.getByRole('button', { name: 'Mark selected reviewed' })).toBeDisabled()
   expect(client.workspace).toHaveBeenCalledTimes(2)
@@ -813,10 +817,8 @@ test('poll failure retains the selected review and disables commands until a lat
   expect(client.workspace).toHaveBeenCalledTimes(2)
   expect(client.review).not.toHaveBeenCalled()
   available = true
-  await waitFor(
-    () => expect(screen.getByRole('button', { name: 'Mark selected reviewed' })).toBeEnabled(),
-    { timeout: 4000 },
-  )
+  await nextPoll()
+  expect(screen.getByRole('button', { name: 'Mark selected reviewed' })).toBeEnabled()
   expect(screen.getByRole('checkbox', { name: 'Select Packet A' })).toBeChecked()
   expect(client.review).not.toHaveBeenCalled()
 })
