@@ -1,0 +1,11 @@
+schema: bench-intake
+created: 2026-12-30
+x-planning:
+  type: Fix
+  priority: Medium
+  size: L
+  decision: Proposed
+  prerequisites: []
+  conditions: "#1686 merges first. PR-C and BI-081's PR-B change the same file and shouldn't be open together."
+  intent: Let each form on the batch page keep the revision it was opened on, and
+    show one batch, the newest read, without dropping what the operator typed.
