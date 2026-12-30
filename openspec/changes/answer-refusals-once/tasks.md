@@ -67,7 +67,7 @@ Branch names follow the repository convention, or the branch a hosted session is
 
 - Outcome: every fault in stored data reaches the log, and "this attempt saved nothing" is said only where it is certain.
 
-- Scope and approach: `errors/stored-data-fault.ts`, `idempotent`, the root handler in `api/server.ts`, Records' `optional`, the throw sites in `execution/`, `review/`, `processing/` and `capture/`, `answerRefusals`, `unreadable-batches.ts`, and the message in the three frontend files that [proposal.md](proposal.md#impact-and-dependencies) names.
+- Scope and approach: `errors/stored-data-fault.ts`, `idempotent`, the root handler in `api/server.ts`, the three places that absorb damage, the throw sites in `execution/`, `review/`, `processing/` and `capture/`, `answerRefusals`, `unreadable-batches.ts`, and the message in the three frontend files that [proposal.md](proposal.md#impact-and-dependencies) names.
 
 - Prerequisites: PR-A merged.
 
@@ -79,13 +79,13 @@ Branch names follow the repository convention, or the branch a hosted session is
 
 - Risks and decisions: a caller that has already saved or done something ([design.md](design.md#risks-and-open-decisions)).
 
-- [ ] 2.1 List every caller of `idempotent` in `notes.md`, with what it commits or does before the call. Pass `afterEffect` for each that does, and for `releaseCredential`.
+- [ ] 2.1 List every caller of `idempotent` in `notes.md`, including those that reach it through `captureService` and `idempotentMedia`, with what it commits or does before the call. Pass `afterEffect` for each that does, and for `releaseCredential`.
 
 - [ ] 2.2 RED: add a unit or integration case for each row of the table in [design.md](design.md#a-refusal-speaks-for-this-attempt-only).
 
 - [ ] 2.3 GREEN: add the mark, the predicate, the rule in `idempotent`, the root handler's check and the log record.
 
-- [ ] 2.4 Check every `instanceof ProcessingError`, `CaptureError` and `DecodeError` in `src` against the mark, then mark the throw sites. Remove `safeCodes`, add the policy test for `error.message`, use the predicate in `unreadable-batches.ts`, and log what `optional` absorbs.
+- [ ] 2.4 Check every `instanceof ProcessingError`, `CaptureError` and `DecodeError` in `src` against the mark, then mark the throw sites. Remove `safeCodes`, add the policy test for `error.message`, use the predicate in `unreadable-batches.ts`, and log what the three absorbing places in the design let pass.
 
 - [ ] 2.5 Add the browser's message on all three paths, and check how each page shows a read that answers 500.
 

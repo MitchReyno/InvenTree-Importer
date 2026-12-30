@@ -50,7 +50,7 @@ A marked error keeps its class, so every `catch` that looks for `ProcessingError
 
 `unreadable-batches.ts` uses the predicate in place of its list, and keeps the two codes that are limits and not damage: `capture_capacity` and `processing_capacity`. PR-B names any code the predicate adds in `notes.md`.
 
-Records' `optional` absorbs a damaged Processing record without a word today. It logs one now, as the [logging spec](../../specs/server-logging/spec.md) asks of work that goes on without something.
+Three places absorb a damaged record without a word today: Records' `optional`, `waitingInputBlocker` in `processing/model.ts`, and Match's `refused` in `processing/match/settle.service.ts`. Each logs it now, as the [logging spec](../../specs/server-logging/spec.md) asks of work that goes on without something.
 
 ### A refusal speaks for this attempt only
 
@@ -81,6 +81,8 @@ Rejected:
 `stored_data_damaged` gets a message in `REJECTION_MESSAGES`: "This needs saved data that can't be read, so this attempt saved nothing. Trying again won't help until it is repaired; the server's log says what is wrong. If an earlier attempt got no answer, check whether it was saved."
 
 Review's `commandMessage` and Processing's `processingCommandRefusal` keep maps of their own, so each uses that message for this code. Otherwise Review would send the operator to "inspect current review", and Processing would end with "so nothing was changed". An older tab shows its general refusal.
+
+Four commands keep the fixed text they show for any failure: a link edit on Review's Map, a batch's instructions on Processing, an upload, and Capture's read of an existing record. None of those texts says that something was saved.
 
 `classifyFailure` needs no change: a 409 is a definite refusal, and a resend with the same key after a lost reply settles as one, because `idempotent` serialises the sends.
 
@@ -123,6 +125,6 @@ No migration, and no stored shape changes. Each PR can be reverted alone, PR-B f
 
 ## Risks and open decisions
 
-- **A new caller that has already committed or acted when it reaches `idempotent`** would say "this attempt saved nothing" untruly unless it passes `afterEffect`. On 2026-12-30 there were 22 calls in 16 files, and the three named above are the only ones. Fetching a datasheet asks another server between two calls, which saves nothing. None runs outside HTTP. The comment on `idempotent` states the rule.
+- **A new caller that has already committed or acted when it reaches `idempotent`** would say "this attempt saved nothing" untruly unless it passes `afterEffect`. On 2026-12-30 there were 22 calls in 16 files, and the three named above are the only ones. Fetching a datasheet asks another server between two calls, which saves nothing. One call runs outside a request: the agents' catalogue lookup (`agents/catalogue-lookup/serve.service.ts`) reads a record through Capture's command on a timer. It logs any failure but `capture_capacity` and settles the lookup as unavailable, as it does now. The comment on `idempotent` states the rule.
 - **`validate` also checks what the server is about to write or answer.** A failure there is our defect or a size limit, and would be called unreadable data. Nothing is saved and a retry can't help, so the answer is still useful, and the log names the check. Review found no operator action that reaches it. Rejected: leaving `validate` out of the predicate. Many stored values are validated directly, and a batch with one would stop being left out of wider reads.
 - **A read that answered 409 now answers 500.** PR-B checks how each page shows it.

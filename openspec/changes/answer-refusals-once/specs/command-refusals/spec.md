@@ -30,7 +30,7 @@ When the work of a command that keeps a receipt under its key finds stored data 
 
 - **GIVEN** a preparation whose stored plan no longer matches its digest
 - **WHEN** the operator approves it
-- **THEN** the answer is 409 `stored_data_damaged`, and no approval or run exists
+- **THEN** the answer is 409 `stored_data_damaged`, and no new approval or run is made
 
 #### Scenario: Resending a saved command whose receipt is damaged
 
@@ -47,7 +47,7 @@ When the work of a command that keeps a receipt under its key finds stored data 
 #### Scenario: What the operator reads
 
 - **GIVEN** a command answered with `stored_data_damaged`
-- **WHEN** Review, Processing or another page shows the failure
+- **WHEN** Review's run commands, Processing's session commands, or a page that uses the shared messages shows the failure
 - **THEN** it says that this attempt saved nothing, that trying again won't help until the data is repaired, and that an earlier attempt that got no answer may have been saved
 
 ### Requirement: A read that meets damaged stored data fails as a server error
