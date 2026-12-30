@@ -1,6 +1,6 @@
 import { Small, Button, SegmentedControl } from '#/components/ui'
 import { ChoicePicker, Fieldset, Form, Input, Label, TextArea } from '#/forms'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Controller, useForm } from 'react-hook-form'
 import type { Snapshot } from '#/capture/types'
 import {
@@ -49,7 +49,17 @@ export function CaptureEditor({ batch, selected, frozen, dirty, onDirty, edit }:
   // The fieldset disables native inputs; the pickers take it as a prop.
   const locked = frozen || formState.isSubmitting
 
-  const replan = useReplan(formState.isDirty)
+  const { isDirty } = formState
+  // Values put back as they were leave nothing to save.
+  const wasDirty = useRef(false)
+  useEffect(() => {
+    if (wasDirty.current && !isDirty) {
+      onDirty(false)
+    }
+    wasDirty.current = isDirty
+  }, [isDirty, onDirty])
+
+  const replan = useReplan(isDirty)
   const [openedOn] = useState(batch)
 
   function saveChanges(values: CaptureEditorValues) {

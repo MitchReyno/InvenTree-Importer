@@ -179,8 +179,7 @@ export function editedFields(opened: Snapshot, selected: string, values: Capture
       ),
       text: values.text,
     })
-    // Saved untouched, everything shown is what the operator means.
-    if (!edited.length || (change.kind !== 'lot' && change.kind !== 'part')) {
+    if (change.kind !== 'lot' && change.kind !== 'part') {
       return change
     }
     const named = ['kind', 'id', ...edited.map(([, name]) => name)]

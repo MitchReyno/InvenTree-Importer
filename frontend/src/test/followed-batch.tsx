@@ -156,10 +156,7 @@ export function mountFollowed(
     if (input.expected_revision !== current.revision) {
       throw new IntakeRequestError(412, 'revision_conflict')
     }
-    const reply = change(
-      (read) => applied(read, input.change),
-      input.change.kind === 'lot' ? input.change.id : undefined,
-    )
+    const reply = change((read) => applied(read, input.change), editedLot(input.change))
     replies.set(key, { request: canonicalRecord(input), reply })
     return reply
   }
@@ -237,6 +234,14 @@ export function mountFollowed(
   }
 }
 
+/** The lot whose own revision an edit raises. */
+function editedLot(change: CaptureEditDto['change']) {
+  if (change.kind === 'lot') {
+    return change.id
+  }
+  return change.kind === 'lot_exclusion' ? change.lot_id : undefined
+}
+
 /** The typed edits as `applyEdit` in `intake-server/src/capture/capture.service.ts` saves them. */
 function applied(read: CaptureSnapshotDto, change: CaptureEditDto['change']): CaptureSnapshotDto {
   if (change.kind === 'lot' && !change.context && !change.stock) {
@@ -246,6 +251,7 @@ function applied(read: CaptureSnapshotDto, change: CaptureEditDto['change']): Ca
         lot.id === change.id
           ? {
               ...lot,
+              operator_edited: lot.origin === 'agent',
               label: change.label ?? lot.label,
               quantity: change.quantity ?? lot.quantity,
               location: change.location ?? lot.location,
@@ -269,6 +275,12 @@ function applied(read: CaptureSnapshotDto, change: CaptureEditDto['change']): Ca
   if (change.kind === 'observation') {
     return {
       ...read,
+      // The lot using the reading is edited, and looked at again (`evidence-observations.service.ts`).
+      lots: read.lots.map((lot) =>
+        lot.evidence_observation_ids.includes(change.observation_id ?? '')
+          ? { ...lot, operator_edited: lot.origin === 'agent', reexamine: true }
+          : lot,
+      ),
       evidence_observations: read.evidence_observations.map((item) =>
         item.id === change.observation_id
           ? {

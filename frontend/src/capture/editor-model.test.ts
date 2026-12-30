@@ -116,6 +116,11 @@ describe('editedFields', () => {
     expect(dropped.replaced(described)).not.toEqual(dropped.replaced(batch))
   })
 
+  it('names nothing when every value was put back', () => {
+    const edited = editedFields(batch, partId, opened)
+    expect(edited.changeOn(described)).toEqual({ kind: 'part', id: partId })
+  })
+
   it('keeps a new lot’s note, which replaces nothing', () => {
     const blank = captureEditorDefaults(batch, 'add_lot')
     const edited = editedFields(batch, 'add_lot', { ...blank, text: 'About 200' })

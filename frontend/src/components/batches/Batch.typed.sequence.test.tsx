@@ -233,6 +233,9 @@ async function sequence(seed: number, seen: Record<string, number>) {
         if (!known.includes(editor.value(before))) {
           faults.push(`replaced "${editor.value(before)}" unseen, knowing [${known.join(', ')}]`)
         }
+        if (editor.value(after) !== typed) {
+          faults.push(`saved "${editor.value(after)}" for "${typed}"`)
+        }
         if (editor.besideValue(after) !== editor.besideValue(before)) {
           faults.push('changed another value')
         }
@@ -267,6 +270,13 @@ async function sequence(seed: number, seen: Record<string, number>) {
         fireEvent.change(field, { target: { value: typed } })
       }
     },
+    'put back'() {
+      const field = editor.field()
+      if (typed !== null && !unconfirmed && field && usable(field)) {
+        fireEvent.change(field, { target: { value: known[0] } })
+        typed = null
+      }
+    },
     discard() {
       const discard = editor.discard && button(editor.discard)
       if (typed !== null && !unconfirmed && discard && usable(discard)) {
@@ -276,6 +286,9 @@ async function sequence(seed: number, seen: Record<string, number>) {
     },
     async save() {
       const save = button(editor.save)
+      if (typed === null && usable(save)) {
+        faults.push('offered to save nothing')
+      }
       if (typed === null || !usable(save)) {
         return
       }
@@ -361,8 +374,8 @@ test(
       executed.report()
     }
     if (fullCorpus()) {
-      // Nine events, three editors, access lost mid-save, and an operator told of someone's change.
-      expect(Object.keys(seen)).toHaveLength(14)
+      // Ten events, three editors, access lost mid-save, and an operator told of someone's change.
+      expect(Object.keys(seen)).toHaveLength(15)
     }
   },
 )

@@ -58,6 +58,14 @@ test('a lot is saved with its changes, and what was left alone isn’t named', a
   ])
 })
 
+test('a value put back as it was leaves nothing to save', async () => {
+  const { onDirty } = show(a)
+  await userEvent.type(field('Lot label'), '1')
+  expect(onDirty).toHaveBeenLastCalledWith(true)
+  await userEvent.type(field('Lot label'), '{Backspace}')
+  expect(onDirty).toHaveBeenLastCalledWith(false)
+})
+
 test('a Part is edited by its own fields, not a lot’s', async () => {
   const { onDirty } = show(part.id)
   expect(field('Part label')).toHaveValue(part.label)
