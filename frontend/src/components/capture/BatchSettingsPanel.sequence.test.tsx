@@ -1,0 +1,316 @@
+import { useState } from 'react'
+import { act, cleanup, fireEvent, screen } from '@testing-library/react'
+import type { CaptureSnapshotDto, OperatorReviewDto } from '@invimport/contracts'
+import { IntakeRequestError } from '@invimport/contracts/client'
+import { EMPTY_CAPTURE } from '@invimport/contracts/testing'
+import { executedTuples, fullCorpus, runs } from '@invimport/test-kit'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import type { SettingsPorts } from '#/capture/types'
+import { BatchCommandsProvider } from '#/context'
+import { batchCommands } from '#/test/batch-commands'
+import { fixtureScope, render } from '#/test/render'
+import { CaptureWorkspace } from './CaptureWorkspace'
+
+/*
+ * Checked over random orders of typing, composing, another client's saves, the batch and its
+ * review landing apart, and saves that are confirmed, refused, or lost before or after they were
+ * taken:
+ *
+ * 1. A save never brings back a value that was saved before and has been replaced since.
+ * 2. Instructions replace only text the field showed, unless the operator kept their draft.
+ * 3. What the operator typed stays until it is saved.
+ * 4. Once everything is answered and read, the fields show what is saved and can be edited.
+ */
+
+const HARNESS = 'frontend/capture-settings-order'
+const STEPS = 40
+
+const LABELS = {
+  title: 'Batch title',
+  note: 'Notes for the whole batch',
+  instructions: 'Custom instructions',
+} as const
+type Field = keyof typeof LABELS
+const FIELDS = Object.keys(LABELS) as Field[]
+
+beforeEach(() => vi.useFakeTimers({ shouldAdvanceTime: true }))
+afterEach(() => vi.useRealTimers())
+
+const generator = (seed: number) => {
+  let state = seed >>> 0
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0
+    let value = Math.imul(state ^ (state >>> 15), state | 1)
+    value ^= value + Math.imul(value ^ (value >>> 7), value | 61)
+    return ((value ^ (value >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+const field = (name: Field) => screen.getByLabelText<HTMLTextAreaElement>(LABELS[name])
+
+const settle = () => act(() => vi.advanceTimersByTimeAsync(0))
+
+const AT = '2026-11-03T00:00:00.000Z'
+
+async function sequence(seed: number, seen: Record<string, number>) {
+  const random = generator(seed)
+
+  const pick = <T,>(values: readonly T[]) => values[Math.floor(random() * values.length)]
+
+  const saved: Record<Field, string> = { title: 'Title', note: 'Note', instructions: 'Text' }
+  const versions: Record<Field, string> = { title: '1', note: '1', instructions: '1' }
+  const replaced: Record<Field, Set<string>> = {
+    title: new Set(),
+    note: new Set(),
+    instructions: new Set(),
+  }
+  let revision = 1
+  const typed: Partial<Record<Field, string>> = {}
+  const shown = new Set<string>()
+  let keptDraft = false
+  let letters = 0
+  let composing = false
+  const trace: string[] = []
+  const faults: string[] = []
+
+  function write(values: Partial<Record<Field, string>>) {
+    revision += 1
+    for (const name of FIELDS) {
+      const value = values[name]
+      if (value !== undefined && value !== saved[name]) {
+        replaced[name].add(saved[name])
+        saved[name] = value
+        versions[name] = String(revision)
+      }
+    }
+  }
+
+  const provenance = { actor_id: '30000000-0000-4000-8000-000000000003', created_at: AT }
+
+  const capture = (): CaptureSnapshotDto => ({
+    ...EMPTY_CAPTURE,
+    id: '10000000-0000-4000-8000-000000000001',
+    source_id: '20000000-0000-4000-8000-000000000002',
+    actor_id: provenance.actor_id,
+    target_context_id: fixtureScope.targetContextId,
+    title: saved.title,
+    revision: String(revision),
+    updated_at: AT,
+    archived: false,
+    defaults: { location: { mode: 'clear' } },
+    lots: [],
+    parts: [],
+    notes: [],
+    observations: [],
+    setting_notes: [{ scope: 'batch', version: versions.note, text: saved.note, ...provenance }],
+    cursor: { stream_id: '50000000-0000-4000-8000-000000000005', sequence: String(revision) },
+  })
+
+  const review = (): OperatorReviewDto => ({
+    batch_id: '10000000-0000-4000-8000-000000000001',
+    revision: String(revision),
+    lots: [],
+    retired_lots: [],
+    instructions: [
+      { group_id: null, version: versions.instructions, text: saved.instructions, ...provenance },
+    ],
+    cursor: { stream_id: '50000000-0000-4000-8000-000000000005', sequence: String(revision) },
+  })
+
+  let pending: Array<() => void> = []
+  // `idempotent` in `intake-server/src/capture/capture.service.ts`: a known key gives its receipt.
+  const receipts = new Map<string, unknown>()
+
+  async function take<T>(
+    key: string,
+    expected: string,
+    values: Partial<Record<Field, string>>,
+    receipt: () => T,
+  ) {
+    await new Promise<void>((resolve) => pending.push(resolve))
+    const how = pick(['lands', 'lands', 'lands', 'lost', 'never sent'])
+    trace.push(how)
+    if (how === 'never sent') {
+      throw new TypeError('Failed to fetch')
+    }
+    if (!receipts.has(key)) {
+      // `lockCaptureForInputs` there.
+      if (expected !== String(revision)) {
+        throw new IntakeRequestError(412, 'revision_conflict')
+      }
+      for (const name of FIELDS) {
+        const value = values[name]
+        if (value !== undefined && value !== saved[name] && replaced[name].has(value)) {
+          faults.push(`${name} "${value}" came back over "${saved[name]}"`)
+        }
+      }
+      if (values.instructions !== undefined && !shown.has(saved.instructions) && !keptDraft) {
+        faults.push(`instructions replaced unseen "${saved.instructions}"`)
+      }
+      write(values)
+      receipts.set(key, receipt())
+    }
+    if (how === 'lost') {
+      throw new TypeError('Failed to fetch')
+    }
+    for (const name of FIELDS) {
+      if (values[name] !== undefined && values[name] === typed[name]) {
+        delete typed[name]
+      }
+    }
+    if (values.instructions !== undefined) {
+      keptDraft = false
+    }
+    return receipts.get(key) as T
+  }
+
+  let dirty = false
+  let follow: (batch: CaptureSnapshotDto) => void
+  let read: (review: OperatorReviewDto) => void
+
+  // What `Batch.tsx` gives Capture: a newer batch while nothing is unsaved or from a save, and the
+  // review only while it is of that batch.
+  function Host() {
+    const [batch, setBatch] = useState(capture)
+    const [latest, setLatest] = useState(review)
+
+    const accept = (value: CaptureSnapshotDto) =>
+      setBatch((current) => (BigInt(value.revision) > BigInt(current.revision) ? value : current))
+
+    follow = accept
+    read = setLatest
+    const ports: SettingsPorts = {
+      connected: true,
+      save: (change, expected, key) =>
+        take(key, expected, { title: change.title, note: change.notes.batch ?? '' }, capture),
+      accept,
+      read: async () => capture(),
+      instruct: (text, expected, key) => take(key, expected, { instructions: text }, review),
+    }
+    return (
+      <BatchCommandsProvider value={batchCommands({ edit: vi.fn(), observe: vi.fn() })}>
+        <CaptureWorkspace
+          batch={batch}
+          busy={false}
+          operatorReview={latest.revision === batch.revision ? latest : undefined}
+          onDirtyChange={(value) => {
+            dirty = value
+          }}
+          settings={ports}
+        />
+      </BatchCommandsProvider>
+    )
+  }
+
+  render(<Host />)
+  await settle()
+
+  const theirs = (name: Field) => write({ [name]: `Their ${name} ${revision}` })
+
+  function press(name: string) {
+    const button = screen.queryByRole<HTMLButtonElement>('button', { name })
+    if (button && !button.disabled) {
+      fireEvent.click(button)
+      return true
+    }
+    return false
+  }
+
+  const events: Record<string, () => Promise<void> | void> = {
+    type() {
+      const name = pick(FIELDS)
+      const input = field(name)
+      if (composing || input.readOnly || input.disabled) {
+        return
+      }
+      letters += 1
+      typed[name] = `${input.value}·${letters}`
+      fireEvent.change(input, { target: { value: typed[name] } })
+    },
+    compose() {
+      composing = !composing
+      if (composing) {
+        fireEvent.compositionStart(field('title'))
+      } else {
+        fireEvent.compositionEnd(field('title'))
+      }
+    },
+    async idle() {
+      await act(() => vi.advanceTimersByTimeAsync(500))
+    },
+    answer() {
+      const replies = pending
+      pending = []
+      replies.forEach((reply) => reply())
+    },
+    'their title': () => theirs('title'),
+    'their note': () => theirs('note'),
+    'their instructions': () => theirs('instructions'),
+    batch: () => {
+      if (!dirty) {
+        act(() => follow(capture()))
+      }
+    },
+    review: () => act(() => read(review())),
+    keep() {
+      if (press('Keep my edits and save them over the newer version')) {
+        keptDraft = typed.instructions !== undefined
+      }
+    },
+    retry: () => void press('Retry the same save'),
+  }
+
+  async function step(name: string) {
+    trace.push(name)
+    await events[name]()
+    await settle()
+    shown.add(field('instructions').value)
+    seen[name] = (seen[name] ?? 0) + 1
+    expect(faults).toEqual([])
+    for (const each of FIELDS) {
+      if (typed[each] !== undefined) {
+        expect(field(each).value).toBe(typed[each])
+      }
+    }
+  }
+
+  shown.add(field('instructions').value)
+  try {
+    const names = [...Object.keys(events), 'type', 'idle', 'answer', 'answer', 'batch', 'keep']
+    for (let count = 0; count < STEPS; count += 1) {
+      await step(pick(names))
+    }
+    if (composing) {
+      await step('compose')
+    }
+    for (let count = 0; count < 12; count += 1) {
+      for (const name of ['idle', 'answer', 'keep', 'retry', 'batch', 'review']) {
+        await step(name)
+      }
+    }
+    for (const name of FIELDS) {
+      expect(field(name).value).toBe(saved[name])
+    }
+    expect(field('instructions').readOnly).toBe(false)
+  } catch (error) {
+    throw new Error(`Seed ${seed} failed after [${trace.join(', ')}]`, { cause: error })
+  }
+  cleanup()
+}
+
+test(
+  'batch settings never replace what the operator didn’t see, in any order',
+  { timeout: 120_000 },
+  async () => {
+    const executed = executedTuples(HARNESS, 'default')
+    const seen: Record<string, number> = {}
+    for (let seed = 1; seed <= runs(HARNESS); seed += 1) {
+      executed.add(seed, STEPS)
+      await sequence(seed, seen)
+    }
+    executed.report()
+    if (fullCorpus()) {
+      expect(Object.keys(seen)).toHaveLength(11)
+    }
+  },
+)

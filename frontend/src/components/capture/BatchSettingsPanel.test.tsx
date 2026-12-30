@@ -312,6 +312,137 @@ test('a conflict keeps local input and only an explicit choice sends it over the
   expect(saves[1]).toMatchObject({ revision: '5', change: { title: 'Two packets A' } })
 })
 
+const batchNote = (text: string, revision: string): CaptureSnapshotDto => ({
+  ...batch,
+  revision,
+  setting_notes: [
+    {
+      scope: 'batch',
+      version: revision,
+      text,
+      actor_id: batch.actor_id,
+      created_at: '2026-11-03T00:00:00.000Z',
+    },
+  ],
+})
+
+test('settings kept over a newer batch leave the ones the operator didn’t change as saved there', async () => {
+  let read = batchNote('Theirs', '5')
+  const { user, title } = setup({ read: async () => read })
+  await user.type(title, ' A')
+  await keepOverNewer(user)
+  expect(saves[1]).toMatchObject({
+    revision: '5',
+    change: { title: 'Two packets A', notes: { batch: 'Theirs' } },
+  })
+  expect(screen.getByLabelText('Notes for the whole batch')).toHaveValue('Theirs')
+
+  // Refused again: the note taken from the other client still isn't the operator's.
+  read = batchNote('Theirs again', '7')
+  await keepOverNewer(user, 1)
+  expect(saves[2]).toMatchObject({
+    revision: '7',
+    change: { title: 'Two packets A', notes: { batch: 'Theirs again' } },
+  })
+})
+
+/** The instructions as another client saved them, in a review read at `revision`. */
+const theirs = (text: string, revision: string): OperatorReviewDto => ({
+  ...review,
+  revision,
+  instructions: [instruction(text, (BigInt(revision) - 1n).toString())],
+})
+
+const instructionsField = () => screen.getByRole('textbox', { name: 'Custom instructions' })
+
+test('instructions can’t be edited while a newer batch waits for its own', async () => {
+  const ports = {
+    connected: true,
+    save: vi.fn(),
+    accept: vi.fn(),
+    read: vi.fn(async () => batch),
+    instruct: vi.fn(() => new Promise<OperatorReviewDto>(() => undefined)),
+  }
+
+  const shown = (value: CaptureSnapshotDto, operatorReview?: OperatorReviewDto) => (
+    <BatchCommandsProvider value={batchCommands({ edit: vi.fn(), observe: vi.fn() })}>
+      <CaptureWorkspace
+        batch={value}
+        busy={false}
+        operatorReview={operatorReview}
+        settings={ports}
+      />
+    </BatchCommandsProvider>
+  )
+
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+  const view = render(shown(batch, review))
+  const newer = { ...batch, revision: '3' }
+  view.rerender(shown(newer))
+  await user.type(instructionsField(), 'Mine')
+  expect(instructionsField()).toHaveValue('')
+  expect(screen.getByText(/^Reading the instructions saved elsewhere/)).toBeVisible()
+
+  view.rerender(shown(newer, theirs('Theirs', '3')))
+  expect(screen.queryByText(/^Reading the instructions/)).toBeNull()
+  await user.type(instructionsField(), '!')
+  await idle()
+  expect(ports.instruct).toHaveBeenCalledWith('Theirs!', '3', expect.any(String))
+})
+
+test('instructions can’t be edited after edits are kept until the newer ones are read', async () => {
+  const newer = { ...batch, revision: '5' }
+
+  const read = async () => newer
+
+  const { user, title, view } = setup({ read })
+  await user.type(title, ' A')
+  await keepOverNewer(user)
+  await user.type(instructionsField(), 'Mine')
+  expect(instructionsField()).toHaveValue('')
+
+  await act(async () => saves[1].resolve(nextSnapshot(newer, saves[1])))
+  view.rerender(<Host read={read} operatorReview={theirs('Theirs', '6')} />)
+  await user.type(instructionsField(), '!')
+  await idle()
+  expect(instructs).toEqual([expect.objectContaining({ text: 'Theirs!', revision: '6' })])
+})
+
+test('instructions read while another field is composed are shown once that ends', async () => {
+  const newer = { ...batch, revision: '5' }
+
+  const read = async () => newer
+
+  const { user, title, view } = setup({ read })
+  fireEvent.compositionStart(title)
+  view.rerender(<Host read={read} operatorReview={theirs('Theirs', '5')} />)
+  expect(instructionsField()).toHaveValue('')
+  fireEvent.change(title, { target: { value: 'Two packets 電子' } })
+  fireEvent.compositionEnd(title)
+  await keepOverNewer(user)
+  expect(instructionsField()).toHaveValue('Theirs')
+  await user.type(instructionsField(), '!')
+  await act(async () => saves[1].resolve(nextSnapshot(newer, saves[1])))
+  await idle()
+  expect(instructs).toEqual([expect.objectContaining({ text: 'Theirs!', revision: '6' })])
+})
+
+test('the operator’s own saves leave the instructions free to edit', async () => {
+  const { user, title } = setup()
+  await user.type(title, ' A')
+  await idle()
+  await act(async () => saves[0].resolve(nextSnapshot(batch, saves[0])))
+  await user.type(instructionsField(), 'One')
+  await idle()
+  await act(async () => instructs[0].resolve())
+  await settle()
+  // The review holding them isn't read yet, and composing elsewhere mustn't bring the old text back.
+  fireEvent.compositionStart(title)
+  fireEvent.compositionEnd(title)
+  await user.type(instructionsField(), ' two')
+  expect(instructionsField()).toHaveValue('One two')
+})
+
 test('custom instructions save separately in the same serialized revision queue', async () => {
   const { user, title, panel } = setup()
   await user.type(title, ' A')
@@ -1366,9 +1497,9 @@ const withCurrency = (currency: string, revision: string) =>
   }) as unknown as CaptureSnapshotDto
 
 /** The operator's save meets a newer revision, and they keep their edits over it. */
-async function keepOverNewer(user: ReturnType<typeof setup>['user']) {
+async function keepOverNewer(user: ReturnType<typeof setup>['user'], save = 0) {
   await idle()
-  await act(async () => saves[0].reject(new IntakeRequestError(412, 'revision_conflict')))
+  await act(async () => saves[save].reject(new IntakeRequestError(412, 'revision_conflict')))
   await settle()
   await user.click(
     screen.getByRole('button', { name: 'Keep my edits and save them over the newer version' }),
@@ -1439,10 +1570,9 @@ test('a default the operator changed that was saved since can be taken in place 
   await idle()
   const stock = within(panel).getByRole('group', { name: 'Stock defaults for every lot' })
   expect(within(stock).getByRole('textbox', { name: 'Currency' })).toHaveValue('AUD')
-  expect(saves[1].change.stock_defaults).toMatchObject({
-    currency: { mode: 'set', value: 'AUD' },
-    base: { currency: { mode: 'set', value: 'AUD' } },
-  })
+  // Every setting is as saved, so there is nothing to send.
+  expect(saves).toHaveLength(1)
+  expect(savedRevision('Batch settings')).toBe('5')
 })
 
 test('stock defaults say they are not applied only when the deployment reports so', () => {

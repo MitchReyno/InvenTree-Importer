@@ -266,12 +266,22 @@ export class SaveQueue {
     this.pump()
   }
 
-  /** Explicit human decision to keep local drafts and send them against a newer revision. */
-  rebase(revision: string) {
+  /**
+   * Explicit human decision to keep local drafts and send them against a newer revision, whose
+   * values for each lane, where known, are `saved`.
+   */
+  rebase(revision: string, saved: Record<string, unknown> = {}) {
     if (this.inflight) {
       return
     }
     this.revision = revision
+    for (const [id, value] of Object.entries(saved)) {
+      const lane = this.lane(id)
+      lane.saved = value
+      if (lane.draft && same(lane.draft.payload, value)) {
+        lane.draft = null
+      }
+    }
     this.blocked = null
     this.failure = null
     this.uncertain = null

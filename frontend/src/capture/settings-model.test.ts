@@ -4,6 +4,7 @@ import { IntakeRequestError } from '@invimport/contracts/client'
 import { describe, expect, it } from 'vitest'
 import { classifyFailure, failureMessage } from '#/operator/command-failure'
 import {
+  changedOver,
   changesOrder,
   orderProblems,
   settingsChange,
@@ -183,5 +184,118 @@ describe('the order in a batch’s settings', () => {
     const chosen = { absent: false, selection: { mode: 'draft' as const, draft_id } }
     expect(supplierUnset({ ...intent, supplier: chosen })).toBe(false)
     expect(supplierUnset({ ...intent, supplier: { ...chosen, absent: true } })).toBe(true)
+  })
+})
+
+describe('the operator’s settings over a newer batch', () => {
+  const company = (name: string, draft_id = '60000000-0000-4000-8000-000000000006') => ({
+    draft_id,
+    kind: 'company' as const,
+    value: { name, description: '', also_manufacturer: false, logo: null },
+  })
+
+  const shelf = (name: string) => ({
+    draft_id: '70000000-0000-4000-8000-000000000007',
+    kind: 'location' as const,
+    value: { name, description: '', parent: null },
+  })
+
+  /** A batch with every setting saved under one label. */
+  const labelled = (label: string, day: string, on: boolean) =>
+    ({
+      ...batch,
+      title: label,
+      settings_intent: {
+        value: {
+          supplier: {
+            absent: false,
+            selection: { mode: 'draft', draft_id: company('').draft_id },
+          },
+          order: {
+            reference: { mode: 'manual', value: label },
+            purchase_date: { mode: 'manual', value: day },
+          },
+          shared_tags: { manual: [label], auto: false },
+          purchase_order: {
+            draft_id: `80000000-0000-4000-8000-00000000000${on ? 1 : 2}`,
+            enabled: on,
+            receiving: on ? 'receive' : 'link',
+            missing_sku: on ? 'link' : 'ask',
+          },
+        },
+        default_location_draft: shelf('').draft_id,
+      },
+      reference_drafts: [company(label), shelf(label)],
+      setting_notes: [
+        { scope: 'batch', text: `${label} batch` },
+        { scope: 'order', text: `${label} order` },
+      ],
+    }) as unknown as CaptureSnapshotDto
+
+  const before = labelled('Before', '2026-11-01', true)
+  const newer = labelled('Newer', '2026-11-02', false)
+  const mine = settingsValues(labelled('Mine', '2026-11-03', false))
+  const sent = settingsChange(settingsValues(before), before)
+
+  it('takes every setting from the newer batch when none was changed', () => {
+    const kept = changedOver(settingsValues(before), sent, newer)
+    expect({ ...kept, drafts: new Set(kept.drafts) }).toEqual({
+      ...settingsValues(newer),
+      drafts: new Set(settingsValues(newer).drafts),
+    })
+  })
+
+  const reads: [string, (from: typeof mine) => unknown, (into: typeof mine) => void][] = [
+    ['title', (v) => v.title, (v) => (v.title = mine.title)],
+    ['batch note', (v) => v.batchNote, (v) => (v.batchNote = mine.batchNote)],
+    ['order note', (v) => v.orderNote, (v) => (v.orderNote = mine.orderNote)],
+    [
+      'new location',
+      (v) => v.drafts.find((d) => d.kind === 'location'),
+      (v) => (v.drafts = [v.drafts[0], mine.drafts[1]]),
+    ],
+    [
+      'new supplier',
+      (v) => v.drafts.find((d) => d.kind === 'company'),
+      (v) => (v.drafts = [mine.drafts[0], v.drafts[1]]),
+    ],
+    [
+      'order number',
+      (v) => v.intent.order.reference,
+      (v) => (v.intent.order.reference = mine.intent.order.reference),
+    ],
+    [
+      'order date',
+      (v) => v.intent.order.purchase_date,
+      (v) => (v.intent.order.purchase_date = mine.intent.order.purchase_date),
+    ],
+    ['tags', (v) => v.intent.shared_tags, (v) => (v.intent.shared_tags = mine.intent.shared_tags)],
+  ]
+
+  it.each(reads)('keeps the operator’s %s and nothing else', (name, of, change) => {
+    const values = structuredClone(settingsValues(before))
+    change(values)
+    const kept = changedOver(values, sent, newer)
+    for (const [other, read] of reads) {
+      expect(read(kept)).toEqual(read(other === name ? mine : settingsValues(newer)))
+    }
+    expect(kept.intent.purchase_order).toEqual(settingsValues(newer).intent.purchase_order)
+    expect(of(kept)).toEqual(of(mine))
+  })
+
+  it('keeps an order turned on or off, and each of its choices, apart', () => {
+    const values = structuredClone(settingsValues(before))
+    values.intent.purchase_order!.missing_sku = 'ask'
+    const on = labelled('Newer', '2026-11-02', true)
+    on.settings_intent!.value.purchase_order!.receiving = 'link'
+    expect(changedOver(values, sent, on).intent.purchase_order).toEqual({
+      ...before.settings_intent!.value.purchase_order,
+      receiving: 'link',
+      missing_sku: 'ask',
+    })
+  })
+
+  it('keeps all of them when the last save isn’t known', () => {
+    expect(changedOver(mine, null, newer)).toBe(mine)
   })
 })

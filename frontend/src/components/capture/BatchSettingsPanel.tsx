@@ -32,6 +32,7 @@ import type {
 } from '#/capture/types'
 import {
   referenceLabel,
+  changedOver,
   changesOrder,
   settingsChange,
   settingsValues,
@@ -138,6 +139,11 @@ export function BatchSettingsPanel({
   const [tagInput, setTagInput] = useState(0)
   const textEdit = useRef(false)
   const instructionsTouched = useRef(false)
+  // The saved instructions the field last took, by version and text.
+  const instructionsTaken = useRef<string>(undefined)
+  // A newer batch taken from another client whose instructions aren't shown yet: a save would name
+  // it and replace text the operator never saw. The operator's own saves don't set it.
+  const [takenAt, setTakenAt] = useState<string>()
   const files = useRef(new Map<string, File>())
   const connected = ports?.connected ?? false
   // The mounting read is current; only a later reconnection must reconcile before writes.
@@ -282,15 +288,30 @@ export function BatchSettingsPanel({
       return
     }
     const text = savedInstructions
+    // Composing in any field holds the text back, so it is taken once that ends.
+    const taking = `${instructionVersion ?? ''}:${text}`
+    if (composingText || instructionsTaken.current === taking) {
+      return
+    }
+    instructionsTaken.current = taking
     // A clean lane (no draft, nothing unacknowledged) follows the newer saved text without sending;
     // an outstanding draft or a composition in progress keeps the operator's text.
     const clean = queue.adoptSaved('instructions', text)
-    if ((clean || !instructionsTouched.current) && !composing.current) {
+    if (clean || !instructionsTouched.current) {
       instructionsTouched.current = false
       setInstructions(text)
     }
     // Only a new saved version (or the projection's first arrival) is adopted.
-  }, [instructionVersion, savedInstructions, queue])
+  }, [composingText, instructionVersion, savedInstructions, queue])
+
+  const instructionsRead =
+    takenAt === undefined ||
+    (operatorReview !== undefined && !newer(takenAt, operatorReview.revision) && !composingText)
+  useEffect(() => {
+    if (instructionsRead) {
+      setTakenAt(undefined)
+    }
+  }, [instructionsRead])
 
   // A clean editor follows newer saved values; a dirty one keeps its draft for explicit handling.
   useEffect(() => {
@@ -303,6 +324,7 @@ export function BatchSettingsPanel({
         ...(operatorReview && { instructions: latestInstructions(operatorReview)?.text ?? '' }),
       })
       reset(next)
+      setTakenAt(batch.revision)
       if (operatorReview) {
         instructionsTouched.current = false
         setInstructions(latestInstructions(operatorReview)?.text ?? '')
@@ -554,9 +576,19 @@ export function BatchSettingsPanel({
       const snapshot = await ports!.read()
       ports!.accept(snapshot)
       followDefaults(snapshot)
+      const kept = changedOver(getValues(), queue.savedValue('settings') ?? null, snapshot)
+      for (const name of ['title', 'batchNote', 'orderNote'] as const) {
+        setValue(name, kept[name])
+      }
+      setValue('defaultLocation', kept.defaultLocation)
+      setValue('intent', kept.intent)
+      setValue('drafts', kept.drafts)
       // A default the operator changed that was saved since holds the draft until they choose.
       queueSettings(snapshot)
-      queue.rebase(snapshot.revision)
+      setTakenAt(snapshot.revision)
+      queue.rebase(snapshot.revision, {
+        settings: settingsChange(settingsValues(snapshot), snapshot),
+      })
     } catch {
       // Remain blocked; the alert stays visible with its recovery actions.
     }
@@ -891,12 +923,15 @@ export function BatchSettingsPanel({
                 <TextArea
                   data-lane="instructions"
                   value={instructions}
+                  readOnly={!instructionsRead}
                   maxLength={MAX_INSTRUCTION_CHARACTERS * 2}
                   onChange={(event) => updateInstructions(event.target.value)}
                 />
               </Label>
               <Small data-version={instructionRecord?.version}>
-                {instructionRecord ? (
+                {!instructionsRead ? (
+                  'Reading the instructions saved elsewhere. You can edit them after that.'
+                ) : instructionRecord ? (
                   <>
                     Saved <EventTime at={instructionRecord.created_at} />
                   </>

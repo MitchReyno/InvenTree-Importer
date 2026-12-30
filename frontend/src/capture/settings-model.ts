@@ -405,6 +405,116 @@ export function unsavableSettings(values: SettingsValues, batch: Snapshot) {
     : 'These settings can’t be saved as entered, so nothing was sent. Check each value.'
 }
 
+type Settings = Omit<SettingsValues, 'stock' | 'stockBase'>
+
+/** What a save sent, as the fields hold it. */
+const savedSettings = (sent: SettingsPayload): Settings => ({
+  title: sent.title,
+  batchNote: sent.notes.batch,
+  orderNote: sent.notes.order,
+  defaultLocation: sent.default_location,
+  intent: sent.intent,
+  drafts: sent.drafts,
+})
+
+type Choice = SettingsValues['defaultLocation'] | CaptureSettingsIntentDto['supplier']['selection']
+
+const draftOf = ({ drafts }: Settings, choice: Choice) =>
+  (choice.mode === 'draft' && drafts.find((draft) => draft.draft_id === choice.draft_id)) || null
+
+function putDraft(into: Settings, draft: CaptureReferenceDraftDto | null) {
+  if (!draft) {
+    return
+  }
+  // In its own place, since the queue takes another order of drafts for a change.
+  const at = into.drafts.findIndex((item) => item.draft_id === draft.draft_id)
+  into.drafts.splice(at < 0 ? into.drafts.length : at, 1, draft)
+}
+
+/** Each setting that changes on its own: what tells it apart, and how to carry it over. */
+const SETTINGS: {
+  of: (from: Settings) => unknown
+  put: (into: Settings, from: Settings) => void
+}[] = [
+  { of: ({ title }) => title, put: (into, { title }) => Object.assign(into, { title }) },
+  {
+    of: ({ batchNote }) => noteText(batchNote),
+    put: (into, { batchNote }) => Object.assign(into, { batchNote }),
+  },
+  {
+    of: ({ orderNote }) => noteText(orderNote),
+    put: (into, { orderNote }) => Object.assign(into, { orderNote }),
+  },
+  {
+    of: (from) => [from.defaultLocation, draftOf(from, from.defaultLocation)],
+    put: (into, from) => {
+      into.defaultLocation = from.defaultLocation
+      putDraft(into, draftOf(from, from.defaultLocation))
+    },
+  },
+  {
+    of: (from) => [from.intent.supplier, draftOf(from, from.intent.supplier.selection)],
+    put: (into, from) => {
+      into.intent.supplier = from.intent.supplier
+      putDraft(into, draftOf(from, from.intent.supplier.selection))
+    },
+  },
+  {
+    of: ({ intent }) => intent.order.reference,
+    put: (into, { intent }) =>
+      Object.assign(into.intent.order, { reference: intent.order.reference }),
+  },
+  {
+    of: ({ intent }) => intent.order.purchase_date,
+    put: (into, { intent }) =>
+      Object.assign(into.intent.order, { purchase_date: intent.order.purchase_date }),
+  },
+  {
+    of: ({ intent }) => intent.shared_tags,
+    put: (into, { intent }) => Object.assign(into.intent, { shared_tags: intent.shared_tags }),
+  },
+  // Turning an order on again names another, so the two go together.
+  ...([['enabled', 'draft_id'], ['receiving'], ['missing_sku']] as const).map((keys) => ({
+    of: ({ intent }: Settings) => keys.map((key) => intent.purchase_order?.[key] ?? null),
+    put: (into: Settings, { intent }: Settings) => {
+      const own = intent.purchase_order!
+      const { purchase_order: order = own } = into.intent
+      into.intent.purchase_order = {
+        ...order,
+        ...Object.fromEntries(keys.map((key) => [key, own[key]])),
+      }
+    },
+  })),
+]
+
+/**
+ * The operator's changes over a newer batch: every setting still as `sent`, the save the fields
+ * were last taken from, is the newer batch's. Stock defaults follow one by one instead.
+ */
+export function changedOver(
+  values: SettingsValues,
+  sent: SettingsPayload | null,
+  batch: Snapshot,
+): SettingsValues {
+  if (!sent) {
+    return values
+  }
+  const before = savedSettings(sent)
+  const next = structuredClone(settingsValues(batch))
+  // A draft no setting uses stays on offer.
+  for (const draft of values.drafts) {
+    if (!next.drafts.some((item) => item.draft_id === draft.draft_id)) {
+      next.drafts.push(draft)
+    }
+  }
+  for (const { of, put } of SETTINGS) {
+    if (canonical(of(values)) !== canonical(of(before))) {
+      put(next, values)
+    }
+  }
+  return { ...next, stock: values.stock, stockBase: values.stockBase }
+}
+
 export function referenceLabel(batch: Snapshot, observationId: string) {
   return batch.observations.find((item) => item.id === observationId)?.label ?? 'Selected record'
 }

@@ -89,6 +89,7 @@ test('the ci table keeps the pinned counts of every harness', () => {
     'frontend/agents-page': 300,
     'frontend/identity-answer': 10,
     'frontend/refused-actions': 40,
+    'frontend/capture-settings-order': 40,
     'frontend/processing-follows-batch': 40,
     'frontend/record-edits': 60,
     'frontend/page-access': 300,
