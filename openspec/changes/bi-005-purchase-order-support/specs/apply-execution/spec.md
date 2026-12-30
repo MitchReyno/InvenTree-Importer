@@ -220,13 +220,14 @@ An order that was refused, not made or deleted SHALL rule out its note, lines, i
 
 ### Requirement: Apply the import archive
 
-Once settled, a round that wrote to an order SHALL attach one zip of the batch's evidence to it, unless the operator left it out or, just before the send, the order's last confirmed archive has the same list. It SHALL be sent, confirmed and tried again as a provenance file is. The same list SHALL give the same bytes. The largest files SHALL be left out until it fits InvenTree's upload limit, and the zip and the result SHALL name each one.
+Once settled, a round that wrote to an order SHALL attach one zip of the batch's evidence to it, unless the operator left it out or, just before the send, an archive confirmed on the order has the same list. Every round with that list SHALL then say that the order has it, whichever round sent it. It SHALL be sent, confirmed and tried again as a provenance file is. The same list SHALL give the same bytes. The largest files SHALL be left out until it fits InvenTree's upload limit, and the zip and the result SHALL name each one.
 
 #### Scenario: Unchanged evidence
 
 - **GIVEN** a second round with the same evidence
 - **WHEN** it applies
 - **THEN** no second archive is sent
+- **AND** the second round says the order has it, also after a third round attaches one with other evidence
 
 #### Scenario: Too large
 
@@ -372,7 +373,7 @@ Once a run is settled with nothing unknown, apply SHALL write a provenance file 
 
 ### Requirement: Apply provenance files beside the run
 
-A provenance file SHALL be confirmed only by its downloaded bytes. A failed or unknown one SHALL change no effect's certainty, run state, source, lot, claim or later round. It MAY be sent again, with the same bytes, only after a list of the record's newest attachments doesn't show it. "Apply attachment confirmation" and the answers for a lost create SHALL NOT apply to it. An import archive SHALL follow the same rules, apart from the order's provenance file, except that its bytes are built again for each send. When they differ from the first ones, a new archive SHALL be made and sent only once a list shows that the first isn't on the order.
+A provenance file SHALL be confirmed only by its downloaded bytes. A failed or unknown one SHALL change no effect's certainty, run state, source, lot, claim or later round. It MAY be sent again, with the same bytes, only after a list of the record's newest attachments doesn't show it. "Apply attachment confirmation" and the answers for a lost create SHALL NOT apply to it. An import archive SHALL follow the same rules, apart from the order's provenance file, except that its bytes are built again for each send, and that it is always looked for on the order before it is sent.
 
 #### Scenario: Lost reply
 

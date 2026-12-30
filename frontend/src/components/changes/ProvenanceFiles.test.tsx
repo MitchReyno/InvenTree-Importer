@@ -61,7 +61,7 @@ describe('a round’s provenance files', () => {
     const { command } = show(refused)
     expect(screen.getByText('1 of 3 provenance files attached.')).toBeVisible()
     await userEvent.click(
-      screen.getByRole('button', { name: 'Try again to attach round 2’s provenance files' }),
+      screen.getByRole('button', { name: 'Try again to attach round 2’s files' }),
     )
     expect(command.mock.calls).toEqual([['attachRecordFiles']])
 
@@ -105,9 +105,7 @@ describe('a round’s provenance files', () => {
       attached: 2,
     })
     expect(screen.getByText('Attaching provenance files: 2 of 3.')).toBeVisible()
-    await userEvent.click(
-      screen.getByRole('button', { name: 'Stop attaching round 2’s provenance files' }),
-    )
+    await userEvent.click(screen.getByRole('button', { name: 'Stop attaching round 2’s files' }))
     expect(command.mock.calls).toEqual([['stopRecordFiles']])
     expect(screen.getAllByRole('button')).toHaveLength(1)
     expect(screen.queryByRole('group')).toBeNull()
@@ -143,6 +141,42 @@ describe('a round’s provenance files', () => {
     expect(screen.getByText('3 provenance files attached.')).toBeVisible()
     expect(screen.queryByRole('button')).toBeNull()
     expect(screen.queryByRole('group')).toBeNull()
+  })
+
+  it('all attached leave the order’s zip its own line, reason and way to try again', async () => {
+    const { command } = show({
+      ...refused,
+      attached: 3,
+      unattached: [],
+      round_archive: {
+        file_count: '2',
+        left_out: [{ name: '002 invoice.pdf', byte_size: '6291456' }],
+        result: 'not_known',
+      },
+    })
+    expect(screen.getByText('3 provenance files attached.')).toBeVisible()
+    expect(
+      screen.getByText(/isn’t attached\. It isn’t known whether InvenTree has it/),
+    ).toBeVisible()
+    expect(screen.getByText(/^Try again sends .* It first looks in InvenTree/)).toBeVisible()
+    expect(screen.getByText('Left out to fit InvenTree’s upload limit · 1')).toBeVisible()
+    await userEvent.click(screen.getByRole('button', { name: /^Try again/ }))
+    expect(command.mock.calls).toEqual([['attachRecordFiles']])
+  })
+
+  it('all attached can still be stopped before the order’s zip is', () => {
+    show({
+      ...refused,
+      state: 'sending',
+      ended: null,
+      attached: 3,
+      unattached: [],
+      can_attach: false,
+      can_stop: true,
+      round_archive: { file_count: '2', left_out: [], result: 'not_sent' },
+    })
+    expect(screen.getByText(/zip of photos and documents is still to be attached/)).toBeVisible()
+    expect(screen.getByRole('button', { name: /^Stop/ })).toBeEnabled()
   })
 
   it('of a round that wrote to nothing are left out', () => {

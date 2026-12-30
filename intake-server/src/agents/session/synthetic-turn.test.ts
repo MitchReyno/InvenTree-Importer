@@ -1,26 +1,36 @@
 import {
   conforms,
+  type MatchLotDto,
   type ProcessingMediaSourceDto,
   type ProcessingInputV7Dto,
+  type ResearchIdentityV1Dto,
   type StageModeDto,
   type TagLookupDto,
+  valueReason,
   valueRef,
 } from '@invimport/contracts'
-import { nextCapture, testId } from '@invimport/contracts/testing'
+import { checked, examineIdentity, nextCapture, testId } from '@invimport/contracts/testing'
 import { assert, describe, expect, test } from 'vitest'
+import { automationRequested } from '#/capture/context-input.ts'
 import { sha256 } from '#/digest.ts'
 import { briefDigest, briefPages } from '#/processing/brief/brief-pages.service.ts'
 import type { BriefValuesEntry } from '#/processing/brief/brief-values.service.ts'
 import { projectBrief } from '#/processing/brief/brief.service.ts'
-import { decodeSessionInput } from '#/processing/session-input.ts'
-import { autoTagsNote } from '#test/support/auto-tags.ts'
+import { sealedMatchFor } from '#/processing/match-outcome.ts'
+import { decisionModes, IDENTIFY_MODES, outcomeRecord } from '#/processing/match/outcome.ts'
+import { briefScope, decodeSessionInput } from '#/processing/session-input.ts'
+import { autoTagsIntent } from '#test/support/auto-tags.ts'
+import { BATCH } from '#test/support/fake-lot-group.ts'
 import { lotInput } from '#test/support/fake-lot-work.ts'
+import { UNBOUND } from '#test/support/match-results.ts'
 import { mediaInputs, originalVersion } from '#test/support/media-inputs.ts'
 import { manualInputFixture } from '#test/support/processing-input.ts'
 import type { SessionDriverContext } from './session-runner.service.ts'
 import { syntheticTurn, type SyntheticResult } from './synthetic-turn.ts'
 
 const [LOT, OTHER] = [testId('1', 1), testId('1', 2)]
+/** Examine's identity of the lot, which names nothing to search by, and Research's amendment. */
+const EXAMINED = testId('6', 1)
 const PIN = testId('8', 1)
 const PHOTO = originalVersion(1)
 const PAGE = { page: 1, width: 400, height: 200 }
@@ -42,6 +52,65 @@ const SHAPES: Record<string, Parameters<typeof conforms>[0]> = {
 type Items = NonNullable<SyntheticResult['items']>
 type Reply = SyntheticResult | undefined
 
+/**
+ * Match's outcome for a lot Research is to identify first, or for one it cleared after Research's
+ * amendment named it, which is why that one is the second.
+ */
+const outcomeOf = (identify: boolean) =>
+  identify
+    ? outcomeRecord(LOT, 1n, { kind: 'identify' }, IDENTIFY_MODES)
+    : outcomeRecord(LOT, 2n, { kind: 'clear' }, decisionModes('new_part', undefined))
+
+/** What Examine read in the lot's photo. */
+const SEEN = {
+  id: testId('5', 1),
+  evidence_version_id: PHOTO.versionId,
+  page: 1,
+  region: {
+    kind: 'pixels' as const,
+    x: 0,
+    y: 0,
+    width: 100,
+    height: 100,
+    source_width: PAGE.width,
+    source_height: PAGE.height,
+  },
+  readings: { markings: ['LOT 7'] },
+  visible_count: null,
+  supersedes_observation_id: null,
+  origin: 'agent' as const,
+  agent_session_id: null,
+  operator_edited: false,
+  lot_id: LOT,
+  suggested_lot_ids: [],
+  status: 'active' as const,
+  revision: '1',
+}
+
+/** The batch every input here is sealed from and every brief is read from. */
+const CAPTURED = manualInputFixture()
+CAPTURED.id = BATCH
+CAPTURED.lots[0]!.id = LOT
+CAPTURED.updated_at = '2026-11-01T00:00:00.000Z'
+Object.assign(CAPTURED.notes[0]!, {
+  subject_id: LOT,
+  actor_id: CAPTURED.actor_id,
+  created_at: CAPTURED.updated_at,
+})
+
+/** That batch, with the lot's photo read or Auto tags on when the test has them. */
+function capturedWith({ photo = false, autoTags = false }) {
+  const capture = structuredClone(CAPTURED)
+  if (photo) {
+    capture.evidence_observations = [SEEN]
+    Object.assign(capture.lots[0]!, {
+      evidence_observation_ids: [SEEN.id],
+      observation_set_version: '1',
+    })
+  }
+  return autoTags ? { ...capture, settings_intent: autoTagsIntent() } : capture
+}
+
 /** A lot's sealed Research input, with what the test changes: its note, mode, stage or photo. */
 function manifest({
   lot = LOT,
@@ -49,8 +118,23 @@ function manifest({
   note,
   photo = false,
   stage = 'research',
-}: { lot?: string; mode?: string; note?: string | null; photo?: boolean; stage?: string } = {}) {
-  const { bytes, digest } = lotInput(lot, undefined, undefined, [PIN])
+  autoTags = false,
+}: {
+  lot?: string
+  mode?: string
+  note?: string | null
+  photo?: boolean
+  stage?: string
+  autoTags?: boolean
+} = {}) {
+  const identify = mode === 'identify'
+  const { bytes, digest } = lotInput(
+    lot,
+    undefined,
+    undefined,
+    identify ? [EXAMINED] : [EXAMINED, PIN],
+    capturedWith({ photo, autoTags }),
+  )
   const input = decodeSessionInput(bytes, digest) as Extract<
     ProcessingInputV7Dto,
     { match: unknown }
@@ -60,7 +144,11 @@ function manifest({
     ...input,
     stage,
     notes: note === null ? [] : note ? [{ ...input.notes[0]!, text: note }] : input.notes,
-    match: { ...input.match, mode: { ...input.match.mode, mode } as StageModeDto },
+    match: {
+      ...sealedMatchFor(outcomeOf(identify), 'research', UNBOUND),
+      mode: { stage: 'research', mode } as StageModeDto,
+      identity_revision: outcomeOf(identify).revision,
+    },
     media: { manifest: String(media.bytes), sha256: sha256(media.bytes).toString('hex') },
   } as unknown as SessionDriverContext['manifest']
 }
@@ -169,6 +257,7 @@ describe('synthetic-turn', () => {
       }
     })
 
+    // TODO(#1692): a lot input needs a note with text or retained media.
     test('a lot with no note publishes nothing', async () => {
       const { call, names } = tools()
 
@@ -194,6 +283,81 @@ describe('synthetic-turn', () => {
     const refusal = (error: string, issues?: { path: string; rule: string; reason: string }[]) =>
       answer({ ok: false, error, message: 'Refused.', ...(issues ? { issues } : {}) })
 
+    const NAMED = { mpn: '1N4148', manufacturer: 'onsemi' }
+
+    const identifies = (sealed: ReturnType<typeof manifest>) =>
+      (sealed as unknown as { match: { mode: StageModeDto } }).match.mode.mode === 'identify'
+
+    /** The lot as Match has it, which `lotOf` in match/read.service.ts gives. */
+    const matchOf = (identify: boolean) => {
+      const outcome = outcomeOf(identify)
+      const { revision } = outcome
+      const lot = {
+        lot_id: LOT,
+        identity_revision: revision,
+        generation: revision,
+        settled_generation: revision,
+        candidates: [],
+        outcome,
+        verdict: 'none' as const,
+        searched_at: '2026-11-01T00:00:00.000Z',
+      }
+      return checked<MatchLotDto>('MatchLot', {
+        ...lot,
+        ...(identify
+          ? {
+              identity: { kind: 'examine', proposal_id: EXAMINED },
+              state: 'identifying',
+              keys: [],
+              searchable: false,
+              waits: ['images'],
+            }
+          : {
+              identity: { kind: 'examine', proposal_id: EXAMINED, amendments: [PIN] },
+              state: 'clear',
+              keys: [{ kind: 'mpn', ...NAMED }],
+              searchable: true,
+              waits: [],
+              merged: (['mpn', 'manufacturer'] as const).map((field) => ({
+                field,
+                value: NAMED[field],
+                stage: 'research' as const,
+                proposal_id: PIN,
+              })),
+            }),
+      })
+    }
+
+    const examined = examineIdentity({
+      subject_id: LOT,
+      summary: 'A bag with no part number on it.',
+      sources: [CITED],
+      relies_on: {
+        fields: ['identity'],
+        sources: [CITED, { kind: 'observation_set', lot_id: LOT, version: '1' }],
+      },
+      markings: [{ observation_id: SEEN.id, text: ['LOT 7'] }],
+      candidates: [],
+    })
+
+    /** Research's amendment that named the lot, from its note. */
+    const amendment = (sealed: ReturnType<typeof manifest>) => {
+      const { id: note_id, text } = sealed.notes[0]!
+      const note = { kind: 'note' as const, note_id, text_sha256: sha256(text).toString('hex') }
+      const evidence = { confidence: 'medium' as const, sources: [note] }
+      return checked<ResearchIdentityV1Dto>('ResearchIdentityV1', {
+        schema_version: 'research-identity/1',
+        subject_id: LOT,
+        sources: [note],
+        relies_on: { fields: ['identity'], sources: [note] },
+        summary: 'The note identifies the item.',
+        resolution: 'resolved',
+        ...NAMED,
+        mpn_evidence: evidence,
+        manufacturer_evidence: evidence,
+      })
+    }
+
     /** `read_lot` for the lot as sealed, or once the operator changed its quantity. */
     const brief = (sealed: ReturnType<typeof manifest>, quantity: string) => {
       const fields = ['quantity', 'packaging', 'date_code', 'condition'] as const
@@ -205,18 +369,11 @@ describe('synthetic-turn', () => {
             : { from: { kind: 'operator' }, used: 'accepted' }
         return { field, value, ...given, ref: valueRef(LOT, field, value) }
       })
-      // The Capture read `lotInput` seals its input from.
-      const before = manualInputFixture()
-      before.id = sealed.batch_id
-      before.lots[0]!.id = LOT
-      before.updated_at = '2026-11-01T00:00:00.000Z'
-      before.notes[0] = {
-        ...before.notes[0]!,
-        id: sealed.notes[0]!.id,
-        subject_id: LOT,
-        actor_id: before.actor_id,
-        created_at: before.updated_at,
-      }
+      const identify = identifies(sealed)
+      const before = capturedWith({
+        photo: sealed.media.manifest.includes(PHOTO.versionId),
+        autoTags: automationRequested(sealed),
+      })
       const capture =
         quantity === SEALED
           ? before
@@ -227,31 +384,23 @@ describe('synthetic-turn', () => {
                 quantity: { mode: 'set', value: quantity },
               })),
             }))
-      const whole = projectBrief(
-        capture,
-        {
-          stage: 'research',
-          lotId: LOT,
-          versions: [],
-          mediaContext: { groups: [], evidenceNotes: [] },
-          pinnedProposalIds: [],
-          web: { public_pages: false, prefer_datasheets: false },
-        },
-        {
-          instructions: [],
-          questions: [],
-          answers: new Map(),
-          corrections: [],
-          unkeptCorrections: new Set(),
-          reexamineReasons: [],
-          labels: new Map(),
-          identities: [],
-          values: { kind: 'values', lot_id: LOT, values } as BriefValuesEntry,
-          matches: [],
-          dropped: [],
-          targetContextId: capture.target_context_id,
-        },
-      )
+      const whole = projectBrief(capture, briefScope(sealed), {
+        instructions: [],
+        questions: [],
+        answers: new Map(),
+        corrections: [],
+        unkeptCorrections: new Set(),
+        reexamineReasons: [],
+        labels: new Map(),
+        identities: [
+          { proposalId: EXAMINED, stale: false, proposal: examined },
+          ...(identify ? [] : [{ proposalId: PIN, stale: false, proposal: amendment(sealed) }]),
+        ],
+        values: { kind: 'values', lot_id: LOT, values } as BriefValuesEntry,
+        matches: [matchOf(identify)],
+        dropped: [],
+        targetContextId: capture.target_context_id,
+      })
       const [{ page }] = briefPages(whole)
       const { stage, lot_id, revision, sections } = whole
       return answer({
@@ -273,11 +422,8 @@ describe('synthetic-turn', () => {
     }
 
     test('suggests one tag when the batch asked for some, as InvenTree spells it', async () => {
-      const input = manifest()
-      const asked = {
-        ...input,
-        notes: [...input.notes, autoTagsNote(input.batch_id)],
-      } as typeof input
+      const input = manifest({ photo: true })
+      const asked = manifest({ photo: true, autoTags: true })
       const replied = {
         status: () => answer({ ok: true }),
         read_inbox: () => answer({ ok: true, items: [] }),
@@ -367,6 +513,7 @@ describe('synthetic-turn', () => {
           sources: [
             note,
             CITED,
+            { kind: 'proposal', proposal_id: EXAMINED },
             { kind: 'proposal', proposal_id: PIN },
             { kind: 'inbox_item', inbox_item_id: testId('7', 1) },
           ],
@@ -384,22 +531,49 @@ describe('synthetic-turn', () => {
         ).relies_on
 
       test('is named by the reference its brief gives, and the new one once it has changed', async () => {
-        const input = manifest()
-        const first = tools({ read_lot: () => brief(input, SEALED) })
+        const input = manifest({ photo: true })
+        const published = testId('9', 1)
+        const first = tools({
+          read_lot: () => brief(input, SEALED),
+          propose: () => answer({ ok: true, id: published }),
+        })
         await turn(input, first.call)
         assert.deepInclude(named(first.proposal()), {
           fields: ['identity', 'quantity'],
           values: [{ lot_id: LOT, field: 'quantity', ref: quantityRef(SEALED) }],
         })
 
-        const told = { id: testId('7', 1), seq: '1', kind: 'revision', payload: { changes: [] } }
-        const later = tools({ read_lot: () => brief(input, '25') }, [told])
+        // The notice `staleBrokenReliance` sends in processing/value-reliance.service.ts.
+        const to = '25'
+        const told = {
+          id: testId('7', 1),
+          seq: '1',
+          kind: 'revision',
+          payload: checked('SessionRevisionV2', {
+            schema_version: 'bench-intake-revision/2',
+            fields: ['quantity'],
+            reason: valueReason([{ lot: 'Packet A', field: 'quantity', to }]),
+            changes: [
+              { kind: 'value', lot_id: LOT, field: 'quantity', to, ref: quantityRef(to) },
+              {
+                kind: 'proposal',
+                proposal_id: published,
+                proposal_kind: 'research/1',
+                state: 'stale',
+                reason: 'operator_correction',
+              },
+            ],
+            source: { kind: 'operator', actor_id: input.notes[0]!.actor_id },
+            brief_revision: '13',
+          }),
+        }
+        const later = tools({ read_lot: () => brief(input, to) }, [told])
         await turn(input, later.call, { resume: 'provider-1' })
-        assert.strictEqual(named(later.proposal()).values?.[0].ref, quantityRef('25'))
+        assert.strictEqual(named(later.proposal()).values?.[0].ref, quantityRef(to))
       })
 
       test('that changed since the read is read again once', async () => {
-        const input = manifest()
+        const input = manifest({ photo: true })
         const quantities = [SEALED, '25']
         const replies = [{ ok: false, error: 'stale' }, { ok: true }]
         const { call, given } = tools({
@@ -416,7 +590,7 @@ describe('synthetic-turn', () => {
       test('is left out where the brief gives no values, and of an amendment', async () => {
         const without = tools()
         await turn(manifest(), without.call)
-        const amended = manifest({ mode: 'identify' })
+        const amended = manifest({ mode: 'identify', photo: true })
         const identify = tools({ read_lot: () => brief(amended, SEALED) })
         await turn(amended, identify.call)
         for (const { proposal } of [without, identify]) {
@@ -823,6 +997,7 @@ describe('synthetic-turn', () => {
       })
     })
 
+    // TODO(#1692): a real brief gives the quantity, so `stale` is retried once first.
     test('a lot now held, or gone since the read, is passed over; other refusals fail', async () => {
       const refuse = (error: string, scope: SyntheticResult) => {
         let published = false

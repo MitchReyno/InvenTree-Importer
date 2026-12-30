@@ -24,6 +24,7 @@ import { uploadsOverServerLimit } from '#/execution/effects/stock-steps.ts'
 import { transaction } from '#/db/database.ts'
 import {
   insertPreparation,
+  insertPreparationArchive,
   insertPreparationBasis,
   insertPreparationLot,
   insertPreparationReview,
@@ -83,6 +84,7 @@ import {
   observeCatalogueClashes,
 } from './catalogue-reads.service.ts'
 import { planWithBasis } from './record-basis.service.ts'
+import { planWithArchive } from './evidence-archive.service.ts'
 import type { EncodedRecordBasis } from '#/execution/record-files/basis.ts'
 import { draftName } from './catalogue-material.ts'
 import { madePartIssue, madeRecordIssue } from './made-record-issues.ts'
@@ -888,6 +890,7 @@ export async function prepareSelection(
     }
     let plan: ExecutablePlan | null = null
     let basis: EncodedRecordBasis | null = null
+    let archived: Awaited<ReturnType<typeof planWithArchive>> | null = null
     let ordered: OrderOutcome | null = null
     let orderBytes: Buffer | null = null
     if (!issues.length && isEffectsBinding(binding)) {
@@ -935,8 +938,14 @@ export async function prepareSelection(
       requireReviews(material, reviews)
       if (isEffectsPlan(plan)) {
         const named = await planWithBasis(client, config, match.processing, capture.snapshot, plan)
-        plan = named.plan
         basis = named.basis
+        archived = await planWithArchive(
+          client,
+          named.plan,
+          named.evidence,
+          input.attaches_archive !== false,
+        )
+        plan = archived.plan
       }
       const capacity = planCapacityIssue(plan)
       if (capacity) {
@@ -999,6 +1008,7 @@ export async function prepareSelection(
               ...(notes.length ? { catalogue_notes: notes } : {}),
               ...(fileCounts ? { record_file_counts: fileCounts } : {}),
               ...(ordered?.preview ? { order_plan: ordered.preview } : {}),
+              ...(archived?.preview ? { evidence_archive: archived.preview } : {}),
             }
           : {}),
         ...mediaPreview(plan, capture.snapshot, evidenceLabels),
@@ -1025,6 +1035,9 @@ export async function prepareSelection(
         )
         if (basis) {
           await insertPreparationBasis(client, preparationId, basis)
+        }
+        if (archived?.list) {
+          await insertPreparationArchive(client, preparationId, archived.list)
         }
         if (orderBytes) {
           await keepOrderReading(client, retained.commandId, orderBytes)

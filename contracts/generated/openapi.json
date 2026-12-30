@@ -24353,6 +24353,9 @@
           },
           "finishes_order": {
             "type": "boolean"
+          },
+          "attaches_archive": {
+            "type": "boolean"
           }
         }
       },
@@ -24737,6 +24740,56 @@
           }
         }
       },
+      "ManualEvidenceArchive": {
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "chosen",
+          "held_already",
+          "byte_size",
+          "file_count",
+          "left_out"
+        ],
+        "properties": {
+          "chosen": {
+            "type": "boolean"
+          },
+          "held_already": {
+            "type": "boolean"
+          },
+          "byte_size": {
+            "pattern": "^[1-9][0-9]{0,8}$",
+            "type": "string"
+          },
+          "file_count": {
+            "pattern": "^(0|[1-9][0-9]{0,2})$",
+            "type": "string"
+          },
+          "left_out": {
+            "maxItems": 200,
+            "type": "array",
+            "items": {
+              "additionalProperties": false,
+              "type": "object",
+              "required": [
+                "name",
+                "byte_size"
+              ],
+              "properties": {
+                "name": {
+                  "minLength": 1,
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                "byte_size": {
+                  "pattern": "^[1-9][0-9]{0,8}$",
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
       "ManualPreview": {
         "additionalProperties": false,
         "type": "object",
@@ -24949,6 +25002,9 @@
           },
           "order_plan": {
             "$ref": "#/components/schemas/ManualOrderPlan"
+          },
+          "evidence_archive": {
+            "$ref": "#/components/schemas/ManualEvidenceArchive"
           },
           "effects": {
             "minItems": 1,
@@ -26134,6 +26190,80 @@
                         }
                       ]
                     }
+                  }
+                }
+              },
+              "round_archive": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "file_count",
+                  "left_out",
+                  "result"
+                ],
+                "properties": {
+                  "file_count": {
+                    "pattern": "^(0|[1-9][0-9]{0,2})$",
+                    "type": "string"
+                  },
+                  "left_out": {
+                    "maxItems": 200,
+                    "type": "array",
+                    "items": {
+                      "additionalProperties": false,
+                      "type": "object",
+                      "required": [
+                        "name",
+                        "byte_size"
+                      ],
+                      "properties": {
+                        "name": {
+                          "minLength": 1,
+                          "maxLength": 256,
+                          "type": "string"
+                        },
+                        "byte_size": {
+                          "pattern": "^[1-9][0-9]{0,8}$",
+                          "type": "string"
+                        }
+                      }
+                    }
+                  },
+                  "result": {
+                    "anyOf": [
+                      {
+                        "const": "attached",
+                        "type": "string"
+                      },
+                      {
+                        "const": "held_already",
+                        "type": "string"
+                      },
+                      {
+                        "const": "not_sent",
+                        "type": "string"
+                      },
+                      {
+                        "const": "refused",
+                        "type": "string"
+                      },
+                      {
+                        "const": "not_allowed",
+                        "type": "string"
+                      },
+                      {
+                        "const": "not_known",
+                        "type": "string"
+                      },
+                      {
+                        "const": "changed",
+                        "type": "string"
+                      },
+                      {
+                        "const": "record_deleted",
+                        "type": "string"
+                      }
+                    ]
                   }
                 }
               },

@@ -8,9 +8,7 @@ import { BATCH } from '#test/support/fake-manual-run.ts'
 import { manualRunSnapshot } from './runs.service.ts'
 import { requirePresentPreparationEvidence } from './approve-preparation.service.ts'
 import { fakePool } from '@invimport/test-kit/fake-pool'
-import type { RecordBasis } from '#/execution/record-files/basis.ts'
 import { everyEffectPlan } from '#test/support/effects-run-plan.ts'
-import { basisFile, recordBasis } from '#test/support/record-files.ts'
 
 useSystemClock()
 
@@ -172,9 +170,9 @@ describe('approve-preparation.service', () => {
     })
   })
 
-  test('a photo only a provenance file names stops approval once it is removed', async () => {
+  test('a photo only a provenance file or an archive names stops approval once it is removed', async () => {
     const { plan } = everyEffectPlan()
-    const cited = basisFile(701)
+    const cited = testId('c', 77)
     let removed: string[] = []
     const { pool } = fakePool([
       { match: /advisory/, reply: () => [] },
@@ -185,13 +183,12 @@ describe('approve-preparation.service', () => {
       },
     ])
     const client = await pool.connect()
-    const check = (basis: RecordBasis | null) =>
-      requirePresentPreparationEvidence(client, BATCH, plan, basis)
+    const check = (kept: string[]) => requirePresentPreparationEvidence(client, BATCH, plan, kept)
 
-    await check(recordBasis(plan, { files: [cited] }))
-    removed = [cited.version_id]
-    await check(null)
-    await expect(check(recordBasis(plan, { files: [cited] }))).rejects.toMatchObject({
+    await check([cited])
+    removed = [cited]
+    await check([])
+    await expect(check([cited])).rejects.toMatchObject({
       code: 'approval_evidence_removed',
     })
   })

@@ -11,9 +11,9 @@ Afterwards Research suggests tags for a new Part when Auto is on, preferring tag
 - Canonical change name: `suggest-part-tags`.
 - Fixes #1042. Related: #1447, whose list of fields no output fills includes tags. This change removes tags from that list and leaves the other three.
 - Related changes, checked on 2026-12-30:
-  - [`research-finds-companies-and-templates`](../archive/2026-12-30-research-finds-companies-and-templates/) built the lookup this extends.
-  - [`link-proposal-sources`](../archive/2026-12-30-link-proposal-sources/) records what each output rests on, which covers tags once their sources are among its citations.
-  - [`bi-028-push-agent-activity-live`](../bi-028-push-agent-activity-live/) plans for a suggestion to name its source when applied (design D5 here).
+  - [`research-finds-companies-and-templates`](../2026-12-30-research-finds-companies-and-templates/) built the lookup this extends.
+  - [`link-proposal-sources`](../2026-12-30-link-proposal-sources/) records what each output rests on, which covers tags once their sources are among its citations.
+  - [`bi-028-push-agent-activity-live`](../../bi-028-push-agent-activity-live/) plans for a suggestion to name its source when applied (design D5 here).
 
 ## Current behavior and evidence
 

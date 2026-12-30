@@ -124,16 +124,16 @@ describe('read-level', () => {
   test('a level before kept outputs gets the output without what it was kept from', () => {
     const output = { id: 'k', value: { schema_version: 'research/1' } }
     const kept = { ...output, kept_from: 'p', kept_under: '4', patched_fields: ['name'] }
-    assert.deepEqual(forReadLevel(at('28'), { proposals: [kept] }), { proposals: [kept] })
-    assert.deepEqual(forReadLevel(at('27'), { proposals: [kept] }) as unknown, {
+    assert.deepEqual(forReadLevel(at('29'), { proposals: [kept] }), { proposals: [kept] })
+    assert.deepEqual(forReadLevel(at('28'), { proposals: [kept] }) as unknown, {
       proposals: [output],
     })
   })
 
   test('a level before kept outputs gets a record without the ones its values come from', () => {
     const record = { key: 'part:1', kept_outputs: [{ proposal_id: 'k', kept_from: 'p' }] }
-    assert.deepEqual(forReadLevel(at('28'), { records: [record] }), { records: [record] })
-    assert.deepEqual(forReadLevel(at('27'), { records: [record] }) as unknown, {
+    assert.deepEqual(forReadLevel(at('29'), { records: [record] }), { records: [record] })
+    assert.deepEqual(forReadLevel(at('28'), { records: [record] }) as unknown, {
       records: [{ key: 'part:1' }],
     })
   })
@@ -441,6 +441,18 @@ describe('read-level', () => {
     assert.deepEqual(forReadLevel(at('24'), value) as unknown, {
       target: { writes: 'owned_test' },
       runs: [{ run_id: '1' }],
+    })
+  })
+
+  test('a build before level 28 reads nothing of the zip for a batch’s order', () => {
+    const value = {
+      preparation: { id: '1', evidence_archive: { chosen: true } },
+      runs: [{ run_id: '1', record_files: { total: 1, round_archive: { result: 'attached' } } }],
+    }
+    assert.strictEqual(forReadLevel(at(String(READ_LEVEL)), value), value)
+    assert.deepEqual(forReadLevel(at('27'), value) as unknown, {
+      preparation: { id: '1' },
+      runs: [{ run_id: '1', record_files: { total: 1 } }],
     })
   })
 })

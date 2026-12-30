@@ -65,6 +65,7 @@ export function manualGrantPlan(purpose: 'api' | 'runner' | 'apply'): GrantState
     ...both(['manual_match_finding_page'], 'manual_match_finding_page'),
     ...both(['manual_preparation_record_basis'], 'manual_preparation_record_basis'),
     ...both(['manual_order_reading'], 'manual_order_reading'),
+    ...both(['manual_preparation_archive'], 'manual_preparation_archive'),
   ]
   if (api) {
     plan.push(

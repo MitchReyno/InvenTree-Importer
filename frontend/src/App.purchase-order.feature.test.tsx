@@ -53,7 +53,12 @@ const orderPlan = (chosen: boolean): ManualOrderPlanDto => ({
 })
 
 /** One preparation of the shared batch's lot, on a new order. */
-const prepared = (n: number, finishes: boolean): ManualPreviewDto => ({
+const archive = {
+  file_count: '2',
+  left_out: [{ name: '003 invoice.pdf', byte_size: '6291456' }],
+}
+
+const prepared = (n: number, finishes: boolean, attaches = true): ManualPreviewDto => ({
   id: testId('f', n),
   batch_id: batchId,
   selected_lot_ids: [lot.id],
@@ -76,6 +81,7 @@ const prepared = (n: number, finishes: boolean): ManualPreviewDto => ({
     },
   ],
   order_plan: orderPlan(finishes),
+  evidence_archive: { ...archive, chosen: attaches, held_already: false, byte_size: '4194304' },
 })
 
 const node = (
@@ -158,6 +164,16 @@ const round: ManualRunDto = {
   attributed_stock_ids: ['9101'],
   cancellation_requested: false,
   dispatch_state: 'finished',
+  record_files: {
+    state: 'ended',
+    ended: 'done',
+    total: 2,
+    attached: 2,
+    unattached: [],
+    can_attach: false,
+    can_stop: false,
+    round_archive: { ...archive, result: 'attached' },
+  },
   operations: [
     {
       operation_key: lot.id,
@@ -259,7 +275,7 @@ function orderServer() {
   server.on('POST /api/v1/batches/{id}/preparations', (request) => {
     const body = request.body as ManualPrepareScopeDto
     asked.push(body)
-    preparation = prepared(2, body.finishes_order ?? true)
+    preparation = prepared(2, body.finishes_order ?? true, body.attaches_archive ?? true)
     return { status: 'prepared', preparation }
   })
   server.on('GET /api/v1/preparations/{id}/tree', (request) => ({
@@ -296,6 +312,20 @@ test('an order is prepared to stay open, approved, and shown with its status onc
     expect(screen.getByRole('checkbox', { name: 'This finishes the order' })).not.toBeChecked(),
   )
 
+  // The zip is left off and put back, and the order stays open through both.
+  const name = 'Attach the batch’s photos and documents to the order'
+  for (const attaches_archive of [false, true]) {
+    await user.click(screen.getByRole('checkbox', { name }))
+    await waitFor(() =>
+      expect(asked.at(-1)).toMatchObject({ finishes_order: false, attaches_archive }),
+    )
+    await waitFor(() =>
+      expect((screen.getByRole('checkbox', { name }) as HTMLInputElement).checked).toBe(
+        attaches_archive,
+      ),
+    )
+  }
+
   await user.click(
     await screen.findByRole('button', { name: 'Approve 1 lot and add to InvenTree' }),
   )
@@ -305,4 +335,9 @@ test('an order is prepared to stay open, approved, and shown with its status onc
   )
   expect(screen.getByText(/^Placed when last read/)).toBeVisible()
   expect(screen.getByText(/It was still open when last read/)).toBeVisible()
+  expect(
+    screen.getByText('A zip of 2 photos and documents is attached to the order.'),
+  ).toBeVisible()
+  await user.click(screen.getByText('Left out to fit InvenTree’s upload limit · 1'))
+  expect(screen.getByText(/003 invoice\.pdf/)).toBeVisible()
 })
