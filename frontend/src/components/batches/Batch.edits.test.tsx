@@ -13,7 +13,9 @@ import {
   installOperatorReviewTest,
   manualClient,
   operatorClient,
+  workspace,
 } from '#/test/operator-review'
+import { mountFollowed } from '#/test/followed-batch'
 import { render } from '#/test/render'
 
 installOperatorReviewTest()
@@ -108,10 +110,10 @@ test.each([
   }
 })
 
-test('an exclusion changed after another client saved first is sent as a new save', async () => {
+test('an exclusion typed before another client saved is sent again on their batch', async () => {
   let current = batch
   // Any other revision is refused before anything is applied (`capture/capture.service.ts`).
-  const { sent, reason, type, exclude } = await openExclusion(
+  const { sent, type, exclude } = await openExclusion(
     async (_id, edit) => {
       if (edit.expected_revision !== current.revision) {
         throw new IntakeRequestError(412, 'revision_conflict')
@@ -123,14 +125,74 @@ test('an exclusion changed after another client saved first is sent as a new sav
   await type('Damaged')
   current = { ...batch, revision: String(BigInt(batch.revision) + 1n) }
   await exclude()
-  expect(await screen.findByText(/Another client saved first/)).toBeVisible()
-
-  // The draft keeps the revision it was opened on, so the server refuses it again as a conflict.
-  await type(' leads')
-  await exclude()
   await waitFor(() => expect(sent).toHaveBeenCalledTimes(2))
-  expect(sent.mock.calls[1][2]).not.toBe(sent.mock.calls[0][2])
-  expect(await screen.findByText(/Another client saved first/)).toBeVisible()
-  expect(screen.queryByText(/An earlier save is unconfirmed/)).toBeNull()
-  expect(reason).toHaveValue('Damaged leads')
+  const [[, refused, first], [, taken, second]] = sent.mock.calls
+  expect(taken).toEqual({ ...refused, expected_revision: current.revision })
+  expect(second).not.toBe(first)
+  expect(screen.queryByText(/Another client saved first/)).toBeNull()
+})
+
+/** Review on the first lot, whose list of lots follows the batch. */
+async function openLot() {
+  const page = mountFollowed(`review/lots/${a}`)
+  vi.mocked(page.manual.workspace).mockImplementation(async () => ({
+    ...workspace,
+    revision: page.saved().revision,
+    cursor: page.saved().cursor,
+  }))
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('button', { name: 'Edit lot values' }))
+  const quantity = await screen.findByLabelText('Exact pieces')
+  await user.clear(quantity)
+  await user.type(quantity, '40')
+
+  return {
+    page,
+    quantity,
+    save: () => user.click(screen.getByRole('button', { name: 'Save lot values' })),
+  }
+}
+
+test('a quantity typed in Review is saved once another client has changed the batch', async () => {
+  const { page, save } = await openLot()
+  page.addLotUnread()
+  await page.readAgain('manual')
+  await page.readAgain('operator-review')
+  await save()
+  await waitFor(() => expect(page.saved().lots[0].quantity).toEqual({ mode: 'set', value: '40' }))
+})
+
+test('a value typed over one changed since says so, and replaces it on the next save', async () => {
+  const { page, quantity, save } = await openLot()
+  page.change((read) => ({
+    ...read,
+    lots: read.lots.map((lot) =>
+      lot.id === a ? { ...lot, quantity: { mode: 'set' as const, value: '25' } } : lot,
+    ),
+  }))
+  await page.readAgain('manual')
+  await save()
+  expect(await screen.findByText(/The quantity changed since you began editing/)).toBeVisible()
+  expect(page.saved().lots[0].quantity).toEqual({ mode: 'set', value: '25' })
+  expect(quantity).toHaveValue('40')
+
+  await save()
+  await waitFor(() => expect(page.saved().lots[0].quantity).toEqual({ mode: 'set', value: '40' }))
+})
+
+test('a value typed for a lot split since is kept, and says the lot is gone', async () => {
+  const { page, quantity, save } = await openLot()
+  page.splits(a)
+  await page.readAgain('manual')
+  await save()
+  expect(await screen.findByText(/no longer in the batch/)).toBeVisible()
+  expect(quantity).toHaveValue('40')
+})
+
+test('Review stays locked while its lots can’t be read', async () => {
+  const { page, quantity } = await openLot()
+  vi.mocked(page.manual.workspace).mockRejectedValue(new IntakeRequestError(500, 'internal_error'))
+  await page.readAgain('manual')
+  await waitFor(() => expect(quantity).toBeDisabled())
+  expect(quantity).toHaveValue('40')
 })

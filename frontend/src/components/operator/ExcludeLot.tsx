@@ -5,6 +5,7 @@ import { space } from '#/theme/generated/tokens'
 import { Button } from '#/components/ui'
 import { Input, Label } from '#/forms'
 import { useReportDirty } from '#/navigation/useReportDirty'
+import { useReplan } from '#/capture/replan'
 import type { CaptureEdit } from '#/capture/types'
 
 type Lot = CaptureSnapshotDto['lots'][number]
@@ -26,6 +27,7 @@ export function ExcludeForm({
   const [reason, setReason] = useState('')
   const [saving, setSaving] = useState(false)
   const kept = reason.trim()
+  const replan = useReplan()
   useReportDirty(reason !== '', onDirtyChange)
 
   return (
@@ -36,7 +38,16 @@ export function ExcludeForm({
         setSaving(true)
         try {
           // The batch edit resolves false when the save was refused or not confirmed.
-          if ((await edit({ kind: 'lot_exclusion', lot_id: lot.id, reason: kept })) !== false) {
+          const change = { kind: 'lot_exclusion' as const, lot_id: lot.id, reason: kept }
+          const replanned = replan(
+            { exclusion: lot.excluded },
+            (latest) => {
+              const now = latest.lots.find((item) => item.id === lot.id && !item.retired)
+              return now ? { exclusion: now.excluded } : null
+            },
+            () => change,
+          )
+          if ((await edit(change, undefined, undefined, replanned)) !== false) {
             setReason('')
             onDirtyChange(false)
             onDone()

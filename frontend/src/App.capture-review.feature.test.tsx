@@ -119,14 +119,19 @@ test('no-photo capture shows human provenance; the Review subject editor emits e
   await user.clear(quantity)
   await user.type(quantity, '9999999999999.999999')
   await user.click(screen.getByRole('button', { name: 'Save human changes' }))
-  expect(edit).toHaveBeenCalledWith({
-    kind: 'lot',
-    id: lotId,
-    label: 'Packet A',
-    part_subject_id: partId,
-    quantity: { mode: 'set', value: '9999999999999.999999' },
-    location: { mode: 'inherit' },
-  })
+  expect(edit).toHaveBeenCalledWith(
+    {
+      kind: 'lot',
+      id: lotId,
+      label: 'Packet A',
+      part_subject_id: partId,
+      quantity: { mode: 'set', value: '9999999999999.999999' },
+      location: { mode: 'inherit' },
+    },
+    undefined,
+    undefined,
+    expect.any(Function),
+  )
 })
 
 test('refresh URL resumes server batch and a 412 preserves local inputs while showing current saved values', async () => {
@@ -859,7 +864,7 @@ test('an answer the batch keeps outrunning is kept, and saves on another try', a
   await user.click(await screen.findByRole('button', { name: /^Answer Quantity/ }))
   await user.type(screen.getByRole('textbox', { name: 'Something else' }), '4')
   await user.click(screen.getByRole('button', { name: 'Save answer' }))
-  expect(await screen.findByText(/Your answer is kept/)).toBeVisible()
+  expect(await screen.findByText(/What you entered is kept/)).toBeVisible()
   expect(refused).toHaveLength(4)
   expect(screen.getByRole('textbox', { name: 'Something else' })).toHaveValue('4')
 
@@ -883,7 +888,7 @@ test('an answer the batch outran isnâ€™t called unconfirmed when the batch canâ€
   server.on('GET /api/v1/batches/{id}', () => fail(500, 'internal_error', 'none'))
   await user.type(screen.getByRole('textbox', { name: 'Something else' }), '4')
   await user.click(screen.getByRole('button', { name: 'Save answer' }))
-  expect(await screen.findByText(/so it was not applied. Your answer is kept/)).toBeVisible()
+  expect(await screen.findByText(/so it was not applied. What you entered is kept/)).toBeVisible()
   expect(screen.queryByText(/Save not confirmed/)).toBeNull()
   expect(screen.getByRole('textbox', { name: 'Something else' })).toHaveValue('4')
 })

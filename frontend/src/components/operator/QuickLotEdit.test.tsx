@@ -49,11 +49,16 @@ test('a save sends only the fields that changed', async () => {
   await user.clear(quantity)
   await user.type(quantity, '12')
   await user.click(screen.getByRole('button', { name: /save/i }))
-  expect(edit).toHaveBeenCalledWith({
-    kind: 'lot',
-    id: 'lot-1',
-    quantity: { mode: 'set', value: '12' },
-  })
+  expect(edit).toHaveBeenCalledWith(
+    {
+      kind: 'lot',
+      id: 'lot-1',
+      quantity: { mode: 'set', value: '12' },
+    },
+    undefined,
+    undefined,
+    expect.any(Function),
+  )
   expect(onDirtyChange).toHaveBeenLastCalledWith(false)
 })
 
@@ -125,14 +130,19 @@ test('a location is searched among the observed ones and saved alone', async () 
     { label: 'Packet A · location', discard: expect.any(Function) },
   ])
   await user.click(screen.getByRole('button', { name: /save/i }))
-  expect(edit).toHaveBeenCalledWith({
-    kind: 'lot',
-    id: 'lot-1',
-    location: {
-      mode: 'set',
-      value: { observation_id: 'obs-1', target_context_id: 'ctx', model: 'location', pk: '43' },
+  expect(edit).toHaveBeenCalledWith(
+    {
+      kind: 'lot',
+      id: 'lot-1',
+      location: {
+        mode: 'set',
+        value: { observation_id: 'obs-1', target_context_id: 'ctx', model: 'location', pk: '43' },
+      },
     },
-  })
+    undefined,
+    undefined,
+    expect.any(Function),
+  )
 })
 
 test('the Location field says how to offer another location', () => {

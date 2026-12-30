@@ -72,6 +72,9 @@ test('markings and text are saved trimmed, an emptied marking dropped', async ()
         region,
         readings: { markings: ['LM358P N'], text: 'TI' },
       },
+      undefined,
+      undefined,
+      expect.any(Function),
     ],
   ])
   expect(onDirty).toHaveBeenLastCalledWith(false)
@@ -86,6 +89,9 @@ test('a marking can be added, and other text cleared', async () => {
   await userEvent.click(button(/^Save readings/)!)
   expect(save).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({ readings: { markings: ['NE555'] } }),
+    undefined,
+    undefined,
+    expect.any(Function),
   )
 })
 

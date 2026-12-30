@@ -279,6 +279,7 @@ export function ManualWorkspace({
   }
 
   const stale = workspace ? workspace.revision !== batch.revision : true
+  const superseded = workspace !== undefined && BigInt(workspace.revision) > BigInt(batch.revision)
 
   async function perform(label: string, work: () => Promise<void>) {
     setIssueGroups(null)
@@ -502,6 +503,7 @@ export function ManualWorkspace({
         maxSelected={MAX_SELECTED_LOTS}
         busy={disabled}
         stale={stale}
+        superseded={superseded}
         toggle={toggle}
         review={review}
         reviewLots={reviewLots}

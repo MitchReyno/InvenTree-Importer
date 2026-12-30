@@ -8,6 +8,7 @@ import { Button, HelpButton, PhotoBackdrop, Small, ratioStyle } from '#/componen
 import { Input, Label, Select } from '#/forms'
 import { useReportDirty } from '#/navigation/useReportDirty'
 import { regionLabel } from '#/operator/value-evidence'
+import { activeObservation, useReplan } from '#/capture/replan'
 import type { CaptureEdit } from '#/capture/types'
 
 type Evidence = MediaSnapshotDto['evidence'][number]
@@ -59,6 +60,7 @@ export function RegionStage({
   // A resize gesture measures from where the box stood when it began.
   const gestureStart = useRef<Box | null>(null)
   const [saving, setSaving] = useState(false)
+  const replan = useReplan()
   // Scoped to one preview, so another page still loads after a failure.
   const [failedPreview, setFailedPreview] = useState<string | null>(null)
   const target = useRef<HTMLDivElement>(null)
@@ -114,13 +116,13 @@ export function RegionStage({
     setSaving(true)
     try {
       // The batch edit resolves false when the save was refused or not confirmed.
-      const saved = await save({
-        kind: 'observation',
+      const change = {
+        kind: 'observation' as const,
         ...(draft.observationId ? { observation_id: draft.observationId } : {}),
         evidence_version_id: versionId,
         page: shownPage,
         region: {
-          kind: 'pixels',
+          kind: 'pixels' as const,
           x: draft.x,
           y: draft.y,
           width: draft.width,
@@ -128,7 +130,31 @@ export function RegionStage({
           source_width: draft.sourceWidth,
           source_height: draft.sourceHeight,
         },
+      }
+      const { observationId } = draft
+
+      // An added region replaces nothing; an adjusted one leaves the reading as it is.
+      const replaced = (from: (typeof observations)[number]) => ({
+        region: [from.evidence_version_id, from.page, from.region],
       })
+
+      const before = observations.find((item) => item.id === observationId)
+      const saved = await save(
+        change,
+        undefined,
+        undefined,
+        replan(
+          before ? replaced(before) : {},
+          (latest) => {
+            if (!observationId) {
+              return {}
+            }
+            const now = activeObservation(latest, observationId)
+            return now ? replaced(now) : null
+          },
+          () => change,
+        ),
+      )
       if (saved !== false) {
         changeDraft(null)
       }
