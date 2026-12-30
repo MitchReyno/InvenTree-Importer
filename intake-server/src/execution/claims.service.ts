@@ -3,7 +3,7 @@ import { canonical } from '@invimport/contracts/json'
 import { decodeExecutablePlan, type ExecutablePlan } from './media-plan.ts'
 import { isEffectsPlan } from './effects/effects-plan.ts'
 import { supportedStates, type SupportedState } from './effects/effects-state.service.ts'
-import { neverMade } from './effects/state-rules.ts'
+import { neverMade, receivedNothing } from './effects/state-rules.ts'
 import { selectSourceGuardOwner } from './guards.repository.ts'
 import { selectRunPlan } from './runs.repository.ts'
 import { journalledStock } from './stock-outcome.service.ts'
@@ -24,8 +24,8 @@ import {
 export type { ClaimSource } from './claims.repository.ts'
 
 /**
- * What became of a claimed step. `gone` was made, or may have been, and InvenTree says its record
- * or what it was on was deleted. `waiting` was never sent and still can be.
+ * What became of a claimed step. `gone` was sent and no later run may repeat it, though its record
+ * can't be used: that, or what it was on, was deleted, or it may be there unproven. `waiting` was never sent and still can be.
  */
 export type ClaimOutcome = 'made' | 'gone' | 'kept' | 'unknown' | 'waiting' | 'not_made'
 
@@ -72,7 +72,7 @@ export function outcomeOf(state: SupportedState): ClaimOutcome {
   if (neverMade(state)) {
     return 'not_made'
   }
-  // A step sent and then settled by any other conflict: what it wrote, or its Part, was deleted.
+  // A step sent and then settled by any other conflict: what it wrote was deleted, or may be there.
   return state.conflict ? 'gone' : 'waiting'
 }
 
@@ -217,9 +217,16 @@ export function claimsReader(client: Pool | PoolClient) {
   }
 }
 
-/** The runs of one key that made nothing by the operator's word, so what they sent may turn up. */
+/**
+ * The runs of one key that made nothing by the operator's word, or sent a receive that was then
+ * found to have made nothing, so what they sent may turn up.
+ */
 export function saidNotMade<Row extends ClaimRow>({ claims }: ClaimChain<Row>) {
-  return claims.filter((claim) => claim.state?.conflict === 'create_not_made')
+  return claims.filter(
+    ({ state }) =>
+      state?.conflict === 'create_not_made' ||
+      (state !== null && state.createIntentId !== null && receivedNothing(state)),
+  )
 }
 
 export type ClaimsReader = ReturnType<typeof claimsReader>

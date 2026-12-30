@@ -1,6 +1,6 @@
 # Implementation notes
 
-The plan is written and no implementation has started. Planning was asked for on 2026-12-17; the owner's three decisions are in the proposal.
+Tasks 1 to 7 and 11 are delivered; tasks 9 and 10 are left. Planning was asked for on 2026-12-17; the owner's three decisions are in the proposal.
 
 ## Changes to the plan
 
@@ -10,6 +10,14 @@ The plan is written and no implementation has started. Planning was asked for on
   - Task 8 gains one decision: whether a succeeded test job with no report still fails the job once it is required.
   - Task 9 and `add-test-coverage` task 4: the integration and functional shards will set the variable themselves; there are no coverage shards to add.
   - Cost accepted: the required test jobs are slower by what measuring costs, and a test that fails only when measured now fails a required job.
+
+- **2026-12-30T13:58+11:00, the owner removes task 8 and PR-G: the Coverage job does not become a required check.** The reason is that coverage is advisory: an agent reads a failed coverage result and judges the case, as [workspace checks](../../../docs/workspace-checks.md#before-merging) now says. [#1653](https://github.com/MitchReyno/InvenTree-Importer/pull/1653) carries both that rule and this change to the plan.
+  - Removed: task 8, PR-G, the qualification step in the design's "Report first, then binding", and the fallback in BI-067's README that took task 8 over. The other tasks and bundles keep their numbers, and 8 and PR-G are not reused, so earlier entries here still read correctly.
+  - Task 8.4's open decision is settled as things stand: a test job that passed and left no report still fails the Coverage job.
+  - Task 8 owned two deferred limits in the design's risks: a rerun can gather an earlier attempt's reports, and a download that reports success is trusted. Both are now [#1657](https://github.com/MitchReyno/InvenTree-Importer/issues/1657).
+  - Task 9 and BI-067 pointed to task 8's qualification as the model for making a report bind. They now ask for a survey of the Coverage job's reports on open pull requests, and "bind" means failing that job, which stays advisory.
+  - Checked: neither change has a spec delta (`skip_specs: true`), and no main spec asks for Coverage to be required. No code or workflow changes: the job already fails as described and was never required.
+  - Impact check: searched both changes, the guides, the workflows and `tooling/` for task 8, PR-G, qualification and "required". Older entries in this file that name them are left as history. Tried reading the plan as someone picking up task 9, archiving the change, or planning BI-067: each prerequisite now names only work that exists.
 
 ## Unexpected challenges
 
@@ -113,6 +121,16 @@ None yet.
   - Checked for what these change: the static job on `main` now needs the two-commit fetch that the pull-request jobs already have (task 2's scope covers the job); nothing else reads the changed sentences.
 
 - **2026-12-17T20:40+11:00, second confirmation (GPT-6.2 Sol, `6c0197a47`):** corrections 2 and 3 confirmed. Two sentences in `tasks.md` still disagreed with the design: task 2's passing split still exempted every export, and task 4 did not say which rule wins for a file with two triggers. Both now follow the design: only imports and re-exports of names are exempt, and a SQL, route or workflow trigger leaves a file out whatever else it does. These were the last open points; no further round was run on a two-sentence alignment.
+
+- **2026-12-30T14:04+11:00, review round 2 of [#1653](https://github.com/MitchReyno/InvenTree-Importer/pull/1653) (a separate Claude Opus 5.6 reviewer, `1679762dc`), the first to cover the removal of task 8.** One blocking finding and three small ones, all in this plan and all fixed. Round 1 covered only the guides.
+  - Blocking: the plan gave two answers on when the Coverage job fails. "When the Coverage job fails" in the design is now the one list, and the goals, the job's result, the failure behaviour and task 7 agree with it.
+  - The survey before a coverage report binds was modelled on task 6's local one, which cannot measure the integration level. It now reads the Coverage job's report from CI runs, in the design, task 9 and BI-067.
+  - Task 7's acceptance and the proposal's Coveralls row still spoke of the Coverage result as a required check.
+  - Found while fixing, against `exitCode` in `tooling/test-coverage/collect.cjs` and the job in `ci.yml`: the list also left out a failed download, a `TEST_COVERAGE_KINDS` word that names no kind, a report from a kind that is switched off, and a checker that could not run. All four are added.
+  - Impact check and adversarial pass (by the author): searched the change and BI-067 for every sentence that says when the job, the rollup or the coverage part fails or passes. Left as they are: task 11's acceptance, which lists what task 11 built and is still true, and the design's rejected options and CI checks, which agree with the list. Tried each `exitCode` branch and each step of the job against the list, looking for a failure it leaves out. After the four additions only the setup steps are left, such as the checkout, which can fail any job.
+
+- **2026-12-30T14:11+11:00, review round 3 of #1653 (the same reviewer, `6dde8fdd9`).** Nothing blocking, and the list of what makes the Coverage job fail was confirmed complete. One minor finding, fixed: the design's paragraph on a rule added later had come to cover only coverage rules, so it now says a static rule is surveyed as in step 3. Only the author has checked this fix.
+  - Impact check and adversarial pass (by the author): the paragraph's other readers are task 9 and BI-067's README, which concern only the coverage measures and still agree. Tried it for one rule of each kind: the static survey needs no coverage, and the CI survey reads reports that exist only there. Nothing else to change.
 
 ## Implementation
 
@@ -558,6 +576,8 @@ None yet.
   - `Lint / Test obligations` was added to the required checks of ruleset 26298509, "Require CI checks to pass". Read back: active, 15 required checks, the new one among them, and its name, target, conditions and bypass list unchanged. The job on `main` still only reports until this pull request merges, so the check passes on every pull request in between.
   - Task 6.5 stays unticked here because its merge has not happened when this is written. The next pull request of the change ticks it and records the merge.
 
+- **2026-12-30T14:04+11:00, PR-E merged.** [#1016](https://github.com/MitchReyno/InvenTree-Importer/pull/1016) merged on 2026-12-18T14:09+11:00 as `1ce7ffeed`. Read back on 2026-12-30: the live rules for `main` require `Lint / Test obligations`. Task 6.5 is ticked.
+
 ### PR-F: the Coverage job fails on a violation (task 7)
 
 - **2026-12-18T02:20+11:00, tasks 7.1, 7.2 and 7.4.**
@@ -595,8 +615,6 @@ None yet.
 
 ## Open items
 
-- Task 6.5's tick and the record of PR-E's merge go in the change's next pull request.
-
 - The drafted core-flow list in the design is for the owner to edit before task 5.
 
 - Rule 4 starts to apply to other branches once PR-C merges: a branch that writes ten or more lines in a file listed for an integration or functional test is reported by `Lint / Test obligations`, which has failed on a violation since task 6.3.
@@ -606,5 +624,7 @@ None yet.
 - Holding old code's coverage, and making the integration-level measures bind, are BI-067's.
 
 - [#962](https://github.com/MitchReyno/InvenTree-Importer/issues/962): coverage leaves out source a test runs only in a child process, which is why functional tests are held by the flow register and not measured by default.
+
+- [#1657](https://github.com/MitchReyno/InvenTree-Importer/issues/1657): a rerun can gather an earlier attempt's coverage reports, and a coverage download that reports success is trusted (design, "Risks and open decisions"). Introduced by this change, in #995.
 
 - No Coveralls build for a push to `main` that selects neither suite group, or whose run a later push cancelled (design, "Risks and open decisions"). No owner planned.

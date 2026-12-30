@@ -135,7 +135,7 @@ Follow [editor setup and CI selection](docs/workspace-checks.md) when configurin
 
 ## Initiative and contributions
 
-`main` is the integration trunk. Target feature branches there. Work is planned as [OpenSpec changes](docs/openspec.md). Commit a change, push it and open a draft pull request before the first review round, and mark it ready only after a round finds nothing new. Each PR needs a fresh independent review of its exact head and passing selected checks before it merges.
+`main` is the integration trunk. Target feature branches there. Work is planned as [OpenSpec changes](docs/openspec.md). Commit a change, push it and open a draft pull request before the first review round, and mark it ready only after a round finds nothing new. Each PR needs a fresh independent review of its exact head and passing selected checks, [except the advisory ones](docs/workspace-checks.md#before-merging), before it merges.
 
 Read the shared and owning app code guidelines before writing, changing or reviewing code, as [AGENTS.md](AGENTS.md#read-the-code-guidelines-first) requires, and the owning architecture before changes.
 

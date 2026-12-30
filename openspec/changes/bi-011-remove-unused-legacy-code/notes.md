@@ -896,7 +896,7 @@ BI-040 is archived with its task 11.1 done, and #1138 is merged, so both prerequ
 
 - **Goes from the VM setup.** Management no longer mounts `claude-store`, `codex-state` or `codex-threads`, and the first two directories are no longer made. The turn keeper still mounts the thread store for turns. A container's mounts are part of what `pnpm vm:setup` compares, so the management containers are replaced once. Setup still waits for each to serve before it admits turns.
 
-- **Goes from settings.** The three columns a build from before two providers read, their update grant and the code that filled them, with migration `0120`.
+- **Goes from settings.** The three columns a build from before two providers read, their update grant and the code that filled them, with migration `0121`.
 
 - **A version recorded as `imported` stays readable.** Both decoders keep the value, as does the CHECK in migration `0077`. It is how a sign-in moved from an older image is stored now, so dropping it would hide the version and sign its operator out. The same store files hold `rolled_back` and `content_hash`, which are ignored. A test opens one.
 
@@ -917,6 +917,10 @@ BI-040 is archived with its task 11.1 done, and #1138 is merged, so both prerequ
 - **Round 2** (`3b6684dd0`): nothing blocking. #1656 and its TODO gave the wrong reason: a replaced import stays the guest's default, because a page save never moves it. Both corrected.
 
 - **CI on `7e416639c`** failed 12 unit files that share one fake (`fake-lot-claim.ts`). It answers a settings row by column position, so the removed columns shifted its values. Searched the test support and unit tests for every other fake that answers the settings query: only `fake-agent-settings.ts`, already changed. The search for the removed columns looked for their names, which this row doesn't have.
+
+- **Round 3** (`d73e4c4c3`): nothing blocking. The rest of that CI run had passed.
+
+- **Merged `main`** for #1582 and #1618. #1582 took migration `0120`, so this one is `0121`. No conflict, and neither uses a removed column, path or function.
 
 ## Open items
 

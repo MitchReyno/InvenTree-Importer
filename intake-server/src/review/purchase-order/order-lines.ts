@@ -1,12 +1,11 @@
-import { exactProduct, exactQuotient, sameDecimal } from '#/inventory/exact-decimals.ts'
+import { exactProduct, exactQuotient } from '#/inventory/exact-decimals.ts'
 import type { HeldLine } from '#/inventory/order-reads.ts'
 import { isLinePrice, isLineQuantity } from '#/inventory/order-requests.ts'
 import type { EffectsStockOperation } from '#/execution/effects/effects-plan.ts'
+import { isLineReceived, lineDifference } from '#/execution/effects/order-steps.ts'
 import type { OrderLine } from '#/execution/effects/purchase-order-plan.ts'
 import type { ReadOrder } from './order-facts.ts'
 import type { AvailablePart } from './supplier-part-choice.ts'
-
-const isReceived = (line: HeldLine) => !sameDecimal(line.received, '0')
 
 /** Not received in full, which keeps InvenTree from completing the order (`pending_line_items`). */
 export const isOutstanding = (line: HeldLine) => Number(line.received) < Number(line.quantity)
@@ -15,7 +14,7 @@ export const isOutstanding = (line: HeldLine) => Number(line.received) < Number(
 export function receivedLine(orders: readonly ReadOrder[], keys: readonly string[]) {
   for (const { order, lines } of orders) {
     const line = lines.find(
-      (held) => held.reference !== null && keys.includes(held.reference) && isReceived(held),
+      (held) => held.reference !== null && keys.includes(held.reference) && isLineReceived(held),
     )
     if (line) {
       return { order, line }
@@ -42,21 +41,10 @@ export function lineAmounts(
 }
 
 /** What an earlier line has that the lot now doesn't, or null when they are equal. */
-export function lineDifference(
+export function earlierLineDifference(
   line: HeldLine,
   planned: Omit<OrderLine, 'row'>,
-  part: AvailablePart,
-): 'quantity' | 'price' | 'supplier part' | null {
-  if (!('pk' in part.target) || line.supplierPart !== part.target.pk) {
-    return 'supplier part'
-  }
-  if (!sameDecimal(line.quantity, planned.quantity)) {
-    return 'quantity'
-  }
-  const { price, currency } = planned
-  const samePrice =
-    price === null || line.price === null
-      ? price === line.price
-      : sameDecimal(line.price, price) && line.currency === currency
-  return samePrice ? null : 'price'
+  { target }: AvailablePart,
+) {
+  return lineDifference(line, { ...planned, supplierPart: 'pk' in target ? target.pk : null })
 }

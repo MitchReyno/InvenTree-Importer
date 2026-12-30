@@ -1,60 +1,21 @@
 import { randomUUID } from 'node:crypto'
-import type { ManualPreparationResultDto, ManualPreviewDto } from '@invimport/contracts'
-import { assert, describe, test, type TestContext } from 'vitest'
+import type { ManualPreviewDto } from '@invimport/contracts'
+import { assert, describe, test } from 'vitest'
 import { observe } from '#test/support/batch-routes.ts'
 import { catalogueBatch } from '#test/support/catalogue-batch.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
-import { existingPartBatch, PART_144 } from '#test/support/existing-part-batch.ts'
 import { supplierSettings } from '#test/support/new-supplier.ts'
-import { orderedSettings, orderSetting } from '#test/support/order-settings.ts'
+import { orderSetting } from '#test/support/order-settings.ts'
+import { orderedBatch, ORDERED_PART } from '#test/support/ordered-batch.ts'
 
 useSystemClock()
-
-const SKU = 7101
-
-/** Two lots of Part 144, which Mouser sells as one part number, and a batch that orders from it. */
-async function orderedBatch(t: TestContext, parts = [{ pk: SKU, sku: 'M-144' }]) {
-  const batch = await existingPartBatch(t)
-  const { fixture, batchId, accepted, fake } = batch
-  const { pk: supplier, name } = PART_144.supplier
-  const sells = (rows: typeof parts) =>
-    fake.seedMatch({
-      supplierParts: rows.map((row) => ({ ...row, part: 144, supplier, supplier_name: name })),
-    })
-  await sells(parts)
-  const mouser = await observe(fixture, batchId, 'company', String(supplier))
-  const drawer = await observe(fixture, batchId, 'location', '43')
-  const setting = orderSetting()
-  const number = { mode: 'manual', value: ' SO-77 ' } as const
-  const ordered = (fields: Partial<typeof setting> = {}) => ({
-    ...orderedSettings(mouser, { ...setting, ...fields }, { reference: number }),
-    default_location: { mode: 'set' as const, value: drawer },
-  })
-  await accepted(ordered())
-  /** Prepares the lots again with the page's tick for the order's last round. */
-  const finishing = async (finishes: boolean, lots = [batch.a]) => {
-    const { revision } = (await fixture.http(`/batches/${batchId}`)).value
-    const { status, value } = await fixture.http(`/batches/${batchId}/preparations`, {
-      expected_batch_revision: revision,
-      selected_lot_ids: lots,
-      finishes_order: finishes,
-    })
-    assert.strictEqual(status, 200, JSON.stringify(value))
-    const result = value as ManualPreparationResultDto
-    return result.status === 'prepared' ? result.preparation : assert.fail(JSON.stringify(result))
-  }
-  const readings = async () =>
-    (await fixture.db.pool.query('SELECT count(*)::int AS count FROM manual_order_reading')).rows[0]
-      .count as number
-  return { ...batch, mouser, ordered, sells, finishing, readings }
-}
 
 const kinds = (preview: ManualPreviewDto) => preview.supported_effects!.map(({ kind }) => kind)
 
 describe('a purchase order through preparation and approval', () => {
   test('two lots of an existing Part are received on a new order, as approved', async (t) => {
     const { a, b, prepared, plan, approve, fake, readings } = await orderedBatch(t)
-    await fake.packSupplierPart(String(SKU), 1, 'Reel')
+    await fake.packSupplierPart(String(ORDERED_PART), 1, 'Reel')
     const preview = await prepared([a, b])
     assert.deepInclude(preview.order_plan, {
       existing: null,
@@ -66,7 +27,7 @@ describe('a purchase order through preparation and approval', () => {
     const { purchaseOrder, effects } = await plan(preview)
     assert.deepEqual(
       purchaseOrder!.lots.map(({ supplierPart, line }) => [supplierPart, line !== null]),
-      [a, b].map(() => [{ pk: String(SKU) }, true]),
+      [a, b].map(() => [{ pk: String(ORDERED_PART) }, true]),
     )
     const planned = effects!.map(({ kind }) => kind)
     assert.sameMembers(
@@ -113,8 +74,8 @@ describe('a purchase order through preparation and approval', () => {
 
   test('a lot that could be either of two part numbers is blocked, with both named', async (t) => {
     const { a, issues } = await orderedBatch(t, [
-      { pk: SKU, sku: 'M-144' },
-      { pk: SKU + 1, sku: 'M-144-ND' },
+      { pk: ORDERED_PART, sku: 'M-144' },
+      { pk: ORDERED_PART + 1, sku: 'M-144-ND' },
     ])
     const [issue, ...more] = await issues()
     assert.isEmpty(more)
@@ -126,7 +87,7 @@ describe('a purchase order through preparation and approval', () => {
     const batch = await orderedBatch(t, [])
     const { a, accepted, companyPart, mouser, issues, sells } = batch
     await accepted(companyPart('supplier', { company: mouser, number: 'M-9' }))
-    await sells([{ pk: SKU, sku: 'M-144' }])
+    await sells([{ pk: ORDERED_PART, sku: 'M-144' }])
     const [issue, ...more] = await issues()
     assert.isEmpty(more)
     assert.deepEqual([issue!.code, issue!.lot_id], ['order_supplier_part_unclear', a])

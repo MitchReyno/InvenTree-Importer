@@ -45,9 +45,9 @@ export async function applyStockAttachmentEffect(
     destination: _destination,
     ...version
   } = attachment
-  const [stockKey, linkKey] = step.dependencies
-  const stock = states.find((state) => state.operationKey === stockKey)
-  const link = states.find((state) => state.operationKey === linkKey)
+  // The line's create, then its link unless receiving it gave the item its key.
+  const needed = step.dependencies.map((key) => states.find((state) => state.operationKey === key))
+  const [stock] = needed
   const stockPk =
     stock?.certainty === 'confirmed' && stock.remotePks.length === 1 ? stock.remotePks[0] : null
 
@@ -104,7 +104,7 @@ export async function applyStockAttachmentEffect(
     return 'stop'
   }
   // Only an attributed item gets a file, so an upload never names stock the run can't identify.
-  if (!stockPk || !dependencyMet(step.kind, stock) || !dependencyMet(step.kind, link)) {
+  if (!stockPk || !needed.every((item) => dependencyMet(step.kind, item))) {
     return 'continue'
   }
   const destination = await performSupportedRequest(
