@@ -1,17 +1,20 @@
 import {
   conforms,
+  type MatchLotDto,
   type ProcessingMediaSourceDto,
   type ProcessingInputV7Dto,
   type StageModeDto,
   type TagLookupDto,
+  valueReason,
   valueRef,
 } from '@invimport/contracts'
-import { nextCapture, testId } from '@invimport/contracts/testing'
+import { checked, examineIdentity, nextCapture, testId } from '@invimport/contracts/testing'
 import { assert, describe, expect, test } from 'vitest'
 import { sha256 } from '#/digest.ts'
 import { briefDigest, briefPages } from '#/processing/brief/brief-pages.service.ts'
 import type { BriefValuesEntry } from '#/processing/brief/brief-values.service.ts'
 import { projectBrief } from '#/processing/brief/brief.service.ts'
+import { IDENTIFY_MODES, outcomeRecord } from '#/processing/match/outcome.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { autoTagsNote } from '#test/support/auto-tags.ts'
 import { lotInput } from '#test/support/fake-lot-work.ts'
@@ -194,6 +197,41 @@ describe('synthetic-turn', () => {
     const refusal = (error: string, issues?: { path: string; rule: string; reason: string }[]) =>
       answer({ ok: false, error, message: 'Refused.', ...(issues ? { issues } : {}) })
 
+    /** The Capture read each brief starts from, so its IDs are the same on every read. */
+    const captured = manualInputFixture()
+    const NAMED = { mpn: '1N4148', manufacturer: 'onsemi' }
+
+    const identifies = (sealed: ReturnType<typeof manifest>) =>
+      (sealed as unknown as { match: { mode: StageModeDto } }).match.mode.mode === 'identify'
+
+    /** The lot as Match has it: cleared by its first search, or waiting to be identified. */
+    const matchOf = (sealed: ReturnType<typeof manifest>) => {
+      const identify = identifies(sealed)
+      return checked<MatchLotDto>('MatchLot', {
+        lot_id: LOT,
+        identity: { kind: 'examine', proposal_id: PIN },
+        identity_revision: '1',
+        state: identify ? 'identifying' : 'clear',
+        generation: '1',
+        settled_generation: '1',
+        keys: identify ? [] : [{ kind: 'mpn', ...NAMED }],
+        searchable: !identify,
+        candidates: [],
+        outcome: identify
+          ? outcomeRecord(LOT, 1n, { kind: 'identify' }, IDENTIFY_MODES)
+          : outcomeRecord(
+              LOT,
+              1n,
+              { kind: 'clear' },
+              {
+                research: { stage: 'research', mode: 'full' },
+                images: { stage: 'images', mode: 'full' },
+              },
+            ),
+        waits: identify ? ['images'] : [],
+      })
+    }
+
     /** `read_lot` for the lot as sealed, or once the operator changed its quantity. */
     const brief = (sealed: ReturnType<typeof manifest>, quantity: string) => {
       const fields = ['quantity', 'packaging', 'date_code', 'condition'] as const
@@ -206,15 +244,14 @@ describe('synthetic-turn', () => {
         return { field, value, ...given, ref: valueRef(LOT, field, value) }
       })
       // The Capture read `lotInput` seals its input from.
-      const before = manualInputFixture()
+      const before = structuredClone(captured)
       before.id = sealed.batch_id
+      before.actor_id = sealed.notes[0]!.actor_id
       before.lots[0]!.id = LOT
       before.updated_at = '2026-11-01T00:00:00.000Z'
       before.notes[0] = {
         ...before.notes[0]!,
-        id: sealed.notes[0]!.id,
-        subject_id: LOT,
-        actor_id: before.actor_id,
+        ...sealed.notes[0]!,
         created_at: before.updated_at,
       }
       const capture =
@@ -234,7 +271,7 @@ describe('synthetic-turn', () => {
           lotId: LOT,
           versions: [],
           mediaContext: { groups: [], evidenceNotes: [] },
-          pinnedProposalIds: [],
+          pinnedProposalIds: [PIN],
           web: { public_pages: false, prefer_datasheets: false },
         },
         {
@@ -245,9 +282,27 @@ describe('synthetic-turn', () => {
           unkeptCorrections: new Set(),
           reexamineReasons: [],
           labels: new Map(),
-          identities: [],
+          identities: [
+            {
+              proposalId: PIN,
+              stale: false,
+              proposal: examineIdentity({
+                subject_id: LOT,
+                // Examine named no part number for a lot Research is to identify.
+                candidates: identifies(sealed)
+                  ? []
+                  : [
+                      {
+                        ...NAMED,
+                        confidence: 'high',
+                        sources: [{ kind: 'note', note_id: before.notes[0].id }],
+                      },
+                    ],
+              }),
+            },
+          ],
           values: { kind: 'values', lot_id: LOT, values } as BriefValuesEntry,
-          matches: [],
+          matches: [matchOf(sealed)],
           dropped: [],
           targetContextId: capture.target_context_id,
         },
@@ -392,10 +447,24 @@ describe('synthetic-turn', () => {
           values: [{ lot_id: LOT, field: 'quantity', ref: quantityRef(SEALED) }],
         })
 
-        const told = { id: testId('7', 1), seq: '1', kind: 'revision', payload: { changes: [] } }
-        const later = tools({ read_lot: () => brief(input, '25') }, [told])
+        // The notice `relianceNotice` gives in processing/value-reliance.service.ts.
+        const to = '25'
+        const told = {
+          id: testId('7', 1),
+          seq: '1',
+          kind: 'revision',
+          payload: checked('SessionRevisionV2', {
+            schema_version: 'bench-intake-revision/2',
+            fields: ['quantity'],
+            reason: valueReason([{ lot: 'Packet A', field: 'quantity', to }]),
+            changes: [{ kind: 'value', lot_id: LOT, field: 'quantity', to, ref: quantityRef(to) }],
+            source: { kind: 'operator', actor_id: input.notes[0]!.actor_id },
+            brief_revision: '13',
+          }),
+        }
+        const later = tools({ read_lot: () => brief(input, to) }, [told])
         await turn(input, later.call, { resume: 'provider-1' })
-        assert.strictEqual(named(later.proposal()).values?.[0].ref, quantityRef('25'))
+        assert.strictEqual(named(later.proposal()).values?.[0].ref, quantityRef(to))
       })
 
       test('that changed since the read is read again once', async () => {
