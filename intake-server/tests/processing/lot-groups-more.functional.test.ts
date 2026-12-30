@@ -371,7 +371,7 @@ describe('lot-groups', () => {
     assert.strictEqual(await chatted(c), false)
   })
 
-  test('an unstarted member can requeue for a new decision even when its missing sibling exceeds capacity', async (t) => {
+  test('an unstarted member keeps its session for a new decision even when its missing sibling exceeds capacity', async (t) => {
     const { batch, lot } = await claimedResearchAtCapacity(t)
     const { fixture, batchId } = batch
     const check = await fixture.http(`/batches/${batchId}/match/checks`, { lot_ids: [lot.lot_id] })
@@ -416,19 +416,19 @@ describe('lot-groups', () => {
       },
     )
     assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
-    const replacement = (await stageJobs(fixture, batchId, 'research')).find(
+    const kept = (await stageJobs(fixture, batchId, 'research')).find(
       (row) => row.job_id === lot.job_id,
     )!
-    assert.ok(replacement.attempt_id)
-    assert.notStrictEqual(replacement.attempt_id, lot.attempt_id)
+    assert.ok(kept.attempt_id)
+    assert.strictEqual(kept.attempt_id, lot.attempt_id)
     assert.strictEqual(
       (await stageJobs(fixture, batchId, 'images')).some((row) => row.lot_id === lot.lot_id),
       false,
     )
-    await runSessionTurn(batch.deps, replacement.attempt_id, new AbortController().signal)
+    await runSessionTurn(batch.deps, kept.attempt_id, new AbortController().signal)
     assert.ok(
       await transaction(fixture.db.pool, (client) =>
-        finishedIn(client, replacement.attempt_id!, lot.lot_id),
+        finishedIn(client, kept.attempt_id!, lot.lot_id),
       ),
     )
   })

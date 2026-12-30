@@ -2,7 +2,7 @@ import type { RevisionChangeDto } from '@invimport/contracts'
 import { testId } from '@invimport/contracts/testing'
 import { assert, describe, test } from 'vitest'
 import { LOT } from '#test/support/match-results.ts'
-import { decideGuidance } from './identity-notices.service.ts'
+import { decideGuidance, holdAnswered } from './identity-notices.service.ts'
 
 const output: RevisionChangeDto = {
   kind: 'proposal',
@@ -37,6 +37,23 @@ describe('what a decision asks of a session', () => {
         Object.entries(parts).flatMap(([part, asked]) => (asked ? [part] : [])),
         asks,
       )
+    })
+  }
+})
+
+describe('whether a decision answers a hold', () => {
+  const decision = (generation: number) => `match:${LOT}:${generation}:2`
+  for (const { cause, decided, answered } of [
+    { cause: 'search', decided: [], answered: false },
+    { cause: 'search', decided: [9], answered: false },
+    { cause: 'search', decided: [10], answered: true },
+    { cause: 'stale', decided: [9], answered: false },
+    { cause: 'stale', decided: [10], answered: false },
+    { cause: 'stale', decided: [9, 11], answered: true },
+  ]) {
+    test(`a ${cause} hold of generation 10, decided at ${decided.join(' and ') || 'none'}: ${answered}`, () => {
+      const hold = `identity_hold:${LOT}:10:${cause}`
+      assert.strictEqual(holdAnswered(hold, decided.map(decision)), answered)
     })
   }
 })

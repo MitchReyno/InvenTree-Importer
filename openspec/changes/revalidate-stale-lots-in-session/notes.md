@@ -672,6 +672,10 @@ Checked at `6648a6699`, 186 commits after the plan's own check. Read from the co
 - **2026-12-30T18:30+11:00, migrations now 0122 and 0123.** `main` took 0121.
 - **2026-12-30T19:20+11:00, review round 4** (same reviewer, `9fa845f8d`): no product fault. The merge broke `held.repository.integration.test.ts`, whose proposals are written by hand and had none of the links `main`'s staleness queries now read. They get them now. The files run after a merge must include every test this branch adds, not only those near the conflict.
 - **2026-12-30T19:50+11:00, review round 5** (`b78084022`): clean. **Read level is now 25**, as `main` took 24 before CI finished.
+- **2026-12-30T20:50+11:00, first full CI run** (`2df68aae7`), after review round 6 was clean. Two tests still expected the old behaviour, and are changed:
+  - `lot-groups-more.functional.test.ts` expected a new decision to move an unstarted lot to another session. It keeps its session.
+  - The host releases sequence expected an undelivered photo to be refused before a changed identity. `publish` checks the identity first, so a held lot's session hears the reason that applies.
+  - The Coverage job found the new notices service one line short of the written-lines rule. The rule for when a decision answers a hold is now `holdAnswered`, with unit cases.
 
 ## Open items
 

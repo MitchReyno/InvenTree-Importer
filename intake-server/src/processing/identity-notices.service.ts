@@ -67,20 +67,26 @@ function decisionsFor(client: PoolClient, jobId: string, lotId: string) {
   return itemsKeyed(client, jobId, [`match:${lotId}:`, `identity_decision:${lotId}:`])
 }
 
+/**
+ * Whether a decision item answers a hold, by their keys. A search in flight settles the identity
+ * that went stale, so a `stale` hold needs a later generation than its own.
+ */
+export function holdAnswered(hold: string, decisions: readonly string[]) {
+  const at = generationIn(hold)
+  const cause = hold.split(':')[3] as HoldCause
+  return decisions
+    .map(generationIn)
+    .some((generation) => (cause === 'search' ? generation >= at : generation > at))
+}
+
 /** Whether the group has a hold for the lot that no decision item has answered. */
 async function holdUnanswered(client: PoolClient, held: HeldLot) {
   const holds = await itemsKeyed(client, held.group_lineage, [`identity_hold:${held.lot_id}:`])
   if (!holds.length) {
     return false
   }
-  const decided = (await decisionsFor(client, held.job_id, held.lot_id)).map(({ key }) =>
-    generationIn(key),
-  )
-  return holds.some(({ key }) => {
-    const at = generationIn(key)
-    const cause = key.split(':')[3] as HoldCause
-    return !decided.some((generation) => (cause === 'search' ? generation >= at : generation > at))
-  })
+  const decisions = (await decisionsFor(client, held.job_id, held.lot_id)).map(({ key }) => key)
+  return holds.some(({ key }) => !holdAnswered(key, decisions))
 }
 
 async function hold(client: PoolClient, held: HeldLot, row: MatchRow, cause: HoldCause) {
