@@ -48,12 +48,16 @@ describe('readTransaction', () => {
   test('each caller owns its rows, down to their JSON values', async () => {
     const { pool } = countingPool()
     await readTransaction(pool, async (client) => {
-      const changed = await client.query<{ tags: string[]; bytes: Buffer }>('SELECT a')
+      type Row = { tags: string[]; at: Date; bytes: Buffer }
+      const changed = await client.query<Row>('SELECT a')
       changed.rows[0].tags.push('b')
+      changed.rows[0].at.setTime(1)
+      changed.rows[0].bytes.write('c')
       changed.rows.pop()
-      const { rows } = await client.query<{ tags: string[]; bytes: Buffer }>('SELECT a')
+      const { rows } = await client.query<Row>('SELECT a')
       assert.deepEqual(rows[0].tags, ['a'])
-      assert.isTrue(Buffer.isBuffer(rows[0].bytes))
+      assert.deepEqual(rows[0].at, new Date(0))
+      assert.deepEqual(rows[0].bytes, Buffer.from('b'))
     })
   })
 
@@ -120,6 +124,9 @@ describe('readTransaction', () => {
       configured,
       'SELECT pg_advisory_xact_lock(1)',
       'UPDATE a SET b = 1',
+      'SAVEPOINT here; SET LOCAL search_path = other',
+      'RELEASE here; SELECT 1',
+      'SELECT 1; SET LOCAL search_path = other',
       'ROLLBACK TO SAVEPOINT here',
     ]
     await readTransaction(pool, async (client) => {
@@ -150,17 +157,20 @@ describe('readTransaction', () => {
     assert.strictEqual(sent('SELECT a'), 1)
   })
 
-  test('of settings sent together the last is in force, and a refused one is sent again', async () => {
+  test('a setting overtaken while it is sent, or refused, is sent again', async () => {
     const { pool, sent } = countingPool()
     const [ours, other] = ['SET LOCAL search_path = public', 'SET LOCAL search_path = other']
     const refused = 'SET LOCAL fails = 1'
     await readTransaction(pool, async (client) => {
       await Promise.all([client.query(ours), client.query(other)])
       await client.query(ours)
+      await Promise.all([client.query(other), client.query('ROLLBACK TO SAVEPOINT here')])
+      await client.query(other)
       await expect(client.query(refused)).rejects.toThrow('statement_failed')
       await expect(client.query(refused)).rejects.toThrow('statement_failed')
     })
     assert.strictEqual(sent(ours), 2)
+    assert.strictEqual(sent(other), 3)
     assert.strictEqual(sent(refused), 2)
   })
 })

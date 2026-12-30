@@ -211,7 +211,7 @@ export function selectProposalsCitingEvidence(
             OR (cited.source->>'kind'='evidence_observation'
                 AND cited.source->>'evidence_observation_id' = ANY($3::text[]))
             OR (cited.source->>'kind'='note' AND cited.source->>'note_id' = ANY($4::text[])))
-       -- A stable identity kept its lot as it was; removing a member's evidence changes that lot.
+       -- A stable identity kept its lot as it was. Removing a member's evidence changes that lot.
        OR EXISTS (
          SELECT 1 FROM public.processing_identity_basis b
          CROSS JOIN LATERAL jsonb_each(b.members) kept
