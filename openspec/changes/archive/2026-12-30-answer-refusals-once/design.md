@@ -50,7 +50,7 @@ A marked error keeps its class, so every `catch` that looks for `ProcessingError
 
 `unreadable-batches.ts` uses the predicate in place of its list, and keeps the two codes that are limits and not damage: `capture_capacity` and `processing_capacity`. PR-B names any code the predicate adds in `notes.md`.
 
-Records' `optional` absorbs a Processing record it can't read without a word today. It logs one now, once per run of failures, as the [logging spec](../../specs/server-logging/spec.md) asks of work that goes on without something.
+Records' `optional` absorbs a Processing record it can't read without a word today. It logs one now, once per run of failures, as the [logging spec](../../../specs/server-logging/spec.md) asks of work that goes on without something.
 
 ### A refusal speaks for this attempt only
 

@@ -102,6 +102,15 @@ Impact check before round 4:
 
 No wrong answer was found, after tracing the checks inside a command's work by the kind of value they read. The label texts in `operator-review` and some list limits in the session brief and input were not traced one by one. The sentences above first said that no other input was checked there, which was wrong, and are corrected. The guide now covers limits on what a command builds.
 
-### Open items
+### Delivery
 
-Pre-existing: #1729 and #1730.
+Task 2 merged as [#1728](https://github.com/MitchReyno/InvenTree-Importer/pull/1728) and closed #1214. Its coverage check failed and was judged as no real gap: the PostgreSQL tests run the new logic, and the other lines only changed the helper they throw with.
+
+## Task 3: sync specs and archive
+
+- **Impact and adversarial pass before review:** each synced requirement and scenario was compared with the merged code. No other active change edits these requirements, and no active link names the old path.
+
+## Open items
+
+- [#1729](https://github.com/MitchReyno/InvenTree-Importer/issues/1729) (Medium, Pre-existing): a chat message the server refused shows as unconfirmed.
+- [#1730](https://github.com/MitchReyno/InvenTree-Importer/issues/1730) (Medium, Pre-existing): an upload's unknown outcome is lost when its resend is refused before the server looks for it.

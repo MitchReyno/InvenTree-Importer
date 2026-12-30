@@ -6,10 +6,16 @@ x-planning:
   type: Improvement
   priority: Medium
   size: M
-  decision: Planned
+  decision: Done
   prerequisites: []
   intent: Each route module decides for itself which errors are refusals, so shared
     code behind another module's route answers as a server fault, and damaged stored
     data is hidden behind an ordinary 409 that is never logged. Answer every
     refusal in one place, and log damaged data while still telling the operator
     that this attempt saved nothing.
+  delivery:
+    mergedImplementation: "#1728"
+    acceptance: "The one refusal class and mapper merged in #1723, and the damage mark,
+      the log record and the browser's message in #1728. Every CI test tier passed on
+      both. Tests damage stored records on PostgreSQL and check each answer, the log
+      and that nothing was saved."

@@ -346,7 +346,7 @@
     {
       "id": "apply-cancel-recover",
       "name": "Cancel a run, stop on an unknown outcome, and recover the original run",
-      "specs": ["apply-execution"],
+      "specs": ["apply-execution", "command-refusals"],
       "process": true,
       "server": [
         "intake-server/src/access/access.integration.test.ts",
