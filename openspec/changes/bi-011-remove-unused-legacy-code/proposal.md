@@ -117,6 +117,7 @@ Deltas written now, for requirements no other active change holds:
 - `processing-coordination`: "Processing durable command dispatch" (PR-B), "Processing start command" (PR-G).
 - `processing-match`: "Approval checks the latest search", "Validation searches are preparation reads" (PR-G).
 - `approval-preparation`: "Confirmed images and gap fills become effects" (PR-G).
+- `inventory-target-protection`: "Target writes only to owned or designated targets" and "Target protected loopback grouping" (PR-K).
 
 Requirements another active change's delta holds are listed in the design with their order. PR-K and PR-O write three more deltas at their start (design, "Spec dispositions"). PR-Z resolves every deferred row before archiving; only BI-043's accepted lag may stay open.
 

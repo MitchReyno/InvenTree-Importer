@@ -968,6 +968,10 @@ On `726796ca`, by Claude Opus 5.6. One blocking and three non-blocking findings,
 
 - **Left.** `designate.service.ts` treats any failure to read the given gate as a different gate. It is a comparison with the recorded gate and refuses either way, so it isn't #746.
 
+### Round 2
+
+On `ff800fa1`, by Claude Opus 5.6. Nothing blocking. One Introduced finding, fixed: the proposal's list of modified capabilities missed the new delta.
+
 ## Open items
 
 - [#1656](https://github.com/MitchReyno/InvenTree-Importer/issues/1656) (Pre-existing): a sign-in imported from an older image can't be deleted once it is replaced.
