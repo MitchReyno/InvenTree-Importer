@@ -141,7 +141,7 @@ async function sendAll(
     return archiveBuilt
   }
 
-  await keepDueArchive(
+  const { heldAlready } = await keepDueArchive(
     pool,
     plan,
     { runId, requestId, batchName: checked.batch.name },
@@ -347,7 +347,8 @@ async function sendAll(
   }
 
   for (const file of sendOrder(latestFiles(await runFiles(pool, runId)))) {
-    if (!file.state.over && (await send(file)) === 'stop') {
+    const over = file.state.over || (heldAlready && file.purpose === 'archive')
+    if (!over && (await send(file)) === 'stop') {
       break
     }
   }

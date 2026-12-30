@@ -124,23 +124,28 @@ describe('record-files-archive-sequence', () => {
     const archiveOf = async (round: Round) =>
       (await round.files()).find(({ purpose }) => purpose === 'archive')
 
-    /** Rounds whose page has said the order has their archive. */
-    const settled = new Set<Round>()
+    /** Zips a round has confirmed on the order. */
+    const confirmed = new Set<string>()
 
-    /** No round's page takes back that the order has its archive. */
+    /** Every round with a zip the order has says so, whichever round sent it, and none after that owes it. */
     async function pages() {
       const { pool } = f.fixture.db
+      for (const round of rounds) {
+        if ((await archiveOf(round))?.state.reason === null) {
+          confirmed.add(round.zipName)
+        }
+      }
       for (const round of rounds) {
         const states = await f.states(round.runId)
         const { files, archiveHeldAlready } = await transaction(pool, (client) =>
           roundFiles(client, round.runId, round.plan, states),
         )
         const own = files.find(({ purpose }) => purpose === 'archive')
-        const has = archiveHeldAlready || own?.reason === null
-        assert.isTrue(has || !settled.has(round), 'an archive said to be there still is')
-        if (has) {
-          settled.add(round)
-        }
+        assert.strictEqual(
+          archiveHeldAlready || own?.reason === null,
+          confirmed.has(round.zipName),
+          `round ${rounds.indexOf(round)} says whether the order has its zip`,
+        )
       }
     }
 
@@ -268,11 +273,16 @@ describe('record-files-archive-sequence', () => {
       }
       for (const round of rounds) {
         await send(round, false)
-        const latest = (await round.files()).filter(({ recordModel }) => {
-          return recordModel === 'purchaseorder'
+        const own = (await round.files()).filter(({ purpose, recordModel }) => {
+          return purpose === 'provenance' && recordModel === 'purchaseorder'
         })
-        assert.isTrue(latest.every(({ state }) => state.reason === null))
+        assert.isTrue(own.every(({ state }) => state.reason === null))
       }
+      assert.sameMembers(
+        [...confirmed],
+        [...new Set(names)],
+        'every round says the order has its zip',
+      )
       const zips = (await onOrder()).filter(({ filename }) => filename.endsWith('.zip'))
       assert.sameMembers(
         zips.map(({ filename }) => filename),

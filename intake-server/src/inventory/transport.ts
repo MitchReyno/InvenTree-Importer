@@ -748,10 +748,11 @@ function cancelOnBodyEnd(response: Response, cancel: () => void, echoToken?: str
   })
 }
 
-const REQUEST_TIMEOUT_MS = 5000
+/** A request's time when it sends or reads this many bytes: five seconds, and one for each 512 KiB. */
+export const transferTimeoutMs = (bytes: number) => 5000 + Math.ceil((bytes / (512 * 1024)) * 1000)
 
-/** What a file adds to a request's time, for a link of 512 KiB a second. */
-const transferMs = (bytes: number) => Math.ceil((bytes / (512 * 1024)) * 1000)
+/** For a file InvenTree holds, which is never larger than it takes. */
+const FILE_TIMEOUT_MS = transferTimeoutMs(INVENTREE_UPLOAD_LIMIT_BYTES)
 
 /**
  * Transport defense in depth, NOT approval or request-journal authority. Only T03 apply may receive this closure.
@@ -779,7 +780,7 @@ export function inventoryTransport(
     method: 'GET' | 'POST' | 'PATCH',
     body?: string | Uint8Array<ArrayBuffer>,
     headers: Record<string, string> = {},
-    timeoutMs = REQUEST_TIMEOUT_MS + transferMs(body?.length ?? 0),
+    timeoutMs = transferTimeoutMs(body?.length ?? 0),
     signal?: AbortSignal,
   ): Promise<Response> {
     const token = currentCredential()
@@ -1005,8 +1006,7 @@ export function inventoryTransport(
         }
       }
       const path = qualifiedAttachmentPath(input.path, destination)
-      const timeoutMs = REQUEST_TIMEOUT_MS + transferMs(INVENTREE_UPLOAD_LIMIT_BYTES)
-      return request(path, 'GET', undefined, {}, timeoutMs)
+      return request(path, 'GET', undefined, {}, FILE_TIMEOUT_MS)
     },
     /** The file a Part's retained `image` field names, only under same-origin `/media/part_images/`. */
     async readPartImageFile(binding: TargetBinding, input: { partPk: string; path: string }) {
@@ -1014,7 +1014,8 @@ export function inventoryTransport(
       if (!isPk(input.partPk)) {
         throw new Error('part_image_read_refused')
       }
-      return request(qualifiedMediaPath(input.path, destination, '/media/part_images/'), 'GET')
+      const path = qualifiedMediaPath(input.path, destination, '/media/part_images/')
+      return request(path, 'GET', undefined, {}, FILE_TIMEOUT_MS)
     },
     async sendPartAttachment(binding: TargetBinding, body: Buffer, contentType: string) {
       assertBinding(binding)

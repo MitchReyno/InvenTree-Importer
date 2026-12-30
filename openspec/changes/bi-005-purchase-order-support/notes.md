@@ -310,7 +310,7 @@ My own pass read each page against the server's rules for the same setting, look
 
 - **Blocking: a round's page changed after a later round.** A round that sent no archive keeps no row, so its page works out each time whether the order has it. It asked about the order's last archive alone. So once a later round attached other evidence, the page said the archive wasn't attached and offered Try again. It now asks for any confirmed archive with the same list. The rule: what a finished round says can't rest on something a later round changes.
 - **Minor: a media store that didn't open stopped every file of the round,** since the child opened it before sending. It is now opened only to build an archive.
-- **Minor: a large file had five seconds.** An upload, and the download that checks it, now get a second more for each 512 KiB, up to 25 seconds in all for InvenTree's largest file. This was so before for a large datasheet or photo, and it covers those too.
+- **Minor: a large file had five seconds.** Its upload now gets a second more for each 512 KiB, up to 25 seconds in all for InvenTree's largest file. This was so before for a large datasheet or photo, and it covers those too. Round 2 did the same for downloads.
 - **Minor: a left-out file removed before approval** was still named. Approval now refuses, as for a file the archive holds. A file removed after approval is still sent, and the guide says so.
 - **Tests:** the seeded sequence has three rounds, and checks after every step that no round takes back that the order has its archive. It fails at seed 1 with the old rule.
 
@@ -319,3 +319,16 @@ My own pass read each page against the server's rules for the same setting, look
 - **Readers of the changed rule** (`archiveHeld`): preparation, the sender's last check and a round's page. All three want any confirmed archive. When evidence goes back to an earlier set, no archive is sent, and the page says the order has it.
 - **Siblings that ask for a last row:** `latestFiles` is of one round's own files, and a round makes one archive only. `orderLastRead` is of one round's own reads.
 - **Order of events:** apply opens the store at the point it did before. A stop or a waiting dispatch waits for the request that is out, so up to 25 seconds rather than five when a large transfer stalls. Review's reads of files keep their own limit of five.
+
+**PR-G, review round 2.** One blocking finding and one minor one. Both are fixed.
+
+- **Blocking: the same cause again, for a round with an archive of its own.** Its zip was refused or its reply was lost, and a later round then attached the same zip. The first round's page went on saying it wasn't attached. Round 1's fix asked whether the order has the zip only for rounds that had made none. `orderArchive` now answers that for every round with the list, and the sender uses the same answer. This was the second finding of one kind, so the sequence test now checks the rule itself: after every step, each round says the order has its zip exactly when some round confirmed it.
+- **Minor: the download that checks a file still stopped after five seconds,** in `inventoryBody`, which reads the reply. One function, `transferTimeoutMs`, now gives the time to a request, to a file's download and to a body. A Part's image has it too.
+
+**PR-G, own pass before round 3.** Searched for every use of `roundFiles`, `latestFiles`, `runFiles` and `inventoryBody`.
+
+- **`roundFiles`** has two readers, a round's page and the runner's check for anything left to do. Both leave out a round's own archive once the order has it from another, so Try again isn't offered and the request ends as `done`.
+- **`latestFiles`** is read by the sender, which skips that archive, and by the runner's progress count, which only looks for a change.
+- **An unknown step:** a round resumed after its files were sent isn't settled. Its order then comes from its own archive's row, not from its steps, which can't be read yet. A unit test of each reader caught this.
+- **A round whose order was deleted** keeps saying so. That is final, whatever another round confirmed before.
+- **`inventoryBody`** has seven callers. The time follows from the most each may read, so a small reply still has about five seconds, and the request's own limit is never longer than before for it.

@@ -1,11 +1,13 @@
 import { assert, describe, test, type TestContext } from 'vitest'
 import { INVENTREE_UPLOAD_LIMIT_BYTES } from '@invimport/contracts/media'
+import { transaction } from '#/db/database.ts'
 import { sha256 } from '#/digest.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { storedArchive } from '#test/support/evidence-archives.ts'
 import { orderEffectsFixture } from '#test/support/order-effects.ts'
 import { reserveWithFiles } from '#test/support/record-files-sent.ts'
 import { orderLastRead } from '#/execution/effects/order-last-read.service.ts'
+import { roundFiles } from './due-files.service.ts'
 import { buildArchive, decodeEvidenceArchive } from './evidence-archive.ts'
 
 useSystemClock()
@@ -55,7 +57,27 @@ describe('the archive of a round’s order', () => {
       return rows
     }
     const uploads = async () => (await f.requests('POST', '/api/attachment/')).length
-    return { f, archiveOf, round, zips, uploads }
+
+    type Round = Awaited<ReturnType<typeof round>>
+    /** What a round's page is told of its archive. */
+    async function page({ runId, plan }: Round) {
+      const states = await f.states(runId)
+      const { files, archiveHeldAlready: held } = await transaction(pool, (client) =>
+        roundFiles(client, runId, plan, states),
+      )
+      return { archive: files.find(({ purpose }) => purpose === 'archive')?.reason, held }
+    }
+
+    /** Makes the zip's upload go wrong, once the order has its provenance file. */
+    const failingZip =
+      ({ reasons }: Round, fault: Parameters<typeof f.fixture.fake.fault>[0]) =>
+      async (phase: string, kind: string) => {
+        const { provenance } = await reasons()
+        if (phase === 'intent_committed' && kind === 'upload' && provenance === null) {
+          await f.fixture.fake.fault(fault)
+        }
+      }
+    return { f, archiveOf, round, zips, uploads, page, failingZip }
   }
 
   test('an order gets its provenance file and one zip of the evidence, and no second for the same', async (t) => {
@@ -105,16 +127,10 @@ describe('the archive of a round’s order', () => {
     ['second', 'the next round with the same evidence'],
   ] as const) {
     test(`an archive whose reply was lost is found by ${name}, and nothing is sent twice`, async (t) => {
-      const { f, archiveOf, round, zips, uploads } = await world(t)
+      const { f, archiveOf, round, zips, uploads, failingZip } = await world(t)
       const list = await archiveOf({ 'bag.jpg': PHOTO })
       const first = await round('a', list)
-      const checkpoint = async (phase: string, kind: string) => {
-        const { provenance } = await first.reasons()
-        if (phase === 'intent_committed' && kind === 'upload' && provenance === null) {
-          await f.fixture.fake.fault('attachment_drop_purchaseorder')
-        }
-      }
-      await first.send({ checkpoint })
+      await first.send({ checkpoint: failingZip(first, 'attachment_drop_purchaseorder') })
       assert.deepEqual(await first.reasons(), { provenance: null, archive: 'not_known' })
       await f.fixture.fake.fault('')
 
@@ -126,6 +142,30 @@ describe('the archive of a round’s order', () => {
       assert.lengthOf(await zips(), 1)
       const own = finder === 'first' ? 0 : 2
       assert.strictEqual(await uploads(), before + own, 'only the next round’s own records’ files')
+    })
+  }
+
+  for (const [fault, reason] of [
+    ['attachment_drop_purchaseorder', 'not_known'],
+    ['attachment_refused_purchaseorder', 'refused'],
+  ] as const) {
+    test(`a round whose zip was left ${reason} says the order has it once another round’s is there`, async (t) => {
+      const { f, archiveOf, round, zips, page, uploads, failingZip } = await world(t)
+      const list = await archiveOf({ 'bag.jpg': PHOTO })
+      const first = await round('a', list)
+      await first.send({ checkpoint: failingZip(first, fault) })
+      await f.fixture.fake.fault('')
+      assert.deepEqual(await page(first), { archive: reason, held: false })
+
+      const second = await round('b', list, first.runId)
+      await second.send()
+
+      assert.deepEqual(await page(second), { archive: null, held: false })
+      assert.deepEqual(await page(first), { archive: undefined, held: true })
+      const sent = await uploads()
+      await first.send()
+      assert.strictEqual(await uploads(), sent, 'nothing of the first is due')
+      assert.lengthOf(await zips(), 1)
     })
   }
 

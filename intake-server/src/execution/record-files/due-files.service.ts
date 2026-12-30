@@ -40,32 +40,39 @@ export async function archiveHeld(
   return (await selectConfirmedArchive(client, targetId, orderPk, listDigest)).length > 0
 }
 
-/** The archive a round's order is to have, from the round itself or an earlier one. */
+/** The archive a round's order is to have, from the round itself or another one. */
 interface OrderArchive {
   orderPk: string
   listDigest: Buffer
-  /** An archive on the order has the same list, so the round sends none. */
+  /** An archive on the order has the same list, so the round sends none, not even one it made. */
   heldAlready: boolean
+  /** The round has made its one archive. */
+  made: boolean
 }
 
+const writtenOrder = (plan: EffectsPlan, states: StatesByKey) =>
+  writtenRecords(plan, states).find(({ model }) => model === 'purchaseorder')?.pk
+
 /**
- * The archive of the order a settled round wrote to; null for a round with none, or that has made
- * its one archive already.
+ * The archive of the order a round wrote to; null for a round with none, or whose own says all
+ * there is to say: it is attached, or the order is gone. `states` is null while a step's outcome is
+ * unknown, when only an archive the round has made is known to have an order.
  */
 async function orderArchive(
   client: PoolClient,
   plan: EffectsPlan,
-  states: StatesByKey,
+  states: StatesByKey | null,
   files: readonly JournalledFile[],
 ): Promise<OrderArchive | null> {
   const listed = plan.recordFiles?.archiveDigest
-  const order = writtenRecords(plan, states).find(({ model }) => model === 'purchaseorder')
-  if (!listed || !order || files.some(({ purpose }) => purpose === 'archive')) {
+  const own = files.find(({ purpose }) => purpose === 'archive')
+  const orderPk = own?.recordPk ?? (states && writtenOrder(plan, states))
+  if (!listed || !orderPk || own?.state.over) {
     return null
   }
   const listDigest = Buffer.from(listed, 'hex')
-  const heldAlready = await archiveHeld(client, plan.targetId, order.pk, listDigest)
-  return { orderPk: order.pk, listDigest, heldAlready }
+  const heldAlready = await archiveHeld(client, plan.targetId, orderPk, listDigest)
+  return { orderPk, listDigest, heldAlready, made: own !== undefined }
 }
 
 /** A record's latest file from a round, or the one it is still due. */
@@ -74,8 +81,9 @@ export type RoundFile = Pick<JournalledFile, 'purpose' | 'recordModel' | 'record
 
 export interface RoundFiles {
   settled: boolean
+  /** Without the round's own archive when the order has the same one from another round. */
   files: RoundFile[]
-  /** An earlier round's archive on the order has the same list, so this one sends none. */
+  /** Another round's archive on the order has the same list, so this one sends none. */
   archiveHeldAlready: boolean
 }
 
@@ -97,26 +105,27 @@ export async function roundFiles(
       return [fileKey(file), file]
     }),
   )
-  if (unsettled(states)) {
-    return { settled: false, files: [...listed.values()], archiveHeldAlready: false }
-  }
-  const settled = statesByKey(states)
+  const settled = unsettled(states) ? null : statesByKey(states)
   const archive = await orderArchive(client, plan, settled, files)
+  const archiveHeldAlready = archive?.heldAlready ?? false
+  const archiveFile = archive && {
+    purpose: 'archive' as const,
+    recordModel: 'purchaseorder' as const,
+    recordPk: archive.orderPk,
+  }
+  if (archiveFile && archiveHeldAlready) {
+    listed.delete(fileKey(archiveFile))
+  }
+  if (!settled) {
+    return { settled: false, files: [...listed.values()], archiveHeldAlready }
+  }
   const owed = [
     ...dueRecords(plan, settled, files).map(({ record: { model, pk } }) => ({
       purpose: 'provenance' as const,
       recordModel: model,
       recordPk: pk,
     })),
-    ...(archive && !archive.heldAlready
-      ? [
-          {
-            purpose: 'archive' as const,
-            recordModel: 'purchaseorder' as const,
-            recordPk: archive.orderPk,
-          },
-        ]
-      : []),
+    ...(archiveFile && !archiveHeldAlready && !archive.made ? [archiveFile] : []),
   ]
   for (const file of owed) {
     listed.set(fileKey(file), { ...file, reason: 'not_sent', over: false })
@@ -124,7 +133,7 @@ export async function roundFiles(
   return {
     settled: true,
     files: [...listed.values()],
-    archiveHeldAlready: archive?.heldAlready ?? false,
+    archiveHeldAlready,
   }
 }
 
@@ -196,27 +205,23 @@ export async function keepDueFiles(
 
 /**
  * Keeps the archive a settled round owes its order, once `build` has made its zip. It is built only
- * when it is owed. A `build` that gives null leaves it owed.
+ * when it is owed. A `build` that gives null leaves it owed. Returns whether the order has it from
+ * another round, so that one this round made isn't sent.
  */
 export async function keepDueArchive(
   pool: Pool,
   plan: EffectsPlan,
   { runId, requestId, batchName }: { runId: string; requestId: string; batchName: string },
   build: () => Promise<Buffer | null>,
-): Promise<void> {
-  const owed = await transaction(pool, async (client) => {
+): Promise<{ heldAlready: boolean }> {
+  const archive = await transaction(pool, async (client) => {
     const states = await supportedStates(client, runId, plan)
-    const archive = await orderArchive(
-      client,
-      plan,
-      statesByKey(states),
-      await runFiles(client, runId),
-    )
-    return archive?.heldAlready ? null : archive
+    return orderArchive(client, plan, statesByKey(states), await runFiles(client, runId))
   })
-  const bytes = owed && (await build())
-  if (!owed || !bytes) {
-    return
+  const heldAlready = archive?.heldAlready ?? false
+  const bytes = archive && !archive.made && !heldAlready ? await build() : null
+  if (!archive || !bytes) {
+    return { heldAlready }
   }
   const fileDigest = sha256(bytes)
   await transaction(pool, (client) =>
@@ -226,8 +231,8 @@ export async function keepDueArchive(
       requestId,
       purpose: 'archive',
       recordModel: 'purchaseorder',
-      recordPk: owed.orderPk,
-      outcomesDigest: owed.listDigest,
+      recordPk: archive.orderPk,
+      outcomesDigest: archive.listDigest,
       followsId: null,
       name: archiveName(fileDigest),
       comment: attachmentComment(
@@ -239,4 +244,5 @@ export async function keepDueArchive(
       fileDigest,
     }),
   )
+  return { heldAlready }
 }
