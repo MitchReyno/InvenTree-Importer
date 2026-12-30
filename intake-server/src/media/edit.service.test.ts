@@ -357,14 +357,16 @@ describe('edit.service', () => {
     })
   })
 
-  test('a repeated command gives its first answer, and changes nothing', async () => {
+  test('a repeated command changes nothing, and is answered with the batch as it is', async () => {
     const key = randomUUID()
     const input: MediaEditDto = { expected_revision: '4', change: { kind: 'group', label: 'Reel' } }
     const once = fakeMediaBatch(BATCH)
-    const answer = await editMedia(once.pool, once.binding, FAKE_BATCH, key, input)
+    await editMedia(once.pool, once.binding, FAKE_BATCH, key, input)
     const [kept] = once.written('idempotency_record')
+    // Another edit was saved after this one was.
     const again = fakeMediaBatch({
       ...BATCH,
+      revision: '6',
       routes: [
         {
           match: 'from "idempotency_record"',
@@ -373,7 +375,9 @@ describe('edit.service', () => {
       ],
     })
 
-    assert.deepEqual(await editMedia(again.pool, again.binding, FAKE_BATCH, key, input), answer)
+    const replayed = await editMedia(again.pool, again.binding, FAKE_BATCH, key, input)
+
+    assert.strictEqual(replayed.revision, '6')
     assert.lengthOf(again.written('media_group'), 0)
   })
 })

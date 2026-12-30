@@ -10,13 +10,15 @@
  * whether a round finishes the order; level 11 sends the manufacturer name an identity answer gave; level 12
  * no longer sends or reads a batch's default quantity; level 13 chooses how an order's
  * unknown step goes on; level 14 sends the name a company part's company was filled in from;
- * level 15 reads whether a batch can ask for a purchase order in a connection check's reply.
+ * level 15 reads whether a batch can ask for a purchase order in a connection check's reply;
+ * level 16 takes the answer to a retried media edit, dismissal or instruction as the batch by then,
+ * which can hold later changes, not as what that write made.
  *
  * `contracts/tests/fixtures/client-write-levels.json` records each level with a digest of what
  * writes accept and answer. A new level needs an entry there, and the test beside this file fails
  * when that contract changes without one.
  */
-export const CLIENT_LEVEL = 15
+export const CLIENT_LEVEL = 16
 export const CLIENT_LEVEL_HEADER = 'x-intake-client-level'
 /**
  * The read contract a browser build speaks, sent with every request. An older build validates

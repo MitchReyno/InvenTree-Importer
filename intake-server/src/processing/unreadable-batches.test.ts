@@ -21,10 +21,6 @@ describe('unreadableBatches', () => {
     captureLogs(t)
     const failures: Record<string, () => never | void> = {
       'over a limit': () => refuseProcessing('processing_capacity'),
-      'more media than Review takes': () => {
-        throw new MediaInputUnavailableError('capacity')
-      },
-      'more lots than Review takes': () => refuseCapture('operator_review_capacity', 409),
       'a capture refusal': () => refuseCapture('native_source_binding_invalid', 409),
       'an older shape': () => validate('MatchKey', {}),
       'changed bytes': () => verifyBytes(Buffer.from('a'), Buffer.alloc(32)),

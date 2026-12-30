@@ -77,6 +77,12 @@ export function problemActions(issue: OperatorIssueDto, context: Context): Probl
       label: 'Add evidence in Capture',
       href: batchHref(batchId, { tab: 'capture' }),
     })
+  } else if (issue.code === 'media_scope_limit') {
+    actions.push({
+      kind: 'link',
+      label: 'Change its files in Capture',
+      href: batchHref(batchId, { tab: 'capture' }),
+    })
   } else if (issue.code === 'catalogue_draft_refused') {
     // The issue names its draft only in its message, so the link opens every record.
     actions.push({
