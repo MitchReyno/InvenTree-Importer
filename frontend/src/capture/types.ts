@@ -7,7 +7,11 @@ import type {
   FieldAnswerDto,
 } from '@invimport/contracts'
 
-import type { CaptureBatchSettingsChangeDto, MediaReceiptDto } from '@invimport/contracts'
+import type {
+  CaptureBatchSettingsChangeDto,
+  ManualWorkspaceDto,
+  MediaReceiptDto,
+} from '@invimport/contracts'
 import type { CatalogueClient } from '#/catalogue/types'
 import type { DirtyReport } from '#/navigation/unsaved-changes'
 
@@ -70,4 +74,6 @@ export type SettingsPorts = {
     key: string,
   ) => Promise<MediaReceiptDto>
   catalogue?: CatalogueClient
+  /** The batch's rounds, which say what became of its purchase order. */
+  workspace?: () => Promise<ManualWorkspaceDto>
 }

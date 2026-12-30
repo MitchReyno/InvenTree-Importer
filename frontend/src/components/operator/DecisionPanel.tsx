@@ -18,6 +18,7 @@ import {
 import styled from 'styled-components'
 import { color, space, typeVar } from '#/theme/generated/tokens'
 import { alreadyAdded } from '@invimport/contracts'
+import { mayBeAdded } from '#/changes/round-words'
 import type {
   CaptureSnapshotDto,
   ManualWorkspaceDto,
@@ -114,6 +115,9 @@ function reviewBlockReason(lot: OperatorLotDto | undefined) {
   }
   if (lot.approved) {
     const round = lot.last_round
+    if (round && mayBeAdded(round)) {
+      return 'It may be in InvenTree already'
+    }
     return round && !alreadyAdded(round)
       ? `Round ${round.round_number} has this lot`
       : 'Already added'

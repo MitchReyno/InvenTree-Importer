@@ -4,7 +4,7 @@
 
 **Include** — Attachment children, supervised record creation, gap fills, barcode attribution and failure handling by plan version.
 
-**Exclude** — Verify the [target profile and writer](ARCHITECTURE.md#designated-targets) separately before dispatch. Use [cutover](cutover.md) for switching writers, and for `/5` its guides to [existing-Part changes](existing-part-changes.md), [purchase orders](purchase-orders.md), [datasheets](datasheets.md) and [provenance files](record-files.md).
+**Exclude** — Verify the [target profile and writer](ARCHITECTURE.md#designated-targets) separately before dispatch. For `/5` use its guides to [existing-Part changes](existing-part-changes.md), [purchase orders](purchase-orders.md), [datasheets](datasheets.md) and [provenance files](record-files.md).
 
 ## Additive retained attachment children
 
@@ -182,7 +182,7 @@ A lost link may still land after that scan; the Added view says the item was not
 It reads the item again first, so a lost link that committed meanwhile is confirmed by the read-back without a second send, and one that commits after the resend is refused as already linked.
 
 A link is sent only once its stock line is confirmed with one PK; a stock attachment also needs its link confirmed, and neither inspected as missing, changed or unreadable.
-Until then it offers no `resume_effect` and isn't pending for the cutover (`dependencyUnconfirmed`, derived in `supportedStates`).
+Until then it offers no `resume_effect` (`dependencyUnconfirmed`, derived in `supportedStates`).
 An attachment held by a lot found changed is released only when a later check finds the lot as created. A lot that was used keeps verifying as changed, so its line settles `settled_incomplete` with the photo unsent.
 Apply's gates, `linkRecovery` and that flag share one rule, `effects/state-rules.ts`'s `dependencyMet`. A link never sent whose item read says the item is gone (`recordGone`: exactly the recorded deleted-record 404 for its model, `stock_read_deleted.json` or `part_read_deleted.json`) records `link_item_missing`, which settles it.
 

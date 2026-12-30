@@ -2,7 +2,6 @@ import { testId } from '@invimport/contracts/testing'
 import { assert, describe, expect, test } from 'vitest'
 import {
   fakeExecutor,
-  fenceTarget,
   journalCreate,
   journalUpload,
   MEDIA_PLAN,
@@ -68,16 +67,6 @@ describe('attachment-recovery.service', () => {
       'attachment_destination_not_confirmed',
     )
     await expect(itemless.recover()).rejects.toThrow('attachment_destination_not_confirmed')
-  })
-
-  test('after the target is switched, a file may be looked for but not sent', async () => {
-    const [unsent, unknown] = [run(), run({ certainty: 'unknown' })]
-    fenceTarget(unsent.tables, { switched: true })
-    fenceTarget(unknown.tables, { switched: true })
-
-    await expect(unsent.recover()).rejects.toThrow('earlier_build_fenced')
-    await unknown.recover()
-    assert.strictEqual(unknown.tables.executor_attachment_recovery![0]!.kind, 'verify_attachment')
   })
 
   test('no file is sent while another may be stored', async () => {

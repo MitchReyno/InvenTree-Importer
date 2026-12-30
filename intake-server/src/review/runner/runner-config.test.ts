@@ -105,6 +105,7 @@ describe('runner-config', () => {
         'owned profile on a public origin',
         config({ ...OWNED, origin: 'https://inventory.example' }),
       ],
+      ['owned profile on the IPv6 loopback', config({ ...OWNED, origin: 'http://[::1]:4310' })],
       ['owned profile without protected origins', config({ ...OWNED, protectedOrigins: [] })],
       ['designated plain HTTP', config({ ...DESIGNATED, origin: 'http://inventory.example' })],
       [

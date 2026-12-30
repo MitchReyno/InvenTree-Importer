@@ -1,4 +1,8 @@
-import type { CaptureSettingsIntentDto, CaptureSnapshotDto } from '@invimport/contracts'
+import type {
+  CaptureReferenceDraftDto,
+  CaptureSettingsIntentDto,
+  CaptureSnapshotDto,
+} from '@invimport/contracts'
 import { testId } from '@invimport/contracts/testing'
 import { captureService, type CaptureHooks } from '#/capture/capture.service.ts'
 import { retainSupportedIndex } from '#/execution/effects/effects-index.service.ts'
@@ -51,10 +55,11 @@ export function orderedCapture(shown?: MatchRecordResult<HeldOrder>) {
   const save = async (
     intent: Partial<CaptureSettingsIntentDto> = {},
     supplier = MOUSER,
+    drafts: CaptureReferenceDraftDto[] = [],
   ): Promise<{ code: string; fields?: string[]; snapshot?: CaptureSnapshotDto }> => {
     const revision = String(world.tables.capture_batch![0]!.revision)
     const settings = orderedSettings(supplier, setting)
-    const change = { ...settings, intent: { ...settings.intent, ...intent } }
+    const change = { ...settings, drafts, intent: { ...settings.intent, ...intent } }
     try {
       const key = `save ${revision} ${JSON.stringify(change)}`
       const snapshot = await service.edit(BATCH, key, { expected_revision: revision, change })

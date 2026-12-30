@@ -1,7 +1,7 @@
 import { alreadyAdded, type CaptureSnapshotDto, type LotRoundDto } from '@invimport/contracts'
 import { placeHref } from '#/changes/fix-place'
 import type { Place } from '#/changes/promises'
-import { lotAdvice, lotRoundText, stoppedBy } from '#/changes/round-words'
+import { lotAdvice, lotRoundText, mayBeAdded, stoppedBy } from '#/changes/round-words'
 import { RoundText } from '#/components/changes/RoundText'
 import { Banner, Paragraph } from '#/components/ui'
 
@@ -38,7 +38,8 @@ export function LotRoundNote({ batch, lot, round, on }: Props) {
       {lotRoundText(round, { closed: batch.archived || Boolean(lot.excluded) })}
     </RoundText>
   )
-  return alreadyAdded(round) || round.outcome === 'waiting' ? (
+  const settled = alreadyAdded(round) && !mayBeAdded(round)
+  return settled || round.outcome === 'waiting' ? (
     <Paragraph>{text}</Paragraph>
   ) : (
     <Banner tone="warn">{text}</Banner>

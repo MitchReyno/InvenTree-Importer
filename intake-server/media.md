@@ -96,7 +96,7 @@ The operator confirms with the media edit `select_images` (`media/image-selectio
 The set is appended to `media_image_selection` and its items (one Part image, up to eight ordered stock images); the latest row is the lot's current set, and an empty row clears it.
 The media worker derives a recipe `/2` as the decoder's lossless PNG crop. Removing a photo writes a new set without its crops for each affected lot; restoring it keeps them cleared.
 On a deployment whose capability is `owned-fake-effects/3`, preparation seals a lot's confirmed images into its `bench-effects-plan/3` plan (`review/stage-plan.service.ts`): each stock image becomes its own stock attachment, up to eight per lot with its ordinary attachment selection, and the Part image becomes one `part_image` effect for a Part the run creates or for an existing target that pass 3 read as having none.
-On `owned-fake-effects/1` or `/2` such a lot is blocked by name. Planning is all that is active: no `/3` deployment is activated yet, so nothing runs these effects outside the owned-fake tests until the activation and cutover are done.
+On `owned-fake-effects/1` or `/2` such a lot is blocked by name. Only tests provision a `/3` deployment.
 
 ### PDF page extracts
 

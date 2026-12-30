@@ -3,7 +3,7 @@ import { and, desc, eq, exists, gt, isNull, sql } from 'drizzle-orm'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { sha256 } from '#/digest.ts'
 import { commands, outbox } from '#/db/schema.ts'
-import { executorCancels, executorRuns } from '#/execution/schema.ts'
+import { executorCancels } from '#/execution/schema.ts'
 import {
   manualApprovals,
   manualDispatches,
@@ -325,34 +325,5 @@ export function settleRunningDispatch(
       .where(
         and(eq(manualDispatches.id, retained.dispatchId), eq(manualDispatches.state, 'running')),
       ),
-  )
-}
-
-/**
- * Joined: shares every dispatch row of the target's runs, so a runner moving one to running waits
- * for the switch, or the switch waits for it.
- */
-export function shareTargetDispatches(client: PoolClient, targetId: string) {
-  return client.query(
-    `SELECT d.id FROM manual_dispatch d JOIN executor_run r ON r.id=d.run_id
-     WHERE r.target_id=$1 FOR SHARE OF d`,
-    [targetId],
-  )
-}
-
-/** Joined: each target run's latest dispatch. */
-export function selectLatestTargetDispatches(client: PoolClient, targetId: string) {
-  return executeDatabaseQuery(
-    queryDatabase(client)
-      .selectDistinctOn([manualDispatches.runId], {
-        runId: manualDispatches.runId,
-        state: manualDispatches.state,
-        recoveryBytes: manualDispatches.recoveryBytes,
-        recoveryDigest: manualDispatches.recoveryDigest,
-      })
-      .from(manualDispatches)
-      .innerJoin(executorRuns, eq(executorRuns.id, manualDispatches.runId))
-      .where(eq(executorRuns.targetId, targetId))
-      .orderBy(manualDispatches.runId, desc(manualDispatches.sequence)),
   )
 }

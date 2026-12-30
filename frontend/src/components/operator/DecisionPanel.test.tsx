@@ -481,6 +481,36 @@ describe('excluding a lot', () => {
     expect(within(footer).getByText('Already added')).toBeVisible()
   })
 
+  it('doesn’t call a lot added whose receipt can’t be told from another', () => {
+    const batch = batchWith()
+    const last_round = {
+      round_number: '2',
+      run_id: null,
+      outcome: 'gone',
+      conflict: 'order_line_received',
+      live: true,
+    }
+    render(
+      <BatchCommandsProvider
+        value={batchCommands({ edit: async () => true, reload: async () => {} })}
+      >
+        <DecisionPanel
+          batch={batch}
+          lot={batch.lots[0]}
+          part={undefined}
+          workspace={{ lots: [], preparations: [], runs: [] } as never}
+          operatorLot={{ ...(operatorLot() as object), approved: true, last_round } as never}
+          activeLotIds={['l']}
+          disabled={false}
+          inspect={() => {}}
+          markReviewed={() => {}}
+        />
+      </BatchCommandsProvider>,
+    )
+    const footer = screen.getByRole('region', { name: 'Lot actions' })
+    expect(within(footer).getByText('It may be in InvenTree already')).toBeVisible()
+  })
+
   it('says a round has the lot, and adds nothing, while it hasn’t added it', () => {
     const batch = batchWith()
     const last_round = { round_number: '2', run_id: null, outcome: 'waiting', live: true }

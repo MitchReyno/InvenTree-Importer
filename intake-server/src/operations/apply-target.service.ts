@@ -13,9 +13,20 @@ export interface ApplyTargetView {
   writer: string | null
   /** The deployment adds stock with its stock details and tags. */
   stockDetails: boolean
+  /** A batch can ask for a purchase order. */
+  purchaseOrders: boolean
 }
 
-const NONE: ApplyTargetView = { writes: 'none', label: null, writer: null, stockDetails: false }
+/** Off until orders are qualified on a real server; Capture refuses the setting until then too. */
+const PURCHASE_ORDERS = false
+
+const NONE: ApplyTargetView = {
+  writes: 'none',
+  label: null,
+  writer: null,
+  stockDetails: false,
+  purchaseOrders: false,
+}
 
 /**
  * Derives where approvals write from the deployment the API was started with: a designated
@@ -40,6 +51,7 @@ export async function applyTarget(
       label: designation.label,
       writer: designation.writerUsername,
       stockDetails: stockDetailsAdmitted(designation.capability),
+      purchaseOrders: PURCHASE_ORDERS,
     }
   }
   const [owned] = await selectTargetDeployment(client, deploymentId, targetId)
@@ -49,6 +61,7 @@ export async function applyTarget(
         label: null,
         writer: null,
         stockDetails: stockDetailsAdmitted(owned.capability),
+        purchaseOrders: PURCHASE_ORDERS,
       }
     : NONE
 }

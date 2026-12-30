@@ -377,14 +377,18 @@ export function ManualWorkspace({
     prepareLots(validSelected)
   }
 
-  function prepareLots(lotIds: string[]) {
+  function prepareLots(lotIds: string[], finishesOrder?: boolean) {
     if (!commandsReadyNow()) {
       return
     }
     void perform('Reading the fixed target and preparing selected effects…', async () => {
       const result = await client.prepare(
         batch.id,
-        { expected_batch_revision: batch.revision, selected_lot_ids: lotIds },
+        {
+          expected_batch_revision: batch.revision,
+          selected_lot_ids: lotIds,
+          ...(finishesOrder === undefined ? {} : { finishes_order: finishesOrder }),
+        },
         crypto.randomUUID(),
       )
       if (result.status === 'blocked') {

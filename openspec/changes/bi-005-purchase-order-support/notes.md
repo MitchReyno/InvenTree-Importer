@@ -87,12 +87,16 @@ Recorded on 2026-12-29 from the local InvenTree 1.7.8, on records made for it an
 
 - **What a deployment can do comes first.** One without the `purchase_order` gate gets `order_unavailable`, and `executeRun` refuses any plan with an order until task 5.
 
+- **The browser journey moves to PR-H.** The journeys run against the built app, which refuses an order until the switch is on. PR-F tests the whole page flow in `App.purchase-order.feature.test.tsx` instead, and task 8.5 adds the journey.
+
+- **The connection check's reply changed too.** Whether a batch can ask for an order is also in the answer to `POST /connection-status/check`, so PR-F raises the client level as well as the read level.
+
+- **A round's page says what it last read of the order**, with the time, from its own journal. It never asks InvenTree when a page opens.
+
+- **Batch settings shows an order that is on wherever the app writes**, so it can be turned off. The server takes that save only with the order settings hook, which reads whether the order ended. Without it, every save with an order is refused, and no batch can have one. PR-H passes the hook always, whatever the switch says.
+
 ## Open items
 
-- **Words for a refused settings save.** The server sends a code and the settings that changed. The page gets its words in task 6, with the settings. Nothing can be refused before then, since the app doesn't pass the hook.
-- **Whether an order's plan is drawn.** The tree of What will change leaves the order's steps out and says it isn't complete, until task 6.
-- **An order made by a real round.** Apply refuses orders until task 5, so preparation after one is tested with claims written by the tests. Task 5 tests it from end to end.
-- **An order's own provenance file.** The transport sends an order's file, and the database doesn't yet allow a record file on an order. Task 5 widens that check.
 - **Pre-existing, #1603:** an issue about a new category, template or manufacturer can name a lot whose Part is already made. Found in PR-C's review, which fixed the same for suppliers.
 - **Introduced, #1378:** its case, a new supplier InvenTree already has, can now also be reached through a Part. Its own fix waits for PR-C.
 
@@ -238,3 +242,48 @@ Recorded on 2026-12-29 from the local InvenTree 1.7.8, on records made for it an
 - **For PR-F:** Review and Records still say "already added" of a lot whose lost receipt can't be told apart from one received by hand. It is right to hold the lot.
 
 **PR-E, CI.** Three new unit files were over the speed budget. Nothing in them stands out: each in-memory round costs about 100 ms of query building, and they run up to 15. They are split by topic, with their shared steps in `tests/support/order-changes.ts`.
+
+**PR-F, before round 1.** What the PRs before left to these pages is done:
+
+- each refused save has words, and what was changed is put back;
+- What will change draws the order and its lines;
+- a second receipt that waits says why, and when it can be ended;
+- a lot ruled out by an order kept as found is told to start a new one;
+- a lot whose receipt can't be told from another's is said to be possibly in InvenTree, not added;
+- a round that only links stock names the order that was deleted.
+
+My own pass read each page against the server's rules for the same setting, looked for readers of the changed state, and tried each control twice and in the wrong order. It found and fixed:
+
+- an order that ended, turned off and on again before the first save was answered, kept its old ID and was refused;
+- a number that is too long, once the order was turned off, stayed hidden and stopped every other setting from saving. It goes back to the saved one;
+- an order that was on couldn't be turned off where the app can't make one, though the refusal said to;
+- the round's order read the execution journal's tables from Review. Execution now has a service for it (`effects/order-last-read.service.ts`);
+- ticking a lot or This finishes the order by keyboard lost the focus, since the box was disabled while the page prepared again. The lots' boxes did so before this change;
+- a doubled comma in what a lot says when its order was deleted.
+
+**PR-F, round 1** (`6f5ad8beb`, a fresh Claude Opus 5.6 reviewer). Four blocking findings and seven minor ones, all right. All introduced here, apart from the parts marked #1611. All fixed:
+
+- **Blocking:** a round that left its order open went on saying so after a later round finished it. Only the round that read the order last says how it was left, and in the past tense.
+- **Blocking:** a round with none of its lots on the order was shown making a new one. The preview always describes an order (#1611), so the page now looks at its lots.
+- **Blocking:** an order that InvenTree completes by itself was said to stay open. The warning was also missing when no lots remain (#1611).
+- **Blocking:** an order cancelled in InvenTree, which no round had read since, was refused with no reason when turned off and on quickly. That refusal now starts another order. This is the second case of the class my own pass found, a decision made on what the page last read. The rule is now that the server's answer decides, and the page's read only saves a trip.
+- Any 404 was read as a deletion. Only InvenTree's own reply is, by the rule every other step uses.
+- A refused order setting also put back the choices beside it. Only what was refused goes back.
+- Text being typed when another window approved the round was shown as what the order was made with. It goes back to the saved value.
+- What will change gave an order InvenTree has the number and date from the settings.
+- The choice to leave an order open was lost on a reload, and followed the operator to another selection.
+- The feature test's replies weren't ones the server sends. They now follow a real round's.
+- The note above said an order can always be turned off. It now says what that needs, and task 8.3 does it.
+
+**My own pass before round 2.** Searched each rule's other readers: every place that turns a 404 into a deletion, every use of an order's last read and of `order_plan`, and every sentence that says an order is or stays open. Then followed the new settings code through a save already on its way when the round is approved elsewhere, a refusal that arrives after another change, and an order that hasn't ended. The server's answer settles each. Found and fixed: a round with none of its lots on the order still listed the order's outstanding lines.
+
+**PR-F, round 2** (`4401d090e`, the same reviewer). Nothing blocking, one minor finding and three nits. All introduced here, apart from the part marked #1611. All fixed:
+
+- A new supplier being edited when another window approved the round wasn't put back. A cleared name then held every later save, out of sight, and a renamed one was saved. The page now puts the supplier's saved draft back with it. The server compared only the draft's ID (#1611), so a rename sent before the page read the round was kept. It now compares the name too.
+- A comment had moved off its function, D10 still said the closing warning needs lots to remain, and the feature test's round left out three empty lists the server always sends.
+
+**My own pass after round 2.** Searched each reader of the supplier's draft and of `changedOrderFields`. Tried a rename with only spaces added, one of a draft's other fields, a form that holds another draft such as a location, a refusal of the rename, and a batch with an existing supplier or none. `main` had taken client level 14, so this PR takes 15.
+
+**PR-F, round 3** (`1b95f47f6`, the same reviewer). Nothing blocking, and one nit from the round 2 fix, fixed: the supplier's draft was put back at the end of the list, which the save queue took for a change. It goes back in its own place. The list's other readers find a draft by its ID.
+
+**Merging `main` after round 4.** It had taken read level 24, so this PR takes 25. It also shows a record as gone once any round, or the pass that attaches files, finds it deleted. An order's last read follows the same rule across rounds, but doesn't count that pass's read. Until it does, a round can show an order's status as it was just before the pass found it deleted, with the time of the older read. PR-G changes that pass, so task 7.4 does it. Nothing reaches it before PR-H.

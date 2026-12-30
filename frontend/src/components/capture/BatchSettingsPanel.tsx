@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Controller, useForm } from 'react-hook-form'
 import styled from 'styled-components'
@@ -32,24 +32,35 @@ import type {
 } from '#/capture/types'
 import {
   referenceLabel,
+  changesOrder,
   settingsChange,
   settingsValues,
   followedStockDefaults,
+  orderProblems,
   stockDefaultConflicts,
   stockDefaultFields,
   stockDefaultsProblem,
+  supplierName,
+  supplierUnset,
   unsavableSettings,
+  withOrder,
+  withSavedOrder,
   withStockBase,
   type SettingsPayload,
   type SettingsValues,
 } from '#/capture/settings-model'
+import { heldFields, orderRefusal, orderWords } from '#/capture/order-refusal'
 import type { QueueState } from '#/capture/save-queue'
+import { useBatchOrder } from '#/capture/useBatchOrder'
 import { revisionAfter } from '#/operator/revision-after'
 import { useSaveQueue } from '#/capture/useSaveQueue'
+import { holdsSettings, orderSpent } from '#/changes/orders'
 import { useWritesBlocked } from '#/context'
 import { useCatalogue } from '#/catalogue/useCatalogue'
 import { DefaultLocationField } from './DefaultLocationField'
+import { HeldSupplier } from './HeldSupplier'
 import { PurchaseOrderPreview } from './PurchaseOrderPreview'
+import { PurchaseOrderSettings } from './PurchaseOrderSettings'
 import { StockDefaults } from './StockDefaults'
 import { SupplierField, type LogoUpload } from './SupplierField'
 import { useApprovalTarget } from '#/header/approval-target'
@@ -137,6 +148,12 @@ export function BatchSettingsPanel({
   const locations = useCatalogue(ports?.catalogue, batch.id, 'location', editable)
   const suppliers = useCatalogue(ports?.catalogue, batch.id, 'supplier', editable)
   const values = watch()
+  const { order: heldOrder, refresh: refreshOrder } = useBatchOrder(batch, ports?.workspace)
+  // An order that is on can be turned off wherever the app now writes.
+  const ordersShown = writesTo?.purchaseOrders || values.intent.purchase_order?.enabled
+  const orderHolds = heldOrder ? holdsSettings(heldOrder) : false
+  // Why the last change to the order was put back, until the next change to a setting.
+  const [orderRefused, setOrderRefused] = useState<string | null>(null)
 
   // Batch rebuilds its ports on every render, so Effects read the latest through this ref. It is
   // updated before the Effects below run, so a lane registered now starts from this commit's text.
@@ -348,6 +365,7 @@ export function BatchSettingsPanel({
 
   /** Queues the settings as checked against `current`, which a read just taken can be. */
   function queueSettings(current: Snapshot) {
+    setOrderRefused(null)
     const immediate = !textEdit.current
     textEdit.current = false
     reportEdited()
@@ -423,7 +441,19 @@ export function BatchSettingsPanel({
 
   /** A default saved since the fields took it is read, so each one shows what it holds now. */
   async function refusedSettings() {
-    if (queue.state().failure?.code !== 'stock_field_changed') {
+    const { failure } = queue.state()
+    if (failure?.code === 'order_ended') {
+      startAnotherOrder()
+      return
+    }
+    const refusal = orderRefusal(failure, heldOrder)
+    if (refusal) {
+      putOrderBack(heldFields(failure))
+      setOrderRefused(refusal)
+      refreshOrder()
+      return
+    }
+    if (failure?.code !== 'stock_field_changed') {
       return
     }
     try {
@@ -438,6 +468,56 @@ export function BatchSettingsPanel({
       // The refusal stays shown; reading again on reconnection shows the defaults.
     }
   }
+
+  /**
+   * Shows the settings an order refused as they are saved, or the order itself when it named none,
+   * and sends whatever else was changed with them.
+   */
+  function putOrderBack(fields: readonly string[]) {
+    if (fields.length) {
+      restoreOrderFields((field) => fields.includes(field))
+    } else {
+      const saved = settingsValues(batch).intent.purchase_order!
+      const { draft_id, enabled } = saved
+      setValue('intent.purchase_order', {
+        ...saved,
+        ...getValues('intent.purchase_order'),
+        draft_id,
+        enabled,
+      })
+    }
+    queueSettings(batch)
+  }
+
+  function restoreOrderFields(restores: (field: string) => boolean) {
+    const back = withSavedOrder(getValues(), batch, {
+      supplier: restores('supplier'),
+      order_number: restores('order_number'),
+      purchase_date: restores('purchase_date'),
+    })
+    setValue('drafts', back.drafts)
+    setValue('intent', back.intent)
+  }
+
+  /** The order was left because it had ended, so turning it on again means another. */
+  function startAnotherOrder() {
+    const order = getValues('intent.purchase_order')!
+    setValue('intent.purchase_order', { ...order, draft_id: crypto.randomUUID() })
+    queueSettings(latest.current.batch)
+  }
+
+  // A round approved elsewhere can take what was still being entered here.
+  const heldNow = useEffectEvent(() => {
+    if (changesOrder(getValues(), batch)) {
+      restoreOrderFields(() => true)
+      queueSettings(batch)
+    }
+  })
+  useEffect(() => {
+    if (orderHolds) {
+      heldNow()
+    }
+  }, [orderHolds])
 
   /** Moves each default the operator left alone to the value saved since; true if any moved. */
   function followDefaults(snapshot: Snapshot) {
@@ -544,6 +624,7 @@ export function BatchSettingsPanel({
     state.failure?.code === 'company_draft_name_taken'
       ? supplierClash(batch, values.drafts)
       : undefined
+  const refused = nameTaken ?? orderWords(state.failure)
 
   return (
     <Settings role="region" aria-labelledby="batch-settings-title" data-area="settings">
@@ -577,7 +658,7 @@ export function BatchSettingsPanel({
           label="Batch settings"
           state={settingsStatus}
           revision={state.revision}
-          messages={nameTaken ? { rejected: `Not saved · ${nameTaken}` } : undefined}
+          messages={refused ? { rejected: `Not saved · ${refused}` } : undefined}
           retryLabel="Try again"
           onRetry={noAccess ? undefined : () => queue.tryAgain()}
         />
@@ -708,26 +789,72 @@ export function BatchSettingsPanel({
             }}
           />
           <LocationOverrides batch={batch} />
-          <SupplierField
-            batch={batch}
-            value={values.intent.supplier}
-            drafts={values.drafts}
-            currentDrafts={() => getValues('drafts')}
-            catalogue={suppliers}
-            observe={observe}
-            disabled={!editable}
-            logo={shownLogo}
-            onUploadLogo={ports?.uploadLogo ? uploadLogo : undefined}
-            onChange={(supplier, drafts) => {
-              setValue('intent.supplier', supplier)
-              setValue('drafts', drafts)
-              schedule()
-            }}
-            onTextEdit={() => {
-              textEdit.current = true
-            }}
-          />
-          <PurchaseOrderPreview order={values.intent.order} orderNote={values.orderNote} />
+          {orderHolds ? (
+            <HeldSupplier batch={batch} />
+          ) : (
+            <SupplierField
+              batch={batch}
+              value={values.intent.supplier}
+              drafts={values.drafts}
+              currentDrafts={() => getValues('drafts')}
+              catalogue={suppliers}
+              observe={observe}
+              disabled={!editable}
+              logo={shownLogo}
+              onUploadLogo={ports?.uploadLogo ? uploadLogo : undefined}
+              onChange={(supplier, drafts) => {
+                setValue('intent.supplier', supplier)
+                setValue('drafts', drafts)
+                schedule()
+              }}
+              onTextEdit={() => {
+                textEdit.current = true
+              }}
+            />
+          )}
+          {ordersShown ? (
+            <PurchaseOrderSettings
+              batchId={batch.id}
+              order={orderHolds ? settingsValues(batch).intent.order : values.intent.order}
+              orderNote={values.orderNote}
+              purchaseOrder={values.intent.purchase_order}
+              held={heldOrder}
+              needsSupplier={supplierUnset(values.intent)}
+              problems={orderProblems(values, batch)}
+              refusal={orderRefused}
+              disabled={!editable}
+              onEnabled={(enabled) => {
+                const spent = heldOrder ? orderSpent(heldOrder) : false
+                setValue('intent', withOrder(getValues(), enabled, batch, spent))
+                schedule()
+              }}
+              onChoice={(choice) => {
+                setValue('intent.purchase_order', {
+                  ...getValues('intent.purchase_order')!,
+                  ...choice,
+                })
+                schedule()
+              }}
+              onOrder={(order, typed) => {
+                setValue('intent.order', order)
+                if (typed) {
+                  scheduleText()
+                } else {
+                  schedule()
+                }
+              }}
+              onNote={(note) => {
+                setValue('orderNote', note)
+                if (note) {
+                  scheduleText()
+                } else {
+                  schedule()
+                }
+              }}
+            />
+          ) : (
+            <PurchaseOrderPreview order={values.intent.order} orderNote={values.orderNote} />
+          )}
           <Controller
             name="intent.shared_tags"
             control={control}
@@ -797,18 +924,7 @@ export function BatchSettingsPanel({
 function settingsSummary(batch: Snapshot, values: SettingsValues) {
   const draftName = (id: string) => values.drafts.find((draft) => draft.draft_id === id)?.value.name
 
-  const parts: string[] = []
-  const supplier = values.intent.supplier
-  if (supplier.absent) {
-    parts.push('No supplier')
-  } else if (supplier.selection.mode === 'existing') {
-    parts.push(referenceLabel(batch, supplier.selection.reference.observation_id))
-  } else if (supplier.selection.mode === 'draft') {
-    const name = draftName(supplier.selection.draft_id)
-    if (name) {
-      parts.push(name)
-    }
-  }
+  const parts = [supplierName(batch, values)].filter((name) => name !== undefined)
   const location = values.defaultLocation
   if (location.mode === 'set') {
     parts.push(referenceLabel(batch, location.value.observation_id))

@@ -12,6 +12,8 @@ export interface ApprovalTarget {
   writer: string | null
   /** Whether approvals add stock with its stock details and tags. */
   stockDetails: boolean
+  /** Whether a batch can ask for a purchase order. */
+  purchaseOrders: boolean
 }
 
 /** Undefined until a server that reports it has answered. */
@@ -26,6 +28,7 @@ export function approvalTarget(
     label: target.write_label ?? null,
     writer: target.writer_username ?? null,
     stockDetails: target.stock_details === true,
+    purchaseOrders: target.purchase_orders === true,
   }
 }
 

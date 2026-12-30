@@ -28,7 +28,9 @@ import { READ_LEVEL_HEADER } from '@invimport/contracts'
  * level 19 added that a candidate Part takes no company parts to the Match read;
  * level 20 added which round made a new record to the records read;
  * level 21 added which new supplier a record is to the records read;
- * level 22 added the purchase order settings to the Capture read, and the order to the preparation read.
+ * level 22 added the purchase order settings to the Capture read, and the order to the preparation read;
+ * level 25 added whether a batch can ask for an order to the connection read, and a round's order to the
+ * run reads.
  * Each name is unique to its field across every response, and the field is optional.
  */
 const FIELD_LEVEL: Readonly<Record<string, number>> = {
@@ -74,6 +76,8 @@ const FIELD_LEVEL: Readonly<Record<string, number>> = {
   purchase_order: 22,
   order_plan: 22,
   existing_order: 22,
+  purchase_orders: 25,
+  round_order: 25,
   // TODO(#1336): a record's `identity`, `waits_on` and `blocks` have no level.
 }
 

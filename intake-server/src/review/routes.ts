@@ -40,7 +40,6 @@ const safeCodes = new Set([
   'original_source_authority_missing',
   'run_authority_missing',
   'command_authority_mismatch',
-  'earlier_build_fenced',
 ])
 
 /** An unexpected failure inside Review's routes; the original error is its cause. */

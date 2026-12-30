@@ -72,6 +72,7 @@ export const RECORD_PROMISES = {
 /** About a round’s purchase order. */
 export const ORDER_PROMISES = {
   order_one_left: 'a round uses its order once InvenTree has one with the batch’s tag',
+  order_started: 'a round makes a new order once the last was kept as found, or deleted, and left',
   order_put_right: 'a round uses its order once InvenTree has what the batch asked for',
 } as const
 

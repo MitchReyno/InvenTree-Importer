@@ -7,6 +7,7 @@ const writesTo: ApprovalTarget = {
   label: 'Bench',
   writer: 'importer',
   stockDetails: true,
+  purchaseOrders: false,
 }
 const capability = 'inventree-effects/2'
 

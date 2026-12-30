@@ -57,10 +57,6 @@
       "test": "intake-server/tests/execution/designation.functional.test.ts"
     },
     {
-      "file": "intake-server/src/operations/effects-activation-main.ts",
-      "test": "intake-server/src/operations/effects-activation-main.functional.test.ts"
-    },
-    {
       "file": "intake-server/src/review/runner/runner-main.ts",
       "test": "intake-server/src/review/manual-runner.functional.test.ts"
     },
@@ -348,12 +344,13 @@
     {
       "id": "apply-purchase-order",
       "name": "Order, receive and complete a purchase order over two rounds, going on after a stop",
-      "specs": ["apply-execution"],
+      "specs": ["apply-execution", "changes-commit"],
       "process": true,
       "server": [
         "intake-server/src/review/prepare-selection.service.promised-orders.integration.test.ts",
         "intake-server/src/review/purchase-order-runner.functional.test.ts"
-      ]
+      ],
+      "ui": ["frontend/src/App.purchase-order.feature.test.tsx"]
     },
     {
       "id": "apply-run",

@@ -401,14 +401,26 @@ export function afterKeeping({ kind }: Pick<Stopped, 'kind'>): Advice | null {
   if (kind === 'datasheet_fill') {
     return advice(PROMISES.pdf_cleared, { kind })
   }
+  if (kind === 'create_order') {
+    return advice(PROMISES.order_started, { kind })
+  }
   return KEPT_CHECKED_AGAIN.has(kind) ? advice(PROMISES.checked_again, { kind }) : null
 }
+
+/** An order no round adds to again: one kept though it differs, and one deleted. */
+const ORDER_OVER: ReadonlySet<Conflict | undefined> = new Set([
+  'record_kept_as_found',
+  'own_record_missing',
+] as const)
 
 /**
  * The way on for a step that waits on another its round didn't make: `needed`, when that was kept as
  * it was found, lost a record it needs, or stops the next round too.
  */
 export function onceNeeded(needed?: Stopped): Advice {
+  if (needed?.kind === 'create_order' && ORDER_OVER.has(needed.conflict)) {
+    return advice(PROMISES.order_started, needed)
+  }
   if (needed?.conflict === 'record_kept_as_found') {
     // A lot's Part is chosen in Lots, where the Part itself is edited in Records.
     const place = needed.kind === 'create_part' ? 'Lots' : placeOf(needed)
@@ -451,7 +463,7 @@ export function lotRoundText(round: LotRoundDto, { closed = false } = {}): strin
     case 'made':
       return `${name} added this lot to InvenTree${round.stock_item ? ` as ${item}` : ''}.`
     case 'gone':
-      if (round.conflict && MAY_BE_ADDED.has(round.conflict)) {
+      if (mayBeAdded(round)) {
         const why = whyNotMade(stockStep(round))
         return `${name} sent this lot and got no answer, and then ${why}. Its stock may be in InvenTree already. ${PROMISES.never_again('added')}`
       }
@@ -472,6 +484,10 @@ const MAY_BE_ADDED: ReadonlySet<Conflict> = new Set([
   'order_line_received',
   'attribution_key_taken',
 ])
+
+/** Whether InvenTree may have a lot's stock, though nothing can tell it from another's. */
+export const mayBeAdded = ({ outcome, conflict }: Pick<LotRoundDto, 'outcome' | 'conflict'>) =>
+  outcome === 'gone' && conflict !== undefined && MAY_BE_ADDED.has(conflict)
 
 const stockStep = (round: LotRoundDto) => ({ ...round, kind: 'create_stock' as const })
 

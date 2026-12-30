@@ -16,7 +16,6 @@ import { writerTurns } from './writer-turns.ts'
 import { drainRunner, runnerLifecycle } from './runner-lifecycle.ts'
 import { failureRun, keyedFailureRun } from '#/events/failure-run.ts'
 import { readRunnerConfig, runnerBuild, runnerReadyLine } from './runner-config.ts'
-import { requireVerifyOnlySwitched } from '#/review/cutover.service.ts'
 import { runEntrypoint } from '#/events/entrypoint.ts'
 import { writeMarker } from '#/events/interface-lines.ts'
 
@@ -39,9 +38,6 @@ async function main() {
   const config = {
     ...configured,
     profile: await bindDesignatedProfile(db.pool, configured.deploymentId, configured.profile),
-  }
-  if (config.verifyOnly) {
-    await requireVerifyOnlySwitched(db.pool, config)
   }
   const build = runnerBuild(config)
   DBOS.setConfig({

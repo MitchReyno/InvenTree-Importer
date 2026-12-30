@@ -8,6 +8,13 @@ import { canonical } from '@invimport/contracts/json'
 import { plannedStockDetails } from '#/review/stock-details.ts'
 import { gapsFillKey, partImageKey } from '#/execution/effects/stage-effects-scope.ts'
 import type { ExecutablePlan, MediaPlanEvidence } from '#/execution/media-plan.ts'
+import {
+  isPlaceholderEffect,
+  orderLineNodeKey,
+  orderNodeKey,
+  orderNodes,
+  placeholderNodeKey,
+} from './order-tree.ts'
 import { catalogueTree, newRecordKey, type CatalogueNames } from './catalogue-tree.ts'
 import {
   changeNodeKey,
@@ -269,6 +276,9 @@ export function preparationTree(
       ...(effect?.stock_details ? { stock_details: effect.stock_details } : {}),
     })
   }
+  for (const node of orderNodes(plan, preview)) {
+    add(node)
+  }
   for (const attachment of 'attachments' in plan ? plan.attachments : []) {
     const shown = preview.attachments?.find((item) => item.artifact_key === attachment.artifactKey)
     const operation = plan.operations.find(
@@ -369,7 +379,9 @@ function effectNodeKey(effect: {
     case 'manufacturer':
       return `manufacturer_part:${effect.partSubjectId}`
     case 'supplier':
-      return `supplier_part:${effect.partSubjectId}`
+      return isPlaceholderEffect(effect)
+        ? placeholderNodeKey(effect.partSubjectId)
+        : `supplier_part:${effect.partSubjectId}`
     case 'part_attachment':
       return `attachment:${effect.input.artifact_key}`
     case 'create_location':
@@ -404,6 +416,14 @@ function effectNodeKey(effect: {
       return `stock:${effect.partSubjectId}`
     case 'stock_attachment':
       return `attachment:${effect.input.artifact}`
+    // Its note, issue and completion are among what the order's own row says.
+    case 'create_order':
+    case 'order_note':
+    case 'issue_order':
+    case 'complete_order':
+      return orderNodeKey(effect.partSubjectId)
+    case 'create_order_line':
+      return orderLineNodeKey(effect.partSubjectId)
     default:
       return null
   }
