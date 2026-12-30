@@ -149,9 +149,16 @@ function likelyMatch(
     ],
   ]
   for (const [why, matches] of rules) {
-    const fits = [...latest.values()].filter((candidate) => matches(candidate.label))
-    if (fits.length) {
-      return fits.length === 1 ? { ...fits[0]!, why } : null
+    // A company read under an earlier name still has to be told apart, as in `companiesNamed`.
+    const fits = new Set(
+      candidates.flatMap(({ label, reference }) => (matches(label) ? [reference.pk] : [])),
+    )
+    if (fits.size > 1) {
+      return null
+    }
+    const found = [...fits].map((pk) => latest.get(pk)!)[0]
+    if (found && matches(found.label)) {
+      return { ...found, why }
     }
   }
   return null

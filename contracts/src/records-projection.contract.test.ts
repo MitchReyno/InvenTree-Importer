@@ -1097,6 +1097,10 @@ test('no likely match is offered when several companies fit the same rule', () =
   // One company read twice is one company, as it was read last.
   const again = likely(company(921, '41', 'Yageo'), company(922, '41', 'Yageo'))
   assert.strictEqual(again?.observation_id, id(922))
+  // A company renamed since it was first read still fits by its earlier name, but isn't offered by it.
+  const renamed = [company(921, '41', 'Yageo'), company(923, '41', 'Resistor Works')]
+  assert.isNull(likely(...renamed, company(922, '42', 'YAGEO')))
+  assert.isNull(likely(...renamed))
 })
 
 test('a current proposal wins over a superseded one', () => {
