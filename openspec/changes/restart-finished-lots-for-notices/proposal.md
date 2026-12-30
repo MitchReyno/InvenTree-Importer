@@ -28,6 +28,8 @@ Out of scope, with an issue: a lot edited past the limits while it waits for its
 
 Out of scope, with an issue: a notice that leaves the output in force, which waits until the stage next starts ([#1638](https://github.com/MitchReyno/InvenTree-Importer/issues/1638)).
 
+Out of scope, with an issue: a lot queued again and then cancelled before its claim, which Processing doesn't list ([#454](https://github.com/MitchReyno/InvenTree-Importer/issues/454)). A lot queued for a notice can now be cancelled that way too.
+
 Also out of scope: which notices exist and which of them wake a session; a session that was interrupted or can't resume, which still holds its lots; messages that name the failed session, which only Start fresh moves on; how Match reacts to a new identity revision.
 
 ## Reuse and dependency assessment

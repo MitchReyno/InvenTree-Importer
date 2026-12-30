@@ -167,3 +167,7 @@
 
 - DA-5's exception for the retry now says that only an earlier group that failed without finishing the lot counts.
 - The same two unit tests still set a failure's result by hand. They now run `settleFailedGroup` itself (`failSession` in the fake), so the state is what recovery leaves.
+
+**Round 14 (`1431952c1`):** one finding against the bar, accepted as a known limit by the manager of this work.
+
+- Cancelling a lot that a notice queued, before a session claims it, takes it off Processing's lists. The gap is Pre-existing ([#454](https://github.com/MitchReyno/InvenTree-Importer/issues/454)) and any lot queued again can meet it. The route through a notice is Introduced: before, such a lot stayed Done and couldn't be cancelled. It takes the operator's own Cancel, loses nothing, and Start queues the lot again. Limiting which lots restart wouldn't avoid it, because it doesn't depend on size. The fix is planned next, with the other lots Processing doesn't show.
