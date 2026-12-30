@@ -389,9 +389,11 @@ export function ProcessingWorkspace({
     savedUnread !== null && freshReads(queryClient).lastReadOrder(queryKey) === savedUnread.lastRead
   const mountSignal = useMountSignal()
   const [selected, setSelected] = useState<string[]>([])
-  const startSubmission = useRef<{ fingerprint: string; key: string; unanswered: boolean } | null>(
-    null,
-  )
+  const startSubmission = useRef<{
+    input: ProcessingStartDto
+    key: string
+    unanswered: boolean
+  } | null>(null)
   // Pins the first exact question/context read for this URL, during render so no frame shows it
   // as unavailable. Polling cannot substitute another; warm cache data cannot establish one.
   if (!questionId) {
@@ -607,18 +609,23 @@ export function ProcessingWorkspace({
     const input: ProcessingStartDto = {
       schema_version: 'bench-intake-processing/1',
       expected_capture_revision: batch.revision,
-      subject_ids: selected,
+      subject_ids: startable,
       stages: ['research', 'images'],
     }
-    const fingerprint = JSON.stringify(input)
-    if (startSubmission.current?.fingerprint !== fingerprint) {
-      startSubmission.current = { fingerprint, key: crypto.randomUUID(), unanswered: false }
+    const earlier = startSubmission.current
+    // One that got no answer may have been taken, so the same lots repeat it as it was sent, even
+    // once the batch has moved on.
+    const repeats = earlier?.unanswered
+      ? JSON.stringify(earlier.input.subject_ids) === JSON.stringify(startable)
+      : JSON.stringify(earlier?.input) === JSON.stringify(input)
+    if (!repeats) {
+      startSubmission.current = { input, key: crypto.randomUUID(), unanswered: false }
     }
-    const submission = startSubmission.current
+    const submission = startSubmission.current!
 
     const send = async () => {
       try {
-        await client.start(batch.id, input, submission.key)
+        await client.start(batch.id, submission.input, submission.key)
         startSubmission.current = null
       } catch (failure) {
         submission.unanswered = outcomeUnknown(failure, submission.unanswered)
@@ -698,6 +705,8 @@ export function ProcessingWorkspace({
 
   const liveLots = batch.lots.filter((lot) => !retiredLotIds.has(lot.id))
   const activeLotIds = new Set(liveLots.map((lot) => lot.id))
+  // A lot can be retired while Processing stays open.
+  const startable = selected.filter((id) => activeLotIds.has(id))
 
   const lotLabel = (id: string) => subjects.get(id) ?? 'The lot'
 
@@ -1177,7 +1186,7 @@ export function ProcessingWorkspace({
     />
   )
   const tooMany =
-    selected.length > MAX_START_SUBJECTS
+    startable.length > MAX_START_SUBJECTS
       ? `Choose at most ${MAX_START_SUBJECTS} lots at a time.`
       : undefined
   const queue = snapshot && (
@@ -1209,7 +1218,7 @@ export function ProcessingWorkspace({
         <Button
           disabled={
             !waitReason &&
-            (runnerDisabled || !selected.length || snapshot.capture_revision !== batch.revision)
+            (runnerDisabled || !startable.length || snapshot.capture_revision !== batch.revision)
           }
           reasonDisplay="quiet"
           disabledReason={waitReason ?? tooMany}

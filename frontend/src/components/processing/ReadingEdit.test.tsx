@@ -113,16 +113,29 @@ test('nothing can be typed while the save is on its way', async () => {
   expect(field(/^Marking 1 /)).toBeEnabled()
 })
 
-test('after a save, newer readings are what the draft is compared with', async () => {
+test('an untouched form follows newer readings, before and after a save', async () => {
   const { onDirty, reread } = show()
-  await userEvent.type(field(/^Text for/), 'x')
-  await userEvent.click(button(/^Save readings/)!)
+  reread({ ...LM358, text: 'Texas' })
+  expect(field(/^Text for/)).toHaveValue('Texas')
   expect(onDirty).toHaveBeenLastCalledWith(false)
 
-  reread({ ...LM358, text: 'TIx' })
+  await userEvent.type(field(/^Text for/), 'x')
+  await userEvent.click(button(/^Save readings/)!)
+  reread({ ...LM358, text: 'Texasx' })
   expect(onDirty).toHaveBeenLastCalledWith(false)
+  reread({ ...LM358, text: 'Texas Instruments' })
+  expect(field(/^Text for/)).toHaveValue('Texas Instruments')
+  expect(onDirty).toHaveBeenLastCalledWith(false)
+})
+
+test('newer readings leave what was typed, compared with them', async () => {
+  const { onDirty, reread } = show()
+  await userEvent.type(field(/^Text for/), ' Dallas')
   reread({ ...LM358, text: 'Texas' })
+  expect(field(/^Text for/)).toHaveValue('TI Dallas')
   expect(onDirty).toHaveBeenLastCalledWith(true)
+  await userEvent.click(button(/^Discard/)!)
+  expect(field(/^Text for/)).toHaveValue('Texas')
 })
 
 test('another unsaved correction holds this one', () => {

@@ -849,7 +849,7 @@ it('readings that catch up with an unconfirmed draft release the guard', async (
   expect(within(first).getByLabelText('Marking 1 for LED 0603 red')).toBeEnabled()
 })
 
-it('readings that change under a clean editor report it unsaved', async () => {
+it('readings that change under a clean editor leave it clean', async () => {
   const user = userEvent.setup()
   const dirty: boolean[] = []
 
@@ -876,7 +876,10 @@ it('readings that change under a clean editor report it unsaved', async () => {
     ],
   } as unknown as CaptureSnapshotDto
   mounted.rerender(view(reread))
-  expect(dirty.at(-1)).toBe(true)
+  expect(dirty.at(-1)).toBe(false)
+  expect(within(first).getByLabelText('Marking 1 for 16 MHz crystal HC-49')).toHaveValue(
+    '16 MHz crystal HC-49',
+  )
 })
 
 it('after a confirmed save, readings that catch up with a later unconfirmed save release the guard', async () => {

@@ -726,6 +726,8 @@ test.each([
     render(<App />)
     await user.click(await screen.findByRole('button', { name: /^Answer Manufacturer/ }))
     await user.click(await screen.findByRole('button', { name: 'Check and answer' }))
+    // Unsaved, so the page doesn't take the newer batch before the answer is sent.
+    await user.type(screen.getByRole('textbox', { name: 'MPN' }), 'X')
     // A read is an event with no new revision (`observe`).
     server.batch = nextCapture(server.batch, { events: 1 }, (batch) => ({
       ...batch,
@@ -741,7 +743,7 @@ test.each([
     await pickOption(user, 'Which manufacturer', 'LITE-ON (#62)')
     await user.click(screen.getByRole('button', { name: 'Confirm identity' }))
     await waitFor(() =>
-      expect(saved()).toEqual({ company: reference(3, 'company', '62'), mpn: 'LTST-C191KRKT' }),
+      expect(saved()).toEqual({ company: reference(3, 'company', '62'), mpn: 'LTST-C191KRKTX' }),
     )
     expect(sent[0].field_basis).toEqual({ lot_id: lotId, basis, manufacturer_name: 'Lite-On' })
     expect(sent.at(-1)!.field_basis).toEqual({ lot_id: lotId, basis, manufacturer_name: null })

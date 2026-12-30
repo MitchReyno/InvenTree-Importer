@@ -194,6 +194,47 @@ test('uncertain start keeps the original payload and key across query refreshes'
   })
 })
 
+test('a start with no answer is repeated as it was sent once the batch has moved on', async () => {
+  const user = userEvent.setup()
+  const client = clientFixture()
+  client.start.mockRejectedValueOnce(new Error('acknowledgement_lost'))
+  client.start.mockRejectedValueOnce(new IntakeRequestError(409, 'revision_conflict'))
+  const { cache, rerender } = mount(client)
+  await screen.findByLabelText('Quantity')
+  await user.click(screen.getByRole('checkbox', { name: 'Packet A' }))
+  const queue = screen.getByRole('button', { name: 'Queue new processing attempts' })
+  await waitFor(() => expectAvailable(queue))
+  await user.click(queue)
+  await waitFor(() => expect(client.start).toHaveBeenCalledTimes(1))
+
+  client.read.mockResolvedValue({ ...snapshot, capture_revision: '9' })
+  rerender(
+    <ServerStateProvider scope={scope} client={cache}>
+      <ProcessingWorkspace
+        batch={{ ...batch, revision: '9' }}
+        client={client}
+        view="examine"
+        questionId={questionId}
+        navigate={vi.fn()}
+        onDirtyChange={vi.fn()}
+        onSaved={vi.fn().mockResolvedValue(undefined)}
+      />
+    </ServerStateProvider>,
+  )
+  await act(() => cache.invalidateQueries())
+  await waitFor(() => expectAvailable(queue))
+  await user.click(queue)
+  await waitFor(() => expect(client.start).toHaveBeenCalledTimes(2))
+  expect(client.start.mock.calls[1]).toEqual(client.start.mock.calls[0])
+
+  // Refused, so it was never taken: the next press is a new start on the batch as it is.
+  await waitFor(() => expectAvailable(queue))
+  await user.click(queue)
+  await waitFor(() => expect(client.start).toHaveBeenCalledTimes(3))
+  expect(client.start.mock.calls[2][1]).toMatchObject({ expected_capture_revision: '9' })
+  expect(client.start.mock.calls[2][2]).not.toBe(client.start.mock.calls[0][2])
+})
+
 test('a paused read blocks cached commands and stays blocked until the resumed read succeeds', async () => {
   const user = userEvent.setup()
   const client = clientFixture()
