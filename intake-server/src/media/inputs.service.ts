@@ -220,28 +220,37 @@ function mediaContext(snapshot: MediaSnapshotDto, evidence: Evidence): MediaInpu
   }
 }
 
+type MediaScope = readonly string[] | typeof BATCH_MEDIA_SCOPE
+
+function subjectsOf(scope: MediaScope) {
+  return scope === BATCH_MEDIA_SCOPE ? [] : [...new Set(scope)].sort()
+}
+
+/** A scope's media and everything that stops it being used, so no reason hides another. */
+export interface MediaScopeAssessment {
+  /** All the scope's media, files still being prepared included; usable when nothing stops it. */
+  inputs: MediaInputs
+  /** Some of it isn't ready yet. */
+  preparing: boolean
+  /** It is over what one input takes, counting the files still being prepared. */
+  overLimit: boolean
+  /** It holds a selected Part attachment, which no session can take. */
+  partAttachment: boolean
+}
+
 /** Pure selected closure over an already authorized, validated media snapshot. */
-export function scopeMediaInputs(
+export function assessMediaInputs(
   snapshot: MediaSnapshotDto,
-  subjectIds: readonly string[] | typeof BATCH_MEDIA_SCOPE,
-): MediaInputs {
-  const batchScope = subjectIds === BATCH_MEDIA_SCOPE
-  const selectedSubjects = batchScope ? [] : [...new Set(subjectIds)].sort()
-  if (selectedSubjects.length > MEDIA_INPUT_MAX_SUBJECTS) {
-    throw new MediaInputUnavailableError('capacity')
-  }
+  scope: MediaScope,
+): MediaScopeAssessment {
+  const batchScope = scope === BATCH_MEDIA_SCOPE
+  const selectedSubjects = subjectsOf(scope)
   // A declined or cleared Part attachment transfers nothing, so it stays out of the scope.
   const selectedAttachments = snapshot.attachments.filter(
     (attachment) =>
       selectedSubjects.includes(attachment.subject_id) &&
       (attachment.destination !== 'part_attachment' || attachment.mode === 'selected'),
   )
-
-  const unavailable = (reason: MediaInputUnavailableError['reason']) =>
-    new MediaInputUnavailableError(
-      reason,
-      selectedAttachments.some((attachment) => attachment.destination === 'part_attachment'),
-    )
 
   const chosenVersions = new Set(
     selectedAttachments.flatMap((attachment) =>
@@ -256,14 +265,13 @@ export function scopeMediaInputs(
           evidence.versions.some((version) => chosenVersions.has(version.id)),
       )
   const versions: MediaInputVersion[] = []
+  let preparing = false
   for (const evidence of relevantEvidence) {
     for (const version of evidence.versions) {
       const selected = chosenVersions.has(version.id)
       const original = version.kind === 'original'
       if (selected || original) {
-        if (!isUsableVersion(version)) {
-          throw unavailable('not_ready')
-        }
+        preparing ||= !isUsableVersion(version)
         versions.push({
           versionId: version.id,
           evidenceId: evidence.id,
@@ -275,9 +283,6 @@ export function scopeMediaInputs(
         })
       }
     }
-  }
-  if (versions.length > MEDIA_INPUT_MAX_VERSIONS) {
-    throw unavailable('capacity')
   }
   versions.sort((left, right) => left.versionId.localeCompare(right.versionId))
   const context = mediaContext(snapshot, relevantEvidence)
@@ -298,16 +303,32 @@ export function scopeMediaInputs(
       versions,
     }),
   )
-  if (bytes.length > MEDIA_INPUT_MAX_BYTES) {
-    throw unavailable('capacity')
-  }
   return {
-    batchId: snapshot.batch_id,
-    context,
-    subjectIds: selectedSubjects,
-    versions,
-    attachments: selectedAttachments,
-    bytes,
-    digest: sha256(bytes),
+    inputs: {
+      batchId: snapshot.batch_id,
+      context,
+      subjectIds: selectedSubjects,
+      versions,
+      attachments: selectedAttachments,
+      bytes,
+      digest: sha256(bytes),
+    },
+    preparing,
+    overLimit: versions.length > MEDIA_INPUT_MAX_VERSIONS || bytes.length > MEDIA_INPUT_MAX_BYTES,
+    partAttachment: selectedAttachments.some(
+      (attachment) => attachment.destination === 'part_attachment',
+    ),
   }
+}
+
+/** The scope's media, or the reason it can't be used: the limit first, since waiting won't help. */
+export function scopeMediaInputs(snapshot: MediaSnapshotDto, scope: MediaScope): MediaInputs {
+  if (subjectsOf(scope).length > MEDIA_INPUT_MAX_SUBJECTS) {
+    throw new MediaInputUnavailableError('capacity')
+  }
+  const { inputs, preparing, overLimit, partAttachment } = assessMediaInputs(snapshot, scope)
+  if (overLimit || preparing) {
+    throw new MediaInputUnavailableError(overLimit ? 'capacity' : 'not_ready', partAttachment)
+  }
+  return inputs
 }

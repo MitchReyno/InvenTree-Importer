@@ -23,6 +23,7 @@ export async function reserveProcessingMedia(
 ): Promise<ReadonlyMap<string, LockedMediaInputs>> {
   const uniqueSubjects = [...new Set(subjectIds)].sort()
   const scopes = uniqueSubjects.map((subjectId) => processingSubjectScope(snapshot, subjectId))
+  // TODO(#1672): one lot over the media limit refuses the media of every lot asked for with it.
   const handles = await lockMediaInputScopes(client, binding, snapshot.id, scopes)
   return new Map(uniqueSubjects.map((subjectId, index) => [subjectId, handles[index]]))
 }
