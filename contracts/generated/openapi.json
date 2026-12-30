@@ -13260,13 +13260,9 @@
         "additionalProperties": false,
         "type": "object",
         "required": [
-          "quantity",
           "location"
         ],
         "properties": {
-          "quantity": {
-            "$ref": "#/components/schemas/CaptureQuantity"
-          },
           "location": {
             "$ref": "#/components/schemas/CaptureLocation"
           }
@@ -13861,48 +13857,6 @@
                 ],
                 "properties": {
                   "kind": {
-                    "const": "settings",
-                    "type": "string"
-                  },
-                  "title": {
-                    "minLength": 1,
-                    "maxLength": 256,
-                    "type": "string"
-                  },
-                  "quantity": {
-                    "$ref": "#/components/schemas/CaptureQuantity"
-                  },
-                  "location": {
-                    "$ref": "#/components/schemas/CaptureLocation"
-                  },
-                  "context": {
-                    "$ref": "#/components/schemas/CaptureContext"
-                  },
-                  "note": {
-                    "maxLength": 8192,
-                    "type": "string"
-                  },
-                  "note_subject_id": {
-                    "anyOf": [
-                      {
-                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  }
-                }
-              },
-              {
-                "additionalProperties": false,
-                "type": "object",
-                "required": [
-                  "kind"
-                ],
-                "properties": {
-                  "kind": {
                     "const": "batch",
                     "type": "string"
                   },
@@ -13913,28 +13867,6 @@
                   },
                   "archived": {
                     "type": "boolean"
-                  }
-                }
-              },
-              {
-                "additionalProperties": false,
-                "type": "object",
-                "required": [
-                  "kind"
-                ],
-                "properties": {
-                  "kind": {
-                    "const": "defaults",
-                    "type": "string"
-                  },
-                  "quantity": {
-                    "$ref": "#/components/schemas/CaptureQuantity"
-                  },
-                  "location": {
-                    "$ref": "#/components/schemas/CaptureLocation"
-                  },
-                  "stock": {
-                    "$ref": "#/components/schemas/CaptureStockDefaultsEdit"
                   }
                 }
               },
@@ -58888,8 +58820,8 @@
                   }
                 }
               },
-              "categories": {
-                "$ref": "#/components/schemas/CategoryLookup"
+              "inventree": {
+                "$ref": "#/components/schemas/CatalogueLookup"
               }
             }
           },
@@ -71504,26 +71436,31 @@
             "pattern": "^[A-Za-z0-9_-]+$",
             "type": "string"
           },
-          "category": {
+          "pk": {
             "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
             "format": "int64",
             "type": "string"
           }
         }
       },
-      "CategoryLookup": {
+      "CatalogueLookup": {
         "anyOf": [
           {
             "additionalProperties": false,
             "type": "object",
             "required": [
               "state",
+              "kind",
               "results",
               "total"
             ],
             "properties": {
               "state": {
                 "const": "searched",
+                "type": "string"
+              },
+              "kind": {
+                "const": "category",
                 "type": "string"
               },
               "results": {
@@ -71547,15 +71484,6 @@
                       "minLength": 1,
                       "maxLength": 256,
                       "type": "string"
-                    },
-                    "path": {
-                      "minLength": 1,
-                      "maxLength": 250,
-                      "type": "string"
-                    },
-                    "parent_only": {
-                      "const": true,
-                      "type": "boolean"
                     },
                     "reference": {
                       "additionalProperties": false,
@@ -71601,6 +71529,112 @@
                           "type": "string"
                         }
                       }
+                    },
+                    "path": {
+                      "minLength": 1,
+                      "maxLength": 250,
+                      "type": "string"
+                    },
+                    "parent_only": {
+                      "const": true,
+                      "type": "boolean"
+                    }
+                  }
+                }
+              },
+              "total": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            }
+          },
+          {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "state",
+              "kind",
+              "results",
+              "total"
+            ],
+            "properties": {
+              "state": {
+                "const": "searched",
+                "type": "string"
+              },
+              "kind": {
+                "const": "company",
+                "type": "string"
+              },
+              "results": {
+                "maxItems": 25,
+                "type": "array",
+                "items": {
+                  "additionalProperties": false,
+                  "type": "object",
+                  "required": [
+                    "pk",
+                    "name"
+                  ],
+                  "properties": {
+                    "pk": {
+                      "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                      "format": "int64",
+                      "type": "string"
+                    },
+                    "name": {
+                      "minLength": 1,
+                      "maxLength": 256,
+                      "type": "string"
+                    },
+                    "reference": {
+                      "additionalProperties": false,
+                      "type": "object",
+                      "required": [
+                        "observation_id",
+                        "target_context_id",
+                        "model",
+                        "pk"
+                      ],
+                      "properties": {
+                        "observation_id": {
+                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                          "type": "string"
+                        },
+                        "target_context_id": {
+                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                          "type": "string"
+                        },
+                        "model": {
+                          "anyOf": [
+                            {
+                              "const": "category",
+                              "type": "string"
+                            },
+                            {
+                              "const": "parameter_template",
+                              "type": "string"
+                            },
+                            {
+                              "const": "category_parameter",
+                              "type": "string"
+                            },
+                            {
+                              "const": "company",
+                              "type": "string"
+                            }
+                          ]
+                        },
+                        "pk": {
+                          "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                          "format": "int64",
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "not_manufacturer": {
+                      "const": true,
+                      "type": "boolean"
                     }
                   }
                 }

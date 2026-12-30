@@ -1,3 +1,5 @@
+import { snapshotOf } from '#test/support/batch-routes.ts'
+import { settingsSave } from '@invimport/contracts/testing'
 import { assert, describe, test, type TestContext } from 'vitest'
 import type {
   BatchAttentionDto,
@@ -152,7 +154,8 @@ describe('round-outcomes.service', () => {
     await batch.round()
     assert.include(await blocking(), 'original_contribution_already_approved')
 
-    await batch.accepted({ kind: 'defaults', location: { mode: 'unset' } })
+    const current = await snapshotOf(batch.fixture, batch.batchId)
+    await batch.accepted(settingsSave(current, { default_location: { mode: 'unset' } }))
 
     const codes = await blocking()
     assert.include(codes, 'location_required')

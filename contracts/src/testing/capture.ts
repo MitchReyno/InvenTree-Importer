@@ -177,7 +177,7 @@ export function captureSnapshot(overrides: Partial<CaptureSnapshotDto> = {}): Ca
     updated_at: CREATED_AT,
     actor_id: TEST_IDS.actor,
     target_context_id: TEST_IDS.targetContext,
-    defaults: { quantity: { mode: 'unset' }, location: { mode: 'unset' } },
+    defaults: { location: { mode: 'unset' } },
     parts: [],
     // One transaction writes the batch and its creation note, both at its `now()`.
     notes: [

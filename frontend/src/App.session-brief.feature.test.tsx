@@ -1,7 +1,7 @@
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, expect, test } from 'vitest'
-import type { BriefEntryDto } from '@invimport/contracts'
+import { valueRef, type BriefEntryDto, type ReliedField } from '@invimport/contracts'
 import {
   captureLot,
   captureSnapshot,
@@ -12,14 +12,18 @@ import App from './App'
 import { snapshots } from './queries/snapshots'
 import { agentSettings } from './test/agent-settings'
 import { appServer, fakeSockets, identity, warmUpBatchRoute } from './test/app-feature'
+import { matchLot, matchOutcome } from './test/match'
 import { builtinModelCatalog } from './test/model-catalog'
 import { render } from './test/render'
 import {
+  at,
+  attemptHeader,
   briefRef,
   citedPhoto,
   H,
   history as sessionHistory,
   historyBrief,
+  researchBriefEntries,
   status,
 } from './test/session-history'
 
@@ -47,7 +51,7 @@ const given: Dropped = {
     sources: [citedPhoto],
     relies_on: { fields: ['identity', 'research'], sources: [citedPhoto] },
     resolution: 'resolved',
-    mpn: '1N4148W-7-F',
+    mpn: 'ATmega328P-AUR',
     mpn_evidence: { confidence: 'high', sources: [citedPhoto] },
   },
   withheld: null,
@@ -55,19 +59,73 @@ const given: Dropped = {
 /** Another, whose photo was deleted. */
 const withheld: Dropped = {
   ...given,
-  proposal_id: H.observation2,
+  proposal_id: '80000000-0000-4000-8000-000000000088',
   stale_reason: 'evidence_removed',
   fields: ['manufacturer'],
   proposal: null,
   withheld: 'evidence_deleted',
 }
 
-/** A server whose lot has a Research session that started from a brief with both. */
+const lotMatch: BriefEntryDto = {
+  kind: 'match',
+  match: matchLot({
+    lot_id: H.lot,
+    identity: { kind: 'examine', proposal_id: H.proposal },
+    // Examine's search, one as each amendment was merged, then one without both.
+    identity_revision: '4',
+    generation: '4',
+    settled_generation: '4',
+    merged: [
+      { field: 'mpn', value: 'ATmega328P-AU', stage: 'examine', proposal_id: H.proposal },
+      { field: 'manufacturer', value: 'Microchip', stage: 'examine', proposal_id: H.proposal },
+    ],
+    keys: [{ kind: 'mpn', mpn: 'ATmega328P-AU', manufacturer: 'Microchip' }],
+    verdict: 'none',
+    searched_at: at(3),
+    outcome: matchOutcome({ lot_id: H.lot }),
+  }),
+}
+
+function blank<F extends ReliedField>(field: F) {
+  return {
+    field,
+    value: null,
+    from: null,
+    used: 'blank' as const,
+    ref: valueRef(H.lot, field, null),
+  }
+}
+
+const values: BriefEntryDto = {
+  kind: 'values',
+  lot_id: H.lot,
+  values: [blank('quantity'), blank('packaging'), blank('date_code'), blank('condition')],
+}
+
+/** After the answer and the correction the brief holds. */
+const QUEUED = 4
+
+/** A Research brief whose lot lost both, each entry in its section and counted there. */
+function briefWithDropped() {
+  const entries = researchBriefEntries().flatMap((entry) =>
+    entry.kind === 'identity' ? [lotMatch, given, withheld, entry, values] : [entry],
+  )
+  const added: Record<string, number> = { match: 3, identity: 1 }
+  const read = historyBrief(entries, { minute: QUEUED })
+  const sections = read.brief.sections.map(({ name, count }) => ({
+    name,
+    count: count + (added[name] ?? 0),
+  }))
+  return { ...read, brief: { ...read.brief, sections } }
+}
+
+/** A server whose lot has a Research session that started from that brief. */
 function researchedServer() {
+  const brief = briefWithDropped()
   const server = appServer()
   server.batch = captureSnapshot({
     id: H.batch,
-    title: 'Diodes',
+    title: 'Spill',
     actor_id: identity.actor_id,
     target_context_id: identity.target_context_id,
     revision: '7',
@@ -88,11 +146,12 @@ function researchedServer() {
     }),
   )
   server.on('GET /api/v1/batches/{id}/processing/{jobId}/history', () =>
-    sessionHistory([status(1, 5, 'Reading the brief')], { briefs: [briefRef()] }),
+    sessionHistory([status(1, 5, 'Reading the brief')], {
+      attempts: [attemptHeader({ queued_at: at(QUEUED) })],
+      briefs: [{ ...briefRef(H.attempt, QUEUED), sections: brief.brief.sections }],
+    }),
   )
-  server.on('GET /api/v1/batches/{id}/processing/{jobId}/attempts/{attemptId}/brief', () =>
-    historyBrief([given, withheld]),
-  )
+  server.on('GET /api/v1/batches/{id}/processing/{jobId}/attempts/{attemptId}/brief', () => brief)
   const settings = agentSettings('7', {
     provider: 'claude',
     authentication: 'subscription',
@@ -117,7 +176,7 @@ test('a session’s brief says what each dropped amendment gave, or that it is l
   const [shown, leftOut, ...others] = within(dropped).getAllByRole('listitem')
   expect(others).toEqual([])
   expect(shown).toBeVisible()
-  expect(shown).toHaveTextContent('Read the reel’s label (MPN 1N4148W-7-F)')
+  expect(shown).toHaveTextContent('Read the reel’s label (MPN ATmega328P-AUR)')
   expect(shown).toHaveTextContent('stale because an answer changed what it relied on')
   expect(leftOut).toHaveTextContent(
     'An amendment to manufacturer. What it said is left out because its evidence was deleted',

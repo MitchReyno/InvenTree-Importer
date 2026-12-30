@@ -156,7 +156,7 @@ const batch = {
   revision: '7',
   archived: false,
   updated_at: '2026-11-06T09:00:00Z',
-  defaults: { quantity: { mode: 'unknown' }, location: { mode: 'unset' } },
+  defaults: { location: { mode: 'unset' } },
   parts: [],
   lots: names.map((label, index) => ({
     id: lot(index + 1),

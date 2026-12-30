@@ -520,7 +520,9 @@ describe('record-effects', () => {
         })
         assert.strictEqual(later.status, 409)
         assert.strictEqual(later.value.code, 'source_history_unsettled')
-        const searched = (await fixture.fake.records()).filter(
+        const requests = await fixture.fake.records()
+        const sent = requests.slice(requests.findIndex(({ method }) => method === 'POST'))
+        const searched = sent.filter(
           (value) => value.method === 'GET' && /[?&](search|name)=/.test(value.path),
         )
         assert.deepEqual(searched, [], 'no lookup by name ever settles a create')

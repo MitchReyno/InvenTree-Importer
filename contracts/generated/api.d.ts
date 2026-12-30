@@ -8345,7 +8345,6 @@ export interface components {
             spec: components["schemas"]["CapturePartSpec"];
         };
         CaptureDefaults: {
-            quantity: components["schemas"]["CaptureQuantity"];
             location: components["schemas"]["CaptureLocation"];
         };
         CaptureContext: {
@@ -8478,24 +8477,9 @@ export interface components {
             };
             change: {
                 /** @constant */
-                kind: "settings";
-                title?: string;
-                quantity?: components["schemas"]["CaptureQuantity"];
-                location?: components["schemas"]["CaptureLocation"];
-                context?: components["schemas"]["CaptureContext"];
-                note?: string;
-                note_subject_id?: string | null;
-            } | {
-                /** @constant */
                 kind: "batch";
                 title?: string;
                 archived?: boolean;
-            } | {
-                /** @constant */
-                kind: "defaults";
-                quantity?: components["schemas"]["CaptureQuantity"];
-                location?: components["schemas"]["CaptureLocation"];
-                stock?: components["schemas"]["CaptureStockDefaultsEdit"];
             } | {
                 /** @constant */
                 kind: "add_part";
@@ -15860,7 +15844,7 @@ export interface components {
                 total: number;
                 next_page_token?: string;
             };
-            categories?: components["schemas"]["CategoryLookup"];
+            inventree?: components["schemas"]["CatalogueLookup"];
         } | {
             /** @constant */
             ok: false;
@@ -18068,18 +18052,17 @@ export interface components {
             search?: string;
             page_token?: string;
             /** Format: int64 */
-            category?: string;
+            pk?: string;
         };
-        CategoryLookup: {
+        CatalogueLookup: {
             /** @constant */
             state: "searched";
+            /** @constant */
+            kind: "category";
             results: {
                 /** Format: int64 */
                 pk: string;
                 name: string;
-                path: string;
-                /** @constant */
-                parent_only?: true;
                 reference?: {
                     observation_id: string;
                     target_context_id: string;
@@ -18087,6 +18070,29 @@ export interface components {
                     /** Format: int64 */
                     pk: string;
                 };
+                path: string;
+                /** @constant */
+                parent_only?: true;
+            }[];
+            total: number;
+        } | {
+            /** @constant */
+            state: "searched";
+            /** @constant */
+            kind: "company";
+            results: {
+                /** Format: int64 */
+                pk: string;
+                name: string;
+                reference?: {
+                    observation_id: string;
+                    target_context_id: string;
+                    model: "category" | "parameter_template" | "category_parameter" | "company";
+                    /** Format: int64 */
+                    pk: string;
+                };
+                /** @constant */
+                not_manufacturer?: true;
             }[];
             total: number;
         } | {
@@ -19285,7 +19291,7 @@ export type SessionReadLotArgs = components['schemas']['SessionReadLotArgs']
 export type SessionReadBriefBatchArgs = components['schemas']['SessionReadBriefBatchArgs']
 export type SessionReadGuideArgs = components['schemas']['SessionReadGuideArgs']
 export type SessionReadVocabularyArgs = components['schemas']['SessionReadVocabularyArgs']
-export type CategoryLookup = components['schemas']['CategoryLookup']
+export type CatalogueLookup = components['schemas']['CatalogueLookup']
 export type ProcessingInputV7 = components['schemas']['ProcessingInputV7']
 export type StageMode = components['schemas']['StageMode']
 export type MatchOutcome = components['schemas']['MatchOutcome']

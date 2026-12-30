@@ -75,8 +75,8 @@ export async function grantProcessing(
       GRANT INSERT ON agent_session_inbox_withdrawal TO ${role};
       -- Start fresh moves unread named chat to its replacement, or on to a newer queue entry.
       GRANT INSERT, UPDATE(queue_generation) ON agent_session_inbox_handover TO ${role};
-      -- The API answers sessions' category lookups; the runner asks, and gives up on, its own.
-      GRANT SELECT, UPDATE(state,settled_at,matches,total,observation_id) ON agent_category_lookup TO ${role};
+      -- The API answers sessions' catalogue lookups; the runner asks, and gives up on, its own.
+      GRANT SELECT, UPDATE(state,settled_at,matches,total,observation_id) ON agent_catalogue_lookup TO ${role};
       GRANT INSERT, DELETE ON agent_batch_pause TO ${role};
       GRANT UPDATE(revision,provider,authentication,model,session_concurrency,default_provider,
         stage_selections,stage_instructions,new_batch_instructions,part_description_style,auto_tags_default,
@@ -93,8 +93,8 @@ export async function grantProcessing(
       `GRANT UPDATE(started_at,finished_at,native_session_id,actual_model,sent_effort,progress,
         session_state,session_lineage_id,capability_sha256,turn_count,queued_since,startup_timeouts,crashed_turns) ON agent_session TO ${role};
       GRANT INSERT ON agent_session_failure,agent_session_outbox,processing_proposal_stale TO ${role};
-      GRANT SELECT, INSERT(id,attempt_id,batch_id,actor_id,target_id,target_context_id,query,category_pk,expires_at),
-        UPDATE(state,settled_at) ON agent_category_lookup TO ${role};
+      GRANT SELECT, INSERT(id,attempt_id,batch_id,actor_id,target_id,target_context_id,model,query,pk,expires_at),
+        UPDATE(state,settled_at) ON agent_catalogue_lookup TO ${role};
       -- Without actor_id the runner can write system notices only, never operator chat or answers.
       GRANT INSERT(id,session_lineage_id,seq,kind,payload,idempotency_key) ON agent_session_inbox TO ${role};
       GRANT INSERT, UPDATE(acked_seq,acked_at) ON agent_session_cursor TO ${role};

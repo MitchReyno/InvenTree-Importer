@@ -273,6 +273,17 @@ describe('inventree-1.5.0-pickers', () => {
       }
     })
 
+    test('a name search lists the company of exactly that name', async () => {
+      const made = (caseNamed('supplier_list').response.body as { results: Json[] }).results[0]
+      const named = async (name: string) => {
+        const { body } = await send('GET', `/api/company/?${page}&name=${encodeURIComponent(name)}`)
+        return [body.count, (body.results as Json[]).map(({ pk, email }) => [pk, email])]
+      }
+      const name = String(made!.name)
+      assert.deepEqual(await named(name), [1, [[companies.get(Number(made!.pk)), '']]])
+      assert.deepEqual(await named(name.toUpperCase()), [0, []])
+    })
+
     test('a list or read the pickers don’t send is refused, and a failed read is not an empty list', async () => {
       for (const path of [
         '/api/stock/location/',

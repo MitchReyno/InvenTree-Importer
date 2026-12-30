@@ -58,7 +58,7 @@ export const partBatch = {
   revision: '7',
   archived: false,
   updated_at: '2026-12-20T10:00:00.000Z',
-  defaults: { quantity: { mode: 'unknown' }, location: { mode: 'unset' } },
+  defaults: { location: { mode: 'unset' } },
   parts: [
     {
       id: PART,

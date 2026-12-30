@@ -1,3 +1,4 @@
+import { settingsSave } from '@invimport/contracts/testing'
 import { manualSignIn } from './manual-sign-in.ts'
 import { WEB_CONNECTION_LIMIT } from '#/dev/connection-limit.ts'
 import { registerLive } from '#/live/routes.ts'
@@ -608,7 +609,7 @@ export async function manualFixture(
         }
       }
       await edit({ kind: 'part', id: partId, choice: await observe('part', '29') })
-      await edit({ kind: 'defaults', location: await observe('location', '43') })
+      await edit(settingsSave(batch, { default_location: await observe('location', '43') }))
       await edit({ kind: 'lot', id: a.id, quantity: { mode: 'set', value: '17' } })
       await edit({
         kind: 'lot',

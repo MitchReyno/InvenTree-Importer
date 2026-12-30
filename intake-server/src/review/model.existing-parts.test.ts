@@ -66,8 +66,8 @@ describe('review of changes to an existing Part', () => {
     const { catalogue, issues, partChanges } = review(drafted)
     assert.isEmpty(issues)
     assert.deepEqual(
-      catalogue.map(({ record, lotIds }) => [record.draftId, lotIds]),
-      [[ACME, [VECTOR_LOT_A]]],
+      catalogue.map(({ record }) => record.draftId),
+      [ACME],
     )
     assert.deepEqual([...partChanges], [[VECTOR_LOT_A, drafted]])
     assert.isEmpty(review(changes({ pk: '71' })).catalogue)

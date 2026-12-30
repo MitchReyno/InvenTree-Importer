@@ -201,7 +201,7 @@ test('Processing Overview shows Recent activity while the jobs snapshot is still
     revision: '1',
     updated_at: '2026-11-06T08:00:00Z',
     archived: false,
-    defaults: { quantity: { mode: 'unknown' }, location: { mode: 'unset' } },
+    defaults: { location: { mode: 'unset' } },
     lots: [],
     parts: [],
     notes: [],

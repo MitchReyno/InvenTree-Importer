@@ -4,18 +4,22 @@ import {
   type CatalogueBinding,
   type CatalogueRef,
 } from '#/execution/effects/catalogue-plan.ts'
+import type { CompanyBinding } from '#/execution/effects/effects-plan.ts'
 
 /** Rows one list read takes, the transport's largest page. */
 export const CLASH_PAGE = 100
 
 type Catalogue = readonly CatalogueBinding[]
 
+/** A catalogue draft, or a new supplier, which alone has no `kind`. */
+export type RecordDraft = CatalogueBinding | CompanyBinding
+
 export interface ExistingRecord {
   pk: string
   label: string
 }
 
-/** What a list row tells of a record: a link has no name, and only a company has the last two. */
+/** What a list row tells of a record: a link has no name, and only a company has the last three. */
 export interface ClashRow {
   pk: string
   name?: string
@@ -23,6 +27,7 @@ export interface ClashRow {
   template?: string
   email?: string | null
   is_manufacturer?: boolean
+  is_supplier?: boolean
 }
 
 function existingPk(catalogue: Catalogue, reference: CatalogueRef) {
@@ -50,11 +55,11 @@ function siblings(
  * The list that would hold a record InvenTree refuses this create for (design D4), or null when
  * something the draft names is itself new, so no such record can exist.
  */
-export function clashRead(
-  catalogue: Catalogue,
-  binding: CatalogueBinding,
-): MatchListOperation | null {
+export function clashRead(catalogue: Catalogue, binding: RecordDraft): MatchListOperation | null {
   const page = { limit: CLASH_PAGE, offset: 0 }
+  if (!('kind' in binding)) {
+    return { kind: 'list_companies', name: binding.spec.name, ...page }
+  }
   switch (binding.kind) {
     case 'category':
       return siblings(catalogue, binding.spec.parent, { name: binding.spec.name })
@@ -73,12 +78,34 @@ export function clashRead(
 
 const sameInAnyCase = (left: string, right: string) => left.toUpperCase() === right.toUpperCase()
 
+/** A record that refuses a create. A company may lack the role its draft would give it. */
+export type Clash = ExistingRecord & { lacksRole?: true }
+
+/**
+ * The company that has a drafted one's name. InvenTree 1.7.8 and 1.5.0 both refuse a name only with
+ * the same email (`unique_name_email_pair`, company/models.py). A draft sends none, which InvenTree
+ * stores as blank, so a company with a null email is no clash.
+ */
+function companyClash(
+  name: string,
+  role: 'is_manufacturer' | 'is_supplier',
+  rows: readonly ClashRow[],
+): Clash | null {
+  const row = rows.find((item) => item.name === name && item.email === '')
+  return row
+    ? { pk: row.pk, label: row.name!, ...(row[role] ? {} : { lacksRole: true as const }) }
+    : null
+}
+
 /** The listed record InvenTree would refuse this create for, by its own uniqueness rule. */
 export function clashIn(
   catalogue: Catalogue,
-  binding: CatalogueBinding,
+  binding: RecordDraft,
   rows: readonly ClashRow[],
-): (ExistingRecord & { supplierOnly?: true }) | null {
+): Clash | null {
+  if (!('kind' in binding)) {
+    return companyClash(binding.spec.name, 'is_supplier', rows)
+  }
   switch (binding.kind) {
     case 'category': {
       const row = rows.find((item) => item.name === binding.spec.name)
@@ -95,18 +122,8 @@ export function clashIn(
       const row = rows.find((item) => item.category === category && item.template === template)
       return row ? { pk: row.pk, label: `Category ${category} / template ${template}` } : null
     }
-    case 'manufacturer': {
-      // A name is taken only with the same email, and a draft has none. A blank email and a null one
-      // read alike, so a null one blocks too, though InvenTree would accept the create.
-      const row = rows.find((item) => item.name === binding.spec.name && item.email === null)
-      return row
-        ? {
-            pk: row.pk,
-            label: row.name!,
-            ...(row.is_manufacturer ? {} : { supplierOnly: true as const }),
-          }
-        : null
-    }
+    case 'manufacturer':
+      return companyClash(binding.spec.name, 'is_manufacturer', rows)
   }
 }
 

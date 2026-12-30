@@ -152,7 +152,7 @@ function recordsOf({ given, part }: Case, media: MediaSnapshotDto) {
     ...EMPTY_CAPTURE,
     id: BATCH,
     revision: '1',
-    defaults: { quantity: { mode: 'unset' }, location: { mode: 'unset' } },
+    defaults: { location: { mode: 'unset' } },
     parts: (part === 'none' ? [] : [PART]).map((id) => ({
       id,
       label: 'MCU',

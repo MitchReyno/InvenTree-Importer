@@ -142,7 +142,6 @@ export const batch = {
   ],
   lots: [lot(1, partA), lot(2, partA), lot(3, partB), lot(4, partC)],
   defaults: {
-    quantity: { mode: 'unknown' },
     location: {
       mode: 'set',
       value: { observation_id: id(920), target_context_id: context, model: 'location', pk: '43' },
