@@ -70,7 +70,7 @@ function lotStore() {
   let binding = UNBOUND
   const { pool } = fakePool([
     {
-      match: /^select .* from "processing_match" .* for update$/,
+      match: /^select .* from "processing_match"/,
       reply: () => (row ? [Object.values(row)] : []),
     },
     { match: 'SELECT public.processing_match_binding($1)', reply: () => [{ binding }] },
@@ -79,6 +79,8 @@ function lotStore() {
       match: 'SELECT value_bytes FROM public.processing_proposal WHERE id=$1',
       reply: ([id]) => [{ value_bytes: Buffer.from(JSON.stringify(PROPOSALS.get(String(id)))) }],
     },
+    // `selectHeldLots`: no session works on the lot
+    { match: 'g.lineage_id AS group_lineage', reply: () => [] },
     // `upsertMatchSearching`: a known lot's generation goes up by one, and the binding is Capture's.
     {
       match: 'INSERT INTO public.processing_match',

@@ -286,6 +286,31 @@ export function identityContent(
   return canonicalRecord({ fields: [...new Set([...merged, ...skus])].sort(), undetermined })
 }
 
+/** The fields in which two identities' contents differ; all of them when one isn't known. */
+export function changedIdentityFields(before: string | undefined, after: string | undefined) {
+  const parts = (content: string | undefined, field: string) => {
+    if (content === undefined) {
+      return undefined
+    }
+    const { fields, undetermined } = JSON.parse(content) as {
+      fields: string[]
+      undetermined: string[]
+    }
+    const values = fields.filter((text) => (JSON.parse(text) as { field: string }).field === field)
+    return JSON.stringify([values, undetermined.includes(field)])
+  }
+
+  const differs = (field: string) => {
+    const [left, right] = [parts(before, field), parts(after, field)]
+    return left === undefined || right === undefined || left !== right
+  }
+
+  return [
+    ...(['mpn', 'manufacturer'] as const).filter(differs),
+    ...(differs('alias') ? (['aliases'] as const) : []),
+  ]
+}
+
 /** How an amendment stands against the lot's identity before it. */
 export type AmendmentKind = 'unresolved' | 'replacing' | 'refinement'
 

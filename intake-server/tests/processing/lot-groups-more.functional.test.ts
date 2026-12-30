@@ -673,7 +673,7 @@ describe('lot-groups', () => {
       [attemptId],
     )
     const anchorJob = images.find((job) => job.job_id === anchor.rows[0].job_id)!
-    // The anchor lot leaves for a new identity and a later claim gives it a group of its own.
+    // The anchor lot leaves, as after a relink, and a later claim gives it a group of its own.
     await transaction(fixture.writer.pool, async (client) => {
       await supersedeJobAttempts(client, anchorJob.job_id)
       await client.query(
@@ -958,7 +958,7 @@ describe('lot-groups', () => {
     const images = await stageJobs(fixture, batchId, 'images')
     const attemptId = images[0].attempt_id!
     const lineageId = images[0].lineage_id!
-    // Another change to lot A's identity requeues its Images: A is released, B and C stay.
+    // A relink of lot A requeues its Images: A is released, B and C stay.
     await transaction(fixture.writer.pool, async (client) => {
       await supersedeJobAttempts(client, images[0].job_id)
       await client.query(
@@ -1068,7 +1068,7 @@ describe('lot-groups', () => {
     const attemptId = research[0].attempt_id!
     const group = (await lotGroupOf(fixture.db.pool, attemptId))!
     const unchanged = await transaction(fixture.runner.pool, (client) =>
-      claimGroupLots(client, group, 0n),
+      claimGroupLots(client, group),
     )
     assert.strictEqual(unchanged.changed, false)
 
@@ -1077,9 +1077,7 @@ describe('lot-groups', () => {
      SELECT id,$2,revision,actor_id FROM capture_batch WHERE id=$1`,
       [batchId, research[0].lot_id],
     )
-    const claim = await transaction(fixture.runner.pool, (client) =>
-      claimGroupLots(client, group, 0n),
-    )
+    const claim = await transaction(fixture.runner.pool, (client) => claimGroupLots(client, group))
     assert.strictEqual(claim.changed, true)
     assert.notStrictEqual(claim.state, 'cancelled')
     const membership = await fixture.db.pool.query<{ state: string }>(

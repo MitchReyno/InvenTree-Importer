@@ -199,7 +199,7 @@ Four blocking and thirteen non-blocking findings. All were fixed in the plan; no
 1. **No single "lot may run" rule.** D3's table left out two SQL readers of the sealed pins that its own grep returns. The first is `groupMemberPinFailuresSql` (`processing/inputs.repository.ts:212`), which feeds `attemptNotHeld` (`processing/match/held.repository.ts:105-125`). The second is `selectLineagesPinningProposals` (`:71`), which feeds `addPinned` (`processing/currentness.service.ts:304-318`). Also, `memberClaim` checks the pins before `memberBlock` (`agents/session/group/group-turn.service.ts:103-130`), so D3's pending-`match`-item exception never reached the claim. Fix (D3, task 3):
 
    - one rule in `processing/stable-identity.service.ts`: `identityPinCurrent` for stores, and `lotMayRun` for waits, claims and wakes (the row's identity is current, and either the revision equals the session's or a current `match` item carries the row's revision);
-   - an SQL twin, `lotMayRunSql`, replaces `groupMemberPinFailuresSql` in `attemptNotHeld`, and one decision table runs against both forms (`processing/lot-may-run.integration.test.ts`);
+   - an SQL twin, `lotMayRunSql`, replaces `groupMemberPinFailuresSql` in `attemptNotHeld`, and one decision table runs against both forms (`processing/match/held.repository.integration.test.ts`);
    - `memberClaim` runs it first; `lookAtPin`, `claimGate` and `groupNeedsWake` use it;
    - `addPinned` reads each lot session's lot's current identity sources;
    - both SQL readers and `lookAtPin` are in D3's table;
@@ -635,11 +635,28 @@ Checked at `6648a6699`, 186 commits after the plan's own check. Read from the co
 - **2026-12-30T09:29+11:00, what seals a revision (3.1).** Every `/7` lot input seals `match.identity_revision`: the claim, `queuePlannedStages`, Start (`match/start.service.ts`) and replacement.
 - **2026-12-30T09:29+11:00, causes of a drop (3.1).** `staleAmendments` acts on a stale row, a broken basis or replaced note at any depth, and an output whose outcome moved. `pinnedIdentityCurrent` sees the first three. The last can't arise, since publishing refuses an amendment resting on the lot's own outputs.
 - **2026-12-30T09:29+11:00, departure.** #1587's restart of finished work and #1602's `workRestsOn` exist because a session is tied to the proposals it was sealed with. PR-C removes that tie, so it removes both and keeps their tests' outcomes, except that finished Research now stays finished after a drop instead of starting again (design D14, and the modified scenario in `processing-match`).
+- **2026-12-30T12:10+11:00, paths that end or requeue a lot's work (4.1).** Search: `supersedeJobAttempts(`, `queueLotWork(`, `leaveGroup(` and `endGroupMembership(` in `intake-server/src`. An identity change reaches none of them now. What still does:
+  - a regroup or retirement (`regroup.service.ts`, `group-turn.service.ts`) and a cancel (`jobs.service.ts`);
+  - Start fresh (`session-replacement.service.ts`) and finished or failed work (`lot-work.service.ts`);
+  - an outcome that skips the stage or a binding the session can't continue (`match/queue.service.ts`, through `job-queue.service.ts`).
+- **2026-12-30T12:10+11:00, who holds a lot (4.1).** Search: `cascadeAll(`, `requestSearch(` and the claim's repair. `holdStoppedLots` runs last in the three currentness writers, in `bumpObservationSet` and in the claim's repair. `requestSearch` covers the rest: holds first, then same-revision items. Its lock order is the capture's, then the jobs', then the inbox rows', as `notifyRevision` has it. A decision's changes go through `notifyRevision`, which splits a long one.
+- **2026-12-30T12:10+11:00, questions (5.1).** A group's question is stored on the lot's job. `close_question` locks the capture, the job, attempt and session, then the question, and writes the stream head last, as `answerSessionQuestion` does. Each reader of `processing_question.state` asks for `open`, or shows the state, so a closed question reads as `superseded` already did.
+- **2026-12-30T12:10+11:00, packs (6.1).** The pack rows changed; no guide row did, since none said that an identity change releases a lot. A session sealed under the old digests is refused at its claim, so existing batches must be removed first.
+- **2026-12-30T12:10+11:00, departures.**
+  - `identityPinCurrent` and `lotMayRun` are in `match/modes.service.ts`, beside the mode they compare with, and the notices in `identity-notices.service.ts`.
+  - `holdStoppedLots` takes the batch and asks about each lot its sessions hold, so no writer has to say which lots it touched.
+  - Start fresh with an unread `match` item starts from that item's outcome (`restartMatch`).
+  - The decision table for `lotMayRun` is `match/held.repository.integration.test.ts`, beside the SQL it checks.
+  - In the sequence test Images publishes nothing; the synthetic turn's tests cover its output.
+- **2026-12-30T12:10+11:00, found by the sequence test and the task 4 cases; all fixed.**
+  - A publish citing the replaced identity was refused as `source_not_delivered`, which reads as a mistake in the citation. The identity check now runs before the source check, and a proposal that was once part of the lot's identity is refused as `stale`.
+  - A hold woke an idle group whenever another of its lots could run. `wakingInboxItem` now leaves holds out, and the sequence test checks that something else was unread. A group with only a hold unread would then have shown as waiting for notices to settle, so a group counts value notices alone, as a single session does.
+- **2026-12-30T12:10+11:00, the sequence test's databases.** Its first version kept every run's database until the end, which could have filled the shared test server. Each run now drops its own, and so does the facts and identity sequence, which had the same fault.
+- **2026-12-30T13:20+11:00, tests that expected a released lot (4.4).** The facts and identity sequence now checks that a republish or a correction ends no membership. Its model of flags and questions expects a refusal while the session is behind its lot's identity. Two Match gate tests expected a held lot to have no session; it now waits in the ones it had.
 
 ## Open items
 
 - The Examine lead's open questions on a lot are not listed in any notice after an identity change (design D5); Review marks them and the lead can close them. A deliberate limit of this change; a later change that sends the lead a decision notice would own it.
 - `drop-stale-amendments` must be archived before this change: PR-C's `processing-match` delta modifies a requirement it adds.
-- Not verified: where a group session's question about a lot is stored, and `close_question`'s lock order (task 5.1).
 - The three MODIFIED blocks drafted from BI-072's delta are re-copied from the main specs at PR-Z (task 13.2); until BI-072 is archived, `openspec validate` notes that archive would refuse "A session can ask a question that blocks approval".
 - BI-068's open question "whether a released lot may rejoin the session it left" now arises only from Start fresh and failures; its plan should say so.

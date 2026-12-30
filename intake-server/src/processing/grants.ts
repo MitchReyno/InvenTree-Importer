@@ -36,7 +36,7 @@ export async function grantProcessing(
     agent_batch_pause,processing_question_replacement,processing_question_figure,processing_figure_render,
     processing_stage_instructions,processing_stage_guide,processing_input_page,processing_brief_view,agent_session_inbox_withdrawal,
     agent_session_inbox_release,agent_session_inbox_handover,agent_session_resume,processing_question_basis,processing_identity_basis,agent_model_catalog,agent_vm_model_catalog,
-    processing_lot_flag,processing_proposal_image,processing_proposal_figure,processing_match,processing_match_search,processing_match_outcome,
+    processing_lot_flag,processing_question_closure,processing_proposal_image,processing_proposal_figure,processing_match,processing_match_search,processing_match_outcome,
     processing_match_question,processing_match_answer,processing_identity_work,
     processing_identity_work_settlement,processing_attempt_mode,processing_proposal_match,
     processing_match_own_part,agent_session_lineage,processing_attempt_lot,processing_lot_group,processing_lot_work,processing_lot_restart,processing_group_control_cursor TO ${role};
@@ -102,8 +102,8 @@ export async function grantProcessing(
       -- Group instructions given to a session, and the state each wake left.
       GRANT INSERT ON agent_session_inbox_release TO ${role};
       GRANT INSERT, UPDATE(from_state), DELETE ON agent_session_resume TO ${role};
-      -- Each cursor advance is logged, and an ask may close the question it replaces.
-      GRANT INSERT ON agent_session_ack,processing_question_replacement TO ${role};
+      -- Each cursor advance is logged. An ask may close the question it replaces, and a session its own.
+      GRANT INSERT ON agent_session_ack,processing_question_replacement,processing_question_closure TO ${role};
       -- A stage ask keeps the evidence and conflict it names, for the next ask to compare.
       GRANT INSERT ON processing_question_basis TO ${role};
       -- A repeated ask can mark the open question it matched as blocking approval.
@@ -208,7 +208,7 @@ export async function grantAgentWriter(pool: Pool, role: string) {
   await pool.query(`GRANT SELECT ON schema_migration,command,agent_settings,agent_provider_settings,agent_session,agent_session_outbox,
       agent_session_inbox,agent_session_cursor,agent_session_ack,agent_slot,processing_proposal_stale,processing_profile,processing_input,
       processing_job,processing_attempt,processing_message,processing_proposal,
-      processing_question,processing_answer,processing_transition,agent_batch_pause,processing_question_replacement,processing_lot_flag,
+      processing_question,processing_answer,processing_transition,agent_batch_pause,processing_question_replacement,processing_question_closure,processing_lot_flag,
       processing_question_figure,processing_figure_render,processing_stage_instructions,processing_stage_guide,processing_input_page,
       processing_brief_view,agent_session_inbox_withdrawal,
       agent_session_inbox_release,agent_session_inbox_handover,processing_question_basis,processing_identity_basis,processing_proposal_image,

@@ -50,7 +50,7 @@ export function fakeDependents(
     visible: true,
     /** Sessions that have ended. */
     ended: [] as string[],
-    /** What each session was started from, by its job. */
+    /** The parts of its lot's identity now, by each session's job. */
     pinned: {} as Record<string, readonly string[]>,
     /** The evidence the lead has, or was told was deleted. */
     known: [] as string[],
@@ -191,12 +191,14 @@ export function fakeDependents(
     },
     // `selectLineagesPinningProposals`
     {
-      match: "'pinned_proposal_ids') ?| $2::text[]",
+      match: 'parts.ids && $2::text[]',
       reply: ([, ids]) =>
         Object.entries(state.pinned)
           .filter(([, pinned]) => pinned.some((id) => (ids as unknown[]).includes(id)))
           .map(([lineage, pinned]) => ({ lineage, pinned: [...pinned] })),
     },
+    // `selectHeldLots`: no group works on these lots
+    { match: 'g.lineage_id AS group_lineage', reply: () => [] },
     // The stale rows, whichever repository function writes them
     {
       match: 'INSERT INTO public.processing_proposal_stale',

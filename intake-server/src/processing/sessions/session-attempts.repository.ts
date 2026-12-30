@@ -164,11 +164,12 @@ export function selectBatchQuestionsById(
     envelope_bytes: Buffer
     envelope_digest: Buffer
     disposition: string
+    identity_revision: string | null
   }>(
     `SELECT q.id, q.attempt_id, q.job_id, j.subject_id AS job_subject_id,
             j.current_attempt_id AS job_current_attempt_id, a.command_id, q.state,
             i.manifest_digest, q.spec_bytes, q.spec_digest, m.envelope_bytes, m.envelope_digest,
-            m.disposition
+            m.disposition, q.identity_revision::text
        FROM public.processing_question q
        JOIN public.processing_job j ON j.id=q.job_id
        JOIN public.processing_attempt a ON a.id=q.attempt_id

@@ -148,7 +148,7 @@ describe('lot-groups', () => {
     const { fixture, batchId } = batch
     const images = await stageJobs(fixture, batchId, 'images')
     const attemptId = images[0].attempt_id!
-    // Lot C leaves the group for a new identity; Match then holds lots B and C, so C stays unclaimed.
+    // Lot C leaves the group, as after a relink; Match then holds lots B and C, so C stays unclaimed.
     await transaction(fixture.writer.pool, async (client) => {
       await supersedeJobAttempts(client, images[2].job_id)
       await client.query(
@@ -237,7 +237,7 @@ describe('lot-groups', () => {
           capture,
           job.job_id,
           row,
-          0n,
+          undefined,
           outcome,
           stageModeOf(outcome, 'research')!,
         )

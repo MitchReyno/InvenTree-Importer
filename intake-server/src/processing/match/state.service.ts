@@ -23,7 +23,12 @@ import {
   updateMatchBinding,
   upsertMatchSearching,
 } from './match.repository.ts'
-import { selectCurrentOutcome, selectLatestOutcome } from './outcomes.repository.ts'
+import {
+  selectCurrentOutcome,
+  selectLatestOutcome,
+  selectRevisionGeneration,
+} from './outcomes.repository.ts'
+import { tellSearchRequested } from '#/processing/identity-notices.service.ts'
 import { droppedBy, tellStaleAmendments } from './stale-amendments.service.ts'
 
 /**
@@ -78,15 +83,54 @@ function coreOf(identity: MatchIdentityDto): MatchIdentityDto {
   return core
 }
 
+async function contentOf(
+  client: PoolClient,
+  identity: MatchIdentityDto,
+  coreKeys: readonly MatchKeyDto[],
+) {
+  const core = coreOf(identity)
+  return identityContent(core, await identityProposals(client, core), coreKeys)
+}
+
 /** The digest of what an identity says, which its revision counts. */
 async function contentDigest(
   client: PoolClient,
   identity: MatchIdentityDto,
   coreKeys: readonly MatchKeyDto[],
 ) {
-  const core = coreOf(identity)
-  const content = identityContent(core, await identityProposals(client, core), coreKeys)
-  return sha256(Buffer.from(content))
+  return sha256(Buffer.from(await contentOf(client, identity, coreKeys)))
+}
+
+/**
+ * What the lot's identity said at a revision (`identityContent`), from the search at a generation
+ * or the last one an outcome settled under it; none when no outcome did.
+ */
+export async function identityContentAt(
+  client: PoolClient,
+  lotId: string,
+  revision: bigint,
+  generation?: bigint,
+) {
+  const at =
+    generation?.toString() ??
+    (await selectRevisionGeneration(client, lotId, revision)).rows[0]?.generation
+  const found = at ? (await selectRequestBytes(client, lotId, at)).rows[0] : undefined
+  if (!found) {
+    return undefined
+  }
+  const request = decodeRequest(found.request_bytes)
+  return contentOf(client, request.identity, request.core_keys ?? request.keys)
+}
+
+/** Whether a search request for this identity would advance the lot's identity revision. */
+export async function movesIdentity(
+  client: PoolClient,
+  lotId: string,
+  input: Pick<Parameters<typeof requestSearch>[1], 'identity' | 'keys' | 'coreKeys'>,
+) {
+  const row = await readMatch(client, lotId)
+  const digest = await contentDigest(client, input.identity, input.coreKeys ?? input.keys)
+  return nextIdentityRevision(row, digest) !== row?.identityRevision
 }
 
 /**
@@ -111,6 +155,8 @@ export async function requestSearch(
     coreKeys?: readonly MatchKeyDto[]
     reason: MatchRequestReason
     chosenPartPk?: string
+    /** The job whose own identity work this applies: its session is told by that work's settlement. */
+    asker?: string
   },
 ) {
   if (input.identity.notes?.length && !input.coreKeys) {
@@ -200,6 +246,7 @@ export async function requestSearch(
       dropped,
     )
   }
+  await tellSearchRequested(client, input.lotId, existing, input.asker)
   return { generation, request, identityRevision }
 }
 

@@ -11,7 +11,14 @@ import { captureInTransaction } from '#/capture/capture.service.ts'
 import { transaction } from '#/db/database.ts'
 import { valuesInForce } from '#/processing/lot-values.service.ts'
 
-import { researchOutput, result, revisions, stageJob, tools } from './stage-outputs.ts'
+import {
+  acknowledgeInbox,
+  researchOutput,
+  result,
+  revisions,
+  stageJob,
+  tools,
+} from './stage-outputs.ts'
 import { running, inputOf } from './stage-sessions.ts'
 import type { Batch } from './lot-pipeline.ts'
 
@@ -83,10 +90,21 @@ export async function readValues(
   }
 }
 
-/** The Research session serving a lot, which publishes naming values as its brief gives them. */
-export async function researcher(batch: Batch, label = 'led 0603 red') {
+/**
+ * The Research session serving a lot, which publishes naming values as its brief gives them. With
+ * `identity`, the lot's proposals now, it reads what it was told since it began and cites those.
+ */
+export async function researcher(
+  batch: Batch,
+  label = 'led 0603 red',
+  identity?: readonly string[],
+) {
   const { lot, jobId, attemptId } = await stageJob(batch, label, 'research')
-  const { manifest } = await inputOf(batch.fixture, attemptId)
+  const sealed = (await inputOf(batch.fixture, attemptId)).manifest
+  if (identity) {
+    await acknowledgeInbox(batch, attemptId)
+  }
+  const manifest = identity ? { ...sealed, pinned_proposal_ids: [...identity] } : sealed
   const relied = (field: ReliedField, value: RecordValue | null, lotId = lot.id) => ({
     lot_id: lot.id,
     field,

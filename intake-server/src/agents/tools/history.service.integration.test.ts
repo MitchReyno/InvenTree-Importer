@@ -1568,23 +1568,34 @@ describe('session-history', () => {
   })
 
   test('a lot identity revised by the lead session reaches Research as the app’s notice', async (t) => {
-    const { formedBatch, photoWithNote } = await import('#test/support/lot-pipeline.ts')
-    const { triggerExamine } = await import('#/processing/examine-trigger.service.ts')
-    const { queueSessionResume, runSessionTurn } =
-      await import('#/agents/session/session-runner.service.ts')
-    const { fixture, deps, batchId, leadJob, leadAttempt, lot, successors } = await formedBatch(t)
+    const { formedBatch } = await import('#test/support/lot-pipeline.ts')
+    const { fixture, batchId, leadAttempt, lot, successors, identities } = await formedBatch(t)
     const led = await lot('led 0603 red')
     const research = (await successors(led.id)).find((row) => row.stage === 'research')!
-    await setState(fixture, research.attempt_id, 'running', 'running')
-    await photoWithNote(fixture, batchId, 'Reel', 'LED 0603 red')
-    await triggerExamine(fixture.writer.pool, fixture.config, {
-      quietMs: 0,
-    })
-    await transaction(fixture.runner.pool, (client) => queueSessionResume(client, leadJob))
-    assert.strictEqual(
-      await runSessionTurn(deps, leadAttempt, new AbortController().signal),
-      'finished',
+    await running(fixture, research.attempt_id)
+    await fixture.db.pool.query('UPDATE agent_session SET turn_count=1 WHERE attempt_id=$1', [
+      research.attempt_id,
+    ])
+    const [identity] = await identities(led.id)
+    const value = await fixture.db.pool.query<{ value: Record<string, unknown> }>(
+      "SELECT convert_from(value_bytes,'UTF8')::jsonb AS value FROM processing_proposal WHERE id=$1",
+      [identity.id],
     )
+    const [evidence_observation_id] = led.evidence_observation_ids!
+    const revised = await result(
+      tools({ fixture }).propose(await running(fixture, leadAttempt), {
+        proposal: {
+          ...value.rows[0].value,
+          maker: {
+            name: 'Epson',
+            method: 'text',
+            confidence: 'high',
+            sources: [{ kind: 'evidence_observation', evidence_observation_id }],
+          },
+        },
+      }),
+    )
+    assert.strictEqual(revised.ok, true, JSON.stringify(revised))
 
     const history = await readHistory(fixture, batchId, research.job_id)
     const [revision] = entriesOf(history, 'revision')

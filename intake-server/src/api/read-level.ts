@@ -28,7 +28,9 @@ import { READ_LEVEL_HEADER } from '@invimport/contracts'
  * level 19 added that a candidate Part takes no company parts to the Match read;
  * level 20 added which round made a new record to the records read;
  * level 21 added which new supplier a record is to the records read;
- * level 22 added the purchase order settings to the Capture read, and the order to the preparation read.
+ * level 22 added the purchase order settings to the Capture read, and the order to the preparation read;
+ * level 23 added the identity revision a question was asked under and how its session closed it to the
+ * Processing read and the session history, and to the history what a session is told of an identity change.
  * Each name is unique to its field across every response, and the field is optional.
  */
 const FIELD_LEVEL: Readonly<Record<string, number>> = {
@@ -74,6 +76,7 @@ const FIELD_LEVEL: Readonly<Record<string, number>> = {
   purchase_order: 22,
   order_plan: 22,
   existing_order: 22,
+  closure: 23,
   // TODO(#1336): a record's `identity`, `waits_on` and `blocks` have no level.
 }
 
@@ -87,6 +90,7 @@ const VALUE_LEVEL: Readonly<Record<string, Readonly<Record<string, number>>>> = 
   source_kind: { manufacturer_page: 6, datasheet: 6 },
   blocked_code: { unsupported_processing_input: 6, retained_evidence_required: 6 },
   waits_for: { notices_settling: 4 },
+  change_kinds: { identity_hold: 23, open_question: 23, open_flag: 23 },
   conflict: { create_not_made: 11, record_kept_as_found: 11, earlier_stock_found: 13 },
 }
 
@@ -129,7 +133,14 @@ const RULED_OUT_BY_DELETION = 15
 /** The read level that added a category's place to a brief's vocabulary, gated by holder as above. */
 const VOCABULARY_PATH_LEVEL = 17
 
+/**
+ * The read level that added the identity revision a question was asked under, and that an answer
+ * came after the lot's identity changed. A lot's Match read has older fields of both names.
+ */
+const QUESTION_IDENTITY_LEVEL = 23
+
 const LATEST = Math.max(
+  QUESTION_IDENTITY_LEVEL,
   RELIED_VALUES_LEVEL,
   VOCABULARY_PATH_LEVEL,
   ...Object.values(FIELD_LEVEL),
@@ -158,6 +169,12 @@ function levelOf(holder: object, key: string, value: unknown) {
   }
   if (key === 'ruled_out_by' && value && typeof value === 'object' && 'target_deleted' in value) {
     return RULED_OUT_BY_DELETION
+  }
+  // A retained question, or a session's history entry of one.
+  const question = 'input_sha256' in holder || ('question' in holder && 'question_id' in holder)
+  const answer = 'answer_id' in holder && 'steps' in holder
+  if ((key === 'identity_revision' && question) || (key === 'identity' && answer)) {
+    return QUESTION_IDENTITY_LEVEL
   }
   const values = Object.hasOwn(VALUE_LEVEL, key) ? VALUE_LEVEL[key] : undefined
   const added = Object.hasOwn(FIELD_LEVEL, key) ? FIELD_LEVEL[key] : 0

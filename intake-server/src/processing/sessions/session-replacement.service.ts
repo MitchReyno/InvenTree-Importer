@@ -13,12 +13,12 @@ import { commandScope, lockLane } from '#/processing/scope.service.ts'
 import { fail } from '#/processing/model.ts'
 import { createSessionAttempt, prepareSessionAttempt } from './session-attempts.service.ts'
 import { pinnedIdentityCurrent } from '#/processing/stable-identity.service.ts'
-import { matchGate } from '#/processing/match/gate.service.ts'
 import { effectiveMatch, restartIdentity } from '#/processing/match/modes.service.ts'
 import { supersedeJobAttempts } from '#/processing/supersede.service.ts'
 import {
   replaceableSession,
   preclaimRestartRefusal,
+  restartMatch,
   jobsHoldingSlots,
   pinnedProposals,
   sealedMatch,
@@ -176,31 +176,22 @@ export async function replaceSession(
           sealedMatch(inputRow),
           job.subject_id ?? undefined,
         )
-        const restart = await restartIdentity(
-          client,
-          job.subject_id,
-          pinnedProposals(inputRow),
-          effective?.identity_revision,
-        )
+        const restart = await restartIdentity(client, job.subject_id, pinnedProposals(inputRow))
         const pinned = restart.pins
-        const match =
-          effective && restart.identityRevision
-            ? { ...effective, identity_revision: restart.identityRevision }
-            : effective
         if (!(await pinnedIdentityCurrent(client, pinned))) {
           fail('identity_waiting', 409)
         }
-        // A lot stage restarts only while Match allows it under the outcome it was sealed
-        // with; one sealed without a Match outcome goes through Match first.
+        // A lot stage restarts only while Match allows it.
         const lotStage =
           job.subject_id !== null && (job.stage === 'research' || job.stage === 'images')
-        if (
-          lotStage &&
-          (!match?.outcome ||
-            !(await matchGate(client, job.subject_id!, job.stage as MatchStage, match)).allowed)
-        ) {
-          fail('match_waiting', 409)
-        }
+        const mode = lotStage
+          ? ((await restartMatch(client, job.subject_id!, job.stage as MatchStage, effective)) ??
+            fail('match_waiting', 409))
+          : effective
+        const match =
+          mode && restart.identityRevision
+            ? { ...mode, identity_revision: restart.identityRevision }
+            : mode
         // Every refusal comes before the first write, so a refused replacement supersedes nothing.
         const prepared = await prepareSessionAttempt(
           client,

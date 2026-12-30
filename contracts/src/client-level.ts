@@ -44,9 +44,11 @@ export const CLIENT_LEVEL_HEADER = 'x-intake-client-level'
  * level 19 reads that a Part a match question offers takes no manufacturer or supplier Parts;
  * level 20 reads which round made a batch's new record, and its number in InvenTree;
  * level 21 reads which of a batch's new suppliers a record is;
- * level 22 reads a batch's purchase order settings, and the order a preparation plans.
+ * level 22 reads a batch's purchase order settings, and the order a preparation plans;
+ * level 23 reads the identity revision a question was asked under and how its session closed it, that
+ * a lot's identity changed before an answer, and what a session is told while one changes.
  */
-export const READ_LEVEL = 22
+export const READ_LEVEL = 23
 export const READ_LEVEL_HEADER = 'x-intake-read-level'
 /**
  * The database history a response came from, or `none` without a database. A browser sends back

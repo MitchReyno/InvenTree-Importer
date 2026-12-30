@@ -12,6 +12,7 @@ import {
 } from './answer-summary.ts'
 import { jobsWithSessionHistory } from '#/processing/sessions/session-history-job.service.ts'
 import { selectAnswersOfJobs } from './answers.repository.ts'
+import { questionClosures } from './question-closures.service.ts'
 import { selectQuestionReplacements } from './question-details.repository.ts'
 
 /** Each answered question's answer, one per question, in one query for the batch's jobs. */
@@ -43,7 +44,7 @@ async function replacements(client: PoolClient, jobIds: readonly string[]) {
 }
 
 /**
- * Marks every question with its job's session-history flag and any replacement, and returns each
+ * Marks every question with its job's session-history flag and any replacement or closure, and returns each
  * answered question's full and compact answer members for the caller to budget.
  */
 export async function answeredQuestionFacts(
@@ -55,6 +56,10 @@ export async function answeredQuestionFacts(
   const jobIds = jobs.map((job) => job.id)
   const withHistory = await jobsWithSessionHistory(client, config, batchId, jobIds)
   const replacedBy = await replacements(client, jobIds)
+  const closures = await questionClosures(
+    client,
+    jobs.flatMap((job) => job.questions.map((question) => question.id)),
+  )
   const answers = await storedAnswers(client, jobIds)
   const deliveries = await answerDeliveries(client, jobIds)
   const budgeted: BudgetedAnswer[] = []
@@ -64,6 +69,10 @@ export async function answeredQuestionFacts(
       const replacement = replacedBy.get(question.id)
       if (replacement) {
         question.replaced_by = replacement
+      }
+      const closure = closures.get(question.id)
+      if (closure) {
+        question.closure = closure
       }
       const stored = answers.get(question.id)
       if (question.state !== 'answered' || !stored) {

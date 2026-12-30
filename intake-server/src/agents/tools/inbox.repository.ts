@@ -24,12 +24,16 @@ function valueNotice(item: SQL) {
   return sql`(${item}.idempotency_key LIKE 'override:%' OR ${item}.idempotency_key LIKE 'value:%')`
 }
 
-/** An item that wakes no session: it waits for the next turn something else starts. */
-const contextNotice = (item: SQL) => sql`${item}.idempotency_key LIKE 'context:%'`
+/**
+ * An item that wakes no session, and waits for the next turn something else starts: a context
+ * notice, or a hold, which only says to stop work.
+ */
+const quietItem = (item: SQL) =>
+  sql`(${item}.idempotency_key LIKE 'context:%' OR ${item}.idempotency_key LIKE 'identity_hold:%')`
 
 /**
- * Holds for an inbox item that may wake an idle session: any but a context or value notice, and a
- * value notice once the newest on `lineages` is `quietMs` old or it has itself waited `maxWaitMs`,
+ * Holds for an inbox item that may wake an idle session: any but a context notice, an identity
+ * hold or a value notice, and a value notice once the newest on `lineages` is `quietMs` old or it has itself waited `maxWaitMs`,
  * so a run of the operator's edits wakes the session once. A lot group reads several lineages, and must
  * give them all: the item's own alone is only enough to pick out groups that may be woken. `item`
  * names the inbox row in the query. Only the decisions to wake a session apply it; a running
@@ -43,7 +47,7 @@ export function wakingInboxItem(
   const together = lineages
     ? sql`newer.session_lineage_id IN ${[...lineages]}`
     : sql`newer.session_lineage_id = ${item}.session_lineage_id`
-  return sql`(NOT ${contextNotice(item)} AND (NOT ${valueNotice(item)}
+  return sql`(NOT ${quietItem(item)} AND (NOT ${valueNotice(item)}
     OR ${item}.created_at <= ${periodAgo(maxWaitMs)}
     OR NOT EXISTS (
       SELECT 1 FROM public.agent_session_inbox newer
@@ -131,6 +135,24 @@ export function selectToldStale(
   )
 }
 
+/** The lineage's revision items whose key starts so, with the proposals each names. */
+export function selectItemsKeyed(
+  client: PoolClient,
+  lineageId: string,
+  prefixes: readonly string[],
+) {
+  return client.query<{ key: string; proposals: string[] }>(
+    `SELECT i.idempotency_key AS key,
+       ARRAY(SELECT change->>'proposal_id' FROM jsonb_array_elements(i.payload->'changes') change
+             WHERE change->>'kind'='proposal') AS proposals
+     FROM public.agent_session_inbox i
+     WHERE i.session_lineage_id=$1 AND i.kind='revision'
+       AND EXISTS (SELECT 1 FROM unnest($2::text[]) prefix WHERE starts_with(i.idempotency_key, prefix))
+     ORDER BY i.seq`,
+    [lineageId, [...prefixes]],
+  )
+}
+
 export function selectItemByKey(
   client: PoolClient,
   sessionLineageId: string,
@@ -174,13 +196,17 @@ export function selectCursor(client: PoolClient, sessionLineageId: string) {
 }
 
 /**
- * How many items a query's rows hold, and how many of them may wake an idle session now. Asked in
- * one statement, so a browser's read that needs both asks once (`readTransaction`).
+ * How many items a query's rows hold, how many of them may wake an idle session now, and how many
+ * wake it once they settle. Asked in one statement, so a browser's read asks once
+ * (`readTransaction`).
  */
 export function pendingCounts(lineages?: readonly string[]) {
   return {
     pending: count(),
     waking: sql`count(*) FILTER (WHERE ${wakingInboxItem(undefined, lineages)})`.mapWith(Number),
+    settling: sql`count(*) FILTER (WHERE ${valueNotice(sql.raw('"agent_session_inbox"'))})`.mapWith(
+      Number,
+    ),
   }
 }
 
@@ -190,14 +216,9 @@ export function selectPendingCount(
   reader: string,
   ackedSeq: bigint,
 ) {
-  const settles = valueNotice(sql.raw('"agent_session_inbox"'))
   return executeDatabaseQuery(
     queryDatabase(client)
-      .select({
-        ...pendingCounts(),
-        /** Those that wake the session once they settle. */
-        settling: sql`count(*) FILTER (WHERE ${settles})`.mapWith(Number),
-      })
+      .select(pendingCounts())
       .from(agentSessionInbox)
       .where(
         and(

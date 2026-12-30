@@ -105,7 +105,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Acceptance: "Sessions work under an identity revision", and the "Identity changes during a running lot's turn" scenario of "Evidence-based currentness".
 
-- TDD approach: RED: one decision table (row identity current or not, an amendment not current with no stale row, a stale note or none, revisions equal or not, a current `match` item carrying the row's revision or not, acknowledged or not) run against `lotMayRun` and `lotMayRunSql` in `processing/lot-may-run.integration.test.ts`; a finished one-lot group whose lot's reading is corrected, once the new identity settles, returned by the worker's claim query and run with its `match` item delivered, and not returned while its identity is stale with no item (control); a woken group not sent back to waiting by the claim while its `match` item is pending; `addPinned` naming a lot session's current identity sources; integration cases: a publish refused after an identity change and accepted after the session acknowledges the `match` item; a citation of the lot's current identity accepted, and of another lot's refused (control); Start fresh refused only while the lot's current identity is stale. They fail because the sealed pins decide today.
+- TDD approach: RED: one decision table (row identity current or not, an amendment not current with no stale row, a stale note or none, revisions equal or not, a current `match` item carrying the row's revision or not, acknowledged or not) run against `lotMayRun` and `lotMayRunSql` in `processing/match/held.repository.integration.test.ts`; a finished one-lot group whose lot's reading is corrected, once the new identity settles, returned by the worker's claim query and run with its `match` item delivered, and not returned while its identity is stale with no item (control); a woken group not sent back to waiting by the claim while its `match` item is pending; `addPinned` naming a lot session's current identity sources; integration cases: a publish refused after an identity change and accepted after the session acknowledges the `match` item; a citation of the lot's current identity accepted, and of another lot's refused (control); Start fresh refused only while the lot's current identity is stale. They fail because the sealed pins decide today.
 
 - Verification: the cases through `pnpm db:intake test:files`, with `intake-server/src/processing/currentness.service.stale-identities.integration.test.ts` and `intake-server/src/processing/stable-identity.service.successors.integration.test.ts`; `pnpm test`; `pnpm test:obligations`.
 
@@ -113,11 +113,11 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [x] 3.1 Re-run `grep -rn "pinned_proposal_ids\|pinnedIdentityCurrent(\|claimPinnedIdentity(\|groupMemberPinFailuresSql\|selectLineagesPinningProposals\|lookAtPin" intake-server/src`, confirm each match against design D3's table, list each cause #1282's sweep drops an amendment for and whether `identityPartsCurrent` sees it (design D14), confirm every `/7` lot input seals `match.identity_revision` (`lot-claim.service.ts`, `queuePlannedStages`), and record the list in notes.md.
 
-- [ ] 3.2 RED: add the cases above and run them failing.
+- [x] 3.2 RED: add the cases above and run them failing.
 
-- [ ] 3.3 GREEN: the helper and every reader.
+- [x] 3.3 GREEN: the helper and every reader.
 
-- [ ] 3.4 Verify the named files, `pnpm test`, `pnpm test:obligations` and the impact analysis before commit.
+- [x] 3.4 Verify the named files, `pnpm test`, `pnpm test:obligations` and the impact analysis before commit.
 
 ## 4. Lots stay through identity changes, with the hold and the notices
 
@@ -137,15 +137,15 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: the agent writer role's grants for the inbox writes on Examine's publish path are confirmed in 4.1.
 
-- [ ] 4.1 Confirm every path that ends a membership or requeues a lot stage (`grep -rn "supersedeJobAttempts(\|queueLotWork(\|leaveGroup(\|endGroupMembership(" intake-server/src`), say for each whether an identity change reaches it, confirm the hold rule (design D5) and the order inside `requestSearch` (holds first, then same-revision items), confirm the callers of `holdStoppedLots` with `grep -rn "cascadeAll(\|requestSearch(\|claimPinnedIdentity(" intake-server/src`, the lock order of the hold and the decision item in `requestSearch` and the writer's grants, confirm the decision notice's changes fit `notifyRevision`'s split, and find the response wording BI-072's notices use now; record them in notes.md.
+- [x] 4.1 Confirm every path that ends a membership or requeues a lot stage (`grep -rn "supersedeJobAttempts(\|queueLotWork(\|leaveGroup(\|endGroupMembership(" intake-server/src`), say for each whether an identity change reaches it, confirm the hold rule (design D5) and the order inside `requestSearch` (holds first, then same-revision items), confirm the callers of `holdStoppedLots` with `grep -rn "cascadeAll(\|requestSearch(\|claimPinnedIdentity(" intake-server/src`, the lock order of the hold and the decision item in `requestSearch` and the writer's grants, confirm the decision notice's changes fit `notifyRevision`'s split, and find the response wording BI-072's notices use now; record them in notes.md.
 
-- [ ] 4.2 RED: add the cases above and run them failing for the intended reason.
+- [x] 4.2 RED: add the cases above and run them failing for the intended reason.
 
-- [ ] 4.3 GREEN: keep the lot in the three paths, the hold, the reworded stale notices and the decision notice.
+- [x] 4.3 GREEN: keep the lot in the three paths, the hold, the reworded stale notices and the decision notice.
 
-- [ ] 4.4 Update `facts-identity-sequence.integration.test.ts`'s invariants for a republish that keeps the lot and run it at `TEST_PROFILE=deep`.
+- [x] 4.4 Update `facts-identity-sequence.integration.test.ts`'s invariants for a republish that keeps the lot and run it at `TEST_PROFILE=deep`.
 
-- [ ] 4.5 Verify the named files, `pnpm test`, `pnpm test:obligations`, `pnpm lint:tests`, `pnpm lint:readability` and the impact analysis before commit.
+- [x] 4.5 Verify the named files, `pnpm test`, `pnpm test:obligations`, `pnpm lint:tests`, `pnpm lint:readability` and the impact analysis before commit.
 
 ## 5. A session closes its own questions
 
@@ -165,13 +165,13 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: the question row lock comes after the capture lock and the job lock, as in `answerSessionQuestion`; 5.1 confirms it.
 
-- [ ] 5.1 Confirm the lock order of `ask`, `answerSessionQuestion` and the new handler against the global order in `intake-server/ARCHITECTURE.md`; confirm where a group session's question about a lot is stored (group lineage or lot lineage) and that `close_question`'s attempt check matches `replaces`'; list every reader of `processing_question.state` and confirm each treats a closed question as `superseded` already does; record them in notes.md.
+- [x] 5.1 Confirm the lock order of `ask`, `answerSessionQuestion` and the new handler against the global order in `intake-server/ARCHITECTURE.md`; confirm where a group session's question about a lot is stored (group lineage or lot lineage) and that `close_question`'s attempt check matches `replaces`'; list every reader of `processing_question.state` and confirm each treats a closed question as `superseded` already does; record them in notes.md.
 
-- [ ] 5.2 RED: add the cases above and run them failing.
+- [x] 5.2 RED: add the cases above and run them failing.
 
-- [ ] 5.3 GREEN: the migration, the insert, the handler, the tool, the notice lines and PR-C's read level (design, Migration), with cases in `intake-server/src/api/read-level.test.ts` that an older level gets neither the new fields nor the new change kinds and keeps `MatchLot`'s `identity` and `identity_revision`.
+- [x] 5.3 GREEN: the migration, the insert, the handler, the tool, the notice lines and PR-C's read level (design, Migration), with cases in `intake-server/src/api/read-level.test.ts` that an older level gets neither the new fields nor the new change kinds and keeps `MatchLot`'s `identity` and `identity_revision`.
 
-- [ ] 5.4 Verify the named files, `pnpm test`, `pnpm test:obligations` and the impact analysis before commit.
+- [x] 5.4 Verify the named files, `pnpm test`, `pnpm test:obligations` and the impact analysis before commit.
 
 ## 6. Packs teach the hold and the decision; docs say a lot stays
 
@@ -191,13 +191,13 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: the PR states that existing batches must be removed first and names them; `pnpm dev:wipe-batches` removes them.
 
-- [ ] 6.1 Confirm the current pack rows and digests after BI-072's migrations, PR-E's included; if a BI-072 pack migration lands after this one is written, rebase onto it and start again from its text and digests.
+- [x] 6.1 Confirm the current pack rows and digests after BI-072's migrations, PR-E's included; if a BI-072 pack migration lands after this one is written, rebase onto it and start again from its text and digests.
 
-- [ ] 6.2 RED: move the expected digests and add the synthetic case; run them failing.
+- [x] 6.2 RED: move the expected digests and add the synthetic case; run them failing.
 
-- [ ] 6.3 GREEN: the migration, the synthetic turns and the docs.
+- [x] 6.3 GREEN: the migration, the synthetic turns and the docs.
 
-- [ ] 6.4 Verify `pnpm test`, `pnpm docs:check` and the impact analysis before commit.
+- [x] 6.4 Verify `pnpm test`, `pnpm docs:check` and the impact analysis before commit.
 
 ## 7. Sequence test of lots staying through identity changes
 
@@ -217,9 +217,9 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: none.
 
-- [ ] 7.1 Write the generator and the invariants, and add it to the `processing-rework` flow.
+- [x] 7.1 Write the generator and the invariants, and add it to the `processing-rework` flow.
 
-- [ ] 7.2 Run the seed search at `TEST_PROFILE=deep`; add a regression for each failure found and fix it.
+- [x] 7.2 Run the seed search at `TEST_PROFILE=deep`; add a regression for each failure found and fix it.
 
 ## 8. `keep_output`
 

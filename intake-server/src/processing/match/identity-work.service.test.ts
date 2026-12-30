@@ -126,6 +126,8 @@ function world({ lead = false, batch = {} as object } = {}) {
         match: 'SELECT value_bytes FROM public.processing_proposal WHERE id=$1',
         reply: ([id]) => (proposals.has(id) ? [{ value_bytes: bytesOf(proposals.get(id)) }] : []),
       },
+      // `selectProposalJob`
+      { match: 'select public.processing_proposal_job("id")', reply: () => [[JOB]] },
       // `selectMergedRevisions`
       {
         match: "WHERE w.lot_id=$1 AND w.lineage_id=$2 AND s.outcome='merged'",

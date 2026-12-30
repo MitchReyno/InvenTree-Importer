@@ -398,10 +398,11 @@ export function selectProposalOwners(client: PoolClient, fresh: string[]) {
   return client.query<{
     id: string
     lineage: string
+    batch_id: string
     revision: string
     retired: boolean
   }>(
-    `SELECT p.id, j.id AS lineage, b.revision::text AS revision,
+    `SELECT p.id, j.id AS lineage, j.batch_id, b.revision::text AS revision,
        EXISTS (SELECT 1 FROM public.processing_identity_basis ib
                JOIN public.capture_lot_retirement r ON r.lot_id=ib.lot_id
                WHERE ib.proposal_id=p.id) AS retired
