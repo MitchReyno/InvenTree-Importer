@@ -283,6 +283,10 @@ Blocking: as for task 1, and also a link saved without its template in the batch
 
 - **2026-12-30, the migration is now 0118.** #1618 (purchase orders) also used 0117 and merges on its own time, so this one moved. The SQL is the same. Impact check before round 21: the runner applies each file it hasn't recorded by name, startup compares the names in order, and the policy test refuses only a shared number, so a gap at 0117 is fine and either PR can merge first. #1618's migration changes only the executor's checks, and a trial merge with it (`2d5da07b6`) is clean.
 
+- **Round 21**, Codex gpt-6.3-astra on `9773350bb`: nothing found.
+
+- **2026-12-30, after round 21.** CI's documentation check failed: `intake-server/src/agents/stages.md` had passed 5,000 words. The lookup's entry was shortened. No rule in it changed. Impact check before round 22: read each shortened sentence against the lookup's code.
+
 ## Open items
 
 - \#1616 (Introduced: already on main, but easier to reach once Research reads companies in): "Use Research's part" can fill in one of two companies with the same name when the page hasn't loaded the other. The operator still confirms it. Its fix is next after this change.
