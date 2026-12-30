@@ -122,13 +122,14 @@ describe('round-outcomes.service', () => {
     }
     await both({ outcome: 'made', live: true })
 
+    // A later round of the source asks for the Part.
     const read = { kind: 'get_part', pk: part! }
-    journalRead(run.tables, RUN.runId, read, deletedReply('create_part'))
+    journalRead(run.tables, LATER_RUN.runId, read, deletedReply('create_part'))
     await both({ outcome: 'gone', live: true })
-    journalRead(run.tables, RUN.runId, read, { status: 200, body: { pk: Number(part) } })
+    journalRead(run.tables, LATER_RUN.runId, read, { status: 200, body: { pk: Number(part) } })
     await both({ outcome: 'made', live: true })
 
-    // A later round of the source asks for the item itself.
+    // It then asks for the item itself.
     const [item] = (await run.state(run.plan.operations[0]!.operationKey)).remotePks
     const stock = { kind: 'get_stock', pk: item! }
     journalRead(run.tables, LATER_RUN.runId, stock, deletedReply('create_stock'))
