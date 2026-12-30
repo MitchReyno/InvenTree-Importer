@@ -363,14 +363,19 @@ export function selectLeadInput(client: PoolClient, batchId: string) {
   )
 }
 
-/** The input of one of the batch's sessions: the lead's when it has one, or else a lot's. */
+/**
+ * The input of one of the batch's sessions: the lead's when it has one, or else a lot's. An earlier
+ * session's while every lot waits, since what it found still counts.
+ */
 export function selectBatchInput(client: PoolClient, batchId: string) {
   return client.query<{ manifest_bytes: Buffer; manifest_digest: Buffer }>(
     `SELECT i.manifest_bytes,i.manifest_digest FROM public.processing_job j
-     JOIN public.processing_attempt a ON a.id=j.current_attempt_id
+     JOIN public.processing_attempt a ON a.job_id=j.id
      JOIN public.processing_input i ON i.id=a.input_id
      WHERE j.batch_id=$1
-     ORDER BY (j.stage='examine') DESC, j.id
+     ORDER BY (j.stage='examine') DESC,
+       EXISTS (SELECT 1 FROM public.processing_job c WHERE c.current_attempt_id=a.id) DESC,
+       j.id, a.number DESC, a.id
      LIMIT 1`,
     [batchId],
   )

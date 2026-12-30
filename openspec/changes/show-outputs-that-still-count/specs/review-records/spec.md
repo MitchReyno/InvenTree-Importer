@@ -18,9 +18,9 @@ A Part's or lot's value SHALL be credited, field by field and its name included,
 
 #### Scenario: A newer output disagrees
 
-- **GIVEN** an accepted name, and a newer Research output giving a different one
+- **GIVEN** an accepted name, and a newer session's Research output giving a different one
 - **WHEN** the operator opens the Part
-- **THEN** the accepted name reads as the operator's.
+- **THEN** the earlier output is no longer shown, so the accepted name reads as the operator's.
 
 ### Requirement: A confirmed fill follows the newest output
 

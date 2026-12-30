@@ -68,7 +68,7 @@ const OPERATOR: RecordOriginDto = { kind: 'operator' }
 const clip = (text: string, limit = 256) =>
   [...text].length > limit ? `${[...text].slice(0, limit - 1).join('')}…` : text
 
-/** The outputs of a schema about the subjects, in the order given: the current ones, and the rest. */
+/** The outputs of a schema about the subjects, newest first for each: the current, and the rest. */
 function retainedOutputs<T>(input: StockRecordInput, subjects: readonly string[], schema: string) {
   const outputs = subjects
     .flatMap((subject) => input.proposals.get(subject) ?? [])
@@ -77,6 +77,7 @@ function retainedOutputs<T>(input: StockRecordInput, subjects: readonly string[]
     )
     .map(({ proposal, current }) => ({ id: proposal.id, value: proposal.value as T, current }))
   return {
+    newest: outputs.at(0),
     current: outputs.filter(({ current }) => current),
     stale: outputs.filter(({ current }) => !current),
   }
@@ -790,7 +791,9 @@ export function stockRecordView(input: StockRecordInput): StockRecordView {
 
   const ofField = (field: StockField) => examined.filter((candidate) => candidate.field === field)
 
-  const notes = notesCandidate(input, identities.current.at(0), research)
+  // Every identity output gives markings, so a stale newest leaves none.
+  const marked = identities.newest?.current ? identities.newest : undefined
+  const notes = notesCandidate(input, marked, research)
   const approximate = approximateCandidate(input, facts)
   const candidates = [
     ...ofField('batch'),

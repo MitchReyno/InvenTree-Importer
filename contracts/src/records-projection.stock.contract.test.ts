@@ -840,6 +840,30 @@ test('a later output of markings alone leaves the NSN Examine read', () => {
   )
 })
 
+test('markings a later output replaced are not offered again once that output is stale', () => {
+  const identity = (text: string) => ({
+    schema_version: 'examine-identity/2',
+    subject_id: lot,
+    relies_on: { fields: ['identity'], sources: [note] },
+    sources: [note],
+    markings: [{ observation_id: id(801), text: [text] }],
+    candidates: [],
+  })
+  const notes = (state: 'current' | 'stale') =>
+    stockRecord({
+      capture: capture({}),
+      processing: processing([
+        job(702, 'examine', [
+          proposal(740, identity('LM358N'), state),
+          proposal(742, identity('LM358M')),
+        ]),
+      ]),
+    }).proposed_values?.find(({ field }) => field === 'stock_notes')?.value
+
+  assert.include(notes('current'), 'LM358N')
+  assert.isUndefined(notes('stale'))
+})
+
 test('a confirmed stock field credits Examine only with the level and summary its proposed value shows', async () => {
   const credited = new Set<string>()
   await check('contracts/confirmed-origins', 'stock', [stockWorld], (drawn) => {

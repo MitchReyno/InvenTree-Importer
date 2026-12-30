@@ -41,7 +41,7 @@ A listed job without an attempt has no attempt fields and can't be cancelled onc
 
 ## Credit
 
-A value the operator has accepted, on a Part or on a lot's stock, is credited per field, from outputs that count first and then from stale ones. The name follows the same rule. When a newer output gives a different value, the kept value matches no shown output and reads as the operator's.
+A value the operator has accepted, on a Part or on a lot's stock, is credited per field, from outputs that count first and then from stale ones. The name follows the same rule. When a newer session's output gives a different value, the kept value matches no shown output and reads as the operator's. Within one session the earlier output is still shown, as stale, so it keeps the credit.
 
 A value whose output can't be found has no level. [#1700](https://github.com/MitchReyno/InvenTree-Importer/pull/1700) makes such a value provisional, and this change makes the output findable.
 

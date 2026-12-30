@@ -244,6 +244,10 @@ export function jobsProblem(jobs: ProcessingJobDto[]): string | undefined {
     if (extra) {
       return `job ${job.id} has no attempt but carries ${extra}`
     }
+    // Only a waiting lot says what blocks it.
+    if (ended && job.blocked_code) {
+      return `job ${job.id} is ${job.state} but blocked by ${job.blocked_code}`
+    }
     if (ended && job.can_cancel) {
       return `job ${job.id} is ${job.state} but can be cancelled`
     }

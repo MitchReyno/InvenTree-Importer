@@ -442,6 +442,11 @@ test('processingJob builds a job whose wait ended with no attempt, only in a sta
     () => processingJob({ state: 'failed', can_cancel: true }, { ended: true }),
     /can be cancelled/,
   )
+  assert.throws(
+    () =>
+      processingJob({ state: 'failed', blocked_code: 'worker_version_conflict' }, { ended: true }),
+    /is failed but blocked by/,
+  )
 })
 
 test('every builder given a Capture read applies the Capture rules to it', () => {
