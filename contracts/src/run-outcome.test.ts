@@ -126,6 +126,23 @@ test('a round needs somebody for anything not taken up, unknown or recoverable',
   expect(needs()).toBe(true)
 })
 
+test('a complete round asks about what a check missed until another check has answered', () => {
+  const missing = { certainty: 'confirmed', verification: 'missing_or_changed' } as const
+  const need = (dispatch_state: ManualRunDto['dispatch_state'], ...effects: Effect[]) =>
+    roundNeed({ ...finished(dispatch_state, ...effects), state: 'settled_complete' })
+  const fine = outcome({ certainty: 'confirmed', verification: 'matches' })
+
+  expect(need('finished', outcome({ ...missing, recovery_action: 'verify_effect' }))).toBe(
+    'recover',
+  )
+  for (const checking of ['queued', 'running'] as const) {
+    // The other record is the one being checked, or this one is. Neither has answered.
+    expect(need(checking, outcome(missing), fine)).toBe('check')
+    expect(need(checking, fine)).toBeNull()
+    expect(need(checking, outcome({ ...missing, target_deleted: true }))).toBeNull()
+  }
+})
+
 test('a round needs nobody once all it fell short in was kept or is settled', () => {
   const settled = outcome({ rejected: true, needs_nobody: true })
   const unsent = outcome({ not_sent_because: 'kept_as_found', needs_nobody: true })

@@ -26,7 +26,7 @@ The masthead chip SHALL be about one subject: one batch's Processing, or one imp
 
 - **GIVEN** an import run that completed, and a later check that couldn't find a file it added
 - **WHEN** the masthead chip renders on any page about other work
-- **THEN** the run is in its "+N" count and the workflow details list it as waiting for the operator.
+- **THEN** the run is in its "+N" count and the workflow details list it as waiting for the operator, also while another check of the run is queued or under way.
 
 #### Scenario: An import beside queued Processing
 

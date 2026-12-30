@@ -25,6 +25,21 @@ export function recoverable(run: Outcome) {
   )
 }
 
+/**
+ * Whether the last check of something InvenTree had didn't find it as it was. A check under way
+ * withdraws every recovery, so this says it until that check has answered.
+ */
+const missed = (result: {
+  certainty: string
+  verification?: string | null
+  target_deleted?: true
+  conflict?: unknown
+}) =>
+  result.certainty === 'confirmed' &&
+  !result.target_deleted &&
+  !result.conflict &&
+  BAD_CHECKS.has(result.verification ?? null)
+
 const keptAsFound = ({ conflict }: Effect) => conflict === 'record_kept_as_found'
 
 /**
@@ -67,8 +82,9 @@ export const neverStarted = (run: Pick<ManualRunDto, 'state' | 'dispatch_state'>
 export function roundNeed(
   run: Outcome & Pick<ManualRunDto, 'dispatch_state'>,
 ): RoundNeedDto | null {
-  if (run.dispatch_state === 'running') {
-    // It may still answer what isn't known.
+  const isComplete = run.state === 'settled_complete'
+  if (run.dispatch_state === 'running' && !isComplete) {
+    // It may still answer what isn't known. A complete run says it is complete while checked again.
     return null
   }
   if (neverStarted(run)) {
@@ -78,7 +94,8 @@ export function roundNeed(
     return 'recover'
   }
   const results = [...run.operations, ...(run.supported_effects ?? []), ...(run.attachments ?? [])]
-  if (results.some(({ certainty }) => certainty === 'unknown')) {
+  const isChecking = run.dispatch_state === 'queued' || run.dispatch_state === 'running'
+  if (results.some((item) => item.certainty === 'unknown' || (isChecking && missed(item)))) {
     return 'check'
   }
   const short = run.state === 'settled_incomplete' && !accountedFor(run)

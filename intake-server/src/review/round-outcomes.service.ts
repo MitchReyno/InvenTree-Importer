@@ -25,7 +25,7 @@ import {
 import type { ManualConfig } from './authority.service.ts'
 import { plannedKeys, type PlannedKey } from './earlier-rounds.service.ts'
 import { lastLook, recordOutcome, type LastLook } from './last-look.service.ts'
-import { nothingLeft } from './nothing-left.service.ts'
+import { goesOnMade, nothingLeft } from './nothing-left.service.ts'
 import { readableRunIds } from './run-access.service.ts'
 import { selectRoundNumbers } from './runs.repository.ts'
 
@@ -401,7 +401,7 @@ export async function preparedAgain(
     const settled = nothingLeft({
       ruledOutBy: state.ruledOutBy,
       lots: needing.map(({ chain, ...lot }) => ({ ...lot, held: chain.live !== null })),
-      onlyByHand: beside || own?.live?.runId === runId,
+      onMade: goesOnMade(plan, run.states, state.operationKey),
     })
     found.push({ state, later, may, settled })
   }

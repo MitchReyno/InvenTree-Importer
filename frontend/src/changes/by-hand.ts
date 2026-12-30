@@ -10,13 +10,17 @@ const record = (name: string, path: (pk: string) => string, pk: string | null | 
 
 /**
  * The record in InvenTree that a step is to be done on by hand, as its web app has it: the one the
- * step names, or the one made by the step in `effects` it names. Null while its number isn't known.
+ * step or its file names, or the one made by the step in `effects` it names. Null while its number
+ * isn't known.
  */
 export function byHandRecord(
   on: ByHand,
   effect: Effect,
   effects: readonly Effect[],
-  order: ManualRunDto['round_order'],
+  {
+    round_order: order,
+    part_attachments: files,
+  }: Pick<ManualRunDto, 'round_order' | 'part_attachments'>,
 ) {
   switch (on) {
     case 'stock':
@@ -34,7 +38,10 @@ export function byHandRecord(
         ({ kind, operation_key: key }) =>
           kind === 'create_part' && effect.dependencies.includes(key),
       )
-      return record('Part', (pk) => `web/part/${pk}/`, existingPart(effect) ?? madePk(made))
+      // A Part an earlier round made is named by its file alone.
+      const file = files?.find((item) => item.artifact_key === effect.inputs.artifact_key)
+      const pk = existingPart(effect) || (file?.part_id ?? madePk(made))
+      return record('Part', (id) => `web/part/${id}/`, pk)
     }
   }
 }

@@ -83,3 +83,9 @@ The other matches run, settle, recover or approve rounds, or are the enum's own 
   - Pre-existing, found by the search and fixed: the header left a complete round that needs checking out of every page but its own batch's (`imports.service.ts`).
   - Not blocking, fixed: the header fixture gave a done Inventory step to a round that needs somebody, and the design said an older tab shows a round as before.
   - The other matches describe a round's own state, not what it needs: Added's titles in `RoundOutcome.tsx`, the runner, dispatch and run commands. `FAILED_RUN_STATES` only splits the rounds `needsSomebody` found into failed and uncertain. `batchState.tsx` reads `round_need`.
+
+- **2026-12-31, review round 6 (`3a1ec46a4`, Codex `gpt-6.3-astra`), two blocking and one not:**
+  - Introduced, fixed: excluding a lot silenced a file missing from a Part the round had made. Whether a step goes on something its round made was worked out from claims, and a file's claim is on its upload. `GOES_ON` (`nothing-left.service.ts`) now says it for every kind, and a new kind doesn't compile without a row. Writing it out also covered three kinds the claims missed: a category link on a new category, a supplier part on a new manufacturer part, and an order's issue and completion.
+  - Pre-existing, fixed: queuing another check of a complete round hid what the last check had missed, because a check under way withdraws every recovery. `roundNeed` now keeps asking until a check answers.
+  - Not blocking, fixed: a by-hand file for a Part an earlier round made had no link, though its file names the Part.
+  - Checked for siblings: every reader of `recovery_action` in `run-outcome.ts`. An unknown result already asks while a check is queued. A round that isn't complete reads as running or queued meanwhile, so it says it is at work.

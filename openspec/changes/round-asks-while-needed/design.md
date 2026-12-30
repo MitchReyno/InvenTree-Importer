@@ -19,7 +19,9 @@ See the [proposal](proposal.md). Hiding a round that needs someone is worse than
 `nothingLeft` (`intake-server/src/review/nothing-left.service.ts`) decides it from the claims and the batch as it is now, and `needs_nobody` carries it on the step. Two things settle a step:
 
 - It was ruled out by a record the operator kept, and no lot it could be for can be prepared again.
-- Every lot it could be for is excluded, unless the step was to go on something its own round made.
+- Every lot it could be for is excluded, unless the step was to go on something its own round made. `goesOnMade` says that from one table of what each kind of step goes on.
+
+A check under way withdraws every recovery, so a complete round keeps asking about what its last check missed until the new one answers.
 
 Anything else asks. The lots a step could be for are all those that use its record or Part (`linesNeeding`). The server doesn't ask which of them wanted a change, or whether a change in another round is the same one. Four reviews showed that needs a definition of its own, so a change that was cleared, that a later round left out, or that InvenTree already had still asks. The `same-change-per-step` change settles those.
 
@@ -35,7 +37,7 @@ A settled round that left changes out reads "Some import changes weren’t made"
 
 ### DR-5. A by-hand step links to its record in InvenTree
 
-`wayOn` names the kind of record its words send the operator to, and `byHandRecord` finds that record's page: the stock item, Part, manufacturer part or order. With no known number, or no address for InvenTree, there is no link. The number comes only from what the step records: its own record, or the step of its round that it names as making it. An order step uses its round's one order. There is no link to a page here, since none can do the step.
+`wayOn` names the kind of record its words send the operator to, and `byHandRecord` finds that record's page: the stock item, Part, manufacturer part or order. With no known number, or no address for InvenTree, there is no link. The number comes only from what the step records: its own record, its file's Part, or the step of its round that it names as making it. An order step uses its round's one order. There is no link to a page here, since none can do the step.
 
 ## State, authority and failure behavior
 

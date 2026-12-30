@@ -432,7 +432,7 @@ export function RoundOutcome({
   const over = roundOver(run)
 
   function inInvenTree(on: ByHand, effect: SupportedEffectResultDto) {
-    const record = byHandRecord(on, effect, named, run.round_order)
+    const record = byHandRecord(on, effect, named, run)
     return targetUrl && record
       ? { place: 'InvenTree', href: `${targetUrl}${record.path}`, title: record.title }
       : undefined

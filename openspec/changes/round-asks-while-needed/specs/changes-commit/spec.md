@@ -31,6 +31,12 @@ Every lot that uses the same Part or record SHALL count as one a step could be f
 - **WHEN** the operator excludes the lot, then includes it again
 - **THEN** the round stops asking, then asks again.
 
+#### Scenario: File missing from a new Part
+
+- **GIVEN** a round that made a new Part but neither its file nor its lot
+- **WHEN** the operator excludes the lot
+- **THEN** the round still asks, because the Part is there without its file.
+
 #### Scenario: Only by hand
 
 - **GIVEN** a round that made a new Part but not one of its parameters, nor its lot
