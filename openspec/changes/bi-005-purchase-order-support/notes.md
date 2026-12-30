@@ -338,4 +338,4 @@ My own pass read each page against the server's rules for the same setting, look
 - **Minor:** when an order is deleted before a later round's files are sent, that round said the order already has the zip. It now says that another round attached it, which stays true.
 - **Nit:** the contract's comment still said an earlier round, and it can be a later one.
 
-**PR-G, first full CI run.** Two failures of its own, both in tests that hadn't been run locally. Ready to add's line about an earlier round's zip wasn't written through `PROMISES`, which a policy test requires. An older test's direct insert of a record file had no `purpose`. A third, a web process that stopped as it started, is #1491.
+**PR-G, first full CI run.** Two failures of its own, both in tests that hadn't been run locally. Ready to add's line about an earlier round's zip wasn't written through `PROMISES`, which a policy test requires. An older test's direct insert of a record file had no `purpose`. A third, a web process that stopped as it started, matches #1491. Its log doesn't say why it stopped.

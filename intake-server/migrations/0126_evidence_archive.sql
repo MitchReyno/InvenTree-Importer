@@ -20,5 +20,5 @@ ALTER TABLE executor_record_file ADD CONSTRAINT executor_record_file_purpose_sha
     ELSE file_bytes IS NULL AND follows_id IS NULL AND record_model='purchaseorder' AND name ~ '^evidence-[0-9a-f]{12}[.]zip$'
   END
 );
--- Each round's archive asks for the last one confirmed on its order.
+-- Each round asks whether an archive with its list is confirmed on its order.
 CREATE INDEX executor_record_file_archive ON executor_record_file(record_pk) WHERE purpose='archive';
