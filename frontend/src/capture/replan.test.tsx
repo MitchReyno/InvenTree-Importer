@@ -39,6 +39,12 @@ test('what was told about an earlier edit says nothing of the next', () => {
   expect(plan({ label: 'C' }, { label: 'B' })).toEqual(problem(/^The label changed/))
 })
 
+test('a value changed and changed back is the one the operator edited over', () => {
+  const plan = plans()
+  expect(plan({ label: 'A' }, { label: 'B' })).toEqual(problem(/^The label changed/))
+  expect(plan({ label: 'A' }, { label: 'A' })).toEqual({ change })
+})
+
 test('what was told ends with the draft, even when the next replaces the same value', () => {
   const { result, rerender } = renderHook(({ dirty }) => useReplan(dirty), {
     initialProps: { dirty: true },

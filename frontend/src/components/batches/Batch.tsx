@@ -489,6 +489,8 @@ export function Batch({
             if (latest) {
               takeObservations(latest)
             }
+            // Read for the page too, so discarding shows what changed without waiting for a hint.
+            void queryClient.invalidateQueries({ queryKey })
             return false
           }
           request = next

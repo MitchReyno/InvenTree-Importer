@@ -56,12 +56,17 @@ const sourceKind = (batch: CaptureSnapshotDto) => readings(batch).source_kind
 
 const marking = (batch: CaptureSnapshotDto) => readings(batch).markings[0]
 
-/** Examine reads the photo again, at the batch's new revision. */
-const revised = (batch: CaptureSnapshotDto, next: Partial<Readings>): CaptureSnapshotDto => ({
+/** The reading changed at the batch's new revision. */
+const revised = (
+  batch: CaptureSnapshotDto,
+  next: Partial<Readings>,
+  corrected = false,
+): CaptureSnapshotDto => ({
   ...batch,
   evidence_observations: batch.evidence_observations.map((item) => ({
     ...item,
     revision: batch.revision,
+    operator_edited: item.operator_edited || corrected,
     readings: { ...item.readings, ...next },
   })),
 })
@@ -91,10 +96,16 @@ async function sequence(seed: number, seen: Record<string, number>) {
     'another lot': () => void page.addLotUnread(),
     theirs() {
       count += 1
-      page.change((batch) => revised(batch, { markings: [`LM${500 + count}`] }))
+      // Another client's correction, which always lands on the reading itself.
+      page.change((batch) => revised(batch, { markings: [`LM${500 + count}`] }, true))
     },
     beside() {
       count += 1
+      // An agent revises only a reading no operator has corrected; it suggests the rest
+      // (`intake-server/src/capture/evidence-observations.service.ts`).
+      if (page.saved().evidence_observations[0].operator_edited) {
+        return
+      }
       page.change((batch) => revised(batch, { source_kind: count % 2 ? 'handwriting' : 'label' }))
     },
   }

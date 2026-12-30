@@ -190,9 +190,22 @@ test('a reading an agent changed since is named, and replaced on the next save',
   await waitFor(() => expect(saved()).toEqual({ markings: ['Mine'] }))
 })
 
+test('discarding after the warning shows the changed reading', async () => {
+  const { user, save, agentReads } = await typeReading()
+  agentReads(['LM324'])
+  await save()
+  expect(await screen.findByText(TOLD)).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Discard' }))
+  expect(await screen.findByDisplayValue('LM324')).toBeVisible()
+})
+
 test('a reading typed after discarding is told of the change again', async () => {
   const { page, user, type, save, saved, agentReads } = await typeReading()
   agentReads(['LM324'])
+  // The save reads what changed, but the page's own read fails, so discarding shows the old one.
+  page.client.read
+    .mockImplementationOnce(async () => page.saved())
+    .mockRejectedValueOnce(new IntakeRequestError(500, 'internal_error'))
   await save()
   expect(await screen.findByText(TOLD)).toBeVisible()
   await user.click(screen.getByRole('button', { name: 'Discard' }))
