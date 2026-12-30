@@ -115,6 +115,26 @@ export const processingProposals = pgTable('processing_proposal', {
   categoryCheck: text('category_check').$type<CategoryCheckDto>(),
 })
 
+/** Each source a proposal names, as `proposalLinks` gives them. */
+export const processingProposalLinks = pgTable('processing_proposal_link', {
+  proposalId: uuid('proposal_id').notNull(),
+  relation: text().$type<'relied' | 'cited' | 'marked'>().notNull(),
+  kind: text()
+    .$type<
+      | 'evidence_observation'
+      | 'media_version'
+      | 'note'
+      | 'inbox_item'
+      | 'proposal'
+      | 'observation_set'
+    >()
+    .notNull(),
+  /** The id the source names; an observation set is named by its lot. */
+  sourceId: uuid('source_id').notNull(),
+  /** An observation set's version; null for every other kind. */
+  version: bigint({ mode: 'bigint' }),
+})
+
 export const processingProposalStale = pgTable('processing_proposal_stale', {
   proposalId: uuid('proposal_id').primaryKey(),
   reason: text()
