@@ -1,4 +1,4 @@
-import type { RecordFileModel } from '#/execution/record-files/model.ts'
+import { RECORD_READS } from '#/execution/record-files/file-wire.ts'
 import { recordGone, responseObject, responsePk, type GoneModel } from '#/execution/response.ts'
 import { recordModel } from './record-models.ts'
 
@@ -33,24 +33,16 @@ const READ_MODELS: Readonly<Record<string, TargetModel>> = {
   get_part_attachment: 'Attachment',
 }
 
-/** The records the provenance pass reads before it attaches a file, by the `model` it names. */
-const FILE_MODELS: Readonly<Record<RecordFileModel, TargetModel>> = {
-  part: 'Part',
-  manufacturerpart: 'ManufacturerPart',
-  supplierpart: 'SupplierPart',
-  stockitem: 'StockItem',
-  company: 'Company',
-}
-
 function readModel({ kind, model }: Record<string, unknown>) {
   if (kind === 'read') {
-    return modelIn(FILE_MODELS, model)
+    // The provenance pass's read of a record before it attaches a file.
+    return entry(RECORD_READS, model)?.gone ?? null
   }
-  return modelIn(READ_MODELS, kind) ?? (typeof kind === 'string' ? recordModel(kind) : null)
+  return entry(READ_MODELS, kind) ?? (typeof kind === 'string' ? recordModel(kind) : null)
 }
 
-function modelIn(models: Readonly<Record<string, TargetModel>>, name: unknown) {
-  return typeof name === 'string' && Object.hasOwn(models, name) ? models[name]! : null
+function entry<T>(entries: Readonly<Record<string, T>>, name: unknown) {
+  return typeof name === 'string' && Object.hasOwn(entries, name) ? entries[name] : undefined
 }
 
 function readTarget(requestBytes: Buffer): TargetRecord | null {

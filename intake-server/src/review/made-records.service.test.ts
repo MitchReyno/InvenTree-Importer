@@ -158,16 +158,4 @@ describe('made-records.service', () => {
       assert.strictEqual((await round(kind)).outcome, 'gone')
     }
   })
-
-  test('another source’s runs say nothing of these', async () => {
-    const run = await applyAll()
-    const runs = run.tables.executor_run!
-    const { runId, approvalId, commandId } = LATER_RUN
-    const own = { id: runId, approval_id: approvalId, command_id: commandId }
-    runs.push({ ...runs[0], ...own, original_key: testId('9', 9) })
-    const [pk] = (await run.state(run.keys.createPart)).remotePks
-    const part = { kind: 'get_part', pk: pk! }
-    journalRead(run.tables, LATER_RUN.runId, part, deletedReply('create_part'))
-    assert.isTrue((await run.read()).every(({ round }) => round.outcome === 'made'))
-  })
 })

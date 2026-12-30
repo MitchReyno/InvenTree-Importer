@@ -268,24 +268,27 @@ export function journalRead(
   tables.executor_supported_result!.push(response(next.id, reply))
 }
 
+/** Approves the first run's plan again, as another run of its source. */
+function approveAgain(tables: Tables, runId: string) {
+  const n = tables.executor_run!.length
+  const plan = JSON.parse(String(tables.executor_approval![0]!.plan_bytes)) as ExecutablePlan
+  const rows = approvedRows(plan, {
+    ...RUN,
+    runId,
+    approvalId: testId('5', 1000 + n),
+    commandId: testId('5', 2000 + n),
+    preparationId: testId('5', 3000 + n),
+  })
+  for (const table of ['executor_approval', 'executor_run', 'command', 'outbox']) {
+    tables[table]!.push(...rows[table]!)
+  }
+}
+
 /** A run's first step, once the run is there. */
 function stepOf(tables: Tables, runId: string) {
   const [first] = tables.executor_run!
   if (!tables.executor_run!.some((row) => row.id === runId)) {
-    const n = tables.executor_run!.length
-    const approval = tables.executor_approval!.find((row) => row.id === first!.approval_id)
-    const command = tables.command!.find((row) => row.id === first!.command_id)
-    const own = {
-      approval_id: testId('5', 1000 + n),
-      command_id: testId('5', 2000 + n),
-    }
-    tables.executor_approval!.push({
-      ...approval,
-      id: own.approval_id,
-      preparation_id: testId('5', 3000 + n),
-    })
-    tables.command!.push({ ...command, id: own.command_id, workflow_id: `stock:${runId}` })
-    tables.executor_run!.push({ ...first, ...own, id: runId })
+    approveAgain(tables, runId)
   }
   const steps = tables.executor_supported_operation!
   if (!steps.some((row) => row.run_id === runId)) {
@@ -303,7 +306,9 @@ export function journalFileRead(
   reply: { status: number; body: unknown },
 ) {
   const files = tables.executor_record_file!
-  let file = files.find((row) => row.run_id === runId && row.record_pk === pk)
+  let file = files.find(
+    (row) => row.run_id === runId && row.record_model === model && row.record_pk === pk,
+  )
   if (!file) {
     file = recordFileRow(tables, runId, model, pk)
     files.push(file)
