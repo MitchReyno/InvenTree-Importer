@@ -46,7 +46,7 @@ Prepared order/receipt number and purchase date SHALL each represent Auto, None 
 
 ### Requirement: Shared manual and automatic Part tags
 
-Shared part tags SHALL support explicit manual tags and an independent Auto checkbox, allowing manual-only, automatic-only, both or neither. Manual tags SHALL remain attributable and suggestions SHALL be reviewable, deduplicated under a declared policy and scoped to shared Part proposals rather than duplicated physical lots. Existing-Part reuse MUST NOT silently authorize replacement of its tags. Removing a manual tag SHALL NOT be undone by replaying older automatic output.
+Shared part tags SHALL support explicit manual tags and an independent Auto checkbox, allowing manual-only, automatic-only, both or neither. Manual tags SHALL remain attributable. With Auto on, Research SHALL suggest tags for each new Part it researches. The Auto checkbox's help text SHALL say that a Part whose Research has finished gets suggestions only after Start fresh. Suggestions SHALL be reviewable, compared by name as InvenTree compares tags, and scoped to the shared Part rather than repeated for its lots. A suggestion SHALL NOT be applied until the operator accepts it. Turning Auto off SHALL stop suggestions being made and offered, and SHALL keep tags already accepted. Existing-Part reuse MUST NOT silently authorize replacement of its tags. Removing a manual or accepted tag SHALL NOT be undone by replaying older automatic output.
 
 #### Scenario: Manual plus Auto
 
@@ -59,6 +59,18 @@ Shared part tags SHALL support explicit manual tags and an independent Auto chec
 - **GIVEN** Auto disabled or an existing inventory Part selected
 - **WHEN** capture context is processed
 - **THEN** no automatic tags are added while disabled and no existing-Part tag collection is changed; unsupported requested effects are explained rather than implied saved to inventory.
+
+#### Scenario: Auto turned off after suggestions
+
+- **GIVEN** a Part with the suggestions `audio`, which the operator accepted, and `germanium`, which they didn't
+- **WHEN** they turn Auto off
+- **THEN** the Part keeps `audio`, and `germanium` is no longer offered.
+
+#### Scenario: Auto turned on after Research
+
+- **GIVEN** a Part whose Research finished with Auto off
+- **WHEN** the operator turns Auto on in Batch settings
+- **THEN** its help text says finished Parts get suggestions only after Start fresh, and the Part has none until then.
 
 #### Scenario: Migrate capture-only tags
 

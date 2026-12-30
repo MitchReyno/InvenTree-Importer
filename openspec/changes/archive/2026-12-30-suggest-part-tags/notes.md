@@ -66,11 +66,15 @@ With Auto tags on, Research suggests tags for each new Part and the operator add
 
 - **2026-12-30T19:14+11:00, round 14 on bc46d31ab, that commit alone (Codex):** 0 blocking, 2 not, both in the same test. Each brief now carries the sealed input's own note, and the Auto refusal carries the server's `/proposal/tags` issue, with the server code each follows named beside it.
 
-- **First full CI run, on bc46d31ab:** two checks failed. The table ownership map still had the old text of the history query that now reads `tag_checks` too, on the same tables, and `stages.md` was seven words over its limit. Both are fixed. Neither is run by the unit suite, so run `pnpm docs:check` and the intake `policy` project after changing a joined query or a guide.
+- **First full CI run, on bc46d31ab:** two checks failed. The table ownership map still had the old text of the history query that now reads `tag_checks` too, on the same tables, and `stages.md` was seven words over its limit. Both are fixed. Neither is run by the unit suite, so run `pnpm docs:check --base origin/main --head HEAD` and the intake `policy` project after changing a joined query or a guide.
 
-- **2026-12-30T19:28+11:00, round 15 on abfd53b60, that commit alone (Codex):** 0 blocking, 3 not, all in the synthetic turn's test. They go in the archive PR.
+- **2026-12-30T19:28+11:00, round 15 on abfd53b60, that commit alone (Codex):** 0 blocking, 3 not, all in the synthetic turn's test. Fixed in the archive PR.
 
-- **Second full CI run, on abfd53b60:** one unit test failed. It still expected an effects plan to take `Ω` and `ω` as two tags, the rule `tagKey` had before round 5. InvenTree has one tag for both, so the plan is right to refuse them, and the test now says so.
+- **Second full CI run, on abfd53b60:** one unit test failed. It still expected an effects plan to take `Ω` and `ω` as two tags, the rule the effects plan kept until round 7. InvenTree has one tag for both, so the plan is right to refuse them, and the test now says so.
+
+- **2026-12-30T19:41+11:00, round 16 on 106498cce, the merge of main and that commit (Codex):** 0 blocking, 1 not: this file named the wrong round for the change to the effects plan. Corrected in the archive PR. #1671 merged at that commit with every CI check green.
+
+- **Archive:** BI-048 also modifies "Stage tool sets" and isn't built yet, so this change syncs first and BI-048's block now carries `read_tags`. No other active change modifies a requirement this one does.
 
 ## Open items
 
