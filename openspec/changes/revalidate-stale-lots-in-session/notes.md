@@ -669,6 +669,7 @@ Checked at `6648a6699`, 186 commits after the plan's own check. Read from the co
 - **2026-12-30T16:35+11:00, migrations now 0121 and 0122.** `main` took 0120. Read level 24 stands, as #1618 merged with 23. Its 0120 refuses a database holding proposals, so existing batches must go before either change starts.
 - **2026-12-30T17:10+11:00, review round 3** (same reviewer, `950b48463`): nothing blocking. Four nits, fixed: these entries sat under open items, the architecture guide read as if a held lot's question couldn't be closed, and two required results in the fixed run were too loose or too exact.
 - **2026-12-30T17:40+11:00, a deep run left a lot held.** Its last search found InvenTree unavailable, so it waited for Check again, as Match's spec says. The test's final step only republished the same identity, which starts no search; it now checks such a lot again.
+- **2026-12-30T18:30+11:00, migrations now 0122 and 0123.** `main` took 0121.
 
 ## Open items
 

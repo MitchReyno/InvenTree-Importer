@@ -359,7 +359,7 @@ export class CodexAccount {
   /** Places a login a stopped command recorded; a change still recorded answers unavailable. */
   private async resumeChange() {
     await finishRecordedChange(this.store)
-    if ((await this.store.intent()).pending !== null) {
+    if ((await this.store.pending()) !== null) {
       throw unavailable()
     }
   }

@@ -3,6 +3,7 @@ import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { leadEvidenceSql } from '#/media/lead-evidence.repository.ts'
 import { versionRemovedSql } from '#/media/removal/removals.repository.ts'
 import type { CurrentJob, Stage } from './model.ts'
+import { restsOnSql } from './proposal-links.repository.ts'
 import { processingInputs } from './schema.ts'
 
 /**
@@ -43,11 +44,17 @@ export const membersOf = (lot: string) => `COALESCE((
 /** The observations a proposal cites in what it relies on, in the shape a basis keeps. */
 const citedBy = (proposal: string) => `COALESCE((
   SELECT jsonb_agg(${keptObservationSql('o')} ORDER BY o.id)
-  FROM public.processing_proposal p
-  CROSS JOIN LATERAL jsonb_array_elements(p.relies_on->'sources') src
-  JOIN public.capture_evidence_observation o
-    ON src->>'kind'='evidence_observation' AND o.id=(src->>'evidence_observation_id')::uuid
-  WHERE p.id=${proposal}), '[]'::jsonb)`
+  FROM public.processing_proposal_link l
+  JOIN public.capture_evidence_observation o ON o.id=l.source_id
+  WHERE l.proposal_id=${proposal} AND l.relation='relied'
+    AND l.kind='evidence_observation'), '[]'::jsonb)`
+
+/** Whether a proposal relies on a lot's observation set the lot has moved on from, or no longer has. */
+const pastSetSql = (proposal: string) => `EXISTS (
+  SELECT 1 FROM public.processing_proposal_link held
+  LEFT JOIN public.capture_lot l ON l.id=held.source_id
+  WHERE held.proposal_id=${proposal} AND held.relation='relied' AND held.kind='observation_set'
+    AND l.observation_set_version IS DISTINCT FROM held.version)`
 
 /**
  * Whether the note `id` names was replaced: a photo note by a later note of the same photo, a
@@ -113,9 +120,10 @@ export function selectProposalsOnSetsHolding(
      FROM public.processing_proposal p WHERE p.id=ANY($1::uuid[])
        AND EXISTS (SELECT 1 FROM public.processing_proposal_stale s WHERE s.proposal_id=p.id)
        AND ((NOT EXISTS (SELECT 1 FROM public.processing_identity_basis b WHERE b.proposal_id=p.id)
-             AND EXISTS (SELECT 1 FROM jsonb_array_elements(p.relies_on->'sources') source
-               JOIN public.capture_lot_evidence_observation m ON m.lot_id::text=source->>'lot_id'
-               WHERE source->>'kind'='observation_set' AND m.status='active'
+             AND EXISTS (SELECT 1 FROM public.processing_proposal_link l
+               JOIN public.capture_lot_evidence_observation m ON m.lot_id=l.source_id
+               WHERE l.proposal_id=p.id AND l.relation='relied' AND l.kind='observation_set'
+                 AND m.status='active'
                  AND m.evidence_observation_id=ANY($2::uuid[])))
        OR EXISTS (SELECT 1 FROM public.processing_identity_basis b
                   CROSS JOIN LATERAL jsonb_each(b.members) kept
@@ -134,11 +142,7 @@ export function selectProposalsOnPastSets(client: PoolClient, proposalIds: reado
     `SELECT p.id FROM public.processing_proposal p
      WHERE p.id=ANY($1::uuid[])
        AND NOT EXISTS (SELECT 1 FROM public.processing_identity_basis b WHERE b.proposal_id=p.id)
-       AND EXISTS (SELECT 1 FROM jsonb_path_query(
-                     convert_from(p.value_bytes,'UTF8')::jsonb, 'lax $.**.sources[*]') source
-                   LEFT JOIN public.capture_lot l ON l.id::text=source->>'lot_id'
-                   WHERE source->>'kind'='observation_set'
-                     AND l.observation_set_version::text IS DISTINCT FROM source->>'version')`,
+       AND ${pastSetSql('p.id')}`,
     [[...proposalIds]],
   )
 }
@@ -225,18 +229,9 @@ function failingSql(scope: string, includeStale: string) {
        SELECT p.id FROM public.processing_proposal p
        JOIN public.processing_attempt a ON a.id=p.attempt_id
        WHERE ${scope}
-     ), rests(root, id) AS (
-       SELECT id, id FROM scoped
-       UNION
-       -- UNION keeps each pair once, so a cycle ends.
-       SELECT r.root, (src->>'proposal_id')::uuid FROM rests r
-       JOIN public.processing_proposal p ON p.id=r.id
-       CROSS JOIN LATERAL jsonb_array_elements(COALESCE(p.relies_on->'sources','[]'::jsonb)) src
-       WHERE src->>'kind'='proposal'
-     )
+     ), ${restsOnSql('SELECT id FROM scoped')}
      SELECT r.root, r.id FROM rests r
      LEFT JOIN public.processing_identity_basis b ON b.proposal_id=r.id
-     LEFT JOIN public.processing_proposal p ON p.id=r.id
      -- A stale row counts on the named proposal itself: further down, the stale write's own
      -- cascade decides. A broken basis counts at any depth.
      WHERE (${includeStale} AND r.id=r.root
@@ -244,13 +239,9 @@ function failingSql(scope: string, includeStale: string) {
         -- Any output resting on a note, relied on or cited anywhere in its value, that a
         -- later one replaced.
         OR EXISTS (
-              SELECT 1 FROM (
-                SELECT jsonb_array_elements(p.relies_on->'sources') AS src
-                UNION ALL
-                SELECT jsonb_path_query(convert_from(p.value_bytes,'UTF8')::jsonb, 'lax $.**.sources[*]')
-              ) cited
-              WHERE cited.src->>'kind'='note'
-                AND ${replacedNoteSql("(cited.src->>'note_id')::uuid")})
+              SELECT 1 FROM public.processing_proposal_link named
+              WHERE named.proposal_id=r.id AND named.relation IN ('relied','cited')
+                AND named.kind='note' AND ${replacedNoteSql('named.source_id')})
         OR (b.proposal_id IS NOT NULL AND (
           -- A retired lot, its own or one it rests on, has no identity to start from.
           EXISTS (SELECT 1 FROM jsonb_object_keys(b.members) kept(lot)
@@ -263,12 +254,7 @@ function failingSql(scope: string, includeStale: string) {
               ON o.id=(kept.observation->>'id')::uuid
             WHERE o.status IS DISTINCT FROM 'active'
               OR kept.observation<>${keptObservationSql('o')})
-          OR EXISTS (
-            SELECT 1 FROM jsonb_array_elements(p.relies_on->'sources') src
-            LEFT JOIN public.capture_lot l
-              ON src->>'kind'='observation_set' AND l.id=(src->>'lot_id')::uuid
-            WHERE src->>'kind'='observation_set'
-              AND (l.id IS NULL OR l.observation_set_version::text<>src->>'version'))))`
+          OR ${pastSetSql('r.id')}))`
 }
 
 /** Each part of a lot's identity, a match note excepted, that fails; `lot` is a SQL lot id. */

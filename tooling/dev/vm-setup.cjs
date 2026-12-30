@@ -17,7 +17,7 @@ const {
 const { resolveVmSetup, settingsRefusalLines, DevelopmentSettingsError } = require('./settings.cjs')
 const {
   VmSetupError,
-  awaitCredentialImport,
+  awaitManagementReady,
   browserPolicyCurrent,
   guestMemoryCurrent,
   buildImages,
@@ -199,11 +199,11 @@ async function provisionGuest(context) {
 }
 
 /**
- * Reopens the keeper for the runner image now in the VM, once the management processes have
- * imported their credentials: it is closed only while a refresh runs.
+ * Reopens the keeper for the runner image now in the VM, once the management processes
+ * serve: it is closed only while a refresh runs.
  */
 async function admitTurns(context) {
-  await awaitCredentialImport(context)
+  await awaitManagementReady(context)
   await openTurns({ ...context, digest: context.digest })
   return 'changed'
 }
@@ -361,7 +361,7 @@ async function refreshRunner({
   const servicesCurrent = Object.values(services).every(({ state }) => state === 'current')
   if (imageCurrent && policyCurrent && memoryCurrent && servicesCurrent && turnKeeperCurrent) {
     // Reused services may have just started, on a boot, with a keeper still open from before it.
-    await awaitCredentialImport(context)
+    await awaitManagementReady(context)
     return false
   }
   // Before anything changes, admission closes and the keeper's runs drain. The managed launcher
@@ -428,7 +428,7 @@ async function refreshRunner({
     // The services may have moved off an image, this run's load or an earlier one's.
     await reclaimSuperseded(context, { signal })
   }
-  await awaitCredentialImport(context)
+  await awaitManagementReady(context)
   return true
 }
 
@@ -539,13 +539,13 @@ async function startManagedVm(plan, options) {
 
 /**
  * Opens the turn keeper for the runner image now in the VM, checking first that the management
- * processes running now have imported their credentials: one may have restarted since the refresh.
+ * processes running now serve: one may have restarted since the refresh.
  */
 async function openTurnAdmission(
   plan,
   { env, installClaim, exec = runCommand, readyTimeoutMs, readyPollMs },
 ) {
-  await awaitCredentialImport({ plan, env, exec, readyTimeoutMs, readyPollMs })
+  await awaitManagementReady({ plan, env, exec, readyTimeoutMs, readyPollMs })
   const digest = await guestImageDigest({ plan, env, exec })
   await openTurns({ exec, plan, env, digest, installClaim })
 }

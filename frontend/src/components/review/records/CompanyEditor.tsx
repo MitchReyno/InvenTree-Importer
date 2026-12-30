@@ -1,5 +1,6 @@
 import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { recordScope } from '@invimport/contracts'
+import { observedCompanyLabel } from '#/records/company-choices'
 import { companiesFor, partName, referenceTo } from '#/records/model'
 import { Small } from '#/components/ui'
 import { ChoicePicker } from '#/forms'
@@ -36,7 +37,7 @@ export function CompanyEditor({ batch, role, pk, save, disabled, report }: Props
         clearable
         noun={`${role}s`}
         placeholder={`Choose an observed ${role}…`}
-        choices={options.map((item) => ({ value: item.id, label: item.label }))}
+        choices={options.map((item) => ({ value: item.id, label: observedCompanyLabel(item) }))}
         value={draft.choice}
         disabled={disabled || busy}
         onChange={(choice) => setDraft(choice ? { choice, parts: seen } : { choice })}

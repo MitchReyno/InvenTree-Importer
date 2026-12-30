@@ -148,7 +148,7 @@ function world({ lead = false, batch = {} as object } = {}) {
       },
       // `selectReliesOnMovedOutcome`
       {
-        match: 'WITH RECURSIVE relied(id)',
+        match: 'WITH RECURSIVE rests(root, id)',
         reply: ([ids]) => [{ moved: (ids as unknown[]).some((id) => state.moved.includes(id)) }],
       },
       // `selectFailingProposals`

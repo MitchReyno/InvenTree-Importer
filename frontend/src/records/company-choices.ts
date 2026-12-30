@@ -1,6 +1,6 @@
 import {
+  companiesNamed,
   isDraftReference,
-  referenceKey,
   supplierDraft,
   supplierDrafts,
   type CapturePartSpecDto,
@@ -20,6 +20,10 @@ export function companyChoiceValue(company: CompanyReference | null) {
   }
   return isDraftReference(company) ? `draft:${company.draft_id}` : company.observation_id
 }
+
+/** A read company as a picker lists it: two can share a name. */
+export const observedCompanyLabel = ({ label, pk }: { label: string; pk: string }) =>
+  `${label} (#${pk})`
 
 /** The batch's new companies for a role. */
 function draftedCompanies(
@@ -50,11 +54,12 @@ export function companyChoices(
   return [
     ...companiesFor(batch, role).map((item) => ({
       value: item.id,
-      label: item.label,
+      label: observedCompanyLabel(item),
       company: referenceTo(item),
     })),
     ...draftedCompanies(batch, role).map(({ name, company }) => ({
       value: companyChoiceValue(company),
+      // TODO(#1627): two new companies of one name look the same.
       label: `${name} (new)`,
       company,
     })),
@@ -76,9 +81,21 @@ export function companyIdentity(
   return { name: draft?.kind === 'manufacturer' ? draft.value.name : null }
 }
 
-/** The one company of that name, or undefined when none or several have it. */
-export function companyNamed(choices: readonly CompanyChoice[], name: string | undefined) {
-  const named = choices.filter(({ label }) => label === name || label === `${name} (new)`)
-  const companies = new Set(named.map(({ company }) => referenceKey(company)))
-  return name !== undefined && companies.size === 1 ? named.at(-1)?.company : undefined
+/** The companies a Part can name in a role that have a name, in any case, as the server finds them. */
+export function companiesOfName(
+  batch: CaptureSnapshotDto,
+  role: 'manufacturer' | 'supplier',
+  name: string,
+): CompanyReference[] {
+  const read = companiesFor(batch, role)
+  const key = name.trim().toLowerCase()
+  return [
+    ...companiesNamed(batch, role, name).flatMap(({ pk }) => {
+      const latest = read.findLast((item) => item.pk === pk)
+      return latest ? [referenceTo(latest)] : []
+    }),
+    ...draftedCompanies(batch, role)
+      .filter((item) => item.name.trim().toLowerCase() === key)
+      .map(({ company }) => company),
+  ]
 }

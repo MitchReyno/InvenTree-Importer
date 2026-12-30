@@ -493,7 +493,7 @@
         {
           "file": "src/agents/settings.repository.ts",
           "function": "updateSettings",
-          "fingerprint": "c63b719c369074f5",
+          "fingerprint": "a590f0169ab9ec2e",
           "count": 1
         },
         {
@@ -1134,7 +1134,7 @@
         "owner": "processing",
         "file": "src/processing/inputs.repository.ts",
         "name": "citedBy",
-        "fingerprint": "c7cf37cdc28ea11b"
+        "fingerprint": "fdf5cf8fd97c46e9"
       },
       "constants": [],
       "consumers": [
@@ -1151,7 +1151,7 @@
         "owner": "processing",
         "file": "src/processing/inputs.repository.ts",
         "name": "failingSql",
-        "fingerprint": "522b0607cf2571ec"
+        "fingerprint": "14fdf12887a5b3b5"
       },
       "constants": [],
       "consumers": [
@@ -1221,13 +1221,36 @@
         {
           "file": "src/processing/inputs.repository.ts",
           "function": "failingSql",
-          "fingerprint": "379170cbaff53d09",
+          "fingerprint": "caa7404b19eeaf21",
           "count": 1
         },
         {
           "file": "src/processing/inputs.repository.ts",
           "function": "insertIdentityBasis",
           "fingerprint": "f23729c03bcdc02e",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "producer": {
+        "owner": "processing",
+        "file": "src/processing/inputs.repository.ts",
+        "name": "pastSetSql",
+        "fingerprint": "b22017aba3116063"
+      },
+      "constants": [],
+      "consumers": [
+        {
+          "file": "src/processing/inputs.repository.ts",
+          "function": "selectProposalsOnPastSets",
+          "fingerprint": "9a430ea30296dcf2",
+          "count": 1
+        },
+        {
+          "file": "src/processing/inputs.repository.ts",
+          "function": "failingSql",
+          "fingerprint": "caa7404b19eeaf21",
           "count": 1
         }
       ]
@@ -1279,7 +1302,7 @@
         {
           "file": "src/processing/inputs.repository.ts",
           "function": "failingSql",
-          "fingerprint": "379170cbaff53d09",
+          "fingerprint": "caa7404b19eeaf21",
           "count": 1
         }
       ]
@@ -1474,7 +1497,7 @@
         "owner": "processing/match",
         "file": "src/processing/match/match.repository.ts",
         "name": "movedOutcomeSql",
-        "fingerprint": "6d684b58a237bee8"
+        "fingerprint": "0c5666b485c39c65"
       },
       "constants": [],
       "consumers": [
@@ -1505,6 +1528,152 @@
           "file": "src/processing/match/match.repository.ts",
           "function": "driftedLots",
           "fingerprint": "7e0c212490d7602d",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "producer": {
+        "owner": "processing",
+        "file": "src/processing/proposal-links.repository.ts",
+        "name": "builtOnSql",
+        "fingerprint": "12a0f8eb58c923b0"
+      },
+      "constants": [],
+      "consumers": [
+        {
+          "file": "src/processing/attempts/attempt-currentness.repository.ts",
+          "function": "selectProposalsBuiltOn",
+          "fingerprint": "44634d10c889f07d",
+          "count": 1
+        },
+        {
+          "file": "src/processing/attempts/attempts.repository.ts",
+          "function": "selectProposalsMovedOnMatch",
+          "fingerprint": "44634d10c889f07d",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "producer": {
+        "owner": "processing",
+        "file": "src/processing/proposal-links.repository.ts",
+        "name": "namesSql",
+        "fingerprint": "064d8d394286a541"
+      },
+      "constants": [],
+      "consumers": [
+        {
+          "file": "src/processing/attempts/attempt-currentness.repository.ts",
+          "function": "selectProposalsCitingProposals",
+          "fingerprint": "1f981515744bed9b",
+          "count": 1
+        },
+        {
+          "file": "src/processing/attempts/attempt-currentness.repository.ts",
+          "function": "selectProposalsCitingEvidence",
+          "fingerprint": "747e9d89ec028202",
+          "count": 1
+        },
+        {
+          "file": "src/processing/attempts/attempt-currentness.repository.ts",
+          "function": "selectProposalsOnObservations",
+          "fingerprint": "8e68e147a707a0dd",
+          "count": 1
+        },
+        {
+          "file": "src/processing/attempts/attempt-currentness.repository.ts",
+          "function": "selectProposalsCitingObservation",
+          "fingerprint": "d342e2e6f0968842",
+          "count": 1
+        },
+        {
+          "file": "src/processing/attempts/attempt-state.repository.ts",
+          "function": "selectProposalsOnObservationSet",
+          "fingerprint": "210b40901455a358",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "producer": {
+        "owner": "processing",
+        "file": "src/processing/proposal-links.repository.ts",
+        "name": "notStaleSql",
+        "fingerprint": "f864e22b6318d0a6"
+      },
+      "constants": [],
+      "consumers": [
+        {
+          "file": "src/processing/attempts/attempt-currentness.repository.ts",
+          "function": "selectProposalsOnFields",
+          "fingerprint": "1837965cdff4b7ac",
+          "count": 1
+        },
+        {
+          "file": "src/processing/attempts/attempt-currentness.repository.ts",
+          "function": "selectProposalsCitingProposals",
+          "fingerprint": "1f981515744bed9b",
+          "count": 1
+        },
+        {
+          "file": "src/processing/attempts/attempt-currentness.repository.ts",
+          "function": "selectProposalsCitingEvidence",
+          "fingerprint": "747e9d89ec028202",
+          "count": 1
+        },
+        {
+          "file": "src/processing/attempts/attempt-currentness.repository.ts",
+          "function": "selectProposalsOnObservations",
+          "fingerprint": "8e68e147a707a0dd",
+          "count": 1
+        },
+        {
+          "file": "src/processing/attempts/attempt-currentness.repository.ts",
+          "function": "selectProposalsCitingObservation",
+          "fingerprint": "d342e2e6f0968842",
+          "count": 1
+        },
+        {
+          "file": "src/processing/attempts/attempt-currentness.repository.ts",
+          "function": "selectStableLotIdentity",
+          "fingerprint": "eb13b4b765a9ea00",
+          "count": 1
+        },
+        {
+          "file": "src/processing/attempts/attempt-state.repository.ts",
+          "function": "selectProposalsOnObservationSet",
+          "fingerprint": "210b40901455a358",
+          "count": 1
+        },
+        {
+          "file": "src/processing/proposal-links.repository.ts",
+          "function": "builtOnSql",
+          "fingerprint": "3f1f47051de3ca77",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "producer": {
+        "owner": "processing",
+        "file": "src/processing/proposal-links.repository.ts",
+        "name": "restsOnSql",
+        "fingerprint": "a6ca065b8c17d64b"
+      },
+      "constants": [],
+      "consumers": [
+        {
+          "file": "src/processing/inputs.repository.ts",
+          "function": "failingSql",
+          "fingerprint": "caa7404b19eeaf21",
+          "count": 1
+        },
+        {
+          "file": "src/processing/match/match.repository.ts",
+          "function": "movedOutcomeSql",
+          "fingerprint": "b8fbeaac3a1dd26c",
           "count": 1
         }
       ]
@@ -2449,7 +2618,7 @@
     },
     {
       "file": "src/processing/attempts/attempt-currentness.repository.ts",
-      "fingerprint": "44a0d842cc621456",
+      "fingerprint": "d342e2e6f0968842",
       "count": 1,
       "access": "read",
       "tables": {
@@ -2458,14 +2627,13 @@
         "processing_attempt_lot": "processing",
         "processing_job": "processing",
         "processing_lot_group": "processing",
-        "processing_proposal": "processing",
-        "processing_proposal_stale": "processing"
+        "processing_proposal": "processing"
       },
       "reason": "Reads the unstale proposals in the lot's batch that cite an observation, finding the batch through Capture's lot, so the observation leaving the lot stales them and tells their sessions."
     },
     {
       "file": "src/processing/attempts/attempt-currentness.repository.ts",
-      "fingerprint": "650fd9f061a6e043",
+      "fingerprint": "eb13b4b765a9ea00",
       "count": 1,
       "access": "read",
       "tables": {
@@ -2474,7 +2642,7 @@
         "processing_job": "processing",
         "processing_message": "processing",
         "processing_proposal": "processing",
-        "processing_proposal_stale": "processing"
+        "processing_proposal_link": "processing"
       },
       "reason": "Reads the lead's latest unstale identity proposal for a lot that relies on the lot's current observation-set version, compared with Capture's lot in one snapshot."
     },
@@ -2557,7 +2725,7 @@
     },
     {
       "file": "src/processing/attempts/attempt-state.repository.ts",
-      "fingerprint": "302c8c503b274fd1",
+      "fingerprint": "210b40901455a358",
       "count": 1,
       "access": "read",
       "tables": {
@@ -2566,8 +2734,7 @@
         "processing_attempt_lot": "processing",
         "processing_job": "processing",
         "processing_lot_group": "processing",
-        "processing_proposal": "processing",
-        "processing_proposal_stale": "processing"
+        "processing_proposal": "processing"
       },
       "reason": "Reads the unstale proposals in the lot's batch that rely on its observation set, finding the batch through Capture's lot, so a regrouped lot stales them."
     },
@@ -2670,17 +2837,15 @@
     },
     {
       "file": "src/processing/attempts/attempts.repository.ts",
-      "fingerprint": "ed7708accec86f98",
+      "fingerprint": "5a63fc9ee627027b",
       "count": 1,
       "access": "read",
       "tables": {
         "capture_lot": "capture",
         "capture_lot_evidence_observation": "capture",
         "capture_selection": "capture",
-        "processing_attempt": "processing",
         "processing_match": "processing/match",
         "processing_match_own_part": "processing/match",
-        "processing_proposal": "processing",
         "processing_proposal_match": "processing"
       },
       "reason": "Reads the batch's proposals published under a Match outcome, identity revision or Capture binding their lot has moved on from, with everything built on them, in one snapshot."
@@ -2733,18 +2898,6 @@
     },
     {
       "file": "src/processing/inputs.repository.ts",
-      "fingerprint": "9b27ccb4d036e46f",
-      "count": 1,
-      "access": "read",
-      "tables": {
-        "capture_lot": "capture",
-        "processing_identity_basis": "processing",
-        "processing_proposal": "processing"
-      },
-      "reason": "Reads which outputs without a kept basis cite a lot's observation set at a version the lot has moved on from, so the brief withholds what it can't check against deleted evidence."
-    },
-    {
-      "file": "src/processing/inputs.repository.ts",
       "fingerprint": "5d3816f00e04385d",
       "count": 1,
       "access": "read",
@@ -2766,13 +2919,14 @@
     },
     {
       "file": "src/processing/inputs.repository.ts",
-      "fingerprint": "cf94550ddf7c962d",
+      "fingerprint": "0e9985999fb3ff5d",
       "count": 1,
       "access": "read",
       "tables": {
         "capture_lot_evidence_observation": "capture",
         "processing_identity_basis": "processing",
         "processing_proposal": "processing",
+        "processing_proposal_link": "processing",
         "processing_proposal_stale": "processing"
       },
       "reason": "Finds the stale outputs resting on a removed observation through a set of observations, as the lot has it now or an identity kept it, so a brief withholds them in one read of the same snapshot."

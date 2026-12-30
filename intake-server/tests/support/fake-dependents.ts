@@ -83,22 +83,21 @@ export function fakeDependents(
       reply: () => [OWNER],
     },
     // `selectProposalsCitingProposals`
-    { match: 'unnest($2::uuid[]) AS stale(id)', reply: ([, ids]) => resting(ids) },
-    // `selectProposalsOnFields`: those on the subject's fields, and those directly on them
+    { match: "named.kind='proposal'", reply: ([, ids]) => resting(ids) },
+    // `selectProposalsOnFields`
     {
-      match: 'WITH direct AS',
+      match: '?| (CASE',
       reply: ([, subject, fields], text) => {
         const factsQuantity = !text.includes("- 'quantity'")
-        const direct = current().filter(
-          (proposal) =>
-            (lotOf(proposal.by) ?? proposal.about) === subject &&
-            reliedFields(proposal, factsQuantity).some((field) =>
-              (fields as unknown[]).includes(field),
-            ),
-        )
-        const found = direct.map(({ by, id }) => ({ id, lineage: by }))
-        const known = direct.map(({ id }) => id)
-        return [...found, ...resting(known).filter(({ id }) => !known.includes(id))]
+        return current()
+          .filter(
+            (proposal) =>
+              (lotOf(proposal.by) ?? proposal.about) === subject &&
+              reliedFields(proposal, factsQuantity).some((field) =>
+                (fields as unknown[]).includes(field),
+              ),
+          )
+          .map(({ by, id }) => ({ id, lineage: by }))
       },
     },
     // `selectReliedValues`
@@ -121,7 +120,7 @@ export function fakeDependents(
     },
     // `selectProposalsOnObservations`: no identity where it stands
     {
-      match: 'unnest($2::text[]) AS altered(id)',
+      match: '$2::text[]::uuid[]',
       reply: ([, ids, identityStands]) =>
         resting(ids).filter(({ id }) => {
           const { kind = '' } = proposals.find((proposal) => proposal.id === id)!
@@ -130,8 +129,11 @@ export function fakeDependents(
         }),
     },
     // `selectProposalsCitingObservation` and `selectProposalsCitingEvidence`
-    { match: "'evidence_observation_id',$1::text", reply: ([id]) => resting([id]) },
-    { match: 'cited.source->>', reply: ([, , observations]) => resting(observations) },
+    {
+      match: "named.kind='evidence_observation' AND named.source_id=ANY(ARRAY[$1",
+      reply: ([id]) => resting([id]),
+    },
+    { match: '$3::text[]::uuid[]', reply: ([, , observations]) => resting(observations) },
     // `selectEvidenceSourceIds`: every observation is on the one photo
     {
       match: 'AS observations,',

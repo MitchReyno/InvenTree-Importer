@@ -121,13 +121,13 @@ Common gates for every delivery PR: `pnpm test`, `pnpm lint:readability`, `pnpm 
 
 - Spec obligations: the `shared-vm-execution` "Status reads never change the guest" delta ("Older image after an upgrade"); the PR-D checks in the design's "Unaffected hits".
 
-- Wipe: older guest credential stores; the operator signs in again after `pnpm vm:setup` (PR body).
+- Wipe: none in the database. A guest whose credentials were never moved into versioned stores needs a new sign-in after `pnpm vm:setup` (PR body); one already imported keeps it.
 
-- [ ] 4.1 Derive; confirm BI-040 task 11.1 is done.
+- [x] 4.1 Derive; confirm BI-040 task 11.1 is done.
 
-- [ ] 4.2 RED: a store from an older image is opened as a fresh store, not imported.
+- [x] 4.2 RED: a store from an older image is opened as a fresh store, not imported.
 
-- [ ] 4.3 Remove import, rollback and the columns with their grants and migration.
+- [x] 4.3 Remove import, rollback and the columns with their grants and migration.
 
 - [ ] 4.4 Run the common gates and the files the derivation names.
 

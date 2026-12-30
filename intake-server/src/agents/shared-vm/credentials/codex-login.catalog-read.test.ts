@@ -41,7 +41,6 @@ describe('shared-vm-codex-catalog', async () => {
     const versionId = await store.create(async (home) => writeFile(join(home, 'auth.json'), '{}'), {
       checked: 'provider',
       modelCount: null,
-      contentHash: 'signed-in',
     })
     await store.setDefault(versionId)
     return versionId

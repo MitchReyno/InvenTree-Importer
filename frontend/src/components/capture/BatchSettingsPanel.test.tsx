@@ -639,7 +639,7 @@ test('a supplier refused for a manufacturer draft’s name says which draft and 
   await settle()
   const status = within(panel).getByText(/^Batch settings: Not saved/)
   expect(status).toHaveTextContent(
-    'Northbay Crystal is already a new manufacturer in Review, and InvenTree keeps one company per name. Use one company for both, or rename this supplier.',
+    'Northbay Crystal is already a new manufacturer in Review, and a batch’s new suppliers and manufacturers can’t share a name. Use one company for both, or rename this supplier.',
   )
   await user.clear(within(panel).getByLabelText('Supplier name'))
   await user.type(within(panel).getByLabelText('Supplier name'), 'Northbay Supply')

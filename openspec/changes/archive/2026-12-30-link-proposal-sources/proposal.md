@@ -6,12 +6,12 @@ A proposal keeps what it relies on and cites inside its sealed value. Every quer
 
 After this change a proposal's links are written to one table when it is published, by one TypeScript function. Every query reads that table. What reads as current, stale or provisional does not change.
 
-Planned fix for [#1218](https://github.com/MitchReyno/InvenTree-Importer/issues/1218).
+Fixed [#1218](https://github.com/MitchReyno/InvenTree-Importer/issues/1218).
 
 ## Change identity and linked items
 
 - Canonical change name: `link-proposal-sources`.
-- Related changes: [`bi-072-notify-sessions-of-overrides`](../archive/2026-12-29-bi-072-notify-sessions-of-overrides/proposal.md) added the per-value reliance this change leaves where it is. [`revalidate-stale-lots-in-session`](../revalidate-stale-lots-in-session/proposal.md) adds readers of the same links. [`bi-073-read-proposals-per-lot`](../bi-073-read-proposals-per-lot/README.md) changes how values are read, not what they rest on.
+- Related changes: [`bi-072-notify-sessions-of-overrides`](../2026-12-29-bi-072-notify-sessions-of-overrides/proposal.md) added the per-value reliance this change leaves where it is. [`revalidate-stale-lots-in-session`](../../revalidate-stale-lots-in-session/proposal.md) adds readers of the same links. [`bi-073-read-proposals-per-lot`](../../bi-073-read-proposals-per-lot/README.md) changes how values are read, not what they rest on.
 
 ## Current behavior and evidence
 
@@ -58,7 +58,7 @@ None. `skip_specs: true`: no requirement changes, because every read gives the s
 ## Impact and dependencies
 
 - `intake-server`: one migration, one table and its grants, and the queries above. No route, contract or frontend change.
-- **Development batches must be wiped before the migration.** Proposals published earlier have no links, and would wrongly read as resting on nothing. The migration refuses to run while any proposal exists, as `0111` does for earlier inputs. No batch counts as real yet, so nothing is backfilled ([AGENTS.md](../../../AGENTS.md#database-contents)). Configuration is kept.
+- **Development batches must be wiped before the migration.** Proposals published earlier have no links, and would wrongly read as resting on nothing. The migration refuses to run while any proposal exists, as `0111` does for earlier inputs. No batch counts as real yet, so nothing is backfilled ([AGENTS.md](../../../../AGENTS.md#database-contents)). Configuration is kept.
 
 ## Open decisions and assumptions
 
