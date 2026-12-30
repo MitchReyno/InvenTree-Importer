@@ -10,7 +10,6 @@ import { createServerQueryClient } from '#/queries/client'
 import { serverQueryKey, type ServerScope } from '#/queries/scope'
 import type { ProcessingClient } from '#/processing/types'
 import { useState, useSyncExternalStore } from 'react'
-import { createDrawerRestore, type DrawerRestoreStore } from '#/processing/drawer-restore'
 import { attemptHeader, history as sessionHistory } from './session-history'
 
 /** A session waiting on the operator, with nothing in its history yet. */
@@ -187,38 +186,19 @@ function subscribeHash(listener: () => void) {
   return () => removeEventListener('hashchange', listener)
 }
 
-/**
- * Stands in for Batch: Processing remounts on every save, keyed as Batch keys it, and reads its
- * session link from the URL; the drawer restore store lives above that key.
- */
-/** How the harness's reload behaves; a failed reload in Batch leaves Processing mounted. */
-type ReloadControl = { remount: boolean }
-
-function RemountingWorkspace({
+/** Stands in for Batch, which reads the session link from the URL and shows one tab at a time. */
+function TabbedWorkspace({
   client,
   dirty,
   pinnedQuestionId,
-  reload,
-  drawerRestore,
 }: {
   client: ProcessingClient
   dirty: (value: boolean) => void
   pinnedQuestionId?: string
-  reload: ReloadControl
-  drawerRestore: DrawerRestoreStore
 }) {
-  const [reset, setReset] = useState(0)
   const [shown, setShown] = useState(true)
   const hash = useSyncExternalStore(subscribeHash, () => location.hash)
   const sessionId = new URLSearchParams(hash.split('?')[1] ?? '').get('session')
-
-  // As Batch's reload: only a reload that re-keys Processing carries the drawer across.
-  async function onSaved() {
-    if (reload.remount) {
-      drawerRestore.carry()
-      setReset((count) => count + 1)
-    }
-  }
 
   return (
     <>
@@ -228,7 +208,6 @@ function RemountingWorkspace({
       </button>
       {shown && (
         <ProcessingWorkspace
-          key={`${batch.id}:${batch.revision}:${reset}`}
           batch={batch}
           client={client}
           view="research"
@@ -236,8 +215,7 @@ function RemountingWorkspace({
           questionId={pinnedQuestionId}
           navigate={vi.fn()}
           onDirtyChange={dirty}
-          onSaved={onSaved}
-          drawerRestore={drawerRestore}
+          onSaved={async () => undefined}
         />
       )}
     </>
@@ -266,26 +244,15 @@ export function mountSessionDrawer(
     queries: { ...cache.getDefaultOptions().queries, networkMode: 'online' },
   })
   const dirty = vi.fn()
-  const reload: ReloadControl = { remount: true }
-  // Batch's store, above Processing's key; a test can reload from another tab through it.
-  const drawerRestore = createDrawerRestore()
   render(
     <ServerStateProvider scope={scope} client={cache}>
-      <RemountingWorkspace
-        client={client}
-        dirty={dirty}
-        pinnedQuestionId={pinnedQuestionId}
-        reload={reload}
-        drawerRestore={drawerRestore}
-      />
+      <TabbedWorkspace client={client} dirty={dirty} pinnedQuestionId={pinnedQuestionId} />
     </ServerStateProvider>,
   )
   return {
     client,
     cache,
     dirty,
-    reload,
-    drawerRestore,
     key: serverQueryKey(scope, 'processing', batchId),
   }
 }

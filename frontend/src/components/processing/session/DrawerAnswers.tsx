@@ -28,7 +28,7 @@ type Props = {
   /** Answering is unavailable for every form, such as while commands wait for a read. */
   disabled: boolean
   readOnly: boolean
-  /** An answer is saving, which reloads Processing and changes the capture revision. */
+  /** An answer is saving, which changes the capture revision. */
   saving: boolean
   isDirty: (questionId: string) => boolean
   /** Another answer form, in the drawer or on the page, has an unsaved draft. */
@@ -37,8 +37,6 @@ type Props = {
   reportFor: (questionId: string) => (dirty: boolean) => void
   /** Where a question without a form yet goes, such as its link to the step page. */
   fallback: (question: ProcessingQuestionDto) => ReactNode
-  /** An answer saved just before Processing remounted: focus the next question once it shows. */
-  focusNext?: boolean
   /** The latest Processing read failed or is paused. */
   readFailed?: boolean
 }
@@ -91,22 +89,16 @@ export function DrawerAnswers(props: Props) {
     answer,
     reportFor,
     fallback,
-    focusNext = false,
     readFailed = false,
   } = props
   const [pins, setPins] = useState<Readonly<Record<string, Pin>>>({})
   const container = useRef<HTMLDivElement>(null)
-  const answered = useRef(focusNext)
-  // Where focus was when the move was promised; the move is skipped if the operator moves it.
+  // The question whose answer promised a move of focus.
+  const answered = useRef<string | null>(null)
+  const [, setMoves] = useState(0)
+  // Where focus was at Send; the move is skipped if the operator moves it while that saves.
   const promisedFrom = useRef<Element | null>(null)
 
-  // On a remount, ModalFrame places the drawer's initial focus as its surface attaches, before
-  // this Effect runs, so focus has settled where its opening put it.
-  useEffect(() => {
-    if (focusNext) {
-      promisedFrom.current = document.activeElement
-    }
-  }, [focusNext])
   const current = nextPins(pins, props)
   if (current !== pins) {
     setPins(current)
@@ -118,14 +110,16 @@ export function DrawerAnswers(props: Props) {
   useEffect(() => {
     // A failed read gives up the move: by the time it recovers, the operator may be elsewhere.
     if (readFailed) {
-      answered.current = false
+      answered.current = null
     }
-    // Waits while an open question has no form yet, such as before a remount's fresh read.
-    const waiting = questions.some((question) => current[question.id] === undefined)
-    if (!answered.current || waiting) {
+    // Waits while the answered form has still to leave, or an open question has no form yet.
+    const waiting = questions.some(
+      (question) => question.id === answered.current || current[question.id] === undefined,
+    )
+    if (answered.current === null || waiting) {
       return
     }
-    answered.current = false
+    answered.current = null
     const dialog = container.current?.closest<HTMLElement>(OPEN_MODAL_SELECTOR)
     const headingId = dialog?.getAttribute('aria-labelledby')
     const heading = headingId ? document.getElementById(headingId) : null
@@ -143,9 +137,11 @@ export function DrawerAnswers(props: Props) {
   })
 
   async function answerAndMoveOn(questionId: string, input: ProcessingAnswerDto, key: string) {
-    await answer(questionId, input, key)
     promisedFrom.current = document.activeElement
-    answered.current = true
+    await answer(questionId, input, key)
+    answered.current = questionId
+    // The reads may all have rendered already, so the move is given a render of its own.
+    setMoves((count) => count + 1)
   }
 
   function form(id: string, pin: Pin) {
@@ -172,10 +168,10 @@ export function DrawerAnswers(props: Props) {
           disabled={disabled || saving || blocked}
           blockedReason={
             blocked
-              ? 'Save or discard the other answer first; saving it reloads Processing.'
+              ? 'Save or discard the other answer first; saving it updates the batch.'
               : undefined
           }
-          // Another answer saving reloads Processing, so the rest wait without edits.
+          // Another answer saving moves the batch on, so the rest wait without edits.
           readOnly={readOnly || saving}
           answer={answerAndMoveOn}
           onDirtyChange={reportFor(id)}
@@ -205,7 +201,7 @@ export function DrawerAnswers(props: Props) {
 }
 
 /**
- * Focus is somewhere the operator put it since the move was promised: not where it was, and not
+ * Focus is somewhere the operator put it since the answer was sent: not where it was, and not
  * on the page, the drawer or its title, where a removed form or the drawer opening leaves it.
  */
 function operatorMovedFocus(from: Element | null, dialog: Element | null, heading: Element | null) {

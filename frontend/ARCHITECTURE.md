@@ -37,7 +37,7 @@ Loopback reads attempt even when browser connectivity reports offline. Existing 
 Scope replacement cancels and clears the previous private cache and drops that scope's waiting snapshot writes; the next scope deletes its stored snapshots (below).
 `useServerScope()` and `serverQueryKey(scope, ...resourceIds)` provide the shared seam for additional readers.
 
-Cache data is an observation, never edit or command authority. `Batch` keeps an accepted snapshot, which every edit names. It takes a newer one only with nothing unsaved and no command unanswered, and never on Changes. Processing shows the newest over a draft without remounting, so a form there must follow new values while untouched.
+Cache data is an observation, never edit or command authority. `Batch` keeps an accepted snapshot, which every edit names. It takes a newer one only with nothing unsaved and no command unanswered, and never on Changes. Processing shows the newest over a draft and remounts only when the operator discards from the batch, so a form there must follow new values while untouched and clear itself once saved.
 React Hook Form drafts, dirty navigation, pinned preparation identity, review selection, last preview and payload-bound delivery intents remain outside the cache.
 Repeated reads cannot reset them. A cached manual preview stays disabled until the mounted observer verifies a read; failed or paused reads retain history while disabling freshness-sensitive commands.
 Confirmed commands and subsequent failed status reads have separate outcomes.
@@ -115,7 +115,7 @@ The [Processing workspace](../openspec/specs/processing-workspace/spec.md) reads
 Session activity and answers may arrive while editing. Pin the question and capture revision, retain failed input and distinguish a saved answer from delivery or acknowledgement.
 Read the [session contract](../openspec/specs/processing-agent-sessions/spec.md) before changing chat, replacement, pause or instruction delivery. A cancelled attempt can still occupy capacity.
 
-Keep [question standing](src/processing/question-standing.ts) with the mounted draft. Preserve a draft answered elsewhere but block submission. Keep confirmed answers above remounts until the read catches up. Block sibling saves that would reload another unsaved answer or instruction.
+Keep [question standing](src/processing/question-standing.ts) with the mounted draft. Preserve a draft answered elsewhere but block submission. Keep confirmed answers above the tab until the read catches up. Block sibling saves that would leave another unsaved answer or instruction on an older batch.
 For [image selection](src/processing/images-review.ts), use the reviewed media revision. Never substitute a newer poll. On conflict preserve choices for review. Retry uncertain delivery exactly and never replace newer data with an older replayed receipt.
 
 ## Agent settings and sessions

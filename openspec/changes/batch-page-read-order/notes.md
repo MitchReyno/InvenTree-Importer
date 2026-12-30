@@ -4,7 +4,7 @@ PR-A decides in one place when the batch page takes, shows or holds back a newer
 
 ## Changes to the plan
 
-None.
+- **2026-12-30, after round 2:** Processing's remount goes altogether, and Capture's instructions move to their own pull request ([#1676](https://github.com/MitchReyno/InvenTree-Importer/issues/1676), Pre-existing). Round 2 below says why.
 
 ## Unexpected challenges
 
@@ -50,3 +50,51 @@ CI's planning check also failed: the change's `type` and `decision` named values
 - **Readers of the recovery** (`retrySavedValues`): the timer, Try now, Discard my changes and a refused answer. Each now leaves the taking to the rule.
 - **Extra reads:** the tests check that none follows once a read works.
 - **A first review that fails on Review's lots** showed two banners. An existing test caught it; the page's own shows alone.
+
+### Review round 2 (Codex gpt-6.3-astra, `f13cb271b`): 6 blocking, 1 not. Stopped here
+
+Two rounds in a row found the same three kinds of problem, so each now gets a rule instead of another patch. The coordinator agreed the first four rules and moved the last out.
+
+| Finding                                                                                       | Origin       | Rule                                                                                                                               |
+| --------------------------------------------------------------------------------------------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
+| A late older read reloaded Processing under a draft                                           | Introduced   | Only the operator remounts Processing                                                                                              |
+| An instruction save answered late reloaded Examine under a draft                              | Introduced   | Only the operator remounts Processing                                                                                              |
+| Processing went back to an older batch while a review loaded                                  | Introduced   | The batch on screen never goes back                                                                                                |
+| A failed read on Review or Changes stayed failed                                              | Pre-existing | One retry covers every failed read on the page                                                                                     |
+| Capture held back a change without saying so                                                  | Pre-existing | The banner follows only what is held back, or a failed read                                                                        |
+| Old instructions could be saved over newer ones while composing                               | Pre-existing | Moved to [#1676](https://github.com/MitchReyno/InvenTree-Importer/issues/1676) with round 1's partial fix, which is taken out here |
+| The simulated server took instructions on an archived batch and left a corrected lot unmarked | Introduced   | The server's transitions are mirrored                                                                                              |
+
+#### What each caller relied on the remount to reset
+
+Written before the remount was removed. A confirmed answer, an instruction save, a Match answer that moved the revision and every Examine edit remounted Processing.
+
+| State                                                              | Caller                                          | Without the remount                                                                                                                              |
+| ------------------------------------------------------------------ | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Answer draft, step, retry key and refusal                          | Answers on the page, in the drawer and in Match | `SteppedAnswerForm` clears them once its answer resolves, and only then                                                                          |
+| Page question pin                                                  | Page answer                                     | `answered_here` hides the form; it is never pinned again while confirmed                                                                         |
+| Drawer question pins                                               | Drawer answer                                   | `nextPins` drops a clean form whose question closed, and moves the others to the new revision                                                    |
+| Open drawer, its session and its link                              | Any                                             | It stays open, so the store that brought it back is removed                                                                                      |
+| Focus after an answer                                              | Page and drawer answers                         | `answerOutcomes.pendingFocus` on the page, `DrawerAnswers` in the drawer                                                                         |
+| Answered questions                                                 | Answers                                         | Confirmed answers stay in Batch's store until a read has them. Match keeps its own while it is open, since a closed match question never reopens |
+| `busy`, `saving` and the refusal banner                            | Every command                                   | Cleared when the command ends, or when the next starts                                                                                           |
+| Match's error and unconfirmed keys                                 | Match answers                                   | The error clears when an answer starts; a key stays until its send is confirmed or refused                                                       |
+| Instruction draft and error                                        | Instruction save                                | `InstructionField` clears them when its save resolves                                                                                            |
+| Reading, region, question and identity drafts                      | Examine edits                                   | Each clears its own on success and keeps it on refusal                                                                                           |
+| Identity answer opened but not changed                             | Any                                             | It goes when its question closes, so it isn't still open if the question is asked again                                                          |
+| Navigation guard                                                   | Instruction and reading saves                   | Held until the save resolves: `InstructionField` counts its save, and a photo keeps its accepted readings while one is unsaved                   |
+| "Load current values" after a refusal                              | Examine's question forms                        | The operator asked, so the newest batch is accepted and the draft stays                                                                          |
+| Chosen lots and the queue key                                      | Queue work                                      | The choice stays; retired lots aren't sent, and the key follows the revision                                                                     |
+| Examine's lens, open editor and longer list, session pages, scroll | Any                                             | They stay, where the remount used to lose them                                                                                                   |
+
+### Impact check and adversarial pass before round 3
+
+- **Every way Processing can unmount a form** (`git grep` for `key=`, `setReset` and `readAfterSave` in `Batch.tsx`, and for conditional forms under `components/processing`). Only the discard raises Processing's key. A pinned question, a held photo or lot, a drawer form and a Match form each stay while they hold a draft.
+- **A reload that lands on another tab.** It remounts nothing there. With a draft open it isn't taken either, since the draft's save would then name values its form never showed.
+- **The drawer's move of focus** was judged from when the save finished. Without the remount that took focus from an operator who had moved on meanwhile. It is now judged from Send. An existing test, once it no longer waited for a remount, caught it.
+- **An earlier problem** was cleared by any answer's reload. `clearProblemOnce` now does so for every read after a save and every retry, once nothing is unsaved.
+- **After a saved correction** Examine's editor stays open, where the remount closed it. Several readings of one photo are often corrected together, and Save turning off shows it was saved.
+- **Each rule was taken out in turn**: the key, the saves, the instruction save, the cross-tab check, the guard, the last batch shown, the retry and the banner. A scenario fails for each. "Load current values" is covered only by the identity answer's sequence test, which models the batch around it.
+- **The random orders** now ask and answer questions on the page and in the drawer. They found no fault there. A run costs more, so CI's count goes from 40 seeds to 24.
+- **The identity answer's random orders**, with the remount taken out of the batch they model, failed at seed 8. An answer opened and left as it was stayed open through its question closing and being asked again. It now goes with the question.
+- **A draft begun after the discard was pressed**, while its read is on the way, was dropped (Pre-existing). Only a draft there when it was pressed is.

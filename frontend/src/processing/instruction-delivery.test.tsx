@@ -24,7 +24,7 @@ let deliver: (() => Promise<void>) | undefined
 
 let leave: () => void = () => undefined
 
-/** Processing's read, remounted as an instruction save's reload remounts it. */
+/** Processing's read, unmounted while another tab is open. */
 function ProcessingRead({ read }: { read: () => Promise<string> }) {
   useFreshRead({ queryKey: key, queryFn: read })
   return null

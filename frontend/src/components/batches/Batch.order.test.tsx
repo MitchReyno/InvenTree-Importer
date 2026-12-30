@@ -2,7 +2,7 @@ import { act, fireEvent, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { deferred } from '#/test/deferred'
 import { a } from '#/test/operator-review'
-import { liveBatchServer, openLiveBatch, ROUND, settle } from '#/test/live-batch'
+import { LEAD, liveBatchServer, openLiveBatch, ROUND, settle } from '#/test/live-batch'
 
 beforeEach(() => {
   vi.useFakeTimers()
@@ -333,19 +333,205 @@ test('Changes keeps the round shown when Capture recovers at a newer batch', asy
   expect(elsewhere()).not.toEqual([])
 })
 
-test('Capture holds the instructions until the saved text of a newer batch is read', async () => {
-  const { server } = await open('capture')
+/** Types over Packet A's reading on Examine, without saving it. */
+function correctReading(value: string) {
+  fireEvent.click(screen.getByRole('button', { name: 'Edit readings' }))
+  fireEvent.change(screen.getByLabelText(/^Marking 1 for .*Packet A$/), { target: { value } })
+}
 
-  const field = () => screen.getByRole('textbox', { name: 'Custom instructions' })
+test('a late read of an older batch never drops a correction begun since', async () => {
+  const { server, page } = await open('capture')
+  const field = screen.getByRole('textbox', { name: 'Custom instructions' })
+  server.hold('capture')
+  fireEvent.change(field, { target: { value: 'Count the reels' } })
+  fireEvent.blur(field)
+  await settle(3000)
+  const late = server.held('capture').length
+  expect(late).toBeGreaterThan(0)
+
+  server.hold(false)
+  await act(async () => server.agentAddsLot())
+  await settle(200)
+  await page.go('processing/examine')
+  await settle(200)
+  correctReading('99 Packet A')
+  server.landAll()
+  await settle(200)
+  expect(screen.getByLabelText(/^Marking 1 for .*Packet A$/)).toHaveValue('99 Packet A')
+  expect(screen.getAllByText(/4 lots/)[0]).toBeInTheDocument()
+})
+
+test('an instruction save holds the guard until it is answered, and drops no draft begun meanwhile', async () => {
+  const { server, page } = await open('processing/overview')
+  server.hold('save')
+  fireEvent.change(instructions(), { target: { value: 'Count the reels' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save instructions' }))
+  await settle(1000)
+  expect(instructions()).toHaveValue('Count the reels')
+  expect(page.onDirtyChange).toHaveBeenLastCalledWith(true)
+
+  // Past the guard, as a link opened from outside the app gets.
+  await page.go('processing/examine')
+  await settle(200)
+  correctReading('99 Packet A')
+  server.landAll()
+  await settle(1000)
+  expect(server.text()).toBe('Count the reels')
+  expect(screen.getByLabelText(/^Marking 1 for .*Packet A$/)).toHaveValue('99 Packet A')
+})
+
+test('Processing never goes back to an older batch while the next review is read', async () => {
+  const { server } = await open('processing/overview')
+  fireEvent.change(instructions(), { target: { value: 'Count the reels' } })
+  await act(async () => server.agentAddsLot())
+  await settle(200)
+  expect(screen.getAllByText(/4 lots/)[0]).toBeInTheDocument()
 
   server.hold('review')
-  await act(async () => server.elsewhereInstructs('Count the bags'))
+  await act(async () => server.agentAddsLot())
   await settle(200)
-  expect(field()).toHaveAttribute('readonly')
+  expect(server.held('review')).not.toEqual([])
+  expect(screen.queryAllByText(/3 lots/)).toEqual([])
+  expect(screen.getAllByText(/4 lots/)[0]).toBeInTheDocument()
 
   server.hold(false)
   server.landAll()
   await settle(200)
-  expect(field()).toHaveValue('Count the bags')
-  expect(field()).not.toHaveAttribute('readonly')
+  expect(screen.getAllByText(/5 lots/)[0]).toBeInTheDocument()
+  expect(instructions()).toHaveValue('Count the reels')
+})
+
+test('a failed first read of Review’s lots is tried again by itself', async () => {
+  const server = liveBatchServer()
+  server.hold('manual')
+  const page = openLiveBatch(server, `review/lots/${a}`)
+  await settle()
+  page.connect()
+  await settle(200)
+  while (server.held('manual').length) {
+    server.land('manual', 'fail')
+    await settle()
+  }
+  expect(screen.queryByRole('button', { name: 'Edit lot values' })).toBeNull()
+  server.hold(false)
+  await settle(6000)
+  expect(screen.getByRole('button', { name: 'Edit lot values' })).toBeEnabled()
+})
+
+test('a change held back in Capture is announced even before any review was read', async () => {
+  const server = liveBatchServer()
+  server.hold('review')
+  const page = openLiveBatch(server, 'capture')
+  await settle()
+  page.connect()
+  await settle(200)
+  fireEvent.change(screen.getByLabelText('Batch title'), { target: { value: '' } })
+  await settle(200)
+  await act(async () => server.agentAddsLot())
+  await settle(200)
+  server.hold(false)
+  server.landAll()
+  await settle(200)
+  expect(screen.getByLabelText('Batch title')).toHaveValue('')
+  expect(reviewChanged()).toHaveLength(1)
+})
+
+const question = (number: number) =>
+  screen.queryByRole('form', { name: `Session question: What is on shelf ${number}?` })
+
+function answerQuestion(number: number, text: string) {
+  const form = within(question(number)!)
+  fireEvent.change(form.getByRole('textbox', { name: 'Your answer' }), { target: { value: text } })
+  fireEvent.click(form.getByRole('button', { name: 'Send answer' }))
+}
+
+test('answering in a session drawer keeps it open and moves to the next question', async () => {
+  const { server, page } = await open(`processing/examine?session=${LEAD}`)
+  answerQuestion(1, 'Reels')
+  await settle(200)
+  expect(server.answers()).toEqual(['Reels'])
+  expect(question(1)).toBeNull()
+  expect(question(2)).toContainElement(document.activeElement as HTMLElement)
+  expect(page.onDirtyChange).toHaveBeenLastCalledWith(false)
+
+  answerQuestion(2, 'Bags')
+  await settle(200)
+  expect(server.answers()).toEqual(['Reels', 'Bags'])
+  expect(screen.getByRole('dialog')).toBeInTheDocument()
+  expect(within(screen.getByRole('dialog')).queryAllByText(/superseded/)).toEqual([])
+})
+
+test('a late answer never drops a correction begun since', async () => {
+  const { server, page } = await open(`processing/examine?session=${LEAD}`)
+  server.hold('save')
+  answerQuestion(1, 'Reels')
+  await settle(200)
+  await page.go('processing/examine')
+  await settle(200)
+  correctReading('99 Packet A')
+  server.landAll()
+  await settle(1000)
+  expect(screen.getByLabelText(/^Marking 1 for .*Packet A$/)).toHaveValue('99 Packet A')
+})
+
+test('a saved correction holds the guard until it is answered', async () => {
+  const { server, page } = await open('processing/examine')
+  correctReading('99 Packet A')
+  server.hold('save')
+  fireEvent.click(screen.getByRole('button', { name: /^Save readings for .*Packet A$/ }))
+  await settle(1000)
+  expect(server.markingOf(a)).toBe('99 Packet A')
+  expect(page.onDirtyChange).toHaveBeenLastCalledWith(true)
+  server.landAll()
+  await settle(200)
+  expect(page.onDirtyChange).toHaveBeenLastCalledWith(false)
+})
+
+test('a discard asked for in Review leaves a correction begun in Examine since, and its revision', async () => {
+  const { server, page } = await open(`review/lots/${a}`)
+  fireEvent.click(screen.getByRole('button', { name: 'Edit lot values' }))
+  fireEvent.change(screen.getByLabelText('Exact pieces'), { target: { value: '40' } })
+  await act(async () => server.agentAddsLot())
+  await settle(200)
+  const made = server.revision()
+  server.hold('capture')
+  fireEvent.click(screen.getByRole('button', { name: 'Discard local edits and load saved values' }))
+  await act(async () => server.agentAddsLot())
+  await settle(200)
+  expect(server.held('capture')).not.toEqual([])
+
+  await page.go('processing/examine')
+  await settle(200)
+  correctReading('99 Packet A')
+  server.hold(false)
+  server.landAll()
+  await settle(200)
+  expect(screen.getByLabelText(/^Marking 1 for .*Packet A$/)).toHaveValue('99 Packet A')
+  fireEvent.click(screen.getByRole('button', { name: /^Save readings for .*Packet A$/ }))
+  expect(server.clients.capture.edit).toHaveBeenLastCalledWith(
+    expect.anything(),
+    expect.objectContaining({ expected_revision: made }),
+    expect.anything(),
+  )
+})
+
+test('a discard asked for with nothing unsaved never drops a draft begun while it is read', async () => {
+  const { server, page } = await open('processing/overview')
+  server.hold('review')
+  await act(async () => server.agentAddsLot())
+  await settle(200)
+  while (server.held('review').length) {
+    server.land('review', 'fail')
+    await settle()
+  }
+  server.hold('capture')
+  fireEvent.click(screen.getByRole('button', { name: 'Discard local edits and load saved values' }))
+  await settle(200)
+  await page.go('processing/examine')
+  await settle(200)
+  correctReading('99 Packet A')
+  server.hold(false)
+  server.landAll()
+  await settle(200)
+  expect(screen.getByLabelText(/^Marking 1 for .*Packet A$/)).toHaveValue('99 Packet A')
 })

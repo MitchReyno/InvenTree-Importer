@@ -6,20 +6,13 @@ import {
 } from '#/operator/command-failure'
 import { WritesBlocked } from '#/lifecycle/write-gate'
 import { Paragraph, Banner, Button, DebugDetails, DisplayOnly, ReadState } from '#/components/ui'
-import {
-  useCallback,
-  useEffect,
-  useEffectEvent,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-} from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { serverQueryKey } from '#/queries/scope'
 import { useCachedData } from '#/queries/useCachedData'
 import { freshReads, readReplacingCancels } from '#/queries/fresh-reads'
 import { useFreshRead } from '#/queries/useFreshRead'
+import { useFailedReadRetry } from '#/queries/useFailedReadRetry'
 import type { DirtyReport, UnsavedChange } from '#/navigation/unsaved-changes'
 import { useMountSignal } from '#/lifecycle/useMountSignal'
 import { useRestoredSnapshot, useSnapshotWriter } from '#/queries/useSnapshot'
@@ -78,16 +71,12 @@ import { RecordsStage } from '#/components/review/records/RecordsStage'
 import { ReviewMapStage } from '#/components/review/ReviewMapStage'
 import { createSharperRequestStore } from '#/components/processing/ExamineView'
 import { useInstructionDelivery } from '#/processing/instruction-delivery'
-import { createDrawerRestore } from '#/processing/drawer-restore'
 import { createAnswerOutcomes } from '#/processing/answer-outcomes'
 import { createSavedStatus } from '#/processing/saved-status'
 import { useAcceptedOperatorReview } from '#/operator/useAcceptedOperatorReview'
 import { displaysRestored, RestoredTab } from './RestoredTab'
 import { TabSkeleton } from './TabSkeleton'
 import { SavedValuesNotice } from './SavedValuesNotice'
-
-/** How often saved values are read again while they can't be read. */
-const FAILED_READ_RETRY_MS = 5000
 
 /** How often one save is planned again while agents keep changing the batch. */
 const REBASES = 3
@@ -101,8 +90,6 @@ const NO_CHANGES: readonly UnsavedChange[] = []
 interface AcceptedBatch {
   batch: CaptureSnapshotDto
   shownAt: number
-  /** The revision last loaded or saved here, which remounts Processing; a followed one doesn't. */
-  loaded: string
 }
 
 /** The screen each Review and Changes route mounts until their redesigns replace them. */
@@ -155,6 +142,12 @@ export function Batch({
   const legacySubject = parsed.kind === 'route' ? parsed.legacySubject : undefined
   const processingSelected = batchRoute?.tab === 'processing' && processing !== undefined
   const stage = manualStage(batchRoute)
+  const tab = batchRoute?.tab
+  // The open tab, as a handler reads it after awaiting a read.
+  const openTab = useRef(tab)
+  useEffect(() => {
+    openTab.current = tab
+  }, [tab])
 
   // Old links move to their new routes; the navigation guard still blocks this with a dirty draft.
   const redirectTo = parsed.kind === 'redirect' ? parsed.to : null
@@ -166,13 +159,11 @@ export function Batch({
 
   // Remembered across tabs, which unmount the workspace, so bare Ready to add can return to it.
   const shownPreparation = useRef<string | null>(null)
-  // Sharper-photo requests awaiting confirmation, kept across Processing's revision remounts.
+  // Sharper-photo requests awaiting confirmation, kept across tabs in the same way.
   const sharperRequests = useMemo(createSharperRequestStore, [id])
-  // Above Processing's remount key, so a drawer open when an answer reloads comes back.
-  const drawerRestore = useMemo(createDrawerRestore, [id])
-  // Confirmed answers outlive Processing's remounts until a read shows them answered.
+  // Confirmed answers outlive a move to another tab until a read shows them answered.
   const answerOutcomes = useMemo(createAnswerOutcomes, [id])
-  // Processing's saved-but-unread status outlives the same remounts.
+  // Processing's saved-but-unread status outlives the same moves.
   const savedStatus = useMemo(createSavedStatus, [id])
   if (batchRoute?.tab === 'changes' && batchRoute.view === 'ready' && batchRoute.preparationId) {
     shownPreparation.current = batchRoute.preparationId
@@ -264,7 +255,6 @@ export function Batch({
     setAccepted({
       batch: captureQuery.data,
       shownAt: captureQuery.dataUpdatedAt,
-      loaded: captureQuery.data.revision,
     })
   }
 
@@ -279,8 +269,8 @@ export function Batch({
     }
     setAccepted((current) =>
       current && isNewer(current.batch.revision, value.revision)
-        ? { ...current, loaded: value.revision }
-        : { batch: value, shownAt, loaded: value.revision },
+        ? current
+        : { batch: value, shownAt },
     )
   }
 
@@ -350,8 +340,15 @@ export function Batch({
     unsaved: draftDirty,
     sentAt: commands.sentAt,
   })
-  // What is on screen; edits still name `batch`, the accepted one.
-  const shownBatch = (standing.shows && captureQuery.data) || batch
+  // What is on screen; edits still name `batch`, the accepted one. While Processing shows the
+  // newest, what it has shown stays until something newer can be.
+  const candidate = (standing.shows && captureQuery.data) || batch
+  const [lastShown, setLastShown] = useState<CaptureSnapshotDto | null>(null)
+  const shownBatch =
+    processingSelected && isNewer(lastShown?.revision, candidate?.revision) ? lastShown : candidate
+  if (shownBatch !== lastShown) {
+    setLastShown(shownBatch)
+  }
   useEffect(() => {
     const latest = captureQuery.data
     if (standing.adopts && latest && !dirtyNow.current) {
@@ -548,7 +545,7 @@ export function Batch({
       void queryClient.invalidateQueries({ queryKey: processingKey })
       void queryClient.invalidateQueries({ queryKey: serverQueryKey(scope, 'records', id) })
       void queryClient.invalidateQueries({ queryKey: operatorKey })
-      // The answer stays: a full reload would remount Processing and drop it.
+      // The answer stays: a remount would drop it.
       await retrySavedValues()
     }
     return false
@@ -620,47 +617,65 @@ export function Batch({
     })
   }
 
-  function adoptSavedValues(value: CaptureSnapshotDto) {
-    editIntent.current = null
-    acceptSavedBatch(value)
-    // Re-keying Processing remounts it; a drawer an answer armed comes back on that mount.
-    drawerRestore.carry()
-    setReset((revision) => revision + 1)
-    setCurrent(null)
-    setError('')
-  }
-
-  /** Loads the saved batch; true when it was read. A failure shows the saved values notice. */
-  async function reloadSavedValues() {
-    if (editPending.current) {
-      return false
-    }
-    void queryClient.invalidateQueries({ queryKey: operatorKey })
-    try {
-      adoptSavedValues(await readSavedValues(mountSignal(), { joinRunning: false }))
-      return true
-    } catch {
-      // The registry holds the failure, which shows the saved values notice.
-      return false
+  /** Drops an earlier problem once a newer batch is read with nothing left unsaved or unanswered. */
+  function clearProblemOnce(value: CaptureSnapshotDto) {
+    const free = !dirtyNow.current && !commands.inFlightNow()
+    if (free && isNewer(value.revision, shownRevision.current)) {
+      editIntent.current = null
+      setCurrent(null)
+      setError('')
     }
   }
 
   /**
+   * Reads the saved batch after a save, or when the operator asks; true when it was taken. A
+   * failure shows the saved values notice. `remount` drops the open tab's drafts, and `accept`
+   * takes the batch under them; with neither, the page takes it as it takes any read.
+   */
+  async function readAfterSave(take: 'remount' | 'accept' | 'follow') {
+    if (editPending.current) {
+      return false
+    }
+    const hadDraft = dirtyNow.current
+    void queryClient.invalidateQueries({ queryKey: operatorKey })
+    let value: CaptureSnapshotDto
+    try {
+      value = await readSavedValues(mountSignal(), { joinRunning: false })
+    } catch {
+      // The registry holds the failure, which shows the saved values notice.
+      return false
+    }
+    // A draft begun since isn't one this was asked to drop, or to take a newer batch under.
+    if (dirtyNow.current && (!hadDraft || openTab.current !== tab)) {
+      return false
+    }
+    if (take === 'follow') {
+      clearProblemOnce(value)
+      return true
+    }
+    editIntent.current = null
+    acceptSavedBatch(value)
+    // Another tab has its own page by now, so there is nothing of this one's to drop.
+    if (take === 'remount' && openTab.current === tab) {
+      setReset((count) => count + 1)
+    }
+    setCurrent(null)
+    setError('')
+    return true
+  }
+
+  const reloadSavedValues = () => readAfterSave('remount')
+
+  /**
    * Reads saved values again while they can't be read. The page takes them as it takes any read,
-   * so nothing is remounted; an earlier problem is cleared once nothing is unsaved.
+   * so nothing is remounted.
    */
   async function retrySavedValues() {
     if (editPending.current) {
       return
     }
     try {
-      const value = await readSavedValues(mountSignal(), { joinRunning: true })
-      const free = !dirtyNow.current && !commands.inFlightNow()
-      if (free && isNewer(value.revision, shownRevision.current)) {
-        editIntent.current = null
-        setCurrent(null)
-        setError('')
-      }
+      clearProblemOnce(await readSavedValues(mountSignal(), { joinRunning: true }))
     } catch {
       // Still unavailable, or abandoned: the notice and its timer carry on, or are gone.
     }
@@ -675,10 +690,10 @@ export function Batch({
   }
 
   const reloadForStage = async () => {
-    await reloadSavedValues()
+    await readAfterSave(processingSelected ? 'follow' : 'remount')
   }
 
-  /** Loads saved values and drops record drafts, which a plain reload keeps for a retry. */
+  /** Loads saved values and drops every draft, record drafts included. */
   async function discardLocalEdits() {
     if (await reloadSavedValues()) {
       // Unsent Ask messages are record drafts, wherever the batch is shown.
@@ -707,11 +722,11 @@ export function Batch({
   // A review at another revision is a wait while the page is still catching up: commands stay
   // fenced, quietly, and only a failed read or a change held back says it is unavailable. An
   // earlier review never stays: each change sends a hint to read it, and a lost channel polls it.
-  const operatorReviewPending =
-    operatorUnavailable &&
-    !operatorQuery.isError &&
-    operatorQuery.fetchStatus !== 'paused' &&
-    !(standing.heldBack && isNewer(operatorQuery.data?.revision, batch?.revision))
+  const reviewFailed =
+    operatorQuery.isError ||
+    operatorQuery.fetchStatus === 'paused' ||
+    (operator !== undefined && registry.unavailableSinceRead(operatorKey))
+  const operatorReviewPending = operatorUnavailable && !reviewFailed && !standing.heldBack
   // Retirement comes from both the operator projection and capture history.
   const retired = useMemo(
     () => retiredLotIds(operatorReview, shownBatch ?? undefined),
@@ -772,19 +787,7 @@ export function Batch({
   const applicationAvailable = useApplicationAvailable(captureQuery.dataUpdatedAt, readUnavailable)
   // Values are shown but can't be read now: only a network read started since clears this.
   const savedValuesUnavailable = accepted !== null && registry.unavailableSinceRead(queryKey)
-  // A first read the server refused outright, such as an unknown batch, isn't asked for again.
-  const mayRecover = accepted !== null || classifyFailure(captureQuery.error).kind === 'uncertain'
-  useFailedReadRetry(registry.unavailableSinceRead(queryKey) && mayRecover, retrySavedValues)
-  const reviewFailed = operator !== undefined && registry.unavailableSinceRead(operatorKey)
-  useFailedReadRetry(
-    // A poll, while live updates are down, reads it again already.
-    reviewFailed &&
-      pollInterval === false &&
-      classifyFailure(operatorQuery.error).kind === 'uncertain',
-    async () => {
-      await operatorQuery.refetch({ cancelRefetch: false })
-    },
-  )
+  useFailedReadRetry(id, { queryKey, read: retrySavedValues })
   // With nothing loaded yet there are no values to show, so the read's failure is the error.
   const visibleError =
     error ||
@@ -818,11 +821,10 @@ export function Batch({
     content = null
   } else if (batch && shownBatch && processingSelected && batchRoute?.tab === 'processing') {
     content = (
-      <ReloadContext.Provider value={reloadSavedValues}>
+      <ReloadContext.Provider value={() => readAfterSave('accept')}>
         <ProcessingStage
-          // Not keyed by the revision on screen: a remount for a newer one would drop an open
-          // drawer and the key of a command still to be retried.
-          key={`${batch.id}:${accepted?.loaded}:${reset}`}
+          // Only the operator's own discard remounts it: a read or a save would drop a draft.
+          key={`${batch.id}:${reset}`}
           batch={shownBatch}
           draftBatch={batch}
           client={processing}
@@ -837,7 +839,6 @@ export function Batch({
           attention={attentionForRevision}
           attentionUnavailable={attentionUnavailable}
           sharperRequests={sharperRequests}
-          drawerRestore={drawerRestore}
           answerOutcomes={answerOutcomes}
           savedStatus={savedStatus}
           onDirtyChange={reportDirty}
@@ -853,7 +854,11 @@ export function Batch({
               ? async (text, revision, key) => {
                   await settingsPorts.instruct?.(text, revision, key)
                   void instructionDelivery.deliver?.()
-                  await reloadSavedValues()
+                  // The review holds the saved text, which the field shows once its draft goes.
+                  await Promise.all([
+                    readAfterSave('follow'),
+                    queryClient.invalidateQueries({ queryKey: operatorKey }),
+                  ])
                 }
               : undefined,
             delivery: instructionDelivery.delivery,
@@ -983,7 +988,7 @@ export function Batch({
         {operatorUnavailable &&
           !operatorReviewPending &&
           // Review's lots say it themselves when no review was read before.
-          (acceptedOperatorReview || (reviewFailed && stage !== 'review')) &&
+          (acceptedOperatorReview || stage !== 'review') &&
           !visibleError &&
           // The saved values notice covers it: a review at the values shown can't be read either.
           !savedValuesUnavailable && (
@@ -1067,36 +1072,3 @@ const SnapshotFields = styled.pre`
   max-height: 300px;
   font-size: ${typeVar.mono.size};
 `
-
-/**
- * While a read of the batch has failed, reads it again every few seconds until it works: live
- * updates only read again after a change, so nothing else would.
- */
-function useFailedReadRetry(unavailable: boolean, retry: () => Promise<void>) {
-  const attempt = useEffectEvent(retry)
-  // A timer, stopped on recovery or unmount; each attempt waits for the last to finish. An
-  // attempt under way is left to finish, so the read that recovers is adopted.
-  useEffect(() => {
-    if (!unavailable) {
-      return
-    }
-    let stopped = false
-    let timer: ReturnType<typeof setTimeout> | undefined
-
-    const schedule = () => {
-      timer = setTimeout(() => {
-        void attempt().then(() => {
-          if (!stopped) {
-            schedule()
-          }
-        })
-      }, FAILED_READ_RETRY_MS)
-    }
-
-    schedule()
-    return () => {
-      stopped = true
-      clearTimeout(timer)
-    }
-  }, [unavailable])
-}

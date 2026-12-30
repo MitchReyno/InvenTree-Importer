@@ -5,7 +5,6 @@ import { ProcessingWorkspace } from './ProcessingWorkspace'
 import type { SharperRequestStore } from './ExamineView'
 import type { InstructionDelivery } from '#/processing/instruction-delivery'
 import { useBatchCommands } from '#/context'
-import type { DrawerRestoreStore } from '#/processing/drawer-restore'
 import type { AnswerOutcomeStore } from '#/processing/answer-outcomes'
 import type { SavedStatusStore } from '#/processing/saved-status'
 
@@ -27,7 +26,6 @@ interface Props {
   /** The attention read failed, so Needs you cannot list everything the header counts. */
   attentionUnavailable?: boolean
   sharperRequests?: SharperRequestStore
-  drawerRestore?: DrawerRestoreStore
   answerOutcomes?: AnswerOutcomeStore
   savedStatus?: SavedStatusStore
   onDirtyChange: (dirty: boolean) => void
@@ -37,7 +35,7 @@ interface Props {
     text: string | undefined
     unavailable?: boolean
     instruct?: (text: string, revision: string, key: string) => Promise<unknown>
-    /** Whether the saved instructions reached the agents, kept across Processing's remounts. */
+    /** Whether the saved instructions reached the agents, kept across tabs. */
     delivery?: InstructionDelivery
     /** Sends the saved instructions to the agents again. */
     deliver?: () => Promise<void>
@@ -59,7 +57,6 @@ export function ProcessingStage({
   attention,
   attentionUnavailable,
   sharperRequests,
-  drawerRestore,
   answerOutcomes,
   savedStatus,
   onDirtyChange,
@@ -87,7 +84,6 @@ export function ProcessingStage({
       attention={attention}
       attentionUnavailable={attentionUnavailable}
       sharperRequests={sharperRequests}
-      drawerRestore={drawerRestore}
       answerOutcomes={answerOutcomes}
       savedStatus={savedStatus}
       navigate={navigateProcessing}

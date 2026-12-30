@@ -7,8 +7,8 @@ export type SavedUnread = {
 }
 
 /**
- * Keeps Processing's "Saved. Showing the last status from…" across its remounts: a confirmed
- * answer reloads the batch, which re-keys Processing. `Batch` owns one store per batch.
+ * Keeps Processing's "Saved. Showing the last status from…" while another tab is open. `Batch`
+ * owns one store per batch.
  */
 export function createSavedStatus() {
   let value: SavedUnread | null = null

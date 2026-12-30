@@ -65,7 +65,7 @@ export function useNewestHistory(
 
 /**
  * The session page's history, of every session of the job or of `attemptId`'s: each read of the newest page merges into the entries already held,
- * which live in the cache so an answer's remount keeps the older pages loaded.
+ * which live in the cache so leaving the page and coming back keeps the older pages loaded.
  */
 export function useSessionPageHistory(
   read: HistoryRead,

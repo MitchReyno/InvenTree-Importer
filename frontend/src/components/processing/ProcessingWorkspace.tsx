@@ -52,7 +52,6 @@ import {
 import { ProcessingImages } from './images/ProcessingImages'
 import { ProcessingMatch } from './match/ProcessingMatch'
 import { DrawerAnswers } from './session/DrawerAnswers'
-import type { DrawerRestoreStore } from '#/processing/drawer-restore'
 import {
   createAnswerOutcomes,
   sentAnswerValues,
@@ -134,11 +133,9 @@ interface Props {
   /** The one session of the page's job its link names, if any. */
   sessionPageAttemptId?: string
   sharperRequests?: SharperRequestStore
-  /** Brings an open session drawer back after an answer's reload remounts Processing. */
-  drawerRestore?: DrawerRestoreStore
-  /** The answers this tab confirmed, kept above Processing's remounts until a read has them. */
+  /** The answers this tab confirmed, kept above Processing until a read has them. */
   answerOutcomes?: AnswerOutcomeStore
-  /** Batch's store, so "Saved. Showing the last status…" outlives the remount after an answer. */
+  /** Batch's store, so "Saved. Showing the last status…" outlives a move to another tab. */
   savedStatus?: SavedStatusStore
   batch: CaptureSnapshotDto
   /** The batch a draft was made on, which its save names; `batch` can be newer. */
@@ -161,7 +158,7 @@ interface Props {
     text: string | undefined
     unavailable?: boolean
     instruct?: (text: string, revision: string, key: string) => Promise<unknown>
-    /** Whether the saved instructions reached the agents, kept across Processing's remounts. */
+    /** Whether the saved instructions reached the agents, kept across tabs. */
     delivery?: InstructionDelivery
     /** Sends the saved instructions to the agents again. */
     deliver?: () => Promise<void>
@@ -202,7 +199,6 @@ export function ProcessingWorkspace({
   sessionPageJobId,
   sessionPageAttemptId,
   sharperRequests,
-  drawerRestore,
   answerOutcomes: batchOutcomes,
   savedStatus: batchSavedStatus,
   edit,
@@ -222,12 +218,6 @@ export function ProcessingWorkspace({
   // A route change shows the session its link names, or none: opening a question navigates, and
   // the drawer closes only once the route actually changes.
   const route = `${view}:${routeQuestionId}:${sessionId}`
-  // A drawer open when an answer's reload remounted Processing comes back on the same route.
-  const [restored] = useState(() => {
-    const pending = drawerRestore?.peek()
-
-    return pending && pending.route === route ? pending : null
-  })
   // The drawer shows one session: its job, and the attempt it opened on (or, from a session link,
   // the first that a read holds live), so a requeue never swaps in the job's next session.
   const [drawer, setDrawer] = useState<{
@@ -236,8 +226,8 @@ export function ProcessingWorkspace({
     attemptId: string | null
   }>({
     route,
-    jobId: sessionId ?? restored?.jobId ?? null,
-    attemptId: restored?.attemptId ?? null,
+    jobId: sessionId,
+    attemptId: null,
   })
   const [refusal, setRefusal] = useState<CommandRefusal | null>(null)
   if (drawer.route !== route) {
@@ -251,18 +241,11 @@ export function ProcessingWorkspace({
     setRefusal((held) => refusalAfterLeaving(held, sessionJobId))
   }
 
-  // Every mount clears the store once its state has read it, matching route or not. Unmounting
-  // disarms an answer no reload carried, so a later reload from another tab can't carry it.
-  useEffect(() => {
-    drawerRestore?.clear()
-    return () => drawerRestore?.disarm()
-  }, [drawerRestore])
-
   // The answer form and the instruction field each keep the navigation guard on their own.
   const drafts = useDirtySources(onDirtyChange)
   // The pinned answer and each drawer answer are the only drafts besides these two.
   const answerDirty = drafts.hasOtherSources('instructions', 'correction', 'images')
-  // A save reloads Processing; the other draft is locked until that finishes.
+  // A save moves the batch on; the other draft is locked until that has been read.
   const [saving, setSaving] = useState<'answer' | 'instructions' | null>(null)
   const pollInterval = useRetainedPollInterval()
   const scope = useServerScope()
@@ -543,7 +526,7 @@ export function ProcessingWorkspace({
       // Each answer form reports itself clean once its own save is confirmed.
       const save = async () => {
         const receipt = await client.answer(batch.id, id, input, key)
-        // Confirmed: the line shows it saved through a failed read or a remount.
+        // Confirmed: the line shows it saved through a failed read or a move to another tab.
         answerOutcomes.record(
           {
             questionId: id,
@@ -557,17 +540,6 @@ export function ProcessingWorkspace({
       }
 
       await perform(save, { fromDrawer, answering: true })
-      // The reload remounts Processing; an open drawer comes back, focused as it would have been.
-      if (sessionJobId === null) {
-        drawerRestore?.disarm()
-      } else {
-        drawerRestore?.set({
-          route,
-          jobId: sessionJobId,
-          attemptId: drawer.attemptId,
-          focusNext: fromDrawer,
-        })
-      }
       // The batch says so itself when its saved values can't be read.
       await onSaved()
     } finally {
@@ -904,11 +876,11 @@ export function ProcessingWorkspace({
   }
 
   // The page's answer has folded; focus follows once its target has rendered, even after a
-  // failed read or a remount, as the drawer's restore does.
+  // failed read or a move to another tab and back.
   const workspace = useRef<HTMLElement>(null)
   useEffect(() => {
     const target = answerOutcomes.pendingFocus()
-    // While the answer's reload runs, this mount may be about to go; the next one moves focus.
+    // The questions left open are known once the answer's reads have finished.
     if (!target || saving === 'answer') {
       return
     }
@@ -1021,7 +993,6 @@ export function ProcessingWorkspace({
         clearPending(chatDraftKey(pendingSendKey(scope, batch.id, attempt), sessionJobId)),
       )
     }
-    drawerRestore?.disarm()
     setCloseBlocked(false)
     setSessionJobId(null)
     // A session link's query would reopen the drawer when the batch next reloads.
@@ -1366,7 +1337,7 @@ export function ProcessingWorkspace({
                       }
                       blockedReason={
                         otherAnswerDirty('answer')
-                          ? 'Save or discard the other answer first; saving it reloads Processing.'
+                          ? 'Save or discard the other answer first; saving it updates the batch.'
                           : undefined
                       }
                       readOnly={batch.archived || saving === 'instructions'}
@@ -1382,7 +1353,7 @@ export function ProcessingWorkspace({
                     )}
                     {drafts.isDirty('correction') && (
                       <Small>
-                        Save or discard the correction first; saving the answer reloads Processing.
+                        Save or discard the correction first; saving the answer updates the batch.
                       </Small>
                     )}
                   </>
@@ -1441,11 +1412,11 @@ export function ProcessingWorkspace({
                         }
                         saveBlockedReason={
                           answerDirty
-                            ? 'Save or discard the answer first; saving reloads Processing.'
+                            ? 'Save or discard the answer first; saving updates the batch.'
                             : drafts.isDirty('correction')
-                              ? 'Save or discard the correction first; saving reloads Processing.'
+                              ? 'Save or discard the correction first; saving updates the batch.'
                               : drafts.isDirty('images')
-                                ? 'Confirm or reset the image choices first; saving reloads Processing.'
+                                ? 'Confirm or reset the image choices first; saving updates the batch.'
                                 : undefined
                         }
                         onDirtyChange={drafts.forSource('instructions')}
@@ -1534,7 +1505,7 @@ export function ProcessingWorkspace({
                   <Dialog
                     placement="side"
                     notice={refusedInDrawer && refusalAlert}
-                    // A drawer restored after a remount had no opener; its session row takes focus back.
+                    // A drawer opened from a link had no opener; its session row takes focus back.
                     returnFocus={() =>
                       document.querySelector<HTMLElement>(`[data-session-job="${sessionJob.id}"]`)
                     }
@@ -1610,7 +1581,6 @@ export function ProcessingWorkspace({
                         isDirty={(id) => !confirmedAnswer(id) && drafts.isDirty(`answer:${id}`)}
                         otherAnswerDirty={(id) => otherAnswerDirty(`answer:${id}`)}
                         answer={(id, input, key) => answer(id, input, key, { fromDrawer: true })}
-                        focusNext={restored?.focusNext ?? false}
                         readFailed={offline}
                         reportFor={(id) => drafts.forSource(`answer:${id}`)}
                         fallback={questionLink}

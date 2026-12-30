@@ -151,7 +151,7 @@ export function ExamineView({
   askSharperReason?: string
   /** Reports an unsaved correction to the navigation guard. */
   onDirtyChange?: (dirty: boolean) => void
-  /** Another unsaved Processing draft would be lost when a correction reloads Processing. */
+  /** Another unsaved Processing draft would be left behind when a correction updates the batch. */
   locked?: boolean
   /** Outlives Processing's reload on each capture revision, so a retry keeps its key. */
   requestStore?: SharperRequestStore
@@ -167,7 +167,7 @@ export function ExamineView({
   const mediaKinds = mediaKindsOf(media ?? { evidence: [] })
   const [editing, setEditing] = useState<string | null>(null)
   const [adjusting, setAdjusting] = useState<string | null>(null)
-  // One correction at a time: saving reloads Processing, which would drop any other draft.
+  // One correction at a time: saving updates the batch, which would leave any other draft behind.
   const drafts = useDirtySources(onDirtyChange)
   const dirtyEditor = drafts.forSource
   const anyDirty = drafts.dirty
@@ -534,7 +534,7 @@ export function ExamineView({
                   records,
                   questions,
                   save: saveAnswer,
-                  // One draft at a time, as saving any of them reloads Processing.
+                  // One draft at a time, as saving any of them updates the batch.
                   lockedFor: (source) => !edit || lockedFor(`answer:${lot.id}:${source}`),
                   reportFor: (source) => dirtyEditor(`answer:${lot.id}:${source}`),
                 }}

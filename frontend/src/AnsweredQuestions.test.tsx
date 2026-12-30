@@ -1,7 +1,6 @@
 import { EMPTY_CAPTURE, OPERATOR_LOT } from '@invimport/contracts/testing'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { useState } from 'react'
 import { expect, test, vi } from 'vitest'
 import {
   validate,
@@ -13,8 +12,7 @@ import { ProcessingWorkspace } from './components/processing/ProcessingWorkspace
 import { ServerStateProvider } from './components/query/ServerStateProvider'
 import { createServerQueryClient } from './queries/client'
 import { serverQueryKey, type ServerScope } from './queries/scope'
-import type { ProcessingClient, ProcessingView } from './processing/types'
-import { createDrawerRestore } from './processing/drawer-restore'
+import type { ProcessingClient } from './processing/types'
 import { createAnswerOutcomes } from './processing/answer-outcomes'
 import { answered, choiceQuestion, fullAnswer, Q } from '#/test/answered-questions'
 import { attemptHeader, history as sessionHistory, question } from '#/test/session-history'
@@ -108,57 +106,25 @@ function clientFor(read: ProcessingSnapshotDto) {
   } satisfies ProcessingClient
 }
 
-/** Stands in for Batch: saving an answer re-keys Processing; the stores live above that key. */
-function Harness({
-  client,
-  view = 'examine',
-  questionId,
-  remount = true,
-  outcomes,
-  sessionPageJobId,
-}: {
-  client: ProcessingClient
-  view?: ProcessingView
-  questionId?: string
-  remount?: boolean
-  outcomes: ReturnType<typeof createAnswerOutcomes>
-  sessionPageJobId?: string
-}) {
-  const [reset, setReset] = useState(0)
-  const [drawerRestore] = useState(createDrawerRestore)
-
-  return (
-    <ProcessingWorkspace
-      key={reset}
-      batch={batch}
-      client={client}
-      view={view}
-      questionId={questionId}
-      sessionPageJobId={sessionPageJobId}
-      navigate={vi.fn()}
-      onDirtyChange={vi.fn()}
-      onSaved={async () => {
-        if (!remount) {
-          throw new Error('capture_unavailable')
-        }
-        drawerRestore.carry()
-        setReset((count) => count + 1)
-      }}
-      drawerRestore={drawerRestore}
-      answerOutcomes={outcomes}
-    />
-  )
-}
-
 function mount(
   client: ProcessingClient,
-  props: { questionId?: string; remount?: boolean; sessionPageJobId?: string } = {},
+  props: { questionId?: string; sessionPageJobId?: string } = {},
 ) {
   const cache = createServerQueryClient()
+  // Above Processing in the app, so it outlives a move to another tab.
   const outcomes = createAnswerOutcomes()
   render(
     <ServerStateProvider scope={scope} client={cache}>
-      <Harness client={client} outcomes={outcomes} {...props} />
+      <ProcessingWorkspace
+        batch={batch}
+        client={client}
+        view="examine"
+        navigate={vi.fn()}
+        onDirtyChange={vi.fn()}
+        onSaved={async () => undefined}
+        answerOutcomes={outcomes}
+        {...props}
+      />
     </ServerStateProvider>,
   )
   return { cache, outcomes, key: serverQueryKey(scope, 'processing', batchId) }
@@ -177,7 +143,7 @@ function answeredGroup() {
   return screen.getByRole('region', { name: 'Answered' })
 }
 
-test('answering on the step page shows it answered after the read and the remount, never superseded', async () => {
+test('answering on the step page shows it answered after the read, never superseded', async () => {
   const client = clientFor(examineRead([lead(5)]))
   mount(client, { questionId: Q.question(5) })
   client.read.mockResolvedValue(
@@ -205,7 +171,7 @@ test('the step page never pins an answered question into a form on a direct load
 
 test('a confirmed answer shows as saved when the read after it fails, and focus moves on', async () => {
   const client = clientFor(examineRead([lead(5), lead(6)]))
-  mount(client, { questionId: Q.question(5), remount: false })
+  mount(client, { questionId: Q.question(5) })
   client.read.mockRejectedValue(new Error('offline'))
   await answerContentsVerified()
 
@@ -221,7 +187,7 @@ test('a confirmed answer shows as saved when the read after it fails, and focus 
 
 test('the confirmed outcome gives way to a fresh read in the state-only tier', async () => {
   const client = clientFor(examineRead([lead(5)]))
-  const { cache, key, outcomes } = mount(client, { questionId: Q.question(5), remount: false })
+  const { cache, key, outcomes } = mount(client, { questionId: Q.question(5) })
   client.read.mockRejectedValueOnce(new Error('offline'))
   await answerContentsVerified()
   await waitFor(() => expect(answeredGroup()).toHaveTextContent('saved'))
@@ -422,7 +388,7 @@ test('a drawer opened after a replacement or a Start fresh still says why each q
   expect(within(drawer).getByText(/No longer asked/)).toBeInTheDocument()
 })
 
-test('after a page answer remounts, focus waits for the next loaded question’s form', async () => {
+test('after a page answer, focus waits for its read, then takes the next question’s form', async () => {
   const user = userEvent.setup()
   const client = clientFor(examineRead([lead(5), lead(6)]))
   client.history.mockResolvedValue(
@@ -436,23 +402,17 @@ test('after a page answer remounts, focus waits for the next loaded question’s
     expect(card?.querySelector('form')).toBeTruthy()
     return card!
   })
-  const remounted = deferredRead()
-  client.read
-    .mockResolvedValueOnce(
-      examineRead([answered(lead(5), fullAnswer('Contents verified')), lead(6)], '9'),
-    )
-    .mockReturnValueOnce(remounted.promise)
+  const read = deferredRead()
+  client.read.mockReturnValueOnce(read.promise)
   await user.click(within(first).getByRole('radio', { name: /Contents verified/ }))
   await user.click(within(first).getByRole('button', { name: /^Send/ }))
 
-  // The remount shows the cached read; the next question's form waits for its fresh read.
-  await waitFor(() => expect(client.read).toHaveBeenCalledTimes(3))
+  // The next question's form follows the read, so focus waits for it.
+  await waitFor(() => expect(client.read).toHaveBeenCalledTimes(2))
   expect(screen.queryByRole('heading', { name: /^Answered/ })).not.toHaveFocus()
   await act(async () => {
-    remounted.resolve(
-      examineRead([answered(lead(5), fullAnswer('Contents verified')), lead(6)], '9'),
-    )
-    await remounted.promise
+    read.resolve(examineRead([answered(lead(5), fullAnswer('Contents verified')), lead(6)], '9'))
+    await read.promise
   })
   await waitFor(
     () =>
@@ -461,7 +421,7 @@ test('after a page answer remounts, focus waits for the next loaded question’s
   )
 })
 
-test('tabbing elsewhere while the next form is awaited keeps focus where the operator put it', async () => {
+test('tabbing elsewhere while the answer’s read is awaited keeps focus where the operator put it', async () => {
   const user = userEvent.setup()
   const client = clientFor(examineRead([lead(5), lead(6)]))
   client.history.mockResolvedValue(
@@ -475,24 +435,18 @@ test('tabbing elsewhere while the next form is awaited keeps focus where the ope
     expect(card?.querySelector('form')).toBeTruthy()
     return card!
   })
-  const remounted = deferredRead()
-  client.read
-    .mockResolvedValueOnce(
-      examineRead([answered(lead(5), fullAnswer('Contents verified')), lead(6)], '9'),
-    )
-    .mockReturnValueOnce(remounted.promise)
+  const read = deferredRead()
+  client.read.mockReturnValueOnce(read.promise)
   await user.click(within(first).getByRole('radio', { name: /Contents verified/ }))
   await user.click(within(first).getByRole('button', { name: /^Send/ }))
-  await waitFor(() => expect(client.read).toHaveBeenCalledTimes(3))
+  await waitFor(() => expect(client.read).toHaveBeenCalledTimes(2))
 
-  // The operator moves on before the next form is ready.
+  // The operator moves on before that.
   const elsewhere = screen.getAllByRole('link')[0]!
   elsewhere.focus()
   await act(async () => {
-    remounted.resolve(
-      examineRead([answered(lead(5), fullAnswer('Contents verified')), lead(6)], '9'),
-    )
-    await remounted.promise
+    read.resolve(examineRead([answered(lead(5), fullAnswer('Contents verified')), lead(6)], '9'))
+    await read.promise
   })
   await waitFor(() =>
     expect(document.querySelector(`[data-question-card="${Q.question(6)}"] form`)).toBeTruthy(),
@@ -505,7 +459,7 @@ test('tabbing elsewhere while the answer is being sent keeps focus where the ope
   const receipt = deferredValue<Awaited<ReturnType<typeof client.answer>>>()
   const confirmed = await client.answer()
   client.answer.mockReturnValueOnce(receipt.promise)
-  mount(client, { questionId: Q.question(5), remount: false })
+  mount(client, { questionId: Q.question(5) })
   client.read.mockResolvedValue(
     examineRead([answered(lead(5), fullAnswer('Contents verified'))], '9'),
   )

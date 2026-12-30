@@ -68,7 +68,7 @@ export function FieldQuestion({
   const expanded = shown !== null && (open || dirty)
 
   useEffect(() => onKept(field, dirty), [field, dirty, onKept])
-  // A choice being saved has nothing typed, but the save reloads Processing, so other answers wait.
+  // A choice being saved has nothing typed, but the save updates the batch, so other answers wait.
   const pending = busy || dirty
   useEffect(() => report(pending), [pending, report])
   useReportDirty(pending, report)

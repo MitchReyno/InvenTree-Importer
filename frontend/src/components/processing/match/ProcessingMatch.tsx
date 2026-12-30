@@ -227,6 +227,7 @@ export function ProcessingMatch({
 
   async function answer(id: string, input: MatchAnswerDto, key: string) {
     setBusy({ kind: 'answer' })
+    setError('')
     try {
       const receipt = await track(() => client.answerMatch!(batch.id, id, input, key))
       setAnsweredHere((previous) => new Set([...previous, id]))

@@ -31,7 +31,7 @@ Paths are under `frontend/src/`. Read at `3da994a48`. Each cause has a test that
 
 In scope: when the batch page takes a newer batch, what it says while it can't, and the forms and commands that relied on a remount for each revision.
 
-Out of scope: what happens to a save the server refuses as out of date (#1307), the server, and how Review and Changes offer a reload.
+Out of scope: what happens to a save the server refuses as out of date (#1307), the server, how Review and Changes offer a reload, and Capture's instructions ([#1676](https://github.com/MitchReyno/InvenTree-Importer/issues/1676)).
 
 ## Reuse and dependency assessment
 
@@ -45,13 +45,14 @@ None.
 
 ### Modified capabilities
 
-- `live-updates`: adds when the batch page takes a newer batch, and when it says one is held back.
+- `live-updates`: adds when the batch page takes a newer batch, when it says one is held back, and when it reads a failed one again.
+- `processing-workspace`: an answer no longer remounts Processing.
 
 ## Impact and dependencies
 
 `frontend` only. No route, contract, stored data or migration.
 
-One read is added: Capture is read again when another read shows a revision it hasn't, once for each such revision. With live updates connected, hints already bring it. It matters when they are down.
+One read is added: Capture is read again when another read shows a revision it hasn't, once for each such revision. With live updates connected, hints already bring it. It matters when they are down. A failed read is also tried again, with growing waits, until it works.
 
 ## Open decisions and assumptions
 

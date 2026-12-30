@@ -22,9 +22,9 @@ type Props = {
   unavailable?: boolean
   /** Why instructions cannot change here, such as an archived batch. */
   readOnlyReason?: string
-  /** Another draft is saving and reloading Processing. */
+  /** Another draft is saving. */
   locked?: boolean
-  /** Why saving is held back, such as another unsaved draft that a save would reload. */
+  /** Why saving is held back, such as another unsaved draft the save would leave behind. */
   saveBlockedReason?: string
 }
 
@@ -57,11 +57,13 @@ export function InstructionField({
   const value = draft ?? text ?? ''
   // A draft stays dirty while the saved instructions are unreadable, so the guard holds it.
   const dirty = draft !== null && draft !== text
+  // A live read can show the saved text before its save is answered, so the save holds the guard.
+  const guarded = dirty || saving
   // Saved instructions that catch up with the draft make it clean with no event here.
   useEffect(() => {
-    onDirtyChange(dirty)
-  }, [dirty, onDirtyChange])
-  useReportDirty(dirty, onDirtyChange)
+    onDirtyChange(guarded)
+  }, [guarded, onDirtyChange])
+  useReportDirty(guarded, onDirtyChange)
 
   function discard() {
     setDraft(null)
@@ -76,10 +78,9 @@ export function InstructionField({
     setSaving(true)
     setError('')
     try {
-      // The caller resolves after reloading, so the saved text is already the new value.
+      // The caller resolves after reading again, so the saved text is already the new value.
       await instruct(value, revision, crypto.randomUUID())
       setDraft(null)
-      onDirtyChange(false)
     } catch (caught) {
       setError(
         caught instanceof IntakeRequestError && caught.code === 'revision_conflict'

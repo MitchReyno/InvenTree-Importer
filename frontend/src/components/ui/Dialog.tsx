@@ -14,7 +14,7 @@ type DialogProps = {
   placement?: 'center' | 'side'
   /**
    * Where focus goes on close when the opener can't take it back: focus was on the page itself
-   * when the dialog opened, such as a drawer restored after a remount, or the opener was removed
+   * when the dialog opened, such as a drawer opened from a link, or the opener was removed
    * or disabled before the dialog closed. Failing both, a modal still open beneath takes it.
    */
   returnFocus?: () => HTMLElement | null

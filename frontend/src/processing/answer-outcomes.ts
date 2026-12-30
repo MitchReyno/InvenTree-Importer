@@ -66,7 +66,7 @@ export function sentAnswerValues(
 
 /**
  * The answers this tab confirmed, per batch, and where focus goes next. `Batch` owns one store
- * above Processing's remount key, so a confirmed answer outlives a failed read and a reload: its
+ * above Processing, so a confirmed answer outlives a failed read and a move to another tab: its
  * line shows "Saved" until a fresh read returns the question answered, which then wins.
  */
 export function createAnswerOutcomes() {

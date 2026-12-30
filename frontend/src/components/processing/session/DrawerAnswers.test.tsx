@@ -118,7 +118,7 @@ test('while one form holds a draft the others wait for it', async () => {
   await userEvent.type(number(), '180')
   // The page renders again as the draft is reported.
   update({})
-  const words = 'Save or discard the other answer first; saving it reloads Processing.'
+  const words = 'Save or discard the other answer first; saving it updates the batch.'
   expect(within(form(LABELS)!).getByText(words)).toBeVisible()
   expect(within(form(COUNT)!).queryByText(words)).toBeNull()
 })
@@ -160,15 +160,24 @@ test('focus the operator has moved meanwhile stays where it is', async () => {
   expect(elsewhere).toHaveFocus()
 })
 
-test('a drawer opened again after an answer waits for its fresh read to move focus', async () => {
-  const { update } = show({ questions: [labels], fresh: false, focusNext: true })
-  expect(screen.queryByRole('form')).toBeNull()
+test('the move waits for a form that a fresh read has still to give', async () => {
+  const { answer, update } = show({ questions: [count] })
+  await userEvent.type(number(), '180')
+  await userEvent.click(send(COUNT))
+  await waitFor(() => expect(answer).toHaveBeenCalledOnce())
+  update({ questions: [labels], fresh: false })
+  expect(form(LABELS)).toBeNull()
   update({ fresh: true })
   await waitFor(() => expect(form(LABELS)).toContainElement(document.activeElement as HTMLElement))
 })
 
 test('a read that fails gives the move up', async () => {
-  const { update } = show({ questions: [labels], fresh: false, focusNext: true })
+  const saving = deferred<undefined>()
+  const { update } = show({ questions: [count], answer: () => saving.promise })
+  await userEvent.type(number(), '180')
+  await userEvent.click(send(COUNT))
+  update({ questions: [labels], fresh: false })
+  await act(async () => saving.resolve(undefined))
   update({ readFailed: true })
   update({ readFailed: false, fresh: true })
   expect(form(LABELS)).toBeVisible()

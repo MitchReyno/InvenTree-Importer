@@ -307,7 +307,7 @@ test('saved values that can’t be read name the unsaved lot change, and Discard
   expect(screen.queryByText(/Couldn’t load the latest values/)).not.toBeInTheDocument()
 })
 
-test('a failed delivery of saved instructions keeps its retry after the save reloads Processing', async () => {
+test('a failed delivery of saved instructions keeps its retry after the save is read back', async () => {
   history.replaceState(null, '', `#${batchId}/processing/overview`)
   const cache = createServerQueryClient()
   const user = userEvent.setup()

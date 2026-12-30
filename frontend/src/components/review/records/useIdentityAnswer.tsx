@@ -213,6 +213,10 @@ export function useIdentityAnswer({
   }
 
   if (!current && !held) {
+    // An untouched answer goes with its question, so it isn't open if the question is asked again.
+    if (unsent) {
+      setUnsent(null)
+    }
     return { unsaved, held, form: null, close }
   }
 

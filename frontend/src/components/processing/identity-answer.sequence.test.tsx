@@ -32,9 +32,10 @@ import { ExamineView } from './ExamineView'
  * 2. Leaving the page is guarded for exactly that long.
  * 3. A manufacturer whose name several companies have is saved only as the one the operator chose.
  *
- * What the batch around it does here is what `Batch.tsx` does: a save that is accepted reloads
- * Processing, before or after the form hears of it; a refused one does not; and Processing is
- * never reloaded for news from elsewhere while something is unsaved (`retrySavedValues`). The
+ * What the batch around it does here is what `Batch.tsx` does: a save that is accepted gives
+ * Processing the newer batch, before or after the form hears of it; a refused one does not; news
+ * from elsewhere is never taken while something is unsaved; and only a discard asked of the batch
+ * remounts Processing. The
  * server refuses an identity whose question closed or changed since (`checkFieldBasis`, called in
  * intake-server `capture.service.ts`), and one whose manufacturer isn't the only one its name could
  * be (`checkNamedCompany`, there too), so only a save it could accept is accepted here. A
@@ -282,6 +283,9 @@ async function run(seed: number, steps: number) {
     rerender(view())
   }
 
+  /** The newer batch, as a read or a save's reply brings it. */
+  const follow = () => rerender(view())
+
   const differs = () =>
     answer !== null && (answer.mpn !== AGENT.mpn || answer.maker !== AGENT.maker || chosen !== null)
 
@@ -382,13 +386,13 @@ async function run(seed: number, steps: number) {
           accepted += 1
           asking = { fields: [], basis: 'z' }
         }
-        const reloadsFirst = random() < 0.5
-        if (reloadsFirst) {
-          reload()
+        const followsFirst = random() < 0.5
+        if (followsFirst) {
+          follow()
         }
         await act(async () => sent.resolve(batch))
-        if (!reloadsFirst) {
-          reload()
+        if (!followsFirst) {
+          follow()
         }
       },
     },
@@ -481,11 +485,11 @@ async function run(seed: number, steps: number) {
         rerender(view())
       },
     },
-    reload: {
+    'take a newer batch': {
       can: () => !guarded && out === null,
       act: () => {
         batch = server
-        reload()
+        follow()
         // An answer nobody changed is only an open form.
         answer = typed('MPN') ? answer : null
       },
@@ -494,7 +498,7 @@ async function run(seed: number, steps: number) {
       can: () => refused && out === null,
       act: () => {
         batch = server
-        reload()
+        follow()
       },
     },
     'discard the answer': {

@@ -318,7 +318,7 @@ test('a background read clears the notice too', async () => {
   )
 })
 
-test('the notice reads again every 5 s and clears itself once a read works', async () => {
+test('the notice reads again, waiting longer each time, and clears itself once a read works', async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true })
   let failing = true
   const reads: (() => Promise<CaptureSnapshotDto>)[] = [async () => saved]
@@ -344,7 +344,9 @@ test('the notice reads again every 5 s and clears itself once a read works', asy
   expect(screen.getByText(/Couldn’t load the latest values/)).toBeInTheDocument()
 
   failing = false
-  await act(() => vi.advanceTimersByTimeAsync(5000))
+  await act(() => vi.advanceTimersByTimeAsync(9000))
+  expect(client.read).toHaveBeenCalledTimes(failedReads + 1)
+  await act(() => vi.advanceTimersByTimeAsync(1000))
   await waitFor(() =>
     expect(screen.queryByText(/Couldn’t load the latest values/)).not.toBeInTheDocument(),
   )
@@ -397,14 +399,14 @@ test('an automatic retry that works while a draft is unsaved clears the notice a
   expect(cache.getQueryData(serverQueryKey(fixtureScope, 'capture', batchId))).toEqual(answered)
 })
 
-test('Processing’s saved status outlives the remount after a reload that works', async () => {
+test('Processing’s saved status stays after the batch’s own read works', async () => {
   const reads: (() => Promise<CaptureSnapshotDto>)[] = [async () => saved]
   const { processing: processingRead } = mount(() => (reads.shift() ?? (async () => answered))())
   expect(await screen.findByRole('heading', { name: 'Packet questions' })).toBeInTheDocument()
   processingRead.read.mockRejectedValue(new Error('processing_unreachable'))
 
   await answerFirstQuestion()
-  // The batch's reload works and re-keys Processing; its own read still fails.
+  // The batch's read works; Processing's own still fails.
   expect(
     await screen.findByRole('heading', { name: 'Packet questions, answered' }),
   ).toBeInTheDocument()

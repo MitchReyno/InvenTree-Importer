@@ -257,7 +257,7 @@ test('a click beside the drawer with an unsaved answer asks first, as Close does
 
 test('answering one drawer question leaves the other answerable, and focus moves to it', async () => {
   const user = userEvent.setup()
-  // Opened from a session link; saving the answer remounts Processing, as Batch does.
+  // Opened from a session link.
   const { client } = mountSessionDrawer(researchSnapshot())
   const drawer = await screen.findByRole('dialog', { name: 'Research · Packet A' })
   await within(drawer).findByRole('form', { name: /^Session question: Is Packet A already/ })
@@ -269,7 +269,7 @@ test('answering one drawer question leaves the other answerable, and focus moves
   await user.type(answerBox(first), 'Different tube')
   await user.type(answerBox(second), 'No')
 
-  // Saving one answer reloads Processing, so neither saves while the other has a draft.
+  // Saving one answer moves the batch on, so neither saves while the other has a draft.
   const send = (prompt: string) =>
     within(screen.getByRole('form', { name: `Session question: ${prompt}` })).getByRole('button', {
       name: 'Send answer',
@@ -529,12 +529,9 @@ test('a drawer opened from the session row stays open after an answer, focused o
   expect(screen.queryByRole('form', { name: `Session question: ${first}` })).toBeNull()
 })
 
-test('a skipped reload leaves nothing to reopen the drawer on a later visit', async () => {
+test('leaving Processing with a drawer open closes it for the next visit', async () => {
   const user = userEvent.setup()
-  const { client, reload } = mountSessionDrawer(researchSnapshot(), undefined, {
-    fromRow: true,
-  })
-  reload.remount = false
+  const { client } = mountSessionDrawer(researchSnapshot(), undefined, { fromRow: true })
   await user.click(await screen.findByRole('button', { name: 'Open session: Research · Packet A' }))
   const first = 'Is Packet A already in InvenTree?'
   await screen.findByRole('form', { name: `Session question: ${first}` })
@@ -556,45 +553,15 @@ test('a skipped reload leaves nothing to reopen the drawer on a later visit', as
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 })
 
-test('an answer’s failed reload leaves nothing for another tab’s reload to carry', async () => {
-  const user = userEvent.setup()
-  const { client, reload, drawerRestore } = mountSessionDrawer(researchSnapshot(), undefined, {
-    fromRow: true,
-  })
-  reload.remount = false
-  await user.click(await screen.findByRole('button', { name: 'Open session: Research · Packet A' }))
-  const first = 'Is Packet A already in InvenTree?'
-  await screen.findByRole('form', { name: `Session question: ${first}` })
-  await user.type(answerBox(first), 'Different tube')
-  client.read.mockResolvedValue(researchSnapshot('9', [questionId]))
-  await user.click(
-    within(screen.getByRole('form', { name: `Session question: ${first}` })).getByRole('button', {
-      name: 'Send answer',
-    }),
-  )
-  await waitFor(() =>
-    expect(screen.queryByRole('form', { name: `Session question: ${first}` })).toBeNull(),
-  )
-
-  // Off to Records, whose save reloads the batch and re-keys every stage, then back.
-  toggleProcessing()
-  act(() => drawerRestore.carry())
-  toggleProcessing()
-  await screen.findByRole('button', { name: 'Open session: Research · Packet A' })
-  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-})
-
-test('focus the operator moves while the remount’s read is still pending stays where they put it', async () => {
+test('focus the operator moves while the answer’s read is still pending stays where they put it', async () => {
   const user = userEvent.setup()
   const { client } = mountSessionDrawer(researchSnapshot(), undefined, { fromRow: true })
   await user.click(await screen.findByRole('button', { name: 'Open session: Research · Packet A' }))
   const first = 'Is Packet A already in InvenTree?'
   await screen.findByRole('form', { name: `Session question: ${first}` })
   await user.type(answerBox(first), 'Different tube')
-  // The answer's own refresh succeeds; the remounted Processing's first read is slow.
   const slow = deferredRead()
   client.read
-    .mockResolvedValueOnce(researchSnapshot('9', [questionId]))
     .mockReturnValueOnce(slow.promise)
     .mockResolvedValue(researchSnapshot('9', [questionId]))
   await user.click(
@@ -613,7 +580,7 @@ test('focus the operator moves while the remount’s read is still pending stays
   expect(chat).toHaveFocus()
 })
 
-test('focus the operator moves while the remount’s read fails stays where they put it', async () => {
+test('focus the operator moves while the answer’s read fails stays where they put it', async () => {
   const user = userEvent.setup()
   const { client, cache, key } = mountSessionDrawer(researchSnapshot(), undefined, {
     fromRow: true,
@@ -622,9 +589,7 @@ test('focus the operator moves while the remount’s read fails stays where they
   const first = 'Is Packet A already in InvenTree?'
   await screen.findByRole('form', { name: `Session question: ${first}` })
   await user.type(answerBox(first), 'Different tube')
-  // The answer's own refresh succeeds; the remounted Processing's first read fails.
   client.read
-    .mockResolvedValueOnce(researchSnapshot('9', [questionId]))
     .mockRejectedValueOnce(new Error('read_unavailable'))
     .mockResolvedValue(researchSnapshot('9', [questionId]))
   await user.click(
@@ -632,7 +597,7 @@ test('focus the operator moves while the remount’s read fails stays where they
       name: 'Send answer',
     }),
   )
-  expect(await screen.findByText(/Processing status unavailable/)).toBeInTheDocument()
+  expect(await screen.findByText(/^Saved. Showing the last status/)).toBeInTheDocument()
   const chat = await screen.findByRole('textbox', { name: 'Message Research' })
   chat.focus()
 
@@ -643,7 +608,7 @@ test('focus the operator moves while the remount’s read fails stays where they
   expect(chat).toHaveFocus()
 })
 
-/** Answers the first question from a drawer opened on the session row, remounting Processing. */
+/** Answers the first question from a drawer opened on the session row. */
 async function answerFirstFromRow(user: ReturnType<typeof userEvent.setup>) {
   const mounted = mountSessionDrawer(researchSnapshot(), undefined, { fromRow: true })
   await user.click(await screen.findByRole('button', { name: 'Open session: Research · Packet A' }))
@@ -659,7 +624,7 @@ async function answerFirstFromRow(user: ReturnType<typeof userEvent.setup>) {
   return mounted
 }
 
-test('closing a drawer restored after a remount returns focus to its session row', async () => {
+test('closing a drawer after an answer returns focus to its session row', async () => {
   const user = userEvent.setup()
   await answerFirstFromRow(user)
   await waitFor(() => expect(answerBox('Is Packet A the reel in drawer 2?')).toHaveFocus())
@@ -685,7 +650,6 @@ test('a drawer that focuses its own Close on opening still moves to the next que
   await screen.findByRole('form', { name: `Session question: ${first}` })
   await user.type(answerBox(first), 'Different tube')
   client.read.mockResolvedValue(researchSnapshot('9', [questionId]))
-  // Saving remounts Processing, and the restored drawer again focuses its Close on opening.
   await user.click(
     within(screen.getByRole('form', { name: `Session question: ${first}` })).getByRole('button', {
       name: 'Send answer',
@@ -778,7 +742,7 @@ test('a session link opens its drawer on arrival', async () => {
   mountView(client, 'examine', jobId)
   const drawer = await screen.findByRole('dialog', { name: 'Examine · Packet A' })
   expect(drawer).toBeVisible()
-  // Closing drops the link's query, so a later reload does not reopen the drawer.
+  // Closing drops the link's query, so a later visit does not reopen the drawer.
   await userEvent.click(within(drawer).getByRole('button', { name: 'Close' }))
   expect(location.hash).toBe(`#${batchId}/processing/examine`)
 })
@@ -821,7 +785,7 @@ test('with both drafts open, neither can save until the other is saved or discar
   await userEvent.type(within(form).getByLabelText('Quantity'), '51')
   await userEvent.type(screen.getByLabelText('Instructions for the whole batch'), 'Keep apart')
 
-  // Saving either reloads Processing, which would drop the other draft.
+  // Saving either moves the batch on from under the other draft.
   expect(screen.getByRole('button', { name: 'Save instructions' })).toBeDisabled()
   expect(screen.getByText(/Save or discard the answer first/)).toBeInTheDocument()
   expect(within(form).getByRole('button', { name: 'Send answer' })).toBeDisabled()
@@ -885,7 +849,7 @@ test('the drawer closes when its link points at the question already open', asyn
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 })
 
-test('while one draft saves and Processing reloads, the other cannot be edited', async () => {
+test('while one draft saves and the batch is read again, the other cannot be edited', async () => {
   let finishInstructions: () => void = () => undefined
 
   let finishReload: () => void = () => undefined
@@ -917,7 +881,7 @@ test('while one draft saves and Processing reloads, the other cannot be edited',
 
   await userEvent.type(within(form).getByLabelText('Quantity'), '51')
   await userEvent.click(within(form).getByRole('button', { name: 'Send answer' }))
-  // The answer is saved and Processing is still reloading.
+  // The answer is saved and the batch is still being read.
   await waitFor(() => expect(client.answer).toHaveBeenCalled())
   expect(screen.getByLabelText('Instructions for the whole batch')).toBeDisabled()
   await act(async () => finishReload())

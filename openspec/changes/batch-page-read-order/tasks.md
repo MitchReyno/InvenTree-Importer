@@ -35,7 +35,9 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 - [x] 1.5 Give Capture the retired lots, marked.
 - [x] 1.6 Add the seeded sequence test and its `CI_COUNTS` row.
 - [x] 1.7 Update the fresh-read, architecture and testing guides.
-- [ ] 1.8 Independent review of the exact head finds nothing new, CI is green, and the PR is merged.
+- [x] 1.8 Remount Processing only for the operator's discard, and give each thing the remount cleared its own reset.
+- [x] 1.9 Never show an older batch again, retry every failed read in one place, and announce only what is held back.
+- [ ] 1.10 Independent review of the exact head finds nothing new, CI is green, and the PR is merged.
 
 ## 2. Sync and archive
 

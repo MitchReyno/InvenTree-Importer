@@ -13,6 +13,8 @@ import {
   type ManualRunDto,
   type ManualWorkspaceDto,
   type OperatorReviewDto,
+  type ProcessingAnswerV2Dto,
+  type ProcessingQuestionV2Dto,
   type ProcessingSnapshotDto,
 } from '@invimport/contracts'
 import { IntakeRequestError } from '@invimport/contracts/client'
@@ -41,6 +43,7 @@ import {
   workspace,
 } from './operator-review'
 import { fixtureScope } from './render'
+import { attemptHeader, history as sessionHistory } from './session-history'
 
 type Observation = CaptureSnapshotDto['evidence_observations'][number]
 
@@ -111,12 +114,16 @@ const lotId = (index: number) =>
  * - a capture edit is refused with 412 at any other revision, else raises it and its lot's by one,
  *   commits one event and then reads its reply (`edit` in `capture/capture.service.ts`,
  *   `reviseSubject` in `capture/subjects.repository.ts`);
- * - an archived batch refuses every edit but its resuming, with 409 (`applyLockedCaptureEdit`);
- * - a corrected reading is marked the operator's (`applyOneObservationEdit` in
- *   `capture/evidence-observations.service.ts`);
+ * - an archived batch refuses every edit but its resuming, with 409 (`applyLockedCaptureEdit`), and
+ *   instructions too (`lockCaptureForOperatorCommand`);
+ * - a corrected reading is marked the operator's, and its lot theirs and to be examined again
+ *   (`applyOneObservationEdit` in `capture/evidence-observations.service.ts`);
  * - an agent's new lot raises the revision the same way (`formLots`, through the same lock);
  * - saved instructions raise it too, under the same check (`instruct` in
  *   `operator-review/operator-review.service.ts`);
+ * - an answered question is closed and its text noted on the batch, as an edit at the revision the
+ *   answer names; an answered one is refused first (`answerSessionQuestion` in
+ *   `processing/sessions/session-answers.service.ts`);
  * - an approval records its round and an event, and no revision (`approvePreparation` in
  *   `review/approve-preparation.service.ts`);
  * - a live socket's pass sends one `changed` frame for a stream whose head moved, however many
@@ -128,6 +135,8 @@ export function liveBatchServer() {
   let runs: ManualRunDto[] = []
   let preparations: ManualPreviewDto[] = []
   let instructions: OperatorReviewDto['instructions'] = []
+  let questions = [leadQuestion(1), leadQuestion(2)]
+  const answers: string[] = []
   const held: Held[] = []
   let holding: boolean | Held['name'] = false
   let socket: FakeLiveSocket | undefined
@@ -163,7 +172,7 @@ export function liveBatchServer() {
     capture_revision: state.revision,
     runner_status: 'fixture_only',
     cursor: cursor(),
-    jobs: [examineLead],
+    jobs: [{ ...examineLead, questions }],
   })
 
   /** One committed event; a pass of the live socket then sends the stream's newest head. */
@@ -229,6 +238,11 @@ export function liveBatchServer() {
         : {}),
       ...(change.kind === 'observation'
         ? {
+            lots: state.lots.map((item) =>
+              item.evidence_observation_ids.includes(change.observation_id ?? '')
+                ? { ...item, operator_edited: true, reexamine: true }
+                : item,
+            ),
             evidence_observations: state.evidence_observations.map((item) =>
               item.id === change.observation_id && change.readings
                 ? {
@@ -264,8 +278,54 @@ export function liveBatchServer() {
     if (input.expected_revision !== state.revision) {
       return Promise.reject(new IntakeRequestError(412, 'revision_conflict'))
     }
+    if (state.archived) {
+      return Promise.reject(new IntakeRequestError(409, 'batch_archived'))
+    }
     saveInstructions(input.text)
     return reply('save', review())
+  }
+
+  function answer(_id: string, questionId: string, input: ProcessingAnswerV2Dto) {
+    const question = questions.find((item) => item.id === questionId)
+    if (question?.state !== 'open' || question.revision !== input.expected_question_revision) {
+      return Promise.reject(new IntakeRequestError(412, 'stale_question'))
+    }
+    if (input.expected_capture_revision !== state.revision) {
+      return Promise.reject(new IntakeRequestError(412, 'revision_conflict'))
+    }
+    if (state.archived) {
+      return Promise.reject(new IntakeRequestError(409, 'batch_archived'))
+    }
+    const value = input.steps[0].value
+    const text = value.kind === 'text' ? value.text : ''
+    answers.push(text)
+    questions = questions.map((item) =>
+      item.id === questionId ? { ...item, state: 'answered', revision: '2' } : item,
+    )
+    const count = String(answers.length).padStart(12, '0')
+    state = {
+      ...state,
+      revision: next(),
+      notes: [
+        ...state.notes,
+        {
+          id: `f1000000-0000-4000-8000-${count}`,
+          subject_id: null,
+          text,
+          actor_id: actor,
+          created_at: '2026-11-02T12:00:00Z',
+          producer: 'human',
+        },
+      ],
+    }
+    commitEvent()
+    return reply('save', {
+      answer_id: `c1000000-0000-4000-8000-${count}`,
+      question_id: questionId,
+      attempt_id: question.attempt_id,
+      capture_revision: state.revision,
+      command_id: `d1000000-0000-4000-8000-${count}`,
+    })
   }
 
   const server = {
@@ -299,6 +359,9 @@ export function liveBatchServer() {
       } as unknown as ManualClient,
       processing: {
         read: vi.fn(() => reply('processing', processing())),
+        answer: vi.fn(answer),
+        history: vi.fn(async () => leadHistory),
+        chat: vi.fn(),
       } as unknown as ProcessingClient,
       media: {
         snapshot: vi.fn(async () => ({
@@ -320,6 +383,14 @@ export function liveBatchServer() {
       return quantity?.mode === 'set' ? quantity.value : ''
     },
     text: () => instructions[0]?.text ?? '',
+    answers: () => answers,
+    /** The questions still open, oldest first. */
+    openQuestions: () => questions.filter((item) => item.state === 'open'),
+    /** Examine's lead asks another question about the batch. */
+    asks() {
+      questions = [...questions, leadQuestion(questions.length + 1)]
+      commitEvent()
+    },
     prepare() {
       preparations = [prepared]
     },
@@ -415,13 +486,52 @@ export function liveBatchServer() {
 
 export type LiveBatchServer = ReturnType<typeof liveBatchServer>
 
+/** The job of Examine's lead session, whose drawer a `?session=` link opens. */
+export const LEAD = '20000000-0000-4000-8000-0000000000e1'
+const LEAD_ATTEMPT = '30000000-0000-4000-8000-0000000000e1'
+
+/** The lead's question of that number, about the whole batch. */
+function leadQuestion(number: number): ProcessingQuestionV2Dto {
+  return {
+    id: `e2000000-0000-4000-8000-${String(number).padStart(12, '0')}`,
+    job_id: LEAD,
+    attempt_id: LEAD_ATTEMPT,
+    input_sha256: 'a'.repeat(64),
+    revision: '1',
+    state: 'open',
+    subject_id: null,
+    schema_version: 'bench-intake-question/2',
+    fields: ['identity'],
+    reason: 'The photo doesn’t say.',
+    steps: [
+      {
+        id: 'answer',
+        prompt: `What is on shelf ${number}?`,
+        assumption: 'Resistors, until you say.',
+        answer: { kind: 'text' },
+      },
+    ],
+  }
+}
+
+const leadHistory = sessionHistory([], {
+  attempts: [
+    attemptHeader({
+      id: LEAD_ATTEMPT,
+      state: 'waiting_for_user',
+      session_state: 'waiting_input',
+    }),
+  ],
+})
+
 const examineLead: ProcessingSnapshotDto['jobs'][number] = {
-  id: '20000000-0000-4000-8000-0000000000e1',
+  id: LEAD,
   subject_id: null,
   stage: 'examine',
   revision: '1',
-  state: 'running',
-  attempt_id: '30000000-0000-4000-8000-0000000000e1',
+  state: 'waiting_for_user',
+  session_state: 'waiting_input',
+  attempt_id: LEAD_ATTEMPT,
   input_sha256: 'a'.repeat(64),
   attempt_number: '1',
   qualification: 'fixture_only',

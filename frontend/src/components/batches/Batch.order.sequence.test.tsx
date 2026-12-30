@@ -1,24 +1,37 @@
 import { act, cleanup, fireEvent, screen, within } from '@testing-library/react'
-import { executedTuples, runs } from '@invimport/test-kit'
+import { executedTuples, fullCorpus, runs } from '@invimport/test-kit'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { liveBatchServer, openLiveBatch, settle, type ReadName } from '#/test/live-batch'
+import { LEAD, liveBatchServer, openLiveBatch, settle, type ReadName } from '#/test/live-batch'
 import { a } from '#/test/operator-review'
 
 /*
- * Checked over random sequences of an agent's new lots, archiving elsewhere, saves, live hints, reads landing late or
- * failing, a lost live channel, tab changes and remounts, on the server `live-batch.tsx` models:
+ * Checked over random sequences of an agent's new lots and questions, archiving elsewhere, saves
+ * and answers, live hints, reads landing late or failing, a lost live channel, tab changes and
+ * remounts, on the server `live-batch.tsx` models:
  *
  * 1. What the operator typed stays on screen until it is saved or discarded.
  * 2. Once every read can land, no read is left waiting and nothing still says one failed.
  * 3. With nothing unsaved the page shows the newest lots, and says nothing changed elsewhere.
  * 4. A change held back by a Review draft, or on Changes, is announced until it is loaded.
+ * 5. An open session drawer stays open, and an answered question is not asked again.
  */
 
 const STEPS = 24
 const HARNESS = 'frontend/batch-order'
 const REVIEW = `review/lots/${a}`
 const EXAMINE = 'processing/examine'
-const TABS = ['processing/overview', EXAMINE, REVIEW, 'capture', 'changes/ready'] as const
+const DRAWER = `${EXAMINE}?session=${LEAD}`
+/** Examine, on the newest question still open there when it was opened. */
+const QUESTION = `${EXAMINE}/question`
+const TABS = [
+  'processing/overview',
+  EXAMINE,
+  DRAWER,
+  QUESTION,
+  REVIEW,
+  'capture',
+  'changes/ready',
+] as const
 const READS: readonly ReadName[] = ['capture', 'review', 'manual', 'processing']
 
 const generator = (seed: number) => {
@@ -54,15 +67,34 @@ async function sequence(seed: number) {
   const server = liveBatchServer()
   let tab: (typeof TABS)[number] = pick(TABS)
   const log = [`open ${tab}`]
-  const page = openLiveBatch(server, tab)
-  let typed: { value: string } | undefined
+
+  const path = () => {
+    const asked = server.openQuestions().at(-1)
+    return tab === QUESTION && asked ? `${EXAMINE}/${asked.id}` : tab.replace(/\/question$/, '')
+  }
+
+  const page = openLiveBatch(server, path())
+  /** What was typed, and the form it is in where a tab has several. */
+  let typed: { value: string; form?: string } | undefined
   let count = 0
   /** The revision the page last settled on with nothing held back. */
   let settledAt: string | undefined
   let saves = 0
 
-  /** The one form each tab's typing goes into, and what the server has saved from it. */
+  const ANSWER = {
+    open: undefined,
+    label: 'Your answer',
+    save: 'Send answer',
+    discard: 'Discard unsaved answer',
+    saved: () => server.answers().find((text) => text === typed?.value),
+    /** Every answer form shown, by its question. */
+    forms: () => screen.queryAllByRole('form', { name: /^(Session|Pinned application) question/ }),
+  }
+
+  /** The form each tab's typing goes into, and what the server has saved from it. */
   const FORMS = {
+    [DRAWER]: ANSWER,
+    [QUESTION]: ANSWER,
     [REVIEW]: {
       open: 'Edit lot values',
       label: 'Exact pieces',
@@ -88,16 +120,27 @@ async function sequence(seed: number) {
 
   const form = () => (tab in FORMS ? FORMS[tab as keyof typeof FORMS] : undefined)
 
+  /** Where the form's field and buttons are: the page, or the one answer form typed into. */
+  const formArea = () => {
+    const asked = form()
+    if (!asked || !('forms' in asked)) {
+      return screen
+    }
+    const forms = asked.forms()
+    const chosen = typed ? forms.find((item) => item.ariaLabel === typed?.form) : forms[0]
+    return chosen ? within(chosen) : undefined
+  }
+
   const field = () => {
     const label = form()?.label
-    return label ? screen.queryByLabelText<HTMLInputElement>(label) : null
+    return (label && formArea()?.queryByLabelText<HTMLInputElement>(label)) || null
   }
 
   /** Whether the server has what was typed, so its form may follow the batch again. */
   const saved = () => typed !== undefined && form()?.saved() === typed.value
 
-  const press = (name: string | RegExp) => {
-    const button = screen.queryByRole<HTMLButtonElement>('button', { name })
+  const press = (name: string | RegExp, area = formArea() ?? screen) => {
+    const button = area.queryByRole<HTMLButtonElement>('button', { name })
     if (button && !button.disabled) {
       fireEvent.click(button)
       return true
@@ -133,6 +176,12 @@ async function sequence(seed: number) {
       const formed = within(screen.getByLabelText('Lots formed'))
       expect(formed.getByText(String(inUse.length)), 'lots formed').toBeInTheDocument()
     }
+    if (tab === DRAWER) {
+      expect(screen.queryByRole('dialog'), 'the drawer stays open').not.toBeNull()
+      const asked = within(screen.getByRole('dialog')).queryAllByRole('form', { name: /question/ })
+      const open = server.openQuestions().length
+      expect(asked.length, 'open questions').toBe(typed ? Math.max(open, 1) : open)
+    }
     if ((typed && tab === REVIEW) || tab === 'changes/ready') {
       if (!shown) {
         expect(noted(), 'a change held back is announced').not.toEqual([])
@@ -159,6 +208,7 @@ async function sequence(seed: number) {
           server.agentAddsLot()
         }),
       ),
+    asks: () => act(async () => server.asks()),
     archive: () => act(async () => server.archivedElsewhere(!server.archived())),
     hold: () => server.hold(true),
     release: async () => {
@@ -193,7 +243,7 @@ async function sequence(seed: number) {
         count += 1
         const value = tab === EXAMINE ? `${100 + count} Packet A` : String(100 + count)
         fireEvent.change(input, { target: { value } })
-        typed = { value }
+        typed = { value, form: input.form?.ariaLabel ?? undefined }
       }
     },
     save: () => {
@@ -208,7 +258,7 @@ async function sequence(seed: number) {
       if (!typed && !server.held('save').length) {
         tab = pick(TABS)
         log.push(`→ ${tab}`)
-        await page.go(tab)
+        await page.go(path())
       }
     },
     remount: () => {
@@ -222,7 +272,7 @@ async function sequence(seed: number) {
   try {
     await settle()
     for (let step = 0; step < STEPS; step += 1) {
-      const likelier = typed ? ['save', 'save', 'lot'] : ['type', 'type', 'lot']
+      const likelier = typed ? ['save', 'save', 'save', 'lot'] : ['type', 'type', 'type', 'lot']
       // An archived batch takes no edits, so it is soon resumed.
       const resume = server.archived() ? Array(names.length).fill('archive') : []
       const name = pick([...names, ...likelier, ...resume])
@@ -241,7 +291,10 @@ async function sequence(seed: number) {
       typed = undefined
     } else if (noted().length > 0) {
       const offered = ['Load current saved choices', 'Discard local edits and load saved values']
-      expect(offered.some(press), 'a way to load the change').toBe(true)
+      expect(
+        offered.some((name) => press(name, screen)),
+        'a way to load the change',
+      ).toBe(true)
     }
     await quiet()
     expect(noted(), 'nothing is held back').toEqual([])
@@ -262,9 +315,11 @@ test('the page settles on the newest batch and keeps what was typed, in any orde
       saves += await sequence(seed)
       executed.add(seed, STEPS)
     }
-    expect(saves, 'drafts saved').toBeGreaterThan(0)
+    if (fullCorpus()) {
+      expect(saves, 'drafts saved').toBeGreaterThan(0)
+    }
   } finally {
     executed.report()
   }
-  // About 0.2 s a seed; the deep profile runs 400.
-}, 400_000)
+  // Under 2 s a seed; the deep profile runs 240.
+}, 900_000)

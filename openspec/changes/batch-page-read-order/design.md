@@ -28,9 +28,17 @@ Processing is where agents change the batch while the operator types. It shows t
 
 The newest batch waits for the review of it while that is being read, so the two change together.
 
-### Processing isn't remounted when it follows
+### Only the operator remounts Processing
 
-A remount would drop an open drawer and the key of a command still to be retried. Processing is keyed by the revision last saved or loaded here, not the one shown. `ReadingEdit` was the only form there that copied the batch's values when it mounted. It now follows new readings while untouched, as an old value saved at the new revision would overwrite the new one. Question forms start empty, and the Records fields it shares already follow in Review.
+A remount drops an unsent draft, an open drawer and the key of a command still to be retried. A read or a reply can land at any time, on whatever is open by then, so none of them remounts Processing. It is keyed by the batch and a counter that only "Discard local edits and load saved values" raises. A save reads the batch again, and the page takes it as it takes any read. Each thing a remount used to clear is now cleared by its owner; [notes.md](notes.md) lists them.
+
+`ReadingEdit` was the only form there that copied the batch's values when it mounted. It now follows new readings while untouched, as an old value saved at the new revision would overwrite the new one. Question forms start empty, and the Records fields it shares already follow in Review.
+
+"Load current values" on a refused answer in Examine takes the newest batch under the draft, as the operator asked for it. A reload that lands after a draft was begun on another tab leaves that draft alone.
+
+### The batch on Processing never goes back
+
+The newest batch waits for its review, so without more the page would fall back to the accepted batch each time another change arrives under a draft. Processing keeps what it last showed until something newer can be.
 
 ### An archived batch keeps what was typed
 
@@ -38,11 +46,15 @@ A batch archived elsewhere now shows over a draft, so each form stays mounted, l
 
 ### A failed read is read again until it works
 
-Live updates only read again after a change, so a failed read could otherwise stay failed while the server is reachable. Capture's first read and the operator review now follow the rule saved values already had: one read every 5 seconds while failed, none once it works. The review isn't retried while it is polled, and a first read the server refused isn't retried. The read that recovers is taken by `batchStanding` like any other, so it remounts nothing and Changes keeps its round.
+Live updates only read again after a change, so a failed read could otherwise stay failed while the server is reachable. `useFailedReadRetry` covers every failed read of the batch on screen, in one place, so a new read needs no retry of its own. Each waits 5, 10, 20, 40, then 60 seconds, and starts over once it works. Nothing is asked while the page is hidden or offline. A refusal isn't repeated, as only the operator or a change can alter it, except when the server is busy (408, 429) or failed. A read already polled is left alone.
 
-### Capture's instructions wait for their own read
+These are extra reads only while something has failed: none follows a read that works. The read that recovers is taken by `batchStanding` like any other, so it remounts nothing and Changes keeps its round.
 
-The instructions come from the review, not from Capture. When Capture takes a newer batch first, its instructions field is read-only until the review reaches that revision. An edit would otherwise name the new revision and replace text the operator never saw. The operator's own saves don't lock it.
+Rejected: a retry in each component. Two review rounds each found a read that had none.
+
+### The banner follows what is held back
+
+The banner shows when a change is held back or the review couldn't be read, whether or not an earlier review was. Anything else is a wait, and only fences commands.
 
 ### Commands say when they are unanswered
 
@@ -56,17 +68,18 @@ Every accepted value goes through one function, which never puts an older revisi
 
 Nothing is persisted. State held by the mounted page:
 
-| Field             | Meaning                                                                | Set                                | Cleared                   | Read by            | Invariant                                          |
-| ----------------- | ---------------------------------------------------------------------- | ---------------------------------- | ------------------------- | ------------------ | -------------------------------------------------- |
-| `accepted.batch`  | The batch every edit names                                             | First read, save, reload, adoption | Page unmount              | Edits, forms, rule | Its revision never goes back                       |
-| `accepted.loaded` | The revision last saved or loaded here                                 | First read, save, reload           | Page unmount              | Processing's key   | Adoption leaves it alone                           |
-| `captureAskedFor` | The newer revision Capture was read again for                          | When the rule asks for the read    | Replaced by a later one   | Rule               | At most one read for each revision                 |
-| `takenAt`         | The newer batch Capture's settings took, whose instructions are unread | Settings adopt or rebase onto it   | The review reaches it     | Instructions field | Set only by another client's change                |
-| In-flight count   | Commands sent and unanswered                                           | A command is sent                  | It is answered or refused | Automatic reload   | Zero once every command settled, failures included |
-| `sentAt`          | The newest revision read when the first was sent                       | The count leaves zero              | The count returns to zero | Rule               | Set exactly while the count isn't zero             |
+| Field             | Meaning                                          | Set                                       | Cleared                   | Read by            | Invariant                                          |
+| ----------------- | ------------------------------------------------ | ----------------------------------------- | ------------------------- | ------------------ | -------------------------------------------------- |
+| `accepted.batch`  | The batch every edit names                       | First read, save, reload, adoption        | Page unmount              | Edits, forms, rule | Its revision never goes back                       |
+| `reset`           | How often the operator discarded from the batch  | A discard, or a save in Review or Capture | Page unmount              | Page keys          | No read raises it, nor any save on Processing      |
+| `lastShown`       | The batch last on screen                         | Whenever the one shown changes            | Page unmount              | Processing         | On Processing its revision never goes back         |
+| `captureAskedFor` | The newer revision Capture was read again for    | When the rule asks for the read           | Replaced by a later one   | Rule               | At most one read for each revision                 |
+| In-flight count   | Commands sent and unanswered                     | A command is sent                         | It is answered or refused | Automatic reload   | Zero once every command settled, failures included |
+| `sentAt`          | The newest revision read when the first was sent | The count leaves zero                     | The count returns to zero | Rule               | Set exactly while the count isn't zero             |
 
 ## Risks
 
+- **Capture's instructions can be edited while the review of a newer batch is unread.** This was so before the change, and [#1676](https://github.com/MitchReyno/InvenTree-Importer/issues/1676) owns it, in its own pull request after this one.
 - **A review that stays behind is waited for quietly.** Every change sends a hint that has both read again, and without live updates the review is polled. A read that fails is still announced.
 - **A draft on Processing can be on values the page no longer shows.** The server refuses its save, as it did before, and the draft stays. #1307 covers what follows.
 
@@ -74,5 +87,6 @@ Nothing is persisted. State held by the mounted page:
 
 - `batch-standing.test.ts`: each case of the rule.
 - `Batch.order.test.tsx`: each issue in one fixed order, on a simulated server that cites the intake server for what it models.
-- `Batch.order.sequence.test.tsx`: random orders of new lots, saves, hints, late and failed reads, lost connections, archiving elsewhere, tab changes and remounts.
+- `Batch.order.sequence.test.tsx`: random orders of new lots and questions, saves, answers on the page and in the drawer, hints, late and failed reads, lost connections, archiving elsewhere, tab changes and remounts.
+- `useFailedReadRetry.test.tsx`: the waits, and each read it leaves alone.
 - Core flows: None. The change alters what the page shows between reads, not what any flow sends or stores.
