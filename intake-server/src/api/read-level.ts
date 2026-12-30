@@ -39,7 +39,7 @@ import { READ_LEVEL_HEADER } from '@invimport/contracts'
  * level 29 added which output one was kept from, under which identity and what was patched, to both and
  * to the records read;
  * level 30 added what a round needs of the operator to the header read and the inbox, and which of its
- * unmade steps need nobody, or which lots ask for them, to the run reads.
+ * unmade steps need nobody to the run reads.
  * Each name is unique to its field across every response, and the field is optional.
  */
 const FIELD_LEVEL: Readonly<Record<string, number>> = {
@@ -97,7 +97,6 @@ const FIELD_LEVEL: Readonly<Record<string, number>> = {
   patched_fields: 29,
   needs_nobody: 30,
   round_need: 30,
-  wanted_by: 30,
   // TODO(#1336): a record's `identity`, `waits_on` and `blocks` have no level.
 }
 

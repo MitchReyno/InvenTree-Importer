@@ -22,7 +22,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 | Bundle | Outcome and included work               | Task/checklist coverage | Why this boundary is sensible              | Prerequisites and merge order | Base, branch and subject                                                                                                                | Verification and merge gates                       |
 | ------ | --------------------------------------- | ----------------------- | ------------------------------------------ | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
-| PR-A   | The four issues                         | Task 1                  | They share one rule and its readers        | None                          | Base `main`; branch `fix/round-asks-while-needed`; subject `fix(round-asks-while-needed): ask only while there is something left to do` | Checks in task 1, exact-head review, CI green      |
+| PR-A   | #1433, #1510, #1518 and part of #1505   | Task 1                  | They share one rule and its readers        | None                          | Base `main`; branch `fix/round-asks-while-needed`; subject `fix(round-asks-while-needed): ask only while there is something left to do` | Checks in task 1, exact-head review, CI green      |
 | PR-Z   | Sync delta specs and archive the change | Task 2                  | Closes the change once the work has merged | PR-A merged                   | Base `main`; branch `docs/round-asks-while-needed-archive`; subject `docs(round-asks-while-needed): sync specs and archive`             | Overlap check, strict validation, review, CI green |
 
 ## 1. Ask only while there is something left to do
@@ -37,13 +37,13 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Acceptance: the scenarios of the `changes-commit` and `header-workflow-status` delta specs.
 
-- TDD approach: failing regressions for the kept, cleared, excluded and never-queued rounds first.
+- TDD approach: failing regressions for the kept, excluded and never-queued rounds first.
 
 - Verification: the tests the design names.
 
 - Risks and decisions: see the design.
 
-- [x] 1.1 Reproduce the kept, cleared and excluded rounds with failing tests.
+- [x] 1.1 Reproduce the kept and excluded rounds with failing tests.
 
 - [x] 1.2 Give what a round needs from one rule, and which unmade steps need nobody.
 

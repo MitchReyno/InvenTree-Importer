@@ -43,16 +43,6 @@ const DONE_ON: Record<keyof typeof BY_HAND, ByHand> = {
   order: 'order',
 }
 
-/** Kinds confirmed in Records for a lot, where clearing one says nothing is left to do about it. */
-const CONFIRMED_IN_RECORDS: ReadonlySet<StepKind> = new Set([
-  'parameter_fill',
-  'parameter_change',
-  'add_manufacturer_part',
-  'add_supplier_part',
-])
-
-export const clearedInRecords = ({ kind }: Pick<Effect, 'kind'>) => CONFIRMED_IN_RECORDS.has(kind)
-
 const ORDER_STEPS: ReadonlySet<StepKind> = new Set([
   'create_order',
   'order_note',
@@ -123,8 +113,6 @@ function hasTarget(effect: Effect, effects: readonly Effect[]) {
 export type WayOn = Advice & {
   /** The record it is to be done on by hand, when no round can send it. */
   byHand?: ByHand
-  /** It is to be cleared in Records once done, which its text says. */
-  clear?: true
   /** The later round that took it up, which its text names. */
   round?: RoundRefDto
   /** The step whose page its place is, when that isn't the step itself. */
@@ -207,20 +195,14 @@ export function wayOn(
 
 type Lots = Pick<CaptureSnapshotDto, 'archived' | 'lots'>
 
-/**
- * The round's lots a step is for: those the server says ask for it, else its own, its Part's, or for
- * a shared record any of them.
- */
+/** The round's lots a step is for: its own, its Part's, or for a shared record any of them. */
 export function lotsOf(
   effect: Effect,
   { operations }: Pick<ManualRunDto, 'operations'>,
   batch: Lots,
 ) {
   const inRound = batch.lots.filter((lot) => operations.some((line) => line.lot_id === lot.id))
-  const { part_subject_id: subject, wanted_by: wanted } = effect
-  if (wanted) {
-    return inRound.filter((lot) => wanted.includes(lot.id))
-  }
+  const { part_subject_id: subject } = effect
   const own = inRound.filter((lot) => lot.id === subject || lot.part_subject_id === subject)
   return own.length ? own : inRound
 }
@@ -259,15 +241,12 @@ export function wayOnNow(
   if (keptAsFound(effect)) {
     return open.some((lot) => !lot.excluded) ? afterKeeping(effect) : null
   }
-  const lots = lotsOf(effect, run, batch)
   if (!effect.may_prepare_again) {
-    // A lot split or merged since has no page to clear it on.
-    const clear = way?.byHand && clearedInRecords(effect) && lots.some((lot) => !lot.retired)
-    return clear ? { ...way, text: `${way.text} Then clear it in Records.`, clear } : way
+    return way
   }
+  const lots = lotsOf(effect, run, batch)
   if (!open.length || open.some((lot) => !lot.excluded)) {
-    // The lot can go in a round, but what this step was for was cleared.
-    return effect.needs_nobody ? null : way
+    return way
   }
   const [{ id, label }] = open
   return { text: leftOutText(lots.length, open.length), place: 'Lots', lot: { id, label } }

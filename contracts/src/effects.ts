@@ -313,12 +313,10 @@ export const SupportedEffectResult = object({
   /** This round never made it, and a lot that needs it can be prepared and approved again. */
   may_prepare_again: Type.Optional(Type.Literal(true)),
   /**
-   * This round never made it, and nobody has anything left to do about it: a later round left it
-   * out, its lots are excluded, it was cleared, or InvenTree had something in its place.
+   * This round never made it, and nobody has anything left to do about it: it needed a record the
+   * operator kept, or every lot it could be for is excluded.
    */
   needs_nobody: Type.Optional(Type.Literal(true)),
-  /** The round's lots that still ask for this change to their Part, or what comes of it, never made. */
-  wanted_by: Type.Optional(Type.Array(Id, { maxItems: 100 })),
   /** This round never made it, and this later one was approved to. */
   prepared_again: Type.Optional(RoundRef),
 })

@@ -23,9 +23,9 @@ import {
   rulingStep,
 } from '#/execution/effects/state-rules.ts'
 import type { ManualConfig } from './authority.service.ts'
-import { plannedField, plannedKeys, type PlannedKey } from './earlier-rounds.service.ts'
+import { plannedKeys, type PlannedKey } from './earlier-rounds.service.ts'
 import { lastLook, recordOutcome, type LastLook } from './last-look.service.ts'
-import { nothingLeft, stepAskers, type StepLot } from './nothing-left.service.ts'
+import { nothingLeft } from './nothing-left.service.ts'
 import { readableRunIds } from './run-access.service.ts'
 import { selectRoundNumbers } from './runs.repository.ts'
 
@@ -127,6 +127,19 @@ export interface LotRounds {
   steps: PlannedStep[]
 }
 
+/** The field a key writes, whatever the value: its lot confirms one value for it at a time. */
+function fieldOf(key: PlannedKey) {
+  switch (key.kind) {
+    case 'parameter':
+      return `${key.part}:${key.template}`
+    case 'company':
+      return `${key.part}:${key.role}`
+    case 'datasheet':
+    case 'part_image':
+      return `${key.part}:${key.kind}`
+  }
+}
+
 function plannedValue(key: PlannedKey) {
   if (key.kind === 'parameter') {
     return { planned: key.value }
@@ -189,10 +202,10 @@ export async function batchLotRounds(
         if (!round || !state || !isEffectsPlan(plan)) {
           continue
         }
-        const at = confirmed.get(`${lotId}:${plannedField(key)}`)
+        const at = confirmed.get(`${lotId}:${fieldOf(key)}`)
         // What a round made counts as done until a confirmation given after it (`madeByEarlierRounds`).
         const since = sent.get(state.createIntentId ?? '') ?? round.approvedAt
-        steps.set(plannedField(key), {
+        steps.set(fieldOf(key), {
           key,
           round: {
             ...round.ref,
@@ -230,35 +243,6 @@ const OF_NEW_PART: ReadonlySet<string> = new Set([
 const ofNewMaker = (plan: EffectsPlan, step: SupportedState) =>
   datasheetStep(plan, step)?.part === null
 
-/** Whether a step makes a Part of its plan, or something set on it. */
-function ofNewPart(plan: EffectsPlan, step: SupportedState, partSubjectId: string) {
-  const image = plan.partImages?.find((item) => item.partSubjectId === partSubjectId)
-  return (
-    OF_NEW_PART.has(step.kind) ||
-    Boolean(step.kind === 'part_image' && image?.partOperationKey) ||
-    ofNewMaker(plan, step)
-  )
-}
-
-/**
- * Whether what a step was for isn't in InvenTree either, given that this round didn't make it: a
- * record of its own, or a new Part or order the step was to be set on.
- */
-function recordUnmade(plan: EffectsPlan, states: readonly SupportedState[], state: SupportedState) {
-  const effect = plan.effects.find((item) => item.operationKey === state.operationKey)
-  if (isOrderStepKind(state.kind)) {
-    return states.some((item) => item.kind === 'create_order' && neverMade(item))
-  }
-  if (state.kind !== 'part_attachment') {
-    return state.kind.startsWith('create_') || ofNewPart(plan, state, effect?.partSubjectId ?? '')
-  }
-  const creates = states.filter(
-    ({ kind, operationKey }) =>
-      kind === 'create_part' && effect?.dependencies.includes(operationKey),
-  )
-  return creates.length > 0 && creates.every(neverMade)
-}
-
 /** The claims on what a step makes, or on the new Part it is for; null when it has none. */
 async function ownClaims(
   claims: ClaimsReader,
@@ -275,7 +259,12 @@ async function ownClaims(
     const withOrder = kind === 'create_order' || kind === 'order_note'
     return withOrder ? claims.record(plan, effect.partSubjectId) : null
   }
-  if (ofNewPart(plan, state, effect.partSubjectId)) {
+  const image = plan.partImages?.find((item) => item.partSubjectId === effect.partSubjectId)
+  const ofNewPart =
+    OF_NEW_PART.has(kind) ||
+    (kind === 'part_image' && image?.partOperationKey) ||
+    ofNewMaker(plan, state)
+  if (ofNewPart) {
     return claims.part(plan, effect.partSubjectId)
   }
   if (kind === 'part_attachment') {
@@ -307,15 +296,9 @@ function besideMadePages(
 
 /**
  * Whether a later plan has the same step. An upload's key also names the Part's spec, which may
- * change, and a datasheet's names its manufacturer part, which InvenTree may have by then. A file
- * for another manufacturer part is another step.
+ * change, and a datasheet's names its manufacturer part, which InvenTree may have by then.
  */
-function plansAgain(
-  plan: EffectsPlan,
-  states: readonly SupportedState[],
-  state: SupportedState,
-  later: Claim['plan'],
-) {
+function plansAgain(plan: EffectsPlan, state: SupportedState, later: Claim['plan']) {
   const { operationKey } = state
   if (!isEffectsPlan(later)) {
     return false
@@ -325,15 +308,7 @@ function plansAgain(
   }
   const datasheet = datasheetStep(plan, state)
   if (datasheet) {
-    const { manufacturerPart: target } = datasheet
-    const pk =
-      'pk' in target
-        ? target.pk
-        : states.find((item) => item.operationKey === target.operationKey)?.remotePks[0]
-
     const sameFile = (item: ManufacturerDatasheet) =>
-      'pk' in item.manufacturerPart &&
-      item.manufacturerPart.pk === pk &&
       item.partSubjectId === datasheet.partSubjectId &&
       item.document === datasheet.document &&
       item.version.versionId === datasheet.version.versionId
@@ -358,7 +333,6 @@ export type Again = {
   may_prepare_again?: true
   prepared_again?: RoundRefDto
   needs_nobody?: true
-  wanted_by?: string[]
 }
 
 /**
@@ -383,7 +357,8 @@ function onLinesNeverMade(plan: EffectsPlan, states: readonly SupportedState[]) 
 /**
  * For each step a round never made: the later round approved to make it, or that a lot which needs
  * it can be prepared again, and whether nobody has anything left to do about it (`nothingLeft`). A
- * step with none of these can only go in by hand.
+ * step with none of these has no other way on in the app: its Part was made, its lots are in
+ * InvenTree, or a later round left it out.
  */
 export async function preparedAgain(
   client: PoolClient,
@@ -403,18 +378,11 @@ export async function preparedAgain(
   )
   const retired = new Set((await retiredLots(client, batchId)).map((row) => row.lot_id))
   const excluded = new Set((await excludedLots(client, batchId)).map((row) => row.lot_id))
-  const askers = await stepAskers(client, batchId, plan, run.states)
 
   const after = ({ claims: all }: ClaimChain) =>
     all.slice(all.findIndex((claim) => claim.runId === runId) + 1)
 
-  const found: {
-    state: SupportedState
-    later: string[]
-    may: boolean
-    settled: boolean
-    wantedBy: string[]
-  }[] = []
+  const found: { state: SupportedState; later: string[]; may: boolean; settled: boolean }[] = []
   for (const state of over) {
     const own = await ownClaims(claims, plan, state)
     // No lot needs an order's note, but a round that makes the order again is one of its lots'.
@@ -422,24 +390,20 @@ export async function preparedAgain(
     const needing = linesNeeding(plan, needed ?? state.operationKey).flatMap((line) => {
       const chain = lots.get(line.contributionKey)
       const { operationKey: id } = line
-      return chain ? [{ id, chain, retired: retired.has(id), excluded: excluded.has(id) }] : []
+      return chain ? [{ chain, retired: retired.has(id), excluded: excluded.has(id) }] : []
     })
     const later = [...(own ? [own] : []), ...needing.map(({ chain }) => chain)]
       .flatMap(after)
-      .filter((claim) => plansAgain(plan, run.states, state, claim.plan))
+      .filter((claim) => plansAgain(plan, state, claim.plan))
       .map((claim) => claim.runId)
     const beside = besideMadePages(plan, run.states, state)
-    const asking = askers.get(state.operationKey)
-    const forLots = needing.filter(({ id }) => !asking || asking.has(id))
-    const may = !own?.live && !beside && forLots.some((lot) => !lot.retired && !lot.chain.live)
-    const settled = nothingLeft(runId, {
-      state,
-      lots: forLots.map(({ chain, ...lot }): StepLot => ({ ...lot, live: chain.live })),
-      cleared: asking?.size === 0,
+    const may = !own?.live && !beside && needing.some((lot) => !lot.retired && !lot.chain.live)
+    const settled = nothingLeft({
+      ruledOutBy: state.ruledOutBy,
+      lots: needing.map(({ chain, ...lot }) => ({ ...lot, held: chain.live !== null })),
       onlyByHand: beside || own?.live?.runId === runId,
-      recordUnmade: recordUnmade(plan, run.states, state),
     })
-    found.push({ state, later, may, settled, wantedBy: [...(asking ?? [])] })
+    found.push({ state, later, may, settled })
   }
 
   const rounds = await roundsOf(
@@ -448,7 +412,7 @@ export async function preparedAgain(
     found.flatMap(({ later }) => later),
   )
   return new Map(
-    found.map(({ state, later, may, settled, wantedBy }): [string, Again] => {
+    found.map(({ state, later, may, settled }): [string, Again] => {
       const last = later
         .flatMap((id) => rounds.get(id) ?? [])
         .reduce<Round | null>((a, b) => (a && a.number > b.number ? a : b), null)
@@ -460,7 +424,6 @@ export async function preparedAgain(
         {
           ...(may ? { may_prepare_again: true } : {}),
           ...(settled ? { needs_nobody: true } : {}),
-          ...(wantedBy.length ? { wanted_by: wantedBy } : {}),
         },
       ]
     }),

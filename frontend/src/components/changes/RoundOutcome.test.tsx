@@ -852,52 +852,19 @@ test('a filled value kept as it is leads to Records, only while a lot of its rou
   expect(row()).toBe(keptWords)
 })
 
-test('a value whose parameter was deleted is entered in InvenTree, then cleared in Records', () => {
+test('a value whose parameter was deleted is entered in InvenTree, and leads only there', () => {
   const fill = effect({
     kind: 'parameter_fill',
     label: 'Power',
     conflict: 'parameter_missing',
     inputs: { part: '144', data: '1 W' },
-    wanted_by: [LOT],
   })
   show(round({ state: 'settled_incomplete', operations: [line()], supported_effects: [fill] }), {
     claimed: [LOT],
   })
-  expect(screen.getByText(/in InvenTree instead\. Then clear it in Records\.$/)).toBeVisible()
+  expect(screen.getByText(/in InvenTree instead\.$/)).toBeVisible()
   expect(screen.getByRole('link', { name: 'See in InvenTree: Part #144' })).toBeVisible()
-  expect(screen.getByRole('link', { name: 'See in Records: Power' })).toBeVisible()
-})
-
-test('a change leads to the Part of the lot that still asks for it, not the one it was planned from', () => {
-  const [other, otherPart] = [id(102), id(11)]
-  const two = {
-    ...batch,
-    lots: [
-      ...batch.lots,
-      { ...batch.lots[0]!, id: other, label: 'Packet B', part_subject_id: otherPart },
-    ],
-  } as CaptureSnapshotDto
-  const fill = effect({
-    kind: 'parameter_fill',
-    label: 'Power',
-    conflict: 'parameter_missing',
-    inputs: { part: '144', data: '1 W' },
-    wanted_by: [other],
-  })
-  const operations = [line(), line({ operation_key: other, lot_id: other, lot_label: 'Packet B' })]
-  show(round({ state: 'settled_incomplete', operations, supported_effects: [fill] }), {
-    batch: two,
-    claimed: [LOT, other],
-  })
-  expect(screen.getByRole('link', { name: 'See in Records: Power' })).toHaveAttribute(
-    'href',
-    batchHref(batch.id, {
-      tab: 'review',
-      view: 'records',
-      recordType: 'part',
-      recordId: otherPart,
-    }),
-  )
+  expect(screen.queryByRole('link', { name: /^See in Records/ })).toBeNull()
 })
 
 test('a round that left its order open stops saying so once a later one finishes it', () => {

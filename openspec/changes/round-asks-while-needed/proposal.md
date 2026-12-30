@@ -26,7 +26,7 @@ A round should ask for the operator only while there is something left for them 
 
 In scope: what attention, the header, Batches and Changes › Added say of a round, and the link of a by-hand step.
 
-Out of scope: what is written to InvenTree or when, what a lot's claim is, an answer that a step was done by hand ([#1702](https://github.com/MitchReyno/InvenTree-Importer/issues/1702)), and Batches describing more than a batch's latest round ([#1706](https://github.com/MitchReyno/InvenTree-Importer/issues/1706)).
+Out of scope: which lot asked for a change to an existing Part and whether it still wants it, which `same-change-per-step` settles for the rest of #1505, what is written to InvenTree or when, what a lot's claim is, an answer that a step was done by hand ([#1702](https://github.com/MitchReyno/InvenTree-Importer/issues/1702)), and Batches describing more than a batch's latest round ([#1706](https://github.com/MitchReyno/InvenTree-Importer/issues/1706)).
 
 ## Reuse and dependency assessment
 
@@ -45,7 +45,7 @@ None.
 
 ## Impact and dependencies
 
-Contracts, intake server and frontend. No migration and no change to a write. Three new optional response fields (`round_need`, `needs_nobody` and `wanted_by`) take read level 30. The client level stays.
+Contracts, intake server and frontend. No migration and no change to a write. Two new optional response fields, `round_need` and `needs_nobody`, take read level 30. The client level stays.
 
 ## Open decisions and assumptions
 

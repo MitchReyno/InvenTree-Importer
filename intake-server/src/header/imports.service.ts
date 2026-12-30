@@ -32,6 +32,8 @@ export async function importHeaderWork(
     if (run.state === 'settled_incomplete' && !need) {
       continue
     }
+    // The stock can be there while something else isn't, or isn't known. Inventory isn't done then.
+    const isShort = need !== null && run.effect_certainty === 'confirmed'
     work.push({
       kind: 'import',
       id: run.run_id,
@@ -42,7 +44,7 @@ export async function importHeaderWork(
       steps: [
         { name: 'approval', state: 'confirmed' },
         { name: 'dispatch', state: run.dispatch_state },
-        { name: 'inventory', state: run.effect_certainty },
+        { name: 'inventory', state: isShort ? 'mixed' : run.effect_certainty },
       ],
       steps_complete: false,
     })

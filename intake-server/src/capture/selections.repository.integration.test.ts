@@ -9,7 +9,6 @@ import {
   insertFillConfirmation,
   insertSelection,
   selectLatestContexts,
-  selectConfirmations,
   selectLatestFillConfirmations,
   selectLatestSelection,
   selectLatestSelections,
@@ -58,11 +57,6 @@ describe('selections.repository', () => {
       ])
       await insertFillConfirmation(client, { ...fill, value: null, revision: '92' })
       assert.deepEqual((await latest())[0], ['11', null, null, null])
-      const { rows } = await selectConfirmations(client, batchId, [lot])
-      assert.deepEqual(
-        rows.filter(({ field }) => field === '11').map(({ choice }) => choice),
-        ['5%', '1%', null],
-      )
       assert.isEmpty((await selectLatestFillConfirmations(client, randomUUID(), [lot])).rows)
     })
   })

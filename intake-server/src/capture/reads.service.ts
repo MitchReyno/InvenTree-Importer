@@ -50,11 +50,7 @@ import {
 } from './lots.repository.ts'
 import { selectObservationLabels, selectTemplateLabels } from './observations.repository.ts'
 import { canReadExecutorRuns } from './privileges.repository.ts'
-import {
-  selectConfirmations,
-  selectConfirmationTimes,
-  selectLatestFillConfirmations,
-} from './selections.repository.ts'
+import { selectConfirmationTimes, selectLatestFillConfirmations } from './selections.repository.ts'
 import { selectSubjectDisplay, selectSubjectIds } from './subjects.repository.ts'
 
 // Capture's reads and row locks for other modules, which call them on their own client.
@@ -269,15 +265,4 @@ export function observationLabels(client: PoolClient, batchId: string, ids: read
 export async function confirmationTimes(client: PoolClient, batchId: string, lotIds: string[]) {
   const { rows } = await selectConfirmationTimes(client, batchId, lotIds)
   return new Map(rows.map((row) => [`${row.lot_id}:${row.part_pk}:${row.field}`, row.confirmed_at]))
-}
-
-/** Every value and company part these lots confirmed or cleared, oldest first; a cleared one is null. */
-export async function confirmations(client: PoolClient, batchId: string, lotIds: string[]) {
-  const { rows } = await selectConfirmations(client, batchId, lotIds)
-  return rows.map(({ lot_id: lotId, part_pk: part, field, choice, number }) => ({
-    lotId,
-    field: `${part}:${field}`,
-    choice,
-    number,
-  }))
 }

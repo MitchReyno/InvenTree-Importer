@@ -1234,7 +1234,7 @@ describe('Added', () => {
     ])
   })
 
-  it('a refused Part image or value fill leads to its Part in InvenTree, and a value to Records too', () => {
+  it('a refused Part image or value fill leads only to its Part in InvenTree', () => {
     const effects = (['part_image', 'parameter_fill'] as const).map((kind, at) => ({
       operation_key: id(811 + at),
       part_subject_id: partSubject,
@@ -1261,10 +1261,7 @@ describe('Added', () => {
       expect(link).toHaveAttribute('href', expect.stringMatching(/\/web\/part\/144\/$/))
     }
     expect(screen.queryByRole('link', { name: /Processing › Images/ })).toBeNull()
-    expect(screen.getByRole('link', { name: 'See in Records: parameter_fill' })).toHaveAttribute(
-      'href',
-      `#${batch.id}/review/records/part/${partSubject}`,
-    )
+    expect(screen.queryByRole('link', { name: /^See in Records/ })).toBeNull()
   })
 
   it('a refused new Part links where it is set, and promises none of its stock', () => {
@@ -1840,13 +1837,13 @@ describe('Added for a round that changes an existing Part', () => {
       'a value refused by its 400',
       { tolerance: { ...refusal('data'), remote_pks: ['3001'] } },
       VALUE,
-      'InvenTree refused the new value, so the value wasn’t changed. It isn’t sent again. Change it on the Part in InvenTree instead. Then clear it in Records.',
+      'InvenTree refused the new value, so the value wasn’t changed. It isn’t sent again. Change it on the Part in InvenTree instead.',
     ],
     [
       'a value stopped before it was sent',
       { tolerance: { conflict: 'part_locked' } },
       VALUE,
-      'Not written: the Part was locked in InvenTree, which refuses changes to its parameters. Nothing was changed. It isn’t sent again. Change it on the Part in InvenTree instead. Then clear it in Records.',
+      'Not written: the Part was locked in InvenTree, which refuses changes to its parameters. Nothing was changed. It isn’t sent again. Change it on the Part in InvenTree instead.',
     ],
     [
       'a value whose reply was lost',
@@ -1865,7 +1862,7 @@ describe('Added for a round that changes an existing Part', () => {
       'a manufacturer part refused by its 400',
       { manufacturerPart: refusal() },
       MAKER,
-      'InvenTree refused this manufacturer part, so nothing was created. It isn’t sent again. Add it to the Part in InvenTree instead. Then clear it in Records.',
+      'InvenTree refused this manufacturer part, so nothing was created. It isn’t sent again. Add it to the Part in InvenTree instead.',
     ],
     [
       'a manufacturer part whose reply was lost',
@@ -1889,14 +1886,14 @@ describe('Added for a round that changes an existing Part', () => {
       'a manufacturer part said never to have been made',
       { manufacturerPart: NOT_MADE },
       MAKER,
-      'You said nothing was made. It isn’t sent again. If InvenTree still finishes it later, this round won’t know of it. Add it to the Part in InvenTree instead. Then clear it in Records.',
+      'You said nothing was made. It isn’t sent again. If InvenTree still finishes it later, this round won’t know of it. Add it to the Part in InvenTree instead.',
     ],
     ['a supplier part made', MADE, SUPPLIER, 'Added to the Part as supplier part #8201'],
     [
       'a supplier part refused by its 400',
       { ...MADE, supplierPart: refusal() },
       SUPPLIER,
-      'InvenTree refused this supplier part, so nothing was created. It isn’t sent again. Add it to the Part in InvenTree instead. Then clear it in Records.',
+      'InvenTree refused this supplier part, so nothing was created. It isn’t sent again. Add it to the Part in InvenTree instead.',
     ],
     [
       'a supplier part whose reply was lost',
@@ -1918,7 +1915,7 @@ describe('Added for a round that changes an existing Part', () => {
       `a supplier part whose manufacturer part was ${how}`,
       { manufacturerPart },
       SUPPLIER,
-      'Not sent, and never will be: the manufacturer part “RC0603 · Yageo” it is of was never added. Add it to the Part in InvenTree instead. Then clear it in Records.',
+      'Not sent, and never will be: the manufacturer part “RC0603 · Yageo” it is of was never added. Add it to the Part in InvenTree instead.',
     ]),
     [
       'a supplier part whose manufacturer part was kept as it is',
@@ -2038,19 +2035,23 @@ describe('Added for a round that changes an existing Part', () => {
     ).toBeVisible()
   })
 
-  it('a change that is over leads to what was confirmed, and one that isn’t doesn’t', () => {
+  it('a change to make by hand leads to its Part, one InvenTree had to Records, and one that waits nowhere', () => {
     const stopped = { conflict: 'manufacturer_part_present' as const }
     const row = show({
       tolerance: { ...refusal('data'), remote_pks: ['3001'] },
       manufacturerPart: { ...stopped, existing_record: { pk: '8001', value: 'RC-OTHER' } },
     })
     expect(row(MAKER).getByText(/already had the manufacturer part “RC-OTHER”/)).toBeVisible()
-    for (const title of [VALUE, MAKER, SUPPLIER]) {
-      expect(row(title).getByRole('link', { name: `See in Records: ${title}` })).toHaveAttribute(
+    for (const title of [VALUE, SUPPLIER]) {
+      expect(row(title).getByRole('link', { name: /^See in/ })).toHaveAttribute(
         'href',
-        records,
+        'https://inventree.example.test/web/part/144/',
       )
     }
+    expect(row(MAKER).getByRole('link', { name: `See in Records: ${MAKER}` })).toHaveAttribute(
+      'href',
+      records,
+    )
     cleanup()
     const waiting = show({ manufacturerPart: LOST })
     expect(waiting(SUPPLIER).queryByRole('link', { name: /^See in/ })).toBeNull()

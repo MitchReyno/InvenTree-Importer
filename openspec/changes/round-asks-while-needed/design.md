@@ -16,19 +16,12 @@ See the [proposal](proposal.md). Hiding a round that needs someone is worse than
 
 ### DR-2. The server says which unmade steps need nobody
 
-`nothingLeft` (`intake-server/src/review/nothing-left.service.ts`) decides it from the claims and the batch as it is now, and `needs_nobody` carries it on the step. In order:
+`nothingLeft` (`intake-server/src/review/nothing-left.service.ts`) decides it from the claims and the batch as it is now, and `needs_nobody` carries it on the step. Two things settle a step:
 
-1. The operator cleared the value or company part, for every lot that had confirmed it. Settled.
-2. A lot that needs the step is open: not retired, excluded or in a round. It asks.
-3. The step was ruled out by a record the operator kept, or InvenTree already had what it would add. Settled.
-4. Every lot it was for is in a later round, excluded, or replaced by a split or merge that asks for its own records. Settled, unless the step was to go on something its own round made.
-5. Otherwise it asks.
+- It was ruled out by a record the operator kept, and no lot it could be for can be prepared again.
+- Every lot it could be for is excluded, unless the step was to go on something its own round made.
 
-**One set of lots decides everything about a change.** A change to an existing Part is for the lots that confirmed that very value, or that company and number, and haven't cleared it since. Another lot on the same Part doesn't count, whatever it confirms for the same field. A lot that now confirms something else still counts, since the server can't tell whether the first is still wanted: clearing it, or a later round of the lot, ends it. `stepAskers` works that set out once. What comes only of the change takes the set of the step it is for: the company drafted for it, and the pages and whole document for its manufacturer part. The set decides whether the step is settled and whether it can go again, and `wanted_by` gives it to the page, which takes its advice and its link from the same lots. An empty set means every lot cleared the change.
-
-A file for a manufacturer part InvenTree already has names no company in the plan, so each lot that has a manufacturer part chosen for that Part counts. That can ask once too often, never too seldom. A later round takes over a file only when it puts it on the same manufacturer part.
-
-The exception in 4 is what keeps a by-hand step asking. When a round made a Part but not its parameter, no later round can send the parameter, so the lot going into a later round says nothing about it. An existing Part's change is different: a later round of the lot would have sent it again had it still been wanted.
+Anything else asks. The lots a step could be for are all those that use its record or Part (`linesNeeding`). The server doesn't ask which of them wanted a change, or whether a change in another round is the same one. Four reviews showed that needs a definition of its own, so a change that was cleared, that a later round left out, or that InvenTree already had still asks. The `same-change-per-step` change settles those.
 
 Rejected: an answer that a step was done by hand. It is a new stored record with its own lifecycle, and is filed as [#1702](https://github.com/MitchReyno/InvenTree-Importer/issues/1702).
 
@@ -38,29 +31,28 @@ BI-043's D12 kept a round listed when it fell short "only in records kept as fou
 
 ### DR-4. "Failed" is for what can be recovered
 
-A settled round that left changes out reads "Some import changes weren’t made" in the header, waiting for the operator. A failed or working import comes before it. Outside its batch it is set aside like a failure, since it holds nothing up. Batches says "Some changes weren’t made", "Needs recovery" or "Waiting to be queued" from the same need. A round with nothing left to do falls through to what the batch's lots say, and is never "Complete" for having stopped short.
+A settled round that left changes out reads "Some import changes weren’t made" in the header, waiting for the operator. A failed or working import comes before it. Outside its batch it is set aside like a failure, since it holds nothing up. The header's Inventory step isn't done while the round needs somebody, even when all its stock is there. Batches says "Some changes weren’t made", "Needs recovery" or "Waiting to be queued" from the same need. A round with nothing left to do falls through to what the batch's lots say, and is never "Complete" for having stopped short.
 
 ### DR-5. A by-hand step links to its record in InvenTree
 
-`wayOn` names the kind of record its words send the operator to, and `byHandRecord` finds that record's page: the stock item, Part, manufacturer part or order. With no known number, or no address for InvenTree, there is no link. A change confirmed in Records keeps its Records link too, and says to clear it there, because clearing is what ends its need. A lot split or merged since has no page to clear it on, so its step says neither.
+`wayOn` names the kind of record its words send the operator to, and `byHandRecord` finds that record's page: the stock item, Part, manufacturer part or order. With no known number, or no address for InvenTree, there is no link. The number comes only from what the step records: its own record, or the step of its round that it names as making it. An order step uses its round's one order. There is no link to a page here, since none can do the step.
 
 ## State, authority and failure behavior
 
 Nothing new is stored. Each fact is worked out on every read:
 
-| Field                                          | Meaning                                                              | Worked out from                                             | Ends when                                                                       | Read by                                    | Invariant                                                                        |
-| ---------------------------------------------- | -------------------------------------------------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------- | ------------------------------------------ | -------------------------------------------------------------------------------- |
-| `needs_nobody` on a step's result              | No one has anything left to do about it                              | Claims, exclusions, retirements, confirmations, the journal | A lot is included again, its claim is released, or the value is confirmed again | `roundNeed`, `wayOn`                       | Only on a step that was never made; never while a lot that could send it is open |
-| `round_need` on the header's and inbox's round | What the round needs of the operator                                 | `roundNeed` over the run's result                           | The need is met                                                                 | The header's segments and summary, Batches | Absent exactly when `needsSomebody` is false                                     |
-| `wanted_by` on a step's result                 | The round's lots that still ask for this change, or what comes of it | Every confirmation of each lot, oldest first                | Every one is cleared, which gives `needs_nobody`                                | `lotsOf` in Added, for advice and links    | Only on a step never made; never a lot that didn't ask for it                    |
+| Field                                          | Meaning                                 | Worked out from                              | Ends when                                         | Read by                                    | Invariant                                                                        |
+| ---------------------------------------------- | --------------------------------------- | -------------------------------------------- | ------------------------------------------------- | ------------------------------------------ | -------------------------------------------------------------------------------- |
+| `needs_nobody` on a step's result              | No one has anything left to do about it | Claims, exclusions, retirements, the journal | A lot is included again, or its claim is released | `roundNeed`, `wayOn`                       | Only on a step that was never made; never while a lot that could send it is open |
+| `round_need` on the header's and inbox's round | What the round needs of the operator    | `roundNeed` over the run's result            | The need is met                                   | The header's segments and summary, Batches | Absent exactly when `needsSomebody` is false                                     |
 
-An older tab gets none of these fields and shows a round as before.
+An older tab gets neither field and shows a round as before.
 
 ## Verification strategy
 
 - `run-outcome.test.ts` and `nothing-left.service.test.ts` cover the two rules.
-- `round-outcomes.service.integration.test.ts` checks attention, the header and the run together for a cleared change, an excluded lot, kept records and a value of a Part its round made.
-- `prepare-selection.service.released-sequence.integration.test.ts` checks after every step of its seeded sequences that a round with an unknown result, a lot to add again or a step to do by hand asks, and that a finished one with neither doesn't. Its events now include excluding, including and clearing, also between a round's requests.
+- `round-outcomes.service.integration.test.ts` checks attention, the header and the run together for an excluded lot, a cleared change, kept records and a value of a Part its round made.
+- `prepare-selection.service.released-sequence.integration.test.ts` checks after every step of its seeded sequences that a round with an unknown result, a lot to add again or a step to do by hand asks, and that a finished one with neither doesn't. Its events now include excluding and including lots, also between a round's requests.
 - `batchState.test.tsx`, `workSummary.test.ts`, `way-on.test.ts`, `by-hand.test.ts` and `Added.test.tsx` cover the words and links.
 
 Core flows touched:
@@ -75,4 +67,5 @@ No migration. Read level 30.
 ## Risks and open decisions
 
 - Batches still speaks only of the newest round ([#1706](https://github.com/MitchReyno/InvenTree-Importer/issues/1706)).
-- A by-hand step that isn't confirmed in Records, or one whose record was deleted in InvenTree, asks until the operator can say it was done ([#1702](https://github.com/MitchReyno/InvenTree-Importer/issues/1702)).
+- A round still asks about a change that was cleared, or that a later round left out ([#1505](https://github.com/MitchReyno/InvenTree-Importer/issues/1505)), and one can go quiet when a later round plans another value for the same parameter ([#1717](https://github.com/MitchReyno/InvenTree-Importer/issues/1717)). `same-change-per-step` owns both.
+- A by-hand step, or one whose record was deleted in InvenTree, asks until the operator can say it was done ([#1702](https://github.com/MitchReyno/InvenTree-Importer/issues/1702)).

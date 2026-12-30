@@ -17,7 +17,7 @@ function read() {
     datasheet_fetch: { lot_id: 'lot', url: 'https://maker.example/a.pdf' },
     last_round: { round_number: '1' },
     record_files: { state: 'ended' },
-    latest_round: { state: 'queued', round_need: 'queue', wanted_by: ['lot'] },
+    latest_round: { state: 'queued', round_need: 'queue' },
     record_file_counts: [{ model: 'part', count: '1' }],
     batch_archived: true,
     waiting_truncated: true,

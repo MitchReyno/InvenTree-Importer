@@ -6,13 +6,12 @@
 
 A round SHALL ask for the operator only while they have something left to do about it, and attention, Added, the header and the Batches page SHALL agree on what that is. A round SHALL ask while it was approved but not queued, while anything can be recovered, while any result is unknown, and while something it didn't make isn't accounted for. When it can't be shown that nothing is left to do, the round SHALL ask.
 
-What a round didn't make SHALL be accounted for when a later round took it up, when the operator kept the record as it was found, or when no lot that needs it is open and one of these holds:
+What a round didn't make SHALL be accounted for when a later round took it up, when the operator kept the record as it was found, or when one of these holds:
 
-- the round left it out because it needed a record the operator kept;
-- InvenTree already had what it would add;
-- every lot it was for is in a later round, excluded, or was split or merged into others that ask for it themselves, and it wasn't to go on a record this round made.
+- it needed a record the operator kept, and no lot it could be for can be prepared again;
+- every lot it could be for is excluded, and it wasn't to go on a record this round made.
 
-A change to an existing Part SHALL also be accounted for once the operator has cleared it for every lot that had confirmed it, and so SHALL a company or file that was only for it. Another lot's own change to the same Part SHALL NOT keep it asking. Only a lot that confirms a change SHALL count as one it can be sent again for.
+Every lot that uses the same Part or record SHALL count as one a step could be for.
 
 #### Scenario: Kept as found
 
@@ -22,9 +21,9 @@ A change to an existing Part SHALL also be accounted for once the operator has c
 
 #### Scenario: Cleared change
 
-- **GIVEN** a settled round that added its lot but not a value change, which someone else had made impossible
+- **GIVEN** a settled round that added its lot but not a value change
 - **WHEN** the operator clears that change in Records
-- **THEN** the round stops asking. Until then it asks.
+- **THEN** the round still asks.
 
 #### Scenario: Excluded lot
 
@@ -46,9 +45,9 @@ Each failure in Added SHALL come with its own fix, and never a plain retry that 
 
 - an attachment never sent offers its retry;
 - a stock item left without its intake barcode says so, and that a lost link may still put the barcode on it;
-- a value InvenTree refused is named and linked to where it is set: its Part record or lot in Review, or its draft in Capture;
+- a value InvenTree refused is named and, while a round can still send it, linked to where it is set: its Part record or lot in Review, or its draft in Capture;
 - a create with no retained record names the record to look for in InvenTree;
-- a step no round can send any more says to do it in InvenTree and links to the record it goes on there, when that record is known. It links to no other page, except that a change confirmed in Records also says to clear it there and links to it.
+- a step no round can send any more says to do it in InvenTree and links to the record it goes on there, when that record is known. It links to no other page.
 
 #### Scenario: Refused value
 
@@ -58,9 +57,9 @@ Each failure in Added SHALL come with its own fix, and never a plain retry that 
 
 #### Scenario: Refused update
 
-- **GIVEN** a round that filled an existing parameter with a value InvenTree refused
+- **GIVEN** a round that added its lot, and filled an existing parameter with a value InvenTree refused
 - **WHEN** Added renders
-- **THEN** it says InvenTree refused the new value and the value wasn't changed, links to the Part record in Review, and offers no check.
+- **THEN** it says InvenTree refused the new value and the value wasn't changed, links to the Part in InvenTree, and offers no check.
 
 #### Scenario: Refused upload
 

@@ -9,8 +9,8 @@ const record = (name: string, path: (pk: string) => string, pk: string | null | 
   pk ? { title: `${name} #${pk}`, path: path(pk) } : null
 
 /**
- * The record in InvenTree that a step is to be done on by hand, as its web app has it. `effects` are
- * every round's, since another may have made it. Null while its number isn't known.
+ * The record in InvenTree that a step is to be done on by hand, as its web app has it: the one the
+ * step names, or the one made by the step in `effects` it names. Null while its number isn't known.
  */
 export function byHandRecord(
   on: ByHand,
@@ -31,8 +31,8 @@ export function byHandRecord(
     }
     case 'part': {
       const made = effects.find(
-        ({ kind, part_subject_id: subject }) =>
-          kind === 'create_part' && subject === effect.part_subject_id,
+        ({ kind, operation_key: key }) =>
+          kind === 'create_part' && effect.dependencies.includes(key),
       )
       return record('Part', (pk) => `web/part/${pk}/`, existingPart(effect) ?? madePk(made))
     }

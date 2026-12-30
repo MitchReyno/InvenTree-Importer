@@ -51,19 +51,6 @@ export const NOTHING_MADE: MadeByLot = {
   makerDatasheet: () => false,
 }
 
-/** The field a key writes, whatever the value: its lot confirms one value for it at a time. */
-export function plannedField(key: PlannedKey) {
-  switch (key.kind) {
-    case 'parameter':
-      return `${key.part}:${key.template}`
-    case 'company':
-      return `${key.part}:${key.role}`
-    case 'datasheet':
-    case 'part_image':
-      return `${key.part}:${key.kind}`
-  }
-}
-
 /** The changes a round's plan has for existing Parts, each with its step. */
 export function plannedKeys(plan: EffectsPlan): { key: PlannedKey; operationKey: string }[] {
   const images = (plan.partImages ?? []).flatMap((image) =>

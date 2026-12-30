@@ -62,4 +62,4 @@ A page must reach the same conclusion as preparation and approval for every step
 
 A step nobody has anything left to do about also gets `needs_nobody` (`review/nothing-left.service.ts`). A claim alone can't say that. A step on something its own round made asks although a later round has its lot, because no round can send it. `roundNeed` in the contracts turns the steps into what the round needs of the operator, and every page reads that.
 
-The seeded test `review/prepare-selection.service.released-sequence.integration.test.ts` checks these rules with a second window approving, and lots excluded or changes cleared, while a round settles. Extend its events when a new kind of claim or guard is added.
+The seeded test `review/prepare-selection.service.released-sequence.integration.test.ts` checks these rules with a second window approving, and lots excluded, while a round settles. Extend its events when a new kind of claim or guard is added.

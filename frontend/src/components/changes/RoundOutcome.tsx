@@ -27,15 +27,7 @@ import { receiptUnknown } from '#/changes/receipts'
 import { PROMISES } from '#/changes/promises'
 import { waitingFor, waitReason } from '#/changes/runner-waits'
 import { placeOf, refusedFields, whyNotMade } from '#/changes/round-words'
-import {
-  clearedInRecords,
-  isOrderStep,
-  lotsOf,
-  openLots,
-  wayOnNow,
-  type ByHand,
-  type WayOn,
-} from '#/changes/way-on'
+import { isOrderStep, lotsOf, openLots, wayOnNow, type ByHand, type WayOn } from '#/changes/way-on'
 import { approvalDestination, type ApprovalTarget } from '#/header/approval-target'
 import { batchHref } from '#/navigation/batch-route'
 import type { RunAction, RunRecoverySelection } from '#/manual/types'
@@ -369,11 +361,11 @@ function fixPlace(
   claimed: ReadonlySet<string>,
   titleOf: (effect: SupportedEffectResultDto) => string,
 ) {
-  // Records shows what was asked for as saved, so it is only for a change to clear there.
-  if (way?.byHand && !way.clear) {
+  // No page here can do it, only its record in InvenTree.
+  if (way?.byHand) {
     return undefined
   }
-  if (way?.round || !(effect.rejected || changeStopped(effect) || way?.place || way?.clear)) {
+  if (way?.round || !(effect.rejected || changeStopped(effect) || way?.place)) {
     return undefined
   }
   if (way?.lot) {
@@ -387,9 +379,7 @@ function fixPlace(
   const lot =
     openLots(effect, run, batch, claimed)[0] ??
     lotsOf(effect, run, batch).find(({ retired }) => !retired)
-  // Several Parts here may be one in InvenTree, and a change shows on the one its lot is of.
-  const own = clearedInRecords(step) ? lot?.part_subject_id : null
-  const href = place && placeHref(batch, place, { kind, subject: own ?? subject }, lot?.id)
+  const href = place && placeHref(batch, place, { kind, subject }, lot?.id)
   return href ? { place, href, title: titleOf(step) } : undefined
 }
 

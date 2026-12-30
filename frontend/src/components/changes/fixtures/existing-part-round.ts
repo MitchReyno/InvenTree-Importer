@@ -326,10 +326,8 @@ export function partRun(results: Results, extras: Extras = {}): ManualRunDto {
   const stockPks = added ? ['7101'] : []
 
   // Its lot is its own, so `nothingLeft` (`intake-server/src/review/nothing-left.service.ts`) ends these.
-  const over = ({ not_sent_because: why, conflict }: SupportedEffectResultDto) =>
-    why === 'kept_as_found' ||
-    conflict === 'manufacturer_part_present' ||
-    conflict === 'supplier_part_present'
+  const over = ({ not_sent_because: why }: SupportedEffectResultDto) =>
+    why === 'kept_as_found'
 
   const effects = supported.map((effect) =>
     over(effect) ? { ...effect, needs_nobody: true as const } : effect,

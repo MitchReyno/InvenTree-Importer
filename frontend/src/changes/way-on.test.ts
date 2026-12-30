@@ -210,20 +210,6 @@ describe('the way on for the batch as it is now', () => {
       true,
     )
 
-  it('is for the lots that confirm a change, which is then cleared where they show it', () => {
-    const change = { ...effect, kind: 'parameter_change', wanted_by: [A] }
-    // B shares the Part and is left out, but never asked for the value.
-    expect(now(PART, [B], change, { claimed: [A] })).not.toMatch(/include/)
-    const byHand = { ...change, may_prepare_again: undefined }
-    expect(wayFrom(PART, [B], byHand, { claimed: [A] })).toMatchObject({
-      text: expect.stringMatching(/ in InvenTree instead\. Then clear it in Records\.$/),
-      clear: true,
-    })
-    const split = wayFrom(PART, [], byHand, { retired: [A] })
-    expect(split?.text).toMatch(/ in InvenTree instead\.$/)
-    expect(split).not.toHaveProperty('clear')
-  })
-
   it('is to prepare again only while a lot it is for can be', () => {
     const open = 'Correct it in Records, then prepare again.'
     expect(now(A, [B])).toBe(open)
