@@ -693,6 +693,11 @@ Checked at `6648a6699`, 186 commits after the plan's own check. Read from the co
 - **2026-12-30T19:32+11:00, task 10: the scripted session keeps what a decision item lists.** Images keeps its output whole. Research patches the summary, in full mode only, since gaps mode takes fewer fields than an earlier output may have. A keep refused as `stale` is published anew; any other refusal fails the turn. A stale output with no identity change (a changed quantity) is still published anew.
 - **The decision item's own reason now names `keep_output`.** It said to publish a revised output, which would have contradicted the pack.
 - **2026-12-30T19:46+11:00, task 11: the sequence test keeps Research outputs only.** Its Images group publishes nothing, so it has nothing to keep; the integration file covers kept images. Outputs there rely on the lot's note and identity alone, so a keep without `relies_on` must be accepted exactly when the session is under the lot's current identity, and the test requires that.
+- **2026-12-30T20:00+11:00, PR-D review round 1 (Opus 5.6, `eac91e08b`): one blocking finding and four smaller ones, all fixed.**
+  - An output that relied on nothing but the earlier identity was refused with another tool's error once the operator gave the identity, which has no proposal to cite. The refusal now asks for `relies_on`.
+  - A plain keep after a patched one returned the older whole copy and left the patched one newest. It now stores a new copy.
+  - The scripted Images session kept before fetching its photo. A refusal with no issues sent an empty list. Three guides didn't name the tool.
+  - Impact check: `selectHeldCopy` has one caller, `currentCopy`, and that has one, `prepareKeep`. `listIssues` has two, the tool reply and the keep's wrapper, and both take none. A repeated plain keep still returns the first one's copy.
 
 ## Open items
 

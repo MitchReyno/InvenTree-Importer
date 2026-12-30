@@ -153,12 +153,13 @@ export async function namingOperations<T>(patch: OutputPatchDto, publish: () => 
     if (!(error instanceof ToolRefusal) || !patch.length) {
       throw error
     }
-    throw new ToolRefusal(error.code, error.message, () => named(patch, error.listIssues() ?? []))
+    const { code, message } = error
+    throw new ToolRefusal(code, message, () => named(patch, error.listIssues()))
   }
 }
 
-function named(patch: OutputPatchDto, issues: ValidationIssue[]) {
-  return issues.map((issue) => {
+function named(patch: OutputPatchDto, issues: ValidationIssue[] | undefined) {
+  return issues?.map((issue) => {
     const operation = operationTouching(patch, issue.path)
     const suffix = operation < 0 ? '' : ` (patch operation ${operation})`
     return { ...issue, reason: issue.reason.slice(0, MAX_REASON - suffix.length) + suffix }
@@ -190,6 +191,14 @@ export async function prepareKeep(
   if (!relies_on) {
     const { fields, values } = earlier.relies_on
     const sources = await movedReliance(client, earlier.subject_id, earlier.relies_on.sources)
+    if (!sources.length) {
+      // An identity the operator gave has no proposal to cite.
+      refuseKeep(
+        '/relies_on',
+        'required',
+        'This output relied only on an identity the operator has replaced. Give relies_on with what it rests on now.',
+      )
+    }
     await requireStillRelied(client, call.proposal_id, sources)
     relies_on = { fields, sources, ...(values ? { values } : {}) }
   }

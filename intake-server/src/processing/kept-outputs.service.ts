@@ -24,7 +24,7 @@ export function recordKeptOutput(client: PoolClient, id: string, lotId: string, 
   })
 }
 
-/** The output, or its newest copy kept whole, when it is current: keeping it again adds nothing. */
+/** The output, or its copy kept whole, when it is the lot's newest: keeping it again adds nothing. */
 export async function currentCopy(client: PoolClient, proposalId: string) {
   const held = (await selectHeldCopy(client, proposalId)).rows[0]
   return held && !(await notCurrent(client, [held.id])).size ? held : undefined

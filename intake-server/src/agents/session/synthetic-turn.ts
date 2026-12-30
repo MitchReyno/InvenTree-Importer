@@ -443,9 +443,6 @@ async function publishImages(
   call: Call,
   brief: BriefRead | undefined,
 ) {
-  if (await keptListed(items, 'images/1', call)) {
-    return
-  }
   const lot = manifest as LotInput
   const photo = decodeMediaInputs(
     Buffer.from(manifest.media.manifest, 'utf8'),
@@ -460,6 +457,10 @@ async function publishImages(
   })
   const page = fetched.pages?.[0]
   if (!fetched.ok || !fetched.delivered || !fetched.source || !page) {
+    return
+  }
+  // A kept output's citations must have been delivered to this session, as a new one's must.
+  if (await keptListed(items, 'images/1', call)) {
     return
   }
   const recipe = {

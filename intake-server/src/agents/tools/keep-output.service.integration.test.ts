@@ -53,7 +53,7 @@ async function lotInput({ fixture }: Batch, jobId: string) {
 }
 
 /** A lot's Research session with one output published, and what can happen to the lot after it. */
-async function published(t: TestContext, { citesObservation = false } = {}) {
+async function published(t: TestContext, { citesObservation = false, citesNote = true } = {}) {
   const batch = await formedBatch(t, { lotsPerSession: { research: 2, images: 2 } })
   const { fixture, batchId } = batch
   const pool = fixture.db.pool
@@ -85,7 +85,7 @@ async function published(t: TestContext, { citesObservation = false } = {}) {
       fields: ['identity'],
       sources: [
         { kind: 'proposal', proposal_id: identity.rows[0].id },
-        note,
+        ...(citesNote ? [note] : []),
         ...(citesObservation
           ? [{ kind: 'evidence_observation', evidence_observation_id: id, revision }]
           : []),
@@ -138,6 +138,26 @@ async function published(t: TestContext, { citesObservation = false } = {}) {
       await publishIdentity(batch, await ledLot(batch), candidate, more)
       await settleClear(fixture)
       token = await acknowledgeInbox(batch, research.attemptId)
+    },
+    /** The operator says what the lot is, Match settles, and its session reads what it was told. */
+    stateAs: async ({ mpn }: typeof LED) => {
+      const refs = await catalogue(batch)
+      await edit(fixture, batchId, {
+        kind: 'start_part',
+        label: mpn,
+        lot_ids: [lotId],
+        spec: {
+          name: mpn,
+          category: refs.category,
+          parameters: [],
+          manufacturer: { company: refs.company, mpn },
+          supplier: null,
+          tags: [],
+        },
+      })
+      await settleClear(fixture)
+      const { attemptId } = await stageJob(batch, 'led 0603 red', 'research')
+      token = await acknowledgeInbox(batch, attemptId)
     },
     /** The output as the operator's page reads it. */
     read: async (id: string) => {
@@ -213,6 +233,41 @@ describe('keeping an earlier output', () => {
     assert.strictEqual(second.kept_from, kept.id)
     assert.deepInclude(await keep(), { id: second.id, kept_from: kept.id, unchanged: true })
     assert.strictEqual((await outputs()).size, 3)
+  })
+
+  test('one with a newer patched copy is kept whole again as a new output', async (t) => {
+    const { id, keep, correct, settleAs, outputs } = await published(t)
+    await correct()
+    await settleAs(OTHER)
+    const whole = await keep()
+    await keep({ patch: [{ op: 'set', path: ['summary'], value: 'Looked at again.' }] })
+
+    const again = await keep()
+
+    assert.strictEqual(again.kept_from, id, JSON.stringify(again))
+    assert.notStrictEqual(again.id, whole.id)
+    assert.deepInclude(await keep(), { id: again.id, unchanged: true })
+    assert.strictEqual((await outputs()).size, 4)
+  })
+
+  describe('under an identity the operator gave', () => {
+    test('one that relied on something else too is kept', async (t) => {
+      const { id, note, keep, stateAs, outputs } = await published(t)
+      await stateAs(OTHER)
+      const kept = await keep()
+      assert.strictEqual(kept.kept_from, id, JSON.stringify(kept))
+      assert.deepEqual((await outputs()).get(String(kept.id))!.relies_on.sources, [note])
+    })
+
+    test('one that relied on the identity alone says what it rests on now', async (t) => {
+      const { id, note, keep, stateAs } = await published(t, { citesNote: false })
+      await stateAs(OTHER)
+      for (const patch of [[], [{ op: 'set', path: ['summary'], value: 'Looked at again.' }]]) {
+        refused(await keep({ patch }), 'validation_failed', /Give relies_on.*"\/relies_on"/)
+      }
+      const kept = await keep({ relies_on: { fields: ['identity'], sources: [note] } })
+      assert.strictEqual(kept.kept_from, id, JSON.stringify(kept))
+    })
   })
 
   test('a moved observation it cited is named, and accepted once restated', async (t) => {
