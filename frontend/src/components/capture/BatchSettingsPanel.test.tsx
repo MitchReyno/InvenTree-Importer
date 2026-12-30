@@ -48,11 +48,24 @@ const batch: CaptureSnapshotDto = {
   cursor: { stream_id: '50000000-0000-4000-8000-000000000005', sequence: '0' },
 }
 const review: OperatorReviewDto = {
+  batch_id: batch.id,
   revision: '1',
   lots: [],
   retired_lots: [],
   instructions: [],
-} as unknown as OperatorReviewDto
+  cursor: batch.cursor,
+}
+
+/** The batch's instructions as saved by a request sent at `revision`. */
+function instruction(text: string, revision: string): OperatorReviewDto['instructions'][number] {
+  return {
+    group_id: null,
+    version: (BigInt(revision) + 1n).toString(),
+    text,
+    actor_id: batch.actor_id,
+    created_at: '2026-11-03T00:00:00Z',
+  }
+}
 
 type Save = {
   change: CaptureBatchSettingsChangeDto
@@ -111,7 +124,7 @@ function Host({
           revision,
           key,
           resolve: (now = (BigInt(revision) + 1n).toString()) =>
-            resolve({ ...review, revision: now }),
+            resolve({ ...review, revision: now, instructions: [instruction(text, revision)] }),
           reject,
         }),
       ),
@@ -310,18 +323,24 @@ test('custom instructions save separately in the same serialized revision queue'
 })
 
 test('a draft waiting behind retried instructions never takes in a change saved in between', async () => {
-  const { user, title, panel } = setup()
+  // The batch as it is after the instructions, saved at 2, and another change, saved at 3.
+  const later: CaptureSnapshotDto = { ...batch, title: 'Two packets, one open', revision: '3' }
+  const { user, title, panel } = setup({ read: async () => later })
   await user.type(within(panel).getByRole('textbox', { name: 'Custom instructions' }), 'Keep lots')
   await idle()
   await user.type(title, ' A')
   await act(async () => instructs[0].reject(new TypeError('network')))
   await idle()
   await user.click(screen.getByRole('button', { name: 'Retry the same save' }))
-  // The instructions were saved at 2 the first time, and another change made the batch 3.
   await act(async () => instructs[1].resolve('3'))
   await settle()
 
-  expect(saves).toEqual([expect.objectContaining({ revision: '2' })])
+  expect(saves).toEqual([
+    expect.objectContaining({
+      revision: '2',
+      change: expect.objectContaining({ title: 'Two packets A' }),
+    }),
+  ])
 })
 
 test('a disconnected API disables fields, keeps drafts and reads before resuming', async () => {

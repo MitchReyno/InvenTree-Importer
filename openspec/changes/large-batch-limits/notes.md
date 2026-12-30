@@ -42,8 +42,10 @@ None.
   - Also fixed: an older test that moved a file to a group the batch lacked, and the claim about a lot's claim above.
 
 - **2026-12-30T19:00+11:00, before review round 4, impact and adversarial pass:**
-  - **Readers** of the marker (search: `git grep "mediaDigest" intake-server/src`): the Part's and lot's review facts only. A digest behind the prefix never equals a usable one, and it is worked out from every linked file, so a file becoming ready or unlinked changes the facts.
+  - **Readers** of the marker (search: `git grep "mediaDigest" intake-server/src`): the Part's and lot's review facts only. A digest behind the prefix never equals a usable one, and it is worked out from every linked file, so linking or unlinking a file, or changing a note, changes the facts. A file that only finishes being prepared changes them once the media is usable, and not while it is still over the limit.
   - **Selection:** the browser code is again as it was in round 2, where the open case is #1678.
+
+- **2026-12-30T19:40+11:00, review round 4 (`0be530d3e`):** nothing met the bar. Three smaller findings, all Introduced, are fixed: the note above claimed more than the marker does, and two regressions used answers the server can't give. The settings one now also reads the later batch: only a lane's own save or an explicit rebase moves the queue's revision (search: `git grep "this.revision =" frontend/src/capture/save-queue.ts`), so the waiting draft still conflicts.
 
 ## Open items
 

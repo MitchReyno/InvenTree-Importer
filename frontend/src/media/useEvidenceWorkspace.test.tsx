@@ -28,6 +28,25 @@ function snapshot(revision: string): MediaSnapshotDto {
   }
 }
 
+/** The batch once the front label is deleted. */
+function withoutFront(revision: string): MediaSnapshotDto {
+  const { evidence, ...rest } = snapshot(revision)
+  return {
+    ...rest,
+    evidence: evidence.filter((item) => item.id !== front),
+    removed: [
+      {
+        id: front,
+        label: 'Front label',
+        preview_id: null,
+        removed_revision: '5',
+        removed_at: '2026-11-04T00:00:00Z',
+        position: 0,
+      },
+    ],
+  }
+}
+
 function client(): MediaClient {
   return {
     snapshot: vi.fn(async () => snapshot('4')),
@@ -68,11 +87,12 @@ test('a change refused because another change is unconfirmed is not reported as 
 
 test('a selection taken at another revision keeps it after a confirmed delete', async () => {
   const media = client()
-  vi.mocked(media.edit).mockResolvedValueOnce(snapshot('5'))
+  vi.mocked(media.edit).mockResolvedValueOnce(withoutFront('5'))
   vi.mocked(media.edit).mockRejectedValueOnce(new IntakeRequestError(412, 'revision_conflict'))
   const { result } = await mount(media)
   act(() => result.current.select([back], '3'))
 
+  vi.mocked(media.snapshot).mockResolvedValue(withoutFront('5'))
   await act(async () => {
     await result.current.send({ kind: 'remove', evidence_ids: [front] })
   })
@@ -88,7 +108,7 @@ test('a selection never takes in a change made between a delete and its retry', 
   const media = client()
   // The delete was saved at 5 and its answer lost; another change made the batch 6 before the retry.
   vi.mocked(media.edit).mockRejectedValueOnce(new Error('lost'))
-  vi.mocked(media.edit).mockResolvedValueOnce(snapshot('6'))
+  vi.mocked(media.edit).mockResolvedValueOnce(withoutFront('6'))
   vi.mocked(media.edit).mockRejectedValueOnce(new IntakeRequestError(412, 'revision_conflict'))
   const { result } = await mount(media)
   act(() => result.current.select([front, back], '4'))
@@ -96,7 +116,7 @@ test('a selection never takes in a change made between a delete and its retry', 
   await act(async () => {
     await result.current.send({ kind: 'remove', evidence_ids: [front] })
   })
-  vi.mocked(media.snapshot).mockResolvedValue(snapshot('6'))
+  vi.mocked(media.snapshot).mockResolvedValue(withoutFront('6'))
   await act(async () => {
     await result.current.retry()
   })
