@@ -19,6 +19,7 @@ const STARTING = 4
 const STARTED_AT = 1n + BigInt(STARTING + GROUPS.length)
 
 type Change = MediaEditDto['change']
+const UNDO_REFUSED = 'Undo was refused'
 type Loss = 'none' | 'answer' | 'request'
 /** Where a command or read waits while something else happens. */
 type Gate = 'request' | 'answer' | 'read' | 'read-answer'
@@ -44,6 +45,7 @@ interface Request {
   body: string
   /** The revision the operator was acting on, by the test's own account. */
   base: bigint
+  undo: boolean
   made?: bigint
 }
 
@@ -58,6 +60,12 @@ function mediaServer() {
   const problems: string[] = []
   let loss: Loss = 'none'
   let base = 0n
+  let reads = 0
+  let failNextRead = false
+  let lastReadFailed = false
+  // A command failed, and the operator has started nothing since.
+  let failed: { undo: boolean; conflict: boolean } | null = null
+  let undoing = false
   let gate: { at: Gate; reached: boolean; open: Promise<void>; release: () => void } | null = null
 
   /** Waits here once when the step asked for something to happen at this point. */
@@ -123,64 +131,87 @@ function mediaServer() {
 
   const client: MediaClient = {
     snapshot: vi.fn(async () => {
+      const failing = failNextRead
+      failNextRead = false
+      reads += 1
+      const mine = reads
       await pass('read')
       const value = snapshot()
       await pass('read-answer')
+      if (mine === reads) {
+        lastReadFailed = failing
+      }
+      if (failing) {
+        throw new TypeError('network')
+      }
       return value
     }),
     removalImpact: vi.fn(),
     upload: vi.fn(),
     edit: vi.fn(async (_batch: string, input: MediaEditDto, key: string) => {
-      const body = JSON.stringify(input)
-      const request = requests.get(key) ?? { body, base }
-      requests.set(key, request)
-      if (request.body !== body) {
-        problems.push('a request key was used for another edit')
-      }
-      const lost = loss
-      loss = 'none'
-      await pass('request')
-      if (lost === 'request') {
-        throw new TypeError('network')
-      }
-      // A replay does no work and reads the batch as it is by then (`db/answered-by-read.ts`).
-      if (request.made === undefined) {
-        const changed = foreign.some((made) => made > request.base)
-        // `lockMediaBatch` refuses any revision but the current one.
-        if (input.expected_revision !== revision.toString()) {
-          if (!changed) {
-            problems.push(`refused with nothing changed: ${body}`)
-          }
-          throw new IntakeRequestError(412, 'revision_conflict')
+      failed = null
+      try {
+        return await edit(input, key)
+      } catch (error) {
+        failed = {
+          undo: requests.get(key)!.undo,
+          conflict: error instanceof IntakeRequestError && error.code === 'revision_conflict',
         }
-        const ids = 'evidence_ids' in input.change ? input.change.evidence_ids : []
-
-        // An unknown file is refused first (`requireEvidence` in `edit.service.ts`), then a removed
-        // one (`requirePresentEvidence` and `removeEvidence` in `removal/`).
-        if (ids.some((id) => !files.has(id))) {
-          problems.push(`sent for an unknown file: ${body}`)
-          throw new IntakeRequestError(404, 'not_found')
-        }
-
-        if (ids.some((id) => removed.has(id))) {
-          problems.push(`sent for a removed file: ${body}`)
-          throw new IntakeRequestError(409, 'media_evidence_removed')
-        }
-
-        if (changed) {
-          problems.push(`acted over another change: ${body}`)
-        }
-        apply(input.change)
-        request.made = revision
+        throw error
       }
-      const value = snapshot()
-      await pass('answer')
-      if (lost === 'answer') {
-        throw new TypeError('network')
-      }
-      confirmed(key, input.change, request.made)
-      return value
     }),
+  }
+
+  async function edit(input: MediaEditDto, key: string) {
+    const body = JSON.stringify(input)
+    const request = requests.get(key) ?? { body, base, undo: undoing }
+    requests.set(key, request)
+    if (request.body !== body) {
+      problems.push('a request key was used for another edit')
+    }
+    const lost = loss
+    loss = 'none'
+    await pass('request')
+    if (lost === 'request') {
+      throw new TypeError('network')
+    }
+    // A replay does no work and reads the batch as it is by then (`db/answered-by-read.ts`).
+    if (request.made === undefined) {
+      const changed = foreign.some((made) => made > request.base)
+      // `lockMediaBatch` refuses any revision but the current one.
+      if (input.expected_revision !== revision.toString()) {
+        if (!changed) {
+          problems.push(`refused with nothing changed: ${body}`)
+        }
+        throw new IntakeRequestError(412, 'revision_conflict')
+      }
+      const ids = 'evidence_ids' in input.change ? input.change.evidence_ids : []
+
+      // An unknown file is refused first (`requireEvidence` in `edit.service.ts`), then a removed
+      // one (`requirePresentEvidence` and `removeEvidence` in `removal/`).
+      if (ids.some((id) => !files.has(id))) {
+        problems.push(`sent for an unknown file: ${body}`)
+        throw new IntakeRequestError(404, 'not_found')
+      }
+
+      if (ids.some((id) => removed.has(id))) {
+        problems.push(`sent for a removed file: ${body}`)
+        throw new IntakeRequestError(409, 'media_evidence_removed')
+      }
+
+      if (changed) {
+        problems.push(`acted over another change: ${body}`)
+      }
+      apply(input.change)
+      request.made = revision
+    }
+    const value = snapshot()
+    await pass('answer')
+    if (lost === 'answer') {
+      throw new TypeError('network')
+    }
+    confirmed(key, input.change, request.made)
+    return value
   }
 
   let confirmed: (key: string, change: Change, made: bigint) => void = () => undefined
@@ -188,6 +219,11 @@ function mediaServer() {
   return {
     client,
     problems,
+    failed: () => failed,
+    /** The operator moved on from a failure they were shown. */
+    dismissFailure: () => (failed = null),
+    failNextRead: () => (failNextRead = true),
+    lastReadFailed: () => lastReadFailed,
     onConfirmed: (run: typeof confirmed) => (confirmed = run),
     /** An edit by someone else, when the server would take it. */
     elsewhere(kind: 'remove' | 'restore' | 'move_many', file: number, group: number) {
@@ -213,8 +249,9 @@ function mediaServer() {
       return id
     },
     /** The next command, the revision it acts on and what its first attempt loses. */
-    expect(on: bigint, next: Loss) {
+    expect(on: bigint, next: Loss, undo = false) {
       base = on
+      undoing = undo
       loss = next
     },
     /** A discarded request that was applied is a change the operator never saw confirmed. */
@@ -252,15 +289,18 @@ const elsewhere = fc.record({
   group,
 })
 const deleteOne = fc.record({ kind: fc.constant('delete-one' as const), file, loss })
-const plain = fc.record({
-  kind: fc.constantFrom('read' as const, 'reload' as const, 'reload' as const),
+const read = fc.record({ kind: fc.constant('read' as const) })
+const reload = fc.record({
+  kind: fc.constant('reload' as const),
+  fails: fc.constantFrom(false, false, true),
 })
+const undoMove = fc.record({ kind: fc.constant('undo' as const), loss })
 // While a command is being sent the operator can't act, though the page still polls.
 const during = fc.option(
   fc.oneof(
     fc.record({
       at: fc.constantFrom<Gate>('request', 'answer'),
-      steps: fc.array(fc.oneof(elsewhere, fc.record({ kind: fc.constant('read' as const) })), {
+      steps: fc.array(fc.oneof(elsewhere, read), {
         minLength: 1,
         maxLength: 2,
       }),
@@ -274,7 +314,9 @@ const during = fc.option(
             { weight: 3, arbitrary: select },
             { weight: 3, arbitrary: elsewhere },
             deleteOne,
-            plain,
+            undoMove,
+            read,
+            reload,
           ),
           { minLength: 1, maxLength: 2 },
         ),
@@ -289,22 +331,70 @@ const step = fc.oneof(
   fc.record({ kind: fc.constant('delete-selected' as const), loss }),
   { weight: 2, arbitrary: fc.record({ kind: fc.constant('move-selected' as const), group, loss }) },
   fc.record({ kind: fc.constant('drag' as const), file, group, loss }),
-  { weight: 2, arbitrary: fc.record({ kind: fc.constant('undo' as const), loss }) },
+  { weight: 2, arbitrary: undoMove },
   { weight: 2, arbitrary: elsewhere },
   { weight: 2, arbitrary: fc.record({ kind: fc.constant('retry' as const) }) },
   fc.record({ kind: fc.constant('upload' as const), group }),
-  { weight: 2, arbitrary: plain },
+  read,
+  { weight: 2, arbitrary: reload },
   fc.record({ kind: fc.constant('discard' as const) }),
 )
 type Step =
   | (typeof step extends fc.Arbitrary<infer T> ? T : never)
   | (typeof deleteOne extends fc.Arbitrary<infer T> ? T : never)
+
+const alone = (next: fc.Arbitrary<Step>) =>
+  fc.record({ step: next, during: fc.constant(undefined) })
+
+const some = fc.record({
+  kind: fc.constant('select' as const),
+  files: fc.subarray([0, 1, 2, 3], { minLength: 1 }),
+})
+const moveSaved = fc.record({
+  kind: fc.constant('move-selected' as const),
+  group,
+  loss: fc.constant('none' as const),
+})
+// Overlaps that random steps seldom reach: a selection changed, and Undo pressed, while a reload
+// runs on the old one; and a drag while a selection is held from before an upload.
+const reloadOverlap = fc.tuple(
+  alone(some),
+  alone(moveSaved),
+  alone(some),
+  fc.record({
+    step: reload,
+    during: fc.record({
+      at: fc.constantFrom<Gate>('read', 'read-answer'),
+      steps: fc.tuple(
+        elsewhere,
+        fc.oneof(select, fc.constant({ kind: 'select' as const, files: [] as number[] })),
+        undoMove,
+      ),
+    }),
+  }),
+  alone(moveSaved),
+)
+const dragOverlap = fc.tuple(
+  alone(some),
+  alone(fc.record({ kind: fc.constant('upload' as const), group: fc.constant(0) })),
+  alone(fc.record({ kind: fc.constant('drag' as const), file, group, loss })),
+)
 // Each sequence starts with a selection and ends by acting on what is left of it.
 const events = fc
-  .tuple(select, fc.array(fc.record({ step, during }), { minLength: 3, maxLength: 10 }))
+  .tuple(
+    select,
+    fc.array(
+      fc.oneof(
+        { weight: 6, arbitrary: fc.record({ step, during }).map((one) => [one]) },
+        { weight: 1, arbitrary: reloadOverlap },
+        { weight: 1, arbitrary: dragOverlap },
+      ),
+      { minLength: 3, maxLength: 8 },
+    ),
+  )
   .map(([first, rest]) => [
     { step: first, during: undefined },
-    ...rest,
+    ...rest.flat(),
     { step: { kind: 'retry' as const }, during: undefined },
     {
       step: { kind: 'move-selected' as const, group: 1, loss: 'none' as const },
@@ -323,7 +413,10 @@ test('a selection or Undo acts only on the batch as the operator last saw it', a
       () => useEvidenceWorkspace(batchId, server.client, false, () => undefined),
       { wrapper },
     )
-    await waitFor(() => expect(result.current.snapshot?.revision).toBe(`${STARTED_AT}`))
+    // The first mount in a cold run can take longer than the default second.
+    await waitFor(() => expect(result.current.snapshot?.revision).toBe(`${STARTED_AT}`), {
+      timeout: 10_000,
+    })
 
     const now = () => result.current
 
@@ -334,19 +427,25 @@ test('a selection or Undo acts only on the batch as the operator last saw it', a
     let choice = 0
     let shownAt = STARTED_AT
     let undo: { ids: string[]; from: string | null; revision: string; made: bigint } | null = null
-    const moves = new Map<string, { choice: number; from: (string | null)[]; revision: string }>()
-    let sending: { choice: number; from: (string | null)[]; revision: string } | null = null
+    type Move = { choice: number; from: (string | null)[]; revision: string; toast: boolean }
+    const moves = new Map<string, Move>()
+    let sending: Move | null = null
 
     server.onConfirmed((key, change, made) => {
-      undo = null
       if (change.kind === 'remove') {
+        undo = null
         picked = picked.filter((id) => !change.evidence_ids.includes(id))
       } else if (change.kind === 'move_many') {
         const move = moves.get(key) ?? sending!
         picked = move.choice === choice ? [] : picked
-        if (new Set(move.from).size === 1) {
+        // Only the operator's own moves raise a toast (`moveEvidence` in `MediaWorkspace.tsx`).
+        if (move.toast) {
           const { evidence_ids: ids } = change
-          undo = { ids, from: move.from[0]!, revision: revisionAfter(move.revision), made }
+          const [from] = move.from
+          undo =
+            new Set(move.from).size === 1
+              ? { ids, from: from!, revision: revisionAfter(move.revision), made }
+              : null
         }
       }
     })
@@ -356,15 +455,35 @@ test('a selection or Undo acts only on the batch as the operator last saw it', a
     const groupOf = (id: string) =>
       now().snapshot!.evidence.find((item) => item.id === id)?.group_id
 
-    async function move(ids: string[], to: string | null, revision: string) {
+    async function move(
+      ids: string[],
+      to: string | null,
+      revision: string,
+      by: 'operator' | 'undo' | 'upload',
+    ) {
       const calls = vi.mocked(server.client.edit).mock.calls.length
-      sending = { choice, from: ids.map((id) => groupOf(id) ?? null), revision }
+      sending = {
+        choice,
+        from: ids.map((id) => groupOf(id) ?? null),
+        revision,
+        toast: by === 'operator',
+      }
       const mine = sending
-      const outcome = now().move(ids, to, revision)
+      const outcome = now().move(ids, to, revision, {
+        readConfirmed: by === 'upload',
+        onConflict: by === 'undo' ? () => UNDO_REFUSED : undefined,
+      })
       if (vi.mocked(server.client.edit).mock.calls.length > calls) {
         moves.set(lastKey(), mine)
       }
       await outcome
+    }
+
+    /** The page reads again; a reload that fails meanwhile takes this read with it. */
+    function refreshed() {
+      return now()
+        .refresh()
+        .catch(() => null)
     }
 
     async function run(next: Step) {
@@ -373,7 +492,7 @@ test('a selection or Undo acts only on the batch as the operator last saw it', a
       if (next.kind === 'elsewhere') {
         server.elsewhere(next.change, next.file, next.group)
       } else if (next.kind === 'read') {
-        await now().refresh()
+        await refreshed()
       } else if (next.kind === 'retry') {
         const { calls } = vi.mocked(server.client.edit).mock
         const before = calls.length
@@ -389,13 +508,18 @@ test('a selection or Undo acts only on the batch as the operator last saw it', a
         if (pending) {
           server.disown(lastKey())
         }
+        server.dismissFailure()
         now().discard()
       } else if (pending) {
         return
       } else if (next.kind === 'reload' && picked.length) {
         const reloading = choice
+        server.dismissFailure()
+        if (next.fails) {
+          server.failNextRead()
+        }
         await now().reconcile()
-        if (choice === reloading) {
+        if (choice === reloading && !server.lastReadFailed()) {
           seen = BigInt(now().current()!.revision)
         }
       } else if (next.kind === 'select') {
@@ -419,7 +543,7 @@ test('a selection or Undo acts only on the batch as the operator last saw it', a
       } else if (next.kind === 'move-selected' && picked.length) {
         server.expect(seen, next.loss)
         const revision = now().revisionFor(now().selected)!
-        await move(now().selected, [null, ...GROUPS][next.group]!, revision)
+        await move(now().selected, [null, ...GROUPS][next.group]!, revision, 'operator')
       } else if (next.kind === 'drag') {
         // Dragging a selected file moves the selection; any other file is selected in its place.
         const id = FILES[next.file]!
@@ -434,7 +558,7 @@ test('a selection or Undo acts only on the batch as the operator last saw it', a
           choice += 1
         }
         server.expect(seen, next.loss)
-        await move(ids, to, now().revisionFor(ids)!)
+        await move(ids, to, now().revisionFor(ids)!, 'operator')
       } else if (next.kind === 'undo' && undo && !picked.length) {
         const { ids, from, revision, made } = undo
         undo = null
@@ -443,11 +567,17 @@ test('a selection or Undo acts only on the batch as the operator last saw it', a
           seen = made
           choice += 1
         }
-        server.expect(made, next.loss)
-        await move(ids, from, revision)
+        server.expect(made, next.loss, true)
+        await move(ids, from, revision, 'undo')
       } else if (next.kind === 'upload') {
         const id = server.upload()
-        const current = await now().refresh()
+        const current = await refreshed()
+
+        // The upload queue reads again later and moves nothing until then.
+        if (!current) {
+          return
+        }
+
         now().accept(current)
         // The upload queue joins a new file to its group, unless a selection is held or someone has
         // already placed or deleted the file (`uploads` in `MediaWorkspace.tsx`).
@@ -458,7 +588,7 @@ test('a selection or Undo acts only on the batch as the operator last saw it', a
           seen = BigInt(current.revision)
           choice += 1
           server.expect(seen, 'none')
-          await move([id], to, current.revision)
+          await move([id], to, current.revision, 'upload')
         }
       }
     }
@@ -469,6 +599,14 @@ test('a selection or Undo acts only on the batch as the operator last saw it', a
         .evidence.map((item) => item.id)
       picked = picked.filter((id) => here.includes(id))
       expect(server.problems).toEqual([])
+      const failure = server.failed()
+
+      // No command's failure goes unsaid, and a refused Undo keeps its own words.
+      if (failure?.undo && failure.conflict) {
+        expect(now().error, 'a refused Undo is not reported').toBe(UNDO_REFUSED)
+      } else if (failure) {
+        expect(now().command.message, 'a failed command is not reported').not.toBe('')
+      }
       expect(BigInt(now().current()!.revision)).toBeGreaterThanOrEqual(shownAt)
       shownAt = BigInt(now().current()!.revision)
       expect([...now().selected].sort()).toEqual([...picked].sort())

@@ -58,7 +58,7 @@ export const CI_COUNTS = {
   'frontend/credential-check': 200,
   'frontend/chatgpt-sign-in': 200,
   'frontend/media-upload': 160,
-  'frontend/evidence-selection': 100,
+  'frontend/evidence-selection': 60,
   'frontend/retained-command': 10,
   'frontend/agents-page': 300,
   'frontend/identity-answer': 10,

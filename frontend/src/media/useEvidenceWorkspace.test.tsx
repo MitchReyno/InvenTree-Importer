@@ -1,7 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { expect, test, vi } from 'vitest'
-import { validate, type MediaSnapshotDto } from '@invimport/contracts'
+import { validate, type MediaEditDto, type MediaSnapshotDto } from '@invimport/contracts'
 import { ServerStateProvider } from '#/components/query/ServerStateProvider'
 import { fixtureScope } from '#/test/render'
 import { IntakeRequestError } from '@invimport/contracts/client'
@@ -294,23 +294,80 @@ test('a command’s own conflict message is never shown for the command after it
   expect(result.current.command.message).toMatch(/^Another client saved first/)
 })
 
-test('a reload that finishes keeps a message that appeared while it ran', async () => {
+test.each(['finishes', 'fails'])(
+  'a reload that %s keeps a refusal shown while it ran',
+  async (end) => {
+    const media = client()
+    const { result } = await mount(media)
+    act(() => result.current.select([front]))
+
+    let settle: (value: MediaSnapshotDto | Promise<never>) => void = () => undefined
+
+    vi.mocked(media.snapshot).mockReturnValueOnce(
+      new Promise<MediaSnapshotDto>((resolve) => (settle = resolve)),
+    )
+    let reloaded: Promise<unknown> = Promise.resolve()
+    await act(async () => {
+      reloaded = result.current.reconcile()
+      await vi.waitFor(() => expect(media.snapshot).toHaveBeenCalledTimes(2))
+    })
+    vi.mocked(media.edit).mockRejectedValueOnce(new IntakeRequestError(412, 'revision_conflict'))
+    await act(async () => {
+      await result.current.move([back], group, '3', { onConflict: () => 'It was refused' })
+    })
+    await act(async () => {
+      settle(end === 'fails' ? Promise.reject(new Error('offline')) : snapshot('5'))
+      await reloaded
+    })
+
+    expect(result.current.error).toBe('It was refused')
+  },
+)
+
+test('a refusal is shown even when something newer has started since its command', async () => {
   const media = client()
+
+  let refuse: (reason: Error) => void = () => undefined
+
+  vi.mocked(media.edit).mockReturnValueOnce(
+    new Promise<MediaSnapshotDto>((_resolve, reject) => (refuse = reject)),
+  )
   const { result } = await mount(media)
-  act(() => result.current.select([front]))
-  const answer = heldRead(media)
-  let reloaded: Promise<unknown> = Promise.resolve()
-  await act(async () => {
-    reloaded = result.current.reconcile()
-    await vi.waitFor(() => expect(media.snapshot).toHaveBeenCalledTimes(2))
+  let undone: Promise<unknown> = Promise.resolve()
+  act(() => {
+    undone = result.current.move([front], group, '3', { onConflict: () => 'It was refused' })
   })
-  vi.mocked(media.edit).mockRejectedValueOnce(new IntakeRequestError(412, 'revision_conflict'))
+  vi.mocked(media.snapshot).mockResolvedValue(snapshot('5'))
+  const crop: MediaEditDto = {
+    expected_revision: '4',
+    change: {
+      kind: 'derive',
+      evidence_id: front,
+      recipe: {
+        version: 'documentary-rotated-region/1',
+        source_version_id: '80000000-0000-4000-8000-000000000008',
+        source_digest: 'a'.repeat(64),
+        page: 1,
+        source_width: 80,
+        source_height: 60,
+        center_x_micro: '40000000',
+        center_y_micro: '30000000',
+        width_micro: '20000000',
+        height_micro: '20000000',
+        rotation_millidegrees: 0,
+        output_width: 20,
+        output_height: 20,
+        aspect_ratio: null,
+      },
+    },
+  }
+  validate('MediaEdit', crop)
   await act(async () => {
-    await result.current.move([back], group, '3', { onConflict: () => 'It was refused' })
+    await result.current.saveCrop(crop, crypto.randomUUID())
   })
   await act(async () => {
-    answer(snapshot('5'))
-    await reloaded
+    refuse(new IntakeRequestError(412, 'revision_conflict'))
+    await undone
   })
 
   expect(result.current.error).toBe('It was refused')

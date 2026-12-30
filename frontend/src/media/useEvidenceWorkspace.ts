@@ -21,6 +21,8 @@ interface MediaCommandOptions {
 /** A request awaiting its answer. What it does when answered goes with it, so no other can. */
 interface SentEdit {
   input: MediaEditDto
+  /** Says that the read after it failed. */
+  report: (message: string) => void
   onConflict: MediaCommandOptions['onConflict']
 }
 
@@ -92,7 +94,9 @@ export function useEvidenceWorkspace(
   const [snapshot, setSnapshot] = useState<MediaSnapshotDto>()
   // The editor waiting on the retained request, closed once it is confirmed.
   const onRetainedConfirmed = useRef<(() => void) | null>(null)
-  const [error, setError] = useState('')
+  const [error, setErrorText] = useState('')
+  // The latest command or reload to start, the only one whose failed read may still be reported.
+  const reporting = useRef<symbol | null>(null)
   // Written by `hold` alone: the selection for handlers, and its files for rendering.
   const selection = useRef<Selection | null>(null)
   const [selected, setSelected] = useState<string[]>([])
@@ -146,6 +150,27 @@ export function useEvidenceWorkspace(
     }
   }
 
+  /**
+   * Shows a message at once, so no read that started before it can replace it. A refused command
+   * always reports this way.
+   */
+  function setError(message: string) {
+    reporting.current = null
+    setErrorText(message)
+  }
+
+  /** Clears the message, and returns how a failed read reports until something newer has spoken. */
+  function startReporting() {
+    const mine = Symbol('reporting')
+    reporting.current = mine
+    setErrorText('')
+    return (message: string) => {
+      if (reporting.current === mine) {
+        setErrorText(message)
+      }
+    }
+  }
+
   /** Reads media again, waiting through a live update's cancel for the read that replaced it. */
   function fresh() {
     return readMedia(mountSignal())
@@ -172,13 +197,13 @@ export function useEvidenceWorkspace(
     })
   }
 
-  async function confirmed(value: MediaSnapshotDto | null, sent: SentEdit | null) {
+  async function confirmed(value: MediaSnapshotDto | null, sent: SentEdit) {
     drafts.forSource('command')(command.hasPendingIntent())
     if (!command.hasPendingIntent()) {
       retained.current = null
     }
     if (!value) {
-      if (sent?.onConflict && command.failureNow()?.code === 'revision_conflict') {
+      if (sent.onConflict && command.failureNow()?.code === 'revision_conflict') {
         // Said here in place of the command's general message.
         command.discard()
         setError(sent.onConflict(selection.current !== null))
@@ -186,16 +211,14 @@ export function useEvidenceWorkspace(
       return false
     }
     accept(value)
-    if (sent) {
-      settleSelection(sent.input)
-    }
+    settleSelection(sent.input)
     const close = onRetainedConfirmed.current
     onRetainedConfirmed.current = null
     close?.()
     try {
       await fresh()
     } catch {
-      setError(
+      sent.report(
         'Change saved. The subsequent read failed; the saved receipt is retained. Refresh saved evidence to recover.',
       )
     }
@@ -224,10 +247,10 @@ export function useEvidenceWorkspace(
       setError('Check the evidence name, note or selection before saving.')
       return 'not_sent'
     }
-    setError('')
+    const report = startReporting()
     drafts.forSource('command')(true)
     onRetainedConfirmed.current = onConfirmed ?? null
-    const sent = { input, onConflict }
+    const sent = { input, report, onConflict }
     retained.current = sent
     const saved = await confirmed(await command.submit(input), sent)
     if (saved) {
@@ -286,8 +309,7 @@ export function useEvidenceWorkspace(
       return
     }
     const reloading = selection.current?.choice
-    // Cleared now, so a message that appears while it runs stays.
-    setError('')
+    const report = startReporting()
     try {
       accept(await fresh())
       const held = selection.current
@@ -296,7 +318,7 @@ export function useEvidenceWorkspace(
         hold({ ...held, revision: accepted.current.revision })
       }
     } catch {
-      setError('Could not reload current membership. Selection and revision are preserved.')
+      report('Could not reload current membership. Selection and revision are preserved.')
     }
   }
 
@@ -305,12 +327,13 @@ export function useEvidenceWorkspace(
     if (disabled || unavailable) {
       throw new Error('current_media_read_required')
     }
+    const report = startReporting()
     const value = await client.edit(batchId, input, requestKey)
     accept(value)
     try {
       await fresh()
     } catch {
-      setError('Crop request saved. Refresh saved evidence to recover the read.')
+      report('Crop request saved. Refresh saved evidence to recover the read.')
     }
   }
 
@@ -342,7 +365,11 @@ export function useEvidenceWorkspace(
     accept,
     retry: async () => {
       const sent = retained.current
-      return confirmed(await command.retry(), sent)
+      if (!sent) {
+        return false
+      }
+      const again = { ...sent, report: startReporting() }
+      return confirmed(await command.retry(), again)
     },
     discard: () => {
       if (!command.busy) {

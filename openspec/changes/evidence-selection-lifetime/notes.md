@@ -42,6 +42,15 @@ PR-A carries the selection rule and Undo. PR-Z archives the change.
   - **What else a finished command or read writes** (search: `git grep -n "setError(\|setToast(" frontend/src/media frontend/src/components/media/MediaWorkspace.tsx`): a failed read after a save still replaces an earlier message, which is right, since it is newer.
   - **Tried** in the running app with two pages: move a file, add a group in the other page, then Undo. It is refused with its message, and the file stays selected in its new group.
 
+- **2026-12-30T21:00+11:00, review round 3 (`3da92f654`), all Introduced:** nothing met the bar, but two kinds of small finding came back, so the loop stopped and the coordinating agent agreed how to go on.
+  - A failed reload could replace a newer refusal. DL-5 now states the rule for every message, on the condition that a failed command is never left unreported.
+  - The sequence offered Undo where the page wouldn't, and the new Undo tests started at a revision the server can't have. Both are fixed. Older fixtures stay with #1683. A fixture fault that doesn't change what a test proves is from here on recorded and not reviewed again.
+
+- **2026-12-30T21:00+11:00, before review round 4, impact and adversarial pass:**
+  - **Every writer of the message** (search: `git grep -n "setError\|setErrorText\|report(" frontend/src/media/useEvidenceWorkspace.ts frontend/src/components/media/MediaWorkspace.tsx`): the failed reads after a save, a crop and a reload give way to anything newer. A refused Undo, a check before sending and a failed Refresh are shown at once.
+  - **Broken on purpose** again, three runs of 60 sequences each: losing a refusal, a reload that counts for any selection, moving on to the answer's revision, and a drag at the old selection's revision are caught every time. A reload that always reports is caught two times in three, and has its own test. A refusal that gives way can't be reached in the page, which refuses a reload while a command is out, so a hook test covers it.
+  - The first mount of a cold run could take longer than `waitFor`'s default second, which failed a run now and then. It now waits up to ten. The count went from 100 to 60 to stay within the file's time budget.
+
 ## Open items
 
 - [#1689](https://github.com/MitchReyno/InvenTree-Importer/issues/1689) (Low, Introduced): an unrelated media edit since the move refuses Undo too. Left because it is rare, nothing is lost, and the fix needs a contract field.

@@ -3,7 +3,13 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { pickOption } from '#/test/picker'
 import { test, expect, vi } from 'vitest'
-import type { CaptureSnapshotDto, MediaSnapshotDto, OperatorReviewDto } from '@invimport/contracts'
+import {
+  validate,
+  type CaptureSnapshotDto,
+  type MediaSnapshotDto,
+  type MediaVersionDto,
+  type OperatorReviewDto,
+} from '@invimport/contracts'
 import { IntakeRequestError } from '@invimport/contracts/client'
 import { createServerQueryClient } from '#/queries/client'
 import { serverQueryKey } from '#/queries/scope'
@@ -1068,24 +1074,71 @@ test('confirms a move with a toast whose Undo moves the files back', async () =>
   )
 })
 
+function original(id: string): MediaVersionDto {
+  return {
+    id: id.replace('0000', '1111'),
+    evidence_id: id,
+    kind: 'original',
+    digest: '0'.repeat(64),
+    byte_size: '100',
+    media_type: 'image/jpeg',
+    state: 'queued',
+    decoder_build: null,
+    recipe: null,
+    pages: [],
+  }
+}
+
+/** The batch after two uploads, two new groups and one move: media starts at 1 and each adds one. */
+const arranged: MediaSnapshotDto = {
+  ...initial,
+  revision: '6',
+  evidence: initial.evidence.map((item) => ({ ...item, versions: [original(item.id)] })),
+}
+
 /** The batch once the front label is in Packet B. */
 function frontInB(revision: string): MediaSnapshotDto {
   return {
-    ...initial,
+    ...arranged,
     revision,
-    evidence: initial.evidence.map((item) =>
+    evidence: arranged.evidence.map((item) =>
       item.id === front ? { ...item, group_id: groupB } : item,
     ),
   }
 }
 
+/** The batch once the front label is moved to Packet B and then deleted. */
+const frontDeleted: MediaSnapshotDto = {
+  ...arranged,
+  revision: '8',
+  evidence: arranged.evidence.filter((item) => item.id !== front),
+  removed: [
+    {
+      id: front,
+      label: 'Front label',
+      preview_id: null,
+      removed_revision: '8',
+      removed_at: '2026-11-04T00:00:00Z',
+      position: 0,
+      removed_versions: [{ id: original(front).id, kind: 'original', media_type: 'image/jpeg' }],
+    },
+  ],
+}
+
+test('the snapshots the Undo tests answer with are ones the contract accepts', () => {
+  for (const value of [arranged, frontInB('7'), frontDeleted]) {
+    expect(() => validate('MediaSnapshot', value)).not.toThrow()
+  }
+})
+
 test('Undo is sent at the revision its move made, so it is refused after a later change', async () => {
   const user = userEvent.setup()
   const client = mediaClient()
+  vi.mocked(client.snapshot).mockResolvedValue(arranged)
   vi.mocked(client.edit).mockImplementationOnce(async () => {
     // Someone else changes the batch before the page reads it again.
-    vi.mocked(client.snapshot).mockResolvedValue(frontInB('3'))
-    return frontInB('2')
+    vi.mocked(client.snapshot).mockResolvedValue(frontInB('8'))
+    return frontInB('7')
   })
   vi.mocked(client.edit).mockRejectedValueOnce(new IntakeRequestError(412, 'revision_conflict'))
   renderMoves(client)
@@ -1093,7 +1146,7 @@ test('Undo is sent at the revision its move made, so it is refused after a later
   await user.click(await screen.findByRole('button', { name: 'Undo' }))
 
   await waitFor(() => expect(client.edit).toHaveBeenCalledTimes(2))
-  expect(vi.mocked(client.edit).mock.calls[1][1]).toMatchObject({ expected_revision: '2' })
+  expect(vi.mocked(client.edit).mock.calls[1][1]).toMatchObject({ expected_revision: '7' })
   expect(await screen.findByText(/^Files in this batch changed after the move/)).toBeVisible()
   expect(screen.getAllByRole('alert')).toHaveLength(1)
   expect(screen.getByRole('checkbox', { name: 'Select Front label' })).toBeChecked()
@@ -1103,24 +1156,10 @@ test('Undo is sent at the revision its move made, so it is refused after a later
 test('a refused Undo of a file deleted since points at no selection', async () => {
   const user = userEvent.setup()
   const client = mediaClient()
-  const deleted: MediaSnapshotDto = {
-    ...initial,
-    revision: '3',
-    evidence: initial.evidence.filter((item) => item.id !== front),
-    removed: [
-      {
-        id: front,
-        label: 'Front label',
-        preview_id: null,
-        removed_revision: '3',
-        removed_at: '2026-11-04T00:00:00Z',
-        position: initial.evidence.findIndex((item) => item.id === front),
-      },
-    ],
-  }
+  vi.mocked(client.snapshot).mockResolvedValue(arranged)
   vi.mocked(client.edit).mockImplementationOnce(async () => {
-    vi.mocked(client.snapshot).mockResolvedValue(deleted)
-    return frontInB('2')
+    vi.mocked(client.snapshot).mockResolvedValue(frontDeleted)
+    return frontInB('7')
   })
   vi.mocked(client.edit).mockRejectedValueOnce(new IntakeRequestError(412, 'revision_conflict'))
   renderMoves(client)
@@ -1136,9 +1175,9 @@ test('a refused Undo of a file deleted since points at no selection', async () =
 test('an Undo whose answer was lost says why when its retry is refused', async () => {
   const user = userEvent.setup()
   const client = mediaClient()
-  vi.mocked(client.snapshot).mockResolvedValueOnce(initial).mockResolvedValue(frontInB('2'))
+  vi.mocked(client.snapshot).mockResolvedValueOnce(arranged).mockResolvedValue(frontInB('7'))
   vi.mocked(client.edit)
-    .mockResolvedValueOnce(frontInB('2'))
+    .mockResolvedValueOnce(frontInB('7'))
     .mockRejectedValueOnce(new Error('lost'))
     .mockRejectedValueOnce(new IntakeRequestError(412, 'revision_conflict'))
   renderMoves(client)
@@ -1153,8 +1192,8 @@ test('an Undo whose answer was lost says why when its retry is refused', async (
 test('Undo of a move waits while files are selected, so it cannot replace them', async () => {
   const user = userEvent.setup()
   const client = mediaClient()
-  vi.mocked(client.edit).mockResolvedValueOnce(frontInB('2'))
-  vi.mocked(client.snapshot).mockResolvedValueOnce(initial).mockResolvedValue(frontInB('2'))
+  vi.mocked(client.edit).mockResolvedValueOnce(frontInB('7'))
+  vi.mocked(client.snapshot).mockResolvedValueOnce(arranged).mockResolvedValue(frontInB('7'))
   renderMoves(client)
   await moveFrontToB(user)
   await screen.findByRole('button', { name: 'Undo' })
