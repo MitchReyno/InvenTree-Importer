@@ -566,6 +566,9 @@ describe('ReviewMapStage', () => {
     show(read('9', [{ id: 'o1', name: 'Bag', lot: 'b', changedAt: '9' }]))
 
     expect(screen.queryByText(/changed after you chose/)).toBeNull()
+    // A later move by someone else is not about the choice that was saved.
+    show(read('10', [{ id: 'o1', name: 'Bag', lot: 'c', changedAt: '10' }]))
+    expect(screen.queryByText(/changed after you chose/)).toBeNull()
   })
 
   it('lets a new lot’s unfinished move be dismissed once that lot is retired', async () => {

@@ -472,10 +472,11 @@ function RegionMove({
   move: (observationId: string, lotId: string | null) => Promise<unknown>
   newLot?: (observationId: string, label: string) => Promise<void>
 }) {
-  const choice = useRegionChoice(() => placeOf(region.id))
+  const choice = useRegionChoice(
+    () => placeOf(region.id),
+    (value) => value === (region.lotId ?? 'none'),
+  )
   const chosen = choice.value
-  // A move that was saved without an answer has put it where it was sent.
-  const changed = choice.dropped !== '' && choice.dropped !== (region.lotId ?? 'none')
   const targets = lots.filter((lot) => lot.id !== region.lotId)
   // A lot that is no longer offered, such as a retired one, is not kept.
   const target =
@@ -519,7 +520,7 @@ function RegionMove({
           New lot from this
         </Button>
       )}
-      {changed && <Small role="status">{regionChanged(region.label)}</Small>}
+      {choice.dropped && <Small role="status">{regionChanged(region.label)}</Small>}
     </Controls>
   )
 }
@@ -539,7 +540,10 @@ function SameItem({
   mark: (observationId: string, sameAs: string | null) => Promise<unknown>
 }) {
   // Marking joins both regions' groups, so the choice is about both.
-  const choice = useRegionChoice((other) => `${placeOf(region.id)} ${placeOf(other)}`)
+  const choice = useRegionChoice(
+    (other) => `${placeOf(region.id)} ${placeOf(other)}`,
+    (other) => region.sameItemAs === other,
+  )
   const chosen = choice.value
   if (region.sameItemAs) {
     return (

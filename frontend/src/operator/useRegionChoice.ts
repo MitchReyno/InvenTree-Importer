@@ -40,18 +40,25 @@ interface Held {
  * `placeOf` must read the batch whose revision the command is sent at: the server refuses any other
  * revision, so no move or mark can land between this check and the save. Removing or restoring a
  * photo doesn't raise that revision, so it can.
+ *
+ * `isDone` says the batch already shows the choice, as after a save whose answer was lost.
  */
-export function useRegionChoice(placeOf: (value: string) => string) {
+export function useRegionChoice(
+  placeOf: (value: string) => string,
+  isDone: (value: string) => boolean,
+) {
   const [held, setHeld] = useState<Held | null>(null)
   const kept = held !== null && !held.left && held.place === placeOf(held.value)
-  if (held && !kept && !held.left) {
+  if (held && isDone(held.value)) {
+    setHeld(null)
+  } else if (held && !kept && !held.left) {
     setHeld({ ...held, left: true })
   }
 
   return {
     value: kept ? held.value : '',
-    /** The choice a change dropped, or ''. The operator's own command changes the place too. */
-    dropped: held !== null && !kept && !held.sending ? held.value : '',
+    /** A change dropped the choice. The operator's own command changes the place too. */
+    dropped: held !== null && !kept && !held.sending,
     choose: (value: string) =>
       setHeld(value ? { value, place: placeOf(value), sending: false, left: false } : null),
     /** Sends the choice. A command that gives false wasn't saved, and keeps it. */

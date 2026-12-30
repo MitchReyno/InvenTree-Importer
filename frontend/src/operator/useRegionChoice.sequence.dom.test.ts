@@ -106,7 +106,11 @@ test('a move is only sent while nobody moved or marked its region since the choi
       const server = captureServer()
       let page = { at: server.revision(), regions: server.read() }
       const { result, rerender, unmount } = renderHook(
-        ({ regions }) => useRegionChoice(() => regionPlace(regions, 'one')),
+        ({ regions }) =>
+          useRegionChoice(
+            () => regionPlace(regions, 'one'),
+            (value) => regions.some((item) => item.id === 'one' && item.lot_id === value),
+          ),
         { initialProps: page },
       )
 
@@ -207,7 +211,7 @@ test('a move is only sent while nobody moved or marked its region since the choi
           expect(result.current.value).toBe(chosen.lot)
         }
         if (!chosen) {
-          expect(result.current).toMatchObject({ value: '', dropped: '' })
+          expect(result.current).toMatchObject({ value: '', dropped: false })
         }
       }
       unmount()

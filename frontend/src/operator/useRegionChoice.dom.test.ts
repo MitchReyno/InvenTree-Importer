@@ -35,19 +35,26 @@ test('a region’s place ignores other regions and the order they are read in', 
 })
 
 function choice(place = 'here') {
-  return renderHook(({ at }) => useRegionChoice(() => at), { initialProps: { at: place } })
+  return renderHook(
+    ({ at }) =>
+      useRegionChoice(
+        () => at,
+        (value) => value === at,
+      ),
+    { initialProps: { at: place } },
+  )
 }
 
 test('a choice is dropped, and said to be, once the place it was made on changes', () => {
   const { result, rerender } = choice()
-  expect(result.current).toMatchObject({ value: '', dropped: '' })
+  expect(result.current).toMatchObject({ value: '', dropped: false })
   act(() => result.current.choose('b'))
-  expect(result.current).toMatchObject({ value: 'b', dropped: '' })
+  expect(result.current).toMatchObject({ value: 'b', dropped: false })
   rerender({ at: 'elsewhere' })
-  expect(result.current).toMatchObject({ value: '', dropped: 'b' })
+  expect(result.current).toMatchObject({ value: '', dropped: true })
 
   act(() => result.current.choose('c'))
-  expect(result.current).toMatchObject({ value: 'c', dropped: '' })
+  expect(result.current).toMatchObject({ value: 'c', dropped: false })
 })
 
 test('the operator’s own saved command clears the choice without calling it dropped', async () => {
@@ -59,23 +66,23 @@ test('the operator’s own saved command clears the choice without calling it dr
     sent = result.current.send(() => saved.promise)
   })
   rerender({ at: 'elsewhere' })
-  expect(result.current).toMatchObject({ value: '', dropped: '' })
+  expect(result.current).toMatchObject({ value: '', dropped: false })
   await act(async () => {
     saved.resolve(true)
     await sent
   })
 
-  expect(result.current).toMatchObject({ value: '', dropped: '' })
+  expect(result.current).toMatchObject({ value: '', dropped: false })
 })
 
 test('a command that wasn’t saved keeps the choice until the place changes', async () => {
   const { result, rerender } = choice()
   act(() => result.current.choose('b'))
   await act(() => result.current.send(async () => false))
-  expect(result.current).toMatchObject({ value: 'b', dropped: '' })
+  expect(result.current).toMatchObject({ value: 'b', dropped: false })
   rerender({ at: 'elsewhere' })
 
-  expect(result.current).toMatchObject({ value: '', dropped: 'b' })
+  expect(result.current).toMatchObject({ value: '', dropped: true })
 })
 
 test('a dropped choice stays dropped when its region goes back to where it was', () => {
@@ -84,5 +91,16 @@ test('a dropped choice stays dropped when its region goes back to where it was',
   rerender({ at: 'elsewhere' })
   rerender({ at: 'here' })
 
-  expect(result.current).toMatchObject({ value: '', dropped: 'b' })
+  expect(result.current).toMatchObject({ value: '', dropped: true })
+})
+
+test('a choice the batch shows as done is forgotten, whatever happens to the region next', async () => {
+  const { result, rerender } = choice()
+  act(() => result.current.choose('b'))
+  await act(() => result.current.send(async () => false))
+  rerender({ at: 'b' })
+  expect(result.current).toMatchObject({ value: '', dropped: false })
+  rerender({ at: 'elsewhere' })
+
+  expect(result.current).toMatchObject({ value: '', dropped: false })
 })
