@@ -937,6 +937,9 @@ describe('a notice to a lot whose group finished it and then failed', () => {
       unread.forEach((key) => awaited.add(key))
       return unread
     }
+    /** Every notice seen and not acknowledged is still unread. */
+    const noneLost = async (after: string) =>
+      assert.sameMembers(await noteUnread(), [...awaited], `${after} lost a notice unread`)
     /** What is true of the lot's inputs now. */
     const inputs = { attached: false, undecoded: false, large: false }
     const sealable = () => !inputs.attached && !inputs.undecoded
@@ -1116,8 +1119,7 @@ describe('a notice to a lot whose group finished it and then failed', () => {
           assert.strictEqual(after.membership, 'active', 'a pass left a notice with no session')
         }
       }
-      const waiting = await noteUnread()
-      assert.sameMembers(waiting, [...awaited], `${JSON.stringify(step)} lost a notice unread`)
+      await noneLost(JSON.stringify(step))
       // Whatever happens to it, the operator still sees a lot a session has worked on.
       const { state: held, attempt } = await lot.now()
       if (attempt) {
@@ -1143,8 +1145,11 @@ describe('a notice to a lot whose group finished it and then failed', () => {
     // Everything still unread reaches a session or waits beside the output in force, or the
     // operator sees the lot Failed.
     await waking()
+    await noneLost('clearing what held the lot')
     await lot.pass()
+    await noneLost('the next pass')
     await lot.pass()
+    await noneLost('the pass after it')
     const settled = await lot.now()
     const waits = await waking()
     if (settled.state === 'ready' && settled.membership === 'finished' && !output) {
@@ -1156,6 +1161,7 @@ describe('a notice to a lot whose group finished it and then failed', () => {
     }
     // With nothing new, more passes start nothing.
     await lot.pass()
+    await noneLost('a pass with nothing new')
     assert.deepEqual(await lot.now(), settled)
     if (output && settled.membership === 'finished') {
       const proposals = (await lot.shown())?.proposals.map((proposal) => proposal.id)
