@@ -600,7 +600,7 @@ describe('record-files-sequence', () => {
     try {
       const photo = await f.seedVersion('image/png', PART_ATTACHMENT_PNG)
       // A file on the Part too, so the round has two records to tell of.
-      const { plan } = await partEffect(f, 5, 'part_attachment')
+      const { plan } = await partEffect(f, 'part_attachment')
       const first = await reserveWithFiles(f, {
         ...plan,
         operations: [f.stock('a', { details: STOCK_DETAILS, tags: TAGS })],

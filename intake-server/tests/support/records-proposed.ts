@@ -32,7 +32,7 @@ export const DIODE_3104: MatchFakeRecords = {
       mpn: '1N4148W-7-F',
     },
   ],
-  stock: [{ pk: 7201, part: 3104, quantity: '20', location: 44 }],
+  stock: [{ pk: 7001, part: 3104, quantity: '20', location: 44 }],
 }
 
 export const revisionOf = (match: BatchMatchDto, lotId: string) =>
@@ -53,11 +53,11 @@ export async function records(fixture: Fixture, batchId: string): Promise<BatchR
 }
 
 /**
- * A `/3` manual fixture, with media and Match, shaped as the lot pipeline's fixture so the Examine
+ * A manual fixture, with media and Match, shaped as the lot pipeline's fixture so the Examine
  * lead can form agent-made lots on it; Review, Prepare and Approve are its real routes.
  */
 export async function pipelineFixture(records: MatchFakeRecords) {
-  const manual = await manualFixture({ media: true, stage: true, sessions: true })
+  const manual = await manualFixture({ media: true, sessions: true })
   await manual.fake.seedMatch(records)
   const fixture = {
     db: manual.db,

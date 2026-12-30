@@ -148,7 +148,9 @@ describe('runner.service', () => {
         { state: 'finished', safe_code: 'dispatch_cancelled' },
         { state: 'finished', safe_code: null },
       ])
-      assert.strictEqual((await readRun(fixture, revoked.runId)).state, 'settled_complete')
+      // Its stock item is made; the item's barcode link is a recovery of its own.
+      assert.strictEqual((await readRun(fixture, revoked.runId)).state, 'settled_incomplete')
+      assert.strictEqual((await linkEffect(fixture, revoked.runId)).certainty, 'none')
       assert.strictEqual(await guardHolder(fixture, revoked.runId), 0)
       assert.strictEqual(hostClaimed(fixture), false)
       const sent = await sentSince(fixture, revoked)
@@ -398,7 +400,10 @@ describe('runner.service', () => {
                   assert.strictEqual(writes, writesOf(run.kind))
                   assert.strictEqual(
                     (await readRun(fixture, run.dispatch.runId)).state,
-                    run.kind === 'settle_without_link' ? 'settled_incomplete' : 'settled_complete',
+                    // A resumed stock line leaves its link for a recovery of its own.
+                    run.kind === 'start' || run.kind === 'resend_link'
+                      ? 'settled_complete'
+                      : 'settled_incomplete',
                   )
                 }
               }

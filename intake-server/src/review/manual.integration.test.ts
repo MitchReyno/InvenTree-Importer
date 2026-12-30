@@ -288,7 +288,8 @@ describe('manual', () => {
 
   test('unavailable preparation reads retain intents/results without a plan; changed facts during reads block publication', async (t) => {
     const log = captureLogs(t)
-    const fixture = await manualFixture()
+    // Only `/4`'s fake can hold a read open.
+    const fixture = await manualFixture({ fourth: true })
     try {
       const capture = await fixture.seedCapture()
       const scope = {

@@ -1,11 +1,11 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, test, describe } from 'vitest'
 import { manualFixture } from '#test/support/manual.ts'
-import { stockDeployment } from '#/execution/source.service.ts'
+import { effectsDeployment } from '#/execution/effects/effects-source.service.ts'
 
 useSystemClock()
 
-describe('reading a stock deployment', () => {
+describe('reading an effects deployment', () => {
   test('deployment joins retain an exact target revision above the safe integer range', async () => {
     const fixture = await manualFixture()
     try {
@@ -16,7 +16,7 @@ describe('reading a stock deployment', () => {
       ])
       const client = await fixture.db.pool.connect()
       try {
-        const deployment = await stockDeployment(client, {
+        const deployment = await effectsDeployment(client, {
           deploymentId: fixture.runnerConfig.deploymentId,
           targetId: fixture.identity.target,
           contextId: fixture.identity.context,

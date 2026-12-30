@@ -18,7 +18,7 @@ const CRASHES = [
 ] as const
 
 describe('interrupted-updates', () => {
-  for (const version of [3, 4] as const) {
+  for (const version of [4, 5] as const) {
     for (const kind of ['part_image', 'parameter_fill'] as const) {
       test(
         `a /${version} ${kind} killed before its result was kept is checked, and never sent again`,
@@ -27,7 +27,7 @@ describe('interrupted-updates', () => {
           for (const { phase, landed } of CRASHES) {
             const f = await partEffectsFixture(version)
             try {
-              const effect = await partEffect(f, version, kind)
+              const effect = await partEffect(f, kind)
               const { runId } = await f.reserve(effect.plan)
               const killed = f.apply(runId, {
                 checkpoint: async (reached, request) => {

@@ -20,12 +20,6 @@ import { grantAgentWriter, grantProcessing } from '#/processing/grants.ts'
 import { registerAgents } from '#/agents/routes.ts'
 import { lockCaptureForEdit } from '#/capture/capture.service.ts'
 import {
-  EFFECTS_BUILD,
-  EFFECTS_CAPABILITY,
-  RECORD_EFFECTS_BUILD,
-  RECORD_EFFECTS_CAPABILITY,
-  STAGE_EFFECTS_BUILD,
-  STAGE_EFFECTS_CAPABILITY,
   FOURTH_EFFECTS_BUILD,
   OWNED_FOURTH_EFFECTS_CAPABILITY,
   FIFTH_EFFECTS_BUILD,
@@ -38,7 +32,7 @@ import { BlobStore } from '#/media/blobs/blob-store.service.ts'
 import { grantMedia } from '#/media/grants.ts'
 import type { DatasheetSources } from '#/media/fetch/datasheet-fetch.service.ts'
 import { registerMediaRoutes } from '#/media/routes.ts'
-import { MEDIA_CAPABILITY, MEDIA_EXECUTOR_BUILD } from '#/execution/media-plan.ts'
+import { MEDIA_CAPABILITY } from '#/execution/media-plan.ts'
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -60,7 +54,6 @@ import { grantFoundation } from '#/operations/grants.ts'
 import { grantCapture } from '#/capture/grants.ts'
 import { grantManual } from '#/review/grants.ts'
 import { durableExclusive } from '#/execution/ownership.service.ts'
-import { CAPABILITY, EXECUTOR_BUILD } from '#/execution/plan.ts'
 import { createServer } from '#/api/server.ts'
 import { readHistoryId } from '#/operations/history-identity.service.ts'
 import { registerCapture } from '#/capture/routes.ts'
@@ -78,44 +71,15 @@ import type { ManualRunnerConfig } from '#/review/runner/runner.service.ts'
 import { clientLevel } from './client-level.ts'
 import type { Own } from '@invimport/test-kit/owned'
 
-/**
- * The effects deployment the options ask for. Record creation is a separate `/2` deployment; it
- * includes every `/1` effect, `/3` both, `/4` all three and `/5` everything `/4` has.
- */
-function effectsDeployment(options: {
-  effects?: boolean
-  records?: boolean
-  stage?: boolean
-  fourth?: boolean
-  fifth?: boolean
-  designated?: boolean
-}) {
-  if (options.fifth) {
-    const capability = options.designated
-      ? DESIGNATED_FIFTH_EFFECTS_CAPABILITY
-      : OWNED_FIFTH_EFFECTS_CAPABILITY
-    return { capability, build: FIFTH_EFFECTS_BUILD } as const
-  }
+/** The effects deployment the options ask for: `/5`, as the app deploys, unless they ask for `/4`. */
+function effectsDeployment(options: { fourth?: boolean; designated?: boolean }) {
   if (options.fourth) {
     return { capability: OWNED_FOURTH_EFFECTS_CAPABILITY, build: FOURTH_EFFECTS_BUILD } as const
   }
-  if (options.stage) {
-    return { capability: STAGE_EFFECTS_CAPABILITY, build: STAGE_EFFECTS_BUILD } as const
-  }
-  if (options.records) {
-    return { capability: RECORD_EFFECTS_CAPABILITY, build: RECORD_EFFECTS_BUILD } as const
-  }
-  if (options.effects) {
-    return { capability: EFFECTS_CAPABILITY, build: EFFECTS_BUILD } as const
-  }
-  return undefined
-}
-
-function manualFakeBehaviour(options: { fourth?: boolean; fifth?: boolean }): FakeBehaviour {
-  if (options.fifth) {
-    return 'inventree-1.5.0-fifth'
-  }
-  return options.fourth ? 'inventree-1.5.0' : 'owned-fake'
+  const capability = options.designated
+    ? DESIGNATED_FIFTH_EFFECTS_CAPABILITY
+    : OWNED_FIFTH_EFFECTS_CAPABILITY
+  return { capability, build: FIFTH_EFFECTS_BUILD } as const
 }
 
 export type ManualFixture = Awaited<ReturnType<typeof manualFixture>>
@@ -126,23 +90,13 @@ export async function manualFixture(
     media?: boolean
     /** Offers Fetch PDF over these, with `media`. */
     datasheets?: DatasheetSources
-    effects?: boolean
-    records?: boolean
-    /** A `/3` deployment: every `/2` effect plus Part images and gaps fills. */
-    stage?: boolean
     /**
-     * An `owned-fake-effects/4` deployment on build `bench-effects/4`, with the fake answering as
-     * InvenTree 1.5.0 (design D10). The runner holds the writer token and the web the reader's.
-     * Preparation encodes `bench-effects-plan/4` for it.
+     * An `owned-fake-effects/4` deployment on build `bench-effects/4`, which preparation encodes
+     * `bench-effects-plan/4` for, in place of `/5`'s.
      */
     fourth?: boolean
     /**
-     * The same for `/5`: an `owned-fake-effects/5` deployment on build `bench-effects/5`, with the
-     * fake also answering what only `/5` sends.
-     */
-    fifth?: boolean
-    /**
-     * With `fifth`, names a designated server's capability, for what preparation says of one.
+     * Names a designated server's capability, for what preparation says of one.
      * Nothing can be applied: only a designated profile may hold it.
      */
     designated?: boolean
@@ -176,20 +130,13 @@ export async function manualFixture(
    */
   own?: Own,
 ) {
-  if (options.fifth && options.fourth) {
-    throw new Error('one_effects_version')
-  }
-  if (!options.fourth) {
-    options = { ...options, fifth: true }
-  }
   if (options.sessions) {
     options = { ...options, match: true }
   }
   if (options.match) {
     options = { ...options, processing: true }
   }
-  const effects = effectsDeployment(options)
-  const effectsCapability = effects?.capability
+  const { build, capability } = effectsDeployment(options)
   const db = await isolatedDatabase(options.retainedRoot ? { retainedDev: true } : {})
   own?.(() => db.dispose())
   const identity = await seedAuthority(
@@ -200,12 +147,6 @@ export async function manualFixture(
     ? await realpath(options.retainedRoot)
     : await realpath(await mkdtemp(join(tmpdir(), 'bench-manual-')))
   own?.(() => rm(root, { recursive: true, force: true }))
-  const build = effects?.build ?? (options.media ? MEDIA_EXECUTOR_BUILD : EXECUTOR_BUILD)
-  const capability = effectsCapability
-    ? effectsCapability
-    : options.media
-      ? MEDIA_CAPABILITY
-      : CAPABILITY
   const blobRoot = join(root, 'blobs')
   const store = options.media
     ? await BlobStore.initialize(blobRoot, await readMediaStoreIdentity(db.pool))
@@ -216,20 +157,8 @@ export async function manualFixture(
     await db.pool.query(`DROP OWNED BY ${name} CASCADE`)
     await db.pool.query(`DROP ROLE ${name}`)
   }
-  const fakeBehaviour = manualFakeBehaviour(options)
-  // The 1.5.0 behaviour knows only its own tokens; the earlier fake accepts any.
-  const realServer = Boolean(options.fourth || options.fifth)
-  const writerToken = realServer ? FAKE_WRITER_TOKEN : 'owned-fake-token'
-  const readerToken = realServer ? FAKE_READER_TOKEN : 'owned-fake-token'
-  let fake = await inventoryFake(
-    db.pool,
-    0,
-    true,
-    options.media,
-    Boolean(effectsCapability),
-    true,
-    fakeBehaviour,
-  )
+  const fakeBehaviour: FakeBehaviour = options.fourth ? 'inventree-1.5.0' : 'inventree-1.5.0-fifth'
+  let fake = await inventoryFake(db.pool, 0, true, options.media, true, true, fakeBehaviour)
   own?.(() => fake.close())
   // The app reads through the fake's own origin, so nothing contacts the designated one.
   const origin = options.designated ? 'https://inventory.example' : fake.origin
@@ -304,7 +233,7 @@ export async function manualFixture(
         await grantMedia(db.pool, name, 'api')
       }
       // Preparing a `/5` plan reads who gave each value, as every deployment's API role may.
-      if (options.processing || options.fifth) {
+      if (options.processing || !options.fourth) {
         await grantProcessing(db.pool, name, 'api')
       }
     }
@@ -337,9 +266,10 @@ export async function manualFixture(
     contextId: identity.context,
     origin,
     protectedOrigins: ['https://protected.invalid'],
-    credential: writerToken,
+    // The runner holds the writer token and the web the reader's, as the fake checks.
+    credential: FAKE_WRITER_TOKEN,
     ...(options.media ? { attachmentCapability: MEDIA_CAPABILITY } : {}),
-    ...(effectsCapability ? { effectsCapability } : {}),
+    effectsCapability: capability,
   }
   const runnerConfig: ManualRunnerConfig = {
     runnerDatabaseUrl: runner.url,
@@ -358,7 +288,7 @@ export async function manualFixture(
     targetId: identity.target,
     targetContextId: identity.context,
     credentialRef: 'owned_manual_fixture',
-    apiKey: readerToken,
+    apiKey: FAKE_READER_TOKEN,
     deploymentId,
     readOrigin: origin,
     ...(options.media ? { mediaEnabled: true } : {}),
@@ -369,7 +299,7 @@ export async function manualFixture(
     ...profile,
     origin: fake.origin,
     kind: 'protected-read-only',
-    credential: readerToken,
+    credential: FAKE_READER_TOKEN,
   })
   const read = captureRead((operation) =>
     transport.read({ targetId: identity.target, contextId: identity.context }, operation),
@@ -531,15 +461,7 @@ export async function manualFixture(
     async restartFake() {
       const port = fake.port
       await fake.close()
-      fake = await inventoryFake(
-        db.pool,
-        port,
-        true,
-        options.media,
-        Boolean(effectsCapability),
-        true,
-        fakeBehaviour,
-      )
+      fake = await inventoryFake(db.pool, port, true, options.media, true, true, fakeBehaviour)
     },
     async seedCapture() {
       const created = await http('/batches', {

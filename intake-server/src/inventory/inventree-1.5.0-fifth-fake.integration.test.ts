@@ -3389,10 +3389,8 @@ describe('inventree-1.5.0-fifth-fake', () => {
   })
 
   test('the manual fixture runs a /5 deployment on the /5 fake, and only that', async () => {
-    await expect(manualFixture({ fourth: true, fifth: true })).rejects.toThrow(
-      'one_effects_version',
-    )
-    const fixture = await manualFixture({ fifth: true })
+    await expect(manualFixture({ fourth: true })).rejects.toThrow('one_effects_version')
+    const fixture = await manualFixture()
     const list = async () => {
       const response = await fetch(
         `${fixture.fake.origin}/api/part/category/?top_level=true&ordering=name&limit=100`,

@@ -17,7 +17,7 @@ useSystemClock()
 
 describe('record-files-pass.service', () => {
   async function fifth() {
-    const fixture = await manualFixture({ fifth: true })
+    const fixture = await manualFixture()
     onTestFinished(() => fixture.dispose())
     return fixture
   }

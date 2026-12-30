@@ -11,7 +11,7 @@ if (!image || !/^sha256:[a-f0-9]{64}$/.test(image)) {
   throw new Error('explicit_decoder_image_required')
 }
 
-const fixture = await manualProcess(4330, { media: true, effects: true })
+const fixture = await manualProcess(4330, { media: true })
 try {
   await fixture.startWeb()
   const captured = await seedPartAttachment(fixture, image)
