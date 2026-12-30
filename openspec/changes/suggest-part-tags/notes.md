@@ -25,7 +25,10 @@ With Auto tags on, Research suggests tags for each new Part and the operator add
 ## Review rounds
 
 - **2026-12-30T17:07+11:00, round 1 on e551676e7 (Codex):** 1 blocking, 3 not. All fixed. The blocking one: a Part made by an earlier round still offered its tags, and adding one stopped the next lot being prepared. It now offers none. The others: the synthetic session publishes without tags when they are refused; the flow has a test through the server; the contract test's fixtures use the builders.
+
 - **2026-12-30T17:07+11:00, impact check on those fixes:** Searched `madeRecords(` and `partProposedValues(`. The Part's other proposed values and the batch's manual tags can still change a made Part, which is #1503. Only `unknown`, `made`, `kept` and `gone` rounds reach Records, and each keeps a claim on the Part, so any of them ends the offers. Origins of tags already added are read apart from the offers and stay. The synthetic retry keeps the quantity reference it last read, and runs once.
+
+- **2026-12-30T17:12+11:00, round 2 on 0ace318e7 (Codex):** 0 blocking, 3 not. All fixed: the synthetic session recovers from a changed quantity and from Auto turned off in either order; `searchWords` has its own module below both tools; and the tag tool's test returns a tag its search can find.
 
 ## Open items
 

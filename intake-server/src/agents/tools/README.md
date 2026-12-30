@@ -24,7 +24,7 @@
 
 `sessionTools` in [the registry](handlers.service.ts) keeps each tool's checks, locks and writes in order. Its helpers sit in layers, and each module imports only from the layers below it, never a sibling or the registry:
 
-1. [`session-tool-context.ts`](session-tool-context.ts) holds the shared types and image limits.
+1. [`session-tool-context.ts`](session-tool-context.ts) holds the shared types and image limits, and [`search-words.ts`](search-words.ts) checks a search of InvenTree.
 2. [`evidence-scope.service.ts`](evidence-scope.service.ts) decides what a session may see and whether it is still there.
 3. [`session-envelope.service.ts`](session-envelope.service.ts) owns the transaction wrappers and refusal results. [`session-messages.service.ts`](session-messages.service.ts) owns retained messages.
 4. [`image-delivery.service.ts`](image-delivery.service.ts) hands images over within a run's budget.

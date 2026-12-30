@@ -9,7 +9,6 @@ import {
   type VocabularyKindDto,
 } from '@invimport/contracts'
 import { observationsInTransaction } from '#/capture/capture.service.ts'
-import { storableText } from '#/db/storable-text.ts'
 import {
   requestLookup,
   settledLookup,
@@ -27,21 +26,11 @@ import { catalogueVocabulary } from '#/processing/vocabulary.ts'
 import { refuse, ToolRefusal } from './refusal.ts'
 import { ok, validated, withSession } from './session-envelope.service.ts'
 import type { SessionToolContext, SessionToolOutput } from './session-tool-context.ts'
+import { searchWords } from './search-words.ts'
 import { vocabularyPage } from './stage-reads.service.ts'
 
 const isSearchKind = (kind: string | undefined): kind is CatalogueSearchKindDto =>
   (CATALOGUE_SEARCH_KINDS as readonly (string | undefined)[]).includes(kind)
-
-/** The words of a search of InvenTree, refused when they aren't plain text. */
-export function searchWords(search: string) {
-  const query = search.trim()
-  if (!query || /\p{Cc}/u.test(query) || !storableText(query)) {
-    throw new ToolRefusal('validation_failed', 'Search by plain text.', [
-      { path: '/search', rule: 'schema', reason: 'Give words, without line breaks or tabs.' },
-    ])
-  }
-  return query
-}
 
 /** The search to make of InvenTree, or null when the call asks for none. */
 function inventreeSearch({ kind, search, page_token }: SessionReadVocabularyArgsDto) {

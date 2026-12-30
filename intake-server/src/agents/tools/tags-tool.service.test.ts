@@ -14,6 +14,7 @@ const held = vi.hoisted(() => ({
   auto: true,
   asked: [] as unknown[],
   limited: false,
+  /** InvenTree's tags whose names hold the words (`search_fields` of `TagList`, common/api.py). */
   settled: {} as unknown,
   /** Runs while the tool waits, outside its transactions. */
   meanwhile: () => {},
@@ -89,7 +90,7 @@ describe('reading InvenTree’s tags', () => {
       auto: true,
       asked: [],
       limited: false,
-      settled: { state: 'answered', matches: [{ pk: '1', name: 'SMD' }], total: 4 },
+      settled: { state: 'answered', matches: [{ pk: '1', name: 'Surface mount' }], total: 1 },
       meanwhile: () => {},
     })
   })
@@ -105,9 +106,10 @@ describe('reading InvenTree’s tags', () => {
   test('the names it found are given with how many InvenTree has', async () => {
     assert.deepEqual((await read({ search: ' surface mount ' })).tags, {
       state: 'searched',
-      names: ['SMD'],
-      total: 4,
+      names: ['Surface mount'],
+      total: 1,
     })
+    // An instance whose only tag it is.
     await read()
     assert.deepEqual(held.asked, [
       { model: 'tag', query: 'surface mount' },

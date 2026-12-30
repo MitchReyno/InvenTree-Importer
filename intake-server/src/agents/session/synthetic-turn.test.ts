@@ -174,6 +174,16 @@ describe('synthetic-turn', () => {
   })
 
   describe('Research', () => {
+    /** A brief whose quantity has this reference. */
+    const brief = (ref: string) => ({
+      ok: true,
+      brief: {
+        revision: '7',
+        entries: [{ kind: 'values', values: [{ field: 'quantity', ref: ref.repeat(64) }] }],
+        next_page_token: null,
+      },
+    })
+
     test('suggests one tag when the batch asked for some, as InvenTree spells it', async () => {
       const input = manifest()
       const [requested] = automationIntentNotes({
@@ -201,17 +211,24 @@ describe('synthetic-turn', () => {
       assert.isUndefined(await suggested({ ok: false, error: 'tool_not_allowed' }))
       assert.isUndefined(await suggested({ ok: true, tags: known }, input))
 
-      // Auto turned off after the read: the rest of the output is still published.
-      const replies = [{ ok: false, error: 'validation_failed' }, { ok: true }]
-      const { call, given } = tools({
-        read_tags: () => ({ ok: true, tags: known }),
-        propose: () => replies.shift(),
-      })
-      await turn(asked, call)
-      const [first, second] = given('propose').map(({ proposal }) => proposal as object)
-      assert.property(first, 'tags')
-      assert.notProperty(second, 'tags')
-      assert.property(second, 'category')
+      // Auto turned off and the quantity changed since: the rest is still published, once each.
+      for (const errors of [
+        ['validation_failed', 'stale'],
+        ['stale', 'validation_failed'],
+      ]) {
+        const replies = [...errors.map((error) => ({ ok: false, error })), { ok: true }]
+        const { call, given } = tools({
+          read_lot: () => brief('a'),
+          read_tags: () => ({ ok: true, tags: known }),
+          propose: () => replies.shift(),
+        })
+        await turn(asked, call)
+        const proposals = given('propose').map(({ proposal }) => proposal as object)
+        assert.lengthOf(proposals, 3)
+        assert.property(proposals[0], 'tags')
+        assert.notProperty(proposals[2], 'tags')
+        assert.property(proposals[2], 'category')
+      }
     })
 
     test('rests on the note, the photo it was shown, its identity and what it was told', async () => {
@@ -241,14 +258,6 @@ describe('synthetic-turn', () => {
     })
 
     describe('the lot’s quantity', () => {
-      const brief = (ref: string) => ({
-        ok: true,
-        brief: {
-          revision: '7',
-          entries: [{ kind: 'values', values: [{ field: 'quantity', ref: ref.repeat(64) }] }],
-          next_page_token: null,
-        },
-      })
       const named = (proposal: unknown) =>
         (
           proposal as {

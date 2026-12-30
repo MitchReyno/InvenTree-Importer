@@ -1,3 +1,4 @@
+import type { PoolClient } from 'pg'
 import type { SessionReadTagsArgsDto, TagLookupDto } from '@invimport/contracts'
 import { requestLookup, settledLookup } from '#/agents/catalogue-lookup/ask.service.ts'
 import type { FoundTag } from '#/agents/catalogue-lookup/lookup-model.ts'
@@ -5,9 +6,9 @@ import { automationRequested } from '#/capture/context-input.ts'
 import { autoTagsOn } from '#/capture/settings-intent.service.ts'
 import type { SessionPrincipal } from './capability.service.ts'
 import { refuse } from './refusal.ts'
+import { searchWords } from './search-words.ts'
 import { ok, validated, withSession } from './session-envelope.service.ts'
 import type { SessionToolContext, SessionToolOutput } from './session-tool-context.ts'
-import { searchWords } from './vocabulary-tool.service.ts'
 
 /** Whether a session may see InvenTree's tags: a Research session sealed with Auto tags on. */
 export const seesTags = ({ manifest }: Pick<SessionPrincipal, 'manifest'>) =>
@@ -25,10 +26,7 @@ export async function readTagsTool(
   let lookupId: string | null = null
 
   const answering = (
-    tags: (
-      client: Parameters<typeof requestLookup>[0],
-      principal: SessionPrincipal,
-    ) => Promise<TagLookupDto | undefined>,
+    tags: (client: PoolClient, principal: SessionPrincipal) => Promise<TagLookupDto | undefined>,
   ) =>
     withSession(context, token, { capture: false }, async (client, principal) => {
       if (!seesTags(principal) || !(await autoTagsOn(client, principal.batchId))) {

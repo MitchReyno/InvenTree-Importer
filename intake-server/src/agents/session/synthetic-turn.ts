@@ -367,15 +367,21 @@ async function publishStageOutput(
     })
 
   let ref = brief?.quantityRef
-  let published = await publish(ref, tags)
-  // The quantity may have changed since the brief was read: read it again, once.
-  if (brief?.quantityRef && published.error === 'stale') {
-    ref = (await syntheticBriefRead(manifest, call))?.quantityRef
-    published = await publish(ref, tags)
-  }
-  // Auto tags may have been turned off since the tags were read.
-  if ('tags' in tags && published.error === 'validation_failed') {
-    published = await publish(ref, {})
+  let suggested: object = tags
+  let published = await publish(ref, suggested)
+  // Since both were read, the quantity may have changed and Auto tags been turned off, in either
+  // order. Each is put right once: the quantity read again, or the tags left out.
+  const retries = new Set([
+    ...(ref ? ['stale'] : []),
+    ...('tags' in tags ? ['validation_failed'] : []),
+  ])
+  while (published.error && retries.delete(published.error)) {
+    if (published.error === 'stale') {
+      ref = (await syntheticBriefRead(manifest, call))?.quantityRef
+    } else {
+      suggested = {}
+    }
+    published = await publish(ref, suggested)
   }
   // A refused output fails the turn rather than ending it as if Research had published.
   if (!published.ok) {
