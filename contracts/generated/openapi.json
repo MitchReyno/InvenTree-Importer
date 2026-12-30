@@ -17763,6 +17763,10 @@
               {
                 "const": "approximate",
                 "type": "string"
+              },
+              {
+                "const": "tag",
+                "type": "string"
               }
             ]
           },
@@ -18066,6 +18070,22 @@
             "minLength": 1,
             "maxLength": 512,
             "type": "string"
+          },
+          "tag_check": {
+            "anyOf": [
+              {
+                "const": "checked",
+                "type": "string"
+              },
+              {
+                "const": "name_exists",
+                "type": "string"
+              },
+              {
+                "const": "unchecked",
+                "type": "string"
+              }
+            ]
           },
           "identity_correction": {
             "const": true,
@@ -37649,6 +37669,144 @@
               }
             }
           },
+          "tags": {
+            "minItems": 1,
+            "maxItems": 8,
+            "type": "array",
+            "items": {
+              "additionalProperties": false,
+              "type": "object",
+              "required": [
+                "name",
+                "sources",
+                "confidence"
+              ],
+              "properties": {
+                "name": {
+                  "minLength": 1,
+                  "maxLength": 100,
+                  "pattern": "^[^\\s\\p{C}\\p{Z},](?:[^\\p{C}\\p{Zl}\\p{Zp},]*[^\\s\\p{C}\\p{Z},])?$",
+                  "description": "The tag, with no comma. Use InvenTree’s own spelling for one it has.",
+                  "type": "string"
+                },
+                "sources": {
+                  "minItems": 1,
+                  "maxItems": 32,
+                  "uniqueItems": true,
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "type": "object",
+                        "required": [
+                          "kind",
+                          "note_id",
+                          "text_sha256"
+                        ],
+                        "properties": {
+                          "kind": {
+                            "const": "note",
+                            "type": "string"
+                          },
+                          "note_id": {
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                            "type": "string"
+                          },
+                          "text_sha256": {
+                            "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                            "type": "string"
+                          }
+                        }
+                      },
+                      {
+                        "additionalProperties": false,
+                        "type": "object",
+                        "required": [
+                          "kind",
+                          "evidence_id",
+                          "version_id",
+                          "sha256"
+                        ],
+                        "properties": {
+                          "kind": {
+                            "const": "media_version",
+                            "type": "string"
+                          },
+                          "evidence_id": {
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                            "type": "string"
+                          },
+                          "version_id": {
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                            "type": "string"
+                          },
+                          "sha256": {
+                            "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                            "type": "string"
+                          }
+                        }
+                      },
+                      {
+                        "$ref": "#/components/schemas/WebPageSource"
+                      }
+                    ]
+                  }
+                },
+                "confidence": {
+                  "description": "high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer.",
+                  "anyOf": [
+                    {
+                      "const": "high",
+                      "type": "string"
+                    },
+                    {
+                      "const": "medium",
+                      "type": "string"
+                    },
+                    {
+                      "const": "low",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "source_kind": {
+                  "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
+                  "anyOf": [
+                    {
+                      "const": "label",
+                      "type": "string"
+                    },
+                    {
+                      "const": "packing_slip",
+                      "type": "string"
+                    },
+                    {
+                      "const": "handwriting",
+                      "type": "string"
+                    },
+                    {
+                      "const": "distributor_page",
+                      "type": "string"
+                    },
+                    {
+                      "const": "manufacturer_page",
+                      "type": "string"
+                    },
+                    {
+                      "const": "datasheet",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "reason": {
+                  "minLength": 1,
+                  "maxLength": 512,
+                  "type": "string"
+                }
+              }
+            }
+          },
           "config_gaps": {
             "minItems": 1,
             "maxItems": 16,
@@ -39747,6 +39905,27 @@
                       "type": "string"
                     }
                   ]
+                },
+                "tag_checks": {
+                  "minItems": 1,
+                  "maxItems": 8,
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "const": "checked",
+                        "type": "string"
+                      },
+                      {
+                        "const": "name_exists",
+                        "type": "string"
+                      },
+                      {
+                        "const": "unchecked",
+                        "type": "string"
+                      }
+                    ]
+                  }
                 },
                 "kept_from": {
                   "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
@@ -48604,6 +48783,27 @@
                                     }
                                   ]
                                 },
+                                "tag_checks": {
+                                  "minItems": 1,
+                                  "maxItems": 8,
+                                  "type": "array",
+                                  "items": {
+                                    "anyOf": [
+                                      {
+                                        "const": "checked",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "name_exists",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "unchecked",
+                                        "type": "string"
+                                      }
+                                    ]
+                                  }
+                                },
                                 "kept_from": {
                                   "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
                                   "type": "string"
@@ -50091,6 +50291,27 @@
                                       "type": "string"
                                     }
                                   ]
+                                },
+                                "tag_checks": {
+                                  "minItems": 1,
+                                  "maxItems": 8,
+                                  "type": "array",
+                                  "items": {
+                                    "anyOf": [
+                                      {
+                                        "const": "checked",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "name_exists",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "unchecked",
+                                        "type": "string"
+                                      }
+                                    ]
+                                  }
                                 },
                                 "kept_from": {
                                   "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
@@ -52474,6 +52695,27 @@
                                 }
                               ]
                             },
+                            "tag_checks": {
+                              "minItems": 1,
+                              "maxItems": 8,
+                              "type": "array",
+                              "items": {
+                                "anyOf": [
+                                  {
+                                    "const": "checked",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "name_exists",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "unchecked",
+                                    "type": "string"
+                                  }
+                                ]
+                              }
+                            },
                             "kept_from": {
                               "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
                               "type": "string"
@@ -53961,6 +54203,27 @@
                                   "type": "string"
                                 }
                               ]
+                            },
+                            "tag_checks": {
+                              "minItems": 1,
+                              "maxItems": 8,
+                              "type": "array",
+                              "items": {
+                                "anyOf": [
+                                  {
+                                    "const": "checked",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "name_exists",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "unchecked",
+                                    "type": "string"
+                                  }
+                                ]
+                              }
                             },
                             "kept_from": {
                               "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
@@ -55783,6 +56046,2450 @@
         "properties": {
           "proposal": {
             "$ref": "#/components/schemas/StagePublishedProposal"
+          }
+        }
+      },
+      "SessionUntaggedProposeArgs": {
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "proposal"
+        ],
+        "properties": {
+          "proposal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExamineIdentityV2"
+              },
+              {
+                "$ref": "#/components/schemas/ExamineFactsV1"
+              },
+              {
+                "$ref": "#/components/schemas/ResearchIdentityV1"
+              },
+              {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "schema_version",
+                  "subject_id",
+                  "summary",
+                  "relies_on",
+                  "sources"
+                ],
+                "properties": {
+                  "schema_version": {
+                    "const": "research/1",
+                    "type": "string"
+                  },
+                  "subject_id": {
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                    "type": "string"
+                  },
+                  "summary": {
+                    "minLength": 1,
+                    "maxLength": 2048,
+                    "type": "string"
+                  },
+                  "relies_on": {
+                    "$ref": "#/components/schemas/ProcessingReliance"
+                  },
+                  "sources": {
+                    "minItems": 1,
+                    "maxItems": 100,
+                    "uniqueItems": true,
+                    "type": "array",
+                    "items": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "type": "object",
+                          "required": [
+                            "kind",
+                            "note_id",
+                            "text_sha256"
+                          ],
+                          "properties": {
+                            "kind": {
+                              "const": "note",
+                              "type": "string"
+                            },
+                            "note_id": {
+                              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                              "type": "string"
+                            },
+                            "text_sha256": {
+                              "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                              "type": "string"
+                            }
+                          }
+                        },
+                        {
+                          "additionalProperties": false,
+                          "type": "object",
+                          "required": [
+                            "kind",
+                            "evidence_id",
+                            "version_id",
+                            "sha256"
+                          ],
+                          "properties": {
+                            "kind": {
+                              "const": "media_version",
+                              "type": "string"
+                            },
+                            "evidence_id": {
+                              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                              "type": "string"
+                            },
+                            "version_id": {
+                              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                              "type": "string"
+                            },
+                            "sha256": {
+                              "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                              "type": "string"
+                            }
+                          }
+                        },
+                        {
+                          "$ref": "#/components/schemas/WebPageSource"
+                        }
+                      ]
+                    }
+                  },
+                  "category": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "type": "object",
+                        "required": [
+                          "choice",
+                          "reference",
+                          "sources",
+                          "confidence"
+                        ],
+                        "properties": {
+                          "choice": {
+                            "const": "existing",
+                            "type": "string"
+                          },
+                          "reference": {
+                            "additionalProperties": false,
+                            "type": "object",
+                            "required": [
+                              "observation_id",
+                              "target_context_id",
+                              "model",
+                              "pk"
+                            ],
+                            "properties": {
+                              "observation_id": {
+                                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                "type": "string"
+                              },
+                              "target_context_id": {
+                                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                "type": "string"
+                              },
+                              "model": {
+                                "const": "category",
+                                "type": "string"
+                              },
+                              "pk": {
+                                "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                                "format": "int64",
+                                "type": "string"
+                              }
+                            }
+                          },
+                          "sources": {
+                            "minItems": 1,
+                            "maxItems": 32,
+                            "uniqueItems": true,
+                            "type": "array",
+                            "items": {
+                              "anyOf": [
+                                {
+                                  "additionalProperties": false,
+                                  "type": "object",
+                                  "required": [
+                                    "kind",
+                                    "note_id",
+                                    "text_sha256"
+                                  ],
+                                  "properties": {
+                                    "kind": {
+                                      "const": "note",
+                                      "type": "string"
+                                    },
+                                    "note_id": {
+                                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                      "type": "string"
+                                    },
+                                    "text_sha256": {
+                                      "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                                      "type": "string"
+                                    }
+                                  }
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "type": "object",
+                                  "required": [
+                                    "kind",
+                                    "evidence_id",
+                                    "version_id",
+                                    "sha256"
+                                  ],
+                                  "properties": {
+                                    "kind": {
+                                      "const": "media_version",
+                                      "type": "string"
+                                    },
+                                    "evidence_id": {
+                                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                      "type": "string"
+                                    },
+                                    "version_id": {
+                                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                      "type": "string"
+                                    },
+                                    "sha256": {
+                                      "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                                      "type": "string"
+                                    }
+                                  }
+                                },
+                                {
+                                  "$ref": "#/components/schemas/WebPageSource"
+                                }
+                              ]
+                            }
+                          },
+                          "confidence": {
+                            "description": "high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer.",
+                            "anyOf": [
+                              {
+                                "const": "high",
+                                "type": "string"
+                              },
+                              {
+                                "const": "medium",
+                                "type": "string"
+                              },
+                              {
+                                "const": "low",
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "source_kind": {
+                            "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
+                            "anyOf": [
+                              {
+                                "const": "label",
+                                "type": "string"
+                              },
+                              {
+                                "const": "packing_slip",
+                                "type": "string"
+                              },
+                              {
+                                "const": "handwriting",
+                                "type": "string"
+                              },
+                              {
+                                "const": "distributor_page",
+                                "type": "string"
+                              },
+                              {
+                                "const": "manufacturer_page",
+                                "type": "string"
+                              },
+                              {
+                                "const": "datasheet",
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "reason": {
+                            "minLength": 1,
+                            "maxLength": 2048,
+                            "type": "string"
+                          },
+                          "alternative": {
+                            "additionalProperties": false,
+                            "type": "object",
+                            "required": [
+                              "name"
+                            ],
+                            "properties": {
+                              "name": {
+                                "minLength": 1,
+                                "maxLength": 256,
+                                "type": "string"
+                              },
+                              "reason": {
+                                "minLength": 1,
+                                "maxLength": 2048,
+                                "type": "string"
+                              }
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "additionalProperties": false,
+                        "type": "object",
+                        "required": [
+                          "choice",
+                          "name",
+                          "reason",
+                          "sources",
+                          "confidence"
+                        ],
+                        "properties": {
+                          "choice": {
+                            "const": "proposed_new",
+                            "type": "string"
+                          },
+                          "name": {
+                            "minLength": 1,
+                            "maxLength": 256,
+                            "type": "string"
+                          },
+                          "reason": {
+                            "minLength": 1,
+                            "maxLength": 2048,
+                            "type": "string"
+                          },
+                          "sources": {
+                            "minItems": 1,
+                            "maxItems": 32,
+                            "uniqueItems": true,
+                            "type": "array",
+                            "items": {
+                              "anyOf": [
+                                {
+                                  "additionalProperties": false,
+                                  "type": "object",
+                                  "required": [
+                                    "kind",
+                                    "note_id",
+                                    "text_sha256"
+                                  ],
+                                  "properties": {
+                                    "kind": {
+                                      "const": "note",
+                                      "type": "string"
+                                    },
+                                    "note_id": {
+                                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                      "type": "string"
+                                    },
+                                    "text_sha256": {
+                                      "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                                      "type": "string"
+                                    }
+                                  }
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "type": "object",
+                                  "required": [
+                                    "kind",
+                                    "evidence_id",
+                                    "version_id",
+                                    "sha256"
+                                  ],
+                                  "properties": {
+                                    "kind": {
+                                      "const": "media_version",
+                                      "type": "string"
+                                    },
+                                    "evidence_id": {
+                                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                      "type": "string"
+                                    },
+                                    "version_id": {
+                                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                      "type": "string"
+                                    },
+                                    "sha256": {
+                                      "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                                      "type": "string"
+                                    }
+                                  }
+                                },
+                                {
+                                  "$ref": "#/components/schemas/WebPageSource"
+                                }
+                              ]
+                            }
+                          },
+                          "confidence": {
+                            "description": "high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer.",
+                            "anyOf": [
+                              {
+                                "const": "high",
+                                "type": "string"
+                              },
+                              {
+                                "const": "medium",
+                                "type": "string"
+                              },
+                              {
+                                "const": "low",
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "source_kind": {
+                            "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
+                            "anyOf": [
+                              {
+                                "const": "label",
+                                "type": "string"
+                              },
+                              {
+                                "const": "packing_slip",
+                                "type": "string"
+                              },
+                              {
+                                "const": "handwriting",
+                                "type": "string"
+                              },
+                              {
+                                "const": "distributor_page",
+                                "type": "string"
+                              },
+                              {
+                                "const": "manufacturer_page",
+                                "type": "string"
+                              },
+                              {
+                                "const": "datasheet",
+                                "type": "string"
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "name": {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "text",
+                      "sources",
+                      "confidence"
+                    ],
+                    "properties": {
+                      "text": {
+                        "minLength": 1,
+                        "maxLength": 256,
+                        "type": "string"
+                      },
+                      "sources": {
+                        "minItems": 1,
+                        "maxItems": 32,
+                        "uniqueItems": true,
+                        "type": "array",
+                        "items": {
+                          "anyOf": [
+                            {
+                              "additionalProperties": false,
+                              "type": "object",
+                              "required": [
+                                "kind",
+                                "note_id",
+                                "text_sha256"
+                              ],
+                              "properties": {
+                                "kind": {
+                                  "const": "note",
+                                  "type": "string"
+                                },
+                                "note_id": {
+                                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                  "type": "string"
+                                },
+                                "text_sha256": {
+                                  "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                                  "type": "string"
+                                }
+                              }
+                            },
+                            {
+                              "additionalProperties": false,
+                              "type": "object",
+                              "required": [
+                                "kind",
+                                "evidence_id",
+                                "version_id",
+                                "sha256"
+                              ],
+                              "properties": {
+                                "kind": {
+                                  "const": "media_version",
+                                  "type": "string"
+                                },
+                                "evidence_id": {
+                                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                  "type": "string"
+                                },
+                                "version_id": {
+                                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                  "type": "string"
+                                },
+                                "sha256": {
+                                  "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                                  "type": "string"
+                                }
+                              }
+                            },
+                            {
+                              "$ref": "#/components/schemas/WebPageSource"
+                            }
+                          ]
+                        }
+                      },
+                      "confidence": {
+                        "description": "high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer.",
+                        "anyOf": [
+                          {
+                            "const": "high",
+                            "type": "string"
+                          },
+                          {
+                            "const": "medium",
+                            "type": "string"
+                          },
+                          {
+                            "const": "low",
+                            "type": "string"
+                          }
+                        ]
+                      },
+                      "source_kind": {
+                        "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
+                        "anyOf": [
+                          {
+                            "const": "label",
+                            "type": "string"
+                          },
+                          {
+                            "const": "packing_slip",
+                            "type": "string"
+                          },
+                          {
+                            "const": "handwriting",
+                            "type": "string"
+                          },
+                          {
+                            "const": "distributor_page",
+                            "type": "string"
+                          },
+                          {
+                            "const": "manufacturer_page",
+                            "type": "string"
+                          },
+                          {
+                            "const": "datasheet",
+                            "type": "string"
+                          }
+                        ]
+                      },
+                      "alternatives": {
+                        "minItems": 1,
+                        "maxItems": 4,
+                        "type": "array",
+                        "items": {
+                          "additionalProperties": false,
+                          "type": "object",
+                          "required": [
+                            "value",
+                            "sources",
+                            "confidence"
+                          ],
+                          "properties": {
+                            "value": {
+                              "minLength": 1,
+                              "maxLength": 256,
+                              "type": "string"
+                            },
+                            "sources": {
+                              "minItems": 1,
+                              "maxItems": 32,
+                              "uniqueItems": true,
+                              "type": "array",
+                              "items": {
+                                "anyOf": [
+                                  {
+                                    "additionalProperties": false,
+                                    "type": "object",
+                                    "required": [
+                                      "kind",
+                                      "note_id",
+                                      "text_sha256"
+                                    ],
+                                    "properties": {
+                                      "kind": {
+                                        "const": "note",
+                                        "type": "string"
+                                      },
+                                      "note_id": {
+                                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                        "type": "string"
+                                      },
+                                      "text_sha256": {
+                                        "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                                        "type": "string"
+                                      }
+                                    }
+                                  },
+                                  {
+                                    "additionalProperties": false,
+                                    "type": "object",
+                                    "required": [
+                                      "kind",
+                                      "evidence_id",
+                                      "version_id",
+                                      "sha256"
+                                    ],
+                                    "properties": {
+                                      "kind": {
+                                        "const": "media_version",
+                                        "type": "string"
+                                      },
+                                      "evidence_id": {
+                                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                        "type": "string"
+                                      },
+                                      "version_id": {
+                                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                        "type": "string"
+                                      },
+                                      "sha256": {
+                                        "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                                        "type": "string"
+                                      }
+                                    }
+                                  },
+                                  {
+                                    "$ref": "#/components/schemas/WebPageSource"
+                                  }
+                                ]
+                              }
+                            },
+                            "confidence": {
+                              "description": "high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer.",
+                              "anyOf": [
+                                {
+                                  "const": "high",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "medium",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "low",
+                                  "type": "string"
+                                }
+                              ]
+                            },
+                            "source_kind": {
+                              "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
+                              "anyOf": [
+                                {
+                                  "const": "label",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "packing_slip",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "handwriting",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "distributor_page",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "manufacturer_page",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "datasheet",
+                                  "type": "string"
+                                }
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "type": {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "text",
+                      "sources",
+                      "confidence"
+                    ],
+                    "properties": {
+                      "text": {
+                        "minLength": 1,
+                        "maxLength": 256,
+                        "type": "string"
+                      },
+                      "sources": {
+                        "minItems": 1,
+                        "maxItems": 32,
+                        "uniqueItems": true,
+                        "type": "array",
+                        "items": {
+                          "anyOf": [
+                            {
+                              "additionalProperties": false,
+                              "type": "object",
+                              "required": [
+                                "kind",
+                                "note_id",
+                                "text_sha256"
+                              ],
+                              "properties": {
+                                "kind": {
+                                  "const": "note",
+                                  "type": "string"
+                                },
+                                "note_id": {
+                                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                  "type": "string"
+                                },
+                                "text_sha256": {
+                                  "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                                  "type": "string"
+                                }
+                              }
+                            },
+                            {
+                              "additionalProperties": false,
+                              "type": "object",
+                              "required": [
+                                "kind",
+                                "evidence_id",
+                                "version_id",
+                                "sha256"
+                              ],
+                              "properties": {
+                                "kind": {
+                                  "const": "media_version",
+                                  "type": "string"
+                                },
+                                "evidence_id": {
+                                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                  "type": "string"
+                                },
+                                "version_id": {
+                                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                  "type": "string"
+                                },
+                                "sha256": {
+                                  "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                                  "type": "string"
+                                }
+                              }
+                            },
+                            {
+                              "$ref": "#/components/schemas/WebPageSource"
+                            }
+                          ]
+                        }
+                      },
+                      "confidence": {
+                        "description": "high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer.",
+                        "anyOf": [
+                          {
+                            "const": "high",
+                            "type": "string"
+                          },
+                          {
+                            "const": "medium",
+                            "type": "string"
+                          },
+                          {
+                            "const": "low",
+                            "type": "string"
+                          }
+                        ]
+                      },
+                      "source_kind": {
+                        "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
+                        "anyOf": [
+                          {
+                            "const": "label",
+                            "type": "string"
+                          },
+                          {
+                            "const": "packing_slip",
+                            "type": "string"
+                          },
+                          {
+                            "const": "handwriting",
+                            "type": "string"
+                          },
+                          {
+                            "const": "distributor_page",
+                            "type": "string"
+                          },
+                          {
+                            "const": "manufacturer_page",
+                            "type": "string"
+                          },
+                          {
+                            "const": "datasheet",
+                            "type": "string"
+                          }
+                        ]
+                      },
+                      "alternatives": {
+                        "minItems": 1,
+                        "maxItems": 4,
+                        "type": "array",
+                        "items": {
+                          "additionalProperties": false,
+                          "type": "object",
+                          "required": [
+                            "value",
+                            "sources",
+                            "confidence"
+                          ],
+                          "properties": {
+                            "value": {
+                              "minLength": 1,
+                              "maxLength": 256,
+                              "type": "string"
+                            },
+                            "sources": {
+                              "minItems": 1,
+                              "maxItems": 32,
+                              "uniqueItems": true,
+                              "type": "array",
+                              "items": {
+                                "anyOf": [
+                                  {
+                                    "additionalProperties": false,
+                                    "type": "object",
+                                    "required": [
+                                      "kind",
+                                      "note_id",
+                                      "text_sha256"
+                                    ],
+                                    "properties": {
+                                      "kind": {
+                                        "const": "note",
+                                        "type": "string"
+                                      },
+                                      "note_id": {
+                                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                        "type": "string"
+                                      },
+                                      "text_sha256": {
+                                        "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                                        "type": "string"
+                                      }
+                                    }
+                                  },
+                                  {
+                                    "additionalProperties": false,
+                                    "type": "object",
+                                    "required": [
+                                      "kind",
+                                      "evidence_id",
+                                      "version_id",
+                                      "sha256"
+                                    ],
+                                    "properties": {
+                                      "kind": {
+                                        "const": "media_version",
+                                        "type": "string"
+                                      },
+                                      "evidence_id": {
+                                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                        "type": "string"
+                                      },
+                                      "version_id": {
+                                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                        "type": "string"
+                                      },
+                                      "sha256": {
+                                        "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                                        "type": "string"
+                                      }
+                                    }
+                                  },
+                                  {
+                                    "$ref": "#/components/schemas/WebPageSource"
+                                  }
+                                ]
+                              }
+                            },
+                            "confidence": {
+                              "description": "high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer.",
+                              "anyOf": [
+                                {
+                                  "const": "high",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "medium",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "low",
+                                  "type": "string"
+                                }
+                              ]
+                            },
+                            "source_kind": {
+                              "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
+                              "anyOf": [
+                                {
+                                  "const": "label",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "packing_slip",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "handwriting",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "distributor_page",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "manufacturer_page",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "datasheet",
+                                  "type": "string"
+                                }
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "manufacturer": {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "company",
+                      "mpn",
+                      "sources",
+                      "confidence"
+                    ],
+                    "properties": {
+                      "company": {
+                        "anyOf": [
+                          {
+                            "additionalProperties": false,
+                            "type": "object",
+                            "required": [
+                              "choice",
+                              "reference",
+                              "sources",
+                              "confidence"
+                            ],
+                            "properties": {
+                              "choice": {
+                                "const": "existing",
+                                "type": "string"
+                              },
+                              "reference": {
+                                "additionalProperties": false,
+                                "type": "object",
+                                "required": [
+                                  "observation_id",
+                                  "target_context_id",
+                                  "model",
+                                  "pk"
+                                ],
+                                "properties": {
+                                  "observation_id": {
+                                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                    "type": "string"
+                                  },
+                                  "target_context_id": {
+                                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                    "type": "string"
+                                  },
+                                  "model": {
+                                    "const": "company",
+                                    "type": "string"
+                                  },
+                                  "pk": {
+                                    "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                                    "format": "int64",
+                                    "type": "string"
+                                  }
+                                }
+                              },
+                              "sources": {
+                                "minItems": 1,
+                                "maxItems": 32,
+                                "uniqueItems": true,
+                                "type": "array",
+                                "items": {
+                                  "anyOf": [
+                                    {
+                                      "additionalProperties": false,
+                                      "type": "object",
+                                      "required": [
+                                        "kind",
+                                        "note_id",
+                                        "text_sha256"
+                                      ],
+                                      "properties": {
+                                        "kind": {
+                                          "const": "note",
+                                          "type": "string"
+                                        },
+                                        "note_id": {
+                                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                          "type": "string"
+                                        },
+                                        "text_sha256": {
+                                          "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                                          "type": "string"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "additionalProperties": false,
+                                      "type": "object",
+                                      "required": [
+                                        "kind",
+                                        "evidence_id",
+                                        "version_id",
+                                        "sha256"
+                                      ],
+                                      "properties": {
+                                        "kind": {
+                                          "const": "media_version",
+                                          "type": "string"
+                                        },
+                                        "evidence_id": {
+                                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                          "type": "string"
+                                        },
+                                        "version_id": {
+                                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                          "type": "string"
+                                        },
+                                        "sha256": {
+                                          "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                                          "type": "string"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "$ref": "#/components/schemas/WebPageSource"
+                                    }
+                                  ]
+                                }
+                              },
+                              "confidence": {
+                                "description": "high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer.",
+                                "anyOf": [
+                                  {
+                                    "const": "high",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "medium",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "low",
+                                    "type": "string"
+                                  }
+                                ]
+                              },
+                              "source_kind": {
+                                "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
+                                "anyOf": [
+                                  {
+                                    "const": "label",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "packing_slip",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "handwriting",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "distributor_page",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "manufacturer_page",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "datasheet",
+                                    "type": "string"
+                                  }
+                                ]
+                              },
+                              "reason": {
+                                "minLength": 1,
+                                "maxLength": 2048,
+                                "type": "string"
+                              },
+                              "alternative": {
+                                "additionalProperties": false,
+                                "type": "object",
+                                "required": [
+                                  "name"
+                                ],
+                                "properties": {
+                                  "name": {
+                                    "minLength": 1,
+                                    "maxLength": 256,
+                                    "type": "string"
+                                  },
+                                  "reason": {
+                                    "minLength": 1,
+                                    "maxLength": 2048,
+                                    "type": "string"
+                                  }
+                                }
+                              }
+                            }
+                          },
+                          {
+                            "additionalProperties": false,
+                            "type": "object",
+                            "required": [
+                              "choice",
+                              "name",
+                              "reason",
+                              "sources",
+                              "confidence"
+                            ],
+                            "properties": {
+                              "choice": {
+                                "const": "proposed_new",
+                                "type": "string"
+                              },
+                              "name": {
+                                "minLength": 1,
+                                "maxLength": 256,
+                                "type": "string"
+                              },
+                              "reason": {
+                                "minLength": 1,
+                                "maxLength": 2048,
+                                "type": "string"
+                              },
+                              "sources": {
+                                "minItems": 1,
+                                "maxItems": 32,
+                                "uniqueItems": true,
+                                "type": "array",
+                                "items": {
+                                  "anyOf": [
+                                    {
+                                      "additionalProperties": false,
+                                      "type": "object",
+                                      "required": [
+                                        "kind",
+                                        "note_id",
+                                        "text_sha256"
+                                      ],
+                                      "properties": {
+                                        "kind": {
+                                          "const": "note",
+                                          "type": "string"
+                                        },
+                                        "note_id": {
+                                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                          "type": "string"
+                                        },
+                                        "text_sha256": {
+                                          "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                                          "type": "string"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "additionalProperties": false,
+                                      "type": "object",
+                                      "required": [
+                                        "kind",
+                                        "evidence_id",
+                                        "version_id",
+                                        "sha256"
+                                      ],
+                                      "properties": {
+                                        "kind": {
+                                          "const": "media_version",
+                                          "type": "string"
+                                        },
+                                        "evidence_id": {
+                                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                          "type": "string"
+                                        },
+                                        "version_id": {
+                                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                          "type": "string"
+                                        },
+                                        "sha256": {
+                                          "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                                          "type": "string"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "$ref": "#/components/schemas/WebPageSource"
+                                    }
+                                  ]
+                                }
+                              },
+                              "confidence": {
+                                "description": "high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer.",
+                                "anyOf": [
+                                  {
+                                    "const": "high",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "medium",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "low",
+                                    "type": "string"
+                                  }
+                                ]
+                              },
+                              "source_kind": {
+                                "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
+                                "anyOf": [
+                                  {
+                                    "const": "label",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "packing_slip",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "handwriting",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "distributor_page",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "manufacturer_page",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "datasheet",
+                                    "type": "string"
+                                  }
+                                ]
+                              }
+                            }
+                          }
+                        ]
+                      },
+                      "mpn": {
+                        "minLength": 1,
+                        "maxLength": 256,
+                        "type": "string"
+                      },
+                      "sources": {
+                        "minItems": 1,
+                        "maxItems": 32,
+                        "uniqueItems": true,
+                        "type": "array",
+                        "items": {
+                          "anyOf": [
+                            {
+                              "additionalProperties": false,
+                              "type": "object",
+                              "required": [
+                                "kind",
+                                "note_id",
+                                "text_sha256"
+                              ],
+                              "properties": {
+                                "kind": {
+                                  "const": "note",
+                                  "type": "string"
+                                },
+                                "note_id": {
+                                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                  "type": "string"
+                                },
+                                "text_sha256": {
+                                  "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                                  "type": "string"
+                                }
+                              }
+                            },
+                            {
+                              "additionalProperties": false,
+                              "type": "object",
+                              "required": [
+                                "kind",
+                                "evidence_id",
+                                "version_id",
+                                "sha256"
+                              ],
+                              "properties": {
+                                "kind": {
+                                  "const": "media_version",
+                                  "type": "string"
+                                },
+                                "evidence_id": {
+                                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                  "type": "string"
+                                },
+                                "version_id": {
+                                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                  "type": "string"
+                                },
+                                "sha256": {
+                                  "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                                  "type": "string"
+                                }
+                              }
+                            },
+                            {
+                              "$ref": "#/components/schemas/WebPageSource"
+                            }
+                          ]
+                        }
+                      },
+                      "confidence": {
+                        "description": "high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer.",
+                        "anyOf": [
+                          {
+                            "const": "high",
+                            "type": "string"
+                          },
+                          {
+                            "const": "medium",
+                            "type": "string"
+                          },
+                          {
+                            "const": "low",
+                            "type": "string"
+                          }
+                        ]
+                      },
+                      "source_kind": {
+                        "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
+                        "anyOf": [
+                          {
+                            "const": "label",
+                            "type": "string"
+                          },
+                          {
+                            "const": "packing_slip",
+                            "type": "string"
+                          },
+                          {
+                            "const": "handwriting",
+                            "type": "string"
+                          },
+                          {
+                            "const": "distributor_page",
+                            "type": "string"
+                          },
+                          {
+                            "const": "manufacturer_page",
+                            "type": "string"
+                          },
+                          {
+                            "const": "datasheet",
+                            "type": "string"
+                          }
+                        ]
+                      },
+                      "alternatives": {
+                        "minItems": 1,
+                        "maxItems": 4,
+                        "type": "array",
+                        "items": {
+                          "additionalProperties": false,
+                          "type": "object",
+                          "required": [
+                            "value",
+                            "sources",
+                            "confidence"
+                          ],
+                          "properties": {
+                            "value": {
+                              "minLength": 1,
+                              "maxLength": 256,
+                              "type": "string"
+                            },
+                            "sources": {
+                              "minItems": 1,
+                              "maxItems": 32,
+                              "uniqueItems": true,
+                              "type": "array",
+                              "items": {
+                                "anyOf": [
+                                  {
+                                    "additionalProperties": false,
+                                    "type": "object",
+                                    "required": [
+                                      "kind",
+                                      "note_id",
+                                      "text_sha256"
+                                    ],
+                                    "properties": {
+                                      "kind": {
+                                        "const": "note",
+                                        "type": "string"
+                                      },
+                                      "note_id": {
+                                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                        "type": "string"
+                                      },
+                                      "text_sha256": {
+                                        "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                                        "type": "string"
+                                      }
+                                    }
+                                  },
+                                  {
+                                    "additionalProperties": false,
+                                    "type": "object",
+                                    "required": [
+                                      "kind",
+                                      "evidence_id",
+                                      "version_id",
+                                      "sha256"
+                                    ],
+                                    "properties": {
+                                      "kind": {
+                                        "const": "media_version",
+                                        "type": "string"
+                                      },
+                                      "evidence_id": {
+                                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                        "type": "string"
+                                      },
+                                      "version_id": {
+                                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                        "type": "string"
+                                      },
+                                      "sha256": {
+                                        "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                                        "type": "string"
+                                      }
+                                    }
+                                  },
+                                  {
+                                    "$ref": "#/components/schemas/WebPageSource"
+                                  }
+                                ]
+                              }
+                            },
+                            "confidence": {
+                              "description": "high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer.",
+                              "anyOf": [
+                                {
+                                  "const": "high",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "medium",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "low",
+                                  "type": "string"
+                                }
+                              ]
+                            },
+                            "source_kind": {
+                              "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
+                              "anyOf": [
+                                {
+                                  "const": "label",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "packing_slip",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "handwriting",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "distributor_page",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "manufacturer_page",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "datasheet",
+                                  "type": "string"
+                                }
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "description": {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "text",
+                      "sources",
+                      "confidence"
+                    ],
+                    "properties": {
+                      "text": {
+                        "minLength": 1,
+                        "maxLength": 2048,
+                        "type": "string"
+                      },
+                      "sources": {
+                        "minItems": 1,
+                        "maxItems": 32,
+                        "uniqueItems": true,
+                        "type": "array",
+                        "items": {
+                          "anyOf": [
+                            {
+                              "additionalProperties": false,
+                              "type": "object",
+                              "required": [
+                                "kind",
+                                "note_id",
+                                "text_sha256"
+                              ],
+                              "properties": {
+                                "kind": {
+                                  "const": "note",
+                                  "type": "string"
+                                },
+                                "note_id": {
+                                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                  "type": "string"
+                                },
+                                "text_sha256": {
+                                  "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                                  "type": "string"
+                                }
+                              }
+                            },
+                            {
+                              "additionalProperties": false,
+                              "type": "object",
+                              "required": [
+                                "kind",
+                                "evidence_id",
+                                "version_id",
+                                "sha256"
+                              ],
+                              "properties": {
+                                "kind": {
+                                  "const": "media_version",
+                                  "type": "string"
+                                },
+                                "evidence_id": {
+                                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                  "type": "string"
+                                },
+                                "version_id": {
+                                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                  "type": "string"
+                                },
+                                "sha256": {
+                                  "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                                  "type": "string"
+                                }
+                              }
+                            },
+                            {
+                              "$ref": "#/components/schemas/WebPageSource"
+                            }
+                          ]
+                        }
+                      },
+                      "confidence": {
+                        "description": "high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer.",
+                        "anyOf": [
+                          {
+                            "const": "high",
+                            "type": "string"
+                          },
+                          {
+                            "const": "medium",
+                            "type": "string"
+                          },
+                          {
+                            "const": "low",
+                            "type": "string"
+                          }
+                        ]
+                      },
+                      "source_kind": {
+                        "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
+                        "anyOf": [
+                          {
+                            "const": "label",
+                            "type": "string"
+                          },
+                          {
+                            "const": "packing_slip",
+                            "type": "string"
+                          },
+                          {
+                            "const": "handwriting",
+                            "type": "string"
+                          },
+                          {
+                            "const": "distributor_page",
+                            "type": "string"
+                          },
+                          {
+                            "const": "manufacturer_page",
+                            "type": "string"
+                          },
+                          {
+                            "const": "datasheet",
+                            "type": "string"
+                          }
+                        ]
+                      },
+                      "alternatives": {
+                        "minItems": 1,
+                        "maxItems": 4,
+                        "type": "array",
+                        "items": {
+                          "additionalProperties": false,
+                          "type": "object",
+                          "required": [
+                            "value",
+                            "sources",
+                            "confidence"
+                          ],
+                          "properties": {
+                            "value": {
+                              "minLength": 1,
+                              "maxLength": 2048,
+                              "type": "string"
+                            },
+                            "sources": {
+                              "minItems": 1,
+                              "maxItems": 32,
+                              "uniqueItems": true,
+                              "type": "array",
+                              "items": {
+                                "anyOf": [
+                                  {
+                                    "additionalProperties": false,
+                                    "type": "object",
+                                    "required": [
+                                      "kind",
+                                      "note_id",
+                                      "text_sha256"
+                                    ],
+                                    "properties": {
+                                      "kind": {
+                                        "const": "note",
+                                        "type": "string"
+                                      },
+                                      "note_id": {
+                                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                        "type": "string"
+                                      },
+                                      "text_sha256": {
+                                        "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                                        "type": "string"
+                                      }
+                                    }
+                                  },
+                                  {
+                                    "additionalProperties": false,
+                                    "type": "object",
+                                    "required": [
+                                      "kind",
+                                      "evidence_id",
+                                      "version_id",
+                                      "sha256"
+                                    ],
+                                    "properties": {
+                                      "kind": {
+                                        "const": "media_version",
+                                        "type": "string"
+                                      },
+                                      "evidence_id": {
+                                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                        "type": "string"
+                                      },
+                                      "version_id": {
+                                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                        "type": "string"
+                                      },
+                                      "sha256": {
+                                        "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                                        "type": "string"
+                                      }
+                                    }
+                                  },
+                                  {
+                                    "$ref": "#/components/schemas/WebPageSource"
+                                  }
+                                ]
+                              }
+                            },
+                            "confidence": {
+                              "description": "high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer.",
+                              "anyOf": [
+                                {
+                                  "const": "high",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "medium",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "low",
+                                  "type": "string"
+                                }
+                              ]
+                            },
+                            "source_kind": {
+                              "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
+                              "anyOf": [
+                                {
+                                  "const": "label",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "packing_slip",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "handwriting",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "distributor_page",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "manufacturer_page",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "datasheet",
+                                  "type": "string"
+                                }
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "parameters": {
+                    "minItems": 1,
+                    "maxItems": 32,
+                    "type": "array",
+                    "items": {
+                      "additionalProperties": false,
+                      "type": "object",
+                      "required": [
+                        "name",
+                        "value",
+                        "template",
+                        "category_mapping",
+                        "sources",
+                        "confidence"
+                      ],
+                      "properties": {
+                        "name": {
+                          "minLength": 1,
+                          "maxLength": 256,
+                          "type": "string"
+                        },
+                        "value": {
+                          "minLength": 1,
+                          "maxLength": 256,
+                          "type": "string"
+                        },
+                        "template": {
+                          "anyOf": [
+                            {
+                              "additionalProperties": false,
+                              "type": "object",
+                              "required": [
+                                "observation_id",
+                                "target_context_id",
+                                "model",
+                                "pk"
+                              ],
+                              "properties": {
+                                "observation_id": {
+                                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                  "type": "string"
+                                },
+                                "target_context_id": {
+                                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                  "type": "string"
+                                },
+                                "model": {
+                                  "const": "parameter_template",
+                                  "type": "string"
+                                },
+                                "pk": {
+                                  "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                                  "format": "int64",
+                                  "type": "string"
+                                }
+                              }
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "category_mapping": {
+                          "anyOf": [
+                            {
+                              "additionalProperties": false,
+                              "type": "object",
+                              "required": [
+                                "observation_id",
+                                "target_context_id",
+                                "model",
+                                "pk"
+                              ],
+                              "properties": {
+                                "observation_id": {
+                                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                  "type": "string"
+                                },
+                                "target_context_id": {
+                                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                  "type": "string"
+                                },
+                                "model": {
+                                  "const": "category_parameter",
+                                  "type": "string"
+                                },
+                                "pk": {
+                                  "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                                  "format": "int64",
+                                  "type": "string"
+                                }
+                              }
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "sources": {
+                          "minItems": 1,
+                          "maxItems": 32,
+                          "uniqueItems": true,
+                          "type": "array",
+                          "items": {
+                            "anyOf": [
+                              {
+                                "additionalProperties": false,
+                                "type": "object",
+                                "required": [
+                                  "kind",
+                                  "note_id",
+                                  "text_sha256"
+                                ],
+                                "properties": {
+                                  "kind": {
+                                    "const": "note",
+                                    "type": "string"
+                                  },
+                                  "note_id": {
+                                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                    "type": "string"
+                                  },
+                                  "text_sha256": {
+                                    "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                                    "type": "string"
+                                  }
+                                }
+                              },
+                              {
+                                "additionalProperties": false,
+                                "type": "object",
+                                "required": [
+                                  "kind",
+                                  "evidence_id",
+                                  "version_id",
+                                  "sha256"
+                                ],
+                                "properties": {
+                                  "kind": {
+                                    "const": "media_version",
+                                    "type": "string"
+                                  },
+                                  "evidence_id": {
+                                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                    "type": "string"
+                                  },
+                                  "version_id": {
+                                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                    "type": "string"
+                                  },
+                                  "sha256": {
+                                    "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                                    "type": "string"
+                                  }
+                                }
+                              },
+                              {
+                                "$ref": "#/components/schemas/WebPageSource"
+                              }
+                            ]
+                          }
+                        },
+                        "confidence": {
+                          "description": "high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer.",
+                          "anyOf": [
+                            {
+                              "const": "high",
+                              "type": "string"
+                            },
+                            {
+                              "const": "medium",
+                              "type": "string"
+                            },
+                            {
+                              "const": "low",
+                              "type": "string"
+                            }
+                          ]
+                        },
+                        "source_kind": {
+                          "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
+                          "anyOf": [
+                            {
+                              "const": "label",
+                              "type": "string"
+                            },
+                            {
+                              "const": "packing_slip",
+                              "type": "string"
+                            },
+                            {
+                              "const": "handwriting",
+                              "type": "string"
+                            },
+                            {
+                              "const": "distributor_page",
+                              "type": "string"
+                            },
+                            {
+                              "const": "manufacturer_page",
+                              "type": "string"
+                            },
+                            {
+                              "const": "datasheet",
+                              "type": "string"
+                            }
+                          ]
+                        },
+                        "alternatives": {
+                          "minItems": 1,
+                          "maxItems": 4,
+                          "type": "array",
+                          "items": {
+                            "additionalProperties": false,
+                            "type": "object",
+                            "required": [
+                              "value",
+                              "sources",
+                              "confidence"
+                            ],
+                            "properties": {
+                              "value": {
+                                "minLength": 1,
+                                "maxLength": 256,
+                                "type": "string"
+                              },
+                              "sources": {
+                                "minItems": 1,
+                                "maxItems": 32,
+                                "uniqueItems": true,
+                                "type": "array",
+                                "items": {
+                                  "anyOf": [
+                                    {
+                                      "additionalProperties": false,
+                                      "type": "object",
+                                      "required": [
+                                        "kind",
+                                        "note_id",
+                                        "text_sha256"
+                                      ],
+                                      "properties": {
+                                        "kind": {
+                                          "const": "note",
+                                          "type": "string"
+                                        },
+                                        "note_id": {
+                                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                          "type": "string"
+                                        },
+                                        "text_sha256": {
+                                          "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                                          "type": "string"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "additionalProperties": false,
+                                      "type": "object",
+                                      "required": [
+                                        "kind",
+                                        "evidence_id",
+                                        "version_id",
+                                        "sha256"
+                                      ],
+                                      "properties": {
+                                        "kind": {
+                                          "const": "media_version",
+                                          "type": "string"
+                                        },
+                                        "evidence_id": {
+                                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                          "type": "string"
+                                        },
+                                        "version_id": {
+                                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                          "type": "string"
+                                        },
+                                        "sha256": {
+                                          "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                                          "type": "string"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "$ref": "#/components/schemas/WebPageSource"
+                                    }
+                                  ]
+                                }
+                              },
+                              "confidence": {
+                                "description": "high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer.",
+                                "anyOf": [
+                                  {
+                                    "const": "high",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "medium",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "low",
+                                    "type": "string"
+                                  }
+                                ]
+                              },
+                              "source_kind": {
+                                "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
+                                "anyOf": [
+                                  {
+                                    "const": "label",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "packing_slip",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "handwriting",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "distributor_page",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "manufacturer_page",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "datasheet",
+                                    "type": "string"
+                                  }
+                                ]
+                              }
+                            }
+                          }
+                        },
+                        "chosen_because": {
+                          "minLength": 1,
+                          "maxLength": 2048,
+                          "type": "string"
+                        },
+                        "pages": {
+                          "minItems": 1,
+                          "maxItems": 16,
+                          "type": "array",
+                          "items": {
+                            "minimum": 1,
+                            "maximum": 10000,
+                            "type": "integer"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "datasheet": {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "sources"
+                    ],
+                    "properties": {
+                      "url": {
+                        "minLength": 1,
+                        "maxLength": 2048,
+                        "pattern": "^[Hh][Tt][Tt][Pp][Ss]?://[^\\s\\u0000-\\u001f\\u007f/?#@\\\\]+([/?#][^\\s\\u0000-\\u001f\\u007f]*)?(?![\\s\\S])",
+                        "type": "string"
+                      },
+                      "version": {
+                        "additionalProperties": false,
+                        "type": "object",
+                        "required": [
+                          "kind",
+                          "evidence_id",
+                          "version_id",
+                          "sha256"
+                        ],
+                        "properties": {
+                          "kind": {
+                            "const": "media_version",
+                            "type": "string"
+                          },
+                          "evidence_id": {
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                            "type": "string"
+                          },
+                          "version_id": {
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                            "type": "string"
+                          },
+                          "sha256": {
+                            "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "pages": {
+                        "minItems": 1,
+                        "maxItems": 32,
+                        "type": "array",
+                        "items": {
+                          "minimum": 1,
+                          "maximum": 10000,
+                          "type": "integer"
+                        }
+                      },
+                      "sources": {
+                        "minItems": 1,
+                        "maxItems": 32,
+                        "uniqueItems": true,
+                        "type": "array",
+                        "items": {
+                          "anyOf": [
+                            {
+                              "additionalProperties": false,
+                              "type": "object",
+                              "required": [
+                                "kind",
+                                "note_id",
+                                "text_sha256"
+                              ],
+                              "properties": {
+                                "kind": {
+                                  "const": "note",
+                                  "type": "string"
+                                },
+                                "note_id": {
+                                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                  "type": "string"
+                                },
+                                "text_sha256": {
+                                  "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                                  "type": "string"
+                                }
+                              }
+                            },
+                            {
+                              "additionalProperties": false,
+                              "type": "object",
+                              "required": [
+                                "kind",
+                                "evidence_id",
+                                "version_id",
+                                "sha256"
+                              ],
+                              "properties": {
+                                "kind": {
+                                  "const": "media_version",
+                                  "type": "string"
+                                },
+                                "evidence_id": {
+                                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                  "type": "string"
+                                },
+                                "version_id": {
+                                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                  "type": "string"
+                                },
+                                "sha256": {
+                                  "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                                  "type": "string"
+                                }
+                              }
+                            },
+                            {
+                              "$ref": "#/components/schemas/WebPageSource"
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  },
+                  "notes": {
+                    "minItems": 1,
+                    "maxItems": 16,
+                    "type": "array",
+                    "items": {
+                      "additionalProperties": false,
+                      "type": "object",
+                      "required": [
+                        "record",
+                        "text"
+                      ],
+                      "properties": {
+                        "record": {
+                          "anyOf": [
+                            {
+                              "const": "part",
+                              "type": "string"
+                            },
+                            {
+                              "const": "stock",
+                              "type": "string"
+                            },
+                            {
+                              "const": "lot",
+                              "type": "string"
+                            }
+                          ]
+                        },
+                        "text": {
+                          "minLength": 1,
+                          "maxLength": 2048,
+                          "type": "string"
+                        }
+                      }
+                    }
+                  },
+                  "conflicts": {
+                    "minItems": 1,
+                    "maxItems": 16,
+                    "type": "array",
+                    "items": {
+                      "additionalProperties": false,
+                      "type": "object",
+                      "required": [
+                        "field",
+                        "values",
+                        "sources"
+                      ],
+                      "properties": {
+                        "field": {
+                          "minLength": 1,
+                          "maxLength": 256,
+                          "type": "string"
+                        },
+                        "values": {
+                          "minItems": 2,
+                          "maxItems": 4,
+                          "type": "array",
+                          "items": {
+                            "minLength": 1,
+                            "maxLength": 256,
+                            "type": "string"
+                          }
+                        },
+                        "note": {
+                          "minLength": 1,
+                          "maxLength": 512,
+                          "type": "string"
+                        },
+                        "sources": {
+                          "minItems": 1,
+                          "maxItems": 32,
+                          "uniqueItems": true,
+                          "type": "array",
+                          "items": {
+                            "anyOf": [
+                              {
+                                "additionalProperties": false,
+                                "type": "object",
+                                "required": [
+                                  "kind",
+                                  "note_id",
+                                  "text_sha256"
+                                ],
+                                "properties": {
+                                  "kind": {
+                                    "const": "note",
+                                    "type": "string"
+                                  },
+                                  "note_id": {
+                                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                    "type": "string"
+                                  },
+                                  "text_sha256": {
+                                    "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                                    "type": "string"
+                                  }
+                                }
+                              },
+                              {
+                                "additionalProperties": false,
+                                "type": "object",
+                                "required": [
+                                  "kind",
+                                  "evidence_id",
+                                  "version_id",
+                                  "sha256"
+                                ],
+                                "properties": {
+                                  "kind": {
+                                    "const": "media_version",
+                                    "type": "string"
+                                  },
+                                  "evidence_id": {
+                                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                    "type": "string"
+                                  },
+                                  "version_id": {
+                                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                    "type": "string"
+                                  },
+                                  "sha256": {
+                                    "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                                    "type": "string"
+                                  }
+                                }
+                              },
+                              {
+                                "$ref": "#/components/schemas/WebPageSource"
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "config_gaps": {
+                    "minItems": 1,
+                    "maxItems": 16,
+                    "type": "array",
+                    "items": {
+                      "additionalProperties": false,
+                      "type": "object",
+                      "required": [
+                        "kind",
+                        "name",
+                        "reason"
+                      ],
+                      "properties": {
+                        "kind": {
+                          "anyOf": [
+                            {
+                              "const": "category",
+                              "type": "string"
+                            },
+                            {
+                              "const": "parameter_template",
+                              "type": "string"
+                            },
+                            {
+                              "const": "company",
+                              "type": "string"
+                            }
+                          ]
+                        },
+                        "name": {
+                          "minLength": 1,
+                          "maxLength": 256,
+                          "type": "string"
+                        },
+                        "reason": {
+                          "minLength": 1,
+                          "maxLength": 512,
+                          "type": "string"
+                        }
+                      }
+                    }
+                  },
+                  "match_notes": {
+                    "minItems": 1,
+                    "maxItems": 16,
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/MatchNote"
+                    }
+                  }
+                }
+              }
+            ]
           }
         }
       },
@@ -59099,6 +61806,9 @@
               },
               "inventree": {
                 "$ref": "#/components/schemas/CatalogueLookup"
+              },
+              "tags": {
+                "$ref": "#/components/schemas/TagLookup"
               }
             }
           },
@@ -72178,6 +74888,75 @@
                       "type": "boolean"
                     }
                   }
+                }
+              },
+              "total": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            }
+          },
+          {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "state",
+              "reason"
+            ],
+            "properties": {
+              "state": {
+                "const": "not_searched",
+                "type": "string"
+              },
+              "reason": {
+                "anyOf": [
+                  {
+                    "const": "unavailable",
+                    "type": "string"
+                  },
+                  {
+                    "const": "limit_reached",
+                    "type": "string"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "SessionReadTagsArgs": {
+        "additionalProperties": false,
+        "type": "object",
+        "properties": {
+          "search": {
+            "minLength": 1,
+            "maxLength": 100,
+            "type": "string"
+          }
+        }
+      },
+      "TagLookup": {
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "state",
+              "names",
+              "total"
+            ],
+            "properties": {
+              "state": {
+                "const": "searched",
+                "type": "string"
+              },
+              "names": {
+                "maxItems": 100,
+                "type": "array",
+                "items": {
+                  "minLength": 1,
+                  "maxLength": 256,
+                  "type": "string"
                 }
               },
               "total": {

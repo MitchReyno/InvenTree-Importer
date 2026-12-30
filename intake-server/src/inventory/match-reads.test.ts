@@ -124,6 +124,11 @@ describe('match-reads', () => {
       { kind: 'search_parameter_templates', search: 'Access time', limit: 100, offset: 0 },
       '/api/parameter/template/?search=Access+time&ordering=name&limit=100&offset=0',
     ],
+    [{ kind: 'list_tags', limit: 100, offset: 0 }, '/api/tag/?ordering=name&limit=100&offset=0'],
+    [
+      { kind: 'list_tags', search: 'surface mount', limit: 100, offset: 0 },
+      '/api/tag/?search=surface+mount&ordering=name&limit=100&offset=0',
+    ],
     [
       { kind: 'list_companies', name: 'Acme', limit: 100, offset: 0 },
       '/api/company/?name=Acme&ordering=name&limit=100&offset=0',
@@ -169,7 +174,7 @@ describe('match-reads', () => {
     for (const [operation] of EXPECTED) {
       await transport.matchList(BINDING, operation)
     }
-    assert.strictEqual(Object.keys(PINNED.paths).length, 11)
+    assert.strictEqual(Object.keys(PINNED.paths).length, 12)
     for (const { url } of sent) {
       const parsed = new URL(url)
       const pathname = parsed.pathname.replace('/selection/7/', '/selection/{id}/')
@@ -520,6 +525,13 @@ describe('match-reads', () => {
       ]),
       { kind: 'found', count: 1, rows: [{ pk: '165', name: template.name }] },
     )
+    // Its fields are `TagSerializer`'s, common/serializers.py: no tag list was recorded.
+    const tag = { pk: 4, name: 'Surface mount', slug: 'surface-mount' }
+    assert.deepEqual(await read({ kind: 'list_tags', ...first }, [tag]), {
+      kind: 'found',
+      count: 1,
+      rows: [{ pk: '4', name: tag.name }],
+    })
     const company = rowOf('manufacturer_create') as { name: string }
     const companies = { kind: 'list_companies', name: company.name, ...first } as const
     const roles = { is_manufacturer: true, is_supplier: false }

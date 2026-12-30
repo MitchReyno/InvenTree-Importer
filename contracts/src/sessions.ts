@@ -28,6 +28,7 @@ import {
   STATUS_LINE_MAX_CHARACTERS,
   StageProposal,
   StagePublishedProposal,
+  ResearchV1,
   ImagesV1,
   ProposalStaleReason,
   ProcessingReliance,
@@ -52,7 +53,7 @@ import {
   MediaViewGeometry,
   PREVIEW_MAX_CROPS,
 } from './media.ts'
-import { CategoryCheck } from './category-check.ts'
+import { CategoryCheck, TagChecks } from './category-check.ts'
 import {
   BriefAnswerEntry,
   BriefPageToken,
@@ -61,6 +62,7 @@ import {
   BriefStage,
   BriefVocabularyEntry,
   CatalogueLookup,
+  TagLookup,
   GUIDE_SECTION_NAME,
   SessionBrief,
   SessionBriefPage,
@@ -242,6 +244,15 @@ export const SessionFetchEvidenceArgs = object({
 })
 /** `propose`: the stage's typed output. */
 export const SessionStageProposeArgs = object({ proposal: StagePublishedProposal })
+const { tags: _tags, ...untaggedResearch } = ResearchV1.properties
+/** The same as offered to a session that may not suggest tags, whose handler refuses them. */
+export const SessionUntaggedProposeArgs = object({
+  proposal: Type.Union(
+    StagePublishedProposal.anyOf.map((output) =>
+      output === ResearchV1 ? object(untaggedResearch) : output,
+    ),
+  ),
+})
 
 const pageRegion = object({ x: pixel, y: pixel, width: dimension, height: dimension })
 const decoderLabel = Type.String({
@@ -899,6 +910,8 @@ export const SessionToolResult = Type.Union([
     ),
     /** read_vocabulary: what the search or listing found in InvenTree. */
     inventree: Type.Optional(CatalogueLookup),
+    /** read_tags: the tags InvenTree has, or why they couldn't be read. */
+    tags: Type.Optional(TagLookup),
   }),
   object({
     ok: Type.Literal(false),
@@ -1098,6 +1111,8 @@ export const SessionHistoryDetails = Type.Union([
     proposal: StageProposal,
     /** Research's new category only; absent on one published before this was recorded. */
     category_check: Type.Optional(CategoryCheck),
+    /** Research's suggested tags only: one check for each, in their order. */
+    tag_checks: Type.Optional(TagChecks),
     ...keptOutputFields,
     currentness: Type.Union([
       object({ state: Type.Literal('current') }),
@@ -1398,6 +1413,7 @@ export const sessionSchemas = {
   SessionReadInboxArgs,
   SessionFetchEvidenceArgs,
   SessionStageProposeArgs,
+  SessionUntaggedProposeArgs,
   SessionInspectRegionArgs,
   SessionMatchLogoArgs,
   SessionPreviewImagesArgs,

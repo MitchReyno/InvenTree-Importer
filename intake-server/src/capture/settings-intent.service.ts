@@ -66,6 +66,12 @@ export async function readSettingsIntent(
   return record as SettingsIntentRecord
 }
 
+/** Whether the batch's Auto tags is on now. */
+export async function autoTagsOn(client: PoolClient, batchId: string) {
+  const intent = await readSettingsIntent(client, batchId)
+  return intent?.value.shared_tags.auto ?? false
+}
+
 /** Current text (or Remove tombstone) per scope; earlier versions stay in retained history. */
 export async function readSettingNotes(
   client: PoolClient,

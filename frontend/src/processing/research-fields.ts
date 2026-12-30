@@ -9,6 +9,7 @@ import {
   type ResearchV1Dto,
 } from '@invimport/contracts'
 import { categoryCheckText } from '#/records/category-check'
+import { tagCheckText } from '#/records/suggested-tags'
 import type { ExamineField } from './examine-fields'
 
 type Cited = Parameters<typeof citedEntry>[0]
@@ -104,7 +105,13 @@ function identityFields(record: ResearchIdentityV1Dto, field: Field): ExamineFie
   return fields
 }
 
-function partFields(record: ResearchV1Dto, field: Field, check?: CategoryCheckDto): ExamineField[] {
+/** What InvenTree searches showed of a Research output's new category and its tags. */
+export interface NameChecks {
+  category_check?: CategoryCheckDto
+  tag_checks?: readonly CategoryCheckDto[]
+}
+
+function partFields(record: ResearchV1Dto, field: Field, checks: NameChecks): ExamineField[] {
   const { category, name, type, manufacturer, description, parameters } = record
   const fields: ExamineField[] = []
   if (manufacturer) {
@@ -120,7 +127,7 @@ function partFields(record: ResearchV1Dto, field: Field, check?: CategoryCheckDt
   }
   if (category) {
     const value = choiceName(category, 'category')
-    const note = categoryCheckText(check)
+    const note = categoryCheckText(checks.category_check)
     fields.push({
       ...field('category', 'Category', { ...category, value, why: category.reason }),
       ...(note ? { note } : {}),
@@ -140,6 +147,13 @@ function partFields(record: ResearchV1Dto, field: Field, check?: CategoryCheckDt
       field(`parameter:${index}`, parameter.name, { ...parameter, why: parameter.chosen_because }),
     )
   }
+  for (const [index, tag] of (record.tags ?? []).entries()) {
+    const note = tagCheckText(checks.tag_checks?.[index])
+    fields.push({
+      ...field(`tag:${index}`, 'Suggested tag', { ...tag, value: tag.name, why: tag.reason }),
+      ...(note ? { note } : {}),
+    })
+  }
   return fields
 }
 
@@ -148,14 +162,14 @@ export function researchFields(
   value: { schema_version: string },
   proposalId: string,
   media: MediaKinds,
-  check?: CategoryCheckDto,
+  checks: NameChecks = {},
 ): ExamineField[] | undefined {
   const field = fieldOf(proposalId, media)
   if (value.schema_version === 'research-identity/1') {
     return identityFields(value as ResearchIdentityV1Dto, field)
   }
   if (value.schema_version === 'research/1') {
-    return partFields(value as ResearchV1Dto, field, check)
+    return partFields(value as ResearchV1Dto, field, checks)
   }
   return undefined
 }

@@ -64,10 +64,22 @@ export interface FoundLink {
   inherited: boolean
 }
 
+/** An InvenTree tag as a search found it. */
+export interface FoundTag {
+  pk: string
+  name: string
+}
+
 export type FoundRecord = FoundCategory | FoundCompany | FoundTemplate | FoundLink
+
+/** What a lookup asks for: a catalogue record, or a tag, which no batch keeps. */
+export type CatalogueLookupModel = VocabularyKindDto | 'tag'
 
 /** A search by words, one record by ID, or the links of one category. */
 export type CatalogueLookupRequest =
   | { model: CatalogueSearchKindDto; query: string }
   | { model: VocabularyKindDto; pk: string }
   | { model: 'category_parameter'; category: string }
+
+/** Or tags, every one with no words. */
+export type LookupRequest = CatalogueLookupRequest | { model: 'tag'; query: string | null }

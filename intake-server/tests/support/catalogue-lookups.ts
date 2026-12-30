@@ -59,6 +59,16 @@ const LINKS = [
   { pk: 84, category: 40, template: 72 },
 ]
 
+/** Rows of `/api/tag/`, as far as they are read (`TagSerializer`, common/serializers.py). */
+const TAGS = [
+  { pk: 91, name: 'Memory' },
+  { pk: 92, name: 'Surface mount' },
+  { pk: 93, name: 'Through hole' },
+]
+
+/** `TagList.search_fields`, common/api.py. */
+const TAG_SEARCHED = ['name']
+
 const linkRow = (link: (typeof LINKS)[number]) => ({
   ...link,
   template_detail: TEMPLATES.find(({ pk }) => pk === link.template)!,
@@ -98,7 +108,7 @@ const page = <Row>(found: readonly Row[], limit: number) =>
   json({ count: found.length, next: null, previous: null, results: found.slice(0, limit) })
 
 /**
- * InvenTree's category, template, link and company lists and details, searched as `inventree-1.5.0-search.ts` does.
+ * InvenTree's category, template, link, company and tag lists, and the details of all but tags, searched as `inventree-1.5.0-search.ts` does.
  * `pause` runs before each answer.
  */
 export function inventreeCatalogue(targetContextId: string) {
@@ -138,6 +148,12 @@ export function inventreeCatalogue(targetContextId: string) {
           const { kind, search, limit } = operation
           return answer(`${kind} ${search}`, () =>
             page(found(TEMPLATES, TEMPLATE_SEARCHED, search).sort(byName), limit),
+          )
+        }
+        case 'list_tags': {
+          const { kind, search = '', limit } = operation
+          return answer(`${kind} ${search}`, () =>
+            page(found(TAGS, TAG_SEARCHED, search).sort(byName), limit),
           )
         }
         case 'list_category_parameters': {
@@ -180,10 +196,10 @@ export async function researchSession(batch: Batch) {
     ).rows
 
   /** Starts the tool call and resolves once its request is waiting, with the call still open. */
-  async function asking(args: object) {
+  async function asking(args: object, tool: 'read_vocabulary' | 'read_tags' = 'read_vocabulary') {
     const before = (await rows()).length
     let settled = false
-    const answer = result(session.read_vocabulary(token, args)).finally(() => {
+    const answer = result(session[tool](token, args)).finally(() => {
       settled = true
     })
     while (!settled && (await rows()).length === before) {
@@ -200,6 +216,14 @@ export async function researchSession(batch: Batch) {
     return answer
   }
 
+  /** The same for `read_tags`. */
+  async function lookTags(args: object, server = web()) {
+    const { answer } = await asking(args, 'read_tags')
+    await server.pass()
+    await server.idle()
+    return answer
+  }
+
   return {
     attemptId: row.attempt_id,
     jobId: row.job_id,
@@ -211,6 +235,7 @@ export async function researchSession(batch: Batch) {
     rows,
     asking,
     look,
+    lookTags,
     observations: async () => (await snapshotOf(fixture, batch.batchId)).observations,
   }
 }

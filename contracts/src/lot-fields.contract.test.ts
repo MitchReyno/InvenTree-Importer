@@ -202,6 +202,20 @@ describe('identity', () => {
     assert.strictEqual(byKey(all, 'manufacturer').value, 'National Semiconductor')
   })
 
+  test('a tag Research suggests is shown with its level, for the Part’s record to add', () => {
+    const tagged = research({
+      tags: [{ name: 'Voltage regulator', confidence: 'low', sources: [datasheet] }],
+    })
+    const all = fields({ processing: processing([researchJob(proposal(700, tagged))]) })
+    const [shown, ...rest] = all.filter((field) => field.field === 'other')
+    assert.isEmpty(rest)
+    assert.deepInclude(shown, {
+      text: 'Voltage regulator',
+      confidence: 'low',
+      shownOnly: 'agent_tag',
+    })
+  })
+
   test('an amendment’s levels stay placed once Research’s catalogue choice gives the pick', () => {
     const amendment = researchIdentity({
       mpn: 'LM317T',
@@ -1259,7 +1273,8 @@ test('lotFields places every value with a level that a registered output schema 
       match: match({ merged: merged('LM337T', 'National Semiconductor', 'research', 620) }),
     }),
   )
-  const missing = [...expected].filter((path) => !placed.has(path))
+  // A suggested tag has no field of a lot: its Part's record adds it, so the sweep shows it.
+  const missing = [...expected].filter((path) => !placed.has(path) && path !== 'research/1:tags[]')
   assert.deepEqual(missing, [], 'level-bearing values lotFields does not place')
   assert.isAbove(expected.size, 20, 'the walk found the output schemas’ values')
 })

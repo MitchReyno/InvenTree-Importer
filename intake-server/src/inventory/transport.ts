@@ -235,6 +235,8 @@ export type MatchListOperation =
   | ({ kind: 'search_template_values'; template: string; search?: string } & MatchPage)
   /** The Parts whose value for a template equals this one, as InvenTree converts and compares it. */
   | ({ kind: 'list_parts_by_value'; template: string; value: string } & MatchPage)
+  /** The tags on any record, by name, or those whose names hold a search. */
+  | ({ kind: 'list_tags'; search?: string } & MatchPage)
 export type MatchListKind = MatchListOperation['kind']
 /**
  * The pinned API offers no ordering for category mappings, so they are read in one response of
@@ -395,6 +397,12 @@ const MATCH_LISTS: Record<MatchListKind, MatchListShape> = {
       filter('search', 'search', 'text'),
       fixed('ordering', 'name'),
     ],
+  },
+  list_tags: {
+    path: '/api/tag/',
+    paged: true,
+    needsFilter: false,
+    query: [filter('search', 'search', 'text'), fixed('ordering', 'name')],
   },
   list_selection_entries: {
     path: '/api/selection/:pk/entry/',

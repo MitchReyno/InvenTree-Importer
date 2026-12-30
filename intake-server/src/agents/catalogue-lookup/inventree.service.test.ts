@@ -99,6 +99,42 @@ describe('searching InvenTree for a company', () => {
   })
 })
 
+describe('listing InvenTree’s tags', () => {
+  const listing = (rows: { pk: string; name: string }[], count = rows.length) => {
+    const asked: object[] = []
+    const list = async (operation: object) => {
+      asked.push(operation)
+      return { kind: 'found', count, rows }
+    }
+    const match = { list } as unknown as LookupReaders['match']
+    return { asked, tags: inventreeLookups({ ...unused, match }).tags }
+  }
+
+  test('one page is asked for, with the words or for every tag, and says how many there are', async () => {
+    const rows = Array.from({ length: 100 }, (_, n) => ({ pk: String(n + 1), name: `SMD ${n}` }))
+    const { asked, tags } = listing(rows, 140)
+    assert.deepEqual(await tags('smd'), { matches: rows, total: 140 })
+    await tags(null)
+    assert.deepEqual(asked, [
+      { kind: 'list_tags', search: 'smd', limit: 100, offset: 0 },
+      { kind: 'list_tags', limit: 100, offset: 0 },
+    ])
+  })
+
+  test('a page that repeats a tag, or has one too long, is no answer', async () => {
+    const failing = (rows: { pk: string; name: string }[]) =>
+      listing(rows)
+        .tags(null)
+        .then(
+          () => 'answered',
+          (error: Error) => error.message,
+        )
+    const tag = { pk: '1', name: 'SMD' }
+    assert.strictEqual(await failing([tag, tag]), 'lookup_list_repeats_a_record')
+    assert.strictEqual(await failing([{ pk: '1', name: 'x'.repeat(257) }]), 'tag_list_unavailable')
+  })
+})
+
 const template = (pk: string, more: Partial<ListedTemplate> = {}): ListedTemplate => ({
   pk,
   name: `Template ${pk}`,
