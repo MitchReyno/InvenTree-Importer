@@ -1,4 +1,8 @@
-import { EMPTY_CAPTURE } from './testing/index.ts'
+import {
+  EMPTY_CAPTURE,
+  examineFacts as checkedFacts,
+  examineIdentity as checkedIdentity,
+} from './testing/index.ts'
 import { DEFAULT_DECISION_SETTINGS } from './agents.ts'
 import { CI_COUNTS, runs } from '@invimport/test-kit'
 import { check, fc } from '@invimport/test-kit/sequence'
@@ -79,9 +83,9 @@ function capture(extra: object = {}, lotExtra: object = {}): CaptureSnapshotDto 
   } as unknown as CaptureSnapshotDto
 }
 
-const note = { kind: 'note', note_id: id(800), text_sha256: 'a'.repeat(64) }
+const note = { kind: 'note' as const, note_id: id(800), text_sha256: 'a'.repeat(64) }
 
-const noteReference = { kind: 'note', note_id: id(800) }
+const noteReference = { kind: 'note' as const, note_id: id(800) }
 
 /** Examine's outputs from the fields it found: the identity's NSN, and the rest as facts. */
 interface Found {
@@ -763,28 +767,42 @@ function stockOfWorld(drawn: StockWorld, lotStock: Record<string, unknown>) {
   })
 }
 
-test('an accepted stock detail keeps its credit once the output it came from is stale', () => {
-  const said = { confidence: 'high', sources: [noteReference] }
-  const reliance = { fields: ['identity'], sources: [note] }
-  const facts = {
-    schema_version: 'examine-facts/1',
+/** The lot's observation set, which its facts and its identity rest on. */
+const lotObservations = { kind: 'observation_set' as const, lot_id: lot, version: '1' }
+
+/** Examine's output of the lot's markings alone, which needs no observation set. */
+const markingsOnly = (text: string) =>
+  checkedIdentity({
     subject_id: lot,
-    relies_on: reliance,
+    relies_on: { fields: ['markings'], sources: [note] },
+    sources: [note],
+    markings: [{ observation_id: id(801), text: [text] }],
+    candidates: [],
+  })
+
+/** Examine's identity of the lot, naming what the item is. */
+const namedIdentity = (overrides: Parameters<typeof checkedIdentity>[0]) =>
+  checkedIdentity({
+    subject_id: lot,
+    relies_on: { fields: ['identity', 'markings'], sources: [note, lotObservations] },
+    sources: [note],
+    markings: [{ observation_id: id(801), text: ['LM358M'] }],
+    candidates: [{ mpn: 'LM358', confidence: 'high', sources: [noteReference] }],
+    ...overrides,
+  })
+
+test('an accepted stock detail keeps its credit once the output it came from is stale', () => {
+  const said = { confidence: 'high' as const, sources: [noteReference] }
+  const { quantity: _counted, ...facts } = checkedFacts({
+    subject_id: lot,
+    relies_on: { fields: ['quantity'], sources: [note, lotObservations] },
     sources: [note],
     date_code: { value: '2134', ...said },
     packaging: { value: { kind: 'Reel', seal: 'unknown' }, ...said },
     condition: { value: 'OK', ...said },
     nos_signals: { value: ['Old label'], ...said },
-  }
-  const identity = {
-    schema_version: 'examine-identity/2',
-    subject_id: lot,
-    relies_on: reliance,
-    sources: [note],
-    markings: [],
-    candidates: [],
-    nsn: { value: NSN, ...said },
-  }
+  })
+  const identity = namedIdentity({ nsn: { value: NSN, ...said } })
   const origins = (condition: string) => {
     const lotStock = {
       lot_id: lot,
@@ -818,48 +836,33 @@ test('an accepted stock detail keeps its credit once the output it came from is 
 })
 
 test('a later output of markings alone leaves the NSN Examine read', () => {
-  const identity = {
-    schema_version: 'examine-identity/2',
-    subject_id: lot,
-    relies_on: { fields: ['markings'], sources: [note] },
-    sources: [note],
-    markings: [],
-    candidates: [],
-  }
-  const nsn = { value: NSN, confidence: 'high', sources: [noteReference] }
+  const nsn = { value: NSN, confidence: 'high' as const, sources: [noteReference] }
   const { proposed_values: values } = stockRecord({
     capture: capture({}),
     processing: processing([
-      job(702, 'examine', [proposal(740, identity), proposal(742, { ...identity, nsn })]),
+      job(702, 'examine', [
+        proposal(740, markingsOnly('LM358N')),
+        proposal(742, namedIdentity({ nsn })),
+      ]),
     ]),
   })
 
+  const tags = values?.filter(({ field }) => field === 'stock_tags')
   assert.deepEqual(
-    values?.map(({ field, value, proposal_id: from }) => [field, value, from]),
-    [['stock_tags', `nsn:${NSN}`, id(742)]],
+    tags?.map(({ value, proposal_id: from }) => [value, from]),
+    [[`nsn:${NSN}`, id(742)]],
   )
 })
 
 test('markings a later output replaced are not offered again once that output is stale', () => {
-  const observations = { kind: 'observation_set', lot_id: lot, version: '1' }
-  const identity = (text: string, more: object) => ({
-    schema_version: 'examine-identity/2',
-    subject_id: lot,
-    relies_on: { fields: ['markings'], sources: [note] },
-    sources: [note],
-    markings: [{ observation_id: id(801), text: [text] }],
-    candidates: [],
-    ...more,
-  })
-  const named = identity('LM358M', {
-    relies_on: { fields: ['identity', 'markings'], sources: [note, observations] },
-    candidates: [{ mpn: 'LM358', confidence: 'high', sources: [noteReference] }],
-  })
   const notes = (state: 'current' | 'stale') =>
     stockRecord({
       capture: capture({}),
       processing: processing([
-        job(702, 'examine', [proposal(740, identity('LM358N', {}), state), proposal(742, named)]),
+        job(702, 'examine', [
+          proposal(740, markingsOnly('LM358N'), state),
+          proposal(742, namedIdentity({})),
+        ]),
       ]),
     }).proposed_values?.find(({ field }) => field === 'stock_notes')?.value
 

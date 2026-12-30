@@ -14,3 +14,5 @@ Round 1, on the change over #1687's head, found four problems, all fixed here: a
 Round 2, on `29f756135`, found three, all fixed: a batch with no lead whose lots all wait planned none of the values Records shows, replaced markings came back once their replacement was stale, and a credit scenario overstated the rule.
 
 Round 3, on `81c49212a`, found three. Two are fixed here: the datasheet, notice and finished-lot queries didn't ask whether the lot still has the Part an output was for, and a new test used a state the server can't produce. The third is pre-existing and left: an accepted quantity, approximate mark or stock note reads as the operator's (#1713), so the requirement now names the fields it covers.
+
+Round 4, on `16492f466`, found five. Four are fixed: an accepted MPN and manufacturer lost their credit once Examine's identity went stale, the stock fixtures and the output limit test used states the server can't produce, and a query was written twice. The fifth is pre-existing and left: the Batches list's progress leaves out lots without a session (#1715).

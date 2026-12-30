@@ -251,15 +251,6 @@ export function selectProposalsByJob(client: PoolClient, chunk: string[]) {
   )
 }
 
-/** The sealed inputs with these IDs. */
-export function selectInputManifests(client: PoolClient, ids: readonly string[]) {
-  return client.query<{ id: string; manifest_bytes: Buffer; manifest_digest: Buffer }>(
-    `SELECT id, manifest_bytes, manifest_digest FROM public.processing_input
-     WHERE id = ANY($1::uuid[])`,
-    [[...ids]],
-  )
-}
-
 export function selectQuestionsByJob(client: PoolClient, chunk: string[], perJobCap: number) {
   return client.query<{
     id: string

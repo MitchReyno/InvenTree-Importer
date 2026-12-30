@@ -79,10 +79,10 @@ import {
   selectProposalsMovedOnMatch,
   selectActiveBatchIds,
   selectProposalCurrentnessFacts,
-  selectInputManifests,
   selectProposalsByJob,
   selectQuestionsByJob,
 } from './attempts/attempts.repository.ts'
+import { selectInputManifests } from './inputs.repository.ts'
 import { selectAnyBatchJob } from './jobs/jobs.repository.ts'
 import { selectEarlierSessionCounts } from './attempts/attempt-lots.repository.ts'
 import { selectAttemptOpenCounts } from './questions/questions.repository.ts'
@@ -757,6 +757,7 @@ export async function inboxProcessing(
     return { open_questions: 0, active_jobs: 0 }
   }
   const summary = await processingSummary(client, config, capture)
+  // TODO(#1715): lots with no attempt, waiting or ended, aren't counted here as the header does.
   const jobs = activeSubjectJobs(summary.jobs, retiredLotIds(capture))
   return {
     open_questions: jobs.reduce((sum, job) => sum + job.open_questions, 0),

@@ -16,6 +16,12 @@ A Part's value, its name included, and a lot's packaging, date code, condition a
 - **WHEN** the operator opens the Part
 - **THEN** the name is still credited to Research, and the output offers no value.
 
+#### Scenario: An accepted identity goes stale
+
+- **GIVEN** an MPN and manufacturer the operator accepted from Examine's identity, which then goes stale
+- **WHEN** the operator opens the Part
+- **THEN** both are still credited to Examine, with their level, and neither is offered.
+
 #### Scenario: A newer output disagrees
 
 - **GIVEN** an accepted name, and a newer session's Research output giving a different one

@@ -1,7 +1,7 @@
 import { partImageChoice, pkOf } from './records.ts'
 import type { CaptureSnapshotDto } from './capture.ts'
 import type { InventoryPartSpecDto } from './effects.ts'
-import { CapturePartSpec, type CapturePartSpecDto } from './capture-catalogue.ts'
+import { CapturePartSpec, isDraftReference, type CapturePartSpecDto } from './capture-catalogue.ts'
 import { effectiveSettingsIntent } from './capture-intent.ts'
 import { tagKey } from './capture-primitives.ts'
 import type { CategoryCheckDto } from './category-check.ts'
@@ -320,6 +320,16 @@ export function currentOutput<T>(input: PartInput, schema: string) {
   return currentOutputs<T>(input, schema).at(0)
 }
 
+/** The manufacturers the batch has read whose name is like this one. */
+function manufacturersNamed(input: PartInput, name: string) {
+  return input.capture.observations.filter(
+    (item) =>
+      item.model === 'company' &&
+      (item.mapping as { manufacturer?: boolean } | undefined)?.manufacturer === true &&
+      sameCompanyName(item.label, name),
+  )
+}
+
 /**
  * The one observed manufacturer Match's makers name, or null for the operator to choose: when any
  * catalogue proposal gives a maker, usable or not, and when the lots' makers aren't all that one.
@@ -334,14 +344,7 @@ function makerFromMatch(input: PartInput): CompanyReference | null {
   if (given || !agree) {
     return null
   }
-  const manufacturers = input.capture.observations.filter(
-    (item) =>
-      item.model === 'company' &&
-      (item.mapping as { manufacturer?: boolean } | undefined)?.manufacturer === true,
-  )
-  const named = names.map((name) =>
-    manufacturers.filter(({ label }) => sameCompanyName(label, name)),
-  )
+  const named = names.map((name) => manufacturersNamed(input, name))
   const [found] = named.flat()
   return found && named.every((some) => some.length && some.every(({ pk }) => pk === found.pk))
     ? {
@@ -595,6 +598,8 @@ export interface IdentityValue {
   /** Why Examine named it, when its candidate says. */
   reason?: string
 }
+
+type IdentityField = 'mpn' | 'manufacturer'
 
 /** The level and sources an identity proposal gives one of its values, if it gives that value. */
 function identityEvidence(
@@ -960,6 +965,66 @@ function creditedName(input: PartInput, held: string): ConfirmedValue | undefine
     : undefined
 }
 
+/**
+ * The Part's MPN and manufacturer as one lot's identities gave them, for a lot Match gives no
+ * merged identity: it leaves out a stale one, whose values the operator may have accepted.
+ */
+function creditedIdentity(
+  input: PartInput,
+  held: CapturePartSpecDto['manufacturer'],
+): ConfirmedValue[] {
+  if (!held || isDraftReference(held.company)) {
+    return []
+  }
+  const { pk } = held.company
+  const isHeld = {
+    mpn: (value: string) => value === held.mpn,
+    manufacturer: (value: string) => {
+      const named = manufacturersNamed(input, value)
+      return named.length > 0 && named.every((company) => company.pk === pk)
+    },
+  }
+  const merged = new Set(input.matchLots.flatMap((lot) => (lot.merged?.length ? [lot.lot_id] : [])))
+  for (const subject of input.subjects.filter((id) => !merged.has(id))) {
+    const own = { ...input, subjects: [subject] }
+    const retained = [
+      ...retainedOutputs<ResearchIdentityV1Dto>(own, 'research-identity/1').map((output) => ({
+        ...output,
+        step: 'research' as const,
+        named: (field: IdentityField) => asKey(output.value[field]),
+      })),
+      ...retainedOutputs<ExamineIdentityV2Dto>(own, 'examine-identity/2').map((output) => ({
+        ...output,
+        step: 'examine' as const,
+        named: (field: IdentityField) => examinePick(output.value, field),
+      })),
+    ]
+    const ordered = [
+      ...retained.filter(({ current }) => current),
+      ...retained.filter(({ current }) => !current),
+    ]
+
+    const given = (field: IdentityField): ConfirmedValue[] => {
+      for (const { id, step, named } of ordered) {
+        const value = named(field)
+        if (value && isHeld[field](value)) {
+          const shown = identityEvidence(input, id, field, value) ?? { entries: [] }
+          const compare = field === 'mpn' ? 'part_number' : 'company'
+          return [{ field, step, proposal_id: id, evidence: identitySaid(value, compare, shown) }]
+        }
+      }
+      return []
+    }
+
+    // An MPN is the lot's only under the maker the lot's identities name.
+    const pair = [...given('mpn'), ...given('manufacturer')]
+    if (pair.length === 2) {
+      return pair
+    }
+  }
+  return []
+}
+
 /** The most tags a Part's spec holds. */
 export const PART_TAGS_MAX = CapturePartSpec.properties.tags.maxItems!
 
@@ -1030,13 +1095,16 @@ export function partProposedValues(input: PartInput): {
   confirmAll?: RecordConfirmChangeDto
   /** The candidates the spec already holds, for its fields' origins. */
   confirmed?: ConfirmedValue[]
+  /** Its MPN and manufacturer as a lot's identities gave them, when nothing else gives them. */
+  identity?: ConfirmedValue[]
 } {
   const candidates = candidatesOf(input)
   const tags = suggestedTags(input)
   const credited = creditedTags(input)
   const choice = input.part.choice
   const name = choice.mode === 'create' ? creditedName(input, choice.spec.name) : undefined
-  if (!candidates.length && !credited.length && !name) {
+  const identity = choice.mode === 'create' ? creditedIdentity(input, choice.spec.manufacturer) : []
+  if (!candidates.length && !credited.length && !name && !identity.length) {
     return { values: [] }
   }
   if (choice.mode === 'create') {
@@ -1069,6 +1137,7 @@ export function partProposedValues(input: PartInput): {
     return {
       values: [...values, ...tagValues(input, tags, spec.tags)],
       confirmed: ownTags ? [...confirmed, ownTags] : confirmed,
+      identity,
       ...(next !== spec
         ? {
             confirmAll: { kind: 'part', id: input.part.id, choice: { mode: 'create', spec: next } },

@@ -1,4 +1,4 @@
-import { EMPTY_CAPTURE } from './testing/index.ts'
+import { EMPTY_CAPTURE, examineIdentity } from './testing/index.ts'
 import { DEFAULT_DECISION_SETTINGS } from './agents.ts'
 import { assert, describe, test } from 'vitest'
 import {
@@ -135,7 +135,7 @@ const capture = captureWith(
   ],
 )
 
-const note = { kind: 'note', note_id: id(800), text_sha256: 'a'.repeat(64) }
+const note = { kind: 'note' as const, note_id: id(800), text_sha256: 'a'.repeat(64) }
 const relies = { fields: ['research'], sources: [note] }
 
 const research = (subject: string, values: object) => ({
@@ -534,6 +534,60 @@ test('the merged identity proposes an MPN with the observed company its maker na
     target: { kind: 'manufacturer_part', part_subject_id: diodePart },
     operation: { op: 'set_mpn', company: ref(909, 'company'), mpn: '1N4148W-7-F', base: null },
   })
+})
+
+test('an accepted MPN and manufacturer stay credited once the identity that gave them is stale', () => {
+  const lot = diodeLots[0]!
+  const observations = { kind: 'observation_set' as const, lot_id: lot, version: '1' }
+  const identity = (mpn: string, maker: string) =>
+    examineIdentity({
+      subject_id: lot,
+      sources: [note],
+      relies_on: { fields: ['identity'], sources: [note, observations] },
+      markings: [{ observation_id: id(801), text: [mpn] }],
+      candidates: [
+        {
+          mpn,
+          manufacturer: maker,
+          confidence: 'high',
+          sources: [{ kind: 'note', note_id: note.note_id }],
+        },
+      ],
+    })
+  /** The Part's origins and proposed values, once Match has left out a stale identity. */
+  const read = (mpn: string, maker: string) => {
+    const spec = {
+      ...diodeSpec,
+      manufacturer: { company: ref(909, 'company'), mpn: '1N4148W-7-F' },
+    }
+    const result = project({
+      capture: captureWith(
+        [{ id: diodePart, label: 'Diode', revision: '2', choice: { mode: 'create', spec } }],
+        [agentLot(lot, diodePart, 'Diode reel A')],
+      ),
+      match: match([matchLot(lot, {})]),
+      processing: processing([
+        job(700, lot, 'examine', [proposal(711, identity(mpn, maker), 'stale')]),
+      ]),
+    })
+    const origins = ['mpn', 'company'].map((name) => {
+      const { origin } = byKey(result, `manufacturer_part:${diodePart}`).fields.find(
+        (field) => field.name === name,
+      )!
+      return origin.kind === 'step' ? [origin.proposal_id, origin.confidence] : origin.kind
+    })
+    return { origins, offered: byKey(result, `part:${diodePart}`).proposed_values ?? [] }
+  }
+
+  const kept = read('1N4148W-7-F', 'Diodes Incorporated')
+  assert.deepEqual(kept.origins, [
+    [id(711), 'high'],
+    [id(711), 'high'],
+  ])
+  assert.isEmpty(kept.offered)
+  // The MPN is the lot's only with the maker its identity names.
+  assert.deepEqual(read('1N4148W-7-F', 'Vishay').origins, ['operator', 'operator'])
+  assert.deepEqual(read('BAV99', 'Diodes Incorporated').origins, ['operator', 'operator'])
 })
 
 describe('the maker Match names, among the companies the batch has read', () => {

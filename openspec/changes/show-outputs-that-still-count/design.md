@@ -43,6 +43,8 @@ A listed job without an attempt has no attempt fields and can't be cancelled onc
 
 A value the operator has accepted, on a Part or on a lot's stock, is credited per field, from outputs that count first and then from stale ones. The name follows the same rule. When a newer session's output gives a different value, the kept value matches no shown output and reads as the operator's. Within one session the earlier output is still shown, as stale, so it keeps the credit.
 
+An MPN and manufacturer usually reach the Part through Match's merged identity, which Match leaves out once Examine's identity is stale. For such a lot they are credited straight from its identity outputs (`creditedIdentity`), and only as the pair one lot's outputs name.
+
 An accepted quantity, approximate mark or stock note still reads as the operator's, as before ([#1713](https://github.com/MitchReyno/InvenTree-Importer/issues/1713)). Notes combine several steps, so one output can't be named for them.
 
 A value whose output can't be found has no level. [#1700](https://github.com/MitchReyno/InvenTree-Importer/pull/1700) makes such a value provisional, and this change makes the output findable.

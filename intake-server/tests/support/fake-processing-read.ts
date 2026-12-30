@@ -20,6 +20,8 @@ interface FakePublished {
   fields?: readonly ProcessingFieldDto[]
   /** An identity amendment, rather than Research's own output. */
   amends?: boolean
+  /** The earlier session that published it, rather than the one asked last. */
+  attempt?: string
 }
 
 /**
@@ -56,9 +58,15 @@ export async function fakeProcessingRead({
     return attempt && input && { attempt, input, member: member! }
   }
   /** What a message of the session's is kept as (`sealSessionEnvelope`). */
-  const message = (n: number, lot: string, kind: 'proposal' | 'question', payload: object) => {
+  const message = (
+    n: number,
+    { attempt: earlier, lot }: FakePublished,
+    kind: 'proposal' | 'question',
+    payload: object,
+  ) => {
     const id = jobOf(lot)
-    const { attempt, input } = asked.get(id)!
+    const { attempt: last, input } = asked.get(id)!
+    const attempt = { id: earlier ?? last.id, command_id: last.command_id }
     const envelope = sealed({
       schema_version: 'bench-intake-session/1',
       job_id: id,
@@ -111,7 +119,7 @@ export async function fakeProcessingRead({
     questions.map((question, index) => {
       const spec = sealed(askOf(question))
       return {
-        ...message(index + 20, question.lot, 'question', askOf(question)),
+        ...message(index + 20, question, 'question', askOf(question)),
         id: question.id,
         batch_id: BATCH,
         revision: '1',
@@ -198,7 +206,7 @@ export async function fakeProcessingRead({
             .map((proposal, index) => {
               const value = sealed(valueOf(proposal))
               return {
-                ...message(index + 1, proposal.lot, 'proposal', valueOf(proposal)),
+                ...message(proposals.length - index, proposal, 'proposal', valueOf(proposal)),
                 id: proposal.id,
                 value_bytes: value.bytes,
                 value_digest: value.digest,

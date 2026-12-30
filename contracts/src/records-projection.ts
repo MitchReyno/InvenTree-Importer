@@ -557,9 +557,21 @@ function confirmedOrigin(
 function confirmedOrigins(
   origins: ReturnType<typeof originsFor>,
   confirmed: readonly ConfirmedValue[],
+  /** What a lot's identities gave, for a field no other output is credited with. */
+  identity: readonly ConfirmedValue[],
 ) {
   const of = (field: ConfirmedValue['field'], templatePk?: string) =>
     confirmed.find((item) => item.field === field && item.template_pk === templatePk)
+
+  const ofIdentity = (field: 'mpn' | 'manufacturer') => {
+    const given = confirmedOrigin(origins[field](), of(field))
+    return given.kind === 'step'
+      ? given
+      : confirmedOrigin(
+          given,
+          identity.find((item) => item.field === field),
+        )
+  }
 
   return {
     ...origins,
@@ -570,8 +582,8 @@ function confirmedOrigins(
     category: () => confirmedOrigin(origins.category(), of('category')),
     parameter: (templatePk: string, value: string) =>
       confirmedOrigin(origins.parameter(templatePk, value), of('parameter', templatePk)),
-    mpn: () => confirmedOrigin(origins.mpn(), of('mpn')),
-    manufacturer: () => confirmedOrigin(origins.manufacturer(), of('manufacturer')),
+    mpn: () => ofIdentity('mpn'),
+    manufacturer: () => ofIdentity('manufacturer'),
   }
 }
 
@@ -1364,7 +1376,7 @@ export function projectRecords({
 
       const proposed = proposedFor(part, accepted)
       // Who gave each value is read from the spec that holds them, the agent's too.
-      const { confirmed = [] } =
+      const { confirmed = [], identity = [] } =
         spec === own ? proposed : proposedFor({ ...part, choice: { ...part.choice, spec } })
       // A lot's proposal can give its Part's values, so those count too.
       const origin = confirmedOrigins(
@@ -1375,6 +1387,7 @@ export function projectRecords({
           capture,
         ),
         confirmed,
+        identity,
       )
       record({
         key: `part:${part.id}`,

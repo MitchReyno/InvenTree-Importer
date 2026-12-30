@@ -4,6 +4,7 @@ import { assert, describe, expect, test } from 'vitest'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { BATCH, LOTS } from '#test/support/fake-lot-group.ts'
 import { fakeProcessingRead } from '#test/support/fake-processing-read.ts'
+import { MAX_JOB_RESULTS } from './limits.ts'
 import {
   inboxProcessing,
   processingActivity,
@@ -140,7 +141,10 @@ describe('read.service', () => {
 
   describe('a lot with no attempt', () => {
     /** The first lot, let go of by its session, waiting or with its wait ended. */
-    const letGo = async (state: string, proposals: { id: string; amends?: boolean }[] = []) => {
+    const letGo = async (
+      state: string,
+      proposals: { id: string; amends?: boolean; attempt?: string }[] = [],
+    ) => {
       const setup = await fakeProcessingRead({
         proposals: proposals.map((proposal) => ({ ...proposal, lot: FIRST.lot })),
         questions: [{ id: ASKED, lot: FIRST.lot }],
@@ -169,12 +173,16 @@ describe('read.service', () => {
       const ids = Array.from({ length: JOB_OUTPUTS_MAX + 1 }, (_, n) => testId('7', n + 100))
       const setup = await letGo(
         'unclaimed',
-        ids.map((id) => ({ id })),
+        // Each session publishes at most its own limit.
+        ids.map((id, n) => ({ id, attempt: testId('4', Math.floor(n / MAX_JOB_RESULTS) + 1) })),
       )
 
       const { proposals } = await jobOf(setup, FIRST)
 
-      assert.lengthOf(proposals, 1)
+      assert.deepEqual(
+        proposals.map(({ id }) => id),
+        [ids[0]],
+      )
     })
 
     test('is listed as its wait ended, with nothing to cancel, unless it is retired', async () => {
