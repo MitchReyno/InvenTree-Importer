@@ -1,11 +1,16 @@
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
+import type { CaptureObservationDto } from '@invimport/contracts'
 import type { Snapshot } from '#/capture/types'
+import {
+  category as inventoryCategory,
+  categoryCatalogue,
+} from '#/components/capture/fixtures/category-catalogue'
 import { deferred } from '#/test/deferred'
 import { a, batch } from '#/test/operator-review'
 import { picker, pickOption } from '#/test/picker'
-import { render } from '#/test/render'
+import { fixtureScope, render } from '#/test/render'
 import { CaptureEditor } from './CaptureEditor'
 
 type Props = Parameters<typeof CaptureEditor>[0]
@@ -139,4 +144,50 @@ test('while a save is sent, nothing can be changed or discarded', async () => {
   expect(screen.getByRole('button', { name: 'Discard unsaved input' })).toBeDisabled()
   saving.resolve(true)
   await vi.waitFor(() => expect(field('Lot label')).toBeEnabled())
+})
+
+test('Save waits while a chosen category is read, as the form still holds the earlier one', async () => {
+  const slow = deferred<CaptureObservationDto | null>()
+  const category = {
+    observation_id: 'e0000000-0000-4000-8000-0000000000c1',
+    target_context_id: fixtureScope.targetContextId,
+    model: 'category' as const,
+    pk: '81',
+  }
+  const spec = {
+    name: 'Resistor',
+    category,
+    parameters: [],
+    manufacturer: null,
+    supplier: null,
+    tags: [],
+  }
+  const proposed = {
+    ...batch,
+    parts: [{ ...part, choice: { mode: 'create' as const, spec } }],
+  } as Snapshot
+  render(
+    <CaptureEditor
+      batch={proposed}
+      selected={part.id}
+      frozen={false}
+      onDirty={vi.fn()}
+      edit={vi.fn()}
+    />,
+    {
+      clients: {
+        catalogue: categoryCatalogue(
+          [inventoryCategory('34', 'Modules/Memory')],
+          fixtureScope.targetContextId,
+        ),
+      },
+      commands: { observe: () => slow.promise },
+    },
+  )
+  await userEvent.type(field('New Part name'), ' 1k')
+  expect(save()).toBeEnabled()
+  await pickOption(userEvent.setup(), 'Existing category', /^Memory/)
+  expect(save()).toBeDisabled()
+  slow.resolve(null)
+  await vi.waitFor(() => expect(save()).toBeEnabled())
 })

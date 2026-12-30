@@ -20,6 +20,10 @@ interface Props {
   /** Set by the enclosing form, whose fieldset doesn't reach the pickers. */
   disabled: boolean
   observe: CaptureObserve
+  /** Told while a chosen category is being read, when the form still holds the earlier one. */
+  onReading: (reading: boolean) => void
+  /** Told as a parameter is added or removed, which the form tells its watchers only later. */
+  onParameters: () => void
 }
 
 /** The batch's observed records that `include` accepts, as picker choices. */
@@ -42,7 +46,15 @@ function drafted(batch: Snapshot, kind: string): PickerChoice[] {
     }))
 }
 
-export function PartCreationFields({ batch, control, register, disabled, observe }: Props) {
+export function PartCreationFields({
+  batch,
+  control,
+  register,
+  disabled,
+  observe,
+  onReading,
+  onParameters,
+}: Props) {
   const parameters = useFieldArray({ control, name: 'parameters' })
   return (
     <Field>
@@ -69,6 +81,7 @@ export function PartCreationFields({ batch, control, register, disabled, observe
             invalid={Boolean(fieldState.error)}
             inputRef={field.ref}
             onChange={field.onChange}
+            onReading={onReading}
           />
         )}
       />
@@ -126,14 +139,23 @@ export function PartCreationFields({ batch, control, register, disabled, observe
             Parameter value
             <Input required maxLength={256} {...register(`parameters.${index}.value`)} />
           </Label>
-          <Button type="button" onClick={() => parameters.remove(index)}>
+          <Button
+            type="button"
+            onClick={() => {
+              parameters.remove(index)
+              onParameters()
+            }}
+          >
             Remove parameter
           </Button>
         </Field>
       ))}
       <Button
         type="button"
-        onClick={() => parameters.append({ templateId: '', mappingId: '', value: '' })}
+        onClick={() => {
+          parameters.append({ templateId: '', mappingId: '', value: '' })
+          onParameters()
+        }}
       >
         Add mapped parameter
       </Button>

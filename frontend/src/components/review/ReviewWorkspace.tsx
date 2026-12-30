@@ -220,7 +220,8 @@ export function ReviewWorkspace({
   const scopeWaitReason = waitReason ?? (reviewWaiting && !busy ? 'Updating…' : undefined)
   const drafts = useDirtySources(onDirtyChange)
   // What is typed can still be saved on a newer batch: the save checks what it replaces.
-  const typed = superseded && !operatorReviewFailed && drafts.dirty
+  const typedReadable = drafts.dirty && !operatorReviewFailed
+  const typed = superseded && typedReadable
   const [navigationBlocked, setNavigationBlocked] = useState(false)
   const [route, setRoute] = useState(() => initialLocation(batch))
   // The lot whose quick editor E asked to open; any successful navigation drops the request.
@@ -631,7 +632,8 @@ export function ReviewWorkspace({
                 }
                 typedDisabled={
                   busy ||
-                  ((stale || reviewUnavailable) && !typed) ||
+                  (stale && !typed) ||
+                  (reviewUnavailable && !typedReadable) ||
                   batch.archived ||
                   drafts.hasOtherSources('workspace')
                 }

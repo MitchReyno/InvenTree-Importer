@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
 import type { CaptureEditDto } from '@invimport/contracts'
@@ -177,6 +177,20 @@ test('a quantity typed in Review is saved once another client has changed the ba
   await page.readAgain('operator-review')
   await save()
   await waitFor(() => expect(page.saved().lots[0].quantity).toEqual({ mode: 'set', value: '40' }))
+})
+
+/** Lets the page render what it just read. */
+const shown = () => act(async () => new Promise((resolve) => setTimeout(resolve, 0)))
+
+test('a typed quantity stays usable whichever newer read lands first', async () => {
+  const { page, quantity } = await openLot()
+  page.addLotUnread()
+  await page.readAgain('operator-review')
+  await shown()
+  expect(quantity).toBeEnabled()
+  await page.readAgain('manual')
+  await shown()
+  expect(quantity).toBeEnabled()
 })
 
 test('a value typed over one changed since says so, and replaces it on the next save', async () => {

@@ -29,9 +29,10 @@ const withDraft: CaptureSnapshotDto = {
 
 function show(shown: CaptureSnapshotDto = batch, disabled = false) {
   const submit = vi.fn()
+  const onParameters = vi.fn()
 
   function Form() {
-    const { control, register, handleSubmit } = useForm<CaptureEditorValues>({
+    const { control, register, handleSubmit, getValues } = useForm<CaptureEditorValues>({
       defaultValues: { ...captureEditorDefaults(shown as Snapshot, 'none'), partMode: 'create' },
     })
     return (
@@ -42,6 +43,8 @@ function show(shown: CaptureSnapshotDto = batch, disabled = false) {
           register={register}
           disabled={disabled}
           observe={vi.fn()}
+          onReading={vi.fn()}
+          onParameters={() => onParameters(getValues('parameters').length)}
         />
         <button type="submit">Save</button>
       </form>
@@ -50,7 +53,7 @@ function show(shown: CaptureSnapshotDto = batch, disabled = false) {
 
   render(<Form />)
 
-  return { submit }
+  return { submit, onParameters }
 }
 
 const press = (name: string) => userEvent.click(screen.getByRole('button', { name }))
@@ -163,4 +166,12 @@ test('the pickers close with the form', () => {
   for (const name of ['Existing category', 'Existing manufacturer', 'Existing supplier']) {
     expect(picker(name)).toBeDisabled()
   }
+})
+
+test('a parameter added or removed is told at once, with the list as it now is', async () => {
+  const { onParameters } = show()
+  await press('Add mapped parameter')
+  expect(onParameters.mock.calls).toEqual([[1]])
+  await press('Remove parameter')
+  expect(onParameters.mock.calls).toEqual([[1], [0]])
 })

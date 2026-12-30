@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { Small, Button, SegmentedControl } from '#/components/ui'
 import { ChoicePicker, Fieldset, Form, Input, Label, TextArea } from '#/forms'
 import { Controller, useForm } from 'react-hook-form'
@@ -42,13 +43,16 @@ export function CaptureEditor({ batch, selected, frozen, onDirty, edit }: Editor
   }
 
   // Defaults belong to this selected editor's lifetime. Polling does not reset human input.
-  const { register, control, handleSubmit, formState, watch } = useForm<CaptureEditorValues>({
-    defaultValues: captureEditorDefaults(batch, selected),
-  })
+  const { register, control, handleSubmit, formState, watch, getValues } =
+    useForm<CaptureEditorValues>({
+      defaultValues: captureEditorDefaults(batch, selected),
+    })
 
   // The fieldset disables native inputs; the pickers take it as a prop.
   const locked = frozen || formState.isSubmitting
 
+  // Until a chosen category is read, the form still holds the earlier one.
+  const [reading, setReading] = useState(false)
   const adding = selected.startsWith('add_')
   const values = watch()
   const draft = useFieldEdit({
@@ -186,6 +190,8 @@ export function CaptureEditor({ batch, selected, frozen, onDirty, edit }: Editor
             register={register}
             disabled={locked}
             observe={observe}
+            onReading={setReading}
+            onParameters={() => report(getValues())}
           />
         )}
         {part && watch('partMode') === 'reuse' && (
@@ -212,7 +218,7 @@ export function CaptureEditor({ batch, selected, frozen, onDirty, edit }: Editor
             <TextArea maxLength={8192} {...register('text')} />
           </Label>
         )}
-        <Button type="submit" disabled={frozen || (!dirty && !adding)}>
+        <Button type="submit" disabled={frozen || reading || (!dirty && !adding)}>
           Save human changes
         </Button>
         {!dirty && !frozen && !adding && (
