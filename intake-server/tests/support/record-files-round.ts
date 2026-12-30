@@ -146,6 +146,25 @@ export async function recordFilesRound({
   }
 }
 
+/** A child that runs until it is told to stop, then ends as `ended`. */
+export function heldChild(ended: 'sent' | 'gave_way' = 'gave_way') {
+  let resolve = (_result: { ended: typeof ended }) => {}
+  const promise = new Promise<{ ended: typeof ended }>((completed) => {
+    resolve = completed
+  })
+  let stops = 0
+  return {
+    stops: () => stops,
+    start: async (): Promise<FilesChild> => ({
+      completed: promise,
+      stop: async () => {
+        stops += 1
+        resolve({ ended })
+      },
+    }),
+  }
+}
+
 export const going = () => new AbortController().signal
 export type FilesRound = Awaited<ReturnType<typeof recordFilesRound>>
 /** One pass of the runner over the round's files. */
