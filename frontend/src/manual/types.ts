@@ -4,6 +4,7 @@ import type {
   ManualAcceptedDto,
   ManualActivityDto,
   ManualPreparationResultDto,
+  ManualPrepareScopeDto,
   ManualRecoveryCommandDto,
   ManualReviewResultDto,
   ManualRunCommandDto,
@@ -21,7 +22,7 @@ export interface ManualClient {
   review: (batchId: string, input: ManualScopeDto, key: string) => Promise<ManualReviewResultDto>
   prepare: (
     batchId: string,
-    input: ManualScopeDto,
+    input: ManualPrepareScopeDto,
     key: string,
   ) => Promise<ManualPreparationResultDto>
   approve: (input: ApprovalDto, key: string) => Promise<ManualAcceptedDto>

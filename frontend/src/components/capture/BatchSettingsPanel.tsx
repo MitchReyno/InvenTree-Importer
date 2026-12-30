@@ -35,20 +35,29 @@ import {
   settingsChange,
   settingsValues,
   followedStockDefaults,
+  orderProblems,
   stockDefaultConflicts,
   stockDefaultFields,
   stockDefaultsProblem,
+  supplierName,
+  supplierUnset,
   unsavableSettings,
+  withOrder,
   withStockBase,
   type SettingsPayload,
   type SettingsValues,
 } from '#/capture/settings-model'
+import { orderRefusal } from '#/capture/order-refusal'
 import type { QueueState } from '#/capture/save-queue'
+import { useBatchOrder } from '#/capture/useBatchOrder'
 import { useSaveQueue } from '#/capture/useSaveQueue'
+import { holdsSettings, orderSpent } from '#/changes/orders'
 import { useWritesBlocked } from '#/context'
 import { useCatalogue } from '#/catalogue/useCatalogue'
 import { DefaultLocationField } from './DefaultLocationField'
+import { HeldSupplier } from './HeldSupplier'
 import { PurchaseOrderPreview } from './PurchaseOrderPreview'
+import { PurchaseOrderSettings } from './PurchaseOrderSettings'
 import { StockDefaults } from './StockDefaults'
 import { SupplierField, type LogoUpload } from './SupplierField'
 import { useApprovalTarget } from '#/header/approval-target'
@@ -136,6 +145,12 @@ export function BatchSettingsPanel({
   const locations = useCatalogue(ports?.catalogue, batch.id, 'location', editable)
   const suppliers = useCatalogue(ports?.catalogue, batch.id, 'supplier', editable)
   const values = watch()
+  const { order: heldOrder, refresh: refreshOrder } = useBatchOrder(batch, ports?.workspace)
+  // An order that is on can be turned off wherever the app now writes.
+  const ordersShown = writesTo?.purchaseOrders || values.intent.purchase_order?.enabled
+  const orderHolds = heldOrder ? holdsSettings(heldOrder) : false
+  // Why the last change to the order was put back, until the next change to a setting.
+  const [orderRefused, setOrderRefused] = useState<string | null>(null)
 
   // Batch rebuilds its ports on every render, so Effects read the latest through this ref. It is
   // updated before the Effects below run, so a lane registered now starts from this commit's text.
@@ -348,6 +363,7 @@ export function BatchSettingsPanel({
 
   /** Queues the settings as checked against `current`, which a read just taken can be. */
   function queueSettings(current: Snapshot) {
+    setOrderRefused(null)
     const immediate = !textEdit.current
     textEdit.current = false
     reportEdited()
@@ -423,6 +439,13 @@ export function BatchSettingsPanel({
 
   /** A default saved since the fields took it is read, so each one shows what it holds now. */
   async function refusedSettings() {
+    const refusal = orderRefusal(queue.state().failure, heldOrder)
+    if (refusal) {
+      putOrderBack()
+      setOrderRefused(refusal)
+      refreshOrder()
+      return
+    }
     if (queue.state().failure?.code !== 'stock_field_changed') {
       return
     }
@@ -437,6 +460,16 @@ export function BatchSettingsPanel({
     } catch {
       // The refusal stays shown; reading again on reconnection shows the defaults.
     }
+  }
+
+  /** Shows the order's settings as they are saved, and sends whatever else was changed with them. */
+  function putOrderBack() {
+    const { intent, drafts } = settingsValues(batch)
+    const now = getValues()
+    const known = new Set(now.drafts.map((draft) => draft.draft_id))
+    setValue('drafts', [...now.drafts, ...drafts.filter((draft) => !known.has(draft.draft_id))])
+    setValue('intent', { ...intent, shared_tags: now.intent.shared_tags })
+    queueSettings(batch)
   }
 
   /** Moves each default the operator left alone to the value saved since; true if any moved. */
@@ -708,26 +741,72 @@ export function BatchSettingsPanel({
             }}
           />
           <LocationOverrides batch={batch} />
-          <SupplierField
-            batch={batch}
-            value={values.intent.supplier}
-            drafts={values.drafts}
-            currentDrafts={() => getValues('drafts')}
-            catalogue={suppliers}
-            observe={observe}
-            disabled={!editable}
-            logo={shownLogo}
-            onUploadLogo={ports?.uploadLogo ? uploadLogo : undefined}
-            onChange={(supplier, drafts) => {
-              setValue('intent.supplier', supplier)
-              setValue('drafts', drafts)
-              schedule()
-            }}
-            onTextEdit={() => {
-              textEdit.current = true
-            }}
-          />
-          <PurchaseOrderPreview order={values.intent.order} orderNote={values.orderNote} />
+          {orderHolds ? (
+            <HeldSupplier batch={batch} />
+          ) : (
+            <SupplierField
+              batch={batch}
+              value={values.intent.supplier}
+              drafts={values.drafts}
+              currentDrafts={() => getValues('drafts')}
+              catalogue={suppliers}
+              observe={observe}
+              disabled={!editable}
+              logo={shownLogo}
+              onUploadLogo={ports?.uploadLogo ? uploadLogo : undefined}
+              onChange={(supplier, drafts) => {
+                setValue('intent.supplier', supplier)
+                setValue('drafts', drafts)
+                schedule()
+              }}
+              onTextEdit={() => {
+                textEdit.current = true
+              }}
+            />
+          )}
+          {ordersShown ? (
+            <PurchaseOrderSettings
+              batchId={batch.id}
+              order={values.intent.order}
+              orderNote={values.orderNote}
+              purchaseOrder={values.intent.purchase_order}
+              held={heldOrder}
+              needsSupplier={supplierUnset(values.intent)}
+              problems={orderProblems(values, batch)}
+              refusal={orderRefused}
+              disabled={!editable}
+              onEnabled={(enabled) => {
+                const spent = heldOrder ? orderSpent(heldOrder) : false
+                setValue('intent', withOrder(getValues(), enabled, batch, spent))
+                schedule()
+              }}
+              onChoice={(choice) => {
+                setValue('intent.purchase_order', {
+                  ...getValues('intent.purchase_order')!,
+                  ...choice,
+                })
+                schedule()
+              }}
+              onOrder={(order, typed) => {
+                setValue('intent.order', order)
+                if (typed) {
+                  scheduleText()
+                } else {
+                  schedule()
+                }
+              }}
+              onNote={(note) => {
+                setValue('orderNote', note)
+                if (note) {
+                  scheduleText()
+                } else {
+                  schedule()
+                }
+              }}
+            />
+          ) : (
+            <PurchaseOrderPreview order={values.intent.order} orderNote={values.orderNote} />
+          )}
           <Controller
             name="intent.shared_tags"
             control={control}
@@ -797,18 +876,7 @@ export function BatchSettingsPanel({
 function settingsSummary(batch: Snapshot, values: SettingsValues) {
   const draftName = (id: string) => values.drafts.find((draft) => draft.draft_id === id)?.value.name
 
-  const parts: string[] = []
-  const supplier = values.intent.supplier
-  if (supplier.absent) {
-    parts.push('No supplier')
-  } else if (supplier.selection.mode === 'existing') {
-    parts.push(referenceLabel(batch, supplier.selection.reference.observation_id))
-  } else if (supplier.selection.mode === 'draft') {
-    const name = draftName(supplier.selection.draft_id)
-    if (name) {
-      parts.push(name)
-    }
-  }
+  const parts = [supplierName(batch, values)].filter((name) => name !== undefined)
   const location = values.defaultLocation
   if (location.mode === 'set') {
     parts.push(referenceLabel(batch, location.value.observation_id))

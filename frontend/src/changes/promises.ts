@@ -82,6 +82,8 @@ export const PROMISES = {
 
   order_one_left: () =>
     'Keep one of those orders in InvenTree and delete the others, then prepare again.',
+  order_started: (place?: Place) =>
+    `Turn the order off, then on${at(place)} to start a new one. Then prepare again.`,
   order_put_right: (place?: Place) =>
     `Correct the order in InvenTree, or start a new one${at(place)}. Then prepare again.`,
 

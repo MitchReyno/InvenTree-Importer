@@ -20,6 +20,7 @@ import {
   SupportedEffectResult,
 } from './effects.ts'
 import { ManualOrderPlan, OrderRef } from './purchase-order.ts'
+import { RoundOrder } from './round-order.ts'
 
 const object = <T extends TProperties>(properties: T) =>
   Type.Object(properties, { additionalProperties: false })
@@ -322,6 +323,7 @@ export const ManualRun = object({
   part_attachments: Type.Optional(partAttachments),
   part_outputs: Type.Optional(Type.Array(PartOutput, { maxItems: 10 })),
   record_files: Type.Optional(recordFiles),
+  round_order: Type.Optional(RoundOrder),
   supported_effects: Type.Optional(
     Type.Array(SupportedEffectResult, { maxItems: MAX_SUPPORTED_EFFECTS }),
   ),

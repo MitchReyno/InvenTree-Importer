@@ -755,6 +755,7 @@ export function Batch({
       ? (file, label, revision, key) => media.upload(id, revision, label, file, key)
       : undefined,
     catalogue,
+    workspace: () => manual.workspace(id),
   }
 
   let content: ReactNode

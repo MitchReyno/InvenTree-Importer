@@ -196,17 +196,17 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - TDD approach: RED: the settings can't be changed, and an order in a preparation isn't shown.
 
-- Verification: Page tests, `frontend/src/App.capture-review.feature.test.tsx` (flow `capture-create-batch`) and `e2e/journeys/review-apply.spec.ts` in CI (flow `apply-purchase-order`).
+- Verification: Page tests, `frontend/src/App.capture-review.feature.test.tsx` (flow `capture-create-batch`) and `frontend/src/App.purchase-order.feature.test.tsx` (flow `apply-purchase-order`).
 
 - Risks and decisions: Each recovery choice must say what it does in plain words.
 
-- [ ] 6.1 RED: add failing page tests for the settings, the preparation, the results and each recovery choice.
+- [x] 6.1 RED: add failing page tests for the settings, the preparation, the results and each recovery choice.
 
-- [ ] 6.2 GREEN: build the settings, the text shown once an order is made, and words for each refused save (`order_already_made`, which names the settings, `order_unsettled`, `order_ended`, `order_unreadable`, `order_number_too_long`). Add the words PR-E left to these pages, listed in `notes.md`.
+- [x] 6.2 GREEN: build the settings, the text shown once an order is made, and words for each refused save (`order_already_made`, which names the settings, `order_unsettled`, `order_ended`, `order_unreadable`, `order_number_too_long`). Add the words PR-E left to these pages, listed in `notes.md`.
 
-- [ ] 6.3 GREEN: show the order in What will change and Added, with This finishes the order.
+- [x] 6.3 GREEN: show the order in What will change and Added, with This finishes the order.
 
-- [ ] 6.4 Verify on a wide and a narrow page, by keyboard, and record a demo.
+- [x] 6.4 Verify on a wide and a narrow page, by keyboard, and record a demo.
 
 ## 7. Import archive
 
@@ -259,6 +259,8 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 - [ ] 8.3 Enable the switch and remove the server's refusal. Pass Capture the order settings hook in `main.ts`. Set the seed, and tell the operator how to turn off automatic completion in the owning guide.
 
 - [ ] 8.4 Capture the brief `receive-against-existing-orders`, and link it from the design.
+
+- [ ] 8.5 Move the browser journeys' server to a deployment that can order, and add a journey that turns the order on, prepares it and adds it (flow `apply-purchase-order`).
 
 ## 9. Supplier part choice and placeholders
 

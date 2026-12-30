@@ -1,5 +1,5 @@
 import styled from 'styled-components'
-import { Banner, Heading, Link, Panel, Paragraph, Small, DebugDetails } from '#/components/ui'
+import { Banner, Heading, Panel, Paragraph, Small, DebugDetails, TargetLink } from '#/components/ui'
 import { Field } from '#/forms'
 import { neverStarted, onlyKept, recoverable } from '@invimport/contracts'
 import type {
@@ -21,6 +21,7 @@ import { changedPart, isMakerFile, isPartChange, neededPart } from '#/changes/ex
 import { heldRecords, waitingText } from '#/changes/catalogue-holds'
 import { lostRecord, stockSought } from '#/changes/lost-records'
 import { placeHref } from '#/changes/fix-place'
+import { receiptUnknown } from '#/changes/receipts'
 import { PROMISES } from '#/changes/promises'
 import { waitingFor, waitReason } from '#/changes/runner-waits'
 import { placeOf, refusedFields, whyNotMade } from '#/changes/round-words'
@@ -32,6 +33,7 @@ import { color, space } from '#/theme/generated/tokens'
 import { CommandButton } from './CommandButton'
 import { AttachmentOutcome } from './AttachmentOutcome'
 import { EffectOutcome } from './EffectOutcome'
+import { RoundOrder } from './RoundOrder'
 import { FixLink } from './FixLink'
 import { PartAttachments } from './PartAttachments'
 import { ProvenanceFiles } from './ProvenanceFiles'
@@ -94,6 +96,10 @@ function lostCreate(run: ManualRunDto, operation: StockLine, writesTo: ApprovalT
 
 /** What a stock line whose create may have landed says. */
 function uncertainStock(run: ManualRunDto, operation: StockLine, writesTo?: ApprovalTarget) {
+  const effect = effectOf(run, operation.operation_key)
+  if (run.dispatch_state !== 'running' && effect && receiptUnknown(effect)) {
+    return `It isn’t known yet whether InvenTree received ${operation.lot_label}.`
+  }
   if (checksByImportReference(run)) {
     return `${operation.lot_label}’s result isn’t known yet; it is checked by its import reference. This round never creates it again.`
   }
@@ -186,11 +192,14 @@ const partsRuledOut = (run: ManualRunDto) =>
 
 /** Why a stock line will never be added. A result doesn't say which Part its line is of. */
 function stockRuledOut(run: ManualRunDto) {
+  // A round that only links stock to an earlier round's order has no step of its own for it.
+  const ordered = run.round_order || run.supported_effects?.some(isOrderStep)
+  const number = run.round_order?.number
   const needed = [
     'its Part',
     'a location it needs',
     ...(partsRuledOut(run).length ? ['a record its Part needs'] : []),
-    ...(run.supported_effects?.some(isOrderStep) ? ['its purchase order'] : []),
+    ...(ordered ? [`its purchase order${number ? `, ${number}` : ''}`] : []),
   ]
   const last = needed.pop()
   return `Not added: ${needed.join(', ')}, or ${last}, was deleted in InvenTree.`
@@ -268,18 +277,6 @@ export function roundSummary(run: ManualRunDto) {
     return `${added} stock ${added === 1 ? 'item' : 'items'} added`
   }
   return roundStatus(run).toLowerCase()
-}
-
-function TargetLink({
-  base,
-  path,
-  children,
-}: {
-  base: string | null
-  path: string
-  children: string
-}) {
-  return base ? <Link href={`${base}${path}`}>{children}</Link> : <>{children}</>
 }
 
 function partStatus(
@@ -466,6 +463,9 @@ export function RoundOutcome({
             capability: run.capability,
           })}
         </Banner>
+      )}
+      {run.round_order && (
+        <RoundOrder order={run.round_order} roundOver={over} targetUrl={targetUrl} />
       )}
       {run.part_outputs?.map((output) => (
         <Row key={output.operation_key}>

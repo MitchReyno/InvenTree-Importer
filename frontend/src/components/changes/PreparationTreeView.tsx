@@ -53,6 +53,8 @@ const KIND_LABELS: Record<string, string> = {
   manufacturer_part: 'Manufacturer part',
   supplier_part: 'Supplier part',
   stock_item: 'Stock item',
+  purchase_order: 'Purchase order',
+  order_line: 'Order line',
   location: 'Location',
 }
 

@@ -260,15 +260,15 @@ The fake is written from the replies task 1 records, and each behaviour cites th
 
 **Core flows touched**
 
-| Flow                         | What changes                                                    | Evidence                                                                                                             |
-| ---------------------------- | --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `capture-create-batch`       | Order settings are saved                                        | `intake-server/src/capture/capture-settings.integration.test.ts`, `frontend/src/App.capture-review.feature.test.tsx` |
-| `capture-references`         | A drafted supplier can be used by a Part                        | `intake-server/tests/media/batch-settings-journey.functional.test.ts`                                                |
-| `approval-prepare`           | The order is planned, with its blocks and warnings              | A new `intake-server/src/review/prepare-selection.service.purchase-order.integration.test.ts`                        |
-| `apply-cancel-recover`       | New answers for lost order writes                               | `intake-server/src/review/manual-runner.functional.test.ts`                                                          |
-| `apply-attachments`          | The import archive                                              | `intake-server/src/review/manual-runner.functional.test.ts`                                                          |
-| `target-protection`          | New reads and sends                                             | `intake-server/src/review/manual.integration.test.ts`                                                                |
-| `apply-purchase-order` (new) | A batch's order is made, received and completed over two rounds | A new functional test for the server, and `e2e/journeys/review-apply.spec.ts` for the page                           |
+| Flow                         | What changes                                                    | Evidence                                                                                                                                        |
+| ---------------------------- | --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `capture-create-batch`       | Order settings are saved                                        | `intake-server/src/capture/capture-settings.integration.test.ts`, `frontend/src/App.capture-review.feature.test.tsx`                            |
+| `capture-references`         | A drafted supplier can be used by a Part                        | `intake-server/tests/media/batch-settings-journey.functional.test.ts`                                                                           |
+| `approval-prepare`           | The order is planned, with its blocks and warnings              | A new `intake-server/src/review/prepare-selection.service.purchase-order.integration.test.ts`                                                   |
+| `apply-cancel-recover`       | New answers for lost order writes                               | `intake-server/src/review/manual-runner.functional.test.ts`                                                                                     |
+| `apply-attachments`          | The import archive                                              | `intake-server/src/review/manual-runner.functional.test.ts`                                                                                     |
+| `target-protection`          | New reads and sends                                             | `intake-server/src/review/manual.integration.test.ts`                                                                                           |
+| `apply-purchase-order` (new) | A batch's order is made, received and completed over two rounds | A new functional test for the server, `frontend/src/App.purchase-order.feature.test.tsx` for the page, and a journey once the app offers orders |
 
 ## Migration, rollout and recovery
 

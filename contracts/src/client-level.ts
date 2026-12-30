@@ -9,13 +9,14 @@
  * the batch's new suppliers as a Part's; level 10 keeps a batch's purchase order settings, and says
  * whether a round finishes the order; level 11 sends the manufacturer name an identity answer gave; level 12
  * no longer sends or reads a batch's default quantity; level 13 chooses how an order's
- * unknown step goes on.
+ * unknown step goes on; level 14 reads whether a batch can ask for a purchase order in a connection
+ * check's reply.
  *
  * `contracts/tests/fixtures/client-write-levels.json` records each level with a digest of what
  * writes accept and answer. A new level needs an entry there, and the test beside this file fails
  * when that contract changes without one.
  */
-export const CLIENT_LEVEL = 13
+export const CLIENT_LEVEL = 14
 export const CLIENT_LEVEL_HEADER = 'x-intake-client-level'
 /**
  * The read contract a browser build speaks, sent with every request. An older build validates
@@ -46,9 +47,10 @@ export const CLIENT_LEVEL_HEADER = 'x-intake-client-level'
  * level 20 reads which round made a batch's new record, and its number in InvenTree;
  * level 21 reads which of a batch's new suppliers a record is;
  * level 22 reads a batch's purchase order settings, and the order a preparation plans;
- * level 23 reads why a step of a purchase order, or stock on it, stopped.
+ * level 23 reads why a step of a purchase order, or stock on it, stopped;
+ * level 24 reads whether a batch can ask for a purchase order, and what a round last read of its order.
  */
-export const READ_LEVEL = 23
+export const READ_LEVEL = 24
 export const READ_LEVEL_HEADER = 'x-intake-read-level'
 /**
  * The database history a response came from, or `none` without a database. A browser sends back

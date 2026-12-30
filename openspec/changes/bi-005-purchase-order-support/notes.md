@@ -87,12 +87,16 @@ Recorded on 2026-12-29 from the local InvenTree 1.7.8, on records made for it an
 
 - **What a deployment can do comes first.** One without the `purchase_order` gate gets `order_unavailable`, and `executeRun` refuses any plan with an order until task 5.
 
+- **The browser journey moves to PR-H.** The journeys run against the built app, which refuses an order until the switch is on. PR-F tests the whole page flow in `App.purchase-order.feature.test.tsx` instead, and task 8.5 adds the journey.
+
+- **The connection check's reply changed too.** Whether a batch can ask for an order is also in the answer to `POST /connection-status/check`, so PR-F raises the client level as well as the read level.
+
+- **A round's page says what it last read of the order**, with the time, from its own journal. It never asks InvenTree when a page opens.
+
+- **An order that is on can always be turned off**, even where the app can't make one.
+
 ## Open items
 
-- **Words for a refused settings save.** The server sends a code and the settings that changed. The page gets its words in task 6, with the settings. Nothing can be refused before then, since the app doesn't pass the hook.
-- **Whether an order's plan is drawn.** The tree of What will change leaves the order's steps out and says it isn't complete, until task 6.
-- **An order made by a real round.** Apply refuses orders until task 5, so preparation after one is tested with claims written by the tests. Task 5 tests it from end to end.
-- **An order's own provenance file.** The transport sends an order's file, and the database doesn't yet allow a record file on an order. Task 5 widens that check.
 - **Pre-existing, #1603:** an issue about a new category, template or manufacturer can name a lot whose Part is already made. Found in PR-C's review, which fixed the same for suppliers.
 - **Introduced, #1378:** its case, a new supplier InvenTree already has, can now also be reached through a Part. Its own fix waits for PR-C.
 
@@ -238,3 +242,21 @@ Recorded on 2026-12-29 from the local InvenTree 1.7.8, on records made for it an
 - **For PR-F:** Review and Records still say "already added" of a lot whose lost receipt can't be told apart from one received by hand. It is right to hold the lot.
 
 **PR-E, CI.** Three new unit files were over the speed budget. Nothing in them stands out: each in-memory round costs about 100 ms of query building, and they run up to 15. They are split by topic, with their shared steps in `tests/support/order-changes.ts`.
+
+**PR-F, before round 1.** What the PRs before left to these pages is done:
+
+- each refused save has words, and what was changed is put back;
+- What will change draws the order and its lines;
+- a second receipt that waits says why, and when it can be ended;
+- a lot ruled out by an order kept as found is told to start a new one;
+- a lot whose receipt can't be told from another's is said to be possibly in InvenTree, not added;
+- a round that only links stock names the order that was deleted.
+
+My own pass read each page against the server's rules for the same setting, looked for readers of the changed state, and tried each control twice and in the wrong order. It found and fixed:
+
+- an order that ended, turned off and on again before the first save was answered, kept its old ID and was refused;
+- a number that is too long, once the order was turned off, stayed hidden and stopped every other setting from saving. It goes back to the saved one;
+- an order that was on couldn't be turned off where the app can't make one, though the refusal said to;
+- the round's order read the execution journal's tables from Review. Execution now has a service for it (`effects/order-last-read.service.ts`);
+- ticking a lot or This finishes the order by keyboard lost the focus, since the box was disabled while the page prepared again. The lots' boxes did so before this change;
+- a doubled comma in what a lot says when its order was deleted.

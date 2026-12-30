@@ -18,6 +18,7 @@ import {
   isPartChange,
 } from '#/changes/existing-part-results'
 import type { LostRecord } from '#/changes/lost-records'
+import { receiptUnknown } from '#/changes/receipts'
 import { PROMISES } from '#/changes/promises'
 import { stopsAgain } from '#/changes/round-words'
 import { CommandButton } from './CommandButton'
@@ -294,6 +295,10 @@ function unknownStatus(
   if (sending) {
     // The run doesn't say whether its runner sends or only checks.
     return `InvenTree may be ${update ? 'saving' : 'adding'} this now, or it is being checked. Its result isn’t known yet.`
+  }
+  const receipt = receiptUnknown(effect)
+  if (receipt) {
+    return receipt
   }
   if (effect.kind === 'stock_tags') {
     return 'It isn’t known whether the tags were set. An inspection reads what the item has now, so tags you set yourself in InvenTree settle this too.'

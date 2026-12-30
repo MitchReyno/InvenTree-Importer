@@ -128,6 +128,7 @@ const OWNED: ApprovalTarget = {
   label: null,
   writer: null,
   stockDetails: false,
+  purchaseOrders: false,
 }
 const DESTINATION_WAIT = /Approval waits until the connection check says where approvals write/
 
@@ -182,8 +183,33 @@ describe('ReadyToAdd', () => {
     rerender(<ReadyToAdd {...props} released={released} />)
     const box = screen.getByRole('checkbox', { name: 'Packet A' })
     expect(box).toHaveAccessibleDescription('Not added in round 2 InvenTree refused its currency.')
-    expect(box).toBeEnabled()
+    expect(box).not.toHaveAttribute('aria-disabled')
     expect(screen.getAllByText(/Not added in/)).toHaveLength(1)
+  })
+
+  it('prepares the order open or finished as ticked, and keeps it open for other lots', async () => {
+    const order_plan = {
+      existing: null,
+      supplier_label: 'Mouser',
+      number: 'SO-77',
+      purchase_date: null,
+      description: 'Bench Intake: Two packets',
+      currency: null,
+      note: null,
+      receiving: 'receive',
+      lots: lots.map((lot_id) => ({ lot_id, added: 'received', line: null })),
+      finishes: { offered: true, chosen: true, outstanding: [] },
+      warnings: [],
+    } satisfies ManualPreviewDto['order_plan']
+    const user = userEvent.setup()
+    const { prepareLots } = setup({ shown: { ...preview(lots), order_plan } })
+    const box = screen.getByRole('checkbox', { name: 'This finishes the order' })
+    await user.click(box)
+    expect(prepareLots).toHaveBeenLastCalledWith(lots, false)
+    await user.click(screen.getByRole('checkbox', { name: 'Packet C' }))
+    expect(prepareLots).toHaveBeenLastCalledWith(lots.slice(0, 2), false)
+    // What is shown is no longer the lots ticked.
+    expect(box).toHaveAttribute('aria-disabled', 'true')
   })
 
   it('says that provenance files are attached, in one line and no row', async () => {
@@ -215,6 +241,7 @@ describe('ReadyToAdd', () => {
         label: 'Workshop InvenTree',
         writer: 'intake-writer',
         stockDetails: false,
+        purchaseOrders: false,
       },
     })
     expect(
