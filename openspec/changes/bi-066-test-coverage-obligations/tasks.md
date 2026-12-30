@@ -220,19 +220,19 @@ Task 8 and bundle PR-G would have made the Coverage job a required check. The ow
 
 - [x] 6.4 Prove the failure with a scratch commit, then remove it.
 
-- [ ] 6.5 Repeat 6.1 on the day. Check that every open pull request that can merge has a completed result of the job on its current head, and get one where a run was skipped or cancelled. Then, with the owner's approval and in one sitting, add `Lint / Test obligations` to the required checks, merge this pull request, read the setting back, and record it in `notes.md`. For any pull request whose head moved in between, run 6.1 again and check again for a completed result on the new head.
+- [x] 6.5 Repeat 6.1 on the day. Check that every open pull request that can merge has a completed result of the job on its current head, and get one where a run was skipped or cancelled. Then, with the owner's approval and in one sitting, add `Lint / Test obligations` to the required checks, merge this pull request, read the setting back, and record it in `notes.md`. For any pull request whose head moved in between, run 6.1 again and check again for a completed result on the new head.
 
 ## 7. The Coverage job fails on a violation
 
 - PR delivery: PR-F.
 
-- Outcome: the Coverage job fails only when the checker ran and reported a written-lines violation, or when a test job that succeeded left no report. It is not required.
+- Outcome: the Coverage job also fails when the checker reports a written-lines violation or could not run. The design lists every case ("Coverage in the test jobs", "When the Coverage job fails"). It is not required.
 
 - Scope and approach: the checker's exit code fails the job on a violation; the summary opens with a note when a unit level was not measured, naming it and why (its job failed, was cancelled or was not selected); the guide's CI text. No results file, retry or attempt deadline: the test job's result is the measurement's. Design: "Report first, then binding", step 4.
 
 - Prerequisites: Task 4 merged.
 
-- Acceptance: a pull request that changes no measured path, and a draft, skip the job, which the required checks count as passed. A scratch commit with an uncovered function fails it. A scratch commit that fails a unit test leaves that suite's unit level unmeasured: the job passes with a note at the top of the summary when no measured level shows a violation. With the frontend unmeasured and a violation in the intake server's written lines, the job fails on the intake server and names the frontend as unmeasured. The test jobs' own results still show their failures.
+- Acceptance: a pull request that changes no measured path, and a draft, skip the job, so it has no result. A scratch commit with an uncovered function fails it. A scratch commit that fails a unit test leaves that suite's unit level unmeasured: the job passes with a note at the top of the summary when no measured level shows a violation. With the frontend unmeasured and a violation in the intake server's written lines, the job fails on the intake server and names the frontend as unmeasured. The test jobs' own results still show their failures.
 
 - TDD approach: RED in the checker's tests for measured and unmeasured levels, in the collector's tests for the note, and in the workflow tests for the job's outcomes; then GREEN.
 
@@ -264,7 +264,7 @@ Task 8 and bundle PR-G would have made the Coverage job a required check. The ow
 
 - Verification: `pnpm test:tooling`; the tier's coverage run read in CI on the pull request.
 
-- Risks and decisions: making these reports fail the Coverage job is BI-067's, after a survey of open pull requests like task 6's. The job stays advisory. If the prerequisite has not merged when every other bundle has, move this task to BI-067 and record it in `notes.md` before the archive.
+- Risks and decisions: making these reports fail the Coverage job is BI-067's, after open pull requests are surveyed. Read the Coverage job's report from a CI run on each one's current head, leave out runs that did not measure the level, and check that each reported violation is a true one. The job stays advisory. If the prerequisite has not merged when every other bundle has, move this task to BI-067 and record it in `notes.md` before the archive.
 
 - [ ] 9.1 Read how the integration tier's coverage is produced and where.
 
