@@ -524,7 +524,7 @@ function underTest(batch: Batch, reader: MatchReader, trace: string[]) {
       expected_revision: revision,
       change: { kind: step.change, evidence_ids: [evidenceId] },
     }).then(
-      () => 'done',
+      () => `${step.change} done`,
       (error: unknown) => `refused: ${(error as { code?: string }).code}`,
     )
   }
@@ -869,7 +869,7 @@ function underTest(batch: Batch, reader: MatchReader, trace: string[]) {
       assert.isTrue(runnable, `a session with no lot to work on was woken: ${group.attemptId}`)
     }
     assert.strictEqual(new Set(enqueued).size, enqueued.length, 'a session was queued twice')
-    return `woke ${queued.length}`
+    return queued.length ? 'woke some' : 'woke none'
   }
 
   async function fresh(step: Extract<Event, { kind: 'fresh' }>) {
@@ -1199,7 +1199,7 @@ function underTest(batch: Batch, reader: MatchReader, trace: string[]) {
         }
       }
     },
-    /** Names each lot again and settles: every lot still in a session can go on. */
+    /** Names each lot again, checks any InvenTree didn't answer for, and settles: every lot still in a session can go on. */
     async converge() {
       await media({ kind: 'media', change: 'restore' })
       for (const [index] of LABELS.entries()) {
@@ -1210,6 +1210,12 @@ function underTest(batch: Batch, reader: MatchReader, trace: string[]) {
           confidence: 'high',
           nsn: false,
         })
+      }
+      // The very same identity isn't searched again, so an unanswered search waits for the operator.
+      for (const [index, id] of lotIds.entries()) {
+        if ((await read((client) => readMatch(client, id)))?.state === 'unavailable') {
+          await checkAgain({ kind: 'check', lot: index })
+        }
       }
       await settle(true)
       await checkAll('settle')
@@ -1281,10 +1287,11 @@ describe('stale-lots-sequence', () => {
         'a decision under the same revision',
         'check: 202',
         'unavailable: settled unavailable',
-        'wake: woke 1',
+        'wake: woke some',
         'amend: amended: true',
         'same_item: marked',
-        'media: done',
+        'media: remove done',
+        'media: restore done',
         `state: stated ${NAMED[1]}`,
       )
     },

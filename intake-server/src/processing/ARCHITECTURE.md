@@ -100,7 +100,7 @@ Session proposals and questions are retained in `processing_message` as `bench-i
 
 ### Identity changes
 
-A lot stays in its Research and Images sessions while its identity changes (`identity-notices.service.ts`). `identityPinCurrent` decides whether a session may write about it. `lotMayRun` and its twin `lotMayRunSql` decide whether it may run; change both together.
+A lot stays in its Research and Images sessions while its identity changes (`identity-notices.service.ts`). `identityPinCurrent` decides whether a session may publish, ask or flag about it. `lotMayRun` and `lotMayRunSql` decide whether it may run; change both.
 
 - **Hold:** when the identity stops being current, the group gets one `identity_hold`. Paths that stop one call `holdStoppedLots` or `requestSearch` after its last write.
 - **Decision:** when the lot can go on, its job gets what to decide, in a `match` item for a new revision or an `identity_decision` for the same one.

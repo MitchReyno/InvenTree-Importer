@@ -661,6 +661,14 @@ Checked at `6648a6699`, 186 commits after the plan's own check. Read from the co
   - Not a defect: an output published after Match's item but before the session reads it is stale at once, because it was worked out under the earlier outcome. The item says to acknowledge it before publishing. This was so before the change.
   - Left for follow-up, pre-existing: a search that settles while its batch is archived tells the lot's sessions nothing, so the lot waits after a restore until Check again (#1650). Reproduced.
 - **2026-12-30T15:40+11:00, migrations 0120 and 0121, read level 24.** `main` took 0118 and 0119, and #1618 holds 0117 and read level 23. `main`'s 0118 also changes Research's packs, so their digests were read again from a database with both applied. Check the numbers again before merging.
+- **2026-12-30T16:20+11:00, review round 2** (Opus 5.6 subagent, `475292ed4`): nothing blocking.
+  - The events added after round 1 rarely ran at CI's four cases, and none was required. A fixed run now takes each kind once and requires its result. It fails when `tellSameRevision` tells a session behind the revision to go on, checked by removing that return.
+  - A lot excused from the membership check stayed excused. It is now excused until Match records its next outcome. One settlement is too short: a changed draft Part takes effect at the lot's next search.
+  - Read level 24 was safe only behind #1618, which has since merged with 23.
+- **An observation added to or moved from a lot still releases it from a session that hasn't started** (`lotRegrouped`), as the proposal keeps it. The fixed run covers it.
+- **2026-12-30T16:35+11:00, migrations now 0121 and 0122.** `main` took 0120. Read level 24 stands, as #1618 merged with 23. Its 0120 refuses a database holding proposals, so existing batches must go before either change starts.
+- **2026-12-30T17:10+11:00, review round 3** (same reviewer, `950b48463`): nothing blocking. Four nits, fixed: these entries sat under open items, the architecture guide read as if a held lot's question couldn't be closed, and two required results in the fixed run were too loose or too exact.
+- **2026-12-30T17:40+11:00, a deep run left a lot held.** Its last search found InvenTree unavailable, so it waited for Check again, as Match's spec says. The test's final step only republished the same identity, which starts no search; it now checks such a lot again.
 
 ## Open items
 
@@ -668,9 +676,3 @@ Checked at `6648a6699`, 186 commits after the plan's own check. Read from the co
 - `drop-stale-amendments` must be archived before this change: PR-C's `processing-match` delta modifies a requirement it adds.
 - The three MODIFIED blocks drafted from BI-072's delta are re-copied from the main specs at PR-Z (task 13.2); until BI-072 is archived, `openspec validate` notes that archive would refuse "A session can ask a question that blocks approval".
 - BI-068's open question "whether a released lot may rejoin the session it left" now arises only from Start fresh and failures; its plan should say so.
-- **2026-12-30T16:20+11:00, review round 2** (Opus 5.6 subagent, `475292ed4`): nothing blocking.
-  - The events added after round 1 rarely ran at CI's four cases, and none was required. A fixed run now takes each kind once and requires its result. It fails when `tellSameRevision` tells a session behind the revision to go on, checked by removing that return.
-  - A lot excused from the membership check stayed excused. It is now excused until Match records its next outcome. One settlement is too short: a changed draft Part takes effect at the lot's next search.
-  - Read level 24 was safe only behind #1618, which has since merged with 23.
-- **An observation added to or moved from a lot still releases it from a session that hasn't started** (`lotRegrouped`), as the proposal keeps it. The fixed run covers it.
-- **2026-12-30T16:35+11:00, migrations now 0121 and 0122.** `main` took 0120. Read level 24 stands, as #1618 merged with 23. Its 0120 refuses a database holding proposals, so existing batches must go before either change starts.
