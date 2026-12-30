@@ -7,12 +7,7 @@ import {
   type MadeRecord,
   type SupplierDraftRecord,
 } from '@invimport/contracts'
-import {
-  claimsReader,
-  outcomeOf,
-  type Claim,
-  type ClaimsReader,
-} from '#/execution/claims.service.ts'
+import { claimsReader, type Claim, type ClaimsReader } from '#/execution/claims.service.ts'
 import { storedText } from '#/inventory/stored-text.ts'
 import { catalogueSpecDigest } from '#/execution/effects/catalogue-plan.ts'
 import {
@@ -25,6 +20,7 @@ import type { SupportedState } from '#/execution/effects/effects-state.service.t
 import type { RecordClaimRow } from '#/execution/claims.repository.ts'
 import type { ManualConfig } from './authority.service.ts'
 import { plannedRecord } from './catalogue-material.ts'
+import { lastLook, recordOutcome } from './last-look.service.ts'
 import { locationSpec, type LocationDraft } from './model.ts'
 import { roundsOf, type Reader, type Round } from './round-outcomes.service.ts'
 
@@ -52,9 +48,7 @@ function stepsOfPart(plan: EffectsPlan, subjectId: string): { key: string; recor
 
 /** What its round did with a new record, once InvenTree may have it. */
 function recordRound(state: SupportedState, { ref }: Round): MadeRecord['round'] | null {
-  // InvenTree deletes what a Part has with it.
-  // TODO(#1566): a deletion only a later round found isn't known here.
-  const outcome = state.parentDeleted ? 'gone' : outcomeOf(state)
+  const outcome = recordOutcome(state)
   if (outcome === 'waiting' || outcome === 'not_made') {
     return null
   }
@@ -156,10 +150,12 @@ export async function batchMadeRecords(
     live.map(({ runId }) => runId),
   )
 
-  const madeBy = ({ runId, states }: Claim, key: string) => {
-    const state = states.find((item) => item.operationKey === key)
-    const round = rounds.get(runId)
-    return state && round ? recordRound(state, round) : null
+  const look = await lastLook(client, live)
+
+  const madeBy = (claim: Claim, key: string) => {
+    const state = claim.states.find((item) => item.operationKey === key)
+    const round = rounds.get(claim.runId)
+    return state && round ? recordRound(look(claim, state), round) : null
   }
 
   const ofParts = [...parts].flatMap(([subjectId, { live: claim }]) =>

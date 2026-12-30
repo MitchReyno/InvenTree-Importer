@@ -12,7 +12,7 @@ import { isRealServerVersion } from './effects-version.ts'
 import { isStockStepKind, stockAttachmentKey } from './stock-steps.ts'
 import { existingPartChangeKey } from './existing-part-changes.ts'
 import { manufacturerDatasheetKey } from './manufacturer-datasheets.ts'
-import { makesRecord } from './record-models.ts'
+import { makesRecord, recordModel } from './record-models.ts'
 import {
   isKeyedCreate,
   lineCreateKey,
@@ -113,11 +113,17 @@ const CREATED_MODELS: Readonly<Record<string, TargetModel>> = {
 export function createdRecord(
   state: Pick<SupportedState, 'kind' | 'remotePks'>,
 ): TargetRecord | null {
-  if (state.remotePks.length !== 1) {
-    return null
-  }
-  const model = Object.hasOwn(CREATED_MODELS, state.kind) ? CREATED_MODELS[state.kind] : null
-  return model ? { model, pk: state.remotePks[0] } : null
+  return oneRecord(
+    Object.hasOwn(CREATED_MODELS, state.kind) ? CREATED_MODELS[state.kind]! : null,
+    state,
+  )
+}
+
+function oneRecord(
+  model: TargetModel | null,
+  { remotePks }: Pick<SupportedState, 'remotePks'>,
+): TargetRecord | null {
+  return model && remotePks.length === 1 ? { model, pk: remotePks[0]! } : null
 }
 
 function madeBy(states: readonly SupportedState[], key: string | null | undefined) {
@@ -412,6 +418,37 @@ function withDependants(
   return reached
 }
 
+/** Whether what an effect was written to is among these deleted records. */
+function onDeletedRecord(
+  plan: EffectsPlan,
+  states: readonly SupportedState[],
+  state: SupportedState,
+  deleted: DeletedRecords,
+) {
+  // TODO(#1458): a stock photo or tags row doesn't follow its item to the item's Part.
+  // TODO(#1459): a datasheet's row doesn't follow its manufacturer part to the manufacturer.
+  return (
+    deleted.has(writtenTo(plan, state, states)) || deleted.has(ownerOfTarget(plan, state, states))
+  )
+}
+
+/**
+ * A step with its deletion marks as another set of deleted records gives them, only to show.
+ * TODO(#1659): a value or company part doesn't follow its template or company, which take it along.
+ */
+export function withDeletions(
+  plan: EffectsPlan,
+  states: readonly SupportedState[],
+  state: SupportedState,
+  deleted: DeletedRecords,
+): SupportedState {
+  return {
+    ...state,
+    recordDeleted: deleted.has(oneRecord(recordModel(state.kind), state)),
+    parentDeleted: onDeletedRecord(plan, states, state, deleted),
+  }
+}
+
 /**
  * Marks each effect never sent that needs a record proven deleted, or a create so marked, since
  * that record will never be made. A confirmed effect whose Part or stock item is proven deleted is
@@ -425,9 +462,7 @@ export function withDeletedTargets(
   const marked = states.map((state) => {
     const parent = writtenTo(plan, state, states)
     if (state.certainty === 'confirmed') {
-      // TODO(#1458): a stock photo or tags row doesn't follow its item to the item's Part.
-      // TODO(#1459): a datasheet's row doesn't follow its manufacturer part to the manufacturer.
-      const parentDeleted = deleted.has(parent) || deleted.has(ownerOfTarget(plan, state, states))
+      const parentDeleted = onDeletedRecord(plan, states, state, deleted)
       return parentDeleted ? { ...state, parentDeleted } : state
     }
     const needs = [
@@ -689,6 +724,8 @@ type CreatedRecord = Pick<
  * and not inspected as missing, changed or unreadable. A stock create doesn't ask this of its new
  * Part: it reads the Part again before it sends (`effects-preconditions.service.ts`), and stops if
  * the Part is gone or no longer has its approved name, category and tags.
+ *
+ * TODO(#1651): a record its own run found deleted stays unusable once it is restored.
  */
 export function recordUsable(create: CreatedRecord | undefined): create is CreatedRecord {
   const inspectedBad =

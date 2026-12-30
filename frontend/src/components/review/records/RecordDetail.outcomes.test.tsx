@@ -282,6 +282,23 @@ describe('what agents flagged on the lot', () => {
     expect(screen.getAllByText(said).length).toBeGreaterThan(0)
   })
 
+  it.each([
+    [
+      'unknown',
+      'It isn’t known yet whether round 1 added this lot. That round shows what can settle it.',
+    ],
+    [
+      'gone',
+      /^Round 1 sent this lot to InvenTree, and its stock item has been deleted there since\./,
+    ],
+  ] as const)('says once on a New lot’s record that its round is %s', (outcome, text) => {
+    const round = { round_number: '1', run_id: null, outcome, live: true } satisfies LotRoundDto
+    show(lot({ state: 'new' }), { rounds: new Map([[lotId, round]]) })
+
+    expect(screen.getByText('New')).toBeVisible()
+    expect(screen.getAllByText(text)).toHaveLength(1)
+  })
+
   it('shows on the lot’s own record, and on no other', async () => {
     const { processing } = flagsClient(batch.id, [problemFlag(lotId)])
 
