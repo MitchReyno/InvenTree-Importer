@@ -28,11 +28,7 @@ import {
 } from '#/execution/authority.service.ts'
 import { settleRun } from '#/execution/apply.service.ts'
 import { startApply } from '#/execution/supervisor.ts'
-import {
-  verificationOnlySelection,
-  verifyEarlierRun,
-} from '#/execution/verification-entry.service.ts'
-import { cutoverWriterRefusal } from '#/execution/cutover-policy.service.ts'
+import { verificationOnlySelection } from '#/execution/verification-selection.service.ts'
 import { isEffectsPlan } from '#/execution/effects/effects-plan.ts'
 import { selectedChoices } from '#/execution/effects/effects-recovery.service.ts'
 import { supportedStates } from '#/execution/effects/effects-state.service.ts'
@@ -56,11 +52,6 @@ export interface ManualRunnerConfig {
   deploymentId: string
   mediaBlobRoot?: string
   profile: TargetProfile
-  /**
-   * A verify-only runner for an earlier build after the effects switch: it serves verification
-   * dispatches through the read-only entry point and never launches a writer.
-   */
-  verifyOnly?: true
 }
 
 /** Dispatches one delivery pass sends at most. */
@@ -250,7 +241,7 @@ async function settleClaimed(
   }
 }
 
-/** Runs apply for one claimed non-read-only dispatch; defaults to `superviseApply`. */
+/** Runs apply for one claimed dispatch; defaults to `superviseApply`. */
 export type ManualDispatchApply = (
   config: ManualRunnerConfig,
   runId: string,
@@ -307,7 +298,6 @@ interface Launched {
   runId: string
   dispatchId: string
   recoveryIds: string[]
-  readOnly: boolean
 }
 
 type Retained =
@@ -328,8 +318,7 @@ export interface DispatchWork {
 
 function dispatchWork(apply: ManualDispatchApply = superviseApply): DispatchWork {
   return {
-    apply: (config, { readOnly, runId, recoveryIds }) =>
-      readOnly ? verifyInProcess(config, runId, recoveryIds) : apply(config, runId, recoveryIds),
+    apply: (config, { runId, recoveryIds }) => apply(config, runId, recoveryIds),
     release: releaseSettledSource,
   }
 }
@@ -343,7 +332,6 @@ interface CheckedDispatch {
 }
 
 interface ReadDispatch extends CheckedDispatch {
-  verificationOnly: boolean
   /** Why it is queued and will never run, with its settled source already released. */
   neverRuns: NeverRuns | null
 }
@@ -395,7 +383,7 @@ async function readDispatch(
     payload,
     await lockWorkflowDispatch(client, workflowId),
   )
-  return { ...read, verificationOnly, neverRuns: refusal }
+  return { ...read, neverRuns: refusal }
 }
 
 /**
@@ -502,22 +490,9 @@ async function retainDispatch(
   work: DispatchWork,
 ): Promise<Retained> {
   const read = await readDispatch(client, config, workflowId, payload, true, work)
-  const { row, authority, recoveryIds, verificationOnly } = read
-  // Once the target has switched, an earlier run's verification runs read-only in this process,
-  // whichever runner holds the workflow; the choice is made under the dispatch row's lock.
-  const switched = (await cutoverWriterRefusal(client, authority.plan)) === 'earlier_build_fenced'
-  if (config.verifyOnly && !switched) {
-    // Before the switch the earlier runner still serves every dispatch, writes included.
-    throw new Error('verification_only_runner_not_switched')
-  }
-  const readOnly = config.verifyOnly || (row.state === 'queued' && verificationOnly && switched)
+  const { row, authority, recoveryIds } = read
   const retained = { kind: 'retained' as const, runId: row.run_id, dispatchId: row.id, recoveryIds }
   if (await settleIfNeverRuns(client, read)) {
-    return { ...retained, launch: false }
-  }
-  if (config.verifyOnly && row.state === 'queued' && !verificationOnly) {
-    await settleDispatch(client, row, 'interrupted', 'verification_only_runner')
-    await publishManualRun(client, row.run_id)
     return { ...retained, launch: false }
   }
   if (row.state !== 'queued') {
@@ -548,7 +523,7 @@ async function retainDispatch(
   }
   await claimDispatch(client, row, 'running')
   await publishManualRun(client, row.run_id)
-  return { ...retained, launch: true, readOnly }
+  return { ...retained, launch: true }
 }
 
 /**
@@ -590,18 +565,4 @@ async function superviseApply(config: ManualRunnerConfig, runId: string, recover
     recoveryIds,
   })
   return supervised.completed
-}
-
-/** No physical child or writer claim: the read-only entry point runs in this process. */
-async function verifyInProcess(config: ManualRunnerConfig, runId: string, recoveryIds: string[]) {
-  const db = database(config.applyDatabaseUrl)
-  try {
-    return await verifyEarlierRun(
-      { pool: db.pool, profile: config.profile, stopped: () => false },
-      runId,
-      recoveryIds,
-    )
-  } finally {
-    await db.close()
-  }
 }

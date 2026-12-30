@@ -50,8 +50,7 @@ import type {
   CaptureSnapshotDto,
 } from '@invimport/contracts'
 import { canonical } from '@invimport/contracts/json'
-import { migrateBefore, isolatedDatabase, logTestRole, seedAuthority } from './database.ts'
-import { migrate } from '#/operations/migrate.service.ts'
+import { isolatedDatabase, logTestRole, seedAuthority } from './database.ts'
 import { inventoryFake } from '../fixtures/inventory-fake.ts'
 import type { FakeBehaviour } from '../fixtures/inventree-1.5.0-shared.ts'
 import { FAKE_READER_TOKEN, FAKE_WRITER_TOKEN } from '../fixtures/inventree-1.5.0-tokens.ts'
@@ -170,11 +169,6 @@ export async function manualFixture(
     /** Lets a batch ask for a purchase order, which the app doesn't offer yet. */
     orders?: boolean
     retainedRoot?: string
-    /**
-     * The earlier deployment as one retained from before migration 0065: provisioned at
-     * `http://[::1]:<port>` on a dual-stack fake, then migrated.
-     */
-    retainedIpv6?: boolean
   } = {},
   /**
    * Registers each allocation's release as it is made, so a setup that fails partway is still
@@ -193,13 +187,8 @@ export async function manualFixture(
   }
   const effects = effectsDeployment(options)
   const effectsCapability = effects?.capability
-  const db = await isolatedDatabase(
-    options.retainedIpv6 ? { migrate: false } : options.retainedRoot ? { retainedDev: true } : {},
-  )
+  const db = await isolatedDatabase(options.retainedRoot ? { retainedDev: true } : {})
   own?.(() => db.dispose())
-  if (options.retainedIpv6) {
-    await migrateBefore(db.pool, '0065_effects_cutover.sql')
-  }
   const identity = await seedAuthority(
     db.pool,
     options.designated ? { profile: 'designated-inventree' } : {},
@@ -220,7 +209,6 @@ export async function manualFixture(
     : undefined
   const roles: string[] = []
   const connections: ReturnType<typeof database>[] = []
-  const fakeHost = options.retainedIpv6 ? 'loopbacks' : '127.0.0.1'
   async function dropRole(name: string) {
     await db.pool.query(`DROP OWNED BY ${name} CASCADE`)
     await db.pool.query(`DROP ROLE ${name}`)
@@ -237,13 +225,11 @@ export async function manualFixture(
     options.media,
     Boolean(effectsCapability),
     true,
-    fakeHost,
     fakeBehaviour,
   )
   own?.(() => fake.close())
   // The app reads through the fake's own origin, so nothing contacts the designated one.
-  const fakeOrigin = options.retainedIpv6 ? `http://[::1]:${fake.port}` : fake.origin
-  const origin = options.designated ? 'https://inventory.example' : fakeOrigin
+  const origin = options.designated ? 'https://inventory.example' : fake.origin
   const deploymentId = randomUUID()
   const epoch = randomUUID()
   await transaction(db.pool, async (client) => {
@@ -272,10 +258,6 @@ export async function manualFixture(
       })
     }
   })
-  if (options.retainedIpv6) {
-    // The deployment was provisioned before 0065; the rest of the migrations come after it.
-    await migrate(db.pool)
-  }
   const gateRoot = join(root, 'gate')
   await mkdir(gateRoot, { mode: 0o700 })
   await mkdir(join(gateRoot, 'witnesses'), { mode: 0o700 })
@@ -382,7 +364,7 @@ export async function manualFixture(
   }
   const transport = inventoryTransport({
     ...profile,
-    origin: fakeOrigin,
+    origin: fake.origin,
     kind: 'protected-read-only',
     credential: readerToken,
   })
@@ -553,7 +535,6 @@ export async function manualFixture(
         options.media,
         Boolean(effectsCapability),
         true,
-        fakeHost,
         fakeBehaviour,
       )
     },

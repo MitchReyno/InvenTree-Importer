@@ -6,17 +6,6 @@ import { deploymentDesignations, executorDeployments } from './schema.ts'
 import type { ExecutablePlan } from './media-plan.ts'
 import type { Designation } from './model.ts'
 
-export interface DeploymentRow {
-  id: string
-  epoch: string
-  target_id: string
-  context_id: string
-  origin: string
-  continuity: string
-  build: string
-  capability: string
-}
-
 export function selectDeploymentBinding(
   client: Pick<PoolClient, 'query'>,
   plan: Pick<ExecutablePlan, 'deploymentId'>,
@@ -104,64 +93,6 @@ export function selectDesignation(client: Pool | PoolClient, deploymentId: strin
   )
 }
 
-export function selectRunnerDeployment(
-  client: PoolClient,
-  input: { runner: { deploymentId: string } },
-) {
-  return executeDatabaseQuery(
-    queryDatabase(client)
-      .select()
-      .from(executorDeployments)
-      .where(eq(executorDeployments.id, input.runner.deploymentId)),
-  )
-}
-
-export function selectCutoverDeployment(client: PoolClient, input: { deploymentId: string }) {
-  return executeDatabaseQuery(
-    queryDatabase(client)
-      .select()
-      .from(executorDeployments)
-      .where(eq(executorDeployments.id, input.deploymentId)),
-  )
-}
-
-export function selectOtherListenerDeployment(
-  client: PoolClient,
-  input: { targetId: string },
-  deployment: { origin: string },
-  build: string,
-) {
-  return client.query(
-    `SELECT 1 FROM executor_deployment
-     WHERE target_id=$1 AND build<>$2
-       AND public.executor_origin_listener(origin)<>public.executor_origin_listener($3)
-     LIMIT 1`,
-    [input.targetId, build, deployment.origin],
-  )
-}
-
-/** Whether two origins reach the same inventory listener. */
-export function selectSameOriginListener(pool: Pick<Pool, 'query'>, origin: string, other: string) {
-  return pool.query<{ same: boolean }>(
-    'SELECT public.executor_origin_listener($1)=public.executor_origin_listener($2) AS same',
-    [origin, other],
-  )
-}
-
-export function selectRetainedDeployment(pool: Pick<Pool, 'query'>, deploymentId: string) {
-  return pool.query('SELECT 1 FROM executor_retained_deployment WHERE deployment_id=$1', [
-    deploymentId,
-  ])
-}
-
-export function selectTargetRetainedDeployment(client: Pick<Pool, 'query'>, targetId: string) {
-  return client.query(
-    `SELECT 1 FROM executor_retained_deployment r
-     JOIN executor_deployment d ON d.id=r.deployment_id WHERE d.target_id=$1`,
-    [targetId],
-  )
-}
-
 export function selectDesignatedDeployment(pool: Pool, targetId: string) {
   return pool.query<{ deployment_id: string }>(
     'SELECT deployment_id FROM deployment_designation WHERE target_id=$1',
@@ -228,52 +159,5 @@ export function selectDeploymentContinuity(pool: Pool, deploymentId: string) {
   return pool.query<{ epoch: string; continuity: string; build: string }>(
     'SELECT epoch, continuity, build FROM executor_deployment WHERE id = $1',
     [deploymentId],
-  )
-}
-
-export function selectEarlierDeployment(pool: Pool, earlier: { deploymentId: string }) {
-  return pool.query<DeploymentRow>('SELECT * FROM executor_deployment WHERE id=$1', [
-    earlier.deploymentId,
-  ])
-}
-
-export function selectRecordedDeployment(pool: Pool, cutover: { deploymentId: string }) {
-  return pool.query<DeploymentRow>('SELECT * FROM executor_deployment WHERE id=$1', [
-    cutover.deploymentId,
-  ])
-}
-
-export function insertStageDeployment(
-  client: PoolClient,
-  deployment: DeploymentRow,
-  stage: { id: string; epoch: string; origin: string },
-  row: { build: string; capability: string },
-) {
-  return client.query(
-    `INSERT INTO executor_deployment(id,epoch,target_id,context_id,origin,continuity,build,capability)
-       VALUES($1,$2,$3,$4,$5,$6,$7,$8)`,
-    [
-      stage.id,
-      stage.epoch,
-      deployment.target_id,
-      deployment.context_id,
-      stage.origin,
-      deployment.continuity,
-      row.build,
-      row.capability,
-    ],
-  )
-}
-
-export function selectRetainedConfigDeployment(pool: Pool, config: { deploymentId: string }) {
-  return pool.query('SELECT 1 FROM executor_retained_deployment WHERE deployment_id=$1', [
-    config.deploymentId,
-  ])
-}
-
-export function selectDeploymentBuild(pool: Pool, config: { deploymentId: string }) {
-  return pool.query<{ target_id: string; build: string }>(
-    'SELECT target_id,build FROM executor_deployment WHERE id=$1',
-    [config.deploymentId],
   )
 }

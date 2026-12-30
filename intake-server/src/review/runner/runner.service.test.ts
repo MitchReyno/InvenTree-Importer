@@ -5,7 +5,7 @@ import { sha256 } from '#/digest.ts'
 import { cancelRun, selectRecovery, type StockSnapshot } from '#/execution/authority.service.ts'
 import { DISPATCH_QUEUE, RECOVERY_KIND, recoveryWorkflowId } from '#/review/recovery-command.ts'
 import { ownedProfile } from '#test/support/executor-run.ts'
-import { fenceTarget, journalCreate, ORIGIN, RUN } from '#test/support/fake-executor.ts'
+import { journalCreate, ORIGIN, RUN } from '#test/support/fake-executor.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { captureLogs } from '#test/support/logs.ts'
 import { dispatchRow, fakeManualRun } from '#test/support/fake-manual-run.ts'
@@ -23,10 +23,7 @@ const [FIRST, SECOND] = [testId('c', 1), testId('c', 2)]
 const MISMATCH = 'manual_dispatch_binding_mismatch'
 
 /** A dispatch waiting for the runner, whose applies and source releases are only recorded. */
-function runner(
-  dispatch: Parameters<typeof dispatchRow>[0] = {},
-  { verifyOnly = false, complete = false } = {},
-) {
+function runner(dispatch: Parameters<typeof dispatchRow>[0] = {}, { complete = false } = {}) {
   const run = fakeManualRun({ dispatches: [dispatchRow(dispatch)] })
   const { plan, pool, tables } = run
   if (complete) {
@@ -40,7 +37,6 @@ function runner(
     gateRoot: '/nowhere/gate',
     deploymentId: plan.deploymentId,
     profile: ownedProfile(ORIGIN, plan),
-    ...(verifyOnly ? { verifyOnly: true as const } : {}),
   }
   const command = tables.command![0]!
   const released: string[] = []
@@ -353,24 +349,6 @@ describe('runner.service', () => {
       logs.records.filter(({ event }) => event === 'manual_dispatch_settle_failed'),
       1,
     )
-  })
-
-  describe('a verify-only runner', () => {
-    test('serves nothing until its target has switched', async () => {
-      const { attempt, latest } = runner({}, { verifyOnly: true })
-
-      await expect(attempt()).rejects.toThrow('verification_only_runner_not_switched')
-      assert.strictEqual(latest().state, 'queued')
-    })
-
-    test('then settles a dispatch that would write, without starting it', async () => {
-      const { attempt, events, latest, tables } = runner({}, { verifyOnly: true })
-      fenceTarget(tables, { switched: true })
-
-      assert.strictEqual((await attempt({ stopping: false })).kind, 'decided')
-      assert.deepInclude(latest(), { state: 'interrupted', safe_code: 'verification_only_runner' })
-      assert.lengthOf(events(), 1)
-    })
   })
 
   test('one pass delivers the queue’s oldest commands, and no more than ten', async () => {

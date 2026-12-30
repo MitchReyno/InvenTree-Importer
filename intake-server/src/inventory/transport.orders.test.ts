@@ -184,19 +184,4 @@ describe('transport-orders', () => {
       assert.isEmpty(calls)
     }
   })
-
-  test('verification’s transport reads an order and sends nothing', async () => {
-    const { readOnlyTransport } = await import('#/execution/verification-entry.service.ts')
-    const { calls, transport } = recording('owned-fake-effects/5')
-    const reader = readOnlyTransport(transport)
-    await reader.readOrders(binding, { kind: 'get_order', pk: '7' })
-    for (const send of [
-      () => reader.sendOrderAction(binding, 'issue', '7', '{}'),
-      () => reader.sendReceive(binding, '7', receive(ITEM)),
-      () => reader.sendOrderFile(binding, Buffer.from('zip'), FILE),
-    ]) {
-      await expect(send()).rejects.toThrow('verification_is_read_only')
-    }
-    assert.deepEqual(calls, ['GET /api/order/po/7/'])
-  })
 })

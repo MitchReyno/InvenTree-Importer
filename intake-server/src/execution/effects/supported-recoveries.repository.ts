@@ -46,24 +46,6 @@ export function selectSupportedRecoveries(pool: Pool, recoveryIds: readonly stri
   )
 }
 
-export function selectRunSupportedRecoveryKinds(
-  pool: Pool,
-  runId: string,
-  recoveryIds: readonly string[],
-) {
-  return executeDatabaseQuery(
-    queryDatabase(pool)
-      .select({ kind: supportedRecoveries.kind })
-      .from(supportedRecoveries)
-      .where(
-        and(
-          eq(supportedRecoveries.runId, runId),
-          inArray(supportedRecoveries.id, [...recoveryIds]),
-        ),
-      ),
-  )
-}
-
 /** The records the operator named for a run's lost creates. */
 export function selectNamedRecords(client: Pool | PoolClient, runId: string) {
   return executeDatabaseQuery(
