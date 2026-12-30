@@ -2,7 +2,7 @@ import { EMPTY_CAPTURE, OPERATOR_LOT } from '@invimport/contracts/testing'
 import { focusManager, onlineManager } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import { ServerStateProvider } from '#/components/query/ServerStateProvider'
-import { createServerQueryClient, RETAINED_POLL_INTERVAL_MS } from '#/queries/client'
+import { createServerQueryClient } from '#/queries/client'
 import { serverQueryKey } from '#/queries/scope'
 import { fixtureScope } from '#/test/render'
 import { render } from '#/test/render'
@@ -674,8 +674,8 @@ test.each([
   },
 )
 
-/** Lets the workspace's next poll be read, on fake timers; with 0, only what is already due. */
-const nextPoll = (ms = RETAINED_POLL_INTERVAL_MS) => act(() => vi.advanceTimersByTimeAsync(ms))
+/** Passes the two seconds between polls, on fake timers; with 0, only what is already due. */
+const nextPoll = (ms = 2_000) => act(() => vi.advanceTimersByTimeAsync(ms))
 
 test('Approve pins the requested preparation through poll ordering/removal and requires explicit replacement choice', async () => {
   const laterId = 'a0000000-0000-4000-8000-000000000002'
