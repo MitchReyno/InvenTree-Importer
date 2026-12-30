@@ -103,11 +103,11 @@ Branch names follow the repository convention, or the branch a hosted session is
 
 - Verification: `pnpm openspec:overlap --change answer-refusals-once`, strict validation, `node tooling/openspec/backlog.cjs --validate-only`, no unchecked box in the PR head's `tasks.md`, then post-merge checkout cleanup.
 
-- [ ] 3.1 Reconcile `tasks.md` so every box outside this task is checked.
+- [x] 3.1 Reconcile `tasks.md` so every box outside this task is checked.
 
-- [ ] 3.2 Run `pnpm openspec:overlap --change answer-refusals-once`, then sync the delta specs. Add `command-refusals` to the `apply-cancel-recover` flow in `tooling/test-obligations/register.json`.
+- [x] 3.2 Run `pnpm openspec:overlap --change answer-refusals-once`, then sync the delta specs. Add `command-refusals` to the `apply-cancel-recover` flow in `tooling/test-obligations/register.json`.
 
-- [ ] 3.3 Record final open items and the delivery in `notes.md` and `.openspec.yaml`, archive the change and repair active links to its new path.
+- [x] 3.3 Record final open items and the delivery in `notes.md` and `.openspec.yaml`, archive the change and repair active links to its new path.
 
 After PR-Z merges into `main`, read and follow `openspec/schemas/bench-intake/guides/archive.md#post-merge-checkout-cleanup`. The change is fully archived only once every belonging checkout is removed or the user says to leave it.
 
