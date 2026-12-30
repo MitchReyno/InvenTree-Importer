@@ -86,6 +86,13 @@ PR-A carries the selection rule and Undo. PR-Z archives the change.
 
 - **2026-12-30T21:52+11:00, before review round 8, impact and adversarial pass:** a change to one test. With Undo sent at the revision on screen instead, that test now fails. No other test presses Undo expecting a newer revision on screen (search: `git grep -n "name: 'Undo'" frontend/src/components/media/MediaWorkspace.groups.test.tsx`).
 
+- **2026-12-30T22:38+11:00, review round 8 (`cb0173375`) and delivery:** no findings. PR-A merged as [#1688](https://github.com/MitchReyno/InvenTree-Importer/pull/1688) and closed #1675, #1678 and #1679.
+
+- **2026-12-30T22:42+11:00, archive (PR-Z):**
+  - **Impact and adversarial pass before review:** each synced requirement and scenario was compared with the merged code. No other active change edits these requirements, and no active link names the old path.
+  - **Review:** nothing blocking. Round 1 (`1cfa309b3`) asked for #1683 to be called Pre-existing here. Round 2 (`5a39fb230`) asked for this record. Both are done.
+
 ## Open items
 
 - [#1689](https://github.com/MitchReyno/InvenTree-Importer/issues/1689) (Low, Introduced): an unrelated media edit since the move refuses Undo too. Left because it is rare, nothing is lost, and the fix needs a contract field.
+- [#1683](https://github.com/MitchReyno/InvenTree-Importer/issues/1683) (Low, tests only, Pre-existing, introduced by `large-batch-limits`): older regressions that start from states the server can't have. The fixture notes of rounds 4 to 7 above are more of the same kind.
