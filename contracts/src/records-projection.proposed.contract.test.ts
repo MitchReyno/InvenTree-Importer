@@ -567,7 +567,7 @@ describe('an accepted MPN and manufacturer', () => {
       subject_id: lot,
       sources: [note],
       relies_on: { fields: ['identity'], sources: [note, observations] },
-      markings: [{ observation_id: id(801), text: [mpn] }],
+      markings: [{ observation_id: id(511), text: [mpn] }],
       candidates: [
         { mpn, manufacturer, confidence: 'high', sources: [reference] },
         ...(second

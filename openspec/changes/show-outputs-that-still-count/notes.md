@@ -30,3 +30,5 @@ Round 9, on `7bafca38b`, found one and a test point, both fixed: Examine's MPN l
 Round 10, on `27690159a`, found four, all fixed: an accepted second candidate of Examine's lost its credit, a new test gave a job with no attempt a stale amendment, the main spec still counted a lot's replaced Research output when it decides whether Match may fill a maker, and the sequence built jobs unchecked. The credit now looks at every value an identity output names. No exception to the rule is left in the code, and the sequence draws second candidates.
 
 Round 11, on `1e1aec53c`, found three. Two are fixed: a stale output that kept a parameter's credit still offered its alternatives, and test jobs shared an attempt. The third is pre-existing and left: a value picked from an output's alternatives reads as the operator's (#1726).
+
+Round 12, on `06e68c5a4`, found no fault in the code. It found one line of `records.md` that round 11 had made wrong and two test fixtures, all fixed.

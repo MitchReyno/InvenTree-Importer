@@ -108,7 +108,7 @@ const examineIdentity = (values: object) =>
     summary: 'Examine read the label.',
     sources: [photo],
     relies_on: { fields: ['identity'], sources: [photo, observationSet] },
-    markings: [{ observation_id: id(500), text: ['LM317T'] }],
+    markings: [{ observation_id: id(420), text: ['LM317T'] }],
     candidates: [],
     ...values,
   })

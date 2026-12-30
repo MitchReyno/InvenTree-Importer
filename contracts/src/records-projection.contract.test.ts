@@ -1351,22 +1351,6 @@ test('a parameter keeps the values it was not given and why, and a Part names th
     alternatives: [{ value: '4.75 kΩ', confidence: 'medium', source_kind: 'distributor_page' }],
     chosen_because: 'Using the label.',
   })
-  // Once stale it still gives the value and says so, but its alternative can't be used.
-  const processing = partAUnfilled(catalogue)
-  for (const proposal of processing.jobs.flatMap(({ proposals }) => proposals)) {
-    proposal.currentness = { state: 'stale', reason: 'source_superseded' }
-  }
-  const later = projectRecords({
-    settings: DEFAULT_DECISION_SETTINGS,
-    capture: withPower,
-    processing,
-    lotGroups: null,
-  })
-  const { alternatives: _used, ...credit } = value!.fields[0]!.origin as { alternatives: object[] }
-  assert.deepEqual(
-    later.records.find((record) => record.key === `parameter:${partA}:201`)?.fields[0]!.origin,
-    credit,
-  )
   const part = result.records.find((record) => record.key === `part:${partA}`)
   assert.deepEqual(part?.required_missing, [
     { template_pk: '202', name: 'Power', reason: 'Not in the datasheet pages read.' },
@@ -1376,6 +1360,39 @@ test('a parameter keeps the values it was not given and why, and a Part names th
     result.records.find((record) => record.key === `part:${partB}`)?.required_missing,
     undefined,
   )
+})
+
+test('a stale output keeps a parameter’s credit, but not the alternatives that could be used', () => {
+  const [{ proposals, ...job }] = catalogueJob(partA, {
+    ...partACatalogue,
+    parameters: [
+      {
+        name: 'Resistance',
+        value: '4.7 kΩ',
+        template: ref(903, 'parameter_template'),
+        category_mapping: ref(905, 'category_parameter'),
+        ...sourced,
+        alternatives: [{ value: '4.75 kΩ', sources: [noteSource], confidence: 'medium' }],
+      },
+    ],
+  }).jobs
+  const read = (currentness: object) => {
+    const { records } = projectRecords({
+      settings: DEFAULT_DECISION_SETTINGS,
+      capture,
+      processing: {
+        jobs: [{ ...job, proposals: [{ ...proposals[0], currentness }] }],
+      } as unknown as ProcessingSnapshotDto,
+      lotGroups: null,
+    })
+    const { origin } = records.find(({ key }) => key === `parameter:${partA}:201`)!.fields[0]!
+    assert(origin.kind === 'step')
+    return origin
+  }
+
+  const { alternatives, ...credit } = read({ state: 'current' })
+  assert.deepEqual(alternatives, [{ value: '4.75 kΩ', confidence: 'medium' }])
+  assert.deepEqual(read({ state: 'stale', reason: 'source_superseded' }), credit)
 })
 
 test('a Part names at most 32 missing templates, however many its proposals list', () => {

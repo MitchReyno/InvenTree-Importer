@@ -768,6 +768,8 @@ function stockOfWorld(drawn: StockWorld, lotStock: Record<string, unknown>) {
   })
 }
 
+/** The observation the lot's markings are read in. */
+const observed = { evidence_observation_ids: [id(420)] }
 /** The lot's observation set, which its facts and its identity rest on. */
 const lotObservations = { kind: 'observation_set' as const, lot_id: lot, version: '1' }
 
@@ -777,7 +779,7 @@ const markingsOnly = (text: string) =>
     subject_id: lot,
     relies_on: { fields: ['markings'], sources: [note] },
     sources: [note],
-    markings: [{ observation_id: id(801), text: [text] }],
+    markings: [{ observation_id: id(420), text: [text] }],
     candidates: [],
   })
 
@@ -787,7 +789,7 @@ const namedIdentity = (overrides: Parameters<typeof checkedIdentity>[0]) =>
     subject_id: lot,
     relies_on: { fields: ['identity', 'markings'], sources: [note, lotObservations] },
     sources: [note],
-    markings: [{ observation_id: id(801), text: ['LM358M'] }],
+    markings: [{ observation_id: id(420), text: ['LM358M'] }],
     candidates: [{ mpn: 'LM358', confidence: 'high', sources: [noteReference] }],
     ...overrides,
   })
@@ -813,7 +815,7 @@ test('an accepted stock detail keeps its credit once the output it came from is 
       tags: { mode: 'set', value: ['NOS', `nsn:${NSN}`] },
     }
     const record = stockRecord({
-      capture: capture({ stock: { defaults: {}, lots: [lotStock] } }),
+      capture: capture({ stock: { defaults: {}, lots: [lotStock] } }, observed),
       processing: processing([
         job(702, 'examine', [
           proposal(740, { ...facts, date_code: { value: '2240', ...said } }),
@@ -839,7 +841,7 @@ test('an accepted stock detail keeps its credit once the output it came from is 
 test('a later output of markings alone leaves the NSN Examine read', () => {
   const nsn = { value: NSN, confidence: 'high' as const, sources: [noteReference] }
   const { proposed_values: values } = stockRecord({
-    capture: capture({}),
+    capture: capture({}, observed),
     processing: processing([
       job(702, 'examine', [
         proposal(740, markingsOnly('LM358N')),
@@ -858,7 +860,7 @@ test('a later output of markings alone leaves the NSN Examine read', () => {
 test('markings a later output replaced are not offered again once that output is stale', () => {
   const notes = (state: 'current' | 'stale') =>
     stockRecord({
-      capture: capture({}),
+      capture: capture({}, observed),
       processing: processing([
         job(702, 'examine', [
           proposal(740, markingsOnly('LM358N'), state),
