@@ -49,6 +49,7 @@ import { journalledStock, stockOf, type StockOutcome } from './stock-outcome.ser
 import { selectFirstSupportedIntent } from './effects/supported-journal.repository.ts'
 import type { Reservation, RunAuthority } from './model.ts'
 import { Refusal } from '#/errors/refusal.ts'
+import { StoredDataDamaged } from '#/errors/stored-data-fault.ts'
 /** The command an approved run queues, as the worker checks it. */
 const APPLY_KIND = 'apply'
 const APPLY_QUEUE = 'bench-apply'
@@ -131,7 +132,7 @@ export async function reserveApprovedStock(
   await checkDeployment(client, plan)
   const source = await selectApprovedSource(client, plan)
   if (!source.length) {
-    throw new Error('original_source_authority_missing')
+    throw new StoredDataDamaged('original_source_authority_missing')
   }
   await insertPlanGuard(client, plan)
   const guardRows = await lockPlanGuard(client, plan)
@@ -220,7 +221,7 @@ export async function loadRun(client: Pool | PoolClient, runId: string): Promise
   const result = await selectRunAuthority(client, runId)
   const row = result[0]
   if (!row) {
-    throw new Error('run_authority_missing')
+    throw new StoredDataDamaged('run_authority_missing')
   }
   const plan = decodeExecutablePlan(row.plan_bytes, row.plan_digest)
   await checkDeployment(client, plan)

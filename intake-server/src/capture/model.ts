@@ -41,4 +41,9 @@ export function fail(code: string, status = 422, fields?: readonly string[]): ne
   throw new CaptureError(status, code, fields)
 }
 
+/** Throws that stored data is damaged: the refusal's class, so readers that go on without it still can. */
+export function failDamaged(code: string): never {
+  throw new CaptureError(409, code, undefined, { damaged: true })
+}
+
 export type CaptureBinding = Pick<DevConfig, 'actorId' | 'targetId' | 'targetContextId'>

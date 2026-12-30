@@ -56,8 +56,65 @@ describe('manual', () => {
         client.release()
       }
       const replay = await fixture.http(path, firstScope, key)
-      assert.strictEqual(replay.status, 409, JSON.stringify(replay.value))
-      assert.strictEqual(replay.value.code, 'retained_preparation_corrupt')
+      // The first send was saved, so its replay can't be called a refusal.
+      assert.strictEqual(replay.status, 500, JSON.stringify(replay.value))
+      assert.strictEqual(replay.value.code, 'internal_error')
+    } finally {
+      await fixture.dispose()
+    }
+  })
+
+  test('damaged stored data refuses only an attempt that saved nothing, and is always logged', async (t) => {
+    const fixture = await manualFixture()
+    try {
+      const { batch, a } = await fixture.seedCapture()
+      const preview = await reviewedPreparation(fixture, batch.id, batch.revision, a.id)
+      const approvals = `/preparations/${preview.id}/approvals`
+      const key = randomUUID()
+      const approved = await fixture.http(approvals, approval(preview), key)
+      assert.strictEqual(approved.status, 200, JSON.stringify(approved.value))
+      const runPath = `/runs/${approved.value.run_id}`
+      const { revision } = (await fixture.http(runPath)).value as ManualRunDto
+
+      const damage = (statement: string) =>
+        transaction(fixture.db.pool, async (client) => {
+          await client.query('SET LOCAL session_replication_role = replica')
+          const { rowCount } = await client.query(statement)
+          assert.isAbove(rowCount!, 0, statement)
+        })
+      await damage('DELETE FROM manual_preparation_lot')
+      const logs = captureLogs(t)
+      const answers = {
+        read: await fixture.http(runPath),
+        start: await fixture.http(`${runPath}/start`, { expected_run_revision: revision }),
+        anotherClick: await fixture.http(approvals, approval(preview)),
+        sameKey: await fixture.http(approvals, approval(preview), key),
+      }
+      await damage("UPDATE idempotency_record SET semantic_bytes='{}'")
+      const damagedReceipt = await fixture.http(approvals, approval(preview), key)
+
+      const given = Object.entries({ ...answers, damagedReceipt }).map(
+        ([name, { status, value }]) => [name, status, value.code],
+      )
+      assert.deepEqual(given, [
+        ['read', 500, 'internal_error'],
+        ['start', 409, 'stored_data_damaged'],
+        ['anotherClick', 409, 'stored_data_damaged'],
+        ['sameKey', 200, undefined],
+        ['damagedReceipt', 500, 'internal_error'],
+      ])
+      const failed = logs.records.filter((record) => record.event === 'request_failed')
+      assert.deepEqual(
+        failed.map((record) => record.request_id),
+        [answers.read, answers.start, answers.anotherClick, damagedReceipt].map(
+          ({ value }) => value.correlation_id,
+        ),
+      )
+      const kept = await fixture.db.pool.query(
+        `SELECT (SELECT count(*)::int FROM executor_approval) AS approvals,
+          (SELECT count(*)::int FROM manual_dispatch) AS dispatches`,
+      )
+      assert.deepEqual(kept.rows[0], { approvals: 1, dispatches: 0 })
     } finally {
       await fixture.dispose()
     }
@@ -425,7 +482,7 @@ describe('manual', () => {
           approval(prepared),
         )
         assert.strictEqual(rejected.status, 409, damaged)
-        assert.strictEqual(rejected.value.code, 'retained_preparation_corrupt', damaged)
+        assert.strictEqual(rejected.value.code, 'stored_data_damaged', damaged)
         assert.strictEqual(
           (await fixture.db.pool.query('SELECT count(*)::int AS n FROM executor_approval')).rows[0]
             .n,
@@ -541,7 +598,7 @@ describe('manual', () => {
           await fixture.db.pool.query('ALTER TABLE manual_prepare_outcome ENABLE TRIGGER USER')
         }
         const workspace = await fixture.http(`/batches/${capture.batch.id}/manual`)
-        assert.strictEqual(workspace.status, 409, damage)
+        assert.strictEqual(workspace.status, 500, damage)
         assert.strictEqual(
           (await fixture.http(`/preparations/${prepared.id}/approvals`, approval(prepared))).status,
           409,

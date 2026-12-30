@@ -85,7 +85,7 @@ import {
 import { requireCurrentTargetContext } from './target-context.service.ts'
 import type { CreationDefaults } from './batch-defaults.service.ts'
 import { canonical, canonicalRecord, DecodeError } from '@invimport/contracts/json'
-import { CompanyAmbiguousError, fail, type CaptureBinding } from './model.ts'
+import { CompanyAmbiguousError, fail, failDamaged, type CaptureBinding } from './model.ts'
 import { transaction } from '#/db/database.ts'
 import type { AnsweredFields } from '#/processing/value-notices.ts'
 import { validatePartSpec, PartSpecError } from './part-spec.ts'
@@ -345,7 +345,7 @@ export async function captureInTransaction(
     source.namespace_key !== `native_batch:${retained.source_id}` ||
     source.created_by !== retained.actor_id
   ) {
-    fail('native_source_binding_invalid', 409)
+    failDamaged('native_source_binding_invalid')
   }
   return {
     snapshot: await snapshot(client, config, batchId),

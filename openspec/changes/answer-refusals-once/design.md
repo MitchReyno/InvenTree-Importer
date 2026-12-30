@@ -42,7 +42,7 @@ An error can say that stored data is damaged: a record contradicts another, does
 - an `IntakeError` marked `damaged`;
 - a `DecodeError`, which `verifyBytes`, `decodeStored`, `validate` and the stored-record checks throw.
 
-`failDamaged(code)`, beside each module's `fail`, throws the module's own error with the mark. These codes use it: `retained_preparation_corrupt`, `retained_message_binding_invalid`, `retained_proposal_binding_invalid`, `retained_question_binding_invalid`, `retained_question_figure_missing`, `processing_input_page_corrupt`, `processing_input_page_missing`, `processing_media_binding_invalid`, `native_source_binding_invalid`, `noncanonical_retained_input`, and `run_authority_missing` in `approve-preparation.service.ts`. The plain errors `run_authority_missing` and `original_source_authority_missing` in `execution/` become a marked `IntakeError` with the same message.
+`failDamaged(code)`, beside `fail` in Capture's and Processing's `model.ts`, throws the module's own error with the mark. These codes use it: `retained_preparation_corrupt`, `retained_message_binding_invalid`, `retained_proposal_binding_invalid`, `retained_question_binding_invalid`, `retained_question_figure_missing`, `processing_input_page_corrupt`, `processing_input_page_missing`, `processing_media_binding_invalid`, `native_source_binding_invalid`, `noncanonical_retained_input`, and `run_authority_missing` in `approve-preparation.service.ts`. The plain errors `run_authority_missing` and `original_source_authority_missing` in `execution/` become `StoredDataDamaged`, a marked `IntakeError` with the same message.
 
 `retained_evidence_required` is not one of them. It says that a lot has no photo, document or note yet.
 
@@ -50,7 +50,7 @@ A marked error keeps its class, so every `catch` that looks for `ProcessingError
 
 `unreadable-batches.ts` uses the predicate in place of its list, and keeps the two codes that are limits and not damage: `capture_capacity` and `processing_capacity`. PR-B names any code the predicate adds in `notes.md`.
 
-Three places absorb a damaged record without a word today: Records' `optional`, `waitingInputBlocker` in `processing/model.ts`, and Match's `refused` in `processing/match/settle.service.ts`. Each logs it now, as the [logging spec](../../specs/server-logging/spec.md) asks of work that goes on without something.
+Records' `optional` absorbs a Processing record it can't read without a word today. It logs one now, once per run of failures, as the [logging spec](../../specs/server-logging/spec.md) asks of work that goes on without something.
 
 ### A refusal speaks for this attempt only
 
@@ -66,7 +66,7 @@ An earlier click is another matter. Review makes a new key for each one, so an a
 | In a later step of a preparation, or its replay            | 500, logged                                           |
 | In a read, or a command that keeps no receipt              | 500, logged                                           |
 
-Three callers have already done something when they reach `idempotent`: the two credential commands that act in the VM, and the second call in a preparation's replay. They pass `afterEffect: true`, and their faults go through unchanged. So does `releaseCredential`, because `credentialReceipt` answers for all three commands.
+Three callers have already done something when they reach `idempotent`: the two credential commands that act in the VM, and the second call in a preparation's replay. They pass `afterEffect: true`, and their faults go through unchanged. `releaseCredential` hasn't, but `credentialReceipt` answers for all three credential commands, and gives any fault the 503 it gives now.
 
 `answerRefusals` hands a damaged-data fault to the root handler. That handler (`api/server.ts`) asks `isStoredDataFault` before it looks at the error's status, and answers 500 and logs it. Otherwise it would trust a marked error's 409 and log nothing. `answerRefusals` logs a `StoredDataRefusal` as `request_failed` itself. The code is fixed, because a `DecodeError` can carry any text. The log record keeps the original code, message and stack.
 
@@ -82,7 +82,7 @@ Rejected:
 
 Review's `commandMessage` and Processing's `processingCommandRefusal` keep maps of their own, so each uses that message for this code. Otherwise Review would send the operator to "inspect current review", and Processing would end with "so nothing was changed". An older tab shows its general refusal.
 
-Four commands keep the fixed text they show for any failure: a link edit on Review's Map, a batch's instructions on Processing, an upload, and Capture's read of an existing record. None of those texts says that something was saved.
+Four commands keep the fixed text they show for a code they don't know: a link edit on Review's Map, a batch's instructions on Processing, an upload, and Capture's read of an existing record. None of those texts says that something was saved.
 
 `classifyFailure` needs no change: a 409 is a definite refusal, and a resend with the same key after a lost reply settles as one, because `idempotent` serialises the sends.
 
@@ -126,6 +126,6 @@ No migration, and no stored shape changes. Each PR can be reverted alone, PR-B f
 
 ## Risks and open decisions
 
-- **A new caller that has already committed or acted when it reaches `idempotent`** would say "this attempt saved nothing" untruly unless it passes `afterEffect`. On 2026-12-30 there were 22 calls in 16 files, and the three named above are the only ones. Fetching a datasheet asks another server between two calls, which saves nothing. One call runs outside a request: the agents' catalogue lookup (`agents/catalogue-lookup/serve.service.ts`) reads a record through Capture's command on a timer. It logs any failure but `capture_capacity` and settles the lookup as unavailable, as it does now. The comment on `idempotent` states the rule.
+- **A new caller that has already committed or acted when it reaches `idempotent`** would say "this attempt saved nothing" untruly unless it passes `afterEffect`. On 2026-12-30 there were 22 calls in 16 files, and the three named above are the only ones. Fetching a datasheet asks another server between two calls, which saves nothing. One call runs outside a request: the agents' catalogue lookup (`agents/catalogue-lookup/serve.service.ts`) reads InvenTree on a timer and saves what it read through Capture's command. It logs any failure but `capture_capacity` and settles the lookup as unavailable, as it does now. The comment on `idempotent` states the rule.
 - **`validate` also checks what the server is about to write or answer.** A failure there is our defect or a size limit, and would be called unreadable data. Nothing is saved and a retry can't help, so the answer is still useful, and the log names the check. Review found no operator action that reaches it. Rejected: leaving `validate` out of the predicate. Many stored values are validated directly, and a batch with one would stop being left out of wider reads.
 - **A read that answered 409 now answers 500.** PR-B checks how each page shows it.

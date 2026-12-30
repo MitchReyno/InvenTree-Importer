@@ -3,6 +3,7 @@ import { assert, describe, expect, test } from 'vitest'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { ProcessingError } from '#/processing/model.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
+import { captureLogs } from '#test/support/logs.ts'
 import { fakeManualBatch, LOTS } from '#test/support/fake-manual-batch.ts'
 import { BATCH } from '#test/support/fake-manual-run.ts'
 import { recordsWithProcessing } from '#test/support/records-read.ts'
@@ -81,10 +82,12 @@ describe('reader.service', () => {
     assert.deepEqual(read.fieldQuestions, [])
   })
 
-  test('Processing that cannot be read leaves the records, but not the attention read', async () => {
+  test('Processing that cannot be read leaves the records, but not the attention read', async (t) => {
+    const logs = captureLogs(t)
     const { pool, processing, queries, reader, state } = world()
     state.broken = new ProcessingError('processing_capacity', 409)
 
+    assert.deepEqual(stockLots(await reader()(BATCH)), LOTS)
     assert.deepEqual(stockLots(await reader()(BATCH)), LOTS)
     assert.isTrue(
       queries.some(({ text }) => text === 'ROLLBACK TO SAVEPOINT records_processing'),
@@ -93,6 +96,17 @@ describe('reader.service', () => {
     await expect(recordsWithProcessing(pool, processing, BATCH)).rejects.toMatchObject({
       code: 'processing_capacity',
     })
+
+    state.broken = null
+    await reader()(BATCH)
+    assert.deepEqual(
+      logs.records.map(({ event, level, batch_id, part }) => [event, level, batch_id, part]),
+      [
+        ['records_part_left_out', 'warn', BATCH, 'records_processing'],
+        ['records_part_readable_again', 'info', BATCH, 'records_processing'],
+      ],
+      'one record for the run of failures, and one when it is over',
+    )
 
     state.broken = new Error('connection_lost')
     await expect(reader()(BATCH)).rejects.toThrow('connection_lost')

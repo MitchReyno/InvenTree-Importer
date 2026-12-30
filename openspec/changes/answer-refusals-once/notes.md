@@ -29,9 +29,38 @@ An independent reviewer found no wrong answer in the code, two blocking findings
 - **A changed answer was missing from the design's table.** `deployment_binding_mismatch` was a plain error, so routes outside Review answered it as a logged 500. It is now a 409 with its name, unlogged. That is intended: it says this deployment isn't the one the run was approved for, and database guards make it practically unreachable.
 - The guides said every other error is a logged 500, but a request that Fastify rejects keeps its 4xx. The policy test for handlers now also refuses a second handler in a module.
 
-### Carried to task 2
+## Task 2: log damaged data, and refuse this attempt
 
-From the last review of the plan:
+### Callers of `idempotent`
 
-- Log an absorbed fault once per run of failures, with `keyedFailureRun`. The lot claim and the page reads repeat.
-- In the design, uploads and batch instructions do have text of their own for a few codes, and the catalogue lookup reads InvenTree first and then saves through Capture's command.
+There are still 22 calls in 16 files, two of them wrappers (`captureService`'s `command` and `idempotentMedia`). Every one runs in its caller's transaction, which a throw rolls back.
+
+| Caller                                                                       | Before the call                                                                                               |
+| ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| The credential commands that check and hold a key, and that finish a command | The VM has acted. `afterEffect`                                                                               |
+| `releaseCredential`                                                          | Nothing. `credentialReceipt` answers any fault 503, as before                                                 |
+| The second call in a preparation's replay                                    | The preparation was saved. `afterEffect`                                                                      |
+| Approve, start, recover, attach files                                        | An access check, which saves nothing                                                                          |
+| Batch creation, settings and reading an existing record, through Capture     | A read of InvenTree                                                                                           |
+| The agents' catalogue lookup, through Capture, on a timer                    | A read of InvenTree. It logs any failure                                                                      |
+| Fetching a datasheet                                                         | The first call saves nothing, then the file is fetched and kept by its digest. The second call saves the item |
+| Uploading a file                                                             | The file is kept by its digest, which names no item until the command saves one                               |
+| Every other command                                                          | Nothing                                                                                                       |
+
+### Departures
+
+- **Only Records logs what it absorbs.** The plan named three places. Match's `refused` never sees damage: `reserveProcessingMedia` raises refusals with no mark, and its `DecodeError`s pass through. `waitingInputBlocker` leaves a contradicting record to sealing, where the claim fails on the same check and logs it.
+- **Records logs a limit too,** such as `processing_capacity`, because it leaves the same part out.
+- **The predicate adds four codes to what leaves a batch out of wider reads:** `processing_input_page_corrupt`, `processing_input_page_missing`, `run_authority_missing` and `original_source_authority_missing`.
+- **Two more assertions changed than the design named.** A preparation's tree and the Review workspace answer 500 for a damaged preparation, and a sealed brief whose page is gone answers 500.
+- **An unknown run is still 404.** Its lookup comes before anything that needs its records.
+
+### How the pages show a read that answers 500
+
+No page looks at a read's status except for a session that isn't found, so each shows what it showed for the 409.
+
+### Impact check before the first review
+
+- Every `catch` that looks for `ProcessingError`, `CaptureError` or `DecodeError` was opened. The mark keeps each class, so none changes. The agents' tools still pass a marked `CaptureError` to an agent as a refusal, as before.
+- A resend whose receipt is damaged, a start, a second approval with a new key and a read were tried on a real database with one damaged preparation. Only the attempts that saved nothing are refused.
+- `idempotent`'s callers were searched for one that catches a failure and still commits. There is none.

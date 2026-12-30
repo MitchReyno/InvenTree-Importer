@@ -24,4 +24,15 @@ describe('refusal handlers', () => {
       [],
     )
   })
+  test('no route module recognises an error by its message', () => {
+    const routes = readdirSync(SOURCE, { withFileTypes: true, recursive: true })
+      .filter((entry) => entry.isFile() && /(^|-)routes\.ts$/.test(entry.name))
+      .map((entry) => join(entry.parentPath, entry.name))
+
+    assert.isAtLeast(routes.length, 10)
+    assert.deepEqual(
+      routes.filter((file) => /\.message\b/.test(readFileSync(file, 'utf8'))),
+      [],
+    )
+  })
 })

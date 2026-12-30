@@ -1,6 +1,6 @@
 import type { Pool, PoolClient } from 'pg'
 import type { ManualEvidenceArchiveDto, MediaSnapshotDto } from '@invimport/contracts'
-import { fail } from '#/capture/model.ts'
+import { failDamaged } from '#/capture/model.ts'
 import { isEffectsPlan, type EffectsPlan } from '#/execution/effects/effects-plan.ts'
 import type { ExecutablePlan } from '#/execution/media-plan.ts'
 import { archiveHeld } from '#/execution/record-files/due-files.service.ts'
@@ -65,7 +65,7 @@ export async function preparationArchive(
   }
   const [kept] = await selectPreparationArchive(client, preparationId)
   if (!kept) {
-    fail('retained_preparation_corrupt', 409)
+    failDamaged('retained_preparation_corrupt')
   }
   return decodeEvidenceArchive(kept.listBytes, digest)
 }
