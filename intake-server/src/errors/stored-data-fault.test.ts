@@ -5,8 +5,8 @@ import { CaptureError, failDamaged as captureDamaged } from '#/capture/model.ts'
 import { ProcessingError, failDamaged as processingDamaged } from '#/processing/model.ts'
 import { verifyBytes } from '#/digest.ts'
 import {
-  causedByStoredData,
   isStoredDataFault,
+  refusedForDamage,
   StoredDataDamaged,
   StoredDataRefusal,
 } from './stored-data-fault.ts'
@@ -44,15 +44,17 @@ describe('stored-data-fault', () => {
     )
   })
 
-  test('a refusal says when a fault caused it, however many errors lie between', () => {
-    const refused = new StoredDataRefusal(new DecodeError('retained_bytes_corrupt'))
+  test('only a refusal for damage, or one given in its place, counts as refused for damage', () => {
+    const fault = new DecodeError('retained_bytes_corrupt')
+    const refused = new StoredDataRefusal(fault)
     const after = (cause: unknown) =>
       new ProcessingError('credential_unavailable', 503, undefined, { cause })
 
-    assert.isTrue(causedByStoredData(refused))
-    assert.isTrue(causedByStoredData(after(refused)))
-    assert.isFalse(causedByStoredData(after(new Error('connection_lost'))))
-    assert.isFalse(causedByStoredData(new ProcessingError('processing_capacity')))
+    assert.isTrue(refusedForDamage(refused))
+    assert.isTrue(refusedForDamage(after(refused)))
+    assert.isFalse(refusedForDamage(after(fault)))
+    assert.isFalse(refusedForDamage(after(new Error('connection_lost'))))
+    assert.isFalse(refusedForDamage(new ProcessingError('processing_capacity')))
   })
 
   test('a refusal, a limit and a failure are not faults', () => {

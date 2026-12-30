@@ -1,4 +1,5 @@
 import type { Pool, PoolClient } from 'pg'
+import { isStoredDataFault, StoredDataRefusal } from '#/errors/stored-data-fault.ts'
 import { discardClient } from '#/db/database.ts'
 import { CommandPayloadConflict } from '#/db/authority.ts'
 import { ProcessingError } from '#/processing/model.ts'
@@ -67,7 +68,9 @@ export async function credentialReceipt<T>(
       throw new ProcessingError('payload_conflict', 409)
     }
     const code = phase === 'acknowledged' ? 'credential_outcome_unknown' : 'credential_unavailable'
-    throw new ProcessingError(code, 503, undefined, { cause: error })
+    // Kept as the cause, so the route logs the damage behind this answer.
+    const damage = isStoredDataFault(error) ? new StoredDataRefusal(error) : error
+    throw new ProcessingError(code, 503, undefined, { cause: damage })
   } finally {
     if (!client) {
       void opening?.then(

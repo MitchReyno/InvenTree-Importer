@@ -66,9 +66,9 @@ An earlier click is another matter. Review makes a new key for each one, so an a
 | In a later step of a preparation, or its replay            | 500, logged                                           |
 | In a read, or a command that keeps no receipt              | 500, logged                                           |
 
-One caller has already saved something when it reaches `idempotent`: the second call in a preparation's replay. It passes `afterEffect: true`, and its faults go through unchanged. Two credential commands have acted in the VM by then. They don't pass it, because `credentialReceipt` answers for every credential command, and gives any fault the 503 it gives now. It keeps the fault as the cause.
+One caller has already saved something when it reaches `idempotent`: the second call in a preparation's replay. It passes `afterEffect: true`, and its faults go through unchanged. Two credential commands have acted in the VM by then. They don't pass it, because `credentialReceipt` answers for every credential command, and gives any fault the 503 it gives now. It keeps a `StoredDataRefusal` as the cause.
 
-`answerRefusals` hands a damaged-data fault to the root handler. That handler (`api/server.ts`) asks `isStoredDataFault` before it looks at the error's status, and answers 500 and logs it. Otherwise it would trust a marked error's 409 and log nothing. `answerRefusals` logs a refusal that a fault caused as `request_failed` itself: a `StoredDataRefusal`, or a credential command's 503. The code is fixed, because a `DecodeError` can carry any text. The log record keeps the original code, message and stack.
+`answerRefusals` hands a damaged-data fault to the root handler. That handler (`api/server.ts`) asks `isStoredDataFault` before it looks at the error's status, and answers 500 and logs it. Otherwise it would trust a marked error's 409 and log nothing. `answerRefusals` itself logs a `StoredDataRefusal` as `request_failed`, and a refusal whose cause is one, which is how a credential command's 503 says so. It doesn't look for a fault in other causes, because InvenTree's answer can fail the same checks. The code is fixed, because a `DecodeError` can carry any text. The log record keeps the original code, message and stack.
 
 Rejected:
 

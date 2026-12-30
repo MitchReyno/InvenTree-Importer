@@ -122,8 +122,8 @@ A stored record that contradicts another, fails its digest or is gone is a fault
 
 - **Throw it with `failDamaged`** from the module's `model.ts`, or as `StoredDataDamaged` where there is none. Checks of stored bytes throw `DecodeError`, which counts too. Never use `fail`, which hides the damage from the log.
 - **A route answers it 500 and logs it,** unless a command's own work met it. `idempotent` turns that into 409 `stored_data_damaged`, also logged, because the attempt saved nothing.
-- **Pass `afterEffect` to `idempotent`** when the caller has already saved or done something, so the answer never says otherwise.
-- **A refusal that hides a fault keeps it as its `cause`,** and `answerRefusals` logs it. Credential commands answer 503 this way.
+- **Pass `afterEffect` to `idempotent`** when the caller has already saved or done something, so the answer never says otherwise. The credential commands don't, because `credentialReceipt` gives every fault an answer of its own.
+- **A refusal given in place of a `StoredDataRefusal` keeps it as its `cause`,** and `answerRefusals` logs it. Credential commands answer 503 this way.
 - **A read that goes on without the damaged part logs it** with `keyedFailureRun`.
 
 ## Read queries and formatted code

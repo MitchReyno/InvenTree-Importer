@@ -83,7 +83,8 @@ export interface CommandOptions {
  * retries are permitted here.
  *
  * When `work` runs, no earlier send had this key, so damaged stored data it meets is refused: this
- * attempt saved nothing. A caller of which that isn't true passes `afterEffect`.
+ * attempt saved nothing. A caller of which that isn't true passes `afterEffect`,
+ * unless it gives every fault an answer of its own, as `credentialReceipt` does.
  */
 export async function idempotent(
   client: PoolClient,

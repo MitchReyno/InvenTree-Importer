@@ -2,7 +2,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify'
 import type { IntakeError } from '#/errors/intake-error.ts'
 import { wrapForeign } from '#/errors/foreign.ts'
 import { Refusal } from '#/errors/refusal.ts'
-import { causedByStoredData, isStoredDataFault } from '#/errors/stored-data-fault.ts'
+import { isStoredDataFault, refusedForDamage } from '#/errors/stored-data-fault.ts'
 import { log } from '#/events/log.ts'
 
 type Recovery = 'refresh' | 'wait' | 'review' | 'none'
@@ -37,7 +37,7 @@ export function answerRefusals({ message, recovery = () => 'none', wrap }: Refus
     if (!(error instanceof Refusal) || isStoredDataFault(error)) {
       throw wrap ? wrapForeign(error, (cause) => wrap(cause, request)) : error
     }
-    if (causedByStoredData(error)) {
+    if (refusedForDamage(error)) {
       logRequestFailure(error, request)
     }
     reply.code(error.statusCode).send({

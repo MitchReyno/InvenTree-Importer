@@ -4,6 +4,7 @@ import { testCleanup } from '@invimport/test-kit'
 import { fakePool } from '@invimport/test-kit/fake-pool'
 import { assert, describe, test } from 'vitest'
 import { InvalidAgentPage } from '#/agents/agent-page.service.ts'
+import { captureRead } from '#/capture/read.ts'
 import { CaptureError, CompanyAmbiguousError, FieldQuestionChangedError } from '#/capture/model.ts'
 import { CommandPayloadConflict } from '#/db/authority.ts'
 import { StoredDataRefusal } from '#/errors/stored-data-fault.ts'
@@ -165,6 +166,9 @@ const send = (server: FailingServer, { url, command }: { url: string; command?: 
 const failures = (server: FailingServer) =>
   server.log.records.filter((record) => record.event === 'request_failed')
 
+const innermost = (error: ErrorRecord): ErrorRecord =>
+  error.cause ? innermost(error.cause) : error
+
 describe('refusals', () => {
   for (const [name, refusal] of Object.entries(REFUSALS)) {
     test(`${name} is answered with its own status, code and details on every module route`, async (t) => {
@@ -197,7 +201,7 @@ describe('refusals', () => {
       'credential_unavailable',
       503,
       undefined,
-      { cause: fault },
+      { cause: new StoredDataRefusal(fault) },
     ),
   }
   for (const [name, refusal] of Object.entries(CAUSED)) {
@@ -210,11 +214,26 @@ describe('refusals', () => {
         assert.deepEqual([response.status, code], [refusal.statusCode, refusal.code], module)
         const record = failures(server).at(-1)!
         assert.strictEqual(record.request_id, correlation_id, module)
-        assert.strictEqual((record.error as ErrorRecord).cause!.code, fault.code, module)
+        assert.strictEqual(innermost(record.error as ErrorRecord).code, fault.code, module)
       }
       assert.lengthOf(failures(server), Object.keys(ROUTES).length)
     })
   }
+
+  test('an InvenTree answer that can’t be read is a refusal, not damaged stored data', async (t) => {
+    const read = captureRead(async () => new Response('<html>Sign in</html>'))
+    const refusal = await read({ model: 'part', pk: '1' }).then(
+      () => assert.fail('expected a refusal'),
+      (error: unknown) => error as Error,
+    )
+    const server = await failingServer(refusal)
+    testCleanup(t).after(() => server.app.close())
+
+    const response = await send(server, ROUTES.capture)
+
+    assert.deepEqual([response.status, response.json().code], [503, 'inventory_read_unavailable'])
+    assert.deepEqual(failures(server), [])
+  })
 
   const FAILURES = {
     'a failure': new Error('disk'),

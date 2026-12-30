@@ -72,12 +72,22 @@ Each page shows what it showed for the 409, with two exceptions, both better for
 
 An independent reviewer reported two blocking findings and five smaller ones.
 
-- **Not a defect: a record later found gone.** The reviewer read `loadRun` as refusing a run whose reused record an inspection no longer finds. It checks only the record's identity, since #1649. A test now approves and applies such a run, loses the record and reads the run again.
+- **Not a defect: a record later found gone.** The reviewer read `loadRun` as refusing a run whose reused record an inspection no longer finds. It checks only the record's identity. A test now approves and applies such a run, loses the record and reads the run again.
 - **`Fixes #1214` would have dropped two known defects of the browser half.** They are pre-existing and now have issues of their own: #1729 and #1730.
-- **A credential command's damaged receipt never reached the log.** Its 503 now keeps the fault as its cause, and `answerRefusals` logs any refusal a fault caused. With that, `afterEffect` changed nothing for the credential commands, so they no longer pass it.
-- **The Records test used a limit, not damage.** There are now cases for a record that contradicts another, one of them on PostgreSQL. A record that fails its digest fails the whole read, as before, so the spec now names only the first kind. Leaving that out too was tried and undone: preparing a batch reads Records through the same helper, and would have gone on without the damaged part.
+- **A credential command's damaged receipt never reached the log.** Its 503 now says so in its cause, and `answerRefusals` logs it. With that, `afterEffect` changed nothing for the credential commands, so they no longer pass it.
+- **The Records test used a limit, not damage.** There are now cases for a record that contradicts another, one of them on PostgreSQL. A record that fails its digest fails the whole read, as before, so the spec now names only the first kind. Leaving that out too was tried and undone: preparing a batch reads Records through the same helper, and would have gone on for a failed digest too.
 - **Three rules had no test:** `afterEffect` in the preparation's replay, a start in sign-in mode with a damaged run, and a damage code thrown as an ordinary refusal. Each has one, and undoing the first and last fails it.
 - Three claims in these documents were wrong and are corrected.
+
+### Review round 2, on `c100b0bf`
+
+The same reviewer found one blocking problem and four smaller ones, all in the fixes of round 1.
+
+- **An InvenTree answer that can't be read was logged as a failed request.** `answerRefusals` looked for a `DecodeError` in any refusal's cause, and `captureRead` keeps one there. The credential commands now say it outright, and no other cause is read.
+- **The policy test missed a damage code thrown in one place,** because it took its list from those same calls. The list is now written out.
+- The logging spec, `observations.md` and the guide now name the credential commands.
+
+Impact check before round 3: the refusals in `src` that keep a cause were searched for again. Only `credentialReceipt` puts a `StoredDataRefusal` there.
 
 ### Open items
 
