@@ -125,6 +125,7 @@ describe('parameter-values', () => {
     assert.isTrue(sameUniqueValue(ohms, '.5', '5e-1'))
     assert.isFalse(sameUniqueValue(ohms, '1 k', '1'))
     assert.isTrue(sameUniqueValue(ohms, '100000000', '100000000.01'), 'within a billionth')
+    assert.isTrue(sameUniqueValue(ohms, '1.000000001', '1'), 'the range includes its ends')
     assert.isFalse(sameUniqueValue(ohms, '100000000', '100000001'))
     assert.isFalse(sameUniqueValue(ohms, 'k', 'K'))
   })

@@ -31,15 +31,15 @@ export async function searchList<Row extends { pk: string }, Found>(
     if (result.kind !== 'found' || (total !== undefined && result.count !== total)) {
       return 'unknown'
     }
-    const found = find(result.rows)
-    if (found !== null) {
-      return found
-    }
     total = result.count
     const before = seen.size
     result.rows.forEach((row) => seen.add(row.pk))
     if (seen.size !== before + result.rows.length) {
       return 'unknown'
+    }
+    const found = find(result.rows)
+    if (found !== null) {
+      return found
     }
     if (seen.size === total) {
       return null

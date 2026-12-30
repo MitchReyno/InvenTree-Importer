@@ -106,6 +106,10 @@ export async function answeredReads(
     }
     verifyBytes(read.intentBytes, read.intentDigest)
     verifyBytes(read.receiptBytes!, read.receiptDigest!)
+    const receipt = strictJson(read.receiptBytes!.toString('utf8')) as { outcome?: unknown }
+    if (receipt.outcome !== read.outcome) {
+      fail('retained_preparation_corrupt', 409)
+    }
   }
   return reads
 }

@@ -379,10 +379,11 @@ const knownUnits = (units: string) => [...PREFIXED_UNITS, ...PLAIN_UNITS].includ
 
 /**
  * Whether a value with known units is one `convert_physical_value` was seen to convert: a number
- * alone, with the unit, or with an SI prefix where the unit takes one.
+ * alone, in decimals or with an exponent, with the unit, or with an SI prefix where the unit takes
+ * one.
  */
 export function convertible(units: string, value: string) {
-  const [, suffix] = /^-?\d{1,9}(?:\.\d{1,9})? ?(\D*)$/.exec(value) ?? []
+  const [, suffix] = /^-?\d{1,9}(?:\.\d{1,9})?(?:e[+-]?\d{1,2})? ?(\D*)$/i.exec(value) ?? []
   if (suffix === undefined || !knownUnits(units)) {
     return false
   }
@@ -408,7 +409,7 @@ export function convertedValue(units: string, value: string) {
   if (!convertible(units, value)) {
     return null
   }
-  const [, number, suffix] = /^(-?[\d.]+) ?(\D*)$/.exec(value)!
+  const [, number, suffix] = /^(-?[\d.]+(?:e[+-]?\d+)?) ?(\D*)$/i.exec(value)!
   const named = ['', units, 'Ω'].includes(suffix!)
   return Number(number) * (named ? 1 : PREFIXES[suffix![0]!]!)
 }

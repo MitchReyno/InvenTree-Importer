@@ -142,6 +142,12 @@ function quantity(units: string, value: string) {
   return digits === undefined ? null : { number: Number(digits), unit: written || units }
 }
 
+/** Whether a number is in the range InvenTree counts as another (`numeric_range`, conversion.py). */
+function withinRange(held: number, wanted: number) {
+  const tolerance = Math.abs(wanted) * 1e-9
+  return held >= wanted - tolerance && held <= wanted + tolerance
+}
+
 /**
  * Whether a template that takes each value once counts two as the same
  * (`Parameter.validate_uniqueness`, common/models.py in InvenTree 1.7.8). It ignores case, but for
@@ -151,26 +157,21 @@ function quantity(units: string, value: string) {
  */
 export function sameUniqueValue(
   { units }: Pick<TemplateValues, 'units'>,
-  one: string,
-  other: string,
+  held: string,
+  wanted: string,
 ) {
-  if (one === other) {
+  if (held === wanted) {
     return true
   }
   if (units !== null) {
-    const [a, b] = [quantity(units, one), quantity(units, other)]
+    const [a, b] = [quantity(units, held), quantity(units, wanted)]
 
-    return (
-      a !== null &&
-      b !== null &&
-      a.unit === b.unit &&
-      Math.abs(a.number - b.number) <= Math.abs(b.number) * 1e-9
-    )
+    return a !== null && b !== null && a.unit === b.unit && withinRange(a.number, b.number)
   }
 
   const folded = (value: string) => [...value].map(capital).join('')
 
-  return folded(one) === folded(other)
+  return folded(held) === folded(wanted)
 }
 
 /**

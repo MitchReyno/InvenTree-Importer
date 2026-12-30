@@ -814,7 +814,9 @@ describe('inventree-1.5.0-fifth-fake', () => {
     assert.deepEqual(await add('3186', 'ab-1'), taken)
     assert.deepEqual(await add('3186', 'STRAßE'), taken)
     assert.deepEqual(await add('3187', '1000'), taken)
-    assert.deepEqual(await add('3187', '1000.0000001'), taken, 'within a billionth')
+    for (const value of ['1000.000001', '1e3', '0.1e1 kΩ']) {
+      assert.deepEqual(await add('3187', value), taken, value)
+    }
     assert.deepEqual(
       await pks(`/api/part/?parameter_3187=1000&ordering=name`),
       await pks(`/api/part/?parameter_3186=AB-1&ordering=name`),

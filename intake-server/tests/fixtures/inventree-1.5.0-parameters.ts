@@ -86,14 +86,18 @@ async function choicesInUse(client: Client, template: TemplateRow) {
 /** A value as `data_numeric` keeps it (`Parameter.calculate_numeric_value`, common/models.py). */
 function numeric({ units }: TemplateRow, value: string) {
   if (units !== '') {
-    return convertedValue(units, value)
+    const converted = convertedValue(units, value)
+    if (converted === null) {
+      throw new Error(`fake_unmodelled_conversion: ${value} to ${units}`)
+    }
+    return converted
   }
-  return /^[+-]?\d+(\.\d+)?$/.test(value) ? Number(value) : null
+  return /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(value) ? Number(value) : null
 }
 
-/** `numeric_range` (InvenTree/conversion.py): conversion loses a little. */
-const nearly = (one: number, other: number) =>
-  Math.abs(one - other) <= Math.max(Math.abs(one), Math.abs(other)) * 1e-9
+/** `numeric_range` (InvenTree/conversion.py), whose ends count: conversion loses a little. */
+const nearly = (held: number, wanted: number) =>
+  held >= wanted - Math.abs(wanted) * 1e-9 && held <= wanted + Math.abs(wanted) * 1e-9
 
 const valuesOf = async (client: Client, template: string) =>
   (await client.query('SELECT * FROM fake_listed_parameter WHERE template = $1', [template]))
@@ -105,8 +109,11 @@ const valuesOf = async (client: Client, template: string) =>
  * the same text in any case, by the database's own capitals (`iexact`).
  */
 async function taken(client: Client, template: TemplateRow, value: string, own?: string) {
+  if (template.unique_rule === 0) {
+    return false
+  }
   const number = template.units === '' ? null : numeric(template, value)
-  const held = template.unique_rule === 0 ? [] : await valuesOf(client, template.pk)
+  const held = await valuesOf(client, template.pk)
   const alike = await client.query<{ data: string }>(
     'SELECT data FROM unnest($1::text[]) AS held (data) WHERE upper(data) = upper($2)',
     [held.map(({ data }) => data), value],

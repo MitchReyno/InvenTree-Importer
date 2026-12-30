@@ -257,7 +257,7 @@ describe('the lists a new Part’s values are checked against', () => {
 
   test('a row answered twice hides another, so the list wasn’t read', async (t) => {
     const twice = { rows: [{ pk: '29' }, { pk: '29' }] }
-    const entries = { rows: [entry('MILITARY'), entry('MILITARY')] }
+    const entries = { rows: [entry('Military'), entry('Military')] }
     for (const { issues } of [
       await observed(t, { unique: 'parts' }, '1', { list_parts_by_value: twice }),
       await observed(t, { selectionList: '7' }, 'Military', { list_selection_entries: entries }),
@@ -311,7 +311,10 @@ describe('reopening a preparation', () => {
     const [result] = journal.results
     result!.outcome = 'unavailable'
     await expect(reopened()).rejects.toThrow(corrupt)
+    result!.outcome = 'found'
+    await expect(reopened()).rejects.toThrow(corrupt)
     result!.outcome = 'empty'
+    await reopened()
     journal.results.pop()
     await expect(reopened()).rejects.toThrow(corrupt)
   })
