@@ -432,7 +432,10 @@ function onDeletedRecord(
   )
 }
 
-/** A step with its deletion marks as another set of deleted records gives them, only to show. */
+/**
+ * A step with its deletion marks as another set of deleted records gives them, only to show.
+ * TODO(#1659): a value or company part doesn't follow its template or company, which take it along.
+ */
 export function withDeletions(
   plan: EffectsPlan,
   states: readonly SupportedState[],
