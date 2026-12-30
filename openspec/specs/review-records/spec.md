@@ -38,6 +38,12 @@ A new record that an import round made SHALL show Exists and count as existing, 
 - **WHEN** Companies is opened
 - **THEN** neither is offered as the likely match, and the picker lists both with their IDs.
 
+#### Scenario: A company that fits has been renamed
+
+- **GIVEN** a proposal giving a Part's manufacturer as new “GCT”, a company read as “GCT” and read again as “Connector Works”, and another named “Global Connector Technology”
+- **WHEN** Companies is opened
+- **THEN** no likely match is offered.
+
 #### Scenario: A round made a new Part
 
 - **GIVEN** a batch whose first round made a new category and a new Part in it, and another new Part no round has made

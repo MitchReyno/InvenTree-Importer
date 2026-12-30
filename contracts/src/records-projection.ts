@@ -109,23 +109,25 @@ const containsWords = (outer: string[], inner: string[]) =>
   inner.length > 0 &&
   outer.some((_, start) => inner.every((word, offset) => outer[start + offset] === word))
 
-/**
- * An observed company a proposed name probably means, by an explicit rule: the same name, its
- * initials, or one name containing the other. Nothing else counts as likely, and neither does one of
- * several companies that fit the same rule.
- */
 type CompanyReference = Omit<Reference, 'model'> & { model: 'company' }
 
+/** A read of a company in a role, and whether it is the batch's latest read of that company. */
+type ReadCompany = { reference: CompanyReference; label: string; latest: boolean }
+
+/**
+ * An observed company a proposed name probably means, by an explicit rule: the same name, its
+ * initials, or one name containing the other. Nothing else counts as likely. The first rule any
+ * read fits decides, earlier names included, as in `companiesNamed`: it gives a company only when
+ * no other fits and its latest read still does.
+ */
 function likelyMatch(
   name: string,
-  candidates: { reference: CompanyReference; label: string }[],
+  candidates: ReadCompany[],
 ): { reference: CompanyReference; label: string; why: string } | null {
   const wanted = words(name)
   if (wanted.length === 0) {
     return null
   }
-  // One company can have been read more than once.
-  const latest = new Map(candidates.map((candidate) => [candidate.reference.pk, candidate]))
   const rules: [string, (label: string) => boolean][] = [
     ['It has the same name', (label) => words(label).join(' ') === wanted.join(' ')],
     [
@@ -149,16 +151,11 @@ function likelyMatch(
     ],
   ]
   for (const [why, matches] of rules) {
-    // A company read under an earlier name still has to be told apart, as in `companiesNamed`.
-    const fits = new Set(
-      candidates.flatMap(({ label, reference }) => (matches(label) ? [reference.pk] : [])),
-    )
-    if (fits.size > 1) {
-      return null
-    }
-    const found = [...fits].map((pk) => latest.get(pk)!)[0]
-    if (found && matches(found.label)) {
-      return { ...found, why }
+    const fits = candidates.filter(({ label }) => matches(label))
+    if (fits.length) {
+      const found = fits.find(({ latest }) => latest)
+      const only = new Set(fits.map(({ reference }) => reference.pk)).size === 1
+      return found && only ? { reference: found.reference, label: found.label, why } : null
     }
   }
   return null
@@ -1598,7 +1595,11 @@ export function projectRecords({
       .find((entry): entry is ProposedCatalogue => Boolean(entry.catalogue))
   }
 
-  const observedCompanies = (role: Role) =>
+  const latestReads = new Map(
+    capture.observations.flatMap((item) => (item.model === 'company' ? [[item.pk, item.id]] : [])),
+  )
+
+  const observedCompanies = (role: Role): ReadCompany[] =>
     capture.observations.flatMap((item) =>
       item.model === 'company' &&
       (item.mapping as { manufacturer?: boolean; supplier?: boolean } | undefined)?.[role]
@@ -1611,6 +1612,7 @@ export function projectRecords({
                 pk: item.pk,
               },
               label: item.label,
+              latest: latestReads.get(item.pk) === item.id,
             },
           ]
         : [],

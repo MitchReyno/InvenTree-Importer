@@ -1074,8 +1074,8 @@ test('names keep their identity in any script, and an empty match is no match', 
 })
 
 test('no likely match is offered when several companies fit the same rule', () => {
-  const company = (n: number, pk: string, label: string) =>
-    observation(n, 'company', pk, label, { kind: 'company', manufacturer: true, supplier: false })
+  const company = (n: number, pk: string, label: string, manufacturer = true) =>
+    observation(n, 'company', pk, label, { kind: 'company', manufacturer, supplier: !manufacturer })
   const likely = (...observations: ReturnType<typeof observation>[]) =>
     of(
       projectRecords({
@@ -1101,6 +1101,10 @@ test('no likely match is offered when several companies fit the same rule', () =
   const renamed = [company(921, '41', 'Yageo'), company(923, '41', 'Resistor Works')]
   assert.isNull(likely(...renamed, company(922, '42', 'YAGEO')))
   assert.isNull(likely(...renamed))
+  // Nor does its earlier name leave a looser fit looking like the only one.
+  assert.isNull(likely(...renamed, company(922, '42', 'Yageo Taiwan')))
+  // One that is no longer a manufacturer isn't offered as it was.
+  assert.isNull(likely(company(921, '41', 'Yageo'), company(923, '41', 'Yageo', false)))
 })
 
 test('a current proposal wins over a superseded one', () => {
