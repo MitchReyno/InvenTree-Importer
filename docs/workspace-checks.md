@@ -69,10 +69,10 @@ Obtain independent review of the exact head and wait for every selected check to
 
 A failed **Test speed** does not block a merge, but read its report first. If the change made the tests slow, fix them. Otherwise link the [known issue](KNOWN_ISSUES.md) that tracks the slow test on the PR, or file one. Do not rerun the test jobs just to turn it green.
 
-A failed coverage check is advisory. That means the **Coverage** job and the statuses Coveralls posts (`coverage/coveralls` and `Coveralls - <flag>`). It does not block a merge by itself, but read its report and judge the case.
+A failed coverage check is advisory. That means the **Coverage** job and the statuses Coveralls posts (`coverage/coveralls` and `Coveralls - <flag>`). It does not block a merge by itself, but read its report and judge the case. If it failed because it could not measure, say so instead of treating it as a pass.
 
 - **Address it** when it shows a real gap, such as new behaviour that no test runs, or a test that was deleted or weakened.
-- **Let the merge proceed** when it raises no significant concern, such as a small percentage drop because the total grew.
+- **Let the merge proceed** when it raises no significant concern, such as a small percentage drop at one level because the new lines are tested at another.
 
 Say on the PR, in a line, which it was and why. New logic still [ships with unit tests](../TESTING.md#what-a-change-ships), and the required checks, the review and who may merge stay the same.
 
