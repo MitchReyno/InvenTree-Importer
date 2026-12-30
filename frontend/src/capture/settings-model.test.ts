@@ -1,5 +1,11 @@
 import { EMPTY_CAPTURE } from '@invimport/contracts/testing'
-import { emptySettingsIntent, type CaptureSnapshotDto } from '@invimport/contracts'
+import {
+  CaptureBatchSettingsChange,
+  CaptureCompanyDraft,
+  CaptureLocationDraft,
+  emptySettingsIntent,
+  type CaptureSnapshotDto,
+} from '@invimport/contracts'
 import { IntakeRequestError } from '@invimport/contracts/client'
 import { describe, expect, it } from 'vitest'
 import { classifyFailure, failureMessage } from '#/operator/command-failure'
@@ -306,5 +312,188 @@ describe('the operator’s settings over a newer batch', () => {
 
   it('keeps all of them when the last save isn’t known', () => {
     expect(changedOver(mine, null, newer)).toBe(mine)
+  })
+})
+
+describe('two clients’ settings, for every pair of settings', () => {
+  const ids = {
+    company: '60000000-0000-4000-8000-000000000006',
+    location: '70000000-0000-4000-8000-000000000007',
+  }
+  type Fields = Record<string, unknown>
+
+  /** Every value a save can hold, by where it is, with the ones the operator and another set. */
+  const FIELDS: Record<string, [before: unknown, mine: unknown, theirs: unknown]> = {
+    title: ['Before', 'Mine', 'Theirs'],
+    default_location: [
+      { mode: 'draft', draft_id: ids.location },
+      { mode: 'clear' },
+      { mode: 'unknown' },
+    ],
+    'intent.supplier.absent': [false, true, true],
+    'intent.supplier.selection': [
+      { mode: 'draft', draft_id: ids.company },
+      { mode: 'unset' },
+      { mode: 'unset' },
+    ],
+    'intent.order.reference': [
+      { mode: 'auto' },
+      { mode: 'manual', value: 'M-1' },
+      { mode: 'manual', value: 'T-1' },
+    ],
+    'intent.order.purchase_date': [
+      { mode: 'auto' },
+      { mode: 'manual', value: '2026-11-02' },
+      { mode: 'manual', value: '2026-11-03' },
+    ],
+    'intent.shared_tags.manual': [['before'], ['mine'], ['theirs']],
+    'intent.shared_tags.auto': [false, true, true],
+    'intent.purchase_order.draft_id': [
+      '80000000-0000-4000-8000-000000000001',
+      '80000000-0000-4000-8000-000000000002',
+      '80000000-0000-4000-8000-000000000003',
+    ],
+    'intent.purchase_order.enabled': [true, false, false],
+    'intent.purchase_order.receiving': ['receive', 'link', 'link'],
+    'intent.purchase_order.missing_sku': ['link', 'ask', 'ask'],
+    'notes.batch': ['Before', 'Mine', 'Theirs'],
+    'notes.order': ['Before', 'Mine', 'Theirs'],
+    'location.name': ['Before', 'Mine', 'Theirs'],
+    'location.description': ['Before', 'Mine', 'Theirs'],
+    'location.parent': [null, place('1'), place('2')],
+    'company.name': ['Before', 'Mine', 'Theirs'],
+    'company.description': ['Before', 'Mine', 'Theirs'],
+    'company.also_manufacturer': [false, true, true],
+    'company.logo': [null, logo('1'), logo('2')],
+  }
+
+  function place(pk: string) {
+    return {
+      observation_id: `90000000-0000-4000-8000-00000000000${pk}`,
+      target_context_id: batch.target_context_id,
+      model: 'location',
+      pk,
+    }
+  }
+
+  function logo(n: string) {
+    return {
+      evidence_id: `a0000000-0000-4000-8000-00000000000${n}`,
+      version_id: `b0000000-0000-4000-8000-00000000000${n}`,
+    }
+  }
+
+  const at = (column: 0 | 1 | 2, ...paths: string[]): Fields =>
+    Object.fromEntries(
+      Object.entries(FIELDS).map(([path, values]) => [
+        path,
+        values[paths.includes(path) ? column : 0],
+      ]),
+    )
+
+  /** The fields under a path, as the object they make. */
+  function under(fields: Fields, prefix: string) {
+    const made: Fields = {}
+    for (const [path, value] of Object.entries(fields)) {
+      if (path.startsWith(prefix)) {
+        const keys = path.slice(prefix.length).split('.')
+        const last = keys.pop()!
+        const into = keys.reduce((at, key) => (at[key] ??= {}) as Fields, made)
+        into[last] = value
+      }
+    }
+    return made
+  }
+
+  function saved(fields: Fields) {
+    const location = fields.default_location as { mode: string; draft_id?: string }
+    return {
+      ...batch,
+      title: fields.title,
+      defaults: { location: location.mode === 'draft' ? { mode: 'inherit' } : location },
+      settings_intent: {
+        value: under(fields, 'intent.'),
+        default_location_draft: location.draft_id ?? null,
+      },
+      setting_notes: (['batch', 'order'] as const).map((scope) => ({
+        scope,
+        text: fields[`notes.${scope}`],
+      })),
+      reference_drafts: (['company', 'location'] as const).map((kind) => ({
+        draft_id: ids[kind],
+        kind,
+        value: under(fields, `${kind}.`),
+      })),
+    } as unknown as CaptureSnapshotDto
+  }
+
+  const payload = (fields: Fields) => settingsChange(settingsValues(saved(fields)), saved(fields))
+
+  // Half of each would be a choice or a record neither client made, so the operator's stay whole.
+  const RECORDS = [
+    ['company', ['intent.supplier.absent', 'intent.supplier.selection']],
+    ['location', ['default_location']],
+  ] as const
+
+  function wholeOf(mine: string, theirs: string): string[] {
+    const order = ['intent.purchase_order.draft_id', 'intent.purchase_order.enabled']
+    if (order.includes(mine) && order.includes(theirs)) {
+      return order
+    }
+    for (const [kind, choice] of RECORDS) {
+      const record = Object.keys(FIELDS).filter((path) => path.startsWith(`${kind}.`))
+
+      const chose = (path: string) => (choice as readonly string[]).includes(path)
+
+      const both = [mine, theirs].every((path) => chose(path) || record.includes(path))
+      if (!both) {
+        continue
+      }
+      if (chose(theirs)) {
+        // No supplier leaves the record chosen, so what was entered of it still applies.
+        return chose(mine) || theirs !== 'intent.supplier.absent' ? [...choice, ...record] : []
+      }
+      if ([mine, theirs].includes(`${kind}.name`)) {
+        return record
+      }
+    }
+    return []
+  }
+
+  const paths = Object.keys(FIELDS)
+
+  it('covers every value of the save', () => {
+    const leaves = (schema: { properties?: object }, prefix = ''): string[] =>
+      Object.entries(schema.properties ?? {}).flatMap(([key, value]) =>
+        value.properties ? leaves(value, `${prefix}${key}.`) : [`${prefix}${key}`],
+      )
+
+    // Stock defaults follow one by one, each with the value it was edited from.
+    const apart = ['kind', 'drafts', 'stock_defaults']
+    expect(
+      [
+        ...leaves(CaptureBatchSettingsChange).filter((path) => !apart.includes(path.split('.')[0])),
+        ...leaves(CaptureLocationDraft, 'location.'),
+        ...leaves(CaptureCompanyDraft, 'company.'),
+      ].sort(),
+    ).toEqual([...paths].sort())
+  })
+
+  it.each(paths)('keeps the operator’s %s beside any other the newer batch changed', (mine) => {
+    const before = saved(at(0))
+    const values = settingsValues(saved(at(1, mine)))
+    const sent = settingsChange(settingsValues(before), before)
+    for (const theirs of paths) {
+      const newer = saved(at(2, theirs))
+      const kept = settingsChange(changedOver(values, sent, newer), newer)
+      const whole = wholeOf(mine, theirs)
+      const expected = { ...at(2, theirs) }
+      for (const path of [mine, ...whole]) {
+        expected[path] = at(1, mine)[path]
+      }
+      // Null would be a save the contract refuses.
+      expect(kept, theirs).not.toBeNull()
+      expect(kept, theirs).toEqual(payload(expected))
+    }
   })
 })

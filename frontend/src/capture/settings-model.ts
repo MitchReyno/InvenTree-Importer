@@ -188,8 +188,8 @@ export function stockDefaultConflicts(
 }
 
 /**
- * The values with each default the operator left alone following one saved since, field and
- * base, or null when none was. A save then keeps it rather than undoing it.
+ * The values with each default the operator left alone, or changed alike, following one saved
+ * since, field and base, or null when none was. A save then keeps it rather than undoing it.
  */
 export function followedStockDefaults(
   values: SettingsValues,
@@ -199,9 +199,10 @@ export function followedStockDefaults(
   const stored = storedDefaults(values.stock)
   let next: SettingsValues | null = null
   for (const field of STOCK_DEFAULT_FIELDS) {
+    const alike = !('problem' in stored) && sameSelection(stored.defaults[field]!, saved[field])
     if (
       sameSelection(values.stockBase[field], saved[field]) ||
-      touchedDefault(values, field, stored)
+      (!alike && touchedDefault(values, field, stored))
     ) {
       continue
     }
@@ -422,20 +423,65 @@ type Choice = SettingsValues['defaultLocation'] | CaptureSettingsIntentDto['supp
 const draftOf = ({ drafts }: Settings, choice: Choice) =>
   (choice.mode === 'draft' && drafts.find((draft) => draft.draft_id === choice.draft_id)) || null
 
-function putDraft(into: Settings, draft: CaptureReferenceDraftDto | null) {
-  if (!draft) {
-    return
-  }
+function putDraft(into: Settings, draft: CaptureReferenceDraftDto) {
   // In its own place, since the queue takes another order of drafts for a change.
   const at = into.drafts.findIndex((item) => item.draft_id === draft.draft_id)
   into.drafts.splice(at < 0 ? into.drafts.length : at, 1, draft)
 }
 
-/** Each setting that changes on its own: what tells it apart, and how to carry it over. */
-const SETTINGS: {
+/**
+ * The operator's new record over the newer batch's: each field they left alone is the newer one,
+ * but only of the same name, so a description or logo never lands on another company or place.
+ */
+function draftOver(
+  own: CaptureReferenceDraftDto,
+  before: CaptureReferenceDraftDto | null,
+  newer: CaptureReferenceDraftDto | null,
+) {
+  if (!before || newer?.draft_id !== own.draft_id || newer.value.name !== own.value.name) {
+    return own
+  }
+  const was: Record<string, unknown> = before.value
+  const changed = Object.entries(own.value).filter(
+    ([key, value]) => canonical(value) !== canonical(was[key]),
+  )
+  return {
+    ...newer,
+    value: { ...newer.value, ...Object.fromEntries(changed) },
+  } as CaptureReferenceDraftDto
+}
+
+type Setting = {
   of: (from: Settings) => unknown
-  put: (into: Settings, from: Settings) => void
-}[] = [
+  put: (into: Settings, from: Settings, before: Settings) => void
+}
+
+/** A record chosen or described as new. The choice stays whole, as half of each is neither's. */
+const recordSetting = <C>(
+  choice: (from: Settings) => C,
+  selection: (choice: C) => Choice,
+  choose: (into: Settings, choice: C) => void,
+): Setting => {
+  const draft = (from: Settings) => draftOf(from, selection(choice(from)))
+
+  return {
+    of: (from) => [choice(from), draft(from)],
+    put(into, from, before) {
+      const own = draft(from)
+      const newer = draft(into)
+      const chosen = canonical(choice(from)) !== canonical(choice(before))
+      if (chosen || newer?.draft_id !== own?.draft_id) {
+        choose(into, choice(from))
+      }
+      if (own) {
+        putDraft(into, draftOver(own, draftOf(before, selection(choice(from))), newer))
+      }
+    },
+  }
+}
+
+/** Each setting that changes on its own: what tells it apart, and how to carry it over. */
+const SETTINGS: Setting[] = [
   { of: ({ title }) => title, put: (into, { title }) => Object.assign(into, { title }) },
   {
     of: ({ batchNote }) => noteText(batchNote),
@@ -445,20 +491,16 @@ const SETTINGS: {
     of: ({ orderNote }) => noteText(orderNote),
     put: (into, { orderNote }) => Object.assign(into, { orderNote }),
   },
-  {
-    of: (from) => [from.defaultLocation, draftOf(from, from.defaultLocation)],
-    put: (into, from) => {
-      into.defaultLocation = from.defaultLocation
-      putDraft(into, draftOf(from, from.defaultLocation))
-    },
-  },
-  {
-    of: (from) => [from.intent.supplier, draftOf(from, from.intent.supplier.selection)],
-    put: (into, from) => {
-      into.intent.supplier = from.intent.supplier
-      putDraft(into, draftOf(from, from.intent.supplier.selection))
-    },
-  },
+  recordSetting(
+    ({ defaultLocation }) => defaultLocation,
+    (location) => location,
+    (into, defaultLocation) => Object.assign(into, { defaultLocation }),
+  ),
+  recordSetting(
+    ({ intent }) => intent.supplier,
+    ({ selection }) => selection,
+    (into, supplier) => Object.assign(into.intent, { supplier }),
+  ),
   {
     of: ({ intent }) => intent.order.reference,
     put: (into, { intent }) =>
@@ -510,7 +552,7 @@ export function changedOver(
   }
   for (const { of, put } of SETTINGS) {
     if (canonical(of(values)) !== canonical(of(before))) {
-      put(next, values)
+      put(next, values, before)
     }
   }
   return { ...next, stock: values.stock, stockBase: values.stockBase }

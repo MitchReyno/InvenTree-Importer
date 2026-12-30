@@ -476,6 +476,48 @@ test('instructions read while another field is composed are shown once that ends
   expect(instructs).toEqual([expect.objectContaining({ text: 'Theirs!', revision: '6' })])
 })
 
+test('instructions typed and put back during a conflict aren’t saved over the newer ones', async () => {
+  const newer = { ...batch, revision: '5' }
+
+  const read = async () => newer
+
+  const { user, title, view } = setup({ read })
+  await user.type(title, ' A')
+  await idle()
+  await act(async () => saves[0].reject(new IntakeRequestError(412, 'revision_conflict')))
+  await settle()
+  await user.type(instructionsField(), 'x')
+  await user.clear(instructionsField())
+  await user.click(keepButton())
+  await settle()
+  view.rerender(<Host read={read} operatorReview={theirs('Theirs', '5')} />)
+  await act(async () => saves[1].resolve(nextSnapshot(newer, saves[1])))
+  await idle()
+  expect(instructs).toEqual([])
+  expect(instructionsField()).toHaveValue('Theirs')
+})
+
+test('instructions put back only after edits were kept once show the newer ones when kept again', async () => {
+  let newer = { ...batch, revision: '5' }
+
+  const read = async () => newer
+
+  const { user, title, view } = setup({ read })
+  await user.type(title, ' A')
+  await user.type(instructionsField(), 'x')
+  await keepOverNewer(user)
+  view.rerender(<Host read={read} operatorReview={theirs('Theirs', '5')} />)
+  expect(instructionsField()).toHaveValue('x')
+  await user.clear(instructionsField())
+  newer = { ...batch, revision: '6' }
+  await keepOverNewer(user, 1)
+  view.rerender(<Host read={read} operatorReview={{ ...theirs('Theirs', '5'), revision: '6' }} />)
+  await act(async () => saves[2].resolve(nextSnapshot(newer, saves[2])))
+  await idle()
+  expect(instructs).toEqual([])
+  expect(instructionsField()).toHaveValue('Theirs')
+})
+
 test('the operator’s own saves leave the instructions free to edit', async () => {
   const { user, title } = setup()
   await user.type(title, ' A')
@@ -1582,6 +1624,21 @@ test('a default the operator left alone follows one saved since, with no conflic
   expect(saves[2].change.stock_defaults).toMatchObject({
     currency: { mode: 'set', value: 'USD' },
     base: { currency: { mode: 'set', value: 'USD' } },
+  })
+})
+
+test('a default both clients set alike can be cleared after edits are kept', async () => {
+  const { user, panel } = setup({ read: async () => withCurrency('AUD', '5') })
+  const stock = within(panel).getByRole('group', { name: 'Stock defaults for every lot' })
+  const currency = within(stock).getByRole('textbox', { name: 'Currency' })
+  await user.type(currency, 'aud')
+  await keepOverNewer(user)
+  expect(saves).toHaveLength(1)
+  await user.clear(currency)
+  await idle()
+  expect(saves[1].change.stock_defaults).toMatchObject({
+    currency: { mode: 'unset' },
+    base: { currency: { mode: 'set', value: 'AUD' } },
   })
 })
 

@@ -303,8 +303,9 @@ export function BatchSettingsPanel({
       instructionsTouched.current = false
       setInstructions(text)
     }
-    // Only a new saved version (or the projection's first arrival) is adopted.
-  }, [composingText, instructionVersion, savedInstructions, queue])
+    // Only a new saved version (or the projection's first arrival) is adopted, or the one shown
+    // again once edits are kept over a newer batch.
+  }, [composingText, instructionVersion, savedInstructions, takenAt, queue])
 
   const instructionsRead =
     takenAt === undefined ||
@@ -589,9 +590,13 @@ export function BatchSettingsPanel({
       setValue('drafts', kept.drafts)
       // A default the operator changed that was saved since holds the draft until they choose.
       queueSettings(snapshot)
+      // The saved instructions are compared again, as a draft of them may be dropped below.
+      instructionsTaken.current = undefined
       setTakenAt(snapshot.revision)
       queue.rebase(snapshot.revision, {
         settings: settingsChange(settingsValues(snapshot), snapshot),
+        // Compared as last read, so instructions typed and put back aren't sent over newer ones.
+        ...(instructionLane && { instructions: queue.savedValue('instructions') }),
       })
     } catch {
       // Remain blocked; the alert stays visible with its recovery actions.

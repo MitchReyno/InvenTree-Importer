@@ -68,6 +68,8 @@ async function sequence(seed: number, seen: Record<string, number>) {
   }
   let revision = 1
   const typed: Partial<Record<Field, string>> = {}
+  // What a field held before the operator typed in it, until they keep it over another batch.
+  const opened: Partial<Record<Field, string>> = {}
   const shown = new Set<string>()
   let keptDraft = false
   let letters = 0
@@ -121,23 +123,35 @@ async function sequence(seed: number, seen: Record<string, number>) {
 
   let pending: Array<() => void> = []
   // `idempotent` in `intake-server/src/capture/capture.service.ts`: a known key gives its receipt.
-  const receipts = new Map<string, unknown>()
+  const receipts = new Map<string, { command: string; receipt: unknown }>()
 
   async function take<T>(
     key: string,
     expected: string,
     values: Partial<Record<Field, string>>,
-    receipt: () => T,
+    answer: () => T,
     /** What a known key gives: the receipt it retained, unless this reads it again. */
-    replayed = () => receipts.get(key) as T,
+    replayed = (receipt: T) => receipt,
   ) {
+    for (const name of FIELDS) {
+      if (values[name] !== undefined && values[name] !== opened[name]) {
+        delete opened[name]
+      }
+    }
     await new Promise<void>((resolve) => pending.push(resolve))
     const how = pick(['lands', 'lands', 'lands', 'lost', 'never sent'])
     trace.push(how)
     if (how === 'never sent') {
       throw new TypeError('Failed to fetch')
     }
-    const known = receipts.has(key)
+    const known = receipts.get(key)
+    const command = JSON.stringify([expected, values])
+    if (known && known.command !== command) {
+      // `idempotent` in `intake-server/src/db/authority.ts` refuses a key sent with another command.
+      faults.push(`a retry sent ${command}, not ${known.command}`)
+      throw new IntakeRequestError(409, 'payload_conflict')
+    }
+    const receipt = known ? replayed(known.receipt as T) : undefined
     if (!known) {
       // `lockCaptureForInputs` there.
       if (expected !== String(revision)) {
@@ -153,7 +167,7 @@ async function sequence(seed: number, seen: Record<string, number>) {
         faults.push(`instructions replaced unseen "${saved.instructions}"`)
       }
       write(values)
-      receipts.set(key, receipt())
+      receipts.set(key, { command, receipt: answer() })
     }
     if (how === 'lost') {
       throw new TypeError('Failed to fetch')
@@ -166,7 +180,7 @@ async function sequence(seed: number, seen: Record<string, number>) {
     if (values.instructions !== undefined) {
       keptDraft = false
     }
-    return known ? replayed() : (receipts.get(key) as T)
+    return receipt ?? (receipts.get(key)!.receipt as T)
   }
 
   let dirty = false
@@ -239,8 +253,23 @@ async function sequence(seed: number, seen: Record<string, number>) {
         return
       }
       letters += 1
+      if (typed[name] === undefined) {
+        opened[name] = input.value
+      }
       typed[name] = `${input.value}·${letters}`
       fireEvent.change(input, { target: { value: typed[name] } })
+    },
+    undo() {
+      const name = pick(FIELDS)
+      const input = field(name)
+      const before = opened[name]
+      if (composing || input.readOnly || typed[name] === undefined || before === undefined) {
+        return
+      }
+      trace.push(`${name} undone`)
+      delete typed[name]
+      delete opened[name]
+      fireEvent.change(input, { target: { value: before } })
     },
     compose() {
       composing = !composing
@@ -270,6 +299,7 @@ async function sequence(seed: number, seen: Record<string, number>) {
     keep() {
       if (press('Keep my edits and save them over the newer version')) {
         keptDraft = typed.instructions !== undefined
+        FIELDS.forEach((name) => delete opened[name])
       }
     },
     retry: () => void press('Retry the same save'),
@@ -325,7 +355,7 @@ test(
     }
     executed.report()
     if (fullCorpus()) {
-      expect(Object.keys(seen)).toHaveLength(11)
+      expect(Object.keys(seen)).toHaveLength(12)
     }
   },
 )
