@@ -67,7 +67,7 @@ A session publishes its stage's typed output, offered as `propose`. A Research s
 ## Image tools (`bench-intake-input/7`)
 
 The image tools run the media decoder's operations on a page preview of a photo the session may fetch, and return one image for the agent to look at.
-They grant no citation and record nothing. Each stage gets its own, as "Stage tool sets" lists them: Examine `inspect_region` and `match_logo`; Research `match_logo`; Images `inspect_region`, `preview_images` and `propose_images` (`tools/server.ts` registers them, the handlers check again).
+They grant no citation and record nothing. Each stage gets its own, as "Stage tool sets" lists them: Examine `inspect_region` and `match_logo`; Research `match_logo`; Images `inspect_region`, `preview_images` and `propose_images`.
 
 - **Operations** (`tools/image-tools.service.ts`): `inspect_region` is the decoder's `media-grid/1`, `match_logo` its `media-logo-match/1` and `preview_images` its `media-preview/1`, run in the pinned decoder image (`INTAKE_MEDIA_DECODER_IMAGE`), never launched by the worker itself: through the deployment's dispatcher when `INTAKE_MEDIA_DISPATCH_SOCKET` is set, or, when `pnpm dev` selects it (`INTAKE_MEDIA_LOCAL_DECODER_OWNER=shared`), with a slot from the host's shared local decoder owner, which the local media worker's decodes also use (`configuredImageOperations`).
   A worker without the image, or with neither, refuses them as `tool_unavailable`; a dispatcher busy for 20 s (`IMAGE_TOOL_BUSY_WAIT_MS`) is `capacity_reached`, try again.
@@ -78,7 +78,7 @@ They grant no citation and record nothing. Each stage gets its own, as "Stage to
 - **`propose_images`:** an Images session publishes `images/1` through the same checks as `propose` (lot, delivered and released citations, current reliance, removed sources), and only recipes on its lot's originals.
   Each crop is kept in `processing_proposal_image` (migration `0048`) and queued as an unmarked view render of its recipe `/2` in `processing_figure_render`, which the media worker renders with `render_view` and the light step.
   The Images step reads them (`processing/images-review.service.ts`).
-- **`keep_output`** (`tools/keep-output.service.ts`): keeps the lot's earlier output, whole or patched, through the same checks.
+- **`keep_output`** (`tools/keep-output.service.ts`): keeps an earlier output, whole or patched, through the same checks.
 - **VM relay** (`shared-vm/evidence/evidence-request.ts`, `evidence/stage-evidence.ts`): their replies get the evidence frame limit (12 MiB, or none with `INTAKE_VM_EVIDENCE_IMAGE=original`; see `frames.ts`) and are staged for the guest as files or inline (`stageToolImage`), each image matching its `images` entry; a reply with a `source` or a release id is refused, so nothing is released.
   Under `/4` the coordinator carries them end to end; deployment's `host-runner-media.compose.yaml` gives it the dispatcher's socket.
 - **Synthetic driver:** an Images session fetches its lot's first photo, previews it as one whole-page stock image and proposes it.
@@ -89,7 +89,7 @@ They grant no citation and record nothing. Each stage gets its own, as "Stage to
 
 - **Instructions** (migration `0044`): the profile row holds the base instructions shared by every stage (authority, never invent, precedence of human facts, questions and the ask picture guidance, working rules).
   Each stage's pack in `processing_stage_instructions` follows it in the system prompt. `processing/sessions/session-policy.ts` and `processing/stage-policy.service.ts` hold their digests, which the input seals and the claim checks.
-- **Opening:** the packs carry the lead's instructions, the ask guidance and the catalogue guidance, so an opening leaves those out. It keeps the brief, status-line, inbox and description-style lines, the per-session web and tag lines, and any step and group lines.
+- **Opening:** the packs carry the lead's instructions, the ask guidance and the catalogue guidance, so an opening leaves those out. It keeps the brief, status-line, inbox, description-style, web and tag lines, and any step and group lines.
 - **Guides** (`processing_stage_guide`, immutable): named sections per profile and stage, in order. `read_guide` (`tools/stage-reads.service.ts`, every session) lists a stage's sections with no argument and returns one by name.
   It checks each section's stored digest and the whole guide against the digest its profile records (`stageGuides` in `processing/stage-policy.service.ts`), so a section added later fails the call instead of being served; a section of another stage's guide is a correctable refusal.
   `synthetic-session/1` has one fixture section per stage.
