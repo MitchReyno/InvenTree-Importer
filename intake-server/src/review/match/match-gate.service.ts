@@ -44,6 +44,7 @@ import {
   insertMatchFindingPage,
   insertMatchValidation,
   selectMatchValidations,
+  selectSubjectListReads,
   type ListReadScope,
 } from './match-validations.repository.ts'
 import type { ManualConfig } from '#/review/authority.service.ts'
@@ -88,6 +89,29 @@ export async function matchStandings(
     }
   }
   return { standings, issues }
+}
+
+/**
+ * One preparation's list reads for one kind of subject, in each subject's order. It fails when one
+ * is altered or has no answer.
+ */
+export async function answeredReads(
+  client: PoolClient,
+  { batchId, commandId, subjectKind }: Omit<ListReadScope, 'subjectId'>,
+) {
+  const reads = await selectSubjectListReads(client, batchId, commandId, subjectKind)
+  for (const read of reads) {
+    if (read.outcome === null || read.outcome === 'unavailable') {
+      fail('retained_preparation_corrupt', 409)
+    }
+    verifyBytes(read.intentBytes, read.intentDigest)
+    verifyBytes(read.receiptBytes!, read.receiptDigest!)
+    const receipt = strictJson(read.receiptBytes!.toString('utf8')) as { outcome?: unknown }
+    if (receipt.outcome !== read.outcome) {
+      fail('retained_preparation_corrupt', 409)
+    }
+  }
+  return reads
 }
 
 /** The list reader with every read journalled; a list's own timeout is at most the time left. */

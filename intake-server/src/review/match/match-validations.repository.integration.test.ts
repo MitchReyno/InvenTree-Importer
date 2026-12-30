@@ -6,8 +6,8 @@ import { catalogueBatch } from '#test/support/catalogue-batch.ts'
 import {
   insertListReadIntent,
   insertListReadResult,
-  selectDraftListReads,
   selectListReadReceipts,
+  selectSubjectListReads,
 } from './match-validations.repository.ts'
 
 useSystemClock()
@@ -33,13 +33,13 @@ describe('one preparation’s journalled list reads', () => {
       await insertListReadIntent(client, intentId, scope, 1, Buffer.from('{"q":1}'))
       await insertListReadResult(client, intentId, { outcome: 'empty' }, Buffer.from('{"r":1}'))
       return [
-        await selectDraftListReads(client, batchId, commandId),
+        await selectSubjectListReads(client, batchId, commandId, 'catalogue_draft'),
         (await selectListReadReceipts(client, batchId, commandId)).rows,
       ] as const
     })
 
     assert.sameMembers(
-      [...new Set(drafts.map(({ draftId }) => draftId))],
+      [...new Set(drafts.map(({ subjectId }) => subjectId))],
       [ids.memory, ids.grade, ids.acme],
     )
     assert.isTrue(drafts.every(({ sequence }) => sequence > 0))

@@ -289,9 +289,13 @@ Blocking: as for task 1, and also a link saved without its template in the batch
 
 - **Round 22**, Codex gpt-6.3-astra on `1cc082536`: 1 blocking, in the shortened entry. It said a read isn't saved when no Part can use the record, but a company with neither role is saved. The entry names the two cases again.
 
+- **Round 23**, Codex gpt-6.3-astra on `6e8b95a8f`: nothing found. #1621 merged with main taken in and its diff unchanged.
+
 ## Open items
 
-- \#1616 (Introduced: already on main, but easier to reach once Research reads companies in): "Use Research's part" can fill in one of two companies with the same name when the page hasn't loaded the other. The operator still confirms it. Its fix is next after this change.
+The change is delivered by #1607 and #1621, which closed #1545. These stay open in their own issues:
+
+- \#1616 (Introduced: already on main, but easier to reach once Research reads companies in): "Use Research's part" can fill in one of two companies with the same name when the page hasn't loaded the other. The operator still confirms it. #1624 fixes it.
 - \#1633 (Introduced: already on main from #58, but easier to reach once Research reads a changed template again): preparation compares only one of two reads of a record that changed between them. Both Parts still use the same record.
 - \#1531 (Pre-existing): Records' company and template pickers list only what the batch has read. Left there.
 - \#1608 (Pre-existing): a proposal that cites a category or company the batch hasn't read is accepted, though Records doesn't use it.
