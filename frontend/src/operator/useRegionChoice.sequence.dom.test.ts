@@ -115,11 +115,24 @@ test('a move is only sent while nobody moved or marked its region since the choi
         rerender(page)
       }
 
-      /** The revision that last moved region one, or put a mark in its group. */
+      /** Whether the page shows this region as the same item as region one, or as one itself. */
+      const shownWithOne = (id: string) => {
+        const rootOf = (wanted: string) => {
+          const shown = page.regions.find((item) => item.id === wanted)
+          return shown && (shown.same_item_as ?? shown.id)
+        }
+
+        return rootOf(id) !== undefined && rootOf(id) === rootOf('one')
+      }
+
+      /**
+       * The revision that last moved region one, or marked a region the page shows in its group.
+       * A photo that is removed can hide the rest of the group from the page.
+       */
       let touchedAt = 0
       let chosen: { lot: string; at: number } | null = null
-      /** A photo or a member left the group, which may drop the choice and loses nothing if not. */
-      let groupShrank = false
+      /** The group changed in a way that may drop the choice, but need not. */
+      let mayDrop = false
 
       for (const each of steps) {
         switch (each.do) {
@@ -128,7 +141,7 @@ test('a move is only sent while nobody moved or marked its region since the choi
               read()
               act(() => result.current.choose(each.lot))
               chosen = { lot: each.lot, at: page.at }
-              groupShrank = false
+              mayDrop = false
             }
             break
           case 'read':
@@ -141,7 +154,7 @@ test('a move is only sent while nobody moved or marked its region since the choi
               if (each.id === 'one') {
                 touchedAt = server.revision()
               } else if (grouped) {
-                groupShrank = true
+                mayDrop = true
               }
             }
             break
@@ -149,20 +162,18 @@ test('a move is only sent while nobody moved or marked its region since the choi
             if (!server.get(each.id).photoRemoved && !server.get(each.as).photoRemoved) {
               const left = server.groupOf('one').some((item) => item.id === each.id)
               const marked = server.mark(each.id, each.as)
-              // The page can't know a region whose photo was back only between two of its reads.
-              const known = page.regions.some((item) => item.id === each.as)
               const joined = marked && server.groupOf('one').some((item) => item.id === each.id)
-              if (joined && known) {
+              if (joined && (shownWithOne(each.id) || shownWithOne(each.as))) {
                 touchedAt = server.revision()
-              } else if (marked && left) {
-                groupShrank = true
+              } else if (joined || (marked && left)) {
+                mayDrop = true
               }
             }
             break
           case 'remove-photo':
           case 'restore-photo':
             server.get(each.id).photoRemoved = each.do === 'remove-photo'
-            groupShrank = true
+            mayDrop = true
             break
           case 'send': {
             const value = result.current.value
@@ -192,7 +203,7 @@ test('a move is only sent while nobody moved or marked its region since the choi
         }
 
         // Nothing about the region changed, so the operator's choice is still there.
-        if (chosen && chosen.at >= touchedAt && !groupShrank) {
+        if (chosen && chosen.at >= touchedAt && !mayDrop) {
           expect(result.current.value).toBe(chosen.lot)
         }
         if (!chosen) {
