@@ -65,6 +65,7 @@ import {
   usedValues,
   leftOutOfConfirmAll,
 } from './records-outcomes.ts'
+import { keptOutputs, withKeptOutputs } from './records-kept.ts'
 import { inInvenTree, madeRecords, type MadeRecord } from './records-made.ts'
 import {
   RECORD_TYPES,
@@ -1994,6 +1995,7 @@ export function projectRecords({
     })
   }
 
+  const kept = keptOutputs(processing)
   const order = new Map<string, number>(RECORD_TYPES.map((type, index) => [type, index]))
   records.sort(
     (left, right) =>
@@ -2014,6 +2016,6 @@ export function projectRecords({
           .length,
       }
     }),
-    records,
+    records: records.map((item) => withKeptOutputs(item, kept)),
   }
 }

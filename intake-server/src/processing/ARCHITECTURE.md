@@ -102,8 +102,8 @@ Session proposals and questions are retained in `processing_message` as `bench-i
 
 A lot stays in its Research and Images sessions while its identity changes (`identity-notices.service.ts`). `identityPinCurrent` decides whether a session may publish, ask or flag about it. `lotMayRun` and `lotMayRunSql` decide if it may run; change both.
 
-- **Hold:** when the identity stops being current, the group gets one `identity_hold`. Paths that stop one call `holdStoppedLots` or `requestSearch` after its last write.
-- **Decision:** when the lot can go on, its job gets what to decide, in a `match` item (new revision) or `identity_decision` (same one).
+- **Hold:** when the identity stops being current, the group gets `identity_hold`. Paths that stop one call `holdStoppedLots` or `requestSearch` after its last write.
+- **Decision:** when the lot can go on, its job gets what to decide in `match` (new revision) or `identity_decision` (same). `processing_proposal_kept` records outputs kept.
 - **Answering a hold:** a decision answers a `search` hold up to its generation, but only an earlier `stale` one: a search in flight settles the stale identity.
 - **Questions:** only the attempt that asked can close one (`question-closures.service.ts`). Lock capture, job, attempt, then question.
 

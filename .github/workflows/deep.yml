@@ -156,6 +156,8 @@ jobs:
             kind: integration
           - file: src/processing/facts-identity-sequence.integration.test.ts
             kind: integration
+          - file: src/processing/stale-lots-sequence.integration.test.ts
+            kind: integration
           - file: src/agents/catalogue-lookup/serve.service.sequence.integration.test.ts
             kind: integration
           - file: src/agents/raw-output/storage.service.connection.integration.test.ts

@@ -1,5 +1,6 @@
 import type { PoolClient } from 'pg'
 import type { StaleReason } from '#/processing/model.ts'
+import { lotOutputsSql } from './kept-outputs.repository.ts'
 
 /** A lot a group session holds, with the job and input of its part in the group. */
 export interface HeldLot {
@@ -37,21 +38,10 @@ export function selectHeldLots(client: PoolClient, where: { batchId: string } | 
  */
 export function selectOutputsToDecide(client: PoolClient, jobId: string, lotId: string) {
   return client.query<{ id: string; kind: string; reason: StaleReason }>(
-    `WITH outputs AS (
-       SELECT p.id, convert_from(p.value_bytes,'UTF8')::jsonb->>'schema_version' AS kind,
-         a.number, msg.sequence, COALESCE(st.reason,'source_superseded') AS reason,
-         pm.outcome_revision=m.outcome_revision AND pm.identity_revision=m.identity_revision
-           AND st.proposal_id IS NULL AS holds
-       FROM public.processing_proposal_match pm
-       JOIN public.processing_match m ON m.lot_id=pm.lot_id
-       JOIN public.processing_proposal p ON p.id=pm.proposal_id
-       JOIN public.processing_attempt a ON a.id=p.attempt_id
-       JOIN public.processing_message msg ON msg.id=p.message_id
-       LEFT JOIN public.processing_proposal_stale st ON st.proposal_id=p.id
-       WHERE pm.lot_id=$2 AND public.processing_proposal_job(p.id)=$1::uuid)
+    `WITH outputs AS (${lotOutputsSql('$1', '$2')})
      SELECT DISTINCT ON (o.kind) o.id, o.kind, o.reason FROM outputs o
      WHERE NOT EXISTS (SELECT 1 FROM outputs held WHERE held.kind=o.kind AND held.holds)
-     ORDER BY o.kind, o.number DESC, o.sequence DESC, o.id DESC`,
+     ORDER BY o.kind, o.published DESC`,
     [jobId, lotId],
   )
 }

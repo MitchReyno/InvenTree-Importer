@@ -121,6 +121,23 @@ describe('read-level', () => {
     })
   })
 
+  test('a level before kept outputs gets the output without what it was kept from', () => {
+    const output = { id: 'k', value: { schema_version: 'research/1' } }
+    const kept = { ...output, kept_from: 'p', kept_under: '4', patched_fields: ['name'] }
+    assert.deepEqual(forReadLevel(at('29'), { proposals: [kept] }), { proposals: [kept] })
+    assert.deepEqual(forReadLevel(at('28'), { proposals: [kept] }) as unknown, {
+      proposals: [output],
+    })
+  })
+
+  test('a level before kept outputs gets a record without the ones its values come from', () => {
+    const record = { key: 'part:1', kept_outputs: [{ proposal_id: 'k', kept_from: 'p' }] }
+    assert.deepEqual(forReadLevel(at('29'), { records: [record] }), { records: [record] })
+    assert.deepEqual(forReadLevel(at('28'), { records: [record] }) as unknown, {
+      records: [{ key: 'part:1' }],
+    })
+  })
+
   test('a level before the answers of an unknown effect gets none, nor their conflicts', () => {
     const sent = { certainty: 'none', remote_pks: ['42'] }
     const effects = [

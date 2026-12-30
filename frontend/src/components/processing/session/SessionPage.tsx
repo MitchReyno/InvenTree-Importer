@@ -138,6 +138,10 @@ export function SessionPage(props: Props) {
       setFilter('all')
       setReveal(entryId)
     },
+    outputEntry: (proposalId: string) =>
+      entries.find(
+        ({ details }) => details.kind === 'proposal' && details.proposal_id === proposalId,
+      )?.id,
   }
   const stepLabel = STEP_LABEL[step] ?? 'Processing'
   const current = session.attempts.find((attempt) => attempt.id === session.current_attempt_id)

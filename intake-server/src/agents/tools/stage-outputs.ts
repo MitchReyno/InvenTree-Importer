@@ -92,7 +92,7 @@ export function suggestedTagsRefusal(
   if (!autoTags || !automationRequested(manifest)) {
     return new ToolRefusal(
       'validation_failed',
-      'This batch isn’t set to have tags suggested. Publish the same output without tags.',
+      'This batch isn’t set to have tags suggested. Publish the same output without tags; when keeping one, remove them with a patch.',
       fieldIssues(['tags'], 'Leave tags out.'),
     )
   }
