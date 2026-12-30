@@ -260,16 +260,20 @@ export async function settleFailedGroup(
  * and an unread notice has no session to go to: the lot's next one reads it first. The lot is
  * Failed on this attempt instead, until Start fresh, when a session can't take its inputs (`fits`)
  * or its group before this one failed too, finished or not. So notices to a lot whose sessions
- * keep failing never start sessions without end.
+ * keep failing never start sessions without end. A new Match outcome starts it whatever failed
+ * before (`unlimited`), as Match itself would.
  */
 export async function restartFinishedLot(
   client: PoolClient,
   config: ProcessingConfig,
   attemptId: string,
   member: FailedMember,
-  { fits }: { fits: boolean },
+  { fits, unlimited = false }: { fits: boolean; unlimited?: boolean },
 ) {
-  if (!fits || (await previousGroupFailed(client, member.jobId, attemptId, { finished: true }))) {
+  const atLimit = async () =>
+    !unlimited && (await previousGroupFailed(client, member.jobId, attemptId, { finished: true }))
+
+  if (!fits || (await atLimit())) {
     await updateFinishedJobFailed(client, member.jobId, attemptId, 'failed')
     return
   }

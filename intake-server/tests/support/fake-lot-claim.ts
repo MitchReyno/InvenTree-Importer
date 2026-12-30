@@ -1,4 +1,9 @@
-import type { MatchIdentityDto, MatchOutcomeDto, MatchPartCandidateDto } from '@invimport/contracts'
+import type {
+  MatchBindingDto,
+  MatchIdentityDto,
+  MatchOutcomeDto,
+  MatchPartCandidateDto,
+} from '@invimport/contracts'
 import { canonicalRecord } from '@invimport/contracts/json'
 import { examineIdentity } from '@invimport/contracts/testing'
 import type { Route } from '@invimport/test-kit/fake-pool'
@@ -10,11 +15,12 @@ import {
 } from '#/processing/lot-claim.service.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { sha256 } from '#/digest.ts'
+import { manualClock } from './clocks.ts'
 import { matchResult, UNBOUND } from './match-results.ts'
 import { outcomeState, outcomeWaits } from '#/processing/match/settle.service.ts'
 import { decisionModes, outcomeRecord, type MatchResult } from '#/processing/match/outcome.ts'
 import { BATCH, GROUP, LOTS, membership } from './fake-lot-group.ts'
-import { fakeLotWork, KEYS, outcomeRow, PROFILE } from './fake-lot-work.ts'
+import { fakeLotWork, KEYS, lotInput, outcomeRow, PROFILE, SEALED } from './fake-lot-work.ts'
 import {
   FAKE_BINDING,
   FAKE_STREAM,
@@ -89,6 +95,8 @@ export function fakeLotClaim({
     /** How long each lot has waited, by its job. */
     waited: new Map<unknown, number>(),
     slots: 1,
+    /** How many groups a pass has slots for. */
+    perPass: Infinity,
     /** Examine's identities that went stale. */
     stale: [] as unknown[],
     /** Jobs with an unread notice that would wake a session. */
@@ -180,6 +188,7 @@ export function fakeLotClaim({
                   {
                     job_id: job,
                     batch_id: BATCH,
+                    stream_id: FAKE_STREAM,
                     lot_id: lot,
                     stage: 'research',
                     attempt_id,
@@ -188,6 +197,14 @@ export function fakeLotClaim({
                 ]
               : []
           }),
+      },
+      // `streamHeads`
+      {
+        match: 'SELECT id, head::text AS head, now()::text AS at',
+        reply: ([ids]) =>
+          (ids as unknown[])
+            .flatMap((id) => work.find('ui_stream', { id }))
+            .map((row) => ({ ...row, at: 'now' })),
       },
       // `selectInputManifest`
       {
@@ -400,11 +417,21 @@ export function fakeLotClaim({
     // Last, since they answer any other read of the capture tables with nothing
     fallback: media.reads,
   })
+  /** The lot's earlier input, as sealed while Capture bound the lot this way. */
+  const sealUnder = (lot: unknown, binding: MatchBindingDto) => {
+    const { input } = LOTS.find((known) => known.lot === lot)!
+    const { bytes, digest } = lotInput(String(lot), undefined, { ...SEALED, binding })
+    Object.assign(work.find('processing_input', { id: input })[0]!, {
+      manifest_bytes: bytes,
+      manifest_digest: digest,
+    })
+  }
   for (const row of work.tables.processing_match!) {
     const part = batch.lotParts?.[String(row.lot_id)]
     if (part) {
       // The media batch's lots are all the operator's
       row.binding = { ...UNBOUND, operator: true, part_subject_id: part }
+      sealUnder(row.lot_id, row.binding as MatchBindingDto)
     }
     row.identity_bytes = Buffer.from(canonicalRecord(IDENTITY))
   }
@@ -423,15 +450,19 @@ export function fakeLotClaim({
     channelSecret: 'c'.repeat(32),
     profileId: PROFILE,
   } as ProcessingConfig
-  const runs = lotClaimRuns()
+  const time = manualClock()
+  const runs = lotClaimRuns(time.clock)
+  let made = 0
   const pacing: LotClaimPacing = {
     quietMs: 20_000,
     maxWaitMs: 60_000,
-    slotsToSpare: async () => state.slots,
+    slotsToSpare: async () => (groups().length - made < state.perPass ? state.slots : 0),
   }
   /** One pass, with how many groups it made. */
-  const claim = (change: Partial<ProcessingConfig> = {}) =>
-    claimLotGroups(work.pool, { ...config, ...change }, runs, pacing)
+  const claim = (change: Partial<ProcessingConfig> = {}) => {
+    made = groups().length
+    return claimLotGroups(work.pool, { ...config, ...change }, runs, pacing)
+  }
   /** The groups made since, each with its lots' sealed inputs in order. */
   const groups = () =>
     work.tables
@@ -508,5 +539,17 @@ export function fakeLotClaim({
     Object.assign(search!, searchRow(lot, identity))
   }
   const states = () => LOTS.map(({ job }) => work.job(job)!.state)
-  return { ...work, claim, conclude, config, examine, groups, searchAgain, state, states }
+  return {
+    ...work,
+    claim,
+    conclude,
+    config,
+    examine,
+    groups,
+    sealUnder,
+    searchAgain,
+    state,
+    states,
+    time,
+  }
 }

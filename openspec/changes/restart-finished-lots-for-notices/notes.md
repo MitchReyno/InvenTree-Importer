@@ -54,7 +54,7 @@
 - **Fixed (Introduced, tests only):** the drop notice named an amendment that was never merged, which Match wouldn't send. The tests now have the operator confirm the quantity they already gave, which tells Research and leaves its output in force. The sequence compared acknowledgements with the unread list and now uses the items the read returned. A 30-case run then failed on a wrong expectation of its own: output that goes out of force after a pass has looked for such lots is left for the next pass.
 - **Corrected:** earlier notes cited #454 for a lot that fails unlisted. That issue is about a cancelled lot's answered questions, so this one now has its own, [#1644](https://github.com/MitchReyno/InvenTree-Importer/issues/1644) (Pre-existing).
 - **How a lot can fail for its size with no attempt** (search: `git grep "endQueuedLot(\|endUnclaimedLot("`; only the claim passes `failed`, after `claimable` or after `sealGroup`):
-  - A finished lot already too large when its notice would queue it: covered. It is Failed on its attempt and never queued.
+  - A finished lot already too large when its notice would queue it: covered. It is Failed on its attempt and never queued. Round 4 found that this missed a lot that couldn't be sealed at that moment, which is now covered too (see round 4).
   - A lot that fits alone but not with its group's lot IDs: covered, it goes alone (#1266).
   - Lots whose combined media is over the limit: not a failure, before or now. The first goes alone.
   - A lot edited past the input or media limit after it was queued, whatever queued it, a notice included: #1644.
@@ -63,3 +63,20 @@
   - Both reasons for sealing one lot alone now share one path (search: `git grep "sealGroup("`), so both obey the quiet period and both release the group's locks first.
   - Readers of a sealed group (search: `git grep "createLotGroupAttempt("`): it takes the lots, media and inputs from the same seal, so none is left from the refused group.
   - What was tried: the refused lot first and last in its group; one character more, which fails it alone; a full group during the quiet period, where the lot waits rather than going early. Removing the second seal fails the unit test.
+
+**Round 4 (`9071c28c7`):**
+
+- **Fixed (Introduced):** the size check answered "fits" when it couldn't seal the lot at all, because its Part had a selected attachment or no provider was on. The lot was queued, lost its attempt, and failed unlisted later if it was already too large. The coordinator chose the rule in DA-5: a lot gives up its attempt only in the transaction that sealed its input and found it fits. A lot whose Part has a selected attachment therefore keeps its out-of-date output until that is cleared.
+- **Fixed (Introduced):** a newer lot refused for its group went alone ahead of the oldest, which a steady run of such lots could keep waiting. The oldest is now in every group sealed (DA-6).
+- **Fixed (Introduced, tests only):** the sequence compared notices only within a step, so one lost while the pass restarted a lot went unseen. It now keeps every notice until a session acknowledges it.
+- **The rule tested directly:** three rounds had found lots that failed unlisted. After every step the sequence now asserts that Processing lists the lot, unless it was or became too large while queued (#1644). An attachment, a photo that isn't decoded yet and an oversized note are generated events.
+- **No provider on:** the settings page refuses to turn the last provider off (`checkAgentSettingsPage`), so this is only possible before the first save. A unit test covers it. The sequence uses the undecoded photo as its second reason.
+- **Found by the larger seed search, and fixed (Introduced):** an identity that arrived while a photo was being decoded, on a lot already too large. Match gave the lot a new outcome but couldn't queue it, the pass then marked it Failed for its size, and Start fresh refused it for good as work of an earlier outcome. Such a lot now stays Done until it fits, and is then queued whatever failed before, as Match would have done. A lot queued or already Failed when the identity arrives is Pre-existing: [#1652](https://github.com/MitchReyno/InvenTree-Importer/issues/1652). Processing's Start queues it, which the sequence checks.
+- **Impact check before round 5:**
+  - Callers that queue or fail a finished lot (search: `git grep "restartFinishedLot("`): one, after the seal, in the same transaction.
+  - Readers of `fitsSession` (search: `git grep "fitsSession("`): one, which handles all three answers.
+  - Every write that can make a lot sealable appends to its batch's stream: Capture and media edits, `media_prepared`, and Match's writes (search: `git grep "appendEvent(" intake-server/src`). Agent settings have their own revision. A search in another batch that releases this lot's hold ends in this lot's own Match write. The 10 minute look covers anything missed.
+  - The heads and settings are read before the look, so a change during it is seen as a change by a later pass. A lot no longer noticed is forgotten. A look that throws isn't recorded, and is retried and logged as before.
+  - `claimGroup` always keeps the oldest lot, so each new seal has fewer lots and the loop ends.
+  - 30 random orders of the sequence pass. Undoing the three answers, the record of looks, the new outcome rule, its exception to the limit or the oldest lot's place each fails a unit test.
+  - What was tried: an attachment and an undecoded photo, each on a lot that fits and on one already too large; a change made during a pass; a change twice within 20 seconds; two lots too large for their group behind a small oldest one, and one of them as the oldest.

@@ -8,9 +8,13 @@ A lot whose identity is changed after the claim by anyone but the group's own se
 
 A lot that a failed session had finished SHALL read as Done and keep its output. An output is in force while it isn't stale and the lot still has the Match outcome and identity it was published under. Once the lot has no output in force from that session, and has an unread notice that would wake a session, whether it came before, during or after the failure, the system SHALL queue the lot's stage again when Match lets it start, and its next session SHALL be given every unread notice. A notice that would wake no session yet, such as a value notice still settling or one sent as context, SHALL NOT queue it by itself.
 
+The system SHALL take such a lot from its last session's attempt only in the transaction that sealed its input and found that one session can take it. While its input can't be sealed, for example because its Part has a selected attachment or a photo is still being decoded, the lot SHALL stay Done with its out-of-date output, and the notice SHALL wait. The system SHALL look at the lot again within 30 seconds of a change to its batch or to the agent settings, and otherwise at least every 15 minutes, and SHALL NOT seal its input again in between.
+
 While such a lot's output is in force, a notice SHALL NOT queue it, and the output SHALL stay visible. The notice SHALL wait, and SHALL be given to the lot's next session, whatever starts it.
 
-Restarting SHALL be limited. When the failed session had finished the lot, and the lot's group before that failed too, with no Start fresh since, a notice that would queue the lot SHALL leave it Failed instead, whether or not the earlier group had finished it. A session started for a notice that fails before finishing the lot SHALL still get the one retry any unfinished lot gets. A lot whose photos and notes are over what one session can take when the notice would queue it SHALL be marked Failed without being queued. In both cases the lot SHALL keep its last session's attempt, Start fresh SHALL be available once nothing else prevents it, and a session started that way SHALL be given the notice.
+When Match gave such a lot another outcome while its input couldn't be sealed, and so didn't queue it, the system SHALL queue it once its input fits, whatever failed before, and SHALL leave it Done until then.
+
+Otherwise restarting SHALL be limited. When the failed session had finished the lot, and the lot's group before that failed too, with no Start fresh since, a notice that would queue the lot SHALL leave it Failed instead, whether or not the earlier group had finished it. A session started for a notice that fails before finishing the lot SHALL still get the one retry any unfinished lot gets. A lot whose input can be sealed, but whose photos and notes are over what one session can take when the notice would queue it, SHALL be marked Failed without being queued. In both cases the lot SHALL keep its last session's attempt, Start fresh SHALL be available once nothing else prevents it, and a session started that way SHALL be given the notice.
 
 #### Scenario: Amendment releases one Images lot
 
@@ -73,6 +77,13 @@ Restarting SHALL be limited. When the failed session had finished the lot, and t
 - **GIVEN** a lot left Done by a session that finished it and then failed, whose notes have since grown past the size limit of one session's input
 - **WHEN** the operator corrects a count that its output relied on
 - **THEN** no session starts and the lot shows as Failed, with Start fresh once its input fits again.
+
+#### Scenario: The lot can't be sealed yet
+
+- **GIVEN** a lot left Done by a session that finished it and then failed, whose Part has a selected attachment
+- **WHEN** the operator corrects a count that its output relied on
+- **THEN** the lot stays Done with its out-of-date output, and Start fresh is refused because of the attachment
+- **AND** once the operator clears the attachment, the lot is queued again, or shows as Failed if its photos and notes no longer fit a session.
 
 #### Scenario: A new identity after the failure
 

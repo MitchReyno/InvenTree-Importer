@@ -1,7 +1,8 @@
 /** A batch's Research jobs in the claim's queue: reading them, queueing one again, ageing its wait, giving its lot photos, claiming. */
 
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { assert } from 'vitest'
+import { appendEvent } from '#/db/authority.ts'
 import { transaction } from '#/db/database.ts'
 import {
   claimLotGroups,
@@ -87,6 +88,54 @@ export async function seedNotedPhotos(
 }
 
 /**
+ * A photo as its upload leaves it, not decoded and linked to nothing. `decoded` settles it as the
+ * media worker does (`src/media/worker.service.ts`), event included.
+ */
+export async function seedUndecodedPhoto(fixture: Fixture, batchId: string) {
+  const { pool } = fixture.db
+  const ids = { evidence: randomUUID(), version: randomUUID(), decode: randomUUID() }
+  const digest = createHash('sha256').update(ids.version).digest()
+  const { actor } = fixture.identity
+  await pool.query('INSERT INTO media_blob(digest,byte_size) VALUES($1,64)', [digest])
+  await pool.query(
+    "INSERT INTO media_evidence(id,batch_id,label,actor_id) VALUES($1,$2,'Photo',$3)",
+    [ids.evidence, batchId, actor],
+  )
+  await pool.query(
+    `INSERT INTO media_version(id,batch_id,evidence_id,kind,blob_digest,media_type,actor_id)
+     VALUES($1,$2,$3,'original',$4,'image/png',$5)`,
+    [ids.version, batchId, ids.evidence, digest, actor],
+  )
+  await pool.query(
+    "INSERT INTO media_decode_command(id,batch_id,version_id,build) VALUES($1,$2,$3,'observation-fixture/1')",
+    [ids.decode, batchId, ids.version],
+  )
+  const decoded = () =>
+    transaction(pool, async (client) => {
+      await client.query(
+        `INSERT INTO media_decode_result(command_id,state,decoder_build)
+         VALUES($1,'ready','observation-fixture/1')`,
+        [ids.decode],
+      )
+      await client.query(
+        `INSERT INTO media_preview(id,batch_id,version_id,command_id,page,width,height,blob_digest)
+         VALUES($1,$2,$3,$4,1,10,10,$5)`,
+        [randomUUID(), batchId, ids.version, ids.decode, digest],
+      )
+      const { rows } = await client.query<{ stream_id: string }>(
+        'SELECT stream_id FROM capture_batch WHERE id=$1',
+        [batchId],
+      )
+      await appendEvent(client, rows[0].stream_id, 'media_prepared', {
+        batch_id: batchId,
+        version_id: ids.version,
+        state: 'ready',
+      })
+    })
+  return { evidence: ids.evidence, decoded }
+}
+
+/**
  * One claim pass, returning how many groups it sealed. The worker logs a pair that fails and goes
  * on, which looks the same as one that waits, so here the failure is thrown.
  */
@@ -99,6 +148,7 @@ export function claimPass(fixture: Fixture, pacing: LotClaimPacing) {
     fixture.writer.pool,
     fixture.config,
     {
+      looks: runs.looks,
       settle: { ...runs.settle, failed },
       claim: { ...runs.claim, failed },
       restart: { ...runs.restart, failed },

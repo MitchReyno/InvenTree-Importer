@@ -55,7 +55,9 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [x] 1.6 Check that a lot fits a session before queueing it, and mark it Failed on its attempt when it doesn't.
 
-- [x] 1.7 Claim a lot alone when only its group's lot IDs put its input over the limit (#1266).
+- [x] 1.7 Claim a lot alone when only its group's lot IDs put its input over the limit (#1266), once it is the oldest.
+
+- [x] 1.8 Leave a finished lot Done on its attempt while its input can't be sealed, look at it again only when something may have changed, and check in the sequence that no step hides a lot or loses a notice.
 
 ## 2. Sync specs and archive
 

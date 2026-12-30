@@ -159,12 +159,13 @@ export function selectNoticedFinishedLots(
     queryDatabase(client).execute<{
       job_id: string
       batch_id: string
+      stream_id: string
       lot_id: string
       stage: LotGroupStage
       attempt_id: string
       input_id: string
     }>(
-      sql`SELECT j.id AS job_id, j.batch_id, j.subject_id AS lot_id, j.stage, a.id AS attempt_id,
+      sql`SELECT j.id AS job_id, j.batch_id, b.stream_id, j.subject_id AS lot_id, j.stage, a.id AS attempt_id,
        m.input_id
      FROM public.processing_job j
      JOIN public.processing_attempt a ON a.id=j.current_attempt_id

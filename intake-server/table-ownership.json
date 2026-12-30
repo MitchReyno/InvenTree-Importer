@@ -618,7 +618,7 @@
         {
           "file": "src/processing/attempts/attempts.repository.ts",
           "function": "selectNoticedFinishedLots",
-          "fingerprint": "2b0437607e1810f2",
+          "fingerprint": "5e2336a2fe1489dd",
           "count": 1
         }
       ]
@@ -1455,7 +1455,7 @@
         {
           "file": "src/processing/attempts/attempts.repository.ts",
           "function": "selectNoticedFinishedLots",
-          "fingerprint": "2b0437607e1810f2",
+          "fingerprint": "5e2336a2fe1489dd",
           "count": 1
         },
         {
@@ -2584,7 +2584,7 @@
     },
     {
       "file": "src/processing/attempts/attempts.repository.ts",
-      "fingerprint": "2b0437607e1810f2",
+      "fingerprint": "5e2336a2fe1489dd",
       "count": 1,
       "access": "read",
       "tables": {
