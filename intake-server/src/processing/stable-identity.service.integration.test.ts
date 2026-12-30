@@ -13,7 +13,14 @@ import { replaceSession } from './sessions/session-replacement.service.ts'
 import { startFreshEligibility } from './start-fresh-eligibility.service.ts'
 import { queueSessionResume, runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { staleReason } from '#test/support/relied-values.ts'
-import { researchOutput, result, tools } from '#test/support/stage-outputs.ts'
+import {
+  acknowledgeInbox,
+  heldLots,
+  researchOutput,
+  result,
+  revisions,
+  tools,
+} from '#test/support/stage-outputs.ts'
 import { running, inputOf } from '#test/support/stage-sessions.ts'
 
 useSystemClock()
@@ -100,14 +107,16 @@ describe('a stable identity and its successors', () => {
     )
   })
 
-  test('an identity saying the same with other evidence keeps its revision and outcome, and its stages start again from it', async (t) => {
+  test('an identity saying the same with other evidence keeps its revision and outcome, and a finished stage decides on its output', async (t) => {
     const { batch, lotId, identity, naming, before } = await named(t)
-    const research = (await batch.successors(lotId)).find((row) => row.stage === 'research')!
+    const [images, research] = await batch.successors(lotId)
+    // Research finished on the identity this one replaces, which it was given while it worked.
+    const token = await acknowledgeInbox(batch, research.attempt_id)
     const { manifest } = await inputOf(batch.fixture, research.attempt_id)
-    // Research finished on the identity this one replaces.
-    const token = await running(batch.fixture, research.attempt_id)
     const found = await result(
-      tools(batch).propose(token, { proposal: researchOutput(lotId, manifest, {}) }),
+      tools(batch).propose(token, {
+        proposal: researchOutput(lotId, { ...manifest, pinned_proposal_ids: [identity] }),
+      }),
     )
     assert.strictEqual(found.ok, true, JSON.stringify(found))
     await batch.fixture.db.pool.query("UPDATE processing_attempt SET state='ready' WHERE id=$1", [
@@ -117,7 +126,7 @@ describe('a stable identity and its successors', () => {
       research.job_id,
     ])
 
-    const next = await republish(batch, lotId, naming('74HC00', 'high'))
+    await republish(batch, lotId, naming('74HC00', 'high'))
     await settleClear(batch.fixture)
 
     const after = await standing(batch, lotId)
@@ -125,10 +134,19 @@ describe('a stable identity and its successors', () => {
     assert.notStrictEqual(after.searches, before.searches)
     assert.strictEqual(await staleReason(batch, identity), 'source_superseded')
     assert.strictEqual(await staleReason(batch, String(found.id)), 'source_superseded')
-    for (const row of await batch.successors(lotId)) {
-      assert.strictEqual(row.attempt_state, 'queued', row.stage)
-      assert.deepEqual(batch.pinned(row), [next], row.stage)
-    }
+    // Neither stage starts again: Research's session is asked about what it published instead.
+    assert.deepEqual(
+      (await batch.successors(lotId)).map((row) => row.attempt_id),
+      [images.attempt_id, research.attempt_id],
+    )
+    const asked = (await revisions(batch.fixture, research.job_id)).at(-1)!
+    assert.deepInclude(asked.changes, {
+      kind: 'proposal',
+      proposal_id: String(found.id),
+      proposal_kind: 'research/1',
+      state: 'stale',
+      reason: 'source_superseded',
+    })
   })
 
   test('a stale identity replaced by one saying the same keeps the revision and the outcome', async (t) => {
@@ -146,23 +164,26 @@ describe('a stable identity and its successors', () => {
     assert.deepEqual([after.identity, after.outcome], [before.identity, before.outcome])
   })
 
-  test('a stage stopped because its identity went stale starts again from one saying the same', async (t) => {
+  test('a stage waiting because its identity went stale goes on in its session with one saying the same', async (t) => {
     const { batch, lotId, identity, before } = await named(t)
     await batch.fixture.db.pool.query(
       "INSERT INTO processing_proposal_stale(proposal_id,reason) VALUES ($1,'operator_correction')",
       [identity],
     )
-    for (const row of await batch.successors(lotId)) {
-      const turn = await runSessionTurn(batch.deps, row.attempt_id, new AbortController().signal)
-      assert.strictEqual(turn, 'cancelled', row.stage)
+    const waiting = await batch.successors(lotId)
+    const turnOf = (attemptId: string) =>
+      runSessionTurn(batch.deps, attemptId, new AbortController().signal)
+    for (const row of waiting) {
+      assert.strictEqual(await turnOf(row.attempt_id), 'queued', row.stage)
     }
     const next = await republish(batch, lotId, {})
     await settleClear(batch.fixture)
 
     assert.strictEqual((await standing(batch, lotId)).outcome, before.outcome)
-    for (const row of await batch.successors(lotId)) {
-      assert.strictEqual(row.attempt_state, 'queued', `${row.stage} ${row.job_state}`)
-      assert.deepEqual(batch.pinned(row), [next], row.stage)
+    assert.notStrictEqual(next, identity)
+    assert.deepEqual(await batch.successors(lotId), waiting)
+    for (const row of waiting) {
+      assert.notInclude(['queued', 'cancelled'], await turnOf(row.attempt_id), row.stage)
     }
   })
 
@@ -289,7 +310,7 @@ describe('a stable identity and its successors', () => {
     assert.strictEqual((await identities(crystal.id)).length, 1)
   })
 
-  test('a running successor is told about a revised identity, and starts again once Match settles', async (t) => {
+  test('a running successor is told its lot is held while its identity is revised, and keeps its session', async (t) => {
     const { fixture, deps, batchId, leadJob, leadAttempt, lot, successors } = await formedBatch(t)
     const led = await lot('led 0603 red')
     const research = (await successors(led.id)).find((row) => row.stage === 'research')!
@@ -311,29 +332,20 @@ describe('a stable identity and its successors', () => {
       'finished',
     )
 
-    const stopped = await fixture.db.pool.query<{ state: string }>(
-      'SELECT state FROM processing_attempt WHERE id=$1',
-      [research.attempt_id],
-    )
-    assert.strictEqual(stopped.rows[0].state, 'superseded')
-    const inbox = await fixture.db.pool.query<{ kind: string; payload: { fields: string[] } }>(
-      'SELECT kind,payload FROM agent_session_inbox WHERE session_lineage_id=$1',
-      [research.job_id],
-    )
-    // The new photo's observation and the re-stated identity both reach it.
-    assert.deepEqual(
-      inbox.rows.map((row) => row.kind),
-      ['evidence', 'revision'],
-    )
-    assert.deepEqual(inbox.rows[1].payload.fields, ['identity'])
+    const changes = async () =>
+      (await revisions(fixture, research.job_id)).flatMap((item) => item.changes ?? [])
+    assert.deepEqual(await heldLots(fixture, research.attempt_id), [led.id])
     await settleClear(fixture)
+    assert.include(
+      (await changes()).map((change) => change.kind),
+      'match',
+    )
     const next = (await successors(led.id)).find((row) => row.stage === 'research')!
-    assert.strictEqual(next.job_id, research.job_id)
-    assert.notStrictEqual(next.attempt_id, research.attempt_id)
-    assert.strictEqual(next.attempt_state, 'queued')
+    assert.strictEqual(next.attempt_id, research.attempt_id)
+    assert.strictEqual(next.attempt_state, 'running')
   })
 
-  test('a queued successor whose pinned identity went stale is cancelled when it is claimed', async (t) => {
+  test('a queued successor whose identity went stale waits when it is claimed', async (t) => {
     const { fixture, deps, lot, successors, identities } = await formedBatch(t)
     const led = await lot('led 0603 red')
     const [identity] = await identities(led.id)
@@ -344,10 +356,10 @@ describe('a stable identity and its successors', () => {
     )
     assert.strictEqual(
       await runSessionTurn(deps, research.attempt_id, new AbortController().signal),
-      'cancelled',
+      'queued',
     )
     const after = (await successors(led.id)).find((row) => row.stage === 'research')!
-    assert.strictEqual(after.attempt_state, 'cancelled')
+    assert.deepEqual([after.attempt_id, after.attempt_state], [research.attempt_id, 'queued'])
   })
 
   test('an identity relying on an older observation set is stale and leads to no work', async (t) => {
@@ -467,66 +479,40 @@ describe('a stable identity and its successors', () => {
     )
   })
 
-  test('a republished identity replaces a successor that has not started', async (t) => {
-    const batch = await formedBatch(t)
-    const { fixture, lot, successors, pinned } = batch
-    const led = await lot('led 0603 red')
-    const before = await successors(led.id)
-    const next = await republish(batch, led.id)
-    await settleClear(fixture)
-    const after = await successors(led.id)
-    for (const row of after) {
-      assert.ok(!before.some((prior) => prior.attempt_id === row.attempt_id))
-      assert.deepEqual(pinned(row), [next])
-    }
-  })
-
-  test('a republished identity stops both successors, and tells only the one that has sent its command', async (t) => {
+  test('a republished identity is given to a successor that has not started, in the session it has', async (t) => {
     const batch = await formedBatch(t)
     const { fixture, lot, successors } = batch
     const led = await lot('led 0603 red')
     const before = await successors(led.id)
-    const research = before.find((row) => row.stage === 'research')!
-    const images = before.find((row) => row.stage === 'images')!
-    // Both claimed their first turn; Research still waits for a connection, Images has sent its
-    // command to the VM.
-    for (const [index, row, child] of [
-      [6, research, 'none'],
-      [7, images, 'vm'],
-    ] as const) {
-      await fixture.db.pool.query("UPDATE processing_attempt SET state='running' WHERE id=$1", [
-        row.attempt_id,
-      ])
-      await fixture.db.pool.query(
-        "UPDATE agent_session SET session_state='running',turn_count=1 WHERE attempt_id=$1",
-        [row.attempt_id],
-      )
-      await fixture.db.pool.query(
-        `INSERT INTO agent_slot(actor_id,slot_index,attempt_id,claimed_at,turn,turn_child,vm_command)
-       VALUES($1,$2,$3,now(),1,$4,$5)
-       ON CONFLICT (actor_id,slot_index) DO UPDATE SET attempt_id=EXCLUDED.attempt_id,
-         claimed_at=EXCLUDED.claimed_at,turn=EXCLUDED.turn,turn_child=EXCLUDED.turn_child,
-         vm_command=EXCLUDED.vm_command`,
-        [fixture.identity.actor, index, row.attempt_id, child, child === 'vm' ? '{}' : null],
+    await republish(batch, led.id)
+    await settleClear(fixture)
+    assert.deepEqual(await successors(led.id), before)
+    for (const row of before) {
+      const told = (await revisions(fixture, row.job_id)).flatMap((item) => item.changes ?? [])
+      assert.include(
+        told.map((change) => change.kind),
+        'identity',
+        row.stage,
       )
     }
+  })
+
+  test('an identity saying the same leaves both running successors working, and tells neither', async (t) => {
+    const batch = await formedBatch(t)
+    const { fixture, lot, successors } = batch
+    const led = await lot('led 0603 red')
+    for (const row of await successors(led.id)) {
+      await running(fixture, row.attempt_id)
+      await fixture.db.pool.query('UPDATE agent_session SET turn_count=1 WHERE attempt_id=$1', [
+        row.attempt_id,
+      ])
+    }
+    const before = await successors(led.id)
     await republish(batch, led.id)
-    const stopped = await fixture.db.pool.query<{ state: string }>(
-      'SELECT state FROM processing_attempt WHERE id = ANY($1::uuid[])',
-      [[research.attempt_id, images.attempt_id]],
-    )
-    assert.deepEqual(
-      stopped.rows.map((row) => row.state),
-      ['superseded', 'superseded'],
-    )
-    const notices = async (lineage: string) =>
-      (
-        await fixture.db.pool.query<{ kind: string }>(
-          'SELECT kind FROM agent_session_inbox WHERE session_lineage_id=$1',
-          [lineage],
-        )
-      ).rows.map((row) => row.kind)
-    assert.deepEqual(await notices(images.job_id), ['revision'])
-    assert.deepEqual(await notices(research.job_id), [])
+    assert.deepEqual(await successors(led.id), before)
+    for (const row of before) {
+      assert.deepEqual(await revisions(fixture, row.job_id), [], row.stage)
+      assert.deepEqual(await heldLots(fixture, row.attempt_id), [], row.stage)
+    }
   })
 })

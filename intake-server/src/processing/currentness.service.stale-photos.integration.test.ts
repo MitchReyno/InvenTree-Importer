@@ -139,7 +139,7 @@ describe('what a removed photo makes stale', () => {
     assert.strictEqual(facts.get(String(identity.id))?.stale, 'evidence_removed')
     assert.strictEqual(
       await runSessionTurn(deps, research.attemptId, new AbortController().signal),
-      'cancelled',
+      'queued',
     )
   })
 
@@ -206,7 +206,7 @@ describe('what a removed photo makes stale', () => {
     assert.notStrictEqual(facts.get(String(beside.id))?.stale, null)
     assert.strictEqual(
       await runSessionTurn(deps, research.attemptId, new AbortController().signal),
-      'cancelled',
+      'queued',
     )
   })
 
@@ -240,7 +240,7 @@ describe('what a removed photo makes stale', () => {
     assert.strictEqual(facts.get(crystalIdentity)?.stale, null)
     assert.strictEqual(
       await runSessionTurn(batch.deps, resistor.attemptId, new AbortController().signal),
-      'cancelled',
+      'queued',
     )
   })
 

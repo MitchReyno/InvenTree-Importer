@@ -44,6 +44,17 @@ export function selectSearchedAmendments(client: PoolClient, lotIds: readonly st
   )
 }
 
+/** Whether any search of the lot was for an identity this proposal is part of. */
+export async function searchedIdentityCited(client: PoolClient, lotId: string, proposalId: string) {
+  const rows = await client.query(
+    `SELECT 1 FROM public.processing_match_search s
+     CROSS JOIN LATERAL (SELECT convert_from(s.request_bytes,'UTF8')::jsonb->'identity' AS value) i
+     WHERE s.lot_id=$1 AND (i.value->>'proposal_id'=$2 OR i.value->'amendments' ? $2) LIMIT 1`,
+    [lotId, proposalId],
+  )
+  return (rows.rowCount ?? 0) > 0
+}
+
 export function selectSearchResult(client: PoolClient, lotId: string, generation: string) {
   return client.query<{ result_bytes: Buffer | null; result_digest: Buffer | null }>(
     'SELECT result_bytes,result_digest FROM public.processing_match_search WHERE lot_id=$1 AND generation=$2',

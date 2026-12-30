@@ -204,6 +204,7 @@
         "processing_proposal_stale",
         "processing_question",
         "processing_question_basis",
+        "processing_question_closure",
         "processing_question_figure",
         "processing_question_replacement",
         "processing_stage_guide",
@@ -217,6 +218,7 @@
         "processing_proposal_image": "Kept: processing's proposal record; agents write it through processing's services.",
         "processing_proposal_match": "Kept: processing's proposal record; agents write it through processing's services.",
         "processing_question_basis": "Kept: processing's record of what a question rests on; agents write it through processing's services.",
+        "processing_question_closure": "Kept: processing's question record; agents write it through processing's services.",
         "processing_question_figure": "Kept: processing's question record; agents write it through processing's services.",
         "processing_question_replacement": "Kept: processing's question record; agents write it through processing's services."
       }
@@ -522,14 +524,14 @@
         },
         {
           "file": "src/agents/tools/inbox.repository.ts",
-          "function": "selectDeliverableAfter",
-          "fingerprint": "3139e5d27a49476e",
+          "function": "selectPendingCount",
+          "fingerprint": "1d6489d16f2f0919",
           "count": 1
         },
         {
           "file": "src/agents/tools/inbox.repository.ts",
-          "function": "selectPendingCount",
-          "fingerprint": "3b8c8e94625b3351",
+          "function": "selectDeliverableAfter",
+          "fingerprint": "3139e5d27a49476e",
           "count": 1
         }
       ]
@@ -575,7 +577,7 @@
         {
           "file": "src/agents/tools/inbox.repository.ts",
           "function": "selectPendingCount",
-          "fingerprint": "3b8c8e94625b3351",
+          "fingerprint": "1d6489d16f2f0919",
           "count": 1
         }
       ]
@@ -598,7 +600,7 @@
         {
           "file": "src/agents/session/session-reads.repository.ts",
           "function": "selectPendingGroups",
-          "fingerprint": "4eb806962a065215",
+          "fingerprint": "54776c18cbd665a3",
           "count": 1
         },
         {
@@ -1162,21 +1164,44 @@
       "producer": {
         "owner": "processing",
         "file": "src/processing/inputs.repository.ts",
-        "name": "groupMemberPinFailuresSql",
-        "fingerprint": "11159bd8e8b65d64"
+        "name": "identityFailuresSql",
+        "fingerprint": "b7043dd205c3ebf9"
       },
       "constants": [],
       "consumers": [
         {
           "file": "src/processing/match/held.repository.ts",
           "function": "attemptNotHeld",
-          "fingerprint": "8c6223adabde7bde",
+          "fingerprint": "21282b6cdd33bf39",
           "count": 1
         },
         {
           "file": "src/processing/match/held.repository.ts",
           "function": "attemptNotHeld",
-          "fingerprint": "db8f0969d4d21f94",
+          "fingerprint": "84ed4bc4c63ae4e6",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "producer": {
+        "owner": "processing",
+        "file": "src/processing/inputs.repository.ts",
+        "name": "identityPartsSql",
+        "fingerprint": "23ea2b6cbdcb8cb1"
+      },
+      "constants": [],
+      "consumers": [
+        {
+          "file": "src/processing/inputs.repository.ts",
+          "function": "selectLineagesPinningProposals",
+          "fingerprint": "63b79d9535f16d32",
+          "count": 1
+        },
+        {
+          "file": "src/processing/inputs.repository.ts",
+          "function": "identityFailuresSql",
+          "fingerprint": "a47d843f84a20e37",
           "count": 1
         }
       ]
@@ -1313,7 +1338,7 @@
         "owner": "processing/match",
         "file": "src/processing/match/held.repository.ts",
         "name": "attemptNotHeld",
-        "fingerprint": "d9aa783e345387d3"
+        "fingerprint": "ee2114bdaf3ed573"
       },
       "constants": ["processingAttempts", "processingJobs"],
       "consumers": [
@@ -1348,8 +1373,37 @@
       "consumers": [
         {
           "file": "src/processing/match/held.repository.ts",
+          "function": "lotMayRunSql",
+          "fingerprint": "2acf2d0f7388c5c9",
+          "count": 1
+        },
+        {
+          "file": "src/processing/match/held.repository.ts",
           "function": "matchHolds",
           "fingerprint": "d24c2efb7f00caf4",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "producer": {
+        "owner": "processing/match",
+        "file": "src/processing/match/held.repository.ts",
+        "name": "lotMayRunSql",
+        "fingerprint": "9ebbc94a9aaefa6f"
+      },
+      "constants": ["processingJobs"],
+      "consumers": [
+        {
+          "file": "src/processing/match/held.repository.ts",
+          "function": "attemptNotHeld",
+          "fingerprint": "21282b6cdd33bf39",
+          "count": 1
+        },
+        {
+          "file": "src/processing/match/held.repository.ts",
+          "function": "attemptNotHeld",
+          "fingerprint": "84ed4bc4c63ae4e6",
           "count": 1
         }
       ]
@@ -1378,25 +1432,42 @@
         {
           "file": "src/processing/match/held.repository.ts",
           "function": "attemptNotHeld",
+          "fingerprint": "21282b6cdd33bf39",
+          "count": 1
+        },
+        {
+          "file": "src/processing/match/held.repository.ts",
+          "function": "attemptNotHeld",
           "fingerprint": "4502f3e987ae03c2",
           "count": 1
         },
         {
           "file": "src/processing/match/held.repository.ts",
           "function": "attemptNotHeld",
-          "fingerprint": "8c6223adabde7bde",
-          "count": 1
-        },
-        {
-          "file": "src/processing/match/held.repository.ts",
-          "function": "attemptNotHeld",
-          "fingerprint": "db8f0969d4d21f94",
+          "fingerprint": "84ed4bc4c63ae4e6",
           "count": 1
         },
         {
           "file": "src/processing/sessions/session-attempts.repository.ts",
           "function": "selectLotGroupMembers",
           "fingerprint": "c74743739fe364e5",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "producer": {
+        "owner": "processing/match",
+        "file": "src/processing/match/held.repository.ts",
+        "name": "matchItemsApply",
+        "fingerprint": "900db0fd80a64331"
+      },
+      "constants": [],
+      "consumers": [
+        {
+          "file": "src/processing/match/held.repository.ts",
+          "function": "lotMayRunSql",
+          "fingerprint": "2acf2d0f7388c5c9",
           "count": 1
         }
       ]
@@ -2043,7 +2114,7 @@
     },
     {
       "file": "src/agents/session/session-reads.repository.ts",
-      "fingerprint": "4eb806962a065215",
+      "fingerprint": "54776c18cbd665a3",
       "count": 1,
       "access": "read",
       "tables": {
@@ -2574,7 +2645,7 @@
     },
     {
       "file": "src/processing/attempts/attempt-currentness.repository.ts",
-      "fingerprint": "7d52dbb32548c69b",
+      "fingerprint": "702a9d2f59506299",
       "count": 1,
       "access": "read",
       "tables": {
@@ -2788,6 +2859,39 @@
       },
       "constants": ["commands"],
       "reason": "Reads the batches with active jobs whose current attempt's command belongs to the account, so the activity read lists only the account's own work."
+    },
+    {
+      "file": "src/processing/identity-notices.repository.ts",
+      "fingerprint": "bc4721152c7accbd",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "agent_session": "agents",
+        "capture_batch": "capture",
+        "processing_attempt_lot": "processing",
+        "processing_input": "processing",
+        "processing_job": "processing",
+        "processing_lot_group": "processing"
+      },
+      "reason": "Reads the lots group sessions hold with each session's lineage, sealed input and whether it has had a turn, archived batches apart, so a hold or decision goes to every session holding the lot at one snapshot."
+    },
+    {
+      "file": "src/processing/identity-notices.repository.ts",
+      "fingerprint": "8a779241f3c6d48c",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "processing_attempt": "processing",
+        "processing_attempt_lot": "processing",
+        "processing_job": "processing",
+        "processing_lot_group": "processing",
+        "processing_match": "processing/match",
+        "processing_message": "processing",
+        "processing_proposal": "processing",
+        "processing_proposal_match": "processing",
+        "processing_proposal_stale": "processing"
+      },
+      "reason": "Reads the newest output of each kind a lot job published that none of its kind still holds under the lot's outcome and identity revision, so a decision lists what is undecided at one snapshot."
     },
     {
       "file": "src/processing/inputs.repository.ts",

@@ -97,6 +97,30 @@ describe('read-level', () => {
     })
   })
 
+  test('a level before an identity change keeps a lot its sessions gets none of what it adds', () => {
+    const matchLot = { identity: { kind: 'operator' }, identity_revision: '2' }
+    const asked = { question_id: 'q', question: {}, state: 'superseded' }
+    const answer = { question_id: 'q', answer_id: 'a', steps: [] }
+    const retained = { id: 'q', input_sha256: 'digest', state: 'superseded' }
+    const changed = {
+      lots: [matchLot],
+      questions: [{ ...retained, identity_revision: '1', closure: { reason: 'invalid' } }],
+      entries: [
+        { ...asked, identity_revision: '1', closure: { reason: 'invalid' } },
+        { answer: { ...answer, identity: { asked_under: '1', now: '2' } } },
+        { change_kinds: ['identity_hold'] },
+        { change_kinds: ['match', 'open_question', 'open_flag'] },
+        { change_kinds: ['match_hold', 'identity'] },
+      ],
+    }
+    assert.deepEqual(forReadLevel(at('26'), changed), changed)
+    assert.deepEqual(forReadLevel(at('25'), changed) as unknown, {
+      lots: [matchLot],
+      questions: [retained],
+      entries: [asked, { answer }, {}, {}, { change_kinds: ['match_hold', 'identity'] }],
+    })
+  })
+
   test('a level before the answers of an unknown effect gets none, nor their conflicts', () => {
     const sent = { certainty: 'none', remote_pks: ['42'] }
     const effects = [
@@ -375,13 +399,13 @@ describe('read-level', () => {
     })
   })
 
-  test('a build before level 26 reads nothing of the zip for a batch’s order', () => {
+  test('a build before level 28 reads nothing of the zip for a batch’s order', () => {
     const value = {
       preparation: { id: '1', evidence_archive: { chosen: true } },
       runs: [{ run_id: '1', record_files: { total: 1, round_archive: { result: 'attached' } } }],
     }
     assert.strictEqual(forReadLevel(at(String(READ_LEVEL)), value), value)
-    assert.deepEqual(forReadLevel(at('25'), value) as unknown, {
+    assert.deepEqual(forReadLevel(at('27'), value) as unknown, {
       preparation: { id: '1' },
       runs: [{ run_id: '1', record_files: { total: 1 } }],
     })

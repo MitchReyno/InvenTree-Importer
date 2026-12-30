@@ -16,6 +16,7 @@ import {
   researchOutput,
   result,
   revisions,
+  acknowledgeInbox,
   stageJob,
   tools,
 } from '#test/support/stage-outputs.ts'
@@ -241,7 +242,7 @@ describe('telling sessions about a revision', () => {
         proposal: {
           schema_version: 'examine-identity/2',
           subject_id: led.lot.id,
-          // Long enough that its release notice is cut where a surrogate pair would split.
+          // Long enough that its notice is cut where a surrogate pair would split.
           summary: `${'a'.repeat(2011)}💡`,
           sources: [note],
           relies_on: {
@@ -270,7 +271,9 @@ describe('telling sessions about a revision', () => {
     )
     assert.strictEqual(identity.ok, true, JSON.stringify(identity))
     assert(identity.id)
-    const republished = (await revisions(fixture, led.jobId)).at(-1)!
+    const republished = (await revisions(fixture, led.jobId)).find((item) =>
+      item.changes?.some((change) => change.kind === 'proposal' && change.state === 'published'),
+    )!
     const [earlierIdentity] = ledInput.pinned_proposal_ids
     assert.deepEqual(republished.changes, [
       {
@@ -295,30 +298,17 @@ describe('telling sessions about a revision', () => {
       },
     ])
     await settleClear(fixture)
-    const requeued = await stageJob(batch, 'led 0603 red', 'research')
-    assert.strictEqual(requeued.jobId, led.jobId)
-    assert.notStrictEqual(requeued.attemptId, led.attemptId)
-    const old = await fixture.db.pool.query<{ state: string }>(
-      'SELECT state FROM processing_attempt WHERE id=$1',
-      [led.attemptId],
-    )
-    assert.strictEqual(old.rows[0].state, 'superseded')
-    const requeuedInput = (await inputOf(fixture, requeued.attemptId)).manifest
-    assert.deepEqual(requeuedInput.pinned_proposal_ids, [identity.id])
-    // The new attempt reads the revision from the lineage's inbox and publishes on the new identity.
-    const fresh = await running(fixture, requeued.attemptId)
-    const inbox = await result(session.read_inbox(fresh, { after_seq: '0' }))
-    assert.ok(
-      (inbox.items ?? []).some(
-        (item) => item.kind === 'revision' && 'schema_version' in item.payload,
-      ),
-    )
+    const still = await stageJob(batch, 'led 0603 red', 'research')
+    assert.strictEqual(still.attemptId, led.attemptId)
+    // The same session reads the revision and publishes on the new identity.
+    const onIdentity = { ...ledInput, pinned_proposal_ids: [identity.id] }
+    const fresh = await acknowledgeInbox(batch, led.attemptId)
     const onNew = await result(
       session.propose(fresh, {
-        proposal: researchOutput(led.lot.id, requeuedInput, {
+        proposal: researchOutput(led.lot.id, onIdentity, {
           description: {
             text: 'Red 0603 LEDs.',
-            sources: [citations(requeuedInput).note],
+            sources: [citations(onIdentity).note],
             confidence: 'high',
           },
         }),

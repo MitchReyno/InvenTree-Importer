@@ -278,7 +278,7 @@ async function world() {
   const hold = (lot: string) => {
     fake.find('processing_match', { lot_id: lot })[0]!.state = 'question'
   }
-  const lineages = () => deliveryLineages(client, group, true)
+  const lineages = () => deliveryLineages(client, group)
   const lots = new Map(LOTS.map(({ job, lot }) => [job, lot]))
   const readInbox = async (token?: string, held = lots) =>
     readGroupInbox(client, group, await lineages(), held, token, KEY)
