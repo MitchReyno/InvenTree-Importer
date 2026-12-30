@@ -159,7 +159,11 @@ export async function losingReplies(
   const container = await proxyContainer(run)
   const second = `bench-qualification-proxy-${randomUUID().slice(0, 8)}`
   say(`  starting a second proxy for this check; docker stop ${second} removes it`)
-  await startSecondProxy(run, container, second)
+  await startSecondProxy(run, container, second).catch(async (error: unknown) => {
+    // Docker can fail after it has started the container.
+    await run('stop', second).catch(() => undefined)
+    throw error
+  })
   try {
     const [, port] = /:(\d+)\s*$/.exec(await run('port', second, '80'))!
     const origin = `http://127.0.0.1:${port}`

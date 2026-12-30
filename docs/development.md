@@ -122,7 +122,7 @@ The mock still refuses with a 501, once approved:
 - a drafted template whose units aren't ohm, V, A, W, F, H, Hz, m, s, MHz, mm, ns, pF, °C, °, %, ppm, ppm/K, V/µs, bit or cd;
 - a value in those units beyond a number, a unit and an SI prefix, such as `4k7`, `±5 %` or `3 to 5 V`.
 
-A mock namespace from before plan 5 is not migrated: setup fails with `invalid_dev_profile`. Start with a fresh `INTAKE_APP_STATE`. `pnpm inventree:dev reset --yes --database-server` clears them, but **also wipes the local InvenTree and every other intake dev database**. It leaves an `INTAKE_DEV_ADMIN_URL` server alone.
+A mock namespace from before plan 5 or purchase orders is not migrated, and fails to start. Start with a fresh `INTAKE_APP_STATE`. `pnpm inventree:dev reset --yes --database-server` clears them, but **also wipes the local InvenTree and every other intake dev database**. It leaves an `INTAKE_DEV_ADMIN_URL` server alone.
 Reload any page left open across that change. A page from an earlier build refuses a round holding a step it doesn't know, and shows an error rather than part of the round.
 
 A direct API or worker defaults to the scripted profile on the host. `INTAKE_SYNTHETIC_ROUTE` has no other value than `local`; `bridge` is refused with `unsupported_synthetic_route`, and by `pnpm dev` with `synthetic_route_mismatch`.

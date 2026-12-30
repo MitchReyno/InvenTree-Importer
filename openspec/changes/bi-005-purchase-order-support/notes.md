@@ -420,7 +420,7 @@ My own pass read each page against the server's rules for the same setting, look
 - **The second proxy has a name of its own,** printed before it starts.
 - **Purchase orders are listed as not qualified** until task 8.2 passes.
 - **Nits:** a reply cut short ends at once, the page says that the app doesn't know yet instead of that it is checking, the guide lists supplier parts and tags, a refusal no longer says "yet", and `pnpm dev`'s mock leaves orders open as the seeded InvenTree does. The last two were there before.
-- **Left:** a Capture service made without its checks takes any order settings. The only one in the app looks up catalogue records and saves nothing.
+- **Left:** a Capture service made without its checks takes any order settings. The only one in the app looks up catalogue records and saves no settings.
 
 **PR-H, own pass before round 2.** Searched for every use of `unzip`, every check in the qualification that named less than it claimed, and every place that starts, stops or changes something on the stack.
 
@@ -428,3 +428,9 @@ My own pass read each page against the server's rules for the same setting, look
 - **The largest zip is sent after both checks,** so it isn't counted as the app's.
 - **A second proxy that fails to start** leaves nothing to stop, and its name was printed in case it did start.
 - **Every other claim of the guide's new checks** has a check of its own: the order's note, barcode, lines, statuses, provenance files and the warning.
+
+**PR-H, review round 2 (`0d87bc69c`, Claude Opus 5.6).** Nothing blocking. Two minor findings and three nits, all introduced here and fixed.
+
+- **`pnpm dev`'s mock can't start on data made between plan 5 and purchase orders,** because its order tables are missing. The development guide says to start with a fresh `INTAKE_APP_STATE`.
+- **The qualification's guide said that everything but stock carries the run's code.** Files and the placeholder supplier part don't, and it now says so.
+- **Nits:** a second proxy that Docker reports as failed is stopped in case it did start, and two sentences in these notes and the PR were corrected.

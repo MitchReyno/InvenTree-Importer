@@ -115,4 +115,20 @@ describe('front-door', () => {
       'stop bench-qualification-proxy',
     ])
   })
+
+  test('a second proxy that fails to start is stopped, and the stack’s is left alone', async () => {
+    const did: string[] = []
+    const run = async (...args: string[]) => {
+      did.push(args[0]!)
+      if (args[0] === 'run' || args[0] === 'stop') {
+        assert.include(args.join(' '), 'bench-qualification-proxy-')
+        throw new Error(`${args[0]} failed`)
+      }
+      return args[0] === 'ps' ? 'proxy1' : 'caddy@sha256:a net\n'
+    }
+    await expect(
+      losingReplies({ run, say: () => undefined }, [], async () => undefined),
+    ).rejects.toThrow('run failed')
+    assert.deepEqual(did, ['ps', 'inspect', 'run', 'stop'])
+  })
 })

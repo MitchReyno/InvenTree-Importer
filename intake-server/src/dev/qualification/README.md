@@ -32,7 +32,7 @@ It exits 0 only when every check was made and passed. Tokens and passwords never
 
 ## What it does to the stack
 
-- It adds batches to the app, and to InvenTree companies, Parts, manufacturer and supplier parts, stock, a category and files. All are named or numbered with a code of that run, except stock, which is on those Parts. It also adds six purchase orders, whose supplier reference starts with `Q-` and that code. Five of them carry the app's own tag. Nothing removes any of this but what the next lines name.
+- It adds batches to the app, and to InvenTree companies, Parts, manufacturer and supplier parts, stock, a category and files. The records are named or numbered with a code of that run. Stock, files and one supplier part with a placeholder number aren't, but each is on a record that is. It also adds six purchase orders, whose supplier reference starts with `Q-` and that code. Five of them carry the app's own tag. Nothing removes any of this but what the next lines name.
 - It makes an InvenTree user and group to try missing permissions, then deletes both. A line says so if either may be left. If the program is killed then, delete the user and the group named `qualification-` and the run's code.
 - It deletes one manufacturer part and one supplier part it made.
 - It stops the stack's proxy container for the unsupported version, and listens on its port meanwhile. It starts the container again even when the check fails. If the program itself is killed then, run the `docker start` command it printed.
