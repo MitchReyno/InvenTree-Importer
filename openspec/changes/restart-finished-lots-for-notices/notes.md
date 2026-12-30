@@ -137,3 +137,17 @@
 
 - **Fixed (Pre-existing helper, relied on by a new test):** the fake's Examine identity cited another lot's observation set.
 - **Fixed (Introduced, tests only):** two new helpers took the batch type from an argument position and now name `FakeMediaBatch`.
+
+**`main` taken in with `revalidate-stale-lots-in-session` ([#1645](https://github.com/MitchReyno/InvenTree-Importer/pull/1645)):** a live session now keeps its lot through a new identity.
+
+- **The pass and a kept lot.** `selectNoticedFinishedLots` takes only a lot whose membership `finished` in a `failed` attempt. A kept lot's membership is `active`, so the pass leaves it. When its session fails, `finishedIn` asks for output under the identity revision now, so a lot not yet published again is unfinished and is requeued once. A new case covers both, and the sequence now changes the identity of held lots at every point in a turn, and checks that the session keeps the lot and is told.
+- **Start fresh** (search: `git grep -n "restartMatch\|sealLotAlone" -- intake-server/src`). The offer and the command both take the match from `restartMatch`, set the identity revision to the lot's now, and seal with `sealLotAlone`.
+- **#1652 is smaller.** A held lot is told of its outcome whatever its media, and Start fresh accepts a lot whose outcome has moved. The sequence no longer excuses a lot that waits for Start.
+- **The spec.** That change removes "Lots leave a group individually", which this one modified. This change's rules are now requirements of their own, so the two can be archived in either order.
+- **Impact check:** `finishedIn` no longer looks at pins. It decides only Done or requeued, and the pass asks what Processing shows, as before.
+- **Tried on the merged tree:** 30 random orders of the sequence, with identity changes landing between a held lot's delivery, acknowledgement, publish and failure. No lot was started twice for one item.
+
+**CI on `a56508b2b`:**
+
+- **Fixed (Introduced, tests only):** `claim-input.service.test.ts` was over its time budget. Its size-limit case is gone: the offer, the command and the claim each have one at the exact limit. The case that stays compares the two inputs byte for byte, and fails if the lot is sealed without its group.
+- **Recorded (Pre-existing, out of scope):** the preview pictures test over the VM relay lost its PostgreSQL connection once ([#1684](https://github.com/MitchReyno/InvenTree-Importer/issues/1684)).

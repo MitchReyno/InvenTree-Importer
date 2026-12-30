@@ -254,7 +254,8 @@ export async function recordOutcome(
 
 /**
  * Tells the lot's stage sessions that its Match outcome moved on, when they exist; a stage that
- * hasn't started reads the outcome from its own input, and a first outcome replaces none.
+ * hasn't started reads the outcome from its own input, and a first outcome replaces none. It gives no
+ * mode, so its key is apart from the `match:` items that answer an identity hold.
  */
 export async function tellOutcome(
   client: PoolClient,
@@ -279,7 +280,7 @@ export async function tellOutcome(
     await notifyRevision(
       client,
       lineage.id,
-      `match:${lotId}:${to}`,
+      `outcome:${lotId}:${to}`,
       {
         fields: ['identity'],
         reason: "Match changed the lot's outcome; its stages run in the mode the new outcome sets.",
@@ -312,6 +313,7 @@ export async function settleOutcomeStages(
   keptOutcome = false,
 ) {
   const lot = snapshot.lots.find((candidate) => candidate.id === lotId)
+  // TODO(#1650): after a restore, nothing sends what an archived batch's settlement leaves out here.
   if (!lot || lot.retired || snapshot.archived) {
     return []
   }
@@ -323,6 +325,7 @@ export async function settleOutcomeStages(
     decodeIdentity(row),
     keptOutcome,
   )
+  // TODO(#1652): nothing queues these stages once the lot's media can be used again.
   if (!media) {
     return []
   }

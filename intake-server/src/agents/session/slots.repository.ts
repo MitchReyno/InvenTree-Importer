@@ -231,15 +231,6 @@ export function updateConfirmedSlotReleased(
   )
 }
 
-export function selectSlotTurnChild(client: PoolClient, attemptId: string) {
-  return executeDatabaseQuery(
-    queryDatabase(client)
-      .select({ turnChild: agentSlots.turnChild })
-      .from(agentSlots)
-      .where(eq(agentSlots.attemptId, attemptId)),
-  )
-}
-
 /** Serialises slot claims of one actor. */
 export function lockActorSlots(client: PoolClient, key: string) {
   return client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 7319))', [key])

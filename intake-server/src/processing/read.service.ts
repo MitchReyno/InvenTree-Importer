@@ -106,6 +106,7 @@ type RetainedQuestionRow = {
   specDigest: Buffer
   askedAt: Date | null
   blocksApproval: boolean
+  identityRevision: string | null
   commandId: string
   manifestDigest: Buffer
   envelopeBytes: Buffer
@@ -174,6 +175,7 @@ async function questionsByJob(
         specDigest: row.spec_digest,
         askedAt: row.asked_at,
         blocksApproval: row.blocks_approval,
+        identityRevision: row.identity_revision,
         commandId: row.command_id,
         manifestDigest: row.manifest_digest,
         envelopeBytes: row.envelope_bytes,
@@ -243,6 +245,7 @@ function projectQuestionsForJob(
       ...questionContent(question, job.subjectId, batchSubjects, figureStates),
       ...(question.askedAt ? { asked_at: question.askedAt.toISOString() } : {}),
       ...(blocks ? { blocks_approval: true as const } : {}),
+      ...(question.identityRevision ? { identity_revision: question.identityRevision } : {}),
     }
   })
 }

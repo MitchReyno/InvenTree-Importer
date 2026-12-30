@@ -115,8 +115,8 @@ describe('session-history-brief', () => {
   }
 
   /**
-   * Examine publishes the lot's identity again against its current observations; Research, which
-   * has run, starts again from it. Returns Research's new attempt.
+   * Examine publishes the lot's identity again against its current observations, and Research is
+   * queued again, as after a relink. Returns Research's new attempt.
    */
   async function republishIdentity(batch: Batch, lotId: string, jobId: string, attemptId: string) {
     const { fixture, batchId, leadAttempt } = batch
@@ -154,8 +154,9 @@ describe('session-history-brief', () => {
       },
     })) as { result: { ok?: boolean } }
     assert.strictEqual(published.result.ok, true, JSON.stringify(published.result))
-    // Match settles the new identity's search and queues the lot's stages again.
     await settleMatch(fixture)
+    await requeueLot(fixture, batchId, jobId)
+    await batch.successors(lotId)
     const current = await fixture.db.pool.query<{ attempt_id: string }>(
       'SELECT current_attempt_id AS attempt_id FROM processing_job WHERE id=$1',
       [jobId],
@@ -175,7 +176,7 @@ describe('session-history-brief', () => {
     await answerResearchQuestion(batch, row.attempt_id, row.job_id)
     const corrected = await correctReading(fixture, batchId, lot.evidence_observation_ids[0])
     // The correction stales Examine's identity, which read that observation, so Research can't
-    // start fresh from it: Examine publishes the identity again, and Match queues Research afresh.
+    // start fresh from it: Examine publishes the identity again first.
     const fresh = await republishIdentity(batch, lot.id, row.job_id, row.attempt_id)
 
     const page = await history(fixture, batchId, row.job_id)

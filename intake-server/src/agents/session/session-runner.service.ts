@@ -111,6 +111,7 @@ import { claimTurn, waitForClaim, isIdleClaim } from './turn/turn-claim.service.
 /** Tools every session gets. */
 const SESSION_TOOLS = [
   'ask',
+  'close_question',
   'fetch_evidence',
   'flag',
   'propose',
@@ -525,7 +526,7 @@ function stageInstructions(manifest: ProcessingInputV7Dto) {
 }
 
 const GROUP_GUIDANCE =
-  'This session serves the lots listed in lots. Read the shared batch facts in brief.shared and each lot’s section in brief.lots. Follow each section’s rest pointer with its lot_id. Name the lot in every proposal and question. Inbox items about one lot carry its lot_id. A lot_left change means stop work on that lot; a match_hold change means stop work on it at the end of this turn until a match item gives its mode. Pass each read_inbox result’s read_token to your next read_inbox.'
+  'This session serves the lots listed in lots. Read the shared batch facts in brief.shared and each lot’s section in brief.lots. Follow each section’s rest pointer with its lot_id. Name the lot in every proposal and question. Inbox items about one lot carry its lot_id. A lot_left change means stop work on that lot; a match_hold change means stop work on it at the end of this turn until a match item gives its mode; an identity_hold change means the same until a match or identity item says what to decide. Pass each read_inbox result’s read_token to your next read_inbox.'
 
 function groupOpening(
   text: string,
@@ -1032,7 +1033,7 @@ async function matchHoldsTurn(
 
 /** The lots of a group whose lineages can take this turn's work. */
 async function workingLots(client: PoolClient, group: LotGroup) {
-  const runnable = new Set(await deliveryLineages(client, group, true))
+  const runnable = new Set(await deliveryLineages(client, group))
   return (await memberWork(client, group.attemptId))
     .filter((lot) => runnable.has(lot.jobId))
     .map((lot) => lot.lotId)

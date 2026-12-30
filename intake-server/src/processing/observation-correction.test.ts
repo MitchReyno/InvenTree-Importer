@@ -62,13 +62,14 @@ describe('observation-correction', () => {
     })
     assert.deepEqual(told(false, false, false), {
       fields,
-      reason: 'The operator corrected a reading this lot relies on; revise what relied on it.',
+      reason:
+        'The operator corrected a reading this lot relies on, so what relied on it is stale. If the lot’s identity rested on it, the lot is held, and you are told what to decide once it can run again.',
     })
     for (const toLead of [true, false]) {
       assert.deepEqual(told(true, toLead, false), {
         fields,
         reason:
-          'Examine revised an observation’s reading; revise what relied on its earlier reading.',
+          'Examine revised an observation’s reading, so what relied on its earlier reading is stale. If the lot’s identity rested on it, the lot is held, and you are told what to decide once it can run again.',
       })
     }
   })

@@ -741,9 +741,8 @@ async function restartOne(
     match,
     stepText: input.stage_instructions,
   })
-  // Match queues a lot itself when its outcome moves, unless its media can't be used then. Start
-  // fresh refuses work under an earlier outcome, so such a lot is never left Failed: it is queued
-  // as Match would have, or waits here until it fits.
+  // Match queues a lot itself when its outcome moves, unless its media can't be used then. Such a
+  // lot is queued as Match would have, or waits here until it fits: nothing failed under this outcome.
   const moved = !(await matchGate(client, lot.lot_id, lot.stage, match)).allowed
   if (fits === undefined || (moved && !fits)) {
     return 'waiting' as const

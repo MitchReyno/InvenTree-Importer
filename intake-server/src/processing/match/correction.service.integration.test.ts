@@ -883,14 +883,15 @@ describe('the operator correcting an identity in Records', () => {
       }))
 
     // While the lot is Examine's, another identity stales what was published on the one before.
-    await examined('LTST-C191KRKT')
+    const examine = await examined('LTST-C191KRKT')
     await settleClear(fixture)
-    const first = await researcher(batch)
+    const first = await researcher(batch, undefined, [examine])
     const onExamine = await first.publish(undefined, ['identity'])
     await examined('LTST-C190KRKT')
     assert.strictEqual(await staleReason(batch, onExamine), 'source_superseded')
 
-    // The operator says what the lot is, and Research starts from that.
+    // The operator says what the lot is, and Research starts from that, as the lot is on
+    // another Part.
     await edit(fixture, batchId, {
       kind: 'start_part',
       label: 'Green LED',
@@ -932,17 +933,20 @@ describe('the operator correcting an identity in Records', () => {
     assert.strictEqual(await unchanged(), 'clear')
   })
 
-  test('Examine republishing over a correction of a shared Part still replaces work sealed with its own identity', async (t) => {
+  test('Examine republishing over a correction of a shared Part still stales work published on its own identity, whose session goes on', async (t) => {
     const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const refs = await catalogue(batch)
     const maker = 'Lite-On'
     const led = await ledLot(batch)
     const other = await ledLot(batch, '16 mhz crystal')
-    await publishIdentity(batch, led, { mpn: 'LTST-C191KRKT', manufacturer: maker })
+    const identity = await publishIdentity(batch, led, {
+      mpn: 'LTST-C191KRKT',
+      manufacturer: maker,
+    })
     await publishIdentity(batch, other, { mpn: 'LTST-C191KGKT', manufacturer: maker })
     await settleClear(fixture)
-    const research = await researcher(batch)
+    const research = await researcher(batch, undefined, [identity])
     const output = await research.publish(undefined, ['identity'])
 
     // The Part has the first lot's own MPN, so nothing of its goes stale, but the other lot's
@@ -964,7 +968,6 @@ describe('the operator correcting an identity in Records', () => {
       revisionOf(await matchOf(fixture, batchId), led.lot.id).identity.kind,
       'operator',
     )
-    assert.lengthOf(research.manifest.pinned_proposal_ids, 1)
     assert.isNull(await staleReason(batch, output))
 
     await publishIdentity(batch, led, { mpn: 'LTST-C190KRKT', manufacturer: maker })
@@ -974,7 +977,7 @@ describe('the operator correcting an identity in Records', () => {
       'SELECT state FROM processing_attempt WHERE id=$1',
       [research.attemptId],
     )
-    assert.strictEqual(attempts.rows[0].state, 'superseded')
+    assert.notStrictEqual(attempts.rows[0].state, 'superseded')
   })
 
   test('keys Examine gave before a lot lost its evidence are no correction once it has some again', async (t) => {

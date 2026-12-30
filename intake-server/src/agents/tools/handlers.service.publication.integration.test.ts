@@ -2,6 +2,7 @@ import {
   DEFAULT_DECISION_SETTINGS,
   projectRecords,
   type SealedMatchDto,
+  type SessionRevisionV2Dto,
 } from '@invimport/contracts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, test, describe } from 'vitest'
@@ -149,7 +150,7 @@ describe('publishing a stage’s outputs', () => {
     const gapsAttempt = await requeueLot(fixture, batchId, research.lot.id, 'research', gapsMatch, [
       ...manifest.pinned_proposal_ids,
     ])
-    assert.deepEqual((await lotInputOf(fixture, gapsAttempt)).manifest.match, gapsMatch)
+    assert.deepInclude((await lotInputOf(fixture, gapsAttempt)).manifest.match, gapsMatch)
     const filling = await running(fixture, gapsAttempt)
     const outside = await result(session.propose(filling, { proposal: full }))
     assert.deepEqual(paths(outside), ['/proposal/category', '/proposal/description'])
@@ -547,7 +548,11 @@ describe('publishing a stage’s outputs', () => {
       change: { kind: 'remove', evidence_ids: [media.rows[0].evidence_id] },
     })
     const held = await result(session.read_inbox(researcher, { after_seq: '0' }))
-    assert.deepEqual(held.items, [])
+    // Its lot is held, so the group's own notice of that is all it is given.
+    assert.deepEqual(
+      (held.items ?? []).map((item) => (item.payload as SessionRevisionV2Dto).changes),
+      [[{ kind: 'identity_hold', lot_id: research.lot.id }]],
+    )
     const read = await result(
       session.read_inbox(await running(fixture, leadAttempt), { after_seq: '0' }),
     )

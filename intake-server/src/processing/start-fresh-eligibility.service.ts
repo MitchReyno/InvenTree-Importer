@@ -1,4 +1,4 @@
-import type { MatchStage } from './match-outcome.ts'
+import { sealedMatchFor, type MatchStage } from './match-outcome.ts'
 import type { PoolClient } from 'pg'
 import type {
   AgentSettingsDto,
@@ -22,6 +22,7 @@ import { pinnedIdentityCurrent } from './stable-identity.service.ts'
 import { matchGate } from './match/gate.service.ts'
 import { readStageHolds, type StageHolds } from './field-questions.service.ts'
 import { effectiveMatch, restartIdentity } from './match/modes.service.ts'
+import { sameBinding } from './match/state.service.ts'
 import { selectJobsHoldingSlots } from './attempts/attempts.repository.ts'
 import { selectCurrentJobs } from './inputs.repository.ts'
 import { CurrentJob } from './model.ts'
@@ -227,6 +228,28 @@ export async function preclaimRestartRefusal(
   }
 }
 
+/**
+ * The match a stopped lot stage starts again with: the mode it worked in while its outcome stands,
+ * else the lot's outcome now, as when it stopped before reading the item that gave it. None while
+ * Match holds the stage, or for work sealed without an outcome, which goes through Match first.
+ */
+export async function restartMatch(
+  client: PoolClient,
+  lotId: string,
+  stage: MatchStage,
+  effective: SealedMatchDto | undefined,
+  holds?: StageHolds,
+): Promise<SealedMatchDto | undefined> {
+  const gate = await matchGate(client, lotId, stage, undefined, undefined, holds)
+  if (!effective?.outcome || !gate.allowed || !gate.outcome || !gate.binding) {
+    return undefined
+  }
+  return effective.outcome.revision === gate.outcome.outcome.revision &&
+    sameBinding(effective.binding, gate.binding)
+    ? effective
+    : sealedMatchFor(gate.outcome.outcome, stage, gate.binding)
+}
+
 async function jobEligibility(
   client: PoolClient,
   config: ProcessingConfig,
@@ -280,29 +303,19 @@ async function jobEligibility(
       job.subject_id ?? undefined,
     )
     // The lot's identity now, with the amendments merged since, as replacement seals it.
-    const restart = await restartIdentity(
-      client,
-      job.subject_id,
-      pinnedProposals(input),
-      match?.identity_revision,
-    )
+    const restart = await restartIdentity(client, job.subject_id, pinnedProposals(input))
     pinned = restart.pins
-    if (match && restart.identityRevision) {
-      match = { ...match, identity_revision: restart.identityRevision }
-    }
     if (!(await pinnedIdentityCurrent(client, pinned))) {
       return refused('identity_waiting')
     }
-    const lotStage = job.subject_id !== null && (job.stage === 'research' || job.stage === 'images')
-    // Work sealed without a Match outcome goes through Match before it restarts.
-    if (
-      lotStage &&
-      (!match?.outcome ||
-        !(
-          await matchGate(client, job.subject_id!, job.stage as MatchStage, match, undefined, holds)
-        ).allowed)
-    ) {
-      return refused('match_waiting')
+    if (job.subject_id !== null && (job.stage === 'research' || job.stage === 'images')) {
+      match = await restartMatch(client, job.subject_id, job.stage, match, holds)
+      if (!match) {
+        return refused('match_waiting')
+      }
+      if (restart.identityRevision) {
+        match = { ...match, identity_revision: restart.identityRevision }
+      }
     }
   }
   const settings = await readSettings()

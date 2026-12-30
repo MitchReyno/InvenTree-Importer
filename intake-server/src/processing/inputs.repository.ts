@@ -153,31 +153,15 @@ export function selectLineagesPinningProposals(
   ids: readonly string[],
 ) {
   return client.query<{ lineage: string; pinned: string[] }>(
-    `SELECT j.id AS lineage, ARRAY(
-       SELECT jsonb_array_elements_text(convert_from(i.manifest_bytes,'UTF8')::jsonb->'pinned_proposal_ids')
-     ) AS pinned
+    `SELECT j.id AS lineage, parts.ids AS pinned
      FROM public.processing_job j
      JOIN public.processing_lot_work w ON w.job_id=j.id
-     JOIN public.processing_input i ON i.id=w.input_id
-     WHERE j.batch_id=$1 AND w.attempt_state NOT IN ('cancelled','superseded')
+     CROSS JOIN LATERAL (SELECT ARRAY(${identityPartsSql('j.subject_id')})::text[] AS ids) parts
+     WHERE j.batch_id=$1 AND j.stage IN ('research','images')
+       AND w.attempt_state NOT IN ('cancelled','superseded')
        AND (w.group_lineage_id IS NULL OR w.membership_state='active')
-       AND (convert_from(i.manifest_bytes,'UTF8')::jsonb->'pinned_proposal_ids') ?| $2::text[]`,
+       AND parts.ids && $2::text[]`,
     [batchId, [...ids]],
-  )
-}
-
-/** The proposals an attempt's input for this lot is pinned to, in a group or on its own. */
-export function selectLotInputPins(client: PoolClient, attemptId: string, lotId: string) {
-  return client.query<{ id: string }>(
-    `SELECT jsonb_array_elements_text(
-       convert_from(i.manifest_bytes,'UTF8')::jsonb->'pinned_proposal_ids') AS id
-     FROM public.processing_attempt a
-     LEFT JOIN (public.processing_attempt_lot m
-       JOIN public.processing_job j ON j.id=m.job_id AND j.subject_id=$2)
-       ON m.attempt_id=a.id
-     JOIN public.processing_input i ON i.id=COALESCE(m.input_id, a.input_id)
-     WHERE a.id=$1`,
-    [attemptId, lotId],
   )
 }
 
@@ -273,12 +257,17 @@ function failingSql(scope: string, includeStale: string) {
           OR ${pastSetSql('r.id')}))`
 }
 
-/** Queue eligibility of the outer group member, for slot priority or for a worker claim. */
-export function groupMemberPinFailuresSql() {
-  const pins = `ARRAY(SELECT jsonb_array_elements_text(
-    convert_from(i.manifest_bytes,'UTF8')::jsonb->'pinned_proposal_ids')::uuid
-    FROM public.processing_input i WHERE i.id=gm.input_id)`
-  return failingSql(`p.id = ANY(${pins})`, 'true')
+/** Each part of a lot's identity, a match note excepted, that fails; `lot` is a SQL lot id. */
+export function identityFailuresSql(lot: string) {
+  return failingSql(`p.id IN (${identityPartsSql(lot)})`, 'true')
+}
+
+/** The proposals a lot's identity is made of, as `pinsOf`: Examine's base and the amendments. */
+function identityPartsSql(lot: string) {
+  return `SELECT unnest(ARRAY(SELECT jsonb_array_elements_text(kept.identity->'amendments'))
+      || CASE WHEN kept.identity->>'kind'='examine' THEN ARRAY[kept.identity->>'proposal_id'] ELSE '{}' END)::uuid
+    FROM (SELECT convert_from(im.identity_bytes,'UTF8')::jsonb AS identity
+          FROM public.processing_match im WHERE im.lot_id=${lot}) kept`
 }
 
 /** Whether any of these proposals, a SQL array of ids, is no longer current; see `failingSql`. */

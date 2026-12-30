@@ -31,6 +31,7 @@ import {
   selectDeliverableItems,
   selectInboxItem,
   selectItemByKey,
+  selectItemsKeyed,
   selectToldStale,
   selectLastSeq,
   selectLineageBatch,
@@ -207,6 +208,15 @@ export async function toldStale(
   const keys = prefixes.map((prefix) => `${prefix}:%`)
   const { rows } = await selectToldStale(client, batchId, lotIds, keys)
   return new Map(rows.map(({ id, reason }) => [id, reason as StaleReason]))
+}
+
+/** The lineage's revision items whose key starts so, in order, with the proposals each names. */
+export async function itemsKeyed(
+  client: PoolClient,
+  lineageId: string,
+  prefixes: readonly string[],
+) {
+  return (await selectItemsKeyed(client, lineageId, prefixes)).rows
 }
 
 /** Whether the lineage has a session to tell, or a lot job one will claim. */

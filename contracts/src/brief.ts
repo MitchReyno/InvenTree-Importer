@@ -261,7 +261,7 @@ export const BriefPartEntry = object({
   revision: Revision,
 })
 
-/** Research: an identity the session was pinned to, by its id, with the proposal as published. */
+/** Research: a proposal the lot's identity is made of, by its id, as published. */
 export const BriefIdentityEntry = object({
   kind: Type.Literal('identity'),
   proposal_id: Id,

@@ -1,7 +1,7 @@
 import type { SealedMatchDto } from '@invimport/contracts'
 import { assert, describe, expect, test } from 'vitest'
 import { useSystemClock } from '#test/support/clocks.ts'
-import { fakeLotClaim, longestAlone, notedPhotos } from '#test/support/fake-lot-claim.ts'
+import { fakeLotClaim } from '#test/support/fake-lot-claim.ts'
 import { BATCH, LOTS } from '#test/support/fake-lot-group.ts'
 import { EXAMINED } from '#test/support/fake-lot-work.ts'
 import type { FakeMediaBatch } from '#test/support/fake-media-batch.ts'
@@ -10,7 +10,6 @@ import { captureInTransaction } from '#/capture/capture.service.ts'
 import { decisionModes, outcomeRecord } from '#/processing/match/outcome.ts'
 import { reserveProcessingMedia, reservedMediaFor } from '#/processing/media.service.ts'
 import { sealLotAlone } from './claim-input.service.ts'
-import { prepareSessionAttempt } from './session-attempts.service.ts'
 
 useSystemClock()
 
@@ -19,18 +18,14 @@ const [LOT] = LOTS as [(typeof LOTS)[0]]
 /** Three waiting lots, each claimed alone, and the first as sealed before its claim. */
 function world(batch?: FakeMediaBatch) {
   const fake = fakeLotClaim({ cap: 1, batch })
-  const sealing = async () => {
+  const alone = async (retained?: SealedMatchDto, queuedStep?: { text: string | null }) => {
     const client = await fake.pool.connect()
-    const { snapshot } = await captureInTransaction(client, fake.config, BATCH, false)
+    const { config } = fake
+    const { snapshot } = await captureInTransaction(client, config, BATCH, false)
     const media = reservedMediaFor(
-      await reserveProcessingMedia(client, fake.config, snapshot, [LOT.lot]),
+      await reserveProcessingMedia(client, config, snapshot, [LOT.lot]),
       LOT.lot,
     )
-    return { client, snapshot, media }
-  }
-  const alone = async (retained?: SealedMatchDto, queuedStep?: { text: string | null }) => {
-    const { client, snapshot, media } = await sealing()
-    const { config } = fake
     const lot = { jobId: LOT.job, lotId: LOT.lot, stage: 'research' as const, retained }
     return sealLotAlone(client, config, config.profileId, snapshot, lot, media, {
       lockSettings: false,
@@ -43,7 +38,7 @@ function world(batch?: FakeMediaBatch) {
     })
     return fake.find('processing_input', { id: member!.input_id })[0]!.manifest_bytes as Buffer
   }
-  return { ...fake, alone, claimed, sealing }
+  return { ...fake, alone, claimed }
 }
 
 describe('sealing a lot alone', () => {
@@ -86,24 +81,6 @@ describe('sealing a lot alone', () => {
       const mode = match && !clearedSince ? 'identify' : 'full'
       assert.include(bytes.toString(), `"mode":"${mode}"`)
     }
-  })
-
-  test('refuses exactly what its claim would fail for its size', async () => {
-    const longest = await longestAlone()
-
-    const exact = world({ photos: notedPhotos(LOT.lot, 10, longest) })
-    await exact.alone()
-    await exact.claim()
-    assert.strictEqual(exact.states()[0], 'queued')
-
-    const over = world({ photos: notedPhotos(LOT.lot, 10, longest + 1) })
-    await expect(over.alone()).rejects.toMatchObject({ code: 'processing_input_capacity' })
-    // Only the group a claim names, of this lot alone, puts it over.
-    const { client, snapshot, media } = await over.sealing()
-    const job = { id: LOT.job, subject_id: LOT.lot, stage: 'research' as const }
-    await prepareSessionAttempt(client, over.config, over.config.profileId, snapshot, job, media)
-    await over.claim()
-    assert.strictEqual(over.states()[0], 'failed')
   })
 
   test('gives nothing for a lot Match holds', async () => {
