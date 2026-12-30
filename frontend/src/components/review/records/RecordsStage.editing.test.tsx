@@ -943,7 +943,7 @@ describe('RecordsStage', () => {
     expect(detail).toHaveTextContent(
       'Sets the manufacturer of Carbon film resistor to the chosen company, with part number R-10.',
     )
-    await user.click(within(detail).getByRole('button', { name: 'Use Vishay' }))
+    await user.click(within(detail).getByRole('button', { name: 'Use Vishay (#601)' }))
     expect(edit).toHaveBeenLastCalledWith({
       kind: 'record',
       target: { kind: 'manufacturer_part', part_subject_id: partA },

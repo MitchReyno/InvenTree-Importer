@@ -30,7 +30,13 @@ A new record that an import round made SHALL show Exists and count as existing, 
 
 - **GIVEN** a retained proposal giving a Part's manufacturer as new “GCT”, with a likely match in the existing company “Global Connector Technology”
 - **WHEN** Companies is opened
-- **THEN** GCT shows “Needs a decision” with options to use the existing company (with the reason), pick another, or create GCT as a new manufacturer, and each choice states what changes.
+- **THEN** GCT shows “Needs a decision” with options to use the existing company (with its ID and the reason), pick another, or create GCT as a new manufacturer, and each choice states what changes.
+
+#### Scenario: Several companies fit a proposed one
+
+- **GIVEN** a proposal giving a Part's manufacturer as new “Yageo”, and two companies of that name read into the batch
+- **WHEN** Companies is opened
+- **THEN** neither is offered as the likely match, and the picker lists both with their IDs.
 
 #### Scenario: A round made a new Part
 

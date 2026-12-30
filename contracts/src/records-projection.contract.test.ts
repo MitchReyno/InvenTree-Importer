@@ -1073,6 +1073,32 @@ test('names keep their identity in any script, and an empty match is no match', 
   assert.strictEqual(likely('Murata'), 'Murata Manufacturing')
 })
 
+test('no likely match is offered when several companies fit the same rule', () => {
+  const company = (n: number, pk: string, label: string) =>
+    observation(n, 'company', pk, label, { kind: 'company', manufacturer: true, supplier: false })
+  const likely = (...observations: ReturnType<typeof observation>[]) =>
+    of(
+      projectRecords({
+        settings: DEFAULT_DECISION_SETTINGS,
+        capture: { ...withGct, observations } as unknown as CaptureSnapshotDto,
+        processing: catalogueJob(partB, {
+          manufacturer: { company: proposedNew('Yageo', 'Label'), mpn: 'R-1', ...sourced },
+        }),
+        lotGroups: null,
+      }).records,
+      'company',
+    ).find((record) => record.proposed)?.proposed?.likely?.reference ?? null
+
+  assert.isNull(likely(company(921, '41', 'Yageo'), company(922, '42', 'YAGEO')))
+  assert.isNull(likely(company(921, '41', 'Yageo Europe'), company(922, '42', 'Yageo Taiwan')))
+  // A closer fit is still offered over a looser one.
+  const closest = likely(company(921, '41', 'Yageo Europe'), company(922, '42', 'Yageo'))
+  assert.strictEqual(closest?.pk, '42')
+  // One company read twice is one company, as it was read last.
+  const again = likely(company(921, '41', 'Yageo'), company(922, '41', 'Yageo'))
+  assert.strictEqual(again?.observation_id, id(922))
+})
+
 test('a current proposal wins over a superseded one', () => {
   const result = projectRecords({
     settings: DEFAULT_DECISION_SETTINGS,

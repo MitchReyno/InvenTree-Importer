@@ -111,7 +111,8 @@ const containsWords = (outer: string[], inner: string[]) =>
 
 /**
  * An observed company a proposed name probably means, by an explicit rule: the same name, its
- * initials, or one name containing the other. Nothing else counts as likely.
+ * initials, or one name containing the other. Nothing else counts as likely, and neither does one of
+ * several companies that fit the same rule.
  */
 type CompanyReference = Omit<Reference, 'model'> & { model: 'company' }
 
@@ -123,6 +124,8 @@ function likelyMatch(
   if (wanted.length === 0) {
     return null
   }
+  // One company can have been read more than once.
+  const latest = new Map(candidates.map((candidate) => [candidate.reference.pk, candidate]))
   const rules: [string, (label: string) => boolean][] = [
     ['It has the same name', (label) => words(label).join(' ') === wanted.join(' ')],
     [
@@ -146,10 +149,9 @@ function likelyMatch(
     ],
   ]
   for (const [why, matches] of rules) {
-    // TODO(#1625): takes the first when several companies fit the rule.
-    const found = candidates.find((candidate) => matches(candidate.label))
-    if (found) {
-      return { ...found, why }
+    const fits = [...latest.values()].filter((candidate) => matches(candidate.label))
+    if (fits.length) {
+      return fits.length === 1 ? { ...fits[0]!, why } : null
     }
   }
   return null

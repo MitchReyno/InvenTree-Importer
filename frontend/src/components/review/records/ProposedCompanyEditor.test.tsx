@@ -67,11 +67,14 @@ function show(
 
 const button = (name: string | RegExp) => screen.queryByRole('button', { name })
 
+/** Named with its ID, since two companies can share a name. */
+const useDigiKey = () => button(`Use DigiKey (#${supplier.likely!.reference.pk})`)
+
 test('the likely match becomes the Part’s supplier, with the proposed SKU', async () => {
   const save = show(supplier)
   expect(screen.getByText(/^Sets the supplier of .* with SKU DK-1\.$/)).toBeVisible()
   expect(screen.getByText(/No reason was given/)).toBeVisible()
-  await userEvent.click(button('Use DigiKey')!)
+  await userEvent.click(useDigiKey()!)
   expect(save.mock.calls).toEqual([
     [
       {
@@ -149,7 +152,7 @@ test('a name already new as a supplier isn’t drafted again, and says why', () 
     reference_drafts: [{ draft_id: id(951), kind: 'company', value: { name: 'Kemet' } }],
   } as unknown as CaptureSnapshotDto)
   expect(button(/^Create /)).toBeNull()
-  expect(screen.getByText(/InvenTree keeps one company per name/)).toBeVisible()
+  expect(screen.getByText(/can’t share a name/)).toBeVisible()
 })
 
 test('the batch’s new supplier can be used instead', async () => {
@@ -181,12 +184,12 @@ test('with no number proposed, the company is set on the Part instead', () => {
   show({ ...supplier, number: null })
   expect(screen.getByText(/^No SKU was proposed, so set the supplier on the Part/)).toBeVisible()
   expect(screen.getByText(/^Sets the supplier of .* to the chosen company\.$/)).toBeVisible()
-  expect(button('Use DigiKey')).toBeDisabled()
+  expect(useDigiKey()).toBeDisabled()
   expect(picker('Use another supplier')).toBeDisabled()
 })
 
 test('a Part no longer being created takes nothing', () => {
   show(supplier, open, [id(12)])
   expect(screen.getByText('The Part it was proposed for is no longer being created.')).toBeVisible()
-  expect(button('Use DigiKey')).toBeDisabled()
+  expect(useDigiKey()).toBeDisabled()
 })
