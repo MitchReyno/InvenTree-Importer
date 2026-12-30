@@ -11,6 +11,7 @@ import { randomUUID } from 'node:crypto'
 import { matchFixture, operatorLots, existingPart } from '#test/support/match-lots.ts'
 import { MPN } from '#test/support/known-parts.ts'
 import { ledLot, facts } from '#test/support/lead-facts.ts'
+import { recordsWithProcessing } from '#test/support/records-read.ts'
 
 useSystemClock()
 
@@ -36,9 +37,8 @@ describe('records reader', () => {
       tools(batch).propose(lead, facts(led, { quantity: estimate(led, '50', 'low') })),
     )
     assert.strictEqual(published.ok, true, JSON.stringify(published))
-    const reader = recordsReader(fixture.api.pool, fixture.config, fixture.config, false)
     const lotRecord = async () => {
-      const read = await reader.withProcessing(batchId)
+      const read = await recordsWithProcessing(fixture.api.pool, fixture.config, batchId)
       const record = read.records.records.find((item) => item.key === `stock_item:${led.lot.id}`)
       assert.ok(record, 'no stock record for the LED lot')
       return { record, questions: read.fieldQuestions }

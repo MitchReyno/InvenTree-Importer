@@ -32,7 +32,7 @@ export const CLASSIFIED_SESSIONS = `
               m.joined_at DESC, accounted.number DESC, accounted.attempt_id DESC
   ),
   -- One row per newest session, keyed by a lot still working in it (in it, and not held by Match),
-  -- then one still in it, so its drawer and page send to a lot the session reads; then by its anchor
+  -- then one still in it, so its drawer and page send to a lot the session reads, then by its anchor
   -- job while that is the anchor's newest, else by the first lot whose newest it is. Each job keys
   -- at most one row and opens that session.
   listed AS (

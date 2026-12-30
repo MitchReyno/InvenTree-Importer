@@ -420,7 +420,7 @@
         "owner": "agents",
         "file": "src/agents/session/session-list.repository.ts",
         "name": "CLASSIFIED_SESSIONS",
-        "fingerprint": "96bd47302caa8127"
+        "fingerprint": "5c5f6593026c82a8"
       },
       "constants": [],
       "consumers": [
@@ -630,7 +630,7 @@
         {
           "file": "src/agents/tools/history.repository.ts",
           "function": "selectHistoryRows",
-          "fingerprint": "ae77ff131c6093d0",
+          "fingerprint": "d321c7654f0f7b78",
           "count": 1
         }
       ]
@@ -1642,7 +1642,7 @@
         {
           "file": "src/agents/tools/history.repository.ts",
           "function": "selectHistoryRows",
-          "fingerprint": "ae77ff131c6093d0",
+          "fingerprint": "d321c7654f0f7b78",
           "count": 1
         }
       ]
@@ -2227,7 +2227,7 @@
     },
     {
       "file": "src/agents/tools/history.repository.ts",
-      "fingerprint": "ae77ff131c6093d0",
+      "fingerprint": "d321c7654f0f7b78",
       "count": 1,
       "access": "read",
       "tables": {

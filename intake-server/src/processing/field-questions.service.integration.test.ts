@@ -36,6 +36,7 @@ import { batchResultBytes } from './reads.service.ts'
 import { processingService } from './processing.service.ts'
 import { snapshotOf, edit } from '#test/support/batch-routes.ts'
 import { ledLot, facts } from '#test/support/lead-facts.ts'
+import { recordsWithProcessing } from '#test/support/records-read.ts'
 
 useSystemClock()
 
@@ -53,12 +54,12 @@ describe('field questions', () => {
   /** The lot's asked fields as attention reads them, and the Examine step's question counts. */
   async function openCounts(batch: Batch, lotId: string) {
     // The read attention projects Needs you, Needs answer and the step counts from.
-    const read = await recordsReader(
+    const read = await recordsWithProcessing(
       batch.fixture.api.pool,
       batch.fixture.config,
-      batch.fixture.config,
-      true,
-    ).withProcessing(batch.batchId)
+      batch.batchId,
+      { mediaEnabled: true },
+    )
     // The header's Processing part; this pool has no grants for its import part.
     const header = await transaction(batch.fixture.api.pool, async (client) => {
       await prepareMediaTransaction(client)
