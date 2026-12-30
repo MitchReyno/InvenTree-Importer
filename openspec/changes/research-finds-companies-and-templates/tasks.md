@@ -71,7 +71,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Verification: as task 1.
 
-- Risks and decisions: this uses migration 0117. Check the number and the pack digests again before merging.
+- Risks and decisions: this uses migration 0118. Check the number and the pack digests again before merging.
 
 - [x] 2.1 Confirm what InvenTree's link and template lists answer, from the 1.7.8 recordings.
 

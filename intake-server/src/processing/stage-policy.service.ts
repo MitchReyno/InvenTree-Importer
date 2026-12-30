@@ -6,7 +6,7 @@ import { selectBatchInput, selectLeadInput } from './attempts/attempts.repositor
 
 /**
  * Each stage pack's digest by profile, as migrations `0039`, `0044`, `0086`, `0090`, `0096`,
- * `0103`, `0109`, `0110`, `0112`, `0116` and `0117` store them. An input seals its stage's, and the claim checks the stored
+ * `0103`, `0109`, `0110`, `0112`, `0116` and `0118` store them. An input seals its stage's, and the claim checks the stored
  * pack against it.
  */
 export const stagePacks: Record<SessionProfileId, Record<BriefStageDto, string>> = {
@@ -29,7 +29,7 @@ export const stagePacks: Record<SessionProfileId, Record<BriefStageDto, string>>
 
 /**
  * Each stage guide's digest by profile: the SHA-256 of the canonical ordered list of its sections'
- * names, titles and text digests. The guide table (migrations `0044`, `0079`, `0086`, `0109`, `0116` and `0117`) holds only each
+ * names, titles and text digests. The guide table (migrations `0044`, `0079`, `0086`, `0109`, `0116` and `0118`) holds only each
  * section's own digest; this is what pins the whole guide. `read_guide` serves a
  * guide only while its stored sections still give this digest, so a section added, removed or
  * reordered after the profile was sealed is refused, not served.
