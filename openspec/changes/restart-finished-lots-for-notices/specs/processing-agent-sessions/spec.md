@@ -65,7 +65,8 @@ Restarting SHALL be limited. When the failed session had finished the lot, and t
 
 - **GIVEN** a lot started again for a notice
 - **WHEN** the new session fails without finishing the lot
-- **THEN** the lot is queued once more with the notice, and is Failed if that session fails before finishing too.
+- **THEN** the lot is queued once more, and is Failed if that session fails before finishing too
+- **AND** its next session is given the notice again only if no session has acknowledged it.
 
 #### Scenario: The lot no longer fits a session
 

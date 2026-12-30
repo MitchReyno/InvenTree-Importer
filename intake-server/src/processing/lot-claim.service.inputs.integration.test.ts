@@ -28,6 +28,7 @@ import { grantMedia } from '#/media/grants.ts'
 import { seedPhoto } from '#test/support/sessions.ts'
 import { mediaEditor } from '#test/support/media-removal.ts'
 import { readSessionHistory } from '#/agents/tools/history.service.ts'
+import { MAX_PROCESSING_INPUT_BYTES } from './limits.ts'
 import type { LotClaimPacing } from './lot-claim.service.ts'
 import { replaceSession } from './sessions/session-replacement.service.ts'
 import { edit, processingOf } from '#test/support/batch-routes.ts'
@@ -279,6 +280,48 @@ describe('lot claim inputs', () => {
         assert.strictEqual(states.get(subject_id), 'queued')
       }
     }
+  })
+
+  test('a lot whose input fits alone but not with its group’s lot IDs gets a session of its own', async (t) => {
+    const batch = await sharedPartBatch(t, 5)
+    const { fixture, batchId, linked, other } = batch
+    const attemptOf = async (job: ResearchJob) =>
+      (await batch.research()).find((row) => row.id === job.id)!.current_attempt_id
+    const inputSize = async () => {
+      const { rows } = await fixture.db.pool.query<{ size: number }>(
+        `SELECT length(i.manifest_bytes) AS size FROM processing_input i
+         JOIN processing_attempt_lot m ON m.input_id=i.id WHERE m.attempt_id=$1 AND m.job_id=$2`,
+        [await attemptOf(other), other.id],
+      )
+      return rows[0].size
+    }
+    await seedNotedPhotos(fixture, batchId, other.subject_id, { count: 14, text: 'n'.repeat(8000) })
+    const [last] = await seedNotedPhotos(fixture, batchId, other.subject_id, {
+      count: 1,
+      text: 'n',
+    })
+    await batch.requeue(other)
+    assert.strictEqual(await batch.claim(UNPACED), 1)
+    // The input holds a note twice.
+    const longer = Math.floor((MAX_PROCESSING_INPUT_BYTES - (await inputSize())) / 2)
+    const media = mediaEditor(fixture.api.pool, fixture.config, batchId)
+    await media.applied({
+      kind: 'evidence_note',
+      evidence_id: last,
+      text: 'n'.repeat(1 + longer),
+    })
+    for (const job of [...linked, other]) {
+      await batch.requeue(job)
+    }
+
+    assert.strictEqual(await batch.claim(UNPACED), 2)
+
+    const [first, second] = await Promise.all(linked.map(attemptOf))
+    assert.ok(first)
+    assert.strictEqual(second, first)
+    assert.notStrictEqual(await attemptOf(other), first)
+    // Two more lot IDs would have been over.
+    assert.isAbove(await inputSize(), MAX_PROCESSING_INPUT_BYTES - 2 * linked[0].subject_id.length)
   })
 
   test('an edit made while a claim fails a lot lands after the failure, not between the two', async (t) => {

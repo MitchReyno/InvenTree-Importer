@@ -31,7 +31,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Outcome: a notice to a lot that a failed session had finished, whose output is no longer in force, reaches a new session or leaves the lot Failed.
 
-- Scope and approach: `intake-server/src/processing/` (`lot-claim`, `lot-work`, `start-fresh-eligibility` and their repositories), as DA-1 to DA-5 say.
+- Scope and approach: `intake-server/src/processing/` (`lot-claim`, `lot-work`, `start-fresh-eligibility` and their repositories), as DA-1 to DA-6 say.
 
 - Prerequisites: None.
 
@@ -39,7 +39,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - TDD approach: the new PostgreSQL cases fail without the pass, because the lot stays on its failed attempt.
 
-- Verification: `lot-claim.service.notices.integration.test.ts` with its `intake/finished-lot-notices` sequence, `lot-work.service.test.ts`, `lot-claim.service.test.ts`, `start-fresh-eligibility.service.test.ts` and the `intake/dropped-finished-work` sequence.
+- Verification: `lot-claim.service.inputs.integration.test.ts`, `lot-claim.service.notices.integration.test.ts` with its `intake/finished-lot-notices` sequence, `lot-work.service.test.ts`, `lot-claim.service.test.ts`, `start-fresh-eligibility.service.test.ts` and the `intake/dropped-finished-work` sequence.
 
 - Risks and decisions: see the design's risks.
 
@@ -54,6 +54,8 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 - [x] 1.5 Update the Processing architecture guide and remove the code’s open-issue marker for #1604.
 
 - [x] 1.6 Check that a lot fits a session before queueing it, and mark it Failed on its attempt when it doesn't.
+
+- [x] 1.7 Claim a lot alone when only its group's lot IDs put its input over the limit (#1266).
 
 ## 2. Sync specs and archive
 

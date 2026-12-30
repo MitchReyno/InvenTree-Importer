@@ -31,12 +31,12 @@
 - **Fixed (Introduced):** a lot queued again whose photos and notes no longer fit a session failed with no attempt, which Processing doesn't list, so its notice went unseen. A lot that fails while queued now keeps its last attempt when that session failed. The same gap for unfinished lots queued again was Pre-existing, and closes with it.
 - **Fixed (Introduced, tests only):** the older sequence counted acknowledged notices as waiting; a context notice, which only Examine gets, was sent to Research; a value notice was made up instead of coming from a changed quantity; and a notice couldn't land between recovery and the read that follows it.
 - **Left (Pre-existing):** Match can start such a lot once more past the limit when a search settles before the next pass ([#1637](https://github.com/MitchReyno/InvenTree-Importer/issues/1637)).
-- **Impact check before round 2:** every caller that ends a queued lot was read (search: `git grep "endUnclaimedLot\|endQueuedLot"`). Only the claim ends one as failed, for inputs over the limits. Cancel, regroup and a skipped stage end it otherwise and still clear its attempt. A lot no session ever took, or one released from its group, has no failed attempt to keep, so it stays unlisted as before (#454).
+- **Impact check before round 2:** every caller that ends a queued lot was read (search: `git grep "endUnclaimedLot\|endQueuedLot"`). Only the claim ends one as failed, for inputs over the limits. Cancel, regroup and a skipped stage end it otherwise and still clear its attempt. A lot no session ever took, or one released from its group, has no failed attempt to keep, so it stays unlisted as before (#1644).
 
 **Round 2 (`6869c8c62`):**
 
 - **Fixed (Introduced):** starting a lot again whose output was in force hid that output from Processing, Records and Review. Such a lot is now left alone ([#1638](https://github.com/MitchReyno/InvenTree-Importer/issues/1638)).
-- **Fixed (Introduced):** restoring the last attempt of a lot that no longer fits left three gaps: a lot over the media limit still read as superseded, Start fresh could be refused after a new identity, and a message moved by an earlier Start fresh could be stranded. Nothing restores an attempt any more. The first is Pre-existing in what Processing shows and is [#1639](https://github.com/MitchReyno/InvenTree-Importer/issues/1639). Round 1's gap for unfinished lots queued again is open again as before this change ([#454](https://github.com/MitchReyno/InvenTree-Importer/issues/454)).
+- **Fixed (Introduced):** restoring the last attempt of a lot that no longer fits left three gaps: a lot over the media limit still read as superseded, Start fresh could be refused after a new identity, and a message moved by an earlier Start fresh could be stranded. Nothing restores an attempt any more. The first is Pre-existing in what Processing shows and is [#1639](https://github.com/MitchReyno/InvenTree-Importer/issues/1639). Round 1's gap for unfinished lots queued again is open again as before this change ([#1644](https://github.com/MitchReyno/InvenTree-Importer/issues/1644)).
 - **Fixed (Introduced, tests only):** no event could land between a delivery and its acknowledgement, and a made-up drop notice lacked its stale proposal. Drops now name real amendments and are sent by the code that sends them.
 - **Impact check before round 3:**
   - What is in force is one SQL fragment, read by the pass and by `finishedIn` (search: `git grep inForceLotProposalSql`).
@@ -46,3 +46,20 @@
   - Setters of a finished lot's `failed` state: only `restartFinishedLot`, which the pass reaches only without output in force, so a Failed lot never hides output that stands.
   - What was tried: a drop and a count correction in either order; a stale output whose notice hasn't settled; too large an input and too many photos; a lot whose inputs fit again; a count corrected before recovery, which takes the unfinished lot's path; two and three failures in a row; notices between any two steps of a turn and of a pass. Removing the in-force condition, the fit check, the limit or the whole pass each fails a test, and all but the fit check also fail the sequence.
   - Found and fixed: the sequence passed with the in-force condition or the limit removed, because finished work seldom stood. Half of its rounds now leave what was published in force until the pass is over.
+
+**Round 3 (`9c8f25849`):**
+
+- **Fixed (Introduced):** a lot that passed the size check alone could be refused in a group, whose lot IDs its input also names, and then failed unlisted. The coordinator chose to fix the grouping defect here ([#1266](https://github.com/MitchReyno/InvenTree-Importer/issues/1266), Pre-existing), so a lot refused in a group is sealed again alone.
+- **Fixed (Introduced):** the spec promised the notice again to a retry, which is true only while no session has acknowledged it.
+- **Fixed (Introduced, tests only):** the drop notice named an amendment that was never merged, which Match wouldn't send. The tests now have the operator confirm the quantity they already gave, which tells Research and leaves its output in force. The sequence compared acknowledgements with the unread list and now uses the items the read returned. A 30-case run then failed on a wrong expectation of its own: output that goes out of force after a pass has looked for such lots is left for the next pass.
+- **Corrected:** earlier notes cited #454 for a lot that fails unlisted. That issue is about a cancelled lot's answered questions, so this one now has its own, [#1644](https://github.com/MitchReyno/InvenTree-Importer/issues/1644) (Pre-existing).
+- **How a lot can fail for its size with no attempt** (search: `git grep "endQueuedLot(\|endUnclaimedLot("`; only the claim passes `failed`, after `claimable` or after `sealGroup`):
+  - A finished lot already too large when its notice would queue it: covered. It is Failed on its attempt and never queued.
+  - A lot that fits alone but not with its group's lot IDs: covered, it goes alone (#1266).
+  - Lots whose combined media is over the limit: not a failure, before or now. The first goes alone.
+  - A lot edited past the input or media limit after it was queued, whatever queued it, a notice included: #1644.
+  - A lot too large when Match, Start or Start fresh queues it, or when recovery queues it again unfinished: #1644, unchanged here.
+- **Impact check before round 4:**
+  - Both reasons for sealing one lot alone now share one path (search: `git grep "sealGroup("`), so both obey the quiet period and both release the group's locks first.
+  - Readers of a sealed group (search: `git grep "createLotGroupAttempt("`): it takes the lots, media and inputs from the same seal, so none is left from the refused group.
+  - What was tried: the refused lot first and last in its group; one character more, which fails it alone; a full group during the quiet period, where the lot waits rather than going early. Removing the second seal fails the unit test.

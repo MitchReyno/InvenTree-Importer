@@ -1,9 +1,11 @@
+import { randomUUID } from 'node:crypto'
 import { useSystemClock } from '#test/support/clocks.ts'
 import type { Pool } from 'pg'
 import { assert, describe, test } from 'vitest'
 import type { ProcessingSnapshotDto } from '@invimport/contracts'
 import { cleanupScope, type TestHooks } from '@invimport/test-kit'
 import { check, fc } from '@invimport/test-kit/sequence'
+import { syntheticQuestion } from '#/agents/session/synthetic-turn.ts'
 import { setSessionState } from '#/agents/session/session-transition.service.ts'
 import { transaction } from '#/db/database.ts'
 import { grantMedia } from '#/media/grants.ts'
@@ -18,17 +20,11 @@ import { citations, result, tools } from '#test/support/stage-outputs.ts'
 import { inputOf, lotInputOf, running } from '#test/support/stage-sessions.ts'
 import { ageNotices } from '#test/support/value-notices.ts'
 import { claimLotGroups, lotClaimRuns } from './lot-claim.service.ts'
-import { applyPendingIdentityWork } from './match/identity-work.service.ts'
-import { tellStaleAmendments } from './match/stale-amendments.service.ts'
-import { insertCascadedStale } from './proposal-staleness.repository.ts'
 
 useSystemClock()
 
 /** A deep run of a sequence takes minutes. */
 const SEQUENCE_TIME = { timeout: process.env.TEST_PROFILE === 'deep' ? 1_800_000 : 300_000 }
-
-/** How many notices of a drop one test or sequence can send. */
-const DROPS = 4
 
 /** Longer than a value notice waits to settle (`NOTICE_PERIODS`). */
 const SETTLED_SECONDS = 3_600
@@ -91,25 +87,39 @@ async function researching(t: TestHooks) {
         [jobId],
       )
     ).rows.map((row) => row.key)
-  /** Research's amendments that went stale unmerged, and that nobody has been told of. */
-  const dropped: string[] = []
+  /** The operator's quantity now. */
+  let held = '500'
+  const quantity = async (value: string) => {
+    held = value
+    await fixture.beforeClaim(() =>
+      edit(fixture, batchId, { kind: 'lot', id: lotId, quantity: { mode: 'set', value } }),
+    )
+  }
   /**
-   * Sends Research the notice Match sends of a dropped amendment, which leaves what it published in
-   * force. False with none left. `intake/dropped-finished-work` drops merged ones end to end.
+   * Examine asks how many there are and the operator answers with the quantity they already gave.
+   * Research is told if its output names it, which stays in force (`answerSessionQuestion`).
    */
   const tell = async () => {
-    const id = dropped.shift()
-    if (!id) {
-      return false
-    }
-    const { rows } = await pool.query<{ revision: string }>(
-      'SELECT identity_revision::text AS revision FROM processing_match WHERE lot_id=$1',
-      [lotId],
+    const lead = await running(fixture, batch.leadAttempt)
+    const asked = await result(
+      session.ask(lead, { ...syntheticQuestion(lotId), conflict: randomUUID() }),
     )
-    const from = BigInt(rows[0].revision)
-    return transaction(fixture.writer.pool, (client) =>
-      tellStaleAmendments(client, { batchId, lotId, from, to: from }, [id]),
+    assert.strictEqual(asked.ok, true, JSON.stringify(asked))
+    const { digest } = await inputOf(fixture, batch.leadAttempt)
+    const answered = await fixture.beforeClaim(async () =>
+      fixture.http(`/batches/${batchId}/questions/${asked.id}/answers`, {
+        schema_version: 'bench-intake-answer/2',
+        expected_question_revision: '1',
+        expected_capture_revision: (await snapshotOf(fixture, batchId)).revision,
+        attempt_id: batch.leadAttempt,
+        input_sha256: digest,
+        steps: [
+          { step_id: 'left', value: { kind: 'number', value: held, basis: 'counted' } },
+          { step_id: 'packing', value: { kind: 'choice', option_id: 'reel' } },
+        ],
+      }),
     )
+    assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
   }
   const observed = async () => {
     const snapshot = await snapshotOf(fixture, batchId)
@@ -124,12 +134,17 @@ async function researching(t: TestHooks) {
     }
     return { lot, observation, cited }
   }
-  /** The session is given its unread notices; gives what acknowledges them. */
+  /** The session reads its inbox: the keys of the items it is given, and what acknowledges them. */
   const deliver = async () => {
     const token = await running(fixture, (await now()).attempt!)
     const page = await result(session.read_inbox(token, { after_seq: '0' }))
     assert.strictEqual(page.ok, true, JSON.stringify(page))
-    return page.read_token as string | undefined
+    const { rows } = await pool.query<{ key: string }>(
+      `SELECT idempotency_key AS key FROM agent_session_inbox
+       WHERE session_lineage_id=$1 AND id=ANY($2::uuid[]) ORDER BY seq`,
+      [jobId, (page.items as { id: string }[]).map(({ id }) => id)],
+    )
+    return { token: page.read_token as string | undefined, keys: rows.map((row) => row.key) }
   }
   const acknowledge = async (read_token: string) => {
     const token = await running(fixture, (await now()).attempt!)
@@ -137,9 +152,9 @@ async function researching(t: TestHooks) {
     assert.strictEqual(page.ok, true, JSON.stringify(page))
   }
   const readInbox = async () => {
-    const read = await deliver()
-    if (read) {
-      await acknowledge(read)
+    const { token } = await deliver()
+    if (token) {
+      await acknowledge(token)
     }
   }
   const publish = async () => {
@@ -164,37 +179,6 @@ async function researching(t: TestHooks) {
     )
     assert.strictEqual(stored.ok, true, JSON.stringify(stored))
     return String(stored.id)
-  }
-  /** Research amends what the lot is, and what it rested on goes stale before that is merged. */
-  const amend = async () => {
-    const { attempt } = await now()
-    const { note } = citations((await lotInputOf(fixture, attempt!)).manifest)
-    const evidence = { confidence: 'high', sources: [note] }
-    const stored = await result(
-      session.propose(await running(fixture, attempt!), {
-        proposal: {
-          schema_version: 'research-identity/1',
-          subject_id: lotId,
-          summary: 'Printed on the reel.',
-          sources: [note],
-          relies_on: { fields: ['identity', 'research'], sources: [note] },
-          resolution: 'resolved',
-          mpn: 'KP-2012',
-          mpn_evidence: evidence,
-          manufacturer: 'Kingbright',
-          manufacturer_evidence: evidence,
-        },
-      }),
-    )
-    assert.strictEqual(stored.ok, true, JSON.stringify(stored))
-    const id = String(stored.id)
-    await transaction(fixture.writer.pool, (client) =>
-      insertCascadedStale(client, [id], 'answer_received'),
-    )
-    assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [
-      'superseded',
-    ])
-    dropped.push(id)
   }
   const end = async (state: 'finished' | 'failed') => {
     const { attempt } = await now()
@@ -227,9 +211,7 @@ async function researching(t: TestHooks) {
   const stale = async (id: string) =>
     (await pool.query('SELECT 1 FROM processing_proposal_stale WHERE proposal_id=$1', [id]))
       .rowCount !== 0
-  for (let count = 0; count < DROPS; count += 1) {
-    await amend()
-  }
+  await quantity(held)
   await readInbox()
   assert.deepEqual(await unread(), [])
   return {
@@ -241,6 +223,7 @@ async function researching(t: TestHooks) {
       lotId,
       now,
       unread,
+      quantity,
       tell,
       deliver,
       acknowledge,
@@ -277,11 +260,6 @@ async function researching(t: TestHooks) {
         }),
       )
     },
-    /** The operator sets the quantity Research relied on: `staleBrokenReliance` tells it. */
-    quantity: (value: string) =>
-      fixture.beforeClaim(() =>
-        edit(fixture, batchId, { kind: 'lot', id: lotId, quantity: { mode: 'set', value } }),
-      ),
     /** Examine names the lot as something else, so its Match identity gets a new revision. */
     identify: async (mpn: string) => {
       const { lot, observation, cited } = await observed()
@@ -358,7 +336,7 @@ describe('a notice to a lot whose group finished it and then failed', () => {
 
   test('leaves it Done with its output shown while that is in force, until Start fresh', async (t) => {
     const lot = await finishedThenFailed(t)
-    assert.isTrue(await lot.tell())
+    await lot.tell()
     const notices = await lot.unread()
     assert.lengthOf(notices, 1)
 
@@ -380,7 +358,7 @@ describe('a notice to a lot whose group finished it and then failed', () => {
 
   test('starts it with every notice that waited once one takes its output out of force', async (t) => {
     const lot = await finishedThenFailed(t)
-    assert.isTrue(await lot.tell())
+    await lot.tell()
     const waiting = await lot.unread()
     await lot.pass()
     await lot.count(12)
@@ -395,7 +373,7 @@ describe('a notice to a lot whose group finished it and then failed', () => {
 
   test('is started once for a new identity, by Match, and its session reads what waited', async (t) => {
     const lot = await finishedThenFailed(t)
-    assert.isTrue(await lot.tell())
+    await lot.tell()
     const waiting = await lot.unread()
 
     await lot.identify('KP-1')
@@ -660,9 +638,8 @@ describe('a notice to a lot whose group finished it and then failed', () => {
       deliver: async () => {
         if (await live()) {
           const { attempt } = await lot.now()
-          const keys = await lot.unread()
-          const token = await lot.deliver()
-          assert.isTrue(token !== undefined || !keys.length, 'a notice was not delivered')
+          const { token, keys } = await lot.deliver()
+          assert.deepEqual(keys, await lot.unread(), 'a notice was not delivered')
           delivered = token ? { token, attempt, keys } : undefined
         }
       },
@@ -715,7 +692,9 @@ describe('a notice to a lot whose group finished it and then failed', () => {
     for (const step of steps) {
       const before = await lot.now()
       const unread = await lot.unread()
-      const urgent = unread.filter((key) => !key.startsWith('value:'))
+      // Output that goes out of force once the pass has looked is left for the next pass.
+      const stood = output !== undefined && output.attempt === before.attempt
+      const urgent = stood ? [] : unread.filter((key) => !key.startsWith('value:'))
       if (typeof step === 'string') {
         await run[step]()
       } else {

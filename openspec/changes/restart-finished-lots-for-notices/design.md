@@ -29,7 +29,7 @@ If the lot's group before this one failed too, with no Start fresh since, the no
 
 At the limit the job goes from `ready` to `failed` and keeps its attempt. Processing and Needs you then show it as failed. A notice that comes later waits with the others.
 
-**Rejected:** leaving the lot Done at the limit. Nothing would show that a notice went unread. **Rejected:** ending the queue entry instead, as the claim does for a lot over the input limits. That clears the attempt, and Processing doesn't list such a lot ([#454](https://github.com/MitchReyno/InvenTree-Importer/issues/454)).
+**Rejected:** leaving the lot Done at the limit. Nothing would show that a notice went unread. **Rejected:** ending the queue entry instead, as the claim does for a lot over the input limits. That clears the attempt, and Processing doesn't list such a lot ([#1644](https://github.com/MitchReyno/InvenTree-Importer/issues/1644)).
 
 ### DA-3. Start fresh takes a lot its failed session finished
 
@@ -44,6 +44,12 @@ The pass asks what Start fresh asks of a lot with no session (`preclaimRestartRe
 The pass asks what the claim would ask: the same media, and an input sealed with the same identity, mode and step instructions (`fitsSession`, which shares `sealable` with the claim). When either is over its limit, the job goes from `ready` to `failed` on its existing attempt, as at the limit in DA-2, so it is never queued and the operator still sees it. Anything else that holds the lot back, such as a selected attachment, leaves it to wait in the queue with its reason, like any other lot.
 
 **Rejected:** queueing the lot and restoring its last attempt when the claim finds it too large. An old attempt put back for display then also decided how Start fresh treats the lot, which refused it after a new identity and could strand a message moved by an earlier Start fresh.
+
+### DA-6. A lot too large only for its group goes alone
+
+A lot's input also names every lot of its group, about 39 bytes each, so a lot that passed DA-5's check alone could still be refused in a group. When the claim refuses one of several lots for its size, it seals that lot again alone, as it already did for the first lot when the group's combined media was too much (`sealGroup`). Only a lot refused alone fails. The others are claimed in the next round. The lot going alone waits out the quiet period, unless the group's oldest lot has waited long enough.
+
+**Rejected:** checking the lot in DA-5 against the largest possible group. That would mark Failed a lot that a session of its own can take, and leave the same defect for every other lot ([#1266](https://github.com/MitchReyno/InvenTree-Importer/issues/1266)).
 
 ## Architecture, contracts and state
 
@@ -62,8 +68,8 @@ Nothing new is stored. The existing state is read and changed as follows.
 ## Verification strategy
 
 - Unit: the limit, the mode and step text kept, Start fresh for a finished lot, and a pass over a noticed lot.
-- PostgreSQL: a count correction, a value notice before and after it settles, a notice that leaves the output in force alone and before one that doesn't, a new identity, a first notice between recovery's steps, a paused batch, the limit with Start fresh, and an input and media grown too large.
-- Sequence: `intake/finished-lot-notices` runs random orders of deliveries, acknowledgements, publishes, turn ends, failures, passes, dropped amendments, count corrections, changed quantities, new identities and Start fresh. Notices also land between a delivery and its acknowledgement, and before each read and transaction of a pass. It checks that output in force stays on the lot's current attempt, that a notice left without a session is only ever beside such output or on a Failed lot, that an acknowledgement covers only what was delivered, and that the limit holds.
+- PostgreSQL: a count correction, a value notice before and after it settles, a notice that leaves the output in force alone and before one that doesn't, a new identity, a first notice between recovery's steps, a paused batch, the limit with Start fresh, an input and media grown too large, and a lot whose input fits alone but not in its group.
+- Sequence: `intake/finished-lot-notices` runs random orders of deliveries, acknowledgements, publishes, turn ends, failures, passes, answers that confirm the quantity, count corrections, changed quantities, new identities and Start fresh. Notices also land between a delivery and its acknowledgement, and before each read and transaction of a pass. It checks that output in force stays on the lot's current attempt, that a notice left without a session is only ever beside such output or on a Failed lot, that an acknowledgement covers only the items the read returned, and that the limit holds.
 
 Core flows touched: None. No registered flow covers a failed group's recovery.
 
@@ -75,7 +81,7 @@ None needed. The first pass starts lots that are already waiting this way.
 
 - A notice that leaves the output in force waits until the stage next starts, and nothing shows it ([#1638](https://github.com/MitchReyno/InvenTree-Importer/issues/1638)).
 - A lot over the media limit is Failed, but reads as superseded until its media fits ([#1639](https://github.com/MitchReyno/InvenTree-Importer/issues/1639)).
-- A lot that fits when it is queued and grows too large before its claim fails without being listed in Processing, as any queued lot does ([#454](https://github.com/MitchReyno/InvenTree-Importer/issues/454)). So does an unfinished lot that is requeued after a failure.
+- A lot that fits when it is queued and grows too large before its claim fails without being listed in Processing, as any queued lot does ([#1644](https://github.com/MitchReyno/InvenTree-Importer/issues/1644)). So does an unfinished lot that is requeued after a failure.
 - A session that acted on a notice and failed before acknowledging it leaves the notice unread, so the lot is started once more. That repeats work and loses none.
 - Match can start such a lot once more past the limit when a search settles, with the decision unchanged, before the next pass ([#1637](https://github.com/MitchReyno/InvenTree-Importer/issues/1637)).
 - Two failures count as in a row even when Match queued the lot for a new identity between them. The lot is then Failed one session early, and Start fresh starts it.

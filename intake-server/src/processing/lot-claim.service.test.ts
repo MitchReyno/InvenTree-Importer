@@ -13,6 +13,7 @@ import { outcomeRow } from '#test/support/fake-lot-work.ts'
 import { photoIds } from '#test/support/fake-media-batch.ts'
 import { captureLogs } from '#test/support/logs.ts'
 import { partCandidate, UNBOUND } from '#test/support/match-results.ts'
+import { MAX_PROCESSING_INPUT_BYTES } from './limits.ts'
 import { decisionModes, outcomeRecord } from './match/outcome.ts'
 
 useSystemClock()
@@ -202,6 +203,41 @@ describe('lot-claim.service', () => {
 
     assert.strictEqual(await claim(), 2)
     assert.deepEqual(lots(groups()), [[FIRST.lot, THIRD.lot], [SECOND.lot]])
+  })
+
+  test('a lot whose input fits alone but not with its group’s lot IDs goes alone', async (t) => {
+    /** The first lot with 15 noted photos, the last note `last` characters long. */
+    const noted = (last: number) => ({
+      photos: [
+        ...Array.from({ length: 15 }, (_, index) => ({
+          n: index + 3,
+          lots: [FIRST.lot],
+          note: 'n'.repeat(index ? 8000 : last),
+        })),
+        { n: 1, lots: [SECOND.lot] },
+        { n: 2, lots: [THIRD.lot] },
+      ],
+    })
+    const alone = world(t, { cap: 1, batch: noted(1) })
+    await alone.claim()
+    const sizes = alone.tables.processing_input!.map((row) => (row.manifest_bytes as Buffer).length)
+    const room = MAX_PROCESSING_INPUT_BYTES - Math.max(...sizes)
+    // The input holds a note twice.
+    const longest = 1 + Math.floor(room / 2)
+
+    const exact = world(t, { cap: 3, batch: noted(longest) })
+    exact.state.recent = true
+    assert.strictEqual(await exact.claim(), 0, 'alone it is no full group')
+    exact.state.recent = false
+    assert.strictEqual(await exact.claim(), 2)
+    assert.deepEqual(lots(exact.groups()), [[FIRST.lot], [SECOND.lot, THIRD.lot]])
+    assert.deepEqual(exact.states(), ['queued', 'queued', 'queued'])
+
+    // One more character and it fits no session: it fails, and the others go.
+    const over = world(t, { batch: noted(longest + 1) })
+    await over.claim()
+    assert.deepEqual(over.states(), ['failed', 'queued', 'queued'])
+    assert.deepEqual(lots(over.groups()), [[SECOND.lot, THIRD.lot]])
   })
 
   test('a lot retired, or whose stage Match skips, ends instead', async (t) => {

@@ -349,7 +349,8 @@ export function fakeLotClaim({
           { next: String(work.find('processing_attempt', { job_id: job }).length + 1) },
         ],
       },
-      { match: 'SAVEPOINT group_media', reply: () => [] },
+      { match: 'SAVEPOINT group_inputs', reply: () => [] },
+      { match: 'INSERT INTO public.processing_input_page', reply: () => [] },
       // The brief: nothing was asked, corrected or flagged in this batch
       { match: 'FROM public.processing_question q', reply: () => [] },
       {
