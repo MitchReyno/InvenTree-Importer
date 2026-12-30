@@ -200,6 +200,18 @@ describe('synthetic-turn', () => {
       assert.deepEqual(await suggested({ ok: true, tags: unread }), ['Synthetic'])
       assert.isUndefined(await suggested({ ok: false, error: 'tool_not_allowed' }))
       assert.isUndefined(await suggested({ ok: true, tags: known }, input))
+
+      // Auto turned off after the read: the rest of the output is still published.
+      const replies = [{ ok: false, error: 'validation_failed' }, { ok: true }]
+      const { call, given } = tools({
+        read_tags: () => ({ ok: true, tags: known }),
+        propose: () => replies.shift(),
+      })
+      await turn(asked, call)
+      const [first, second] = given('propose').map(({ proposal }) => proposal as object)
+      assert.property(first, 'tags')
+      assert.notProperty(second, 'tags')
+      assert.property(second, 'category')
     })
 
     test('rests on the note, the photo it was shown, its identity and what it was told', async () => {

@@ -22,6 +22,11 @@ With Auto tags on, Research suggests tags for each new Part and the operator add
 - **2026-12-30T16:43+11:00, PR-A:** Searched `category_check`, `read_vocabulary`, `proposed_values`, `'suggestion'`, `shared_tags` and `sessionToolNames`. Every reader of a category's check now reads the tags' checks where it applies (attempt repository, Processing read, history, read level). Records' readers of proposed values look values up by field or template, so a tag changes none of them. The lookup's process, limits and grants are shared, so nothing was added for tags.
 - **Tried:** Auto turned off while a search waits, and between search and publish; Auto turned on for a session sealed without it; a tag in another case, with a comma, a line separator, or a zero-width space; two lots of one Part with different lists; a Part with 32 tags; an existing Part; a partial tag list; InvenTree down. The sequence test ran 30 seeds.
 
+## Review rounds
+
+- **2026-12-30T17:07+11:00, round 1 on e551676e7 (Codex):** 1 blocking, 3 not. All fixed. The blocking one: a Part made by an earlier round still offered its tags, and adding one stopped the next lot being prepared. It now offers none. The others: the synthetic session publishes without tags when they are refused; the flow has a test through the server; the contract test's fixtures use the builders.
+- **2026-12-30T17:07+11:00, impact check on those fixes:** Searched `madeRecords(` and `partProposedValues(`. The Part's other proposed values and the batch's manual tags can still change a made Part, which is #1503. Only `unknown`, `made`, `kept` and `gone` rounds reach Records, and each keeps a claim on the Part, so any of them ends the offers. Origins of tags already added are read apart from the offers and stay. The synthetic retry keeps the quantity reference it last read, and runs once.
+
 ## Open items
 
 None.

@@ -1,130 +1,136 @@
 import { assert, describe, test } from 'vitest'
-import { AGENT_LOT, EMPTY_CAPTURE } from './testing/index.ts'
+import {
+  captureLot,
+  captureSnapshot,
+  processingJob,
+  processingSnapshot,
+  testId,
+  TEST_IDS,
+} from './testing/index.ts'
 import { DEFAULT_DECISION_SETTINGS } from './agents.ts'
+import type { CapturePartSpecDto } from './capture-catalogue.ts'
+import type { ResearchV1Dto } from './processing.ts'
+import type { MadeRecord } from './records-made.ts'
 import {
   applyRecordChange,
+  emptySettingsIntent,
   projectRecords,
   validate,
-  type BatchMatchDto,
   type CaptureSnapshotDto,
-  type InventoryPartSpecDto,
-  type ProcessingSnapshotDto,
+  type ProcessingJobDto,
   type RecordProposedValueDto,
 } from './index.ts'
 
-const context = '2d7f9a52-4e1d-4c1a-9f65-1a2b3c4d5e03'
-const id = (n: number) => `2d7f9a52-4e1d-4c1a-9f65-${n.toString(16).padStart(12, '0')}`
-
-const part = id(10)
-const lots = [id(101), id(102)]
-const note = { kind: 'note', note_id: id(800), text_sha256: 'a'.repeat(64) }
+const context = TEST_IDS.targetContext
+const part = testId('4', 1)
+const lots = [TEST_IDS.lot, testId('5', 2)]
+const note = { kind: 'note', note_id: TEST_IDS.note, text_sha256: 'a'.repeat(64) } as const
 const category = {
-  observation_id: id(901),
+  observation_id: testId('6', 1),
   target_context_id: context,
   model: 'category',
   pk: '81',
-}
-const stocked = { observation_id: id(912), target_context_id: context, model: 'part', pk: '144' }
-
-const spec = (tags: string[]) =>
-  ({
-    name: '16 MHz crystal',
-    category,
-    parameters: [],
-    manufacturer: null,
-    supplier: null,
-    tags,
-  }) as unknown as InventoryPartSpecDto
-
-interface Batch {
-  auto?: boolean
-  choice?: object
-}
-
-const observation = (reference: typeof category, label: string, more: object = {}) => ({
-  id: reference.observation_id,
+} as const
+const stocked = {
+  observation_id: testId('6', 2),
   target_context_id: context,
-  model: reference.model,
-  pk: reference.pk,
-  label,
-  observed_at: '2026-12-01T00:00:00.000Z',
-  ...more,
+  model: 'part',
+  pk: '144',
+} as const
+
+const spec = (tags: string[]): CapturePartSpecDto => ({
+  name: '16 MHz crystal',
+  category,
+  parameters: [],
+  manufacturer: null,
+  supplier: null,
+  tags,
 })
 
-function capture({ auto = true, choice = { mode: 'create', spec: spec([]) } }: Batch = {}) {
-  return {
-    ...EMPTY_CAPTURE,
-    id: id(1),
+type Choice = CaptureSnapshotDto['parts'][number]['choice']
+
+function capture({
+  auto = true,
+  choice = { mode: 'create', spec: spec([]) },
+}: { auto?: boolean; choice?: Choice } = {}) {
+  const at = '2026-12-01T00:00:00.000Z'
+  const observed = { target_context_id: context, observed_at: at }
+  return captureSnapshot({
     revision: '9',
-    target_context_id: context,
-    defaults: { location: { mode: 'unset' } },
-    parts: [{ id: part, label: 'Crystal', revision: '1', choice }],
-    lots: lots.map((lot, index) => ({
-      ...AGENT_LOT,
-      id: lot,
-      label: `Lot ${index + 1}`,
-      revision: '1',
-      contribution_key: id(200 + index),
-      part_subject_id: part,
-      quantity: { mode: 'inherit' },
-      location: { mode: 'inherit' },
-    })),
-    notes: [],
+    parts: [{ id: part, label: 'Crystal', revision: '2', choice }],
+    lots: lots.map((id) => captureLot({ id, revision: '2', part_subject_id: part })),
     observations: [
-      observation(category, 'Crystals', { mapping: { kind: 'category' } }),
-      observation(stocked, 'RES-0144'),
+      {
+        id: category.observation_id,
+        model: 'category',
+        pk: category.pk,
+        label: 'Crystals',
+        mapping: { kind: 'category' },
+        ...observed,
+      },
+      { id: stocked.observation_id, model: 'part', pk: stocked.pk, label: 'RES-0144', ...observed },
     ],
     settings_intent: {
-      value: {
-        supplier: { absent: false, selection: { mode: 'unset' } },
-        order: { reference: { mode: 'auto' }, purchase_date: { mode: 'auto' } },
-        shared_tags: { manual: [], auto },
-      },
+      value: { ...emptySettingsIntent(), shared_tags: { manual: [], auto } },
       default_location_draft: null,
       version: '1',
-      actor_id: id(2),
-      created_at: '2026-12-01T00:00:00.000Z',
+      actor_id: TEST_IDS.actor,
+      created_at: at,
     },
-  } as unknown as CaptureSnapshotDto
+  })
 }
 
-const tag = (name: string, more: object = {}) => ({
+type Tag = NonNullable<ResearchV1Dto['tags']>[number]
+type Proposal = ProcessingJobDto['proposals'][number]
+
+const tag = (name: string, more: Partial<Tag> = {}): Tag => ({
   name,
   sources: [note],
   confidence: 'medium',
   ...more,
 })
 
-/** One lot's Research output, with what the server recorded about each tag. */
-function output(n: number, lot: string, values: object, more: object = {}) {
-  const value = {
-    schema_version: 'research/1',
+/** One lot's Research, with the server's check of each tag it suggested. */
+function output(
+  n: number,
+  lot: string,
+  values: Partial<ResearchV1Dto>,
+  more: Partial<Proposal> = {},
+) {
+  return processingJob({
+    id: testId('7', n),
+    attempt_id: testId('8', n),
     subject_id: lot,
-    summary: 'A 16 MHz crystal.',
-    sources: [note],
-    relies_on: { fields: ['research'], sources: [note] },
-    ...values,
-  }
-  validate('StageProposal', value)
-  const proposal = { id: id(n), message_id: id(n + 1), value, currentness: { state: 'current' } }
-  return {
-    id: id(n + 2),
-    subject_id: lot,
-    stage: 'research',
     state: 'ready',
-    proposals: [{ ...proposal, ...more }],
-    questions: [],
-  }
+    can_cancel: false,
+    proposals: [
+      {
+        id: testId('9', n),
+        message_id: testId('a', n),
+        value: {
+          schema_version: 'research/1',
+          subject_id: lot,
+          summary: 'A 16 MHz crystal.',
+          sources: [note],
+          relies_on: { fields: ['research'], sources: [note] },
+          ...values,
+        },
+        currentness: { state: 'current' },
+        ...(values.tags ? { tag_checks: values.tags.map(() => 'checked' as const) } : {}),
+        ...more,
+      },
+    ],
+  })
 }
 
-function records(batch: CaptureSnapshotDto, jobs: object[], match?: BatchMatchDto) {
+function records(batch: CaptureSnapshotDto, jobs: ProcessingJobDto[], made: MadeRecord[] = []) {
   const result = projectRecords({
     settings: DEFAULT_DECISION_SETTINGS,
     capture: batch,
-    processing: { batch_id: id(1), jobs } as unknown as ProcessingSnapshotDto,
+    processing: processingSnapshot(batch, { jobs }),
     lotGroups: null,
     stageEffects: true,
-    ...(match ? { match } : {}),
+    madeRecords: made,
   })
   validate('BatchRecords', result)
   return result.records.find((record) => record.key === `part:${part}`)!
@@ -135,7 +141,7 @@ const suggestions = (values: RecordProposedValueDto[] = []) =>
 
 describe('the tags Research suggests for a Part', () => {
   const crystalOscillator = output(
-    710,
+    1,
     lots[0]!,
     { tags: [tag('Timing'), tag('Through hole', { source_kind: 'label', reason: 'Its leads.' })] },
     { tag_checks: ['checked', 'name_exists'] },
@@ -152,7 +158,7 @@ describe('the tags Research suggests for a Part', () => {
       state: 'suggestion',
       step: 'research',
       confidence: 'medium',
-      proposal_id: id(710),
+      proposal_id: testId('9', 1),
       tag_check: 'checked',
     })
     assert.deepInclude(second, {
@@ -170,7 +176,10 @@ describe('the tags Research suggests for a Part', () => {
     // Added, it is no longer suggested, and the next adds to it.
     const edit = first!.confirm as Extract<typeof first.confirm, { kind: 'record' }>
     const added = applyRecordChange(batch, edit)
-    const choice = { mode: 'create', spec: added.specs.get(part)! }
+    const choice: Extract<Choice, { mode: 'create' }> = {
+      mode: 'create',
+      spec: added.specs.get(part)!,
+    }
     assert.deepEqual(choice.spec.tags, ['Bench', 'Timing'])
     const now = suggestions(records(capture({ choice }), [crystalOscillator]).proposed_values)
     assert.deepEqual(
@@ -181,7 +190,7 @@ describe('the tags Research suggests for a Part', () => {
 
   test('a tag the Part has in another case is not suggested, and Confirm all leaves tags out', () => {
     const batch = capture({ choice: { mode: 'create', spec: spec(['TIMING', 'through HOLE']) } })
-    const described = output(710, lots[0]!, {
+    const described = output(1, lots[0]!, {
       tags: [tag('Timing')],
       description: { text: 'Quartz crystal', sources: [note], confidence: 'high' },
     })
@@ -198,7 +207,7 @@ describe('the tags Research suggests for a Part', () => {
       suggestions(records(capture({ auto: false }), [crystalOscillator]).proposed_values),
     )
     const stale = output(
-      710,
+      1,
       lots[0]!,
       { tags: [tag('Timing')] },
       { currentness: { state: 'stale', reason: 'source_superseded' } },
@@ -208,17 +217,33 @@ describe('the tags Research suggests for a Part', () => {
     assert.isEmpty(suggestions(records(existing, [crystalOscillator]).proposed_values))
   })
 
+  test('none is offered for a Part a round made or may have, whose added tags keep their source', () => {
+    const batch = capture({ choice: { mode: 'create', spec: spec(['Timing']) } })
+    for (const outcome of ['made', 'gone', 'unknown'] as const) {
+      const round = { round_number: '1', run_id: testId('b', 1), outcome }
+      const read = records(
+        batch,
+        [crystalOscillator],
+        [{ kind: 'part', subject_id: part, approved: spec(['Timing']), round }],
+      )
+      assert.isEmpty(suggestions(read.proposed_values), outcome)
+      const { origin } = read.fields.find(({ name }) => name === 'tags')!
+      assert.deepInclude(origin, { step: 'research' })
+    }
+    assert.lengthOf(suggestions(records(batch, [crystalOscillator]).proposed_values), 1)
+  })
+
   test('lots of one Part give one list, whichever of them suggested any', () => {
-    const other = output(720, lots[1]!, { tags: [tag('timing'), tag('Oscillator')] })
-    const untagged = output(730, lots[0]!, {})
-    const names = (jobs: object[]) =>
+    const other = output(2, lots[1]!, { tags: [tag('timing'), tag('Oscillator')] })
+    const untagged = output(1, lots[0]!, {})
+    const names = (jobs: ProcessingJobDto[]) =>
       suggestions(records(capture(), jobs).proposed_values).map(({ value }) => value)
     assert.deepEqual(names([crystalOscillator, other]), ['Timing', 'Through hole'])
     assert.deepEqual(names([untagged, other]), ['timing', 'Oscillator'])
   })
 
   test('a Part with no values yet, or as many tags as it can hold, says why none can be added', () => {
-    const blocked = (choice: object) =>
+    const blocked = (choice: Choice) =>
       suggestions(records(capture({ choice }), [crystalOscillator]).proposed_values).map(
         ({ confirm, blocked: why }) => [confirm, why?.slice(0, 11)],
       )
@@ -240,7 +265,7 @@ describe('the tags Research suggests for a Part', () => {
     assert.deepInclude(origin(['timing', 'Through hole']), {
       kind: 'step',
       step: 'research',
-      proposal_id: id(710),
+      proposal_id: testId('9', 1),
     })
     assert.deepEqual(origin(['Timing', 'Bench']), { kind: 'operator' })
   })

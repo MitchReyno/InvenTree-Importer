@@ -4,7 +4,7 @@
 
 ### Requirement: Suggested Part tags
 
-While Auto tags is on, a new Part's record SHALL list each tag Research suggested that the Part doesn't have, as a suggestion with its confidence and sources. It SHALL say when a tag would be new to InvenTree and when InvenTree wasn't checked for it. The suggestions SHALL come from one current output for the Part, however many of its lots were researched. An existing Part SHALL be offered none.
+While Auto tags is on, a new Part's record SHALL list each tag Research suggested that the Part doesn't have, as a suggestion with its confidence and sources. It SHALL say when a tag would be new to InvenTree and when InvenTree wasn't checked for it. The suggestions SHALL come from one current output for the Part, however many of its lots were researched. An existing Part SHALL be offered none, nor SHALL a new Part that an import round made or may have made.
 
 The operator SHALL be able to add one suggested tag or all of them, keeping the Part's own tags. Confirm all SHALL leave them out. A suggested tag SHALL NOT be planned until added, and SHALL NOT block approval. A Part already holding 32 tags SHALL say so in place of offering more.
 
@@ -27,6 +27,12 @@ The operator SHALL be able to add one suggested tag or all of them, keeping the 
 - **GIVEN** lots A and B sharing a new Part, whose Research suggested `audio` for A and `Audio` and `hi-fi` for B
 - **WHEN** the operator opens the Part's record
 - **THEN** it lists the suggestions of one of the two outputs, each tag once.
+
+#### Scenario: A Part an earlier round made
+
+- **GIVEN** a new Part with an unaccepted suggestion, made in InvenTree with the first of its two lots
+- **WHEN** the operator opens its record to add the second lot
+- **THEN** no tag is suggested, and the tags it was made with keep their source.
 
 #### Scenario: A removed tag
 

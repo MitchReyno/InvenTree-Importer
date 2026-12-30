@@ -46,7 +46,7 @@ Each suggested tag is a proposed value of the Part's record, in the `suggestion`
 
 Tags come from one output for each Part: the first current one, the Part's before its lots', that suggests any. Two lots sharing a Part can't give duplicates or two rival lists. Lots' outputs that disagree are still not compared (#1609).
 
-A tag the Part has in any case isn't offered. One the operator removes is offered again and not planned, as with stock tags. With Auto off no tag is offered, but tags already accepted stay, with their origin. A Part's Tags field shows Research as the origin when every tag it holds was suggested, and the operator otherwise.
+None is offered once a round has made the Part, or may have: a changed Part can't be planned with that round's, and its tags are InvenTree's by then. A tag the Part has in any case isn't offered. One the operator removes is offered again and not planned, as with stock tags. With Auto off no tag is offered, but tags already accepted stay, with their origin. A Part's Tags field shows Research as the origin when every tag it holds was suggested, and the operator otherwise.
 
 BI-028 will have an applied suggestion name its proposal, attempt and subject. Accepting a tag is a record edit like confirming a name, and none of those carry a source yet. Each proposed value already gives its `proposal_id`, so BI-028 can add the source to all of them at once. A proposal that goes stale before the browser hears of it can be accepted until then, as with every other proposed value.
 
@@ -73,7 +73,7 @@ A failed read of InvenTree ends the lookup as `unavailable`. No tag write is add
 
 The fake's `/api/tag/` is read from InvenTree's source, not recorded. A test instance wasn't available to record from, so the fixture says so.
 
-Core flows touched: `processing-stages`, whose flow test `serve.service.integration.test.ts` gains a tag search and output; and `capture-proposed-values`, whose tests gain accepting a tag. No flow is added.
+Core flows touched: `processing-stages`, whose flow test `serve.service.integration.test.ts` gains a tag search and output; and `capture-proposed-values`, which gains `reader.service.suggested-tags.integration.test.ts`: a tag published, listed, added and read back. No flow is added.
 
 ## Migration, rollout and recovery
 

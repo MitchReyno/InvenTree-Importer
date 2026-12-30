@@ -1067,6 +1067,7 @@ export function projectRecords({
       label,
       leftOut: (candidate) =>
         leftOutOfConfirmAll(partOutcomes(part.id), candidate, fills(candidate)),
+      claimed: made.claimed({ kind: 'part', subject_id: part.id }),
     })
 
   /**

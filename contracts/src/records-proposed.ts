@@ -290,6 +290,8 @@ export interface PartInput {
   label: (observationId: string, fallback: string) => string
   /** A value Confirm all leaves out: held for an answer, or already filling its field. */
   leftOut?: (candidate: Candidate) => boolean
+  /** A round made the Part or may have, so a changed tag would stop it being planned. */
+  claimed?: boolean
 }
 
 /** Every current typed output of a kind about the subjects, the Part's before its lots'. */
@@ -933,7 +935,7 @@ function tagValues(
   /** The Part's tags, or why none can be added yet. */
   own: readonly string[] | { blocked: string },
 ): RecordProposedValueDto[] {
-  if (!effectiveSettingsIntent(input.capture).shared_tags.auto) {
+  if (input.claimed || !effectiveSettingsIntent(input.capture).shared_tags.auto) {
     return []
   }
   const held = 'blocked' in own ? [] : own

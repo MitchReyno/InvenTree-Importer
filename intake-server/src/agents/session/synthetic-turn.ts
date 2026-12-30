@@ -343,11 +343,11 @@ async function publishStageOutput(
             sources: [source],
             confidence: 'medium',
           },
-          ...(await suggestedTags(manifest, source, call)),
         }
       : {}
+  const tags = mode === 'full' ? await suggestedTags(manifest, source, call) : {}
 
-  const publish = (ref: string | undefined) =>
+  const publish = (ref: string | undefined, suggested: object) =>
     call('propose', {
       proposal: {
         schema_version: 'research/1',
@@ -361,14 +361,21 @@ async function publishStageOutput(
           : relies_on,
         summary: 'Synthetic research from the delivered note.',
         ...values,
+        ...suggested,
         notes: [{ record: 'part', text: 'Synthetic research from the delivered note.' }],
       },
     })
 
-  let published = await publish(brief?.quantityRef)
+  let ref = brief?.quantityRef
+  let published = await publish(ref, tags)
   // The quantity may have changed since the brief was read: read it again, once.
   if (brief?.quantityRef && published.error === 'stale') {
-    published = await publish((await syntheticBriefRead(manifest, call))?.quantityRef)
+    ref = (await syntheticBriefRead(manifest, call))?.quantityRef
+    published = await publish(ref, tags)
+  }
+  // Auto tags may have been turned off since the tags were read.
+  if ('tags' in tags && published.error === 'validation_failed') {
+    published = await publish(ref, {})
   }
   // A refused output fails the turn rather than ending it as if Research had published.
   if (!published.ok) {
