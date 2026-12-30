@@ -45,6 +45,7 @@ import {
   usableParameters,
   partProposedValues,
   type ConfirmedValue,
+  type CreditedValue,
   proposalsBySubject,
   proposedLocations,
 } from './records-proposed.ts'
@@ -558,20 +559,20 @@ function confirmedOrigin(
 function confirmedOrigins(
   origins: ReturnType<typeof originsFor>,
   confirmed: readonly ConfirmedValue[],
-  /** What a lot's identities gave, for a field no other output is credited with. */
-  identity: readonly ConfirmedValue[],
+  /** What the lots' identities gave, current ones first. */
+  identity: readonly CreditedValue[],
+  isCurrent: (proposalId: string) => boolean,
 ) {
   const of = (field: ConfirmedValue['field'], templatePk?: string) =>
     confirmed.find((item) => item.field === field && item.template_pk === templatePk)
 
   const ofIdentity = (field: 'mpn' | 'manufacturer') => {
     const given = confirmedOrigin(origins[field](), of(field))
-    return given.kind === 'step'
+    const own = identity.find((item) => item.field === field)
+    // A current output's credit comes before a stale one's, whichever step it is of.
+    return given.kind === 'step' && (isCurrent(given.proposal_id) || !own?.current)
       ? given
-      : confirmedOrigin(
-          given,
-          identity.find((item) => item.field === field),
-        )
+      : confirmedOrigin(given, own)
   }
 
   return {
@@ -1380,15 +1381,14 @@ export function projectRecords({
       const { confirmed = [], identity = [] } =
         spec === own ? proposed : proposedFor({ ...part, choice: { ...part.choice, spec } })
       // A lot's proposal can give its Part's values, so those count too.
+      const retained = [part.id, ...lotsOf([part.id])].flatMap(
+        (subject) => proposals.get(subject) ?? [],
+      )
       const origin = confirmedOrigins(
-        originsFor(
-          spec,
-          [part.id, ...lotsOf([part.id])].flatMap((subject) => proposals.get(subject) ?? []),
-          mediaKinds,
-          capture,
-        ),
+        originsFor(spec, retained, mediaKinds, capture),
         confirmed,
         identity,
+        (id) => retained.some(({ current, proposal }) => current && proposal.id === id),
       )
       record({
         key: `part:${part.id}`,

@@ -159,7 +159,8 @@ const proposal = (n: number, value: object, state: 'current' | 'stale' = 'curren
 
 const job = (n: number, stage: string, proposals: object[]) => ({
   id: id(n),
-  subject_id: lot,
+  // Examine's one job is of the batch, not of a lot.
+  subject_id: stage === 'examine' ? null : lot,
   stage,
   state: 'ready',
   proposals,

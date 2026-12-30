@@ -144,15 +144,16 @@ const research = (values: object) =>
     ...values,
   })
 
-const proposal = (n: number, value: object) => ({
+const proposal = (n: number, value: object, state: 'current' | 'stale' = 'current') => ({
   id: id(n),
   message_id: id(n + 1),
   value,
-  currentness: { state: 'current' },
+  currentness: state === 'current' ? { state } : { state, reason: 'source_superseded' },
 })
 const job = (n: number, stage: string, proposals: object[]) => ({
   id: id(n),
-  subject_id: lot,
+  // Examine's one job is of the batch, not of a lot.
+  subject_id: stage === 'examine' ? null : lot,
   stage,
   state: 'ready',
   proposals,
@@ -843,6 +844,8 @@ const world = fc.record({
       ),
     }),
   ),
+  /** What Research gave earlier in its session, in an output it has replaced. */
+  replaced: fc.option(fc.record({ company: index(2), mpn: index(3), level })),
   examine: fc.record({ mpn: fc.option(index(3)), maker: fc.option(index(3)), level }),
   spec: fc.record({
     name: index(2),
@@ -912,6 +915,25 @@ function projected(drawn: World, spec: Record<string, unknown>) {
           }
         : {}),
     })
+  const earlier =
+    drawn.replaced &&
+    proposal(
+      722,
+      research({
+        manufacturer: {
+          company: {
+            choice: 'existing',
+            reference: companies[drawn.replaced.company],
+            sources: [datasheet],
+            confidence: drawn.replaced.level,
+          },
+          mpn: MPNS[drawn.replaced.mpn],
+          sources: [datasheet],
+          confidence: drawn.replaced.level,
+        },
+      }),
+      'stale',
+    )
   const e = drawn.examine
   const identity = examineIdentity({
     candidates:
@@ -942,7 +964,9 @@ function projected(drawn: World, spec: Record<string, unknown>) {
     capture: held,
     processing: processing([
       job(700, 'examine', [proposal(600, identity)]),
-      ...(output ? [job(701, 'research', [proposal(720, output)])] : []),
+      ...(output
+        ? [job(701, 'research', [proposal(720, output), ...(earlier ? [earlier] : [])])]
+        : []),
     ]),
     match: match(merged),
   })
@@ -951,6 +975,7 @@ function projected(drawn: World, spec: Record<string, unknown>) {
 test('a confirmed field credits a stage only with the level and summary its proposed value shows', async () => {
   const credited = new Set<string>()
   const reasoned = new Set<string>()
+  const replacedCredits = new Set<string>()
   await check('contracts/confirmed-origins', 'part', [world], (drawn) => {
     const d = drawn.spec
     const spec: Record<string, unknown> = {
@@ -978,6 +1003,23 @@ test('a confirmed field credits a stage only with the level and summary its prop
       const origin = record?.fields.find((item) => item.name === name)?.origin
       // One marked as used is the agent's accepted value filling a blank, not a confirmed one.
       if (origin?.kind !== 'step' || origin.used) {
+        continue
+      }
+      if (origin.proposal_id === id(722)) {
+        const { manufacturer: held } = d
+        const { examine, replaced, research: now } = drawn
+        assert.strictEqual(origin.confidence, replaced!.level, `${field}: a replaced level`)
+        // A stale output is credited only with what no current one gives.
+        const company = now?.manufacturer?.company === held!.company
+        assert.notOk(
+          company && (field === 'manufacturer' || now?.manufacturer?.mpn === held!.mpn),
+          `${field}: Research gives it now`,
+        )
+        assert.notOk(
+          examine.mpn === held!.mpn && examine.maker === held!.company,
+          `${field}: Examine gives it now`,
+        )
+        replacedCredits.add(field)
         continue
       }
       // Research's value is proposed over Examine's, which is credited as it was proposed alone.
@@ -1014,5 +1056,6 @@ test('a confirmed field credits a stage only with the level and summary its prop
       'name',
     ])
     assert.deepEqual([...reasoned].sort(), ['category', 'manufacturer'])
+    assert.deepEqual([...replacedCredits].sort(), ['manufacturer', 'mpn'])
   }
 })

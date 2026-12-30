@@ -1,5 +1,5 @@
 import { assert, describe, test } from 'vitest'
-import type { StageProposalDto } from '@invimport/contracts'
+import { examineIdentity } from '@invimport/contracts/testing'
 import { outputKinds, shownOutputs, type PublishedOutput } from './counting-outputs.ts'
 
 const LOT = 'lot'
@@ -9,15 +9,12 @@ const output = (
   { kinds = ['research/1'], subjectId = LOT }: Partial<PublishedOutput> = {},
 ): PublishedOutput => ({ id, attemptId, kinds, subjectId })
 
-/** An Examine identity giving its markings and these. */
-const identityOf = (more: object) =>
-  ({
-    schema_version: 'examine-identity/2',
-    relies_on: { fields: ['markings'], sources: [] },
-    markings: [],
-    candidates: [],
-    ...more,
-  }) as unknown as StageProposalDto
+/** Examine's output of the lot's markings alone, which rests on its photo. */
+function markingsOnly() {
+  const { relies_on: relied } = examineIdentity()
+  const sources = relied.sources.filter(({ kind }) => kind === 'media_version')
+  return examineIdentity({ relies_on: { fields: ['markings'], sources }, candidates: [] })
+}
 
 /** Each output shown, with whether it is stale, of those given newest first. */
 function shown(
@@ -83,8 +80,8 @@ describe('shownOutputs', () => {
   })
 
   test('markings read again leave the identity standing, until a newer identity gives both', () => {
-    const again = output('markings', 'now', { kinds: outputKinds(identityOf({})) })
-    const named = { kinds: outputKinds(identityOf({ nsn: { value: '5961-00-123-4567' } })) }
+    const again = output('markings', 'now', { kinds: outputKinds(markingsOnly()) })
+    const named = { kinds: outputKinds(examineIdentity()) }
 
     assert.deepEqual(shown([again, output('identity', 'before', named)]), [
       ['markings', null],

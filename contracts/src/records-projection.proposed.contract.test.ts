@@ -182,7 +182,8 @@ const proposal = (n: number, value: object, state: Currentness = 'current') => (
 })
 const job = (n: number, subject: string, stage: string, proposals: object[]) => ({
   id: id(n),
-  subject_id: subject,
+  // Examine's one job is of the batch, not of a lot.
+  subject_id: stage === 'examine' ? null : subject,
   stage,
   state: 'ready',
   proposals,
@@ -353,6 +354,25 @@ test('each value a new Part has is credited to the current output that gave it, 
   assert.deepEqual(from(held('Old name', 'Old words.'), [stale]), [id(711), id(711)])
   assert.deepEqual(from(held('Old name', 'New words.'), [current, stale]), [id(711), id(712)])
   assert.deepEqual(from(held('My name', 'My words.'), [current, stale]), ['operator', 'operator'])
+})
+
+test('a value two lots of a Part gave is credited to the one whose output is current', () => {
+  const [first, second] = diodeLots as [string, string]
+  const said = { text: 'Fast diode', confidence: 'medium', sources: [note] }
+  const spec = { ...diodeSpec, name: said.text }
+  const result = project({
+    capture: captureWith(
+      [{ id: diodePart, label: 'Diode', revision: '2', choice: { mode: 'create', spec } }],
+      [agentLot(first, diodePart, 'Diode reel A'), agentLot(second, diodePart, 'Diode reel B')],
+    ),
+    processing: processing([
+      job(700, first, 'research', [proposal(711, research(first, { name: said }), 'stale')]),
+      job(701, second, 'research', [proposal(712, research(second, { name: said }))]),
+    ]),
+  })
+  const { origin } = byKey(result, `part:${diodePart}`).fields.find(({ name }) => name === 'name')!
+
+  assert.strictEqual(origin.kind === 'step' && origin.proposal_id, id(712))
 })
 
 test('confirming makes a proposed value the Part’s own, still credited to the step that proposed it', () => {
@@ -589,14 +609,14 @@ describe('an accepted MPN and manufacturer', () => {
         }),
       ]),
       processing: processing([
-        // Examine's one job is of the batch, not of a lot.
-        {
-          ...job(700, lot, 'examine', []),
-          subject_id: null,
-          proposals: outputs.map(({ mpn, maker: named, stale }, index) =>
+        job(
+          700,
+          lot,
+          'examine',
+          outputs.map(({ mpn, maker: named, stale }, index) =>
             proposal(711 + index, identity(mpn, named), stale ? 'stale' : 'current'),
           ),
-        },
+        ),
         ...(given
           ? [
               {

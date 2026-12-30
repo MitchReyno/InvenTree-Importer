@@ -309,6 +309,12 @@ function retainedOutputs<T>(input: PartInput, schema: string) {
     }))
 }
 
+/** A value is credited to a current output that gave it before a stale one. */
+const currentFirst = <T extends { current: boolean }>(outputs: readonly T[]) => [
+  ...outputs.filter(({ current }) => current),
+  ...outputs.filter(({ current }) => !current),
+]
+
 /** The current ones among them. */
 function currentOutputs<T>(input: PartInput, schema: string) {
   return retainedOutputs<T>(input, schema).filter(({ current }) => current)
@@ -403,6 +409,11 @@ export interface ConfirmedValue {
   step: RecordProposedValueDto['step']
   proposal_id: string
   evidence: Evidence
+}
+
+/** One that need not be proposed now, with whether its output is current. */
+export interface CreditedValue extends ConfirmedValue {
+  current: boolean
 }
 
 function confirmedValue(candidate: Candidate): ConfirmedValue {
@@ -943,16 +954,14 @@ function suggestedTags(input: PartInput): SuggestedTag[] {
 
 /** Every tag a retained output suggested, current ones first: one gone stale still gave its tag. */
 function creditedTags(input: PartInput): SuggestedTag[] {
-  const retained = retainedOutputs<ResearchV1Dto>(input, 'research/1')
-  return [
-    ...retained.filter(({ current }) => current),
-    ...retained.filter(({ current }) => !current),
-  ].flatMap((output) => tagsOf(input, output))
+  return currentFirst(retainedOutputs<ResearchV1Dto>(input, 'research/1')).flatMap((output) =>
+    tagsOf(input, output),
+  )
 }
 
 /** The Part's name as Research gave it, in an output that is current or has gone stale. */
 function creditedName(input: PartInput, held: string): ConfirmedValue | undefined {
-  const given = retainedOutputs<ResearchV1Dto>(input, 'research/1').find(
+  const given = currentFirst(retainedOutputs<ResearchV1Dto>(input, 'research/1')).find(
     ({ value }) => value.name?.text === held,
   )
   return given?.value.name
@@ -966,13 +975,13 @@ function creditedName(input: PartInput, held: string): ConfirmedValue | undefine
 }
 
 /**
- * The Part's MPN and manufacturer as one lot's identities gave them, current ones first. The one
+ * The Part's MPN and manufacturer as its lots' identities gave them, current ones first. The one
  * value proposed now may be another's: Research's, or a later identity's than the accepted one.
  */
 function creditedIdentity(
   input: PartInput,
   held: CapturePartSpecDto['manufacturer'],
-): ConfirmedValue[] {
+): CreditedValue[] {
   if (!held || isDraftReference(held.company)) {
     return []
   }
@@ -983,7 +992,7 @@ function creditedIdentity(
     return named.length > 0 && named.every((company) => company.pk === pk)
   }
 
-  for (const subject of input.subjects) {
+  const found = input.subjects.flatMap((subject) => {
     const own = { ...input, subjects: [subject] }
     const retained = [
       ...retainedOutputs<ResearchIdentityV1Dto>(own, 'research-identity/1').map((output) => ({
@@ -997,10 +1006,7 @@ function creditedIdentity(
         named: (field: IdentityField) => examinePick(output.value, field),
       })),
     ]
-    const ordered = [
-      ...retained.filter(({ current }) => current),
-      ...retained.filter(({ current }) => !current),
-    ]
+    const ordered = currentFirst(retained)
 
     // An MPN is the lot's only under the maker its output names, or another of the lot's when it
     // names none.
@@ -1010,19 +1016,28 @@ function creditedIdentity(
     })
     const maker = ordered.find(({ named }) => isHeldMaker(named('manufacturer')))
     if (!mpn || !maker) {
-      continue
+      return []
     }
 
-    const credited = (field: IdentityField, { id, named, step }: typeof mpn): ConfirmedValue => {
+    const credited = (
+      field: IdentityField,
+      { current, id, named, step }: typeof mpn,
+    ): CreditedValue => {
       const value = named(field)!
       const shown = identityEvidence(input, id, field, value) ?? { entries: [] }
       const compare = field === 'mpn' ? 'part_number' : 'company'
-      return { field, step, proposal_id: id, evidence: identitySaid(value, compare, shown) }
+      return {
+        field,
+        step,
+        proposal_id: id,
+        current,
+        evidence: identitySaid(value, compare, shown),
+      }
     }
 
     return [credited('mpn', mpn), credited('manufacturer', maker)]
-  }
-  return []
+  })
+  return currentFirst(found)
 }
 
 /** The most tags a Part's spec holds. */
@@ -1095,8 +1110,8 @@ export function partProposedValues(input: PartInput): {
   confirmAll?: RecordConfirmChangeDto
   /** The candidates the spec already holds, for its fields' origins. */
   confirmed?: ConfirmedValue[]
-  /** Its MPN and manufacturer as a lot's identities gave them, when nothing else gives them. */
-  identity?: ConfirmedValue[]
+  /** Its MPN and manufacturer as its lots' identities gave them, current ones first. */
+  identity?: CreditedValue[]
 } {
   const candidates = candidatesOf(input)
   const tags = suggestedTags(input)
