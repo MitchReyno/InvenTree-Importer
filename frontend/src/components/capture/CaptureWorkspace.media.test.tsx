@@ -214,7 +214,10 @@ test('batch instructions cannot replace the active media query during a live inv
               instructions: [],
               cursor: batch.cursor,
             }}
-            settings={ports({ instruct: vi.fn(() => new Promise<never>(() => undefined)) })}
+            settings={ports({
+              instruct: vi.fn(() => new Promise<never>(() => undefined)),
+              readReview: () => new Promise<never>(() => undefined),
+            })}
           />
         </BatchCommandsProvider>
       </ApiClientsProvider>

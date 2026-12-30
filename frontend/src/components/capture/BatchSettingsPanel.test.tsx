@@ -98,6 +98,7 @@ function Host({
   catalogue,
   observe = async () => null,
   operatorReview = review,
+  savedReview,
   withoutReview = false,
   uploadLogo,
 }: {
@@ -108,6 +109,8 @@ function Host({
   catalogue?: CatalogueClient
   observe?: (model: string, pk: string) => Promise<CaptureObservationDto | null>
   operatorReview?: OperatorReviewDto
+  /** The instructions saved now, where the page hasn't read them yet. */
+  savedReview?: OperatorReviewDto
   withoutReview?: boolean
   uploadLogo?: SettingsPorts['uploadLogo']
 }) {
@@ -135,6 +138,7 @@ function Host({
           reject,
         }),
       ),
+    readReview: async () => savedReview ?? operatorReview,
     catalogue,
     uploadLogo,
   }
@@ -338,17 +342,15 @@ async function keepWhileReading() {
   return { ...page, read, reads }
 }
 
-test('edits are kept once, however often it is asked, and instructions wait for that read', async () => {
+test('edits are kept once, however often it is asked', async () => {
   const { user, read, reads } = await keepWhileReading()
   expect(keepButton()).toBeDisabled()
   await user.click(keepButton())
   expect(reads).toHaveBeenCalledTimes(1)
-  expect(instructionsField()).toHaveAttribute('readonly')
 
   await act(async () => read.reject(new TypeError('network')))
   await settle()
   expect(keepButton()).toBeEnabled()
-  expect(instructionsField()).not.toHaveAttribute('readonly')
 })
 
 test('text composed while the newer batch is read is saved over it, with nothing older', async () => {
@@ -370,57 +372,92 @@ test('text composed while the newer batch is read is saved over it, with nothing
   })
 })
 
-test('instructions can’t be edited while a newer batch waits for its own', async () => {
-  const ports = {
-    connected: true,
-    save: vi.fn(),
-    accept: vi.fn(),
-    read: vi.fn(async () => batch),
-    instruct: vi.fn(() => new Promise<OperatorReviewDto>(() => undefined)),
-  }
-
-  const shown = (value: CaptureSnapshotDto, operatorReview?: OperatorReviewDto) => (
-    <BatchCommandsProvider value={batchCommands({ edit: vi.fn(), observe: vi.fn() })}>
-      <CaptureWorkspace
-        batch={value}
-        busy={false}
-        operatorReview={operatorReview}
-        settings={ports}
-      />
-    </BatchCommandsProvider>
-  )
-
-  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
-  const view = render(shown(batch, review))
-  const newer = { ...batch, revision: '3' }
-  view.rerender(shown(newer))
-  await user.type(instructionsField(), 'Mine')
-  expect(instructionsField()).toHaveValue('')
-  expect(screen.getByText(/^Reading the instructions saved elsewhere/)).toBeVisible()
-
-  view.rerender(shown(newer, theirs('Theirs', '3')))
-  expect(screen.queryByText(/^Reading the instructions/)).toBeNull()
-  await user.type(instructionsField(), '!')
-  await idle()
-  expect(ports.instruct).toHaveBeenCalledWith('Theirs!', '3', expect.any(String))
-})
-
-test('instructions can’t be edited after edits are kept until the newer ones are read', async () => {
-  const newer = { ...batch, revision: '5' }
+/** Another client's instructions are saved at revision 5, and this page has taken that batch only. */
+function setupUnread() {
+  let newer: CaptureSnapshotDto = { ...batch, revision: '5' }
+  const saved = theirs('Theirs', '5')
 
   const read = async () => newer
 
-  const { user, title, view } = setup({ read })
+  const page = setup({ read, savedReview: saved })
+
+  return {
+    ...page,
+    /** The operator's own save of the title lands, which makes a newer batch. */
+    async saved(save = 1) {
+      newer = nextSnapshot(newer, saves[save])
+      await act(async () => saves[save].resolve(newer))
+      await settle()
+    },
+    readReview: (revision = '5') =>
+      page.view.rerender(
+        <Host read={read} savedReview={saved} operatorReview={{ ...saved, revision }} />,
+      ),
+    withoutReview: () => page.view.rerender(<Host read={read} savedReview={saved} withoutReview />),
+  }
+}
+
+test('instructions typed over newer ones not read yet are sent only once the operator keeps them', async () => {
+  const { user, title, saved } = setupUnread()
   await user.type(title, ' A')
   await keepOverNewer(user)
+  await saved()
   await user.type(instructionsField(), 'Mine')
-  expect(instructionsField()).toHaveValue('')
-
-  await act(async () => saves[1].resolve(nextSnapshot(newer, saves[1])))
-  view.rerender(<Host read={read} operatorReview={theirs('Theirs', '6')} />)
-  await user.type(instructionsField(), '!')
   await idle()
-  expect(instructs).toEqual([expect.objectContaining({ text: 'Theirs!', revision: '6' })])
+  expect(instructs).toEqual([])
+  expect(screen.getByRole('alert')).toHaveTextContent('another change was saved first')
+  expect(instructionsField()).toHaveValue('Mine')
+
+  await user.click(keepButton())
+  await settle()
+  await saved(2)
+  expect(instructs).toEqual([expect.objectContaining({ text: 'Mine', revision: '7' })])
+})
+
+test('keeping one instructions draft doesn’t allow the next to replace what was never shown', async () => {
+  const { user, title, saved, readReview, withoutReview } = setupUnread()
+  await user.type(title, ' A')
+  await user.type(instructionsField(), 'x')
+  await keepOverNewer(user)
+  readReview()
+  // The title's save makes a newer batch, whose review isn't read yet.
+  withoutReview()
+  await user.clear(instructionsField())
+  await saved()
+  await user.type(instructionsField(), 'y')
+  await idle()
+  expect(instructs).toEqual([])
+  expect(screen.getByRole('alert')).toHaveTextContent('another change was saved first')
+})
+
+test('a review read only while a title is composed doesn’t count as shown', async () => {
+  const { user, title, saved, readReview, withoutReview } = setupUnread()
+  await user.type(title, ' A')
+  await keepOverNewer(user)
+  fireEvent.compositionStart(title)
+  readReview()
+  expect(instructionsField()).toHaveValue('')
+  await saved()
+  withoutReview()
+  fireEvent.compositionEnd(title)
+  await user.type(instructionsField(), 'Mine')
+  await idle()
+  expect(instructs).toEqual([])
+  expect(screen.getByRole('alert')).toHaveTextContent('another change was saved first')
+})
+
+test('a lost instructions save is sent again as it was, without another check', async () => {
+  const { user, view } = setup()
+  await user.type(instructionsField(), 'Mine')
+  await idle()
+  await act(async () => instructs[0].reject(new TypeError('network')))
+  await settle()
+  // It was taken, so the newest instructions are now the operator's own.
+  view.rerender(<Host savedReview={{ ...theirs('Mine', '3'), revision: '2' }} />)
+  await user.click(screen.getByRole('button', { name: 'Retry the same save' }))
+  await settle()
+  expect(instructs).toHaveLength(2)
+  expect(instructs[1]).toMatchObject({ text: 'Mine', revision: '1', key: instructs[0].key })
 })
 
 test('instructions read while another field is composed are shown once that ends', async () => {

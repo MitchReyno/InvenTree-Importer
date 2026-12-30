@@ -142,6 +142,7 @@ test('Custom instructions keep their version and autosave with the loaded revisi
     accept: vi.fn(),
     read: vi.fn(async () => batch),
     instruct: vi.fn(async () => ({ ...review, revision: '9' })),
+    readReview: async () => review,
   }
   render(
     <BatchCommandsProvider value={batchCommands({ edit: vi.fn(), observe: vi.fn() })}>
@@ -280,6 +281,7 @@ test('a settings acknowledgement cannot erase a sibling instruction draft', asyn
     accept: vi.fn(),
     read: vi.fn(async () => batch),
     instruct: vi.fn(() => new Promise<never>(() => undefined)),
+    readReview: async () => review,
   }
   render(
     <ApiClientsProvider value={{ operator }}>

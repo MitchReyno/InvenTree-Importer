@@ -67,6 +67,8 @@ export type SettingsPorts = {
   accept: (snapshot: Snapshot) => void
   read: () => Promise<Snapshot>
   instruct?: (text: string, revision: string, key: string) => Promise<OperatorReviewDto>
+  /** Reads the instructions saved now, which each save of them is first compared with. */
+  readReview?: () => Promise<OperatorReviewDto>
   uploadLogo?: (
     file: Blob,
     label: string,
