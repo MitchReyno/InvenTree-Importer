@@ -38,7 +38,7 @@ export async function grantProcessing(
     agent_session_inbox_release,agent_session_inbox_handover,agent_session_resume,processing_question_basis,processing_identity_basis,agent_model_catalog,agent_vm_model_catalog,
     processing_lot_flag,processing_question_closure,processing_proposal_image,processing_proposal_figure,processing_match,processing_match_search,processing_match_outcome,
     processing_match_question,processing_match_answer,processing_identity_work,
-    processing_identity_work_settlement,processing_attempt_mode,processing_proposal_match,
+    processing_identity_work_settlement,processing_attempt_mode,processing_proposal_match,processing_proposal_kept,
     processing_match_own_part,agent_session_lineage,processing_attempt_lot,processing_lot_group,processing_lot_work,processing_lot_restart,processing_group_control_cursor TO ${role};
     -- A group's inbox appends lock its lineage row, which FOR UPDATE needs an UPDATE privilege
     -- for; the row itself is immutable. A lot's part in a group ends without its attempt ending.
@@ -121,7 +121,7 @@ export async function grantProcessing(
       -- Research's amendments and match notes are recorded under the lot's Match lock (FOR UPDATE
       -- needs an UPDATE privilege; updated_at is a hint) for the writer loop to apply.
       GRANT UPDATE(updated_at) ON processing_match TO ${role};
-      GRANT INSERT ON processing_identity_work,processing_proposal_match TO ${role};
+      GRANT INSERT ON processing_identity_work,processing_proposal_match,processing_proposal_kept TO ${role};
       -- A session's acknowledged match item sets its mode; a turn in that mode marks it continued.
       GRANT INSERT, UPDATE(continued) ON processing_attempt_mode TO ${role};
       -- A preview asked again is kept a day from then.
@@ -215,7 +215,7 @@ export async function grantAgentWriter(pool: Pool, role: string) {
       processing_proposal_figure,processing_match,processing_match_search,processing_match_outcome,processing_match_question,
       processing_match_answer,
       processing_identity_work,processing_identity_work_settlement,processing_attempt_mode,
-      processing_proposal_match,processing_match_own_part,agent_session_lineage,processing_attempt_lot,processing_lot_group,processing_lot_work,processing_lot_restart,processing_group_control_cursor TO ${role};
+      processing_proposal_match,processing_proposal_kept,processing_match_own_part,agent_session_lineage,processing_attempt_lot,processing_lot_group,processing_lot_work,processing_lot_restart,processing_group_control_cursor TO ${role};
     -- The lot-group claim seals a group, its lineage and memberships; a lot leaves a group by its
     -- membership, and a requeued lot waits unclaimed again.
     GRANT INSERT ON agent_session_lineage,processing_attempt_lot,processing_lot_group TO ${role};

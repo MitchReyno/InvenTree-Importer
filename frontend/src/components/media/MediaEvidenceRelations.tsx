@@ -16,7 +16,7 @@ export function MediaEvidenceRelations({ batch, evidence, disabled, edit }: Prop
     <Relations>
       <fieldset disabled={disabled}>
         <legend>This evidence supports</legend>
-        {[...batch.parts, ...batch.lots].map((subject) => (
+        {[...batch.parts, ...batch.lots.filter((lot) => !lot.retired)].map((subject) => (
           <label key={subject.id}>
             <input
               type="checkbox"

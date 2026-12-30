@@ -283,7 +283,7 @@ test('saved values that can’t be read name the unsaved lot change, and Discard
   expect(within(notice as HTMLElement).getByRole('button', { name: 'Try now' })).toBeEnabled()
   expect(screen.queryByRole('button', { name: /Discard local edits/ })).not.toBeInTheDocument()
   // The batch's operator review banner, with its Discard, waits behind the notice.
-  expect(screen.queryByText(/Local input is retained until exact retry/)).not.toBeInTheDocument()
+  expect(screen.queryByText(/review can’t be read right now/)).not.toBeInTheDocument()
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 
   // A read that works now is not adopted under the draft, though the notice clears.
@@ -515,10 +515,12 @@ test('Review shows no unavailable banner while the operator review is first read
   )
   const mark = await screen.findByRole('button', { name: 'Mark selected reviewed' })
   // The batch's operator review banner, with its Discard, waits behind the notice.
-  expect(screen.queryByText(/Local input is retained until exact retry/)).not.toBeInTheDocument()
+  expect(screen.queryByText(/review can’t be read right now/)).not.toBeInTheDocument()
   expect(mark).toHaveAttribute('aria-disabled', 'true')
   expect(mark).toHaveAccessibleDescription('Updating…')
 
   await act(async () => failRead!(new Error('offline')))
-  expect(await screen.findByText(/operator review is unavailable or changed/)).toBeVisible()
+  expect(
+    await screen.findByText(/Commands wait until the batch’s latest review is loaded/),
+  ).toBeVisible()
 })

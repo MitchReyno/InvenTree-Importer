@@ -1,4 +1,4 @@
-import { EMPTY_CAPTURE } from '@invimport/contracts/testing'
+import { captureLot, EMPTY_CAPTURE } from '@invimport/contracts/testing'
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test } from 'vitest'
@@ -43,4 +43,14 @@ test('a written note offers Delete disabled, saying deleting notes comes later',
   expect(remove).toHaveAccessibleDescription(/Deleting written notes comes later/)
   await user.click(remove)
   expect(screen.getByRole('menu')).toBeVisible()
+})
+
+test('a note on a lot since split or merged names the batch, not the lot', () => {
+  const lot = captureLot({ label: 'Packet A' })
+  const note = { ...batch.notes[0], subject_id: lot.id }
+  const { rerender } = render(<HumanNote note={note} batch={{ ...batch, lots: [lot] }} />)
+  expect(screen.getByText('Human · Packet A')).toBeVisible()
+
+  rerender(<HumanNote note={note} batch={{ ...batch, lots: [{ ...lot, retired: true }] }} />)
+  expect(screen.getByText('Human · Batch')).toBeVisible()
 })

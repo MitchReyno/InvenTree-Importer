@@ -39,7 +39,7 @@ const HOLD_REASON =
   "This lot's identity is no longer current. Stop work on it at the end of this turn and keep working on your other lots. You will be told when it can run again, with its identity and what to decide; until then it may wait a long time, for example while Research identifies it."
 
 const DECIDE_OUTPUTS =
-  'For each output listed, publish a revised one under the new identity, keeping what still holds.'
+  'For each output listed: keep it with keep_output if it still holds, patch what the change made wrong, or publish a revised one if most of it changed.'
 const DECIDE_QUESTIONS =
   'For each open question listed: close it with close_question if the change answered it, made it invalid or made it redundant; otherwise leave it.'
 const DECIDE_FLAGS = 'Withdraw each open flag listed that no longer holds, with flag.'

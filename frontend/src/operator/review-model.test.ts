@@ -13,6 +13,7 @@ import {
   FILTER_LABELS,
   GROUP_LABELS,
   matchesFilter,
+  closedBySession,
   openQuestionsByLot,
   parseReviewLocation,
   settleFromHash,
@@ -173,6 +174,32 @@ describe('the Needs answer filter', () => {
     expect(matchesFilter(lot('a'), 'needs_answer')).toBe(false)
     expect(openQuestionsByLot(undefined, batch).size).toBe(0)
   })
+})
+
+it('lists what sessions closed about a lot or its Part, newest first', () => {
+  const closed = (id: string, subject_id: string, day?: number) => ({
+    id,
+    subject_id,
+    state: 'superseded',
+    ...(day
+      ? { closure: { reason: 'invalid', note: null, closed_at: `2026-12-0${day}T00:00:00.000Z` } }
+      : {}),
+  })
+
+  const questions = [
+    closed('older', 'a', 1),
+    closed('newer', 'part', 2),
+    closed('replaced', 'a'),
+    closed('elsewhere', 'b', 3),
+  ]
+  const processing = { jobs: [{ questions }] } as unknown as ProcessingSnapshotDto
+
+  const ids = (part_subject_id: string | null) =>
+    closedBySession(processing, { id: 'a', part_subject_id }).map((question) => question.id)
+
+  expect(ids('part')).toEqual(['newer', 'older'])
+  expect(ids(null)).toEqual(['older'])
+  expect(closedBySession(undefined, { id: 'a', part_subject_id: null })).toEqual([])
 })
 
 describe('excluded lots', () => {
