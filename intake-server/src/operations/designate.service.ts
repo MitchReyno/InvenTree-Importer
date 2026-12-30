@@ -7,10 +7,10 @@ import { inventreeSupported } from '@invimport/contracts'
 import { canonical } from '@invimport/contracts/json'
 import { transaction } from '#/db/database.ts'
 import {
+  boundClaimRoot,
   insertDesignatedTargetClaim,
   selectOriginAndGateClaims,
-} from '#/execution/cutover.service.ts'
-import { boundClaimRoot } from '#/execution/cutover-policy.service.ts'
+} from '#/execution/target-claims.service.ts'
 import {
   insertDeploymentDesignation,
   insertDesignatedDeployment,

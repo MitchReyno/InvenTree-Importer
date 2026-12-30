@@ -202,7 +202,6 @@ describe('record-files-apply.service', () => {
     'apply_disabled',
     'external_epoch_mismatch',
     'deployment_binding_mismatch',
-    'earlier_build_fenced',
   ] as const) {
     test(`a deployment that answers ${code} sends nothing`, async () => {
       const run = await appliedFilesRun()

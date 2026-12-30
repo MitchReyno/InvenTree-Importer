@@ -5,6 +5,7 @@ import { ProcessingError } from '#/processing/model.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { fakeManualBatch, LOTS } from '#test/support/fake-manual-batch.ts'
 import { BATCH } from '#test/support/fake-manual-run.ts'
+import { recordsWithProcessing } from '#test/support/records-read.ts'
 import { recordsReader, type RecordsReadOptions } from './reader.service.ts'
 
 useSystemClock()
@@ -71,9 +72,9 @@ describe('reader.service', () => {
   })
 
   test('the batch’s attention read has its Processing, stages and Match with it', async () => {
-    const { reader } = world()
+    const { pool, processing } = world()
 
-    const read = await reader().withProcessing(BATCH)
+    const read = await recordsWithProcessing(pool, processing, BATCH)
 
     assert.deepInclude(read.stageWork, { lots: 2, archived: false })
     assert.isDefined(read.matchWork)
@@ -81,7 +82,7 @@ describe('reader.service', () => {
   })
 
   test('Processing that cannot be read leaves the records, but not the attention read', async () => {
-    const { queries, reader, state } = world()
+    const { pool, processing, queries, reader, state } = world()
     state.broken = new ProcessingError('processing_capacity', 409)
 
     assert.deepEqual(stockLots(await reader()(BATCH)), LOTS)
@@ -89,7 +90,7 @@ describe('reader.service', () => {
       queries.some(({ text }) => text === 'ROLLBACK TO SAVEPOINT records_processing'),
       'the snapshot’s other reads go on',
     )
-    await expect(reader().withProcessing(BATCH)).rejects.toMatchObject({
+    await expect(recordsWithProcessing(pool, processing, BATCH)).rejects.toMatchObject({
       code: 'processing_capacity',
     })
 

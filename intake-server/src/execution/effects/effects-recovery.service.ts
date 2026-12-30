@@ -16,7 +16,6 @@ import {
   type SelectedKind,
   type StepChoice,
 } from './step-recovery.ts'
-import { requireEarlierWriteOpen } from '#/execution/cutover-policy.service.ts'
 import { claimGuardForRun } from '#/execution/guards.repository.ts'
 import { selectOtherSourceRuns } from '#/execution/runs.repository.ts'
 import { clock } from '#/time/clock.ts'
@@ -53,9 +52,6 @@ export async function selectSupportedRecovery(
   const authority = await lockRun(client, runId)
   if (authority.actorId !== actorId || !isEffectsPlan(authority.plan)) {
     throw new Error('recovery_scope_mismatch')
-  }
-  if (kind !== 'verify_effect') {
-    await requireEarlierWriteOpen(client, authority.plan)
   }
   const states = await supportedStates(client, runId, authority.plan)
   const state = states.find((item) => item.operationKey === key)

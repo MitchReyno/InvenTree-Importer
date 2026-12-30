@@ -5,7 +5,6 @@ import { testId } from '@invimport/contracts/testing'
 import { sha256 } from '#/digest.ts'
 import { attachmentOperations, encodeExecutablePlan } from '#/execution/media-plan.ts'
 import { stockIndexBytes } from '#/execution/effects/effects-output.service.ts'
-import { STAGE_EFFECTS_BUILD, STAGE_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
 import type { ExecutablePlan, MediaPlan, MediaPlanEvidence } from '#/execution/media-plan.ts'
 import {
   CAPABILITY,
@@ -196,8 +195,6 @@ const PRIMARY_KEYS = {
   executor_verification: ['intent_id'],
   executor_attachment_result: ['intent_id'],
   executor_attachment_effect: ['intent_id'],
-  executor_effects_switch: ['cutover_id'],
-  executor_run_retirement: ['run_id'],
   outbox: ['command_id'],
   executor_supported_operation: ['run_id', 'operation_key'],
   executor_supported_result: ['intent_id'],
@@ -364,19 +361,14 @@ function sourceLooks(tables: Tables, [targetId, originalKey, statuses, pks]: Sou
     })
 }
 
-/** Every create of the deployment whose outcome is `wanted`, joining a journal's rows onto its deployment, for the raw SQL the table store does not run. */
-function creates(
-  tables: Tables,
-  deploymentId: unknown,
-  wanted: (outcome: unknown) => boolean = () => true,
-) {
+/** Every create of the deployment, joining a journal's rows onto it, for the raw SQL the table store does not run. */
+function creates(tables: Tables, deploymentId: unknown) {
   const approvals = new Map(tables.executor_approval!.map((row) => [row.id, row]))
   const runs = new Map(tables.executor_run!.map((row) => [row.id, row]))
-  const family = (intents: string, results: string, kind: string) =>
+  const family = (intents: string, kind: string) =>
     tables[intents]!.flatMap((intent) => {
       const approval = approvals.get(runs.get(intent.run_id)?.approval_id)
-      const outcome = tables[results]!.find((row) => row.intent_id === intent.id)?.outcome
-      return approval?.deployment_id === deploymentId && intent.kind === kind && wanted(outcome)
+      return approval?.deployment_id === deploymentId && intent.kind === kind
         ? [
             {
               id: intent.id,
@@ -387,10 +379,10 @@ function creates(
         : []
     })
   return [
-    ...family('executor_intent', 'executor_result', 'create_stock'),
-    ...family('executor_attachment_intent', 'executor_attachment_result', 'create_attachment'),
-    ...family('executor_supported_intent', 'executor_supported_result', 'create'),
-    ...family('executor_record_file_intent', 'executor_record_file_result', 'upload'),
+    ...family('executor_intent', 'create_stock'),
+    ...family('executor_attachment_intent', 'create_attachment'),
+    ...family('executor_supported_intent', 'create'),
+    ...family('executor_record_file_intent', 'upload'),
   ]
 }
 
@@ -403,8 +395,6 @@ export interface FakeExecutor {
   origin?: string
   /** Rows added to, or replacing, the tables of a run nothing has been sent for. */
   tables?: Tables
-  /** Deployments from before migration 0065. */
-  retained?: string[]
   claimRoot?: string | null
   routes?: readonly Route[]
   /** The primary keys and defaults of tables `tables` adds. */
@@ -468,7 +458,6 @@ export function fakeExecutor({
   activeRun = RUN.runId,
   origin = ORIGIN,
   tables: added = {},
-  retained = [],
   claimRoot = null,
   routes = [],
   keys = {},
@@ -507,9 +496,6 @@ export function fakeExecutor({
       'executor_attachment_result',
       'executor_attachment_effect',
       'executor_attachment_verification',
-      'executor_effects_cutover',
-      'executor_effects_switch',
-      'executor_run_retirement',
       'executor_supported_recovery',
       'executor_supported_operation',
       'executor_supported_intent',
@@ -550,7 +536,6 @@ export function fakeExecutor({
   }
   const find = (table: string, column: string, wanted: unknown) =>
     tables[table]!.filter((row) => row[column] === wanted)
-  const deploymentsOf = (targetId: unknown) => find('executor_deployment', 'target_id', targetId)
 
   const raw: Route[] = [
     // `selectDeploymentBinding`
@@ -565,44 +550,9 @@ export function fakeExecutor({
           })),
         ),
     },
-    // `selectDeploymentBuild`
-    {
-      match: 'SELECT target_id,build FROM executor_deployment',
-      reply: ([id]) => find('executor_deployment', 'id', id),
-    },
     {
       match: 'SELECT capability FROM executor_deployment',
       reply: ([id]) => find('executor_deployment', 'id', id),
-    },
-    // `selectCutoverWriterState`
-    {
-      match: 'AS other_build',
-      reply: ([targetId, build]) => {
-        const cutover = find('executor_effects_cutover', 'target_id', targetId)[0]
-        const switched = cutover && find('executor_effects_switch', 'cutover_id', cutover.id)[0]
-        return [
-          {
-            deployment_id: cutover?.deployment_id ?? null,
-            switched: Boolean(switched),
-            other_build: deploymentsOf(targetId).some((row) => row.build !== build),
-          },
-        ]
-      },
-    },
-    // `selectOtherListenerDeployment`: these fixtures' origins differ exactly when their listeners do.
-    {
-      match: 'executor_origin_listener(origin)<>',
-      reply: ([targetId, build, given]) =>
-        deploymentsOf(targetId).filter((row) => row.build !== build && row.origin !== given),
-    },
-    {
-      match: 'FROM executor_retained_deployment WHERE deployment_id=$1',
-      reply: ([id]) => (retained.includes(id as string) ? [{}] : []),
-    },
-    {
-      match: 'FROM executor_retained_deployment r',
-      reply: ([targetId]) =>
-        deploymentsOf(targetId).filter((row) => retained.includes(row.id as string)),
     },
     {
       match: 'SELECT claim_root FROM executor_target_claim WHERE target_id=$1',
@@ -616,18 +566,6 @@ export function fakeExecutor({
         }
         return []
       },
-    },
-    // `selectSentCreates`
-    {
-      match: 'SELECT i.id,i.request_digest,a.plan_digest',
-      reply: ([deploymentId], text) =>
-        creates(
-          tables,
-          deploymentId,
-          text.includes('IS DISTINCT FROM')
-            ? (outcome) => outcome !== 'proven_not_sent'
-            : (outcome) => outcome === 'response' || outcome === 'transport_loss',
-        ),
     },
     {
       match: 'to_regclass',
@@ -683,8 +621,6 @@ export function fakeExecutor({
       const at = new Date(MANUAL_WALL_START + written).toISOString()
       return {
         created_at: at,
-        fenced_at: at,
-        switched_at: at,
         ...(table === 'executor_cancel' ? { id: String(tables.executor_cancel!.length + 1) } : {}),
         ...(SEQUENCED.includes(table) ? { sequence: written } : {}),
         ...(table === 'executor_record_file_request'
@@ -826,33 +762,6 @@ export function journalUpload(
     certainty,
     remote_pk: remotePk,
   })
-}
-
-export const CUTOVER = testId('6', 1)
-export const STAGE_DEPLOYMENT = testId('b', 6)
-
-/** Fences the run's target for a stage deployment beside its own, and `switched`, switches it. */
-export function fenceTarget(tables: Tables, { switched = false } = {}) {
-  const [earlier] = tables.executor_deployment!
-  tables.executor_deployment!.push({
-    ...earlier,
-    id: STAGE_DEPLOYMENT,
-    epoch: testId('b', 7),
-    build: STAGE_EFFECTS_BUILD,
-    capability: STAGE_EFFECTS_CAPABILITY,
-  })
-  tables.executor_effects_cutover!.push({
-    id: CUTOVER,
-    target_id: earlier!.target_id,
-    deployment_id: STAGE_DEPLOYMENT,
-    build: STAGE_EFFECTS_BUILD,
-    actor_id: RUN.actorId,
-    fenced_at: '2026-01-01T00:00:00.000Z',
-  })
-  if (switched) {
-    const switched_at = '2026-01-01T00:01:00.000Z'
-    tables.executor_effects_switch!.push({ cutover_id: CUTOVER, switched_at })
-  }
 }
 
 /**

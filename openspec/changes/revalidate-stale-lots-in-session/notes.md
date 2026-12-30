@@ -676,6 +676,7 @@ Checked at `6648a6699`, 186 commits after the plan's own check. Read from the co
   - `lot-groups-more.functional.test.ts` expected a new decision to move an unstarted lot to another session. It keeps its session.
   - The host releases sequence expected an undelivered photo to be refused before a changed identity. `publish` checks the identity first, so a held lot's session hears the reason that applies.
   - The Coverage job found the new notices service one line short of the written-lines rule. The rule for when a decision answers a hold is now `holdAnswered`, with unit cases.
+- **2026-12-30T21:00+11:00, migrations now 0123 and 0124.** `main` took 0122.
 
 ## Open items
 

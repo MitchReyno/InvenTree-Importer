@@ -105,8 +105,6 @@
         "executor_cancel",
         "executor_deployment",
         "executor_effect",
-        "executor_effects_cutover",
-        "executor_effects_switch",
         "executor_guard",
         "executor_intent",
         "executor_operation",
@@ -121,9 +119,7 @@
         "executor_record_identity",
         "executor_recovery",
         "executor_result",
-        "executor_retained_deployment",
         "executor_run",
-        "executor_run_retirement",
         "executor_source",
         "executor_supported_assessment",
         "executor_supported_conflict",
@@ -422,7 +418,7 @@
         "owner": "agents",
         "file": "src/agents/session/session-list.repository.ts",
         "name": "CLASSIFIED_SESSIONS",
-        "fingerprint": "96bd47302caa8127"
+        "fingerprint": "5c5f6593026c82a8"
       },
       "constants": [],
       "consumers": [
@@ -632,7 +628,7 @@
         {
           "file": "src/agents/tools/history.repository.ts",
           "function": "selectHistoryRows",
-          "fingerprint": "ae77ff131c6093d0",
+          "fingerprint": "d321c7654f0f7b78",
           "count": 1
         }
       ]
@@ -1713,7 +1709,7 @@
         {
           "file": "src/agents/tools/history.repository.ts",
           "function": "selectHistoryRows",
-          "fingerprint": "ae77ff131c6093d0",
+          "fingerprint": "d321c7654f0f7b78",
           "count": 1
         }
       ]
@@ -2298,7 +2294,7 @@
     },
     {
       "file": "src/agents/tools/history.repository.ts",
-      "fingerprint": "ae77ff131c6093d0",
+      "fingerprint": "d321c7654f0f7b78",
       "count": 1,
       "access": "read",
       "tables": {
@@ -3373,24 +3369,6 @@
       },
       "constants": ["outbox"],
       "reason": "Asks in one read whether a deliverable dispatch of the runner's deployment waits, so files being sent give way to it."
-    },
-    {
-      "file": "src/review/dispatches.repository.ts",
-      "fingerprint": "73633b92fecd8cc7",
-      "count": 1,
-      "access": "lock",
-      "tables": { "executor_run": "execution", "manual_dispatch": "review" },
-      "locks": ["FOR SHARE OF d"],
-      "reason": "Shares every dispatch of a target's runs, so a dispatch moving to running and the deployment switch wait for each other."
-    },
-    {
-      "file": "src/review/dispatches.repository.ts",
-      "fingerprint": "b9ad1c6de1c423f3",
-      "count": 1,
-      "access": "read",
-      "tables": { "executor_run": "execution", "manual_dispatch": "review" },
-      "constants": ["executorRuns"],
-      "reason": "Reads each of a target's runs' latest dispatch, found through the run's target."
     },
     {
       "file": "src/review/preparation/preparation-issues.repository.ts",

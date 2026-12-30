@@ -106,3 +106,12 @@ export function manualGrantPlan(purpose: 'api' | 'runner' | 'apply'): GrantState
 export async function grantManual(pool: Pool, role: string, purpose: 'api' | 'runner' | 'apply') {
   await applyGrantPlan(pool, role, manualGrantPlan(purpose))
 }
+
+/** Reapplies an Apply runner's grants, so its logins can use tables a later migration adds. */
+export async function refreshApplyGrants(
+  pool: Pool,
+  config: { runnerDatabaseUrl: string; applyDatabaseUrl: string },
+): Promise<void> {
+  await grantManual(pool, new URL(config.runnerDatabaseUrl).username, 'runner')
+  await grantManual(pool, new URL(config.applyDatabaseUrl).username, 'apply')
+}

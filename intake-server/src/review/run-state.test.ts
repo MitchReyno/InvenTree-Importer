@@ -26,7 +26,10 @@ describe('run-state', () => {
       dispatchWaiting(dispatch({ state: 'finished', safeCode: 'dispatch_cancelled' })),
       null,
     )
-    assert.strictEqual(dispatchWaiting(dispatch({ safeCode: 'verification_only_runner' })), null)
+    assert.strictEqual(
+      dispatchWaiting(dispatch({ safeCode: 'original_run_inspection_required' })),
+      null,
+    )
     assert.strictEqual(dispatchWaiting(dispatch({})), null)
   })
 

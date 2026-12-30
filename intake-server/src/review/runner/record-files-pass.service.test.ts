@@ -272,10 +272,9 @@ describe('record-files-pass.service', () => {
       await lifecycle.settled()
     }
 
-    test('send files in the background, unless it only verifies or is stopping', async () => {
+    test('send files in the background, unless it is stopping', async () => {
       const round = await recordFilesRound()
 
-      await tick(round, { config: { ...round.pass.config, verifyOnly: true } })
       await tick(round, { stopping: () => true })
       assert.lengthOf(round.requests(), 0)
 

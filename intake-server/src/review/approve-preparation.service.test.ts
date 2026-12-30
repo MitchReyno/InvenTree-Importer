@@ -1,8 +1,8 @@
 import { testId } from '@invimport/contracts/testing'
 import { assert, describe, expect, test } from 'vitest'
-import { STAGE_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
+import { STAGE_EFFECTS_BUILD, STAGE_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
-import { fenceTarget, journalCreate, RUN, STAGE_DEPLOYMENT } from '#test/support/fake-executor.ts'
+import { journalCreate, RUN } from '#test/support/fake-executor.ts'
 import { fakeManualBatch, LOTS } from '#test/support/fake-manual-batch.ts'
 import { BATCH } from '#test/support/fake-manual-run.ts'
 import { manualRunSnapshot } from './runs.service.ts'
@@ -119,10 +119,12 @@ describe('approve-preparation.service', () => {
     }
   })
 
-  test('a switched target takes the same lots as an effects plan', async () => {
+  test('a stage effects deployment takes the same lots as an effects plan', async () => {
     const batch = fakeManualBatch()
-    fenceTarget(batch.tables, { switched: true })
-    batch.config.deploymentId = STAGE_DEPLOYMENT
+    Object.assign(batch.tables.executor_deployment![0]!, {
+      build: STAGE_EFFECTS_BUILD,
+      capability: STAGE_EFFECTS_CAPABILITY,
+    })
     const { approve, preparation } = await batch.prepared()
 
     const { run_id } = (await approve()) as Accepted

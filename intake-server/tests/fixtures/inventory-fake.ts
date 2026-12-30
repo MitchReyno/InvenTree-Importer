@@ -75,8 +75,6 @@ export async function inventoryFake(
   media = false,
   effects = false,
   initialize = true,
-  /** `loopbacks` also answers on `[::1]`, the listener a retained `[::1]` origin names; only loopback. */
-  host: '127.0.0.1' | 'loopbacks' = '127.0.0.1',
   /**
    * `inventree-1.5.0` answers as the recorded server for `/4`, and `inventree-1.5.0-fifth` for
    * `/5` as well; both need `effects`.
@@ -262,22 +260,15 @@ export async function inventoryFake(
   await new Promise<void>((resolve) => server.listen(port, '127.0.0.1', resolve))
   const address = server.address()
   if (!address || typeof address === 'string') throw new Error('fake_listener_missing')
-  // The same fake on the IPv6 loopback, never a wildcard address another host could reach.
-  const servers = [server]
-  if (host === 'loopbacks') {
-    const ipv6 = createServer(handle)
-    await new Promise<void>((resolve) => ipv6.listen(address.port, '::1', resolve))
-    servers.push(ipv6)
-  }
   return {
     origin: `http://127.0.0.1:${address.port}`,
     port: address.port,
     async close() {
       // Safe to call again, such as after a test stopped the fake to fail a read.
-      for (const each of servers.filter((server) => server.listening)) {
-        each.closeAllConnections()
+      if (server.listening) {
+        server.closeAllConnections()
         await new Promise<void>((resolve, reject) =>
-          each.close((error) => (error ? reject(error) : resolve())),
+          server.close((error) => (error ? reject(error) : resolve())),
         )
       }
     },

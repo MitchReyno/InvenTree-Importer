@@ -37,7 +37,7 @@ export type Checkpoint =
   'before_authorize' | 'intent_committed' | 'response_received' | 'result_committed'
 export interface ApplyDependencies {
   pool: Pool
-  /** Only the checks and witness the apply loop calls; the read-only verifier refuses them. */
+  /** Only the checks and witness the apply loop calls. */
   writer: Pick<WriterConnection, 'check'>
   gate: Pick<ExternalGate, 'requireClaim' | 'check' | 'witness'>
   claimToken: string
