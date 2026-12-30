@@ -245,7 +245,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [x] 8.3 GREEN: the migration, the extracted store, the handler and the tool. Give `kept_from`, `kept_under` and `patched_fields` PR-D's read level (design, Migration), with a case that an older level gets none of them.
 
-- [ ] 8.4 Verify the named files, `pnpm test`, `pnpm test:obligations`, `pnpm lint:readability` and the impact analysis before commit.
+- [x] 8.4 Verify the named files, `pnpm test`, `pnpm test:obligations`, `pnpm lint:readability` and the impact analysis before commit.
 
 ## 9. Session history and Review name a kept output's source
 
@@ -289,11 +289,11 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: the PR states that existing batches must be removed first and names them.
 
-- [ ] 10.1 RED: move the expected digests and add the synthetic case; run them failing.
+- [x] 10.1 RED: move the expected digests and add the synthetic case; run them failing.
 
-- [ ] 10.2 GREEN: the migration and the synthetic turns.
+- [x] 10.2 GREEN: the migration and the synthetic turns.
 
-- [ ] 10.3 Verify `pnpm test` and the impact analysis before commit.
+- [x] 10.3 Verify `pnpm test` and the impact analysis before commit.
 
 ## 11. The sequence test covers keeping
 

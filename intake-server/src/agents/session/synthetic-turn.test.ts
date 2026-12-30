@@ -594,6 +594,63 @@ describe('synthetic-turn', () => {
       })
     })
 
+    describe('told what its lot’s identity is now, with an output to decide on', () => {
+      const decided = (proposal_kind: string): Items => [
+        {
+          id: testId('7', 1),
+          seq: '1',
+          kind: 'revision',
+          payload: {
+            changes: [
+              { kind: 'identity', lot_id: LOT, from: '1', to: '2', fields: ['mpn'] },
+              { kind: 'proposal', proposal_id: testId('b', 1), proposal_kind, state: 'stale' },
+            ],
+          },
+        },
+      ]
+      const resumed = { resume: 'provider-1' }
+
+      test('Images keeps it whole, and draws nothing', async () => {
+        const { call, given, names } = tools({}, decided('images/1'))
+        await turn(manifest({ stage: 'images', photo: true }), call, resumed)
+        assert.deepEqual(given('keep_output'), [{ proposal_id: testId('b', 1) }])
+        assert.notInclude(names(), 'propose_images')
+      })
+
+      test('Research keeps it with one field patched', async () => {
+        const { call, given, names } = tools({}, decided('research/1'))
+        await turn(manifest(), call, resumed)
+        const [kept] = given('keep_output')
+        assert.isTrue(conforms('SessionKeepOutputArgs', kept))
+        assert.deepNestedInclude(kept, { 'patch[0].path': ['summary'] })
+        assert.notInclude(names(), 'propose')
+      })
+
+      test('it publishes anew in another mode, or when something else changed', async () => {
+        const stale = tools(
+          { keep_output: () => ({ ok: false, error: 'stale' }) },
+          decided('research/1'),
+        )
+        await turn(manifest(), stale.call, resumed)
+        const gaps = tools({}, decided('research/1'))
+        await turn(manifest({ mode: 'gaps' }), gaps.call, resumed)
+        for (const { given } of [stale, gaps]) {
+          assert.lengthOf(given('propose'), 1)
+        }
+        assert.isEmpty(gaps.given('keep_output'))
+      })
+
+      test('any other refusal of a keep fails the turn', async () => {
+        const { call } = tools(
+          { keep_output: () => ({ ok: false, error: 'validation_failed' }) },
+          decided('research/1'),
+        )
+        await expect(turn(manifest(), call, resumed)).rejects.toMatchObject({
+          code: 'synthetic_keep_refused',
+        })
+      })
+    })
+
     test('a lot now held, or gone since the read, is passed over; other refusals fail', async () => {
       const refuse = (error: string, scope: SyntheticResult) => {
         let published = false

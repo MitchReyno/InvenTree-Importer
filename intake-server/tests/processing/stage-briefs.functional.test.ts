@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
+import { edit, snapshotOf } from '#test/support/batch-routes.ts'
 import { processingFixture } from '#test/support/processing.ts'
 import { seedPhoto } from '#test/support/sessions.ts'
 import { ownedResources, stoppable } from '@invimport/test-kit/owned'
@@ -20,6 +21,8 @@ useSystemClock()
 
 describe('stage-briefs', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>
+  /** A stored output's value. */
+  type Value = Record<string, unknown>
 
   /** Ready long enough ago that the worker's Examine sweep doesn't wait out its quiet period. */
   const READY_SECONDS_AGO = 60
@@ -168,7 +171,7 @@ describe('stage-briefs', () => {
   }
 
   test(
-    'a worker’s fake Research session starts from its sealed brief, identifies the lot, and writes again when a value it used changes',
+    'a worker’s fake Research session starts from its sealed brief, identifies the lot, writes again when a value it used changes, and keeps its output when the identity does',
     { timeout: 300000 },
     async (t) => {
       const own = ownedResources(t)
@@ -303,6 +306,43 @@ describe('stage-briefs', () => {
         'Research publishes again from the value it was told',
       )
       assert.deepEqual([again.ref, again.stale], [valueRef(lotId, 'quantity', '480'), null])
+
+      // Correcting the lot's reading stops its identity being current. Examine states it again, and
+      // Research, told so in the same session, keeps its output with the summary patched.
+      const { lots, evidence_observations } = await snapshotOf(fixture, batchId)
+      const [readingId] = lots.find((lot) => lot.id === lotId)!.evidence_observation_ids
+      const reading = evidence_observations.find((observation) => observation.id === readingId)!
+      assert.ok(reading.region.kind === 'pixels')
+      await edit(fixture, batchId, {
+        kind: 'observation',
+        observation_id: reading.id,
+        evidence_version_id: reading.evidence_version_id,
+        page: reading.page,
+        region: { ...reading.region, width: reading.region.width - 1 },
+      })
+      const [, , moved] = await worker.until(
+        outputs,
+        (rows) => rows.length === 3,
+        'Research keeps its output under the identity Examine stated again',
+      )
+      assert.deepEqual([moved.ref, moved.stale], [again.ref, null])
+      const { rows: keeps } = await fixture.db.pool.query<{ earlier: Value; now: Value }>(
+        `SELECT convert_from(earlier.value_bytes,'UTF8')::jsonb AS earlier,
+           convert_from(now.value_bytes,'UTF8')::jsonb AS now
+         FROM processing_proposal_kept k JOIN processing_proposal earlier ON earlier.id=k.kept_from
+         JOIN processing_proposal now ON now.id=k.proposal_id
+         WHERE k.proposal_id=$1 AND k.kept_from=$2`,
+        [moved.id, again.id],
+      )
+      assert.lengthOf(keeps, 1)
+      const { earlier, now } = keeps[0]
+      assert.notStrictEqual(now.summary, earlier.summary)
+      assert.deepEqual(
+        { ...now, summary: null, relies_on: null },
+        { ...earlier, summary: null, relies_on: null },
+      )
+      const [resumed] = await successors(fixture, batchId, '16 mhz crystal')
+      assert.strictEqual(resumed.attemptId, research.attemptId)
     },
   )
 

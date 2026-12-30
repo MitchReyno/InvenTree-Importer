@@ -690,6 +690,8 @@ Checked at `6648a6699`, 186 commits after the plan's own check. Read from the co
 - **2026-12-30T19:24+11:00, task 9: a record names its kept outputs itself.** The records read gives each record `kept_outputs`: the outputs its values come from that were kept, with their session's job. The Records page doesn't always read Processing, so it can't look them up. One line per output, not per value, says what it was kept from.
 - **An earlier output is named by a way to it, not by its ID.** History leads to its entry when that is loaded; a record's line leads to the session. The app shows IDs only in debug mode.
 - **Whether a question predates the identity comes from the Match read.** That read has the lot's revision now. Review reads it only for a lot whose open question has a revision, under the key the Match step uses.
+- **2026-12-30T19:32+11:00, task 10: the scripted session keeps what a decision item lists.** Images keeps its output whole. Research patches the summary, in full mode only, since gaps mode takes fewer fields than an earlier output may have. A keep refused as `stale` is published anew; any other refusal fails the turn. A stale output with no identity change (a changed quantity) is still published anew.
+- **The decision item's own reason now names `keep_output`.** It said to publish a revised output, which would have contradicted the pack.
 
 ## Open items
 

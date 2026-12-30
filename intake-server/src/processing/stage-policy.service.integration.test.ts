@@ -119,6 +119,8 @@ describe('the VM stage profile', () => {
       assert.match(pack, /identity_hold says/)
       assert.match(pack, /Acknowledge that item/)
       assert.match(pack, /call close_question with a reason/)
+      assert.match(pack, /call keep_output with its proposal_id alone/)
+      assert.notMatch(pack, /publish it again, whole/)
     }
     assert.match(researchPack, /A value may cite a page listed there/)
     // A new category is proposed only after a search of InvenTree, which may be unavailable.
