@@ -27,10 +27,10 @@ import {
   readStageHolds,
   lotFieldState,
 } from '#/processing/field-questions.service.ts'
-import { recordsReader } from '#/records/reader.service.ts'
 import type { ManualConfig } from '#/review/authority.service.ts'
 import { materializeWithMedia } from '#/review/media/media-material.service.ts'
 import { snapshotOf } from '#test/support/batch-routes.ts'
+import { recordsWithProcessing } from '#test/support/records-read.ts'
 
 useSystemClock()
 
@@ -165,12 +165,7 @@ function expectedIssues(fresh: Fresh) {
 
 async function shown(batch: Batch) {
   const { fixture, batchId } = batch
-  const read = await recordsReader(
-    fixture.api.pool,
-    fixture.config,
-    fixture.config,
-    false,
-  ).withProcessing(batchId)
+  const read = await recordsWithProcessing(fixture.api.pool, fixture.config, batchId)
   return { records: read.records.records, questions: read.fieldQuestions }
 }
 

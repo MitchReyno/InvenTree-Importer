@@ -51,7 +51,6 @@ const UNAVAILABLE = [
   'apply_disabled',
   'apply_profile_mismatch',
   'deployment_binding_mismatch',
-  'earlier_build_fenced',
   'external_epoch_mismatch',
 ]
 

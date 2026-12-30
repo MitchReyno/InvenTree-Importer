@@ -4,7 +4,7 @@ Not started: the plan is under review in #340.
 
 ## Changes to the plan
 
-None yet.
+- **2026-12-30, BI-011 PR-K:** the packaged Apply upgrade step (`apply-upgrade`), its claim bind and four of the five cutover tables are gone. `refreshApplyGrants` is now in `review/grants.ts`, for development only, and `executor_target_claim`'s grants are unconditional. The plan's Apply upgrade tasks and its matrix's cutover rows need revising before it starts.
 
 ## Unexpected challenges
 

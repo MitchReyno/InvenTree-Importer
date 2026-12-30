@@ -129,7 +129,7 @@ Common gates for every delivery PR: `pnpm test`, `pnpm lint:readability`, `pnpm 
 
 - [x] 4.3 Remove import, rollback and the columns with their grants and migration.
 
-- [ ] 4.4 Run the common gates and the files the derivation names.
+- [x] 4.4 Run the common gates and the files the derivation names.
 
 ## 5. Frontend without `/6`
 
@@ -245,17 +245,17 @@ Common gates for every delivery PR: `pnpm test`, `pnpm lint:readability`, `pnpm 
 
 ## 11. Effects cutover and activation
 
-- PR delivery: PR-K. Prerequisites: BI-042 PR-Z merged. Wipe: batches and the cutover tables.
+- PR delivery: PR-K. Prerequisites: BI-042 PR-Z merged. Wipe: none; the migration drops the cutover tables.
 
-- Outcome: no cutover, switch, run retirement, activation, retained-deployment or bind code; the claim grants are unconditional; the external activation gate stays. Fixes #1250, whose cause goes with the switch.
+- Outcome: no cutover, switch, run retirement, activation, retained-deployment or bind code; the claim grants are unconditional; the external activation gate stays. Fixes #1250, #626, #679, #681, #682, #683 and #746, whose causes go with the switch, the bind and the activation command.
 
 - Invariants and traps: design D8.
 
-- Spec obligations: writes the "Apply single physical writer" delta; any new hit in another change's delta goes in `notes.md` as a new row of the design's "Deferred spec deltas", which only PR-Z resolves.
+- Spec obligations: writes the "Apply single physical writer" delta and the two `inventory-target-protection` ones for the owned origin; any new hit in another change's delta goes in `notes.md` as a new row of the design's "Deferred spec deltas", which only PR-Z resolves.
 
-- [ ] 11.1 Derive; separate the switch activation from the external activation gate; decide the read-only verification entry.
+- [x] 11.1 Derive; separate the switch activation from the external activation gate; decide the read-only verification entry.
 
-- [ ] 11.2 RED: with the cutover table dropped, designation and claim reads fail under the restricted roles while the grants are conditional. Move the grants.
+- [x] 11.2 RED: with the cutover table dropped, designation and claim reads fail under the restricted roles while the grants are conditional. Move the grants.
 
 - [ ] 11.3 Remove the machinery; migration in D8's drop order; write the delta; run the common gates.
 

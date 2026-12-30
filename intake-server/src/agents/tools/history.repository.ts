@@ -204,7 +204,7 @@ export function selectHistoryRows(
            JOIN public.processing_attempt a ON a.id=o.session_id
           -- A release is the record behind a photo view's citation, not a step of its own.
           WHERE o.kind<>'photo_release'
-            -- One session's whole outbox, every lot's proposals included; otherwise the job's view
+            -- One session's whole outbox, every lot's proposals included. Otherwise the job's view
             -- of every session that held it, a lot group's included, with only its own proposals.
             AND (o.session_id=$7::uuid
               OR ($7::uuid IS NULL

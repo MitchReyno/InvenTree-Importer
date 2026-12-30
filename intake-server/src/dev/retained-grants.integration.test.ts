@@ -17,7 +17,7 @@ describe('dev-retained-grants', () => {
       const db = await isolatedDatabase({ migrate: false })
       const roles: string[] = []
       try {
-        await migrateBefore(db.pool, '0065_effects_cutover.sql')
+        await migrateBefore(db.pool, '0106_record_files.sql')
         const role = async (purpose: 'runner' | 'apply') => {
           const name = `intake_${randomUUID().replaceAll('-', '')}`
           roles.push(name)
@@ -33,7 +33,7 @@ describe('dev-retained-grants', () => {
         const reads = async (name: string) =>
           (
             await db.pool.query(
-              "SELECT has_table_privilege($1, 'executor_target_claim', 'SELECT') AS permitted",
+              "SELECT has_table_privilege($1, 'executor_record_file', 'SELECT') AS permitted",
               [name],
             )
           ).rows[0].permitted
@@ -46,11 +46,6 @@ describe('dev-retained-grants', () => {
         await grantRetainedRunner(db.pool, state)
         assert.strictEqual(await reads(runner), true)
         assert.strictEqual(await reads(apply), true)
-        const binds = await db.pool.query(
-          "SELECT has_table_privilege($1, 'executor_target_claim', 'INSERT') AS permitted",
-          [apply],
-        )
-        assert.strictEqual(binds.rows[0].permitted, true, 'the apply role binds the claim location')
       } finally {
         for (const name of roles) {
           await db.pool.query(`DROP OWNED BY ${name}`)

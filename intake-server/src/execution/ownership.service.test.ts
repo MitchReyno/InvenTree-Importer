@@ -8,7 +8,6 @@ import {
   realpathSync,
   rmSync,
   statSync,
-  symlinkSync,
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -22,7 +21,6 @@ import {
   privateWitnesses,
   publishExclusive,
   reconcileWitnesses,
-  requireGateRoot,
 } from './ownership.service.ts'
 
 const INTENT = testId('a', 1)
@@ -68,14 +66,6 @@ describe('ownership.service', () => {
   })
 
   test('a gate or activation others could change is refused', async () => {
-    const link = `${root}-link`
-    symlinkSync(root, link)
-    try {
-      await expect(requireGateRoot(link)).rejects.toThrow('private_executor_state_required')
-    } finally {
-      rmSync(link)
-    }
-    await requireGateRoot(root)
     chmodSync(join(root, 'activation.json'), 0o644)
     await expect(gate.activation()).rejects.toThrow('private_executor_state_required')
     chmodSync(join(root, 'activation.json'), 0o600)

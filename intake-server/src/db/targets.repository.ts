@@ -34,16 +34,6 @@ export function lockTargetRevision(client: PoolClient, targetId: string) {
   )
 }
 
-export function lockTargetContext(client: PoolClient, targetId: string) {
-  return executeDatabaseQuery(
-    queryDatabase(client)
-      .select({ id: targets.id, currentContextId: targets.currentContextId })
-      .from(targets)
-      .where(eq(targets.id, targetId))
-      .for('update'),
-  )
-}
-
 /** The target, if it is still on the given context. */
 export function selectTargetOnContext(db: Statements, targetId: string, contextId: string) {
   return db.query('SELECT id FROM public.target WHERE id=$1 AND current_context_id=$2', [
@@ -54,11 +44,4 @@ export function selectTargetOnContext(db: Statements, targetId: string, contextI
 
 export function updateTargetProfile(client: PoolClient, targetId: string, profile: string) {
   return client.query(`UPDATE target SET profile = $2 WHERE id = $1`, [targetId, profile])
-}
-
-export function selectCurrentContext(pool: Pool, targetId: string) {
-  return pool.query<{ current_context_id: string | null }>(
-    'SELECT current_context_id FROM target WHERE id=$1',
-    [targetId],
-  )
 }

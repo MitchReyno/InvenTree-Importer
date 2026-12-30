@@ -69,58 +69,60 @@ export function recordsReader(
 ) {
   // Attention (`withProcessing`) needs each job's questions; Records alone reads no session table,
   // so a `sessions` hint needn't refresh it.
-  const read = (batchId: string, requireProcessing: boolean) =>
-    readTransaction(pool, async (client) => {
-      await prepareMediaTransaction(client)
-      const capture = await captureInTransaction(client, binding, batchId)
-      const snapshot = capture.snapshot
-      await options.afterCapture?.()
-      const { records, processing, match, settings } = await recordsIn(
-        client,
-        { binding, processingConfig, mediaEnabled, options },
-        snapshot,
-        requireProcessing,
-      )
-      // The stage counts, live lots and Match work count from this transaction alone, so a row's
-      // parts agree.
-      // Attention lists field questions and flags beside the agents' questions; Records alone
-      // needs none.
-      const fieldQuestions =
-        requireProcessing && processing
-          ? await batchFieldQuestions(client, binding, snapshot, processing, match, settings)
-          : []
-      const flags =
-        requireProcessing && processing ? (await openLotFlags(client, snapshot)).flags : []
-      const live = liveLotIds(snapshot)
-      const jobs = processing ? activeSubjectJobs(processing.jobs, retiredLotIds(snapshot)) : []
-      const stageWork = processing
-        ? {
-            lots: live.size,
-            archived: snapshot.archived,
-            steps: countStageWork(jobs, live, fieldQuestions.length),
-          }
+  const read = async (client: PoolClient, batchId: string, requireProcessing: boolean) => {
+    await prepareMediaTransaction(client)
+    const capture = await captureInTransaction(client, binding, batchId)
+    const snapshot = capture.snapshot
+    await options.afterCapture?.()
+    const { records, processing, match, settings } = await recordsIn(
+      client,
+      { binding, processingConfig, mediaEnabled, options },
+      snapshot,
+      requireProcessing,
+    )
+    // The stage counts, live lots and Match work count from this transaction alone, so a row's
+    // parts agree.
+    // Attention lists field questions and flags beside the agents' questions; Records alone
+    // needs none.
+    const fieldQuestions =
+      requireProcessing && processing
+        ? await batchFieldQuestions(client, binding, snapshot, processing, match, settings)
+        : []
+    const flags =
+      requireProcessing && processing ? (await openLotFlags(client, snapshot)).flags : []
+    const live = liveLotIds(snapshot)
+    const jobs = processing ? activeSubjectJobs(processing.jobs, retiredLotIds(snapshot)) : []
+    const stageWork = processing
+      ? {
+          lots: live.size,
+          archived: snapshot.archived,
+          steps: countStageWork(jobs, live, fieldQuestions.length),
+        }
+      : undefined
+    const matchWork =
+      match && processing
+        ? await readMatchWork(
+            client,
+            batchId,
+            {
+              lots: match.lots,
+              questions: match.questions,
+              jobs,
+              liveLotIds: live,
+            },
+            snapshot.archived,
+          )
         : undefined
-      const matchWork =
-        match && processing
-          ? await readMatchWork(
-              client,
-              batchId,
-              {
-                lots: match.lots,
-                questions: match.questions,
-                jobs,
-                liveLotIds: live,
-              },
-              snapshot.archived,
-            )
-          : undefined
-      return { records, processing, fieldQuestions, flags, match, matchWork, stageWork }
-    })
+    return { records, processing, fieldQuestions, flags, match, matchWork, stageWork }
+  }
 
   const standalone = async (batchId: string): Promise<BatchRecordsDto> =>
-    (await read(batchId, false)).records
+    (await readTransaction(pool, (client) => read(client, batchId, false))).records
 
-  return Object.assign(standalone, { withProcessing: (batchId: string) => read(batchId, true) })
+  return Object.assign(standalone, {
+    /** With what attention counts, in the caller's `readTransaction`, beside its other reads. */
+    withProcessing: (client: PoolClient, batchId: string) => read(client, batchId, true),
+  })
 }
 
 export interface RecordsSource {
@@ -141,8 +143,9 @@ export async function recordsIn(
   const readProcessing = processingConfig
     ? () =>
         processingSnapshot(client, processingConfig, snapshot, {
-          startFresh: true,
           sessions: requireProcessing,
+          // Neither Records nor attention says how a session goes on.
+          continuations: false,
         })
     : undefined
   const processing = readProcessing

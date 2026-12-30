@@ -124,27 +124,10 @@ export function executorGrantPlan(purpose: 'approval' | 'apply' | 'delivery'): G
       objects: ['executor_supported_conflict'],
     })
   }
-  // Fences are read by approval, recovery and apply; only the trusted operation writes them.
-  plan.push({
-    on: 'table',
-    privileges: ['SELECT'],
-    ifRelation: 'executor_effects_cutover',
-    objects: [
-      'executor_effects_cutover',
-      'executor_effects_switch',
-      'executor_run_retirement',
-      'executor_target_claim',
-      'executor_retained_deployment',
-    ],
-  })
+  plan.push({ on: 'table', privileges: ['SELECT'], objects: ['executor_target_claim'] })
   if (purpose === 'apply') {
     // The first writer through the gate binds the target's claim directory.
-    plan.push({
-      on: 'table',
-      privileges: ['INSERT'],
-      ifRelation: 'executor_effects_cutover',
-      objects: ['executor_target_claim'],
-    })
+    plan.push({ on: 'table', privileges: ['INSERT'], objects: ['executor_target_claim'] })
   }
   // The runner checks its profile and writer against it; only designation writes it.
   plan.push({

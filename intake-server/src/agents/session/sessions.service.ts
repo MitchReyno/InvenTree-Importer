@@ -14,6 +14,7 @@ import {
 } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
 import { readTransaction } from '#/db/read-transaction.ts'
+import { prepareMediaTransaction } from '#/media/transaction.ts'
 import { appendEvent } from '#/db/authority.ts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
@@ -290,6 +291,8 @@ export async function listAgentSessions(
   const includeDisplay = query.include_display === 'true'
   const cursor = query.before === undefined ? null : decodeSessionCursor(query.before)
   return readTransaction(pool, async (client) => {
+    // Set before the first read: setting it later forgets what was read.
+    await prepareMediaTransaction(client)
     scope.held = await heldGroupLots(client, binding, scope.batchId)
     const rows = await pageRows(client, scope, cursor)
     const page = rows.slice(0, SESSION_PAGE_SIZE)

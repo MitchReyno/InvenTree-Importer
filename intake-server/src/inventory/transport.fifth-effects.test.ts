@@ -194,16 +194,6 @@ describe('transport-fifth', () => {
     assert.strictEqual(earlier.calls.length, 1)
   })
 
-  test('verification’s transport can read an item’s tags and not set them', async () => {
-    const { readOnlyTransport } = await import('#/execution/verification-entry.service.ts')
-    const { calls, transport } = recording('owned-fake-effects/5')
-    const reader = readOnlyTransport(transport)
-    await expect(reader.sendStockTags(binding, '812', ['NOS'])).rejects.toThrow(
-      /verification_is_read_only/,
-    )
-    await reader.readTaggedStock(binding, '812')
-    assert.deepEqual(calls, ['GET /api/stock/812/?tags=true'])
-  })
   test('a changed parameter replaces one row’s value, and company parts go to their own lists', async () => {
     for (const capability of ['owned-fake-effects/5', 'inventree-effects/2'] as const) {
       const { calls, transport } = recording(capability)
