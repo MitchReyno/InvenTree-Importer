@@ -21,11 +21,11 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 ## PR delivery map
 
-| Bundle | Outcome and included work                                       | Task/checklist coverage | Why this boundary is sensible                                                     | Prerequisites and merge order | Base, branch and subject                                                                                     | Verification and merge gates                                         |
-| ------ | --------------------------------------------------------------- | ----------------------- | --------------------------------------------------------------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------- |
-| PR-A   | `Refusal`, `answerRefusals`, and every handler moved to it      | Task 1                  | Mostly a move: only refusals raised on another module's route change their answer | None                          | Base `main`; subject `refactor(answer-refusals-once): answer every refusal in one place`                     | Owning checks, independent review, CI green                          |
-| PR-B   | `StoredDataFault`, the rule in `idempotent`, and the log record | Task 2                  | Changes what an operator is told about an outcome, so it is reviewed on its own   | PR-A                          | Base `main`; subject `fix(answer-refusals-once): log damaged data and refuse it only when nothing was saved` | Owning checks, independent review, CI green                          |
-| PR-Z   | Sync the delta specs and archive the change                     | Task 3                  | Closes the change                                                                 | PR-A and PR-B                 | Base `main`; subject `docs(answer-refusals-once): sync specs and archive`                                    | Overlap check, strict validation, no unchecked box, review, CI green |
+| Bundle | Outcome and included work                                  | Task/checklist coverage | Why this boundary is sensible                                                     | Prerequisites and merge order | Base, branch and subject                                                                                     | Verification and merge gates                                         |
+| ------ | ---------------------------------------------------------- | ----------------------- | --------------------------------------------------------------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------- |
+| PR-A   | `Refusal`, `answerRefusals`, and every handler moved to it | Task 1                  | Mostly a move: only refusals raised on another module's route change their answer | None                          | Base `main`; subject `refactor(answer-refusals-once): answer every refusal in one place`                     | Owning checks, independent review, CI green                          |
+| PR-B   | The damage mark, `unsaved()`, and the log record           | Task 2                  | Changes what an operator is told about an outcome, so it is reviewed on its own   | PR-A                          | Base `main`; subject `fix(answer-refusals-once): log damaged data and refuse it only when nothing was saved` | Owning checks, independent review, CI green                          |
+| PR-Z   | Sync the delta specs and archive the change                | Task 3                  | Closes the change                                                                 | PR-A and PR-B                 | Base `main`; subject `docs(answer-refusals-once): sync specs and archive`                                    | Overlap check, strict validation, no unchecked box, review, CI green |
 
 Branch names follow the repository convention, or the branch a hosted session is assigned.
 
@@ -41,7 +41,7 @@ Branch names follow the repository convention, or the branch a hosted session is
 
 - Acceptance: "A refusal is answered the same way on every route". Review still answers the damaged-data codes as it does now, until task 2.
 
-- TDD approach: characterization tests of each module's known refusals pass on the old code first. RED with a Processing refusal on a Capture route, which answers 500 today.
+- TDD approach: characterization tests of each module's known refusals pass on the old code first. RED with a Processing refusal on a Capture route, which answers `invalid_request` today.
 
 - Verification: `pnpm test`, `pnpm test:obligations`, `pnpm lint:readability`, and the routes' integration files one at a time. CI runs the full tiers.
 
@@ -57,7 +57,7 @@ Branch names follow the repository convention, or the branch a hosted session is
 
 - [ ] 1.5 Type the five `execution/` refusals, and reduce `safeCodes` to the damaged-data codes.
 
-- [ ] 1.6 Add the policy test, and describe the rule in `intake-server/CODE_GUIDELINES.md` and `ARCHITECTURE.md`.
+- [ ] 1.6 Add the policy test for `setErrorHandler`, and describe the rule in `intake-server/CODE_GUIDELINES.md` and `ARCHITECTURE.md`.
 
 - [ ] 1.7 Run the owning checks.
 
@@ -67,7 +67,7 @@ Branch names follow the repository convention, or the branch a hosted session is
 
 - Outcome: every fault in stored data reaches the log, and "nothing was saved" is said only where it is certain.
 
-- Scope and approach: `errors/stored-data-fault.ts`, `idempotent`, the throw sites in `execution/`, `review/`, `processing/` and `capture/`, `answerRefusals`, `unreadable-batches.ts`, and one message in `frontend/src/operator/command-failure.ts`.
+- Scope and approach: `errors/stored-data-fault.ts`, `idempotent` and its callers, the throw sites in `execution/`, `review/`, `processing/` and `capture/`, `answerRefusals`, `unreadable-batches.ts`, `InvalidContract` in `contracts/`, and the message in the three frontend files that [proposal.md](proposal.md#impact-and-dependencies) names.
 
 - Prerequisites: PR-A merged.
 
@@ -77,17 +77,17 @@ Branch names follow the repository convention, or the branch a hosted session is
 
 - Verification: as task 1, with `manual.integration.test.ts`, `server.web-logging.integration.test.ts` and the frontend's checks.
 
-- Risks and decisions: callers of `idempotent` that commit first or run outside HTTP ([design.md](design.md#risks-and-open-decisions)).
+- Risks and decisions: a command that calls `unsaved()` too early ([design.md](design.md#risks-and-open-decisions)).
 
-- [ ] 2.1 List every caller of `idempotent` again, and record in `notes.md` whether anything commits or acts before it.
+- [ ] 2.1 List every caller of `idempotent` in `notes.md`: what commits or acts before it, how its page makes keys, whether its work looks for an earlier acceptance, and its row in the design's table.
 
-- [ ] 2.2 RED: add the unit and integration cases of both tables in [design.md](design.md#nothing-was-saved-is-said-in-one-place).
+- [ ] 2.2 RED: add the unit and integration cases of both tables in [design.md](design.md#a-command-says-when-nothing-can-have-been-saved), with a second send under a new key for each command that has a check of its own.
 
-- [ ] 2.3 GREEN: add `StoredDataFault`, the rule in `idempotent`, `actedBefore`, and the log record.
+- [ ] 2.3 GREEN: add the mark, the predicate, `InvalidContract`, `unsaved()` and the log record. Move Approve's lookup ahead of reading the preparation.
 
-- [ ] 2.4 Find every path outside HTTP that reads one of the moved codes or its class: agent tools, workers and the runner. Then move the throw sites, remove `safeCodes`, and use the predicate in `unreadable-batches.ts`.
+- [ ] 2.4 Check every `instanceof ProcessingError`, `CaptureError` and `DecodeError` in `src` against the mark, then mark the throw sites. Remove `safeCodes`, add the policy test for `error.message`, and use the predicate in `unreadable-batches.ts`.
 
-- [ ] 2.5 Add the browser's message, and check how Review shows a read that answers 500.
+- [ ] 2.5 Add the browser's message on all three paths, and check how each page shows a read that answers 500.
 
 - [ ] 2.6 Update the guidelines and architecture where they describe failures.
 
