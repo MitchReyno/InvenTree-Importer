@@ -464,6 +464,7 @@ describe('ReviewMapStage', () => {
       evidence_observations: regions.map(({ id, name, lot: lotId, sameAs }) => ({
         ...first,
         id,
+        revision: '1',
         readings: { markings: [name], text: null },
         lot_id: lotId,
         ...(sameAs ? { same_item_as: sameAs } : {}),
@@ -477,7 +478,8 @@ describe('ReviewMapStage', () => {
       commands: { edit: edit as never, reload: vi.fn(async () => undefined) },
       clients: { media: versioned() },
     })
-    return (next: CaptureSnapshotDto) => view.rerender(<ReviewMapStage batch={next} {...props} />)
+    return (next: CaptureSnapshotDto, retired: string[] = []) =>
+      view.rerender(<ReviewMapStage batch={next} {...props} retiredLotIds={new Set(retired)} />)
   }
 
   it('drops a chosen lot once another client moves the region, and says so', async () => {
@@ -546,6 +548,23 @@ describe('ReviewMapStage', () => {
     expect(screen.queryByText(/changed after you chose/)).toBeNull()
   })
 
+  it('lets a new lot’s unfinished move be dismissed once that lot is retired', async () => {
+    const user = userEvent.setup()
+    const start = read('8', [{ id: 'o1', name: 'Bag', lot: 'a' }])
+    const lots = [...start.lots, lot('n', 'Bag') as never]
+    const edit = vi.fn(async (change: { kind: string }) =>
+      change.kind === 'observation_move' ? false : { ...start, revision: '9', lots },
+    )
+    const show = showMap(start, edit as never)
+    await user.click(await screen.findByRole('button', { name: 'New lot from region: Bag' }))
+    await screen.findByText(/Lot Bag was made/)
+    show({ ...start, revision: '10', lots }, ['n'])
+
+    expect(screen.queryByRole('button', { name: 'Move Bag into lot Bag' })).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Dismiss' }))
+    expect(screen.queryByText(/Lot Bag was made/)).toBeNull()
+  })
+
   it('stops asking to finish a new lot’s move once the batch shows it there', async () => {
     const user = userEvent.setup()
     const start = read('8', [{ id: 'o1', name: 'Bag', lot: 'a' }])
@@ -558,6 +577,9 @@ describe('ReviewMapStage', () => {
     await screen.findByText(/Lot Bag was made/)
     show({ ...read('10', [{ id: 'o1', name: 'Bag', lot: 'n' }]), lots })
 
+    expect(screen.queryByText(/Lot Bag was made/)).toBeNull()
+    // Moved back on purpose, so the old step must not return.
+    show({ ...read('11', [{ id: 'o1', name: 'Bag', lot: 'a' }]), lots })
     expect(screen.queryByText(/Lot Bag was made/)).toBeNull()
   })
 

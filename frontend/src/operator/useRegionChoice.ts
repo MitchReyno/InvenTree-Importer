@@ -1,11 +1,15 @@
 import { useState } from 'react'
 import type { CaptureEvidenceObservationDto } from '@invimport/contracts'
 
-type Observation = Pick<CaptureEvidenceObservationDto, 'id' | 'status' | 'lot_id' | 'same_item_as'>
+type Observation = Pick<
+  CaptureEvidenceObservationDto,
+  'id' | 'status' | 'lot_id' | 'same_item_as' | 'revision'
+>
 
 /**
  * Where a region is: its lot, and the regions marked the same item as it. A move or a same-item
- * mark replaces these, so it is only sent while they are what the operator chose it on.
+ * mark replaces these, so it is only sent while they are what the operator chose it on. Revisions
+ * count because a mark whose own photo was removed since shows only in the region it joined.
  */
 export function regionPlace(observations: readonly Observation[], id: string) {
   const region = observations.find((item) => item.id === id && item.status === 'active')
@@ -16,7 +20,8 @@ export function regionPlace(observations: readonly Observation[], id: string) {
   const group = observations.filter(
     (item) => item.status === 'active' && (item.id === root || item.same_item_as === root),
   )
-  return JSON.stringify([region.lot_id ?? null, root, ...group.map((item) => item.id).sort()])
+  const members = group.map((item) => `${item.id}@${item.revision}`).sort()
+  return JSON.stringify([region.lot_id ?? null, root, ...members])
 }
 
 /** Said where a dropped choice was made. */
@@ -26,6 +31,8 @@ interface Held {
   value: string
   place: string
   sending: boolean
+  /** The place has changed since, so the choice stays dropped even if it changes back. */
+  left: boolean
 }
 
 /**
@@ -35,14 +42,17 @@ interface Held {
  */
 export function useRegionChoice(placeOf: (value: string) => string) {
   const [held, setHeld] = useState<Held | null>(null)
-  const kept = held !== null && held.place === placeOf(held.value)
+  const kept = held !== null && !held.left && held.place === placeOf(held.value)
+  if (held && !kept && !held.left) {
+    setHeld({ ...held, left: true })
+  }
 
   return {
     value: kept ? held.value : '',
     /** The choice a change dropped, or ''. The operator's own command changes the place too. */
     dropped: held !== null && !kept && !held.sending ? held.value : '',
     choose: (value: string) =>
-      setHeld(value ? { value, place: placeOf(value), sending: false } : null),
+      setHeld(value ? { value, place: placeOf(value), sending: false, left: false } : null),
     /** Sends the choice. A command that gives false wasn't saved, and keeps it. */
     async send(command: () => Promise<unknown>) {
       setHeld((now) => now && { ...now, sending: true })

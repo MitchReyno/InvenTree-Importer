@@ -41,6 +41,8 @@ type Unfinished = {
   lotLabel: string
   /** Where the region was when the lot was asked for; finishing the move replaces it. */
   place: string | null
+  /** The region has changed since, so its move is no longer offered even if it changes back. */
+  overtaken?: boolean
 }
 
 /** Review › Map: reads the evidence and applies its direct edits through the existing commands. */
@@ -266,7 +268,12 @@ export function ReviewMapStage({
   // The move may have been saved without an answer.
   const landed =
     unfinished?.from.kind === 'region' && lotOf(unfinished.from.observationId) === unfinished.lotId
-  const overtaken = unfinished !== null && unfinished.place !== placeOf(unfinished.from)
+  if (landed) {
+    setUnfinished(null)
+  } else if (unfinished && !unfinished.overtaken && unfinished.place !== placeOf(unfinished.from)) {
+    setUnfinished({ ...unfinished, overtaken: true })
+  }
+  const retired = unfinished !== null && retiredLotIds.has(unfinished.lotId)
   const disabled = busy || batch.archived || !media || !query.data || !fresh.commandsReady
 
   const tellExamine = !batch.archived && (
@@ -280,11 +287,11 @@ export function ReviewMapStage({
           <Banner tone="bad">{error}</Banner>
         </div>
       )}
-      {unfinished && !landed && !busy && (
+      {unfinished && !busy && (
         <Banner
           tone="warn"
           action={
-            overtaken ? (
+            unfinished.overtaken || retired ? (
               <Button size="sm" onClick={() => setUnfinished(null)}>
                 Dismiss
               </Button>
@@ -300,8 +307,10 @@ export function ReviewMapStage({
           Lot {unfinished.lotLabel} was made, but{' '}
           {unfinished.from.kind === 'file' ? 'its file is not linked' : 'its region was not moved'}{' '}
           yet.
-          {overtaken &&
-            ' The region changed since. Move it from the Map if it still belongs there.'}
+          {retired
+            ? ' That lot is no longer in use.'
+            : unfinished.overtaken &&
+              ' The region changed since. Move it from the Map if it still belongs there.'}
         </Banner>
       )}
       {fresh.phase === 'failed' && query.data && (

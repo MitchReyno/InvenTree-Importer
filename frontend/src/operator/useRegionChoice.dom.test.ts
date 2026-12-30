@@ -3,10 +3,11 @@ import { expect, test } from 'vitest'
 import { deferred } from '#/test/deferred'
 import { regionPlace, useRegionChoice } from './useRegionChoice'
 
-const region = (id: string, lot: string | null, sameAs?: string) => ({
+const region = (id: string, lot: string | null, sameAs?: string, revision = '1') => ({
   id,
   status: 'active' as const,
   lot_id: lot,
+  revision,
   ...(sameAs ? { same_item_as: sameAs } : {}),
 })
 
@@ -17,6 +18,10 @@ test.each([
   ['it leaves every lot', [region('one', null), alone[1], alone[2]]],
   ['it is marked the same as another', [region('one', 'a', 'two'), alone[1], alone[2]]],
   ['another is marked the same as it', [alone[0], region('two', 'a', 'one'), alone[2]]],
+  [
+    'a mark joined it whose photo is gone',
+    [region('one', 'a', undefined, '2'), alone[1], alone[2]],
+  ],
   ['it is removed', [alone[1], alone[2]]],
 ])('a region’s place changes when %s', (_what, next) => {
   expect(regionPlace(next, 'one')).not.toBe(regionPlace(alone, 'one'))
@@ -69,6 +74,15 @@ test('a command that wasn’t saved keeps the choice until the place changes', a
   await act(() => result.current.send(async () => false))
   expect(result.current).toMatchObject({ value: 'b', dropped: '' })
   rerender({ at: 'elsewhere' })
+
+  expect(result.current).toMatchObject({ value: '', dropped: 'b' })
+})
+
+test('a dropped choice stays dropped when its region goes back to where it was', () => {
+  const { result, rerender } = choice()
+  act(() => result.current.choose('b'))
+  rerender({ at: 'elsewhere' })
+  rerender({ at: 'here' })
 
   expect(result.current).toMatchObject({ value: '', dropped: 'b' })
 })
