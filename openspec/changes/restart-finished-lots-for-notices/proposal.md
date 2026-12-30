@@ -36,7 +36,7 @@ None.
 
 ### Modified capabilities
 
-- `processing-agent-sessions`: a notice starts a lot again that a failed session had finished, up to the retry limit, and so does a dropped amendment's notice.
+- `processing-agent-sessions`: a notice starts a lot again that a failed session had finished, up to a limit, and so does a dropped amendment's notice.
 
 ## Impact and dependencies
 

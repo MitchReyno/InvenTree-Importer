@@ -155,6 +155,15 @@ export function updateUnclaimedJobEnded(
   )
 }
 
+/** The attempt a lot failed while queued is shown by: its last, when that one's session failed. */
+export function updateFailedJobAttempt(client: PoolClient, jobId: string, attemptId: string) {
+  return client.query(
+    `UPDATE public.processing_job SET current_attempt_id=$2
+     WHERE id=$1 AND state='failed' AND current_attempt_id IS NULL`,
+    [jobId, attemptId],
+  )
+}
+
 export function selectUnclaimedLotJobs(
   client: PoolClient,
   lotId: string,

@@ -51,7 +51,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [x] 1.4 Add the seeded sequence test.
 
-- [x] 1.5 Update the Processing architecture guide and remove the `TODO(#1604)`.
+- [x] 1.5 Update the Processing architecture guide and remove the code’s open-issue marker for #1604.
 
 - [x] 1.6 Say in the spec that a drop starts Research again when its session had failed.
 

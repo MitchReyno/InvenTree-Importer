@@ -282,6 +282,21 @@ describe('lot-work.service', () => {
       assert.deepEqual(members().slice(0, 2), ['finished', 'finished'])
     })
 
+    test('a lot that then fails while it waits keeps the failed attempt, and one released from its group has none', async () => {
+      const { client, config, fail, job, requeue } = await world()
+      await requeue(THIRD)
+      fail()
+      job(THIRD.job)!.state = 'unclaimed'
+      await settleFailedGroup(client, config, GROUP.attempt)
+
+      for (const lot of [FIRST, THIRD]) {
+        assert.isTrue(await endUnclaimedLot(client, lot.job, 'failed'))
+      }
+
+      assert.deepInclude(job(FIRST.job), { state: 'failed', current_attempt_id: GROUP.attempt })
+      assert.deepInclude(job(THIRD.job), { state: 'failed', current_attempt_id: null })
+    })
+
     test('a session of one lot’s own is left to its caller', async () => {
       const { client, config, states, tables } = await world()
       tables.processing_attempt!.push(attempt(NEXT, SECOND.job, { state: 'failed' }))

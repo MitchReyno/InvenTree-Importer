@@ -1596,12 +1596,16 @@ describe('identity work beside stale outputs', () => {
               )
               return held.rowCount === 1
             }
-            /** Whether a failed session finished the work and a notice waits for the next one. */
+            /**
+             * Whether a failed session finished the work and a notice nobody acknowledged waits for
+             * the next one. Every notice Research gets here wakes a session (`TOLD`).
+             */
             const noticed = async (attempt: string | null) => {
               const unread = await pool.query(
                 `SELECT 1 FROM processing_attempt a
                JOIN agent_session_inbox x ON x.session_lineage_id=a.job_id
-               WHERE a.id=$1 AND a.state='failed'`,
+               LEFT JOIN agent_session_cursor c ON c.session_lineage_id=x.session_lineage_id
+               WHERE a.id=$1 AND a.state='failed' AND x.seq>COALESCE(c.acked_seq,0)`,
                 [attempt],
               )
               return (unread.rowCount ?? 0) > 0

@@ -22,3 +22,11 @@
 - **Found and fixed:** Start fresh refused a lot whose membership ended `finished`, so the limit would have had no way out. Two of `drop-stale-amendments`' tests asserted the old limit and now expect the restart.
 - **Readers of `replaceableSession`** (search: `git grep replaceableSession`): the Start fresh command and Processing's offer of it, which now agree on a finished lot of a failed session.
 - **Readers of a membership's `finished`** (search: `git grep "'finished'"` in `processing`): the group's notice that a lot left, which isn't sent to a failed session; the previous group check; and the new pass.
+
+**Round 1 (`7ed364ff2`):**
+
+- **Fixed (Introduced):** the spec promised a stricter limit than the code. A session started for a notice that fails before finishing still gets the one retry unfinished work gets, and the spec now says so.
+- **Fixed (Introduced):** a lot queued again whose photos and notes no longer fit a session failed with no attempt, which Processing doesn't list, so its notice went unseen. A lot that fails while queued now keeps its last attempt when that session failed. The same gap for unfinished lots queued again was Pre-existing, and closes with it.
+- **Fixed (Introduced, tests only):** the older sequence counted acknowledged notices as waiting; a context notice, which only Examine gets, was sent to Research; a value notice was made up instead of coming from a changed quantity; and a notice couldn't land between recovery and the read that follows it.
+- **Left (Pre-existing):** Match can start such a lot once more past the limit when a search settles before the next pass ([#1637](https://github.com/MitchReyno/InvenTree-Importer/issues/1637)).
+- **Impact check before round 2:** every caller that ends a queued lot was read (search: `git grep "endUnclaimedLot\|endQueuedLot"`). Only the claim ends one as failed, for inputs over the limits. Cancel, regroup and a skipped stage end it otherwise and still clear its attempt. A lot no session ever took, or one released from its group, has no failed attempt to keep, so it stays unlisted as before (#454).

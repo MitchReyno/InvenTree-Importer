@@ -8,7 +8,7 @@ A lot whose identity is changed after the claim by anyone but the group's own se
 
 A lot that a failed session had finished SHALL keep its output and read as Done while it has no notice waiting that would wake a session. When it has one, whatever the notice says and whether it came before, during or after the failure, the system SHALL queue the lot's stage again once Match lets it start, and its next session SHALL be given the notice. A notice that would wake no session yet, such as a value notice still settling or one sent as context, SHALL NOT queue it by itself.
 
-This SHALL be limited as retries of unfinished lots are. When the lot's group before the failed one failed too, with no Start fresh since, whether or not either had finished the lot, a waiting notice SHALL leave the lot Failed instead of queueing it. Its output SHALL stand as the notice left it, Processing SHALL show it as Failed with Start fresh, and a session started that way SHALL be given the notice.
+This SHALL be limited. When the failed session had finished the lot, and the lot's group before that failed too, with no Start fresh since, a waiting notice SHALL leave the lot Failed instead of queueing it, whether or not the earlier group had finished it. A session started for a notice that fails before finishing the lot SHALL still get the one retry any unfinished lot gets. The lot's output SHALL stand as the notice left it, Processing SHALL show it as Failed with Start fresh, and a session started that way SHALL be given the notice.
 
 #### Scenario: Amendment releases one Images lot
 
@@ -57,6 +57,18 @@ This SHALL be limited as retries of unfinished lots are. When the lot's group be
 - **WHEN** another notice that would wake a session waits for it
 - **THEN** no third session starts, the lot shows as Failed with Start fresh, and its last output is kept
 - **AND** Start fresh gives a new session the notice.
+
+#### Scenario: The session started for the notice fails before finishing
+
+- **GIVEN** a lot started again for a notice
+- **WHEN** the new session fails without finishing the lot
+- **THEN** the lot is queued once more with the notice, and is Failed if that session fails before finishing too.
+
+#### Scenario: The lot no longer fits a session
+
+- **GIVEN** a lot left Done by a session that finished it and then failed, whose photos and notes have since grown past what one session can take
+- **WHEN** a notice that would wake a session waits for it
+- **THEN** no session starts and the lot shows as Failed, with Start fresh once its inputs fit again.
 
 #### Scenario: A new identity after the failure
 

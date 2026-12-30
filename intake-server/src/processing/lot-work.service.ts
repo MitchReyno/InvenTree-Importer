@@ -24,13 +24,17 @@ import {
   updateJobClaimed,
   updateUnclaimedJobEnded,
   updateDetachedJobSuperseded,
+  updateFailedJobAttempt,
   updateFinishedJobFailed,
   updateLeavingJobState,
   updateJobUnclaimed,
 } from './jobs/lot-jobs.repository.ts'
 import { lockJobWithInput, selectLotInputPins } from './inputs.repository.ts'
 import { selectInForceLotProposal } from './proposals.repository.ts'
-import { selectPreviousGroupFailed } from './attempts/attempt-lots.repository.ts'
+import {
+  selectLastFailedAttempt,
+  selectPreviousGroupFailed,
+} from './attempts/attempt-lots.repository.ts'
 import { MembershipEnd, UnclaimedEnd, type LotMember } from './model.ts'
 
 /**
@@ -146,7 +150,8 @@ async function queuedStepInstructions(
 
 /**
  * Ends a lot job's unclaimed queue entry without it ever running: the entry with `generation`
- * when given, any unclaimed one otherwise. Returns whether it ended.
+ * when given, any unclaimed one otherwise. One that fails after a failed session keeps that
+ * session's attempt, so the operator still sees it. Returns whether it ended.
  */
 export async function endUnclaimedLot(
   client: PoolClient,
@@ -155,7 +160,16 @@ export async function endUnclaimedLot(
   generation?: string,
 ) {
   const ended = await updateUnclaimedJobEnded(client, jobId, state, generation ?? null)
-  return (ended.rowCount ?? 0) > 0
+  if (!ended.rowCount) {
+    return false
+  }
+  if (state === 'failed') {
+    const last = (await selectLastFailedAttempt(client, jobId)).rows[0]
+    if (last) {
+      await updateFailedJobAttempt(client, jobId, last.attempt_id)
+    }
+  }
+  return true
 }
 
 /** Ends every unclaimed entry of a lot's stages, as a regroup or a skipping outcome does. */

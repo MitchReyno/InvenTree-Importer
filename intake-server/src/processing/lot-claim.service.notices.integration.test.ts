@@ -6,10 +6,14 @@ import { cleanupScope, type TestHooks } from '@invimport/test-kit'
 import { check, fc } from '@invimport/test-kit/sequence'
 import { setSessionState } from '#/agents/session/session-transition.service.ts'
 import { transaction } from '#/db/database.ts'
+import { grantMedia } from '#/media/grants.ts'
 import { UNPACED } from '#test/support/claim-pacing.ts'
 import { edit, snapshotOf } from '#test/support/batch-routes.ts'
 import { replace } from '#test/support/continuation.ts'
 import { formedBatch, settleClear } from '#test/support/lot-pipeline.ts'
+import { mediaEditor } from '#test/support/media-removal.ts'
+import { seedNotedPhotos } from '#test/support/queued-research.ts'
+import { reliedNow } from '#test/support/relied-values.ts'
 import { citations, result, tools } from '#test/support/stage-outputs.ts'
 import { inputOf, lotInputOf, running } from '#test/support/stage-sessions.ts'
 import { ageNotices } from '#test/support/value-notices.ts'
@@ -24,14 +28,14 @@ const SEQUENCE_TIME = { timeout: process.env.TEST_PROFILE === 'deep' ? 1_800_000
 /** Longer than a value notice waits to settle (`NOTICE_PERIODS`). */
 const SETTLED_SECONDS = 3_600
 
-/** The pool, with `gaps` run one at a time before each connection the caller opens. */
+/** The pool, with `gaps` run one at a time before each read and transaction the caller starts. */
 function gapped(pool: Pool, gaps: (() => Promise<unknown>)[]) {
   return new Proxy(pool, {
     get(target, name) {
-      if (name === 'connect') {
-        return async () => {
+      if (name === 'connect' || name === 'query') {
+        return async (...args: unknown[]) => {
           await gaps.shift()?.()
-          return target.connect()
+          return (target[name] as (...given: unknown[]) => unknown)(...args)
         }
       }
       const value = Reflect.get(target, name) as unknown
@@ -81,21 +85,22 @@ async function researching(t: TestHooks) {
         [jobId],
       )
     ).rows.map((row) => row.key)
-  /** Sends Research a notice that changes nothing it published. */
-  const tell = async (kind: 'told' | 'context' | 'value' = 'told') => {
+  /**
+   * Sends Research a notice that leaves what it published in force, as a dropped amendment's does
+   * at an unchanged identity revision (`tellStaleAmendments`).
+   */
+  const tell = async () => {
     notices += 1
-    const key = `${kind}:${notices}`
+    const key = `dropped_amendment:${notices}`
     await transaction(fixture.writer.pool, (client) =>
       notifyRevision(
         client,
         jobId,
         key,
         {
-          fields: ['research'],
-          reason: 'The operator renamed the draft Part.',
-          changes: [
-            { kind: 'field', subject_id: lotId, field: 'part', from: null, to: `LED ${notices}` },
-          ],
+          fields: ['identity'],
+          reason: "Research's amendment to this lot's identity went stale.",
+          changes: [{ kind: 'identity', lot_id: lotId, from: '1', to: '1', fields: ['mpn'] }],
         },
         { origin: { by: 'app' }, briefRevision: '1' },
       ),
@@ -135,7 +140,11 @@ async function researching(t: TestHooks) {
           subject_id: lotId,
           summary: 'A red LED.',
           sources: [note],
-          relies_on: { ...reliesOn, sources: [...reliesOn.sources, cited] },
+          relies_on: {
+            ...reliesOn,
+            sources: [...reliesOn.sources, cited],
+            values: [await reliedNow(batch, lotId, 'quantity')],
+          },
         },
       }),
     )
@@ -150,7 +159,7 @@ async function researching(t: TestHooks) {
     )
     assert.strictEqual(settled, state)
   }
-  /** One worker pass, with `gaps` landing between its transactions. */
+  /** One worker pass, with `gaps` landing before each of its steps, and any left over after it. */
   const pass = async (gaps: (() => Promise<unknown>)[] = []) => {
     const runs = lotClaimRuns()
     const failed = (_key: string, fields: { error?: unknown }) => {
@@ -166,6 +175,9 @@ async function researching(t: TestHooks) {
       },
       UNPACED,
     )
+    for (const gap of gaps) {
+      await gap()
+    }
   }
   const stale = async (id: string) =>
     (await pool.query('SELECT 1 FROM processing_proposal_stale WHERE proposal_id=$1', [id]))
@@ -200,6 +212,9 @@ async function researching(t: TestHooks) {
         visible_count,
       })
     },
+    /** The operator sets the quantity Research relied on: `staleBrokenReliance` tells it. */
+    quantity: (value: string) =>
+      edit(fixture, batchId, { kind: 'lot', id: lotId, quantity: { mode: 'set', value } }),
     /** Examine names the lot as something else, so its Match identity gets a new revision. */
     identify: async (mpn: string) => {
       const { lot, observation, cited } = await observed()
@@ -280,10 +295,11 @@ describe('a notice to a lot whose group finished it and then failed', () => {
     assert.isFalse(await lot.stale(await lot.finish()))
   })
 
-  test('starts nothing while it waits for another turn, and once when it settles', async (t) => {
+  test('starts nothing while a changed value settles, and once when it has', async (t) => {
     const lot = await finishedThenFailed(t)
-    await lot.tell('context')
-    await lot.tell('value')
+    await lot.quantity('480')
+    assert.match((await lot.unread()).join(), /^value:/)
+    assert.isTrue(await lot.stale(lot.output))
     await lot.pass()
     assert.strictEqual((await lot.now()).attempt, lot.failedAttempt)
 
@@ -293,6 +309,75 @@ describe('a notice to a lot whose group finished it and then failed', () => {
 
     const next = await lot.now()
     assert.deepEqual([next.state, next.attempts], ['queued', 2])
+  })
+
+  test('starts it in the pass that recovers it when its first notice comes in between', async (t) => {
+    const lot = await researching(t)
+    await lot.finish()
+    await lot.end('failed')
+    const { attempt } = await lot.now()
+    const settled: unknown[] = []
+
+    // Before the read of failed groups, before the recovery's transaction, then after it.
+    const idle = async () => undefined
+    await lot.pass([
+      idle,
+      idle,
+      async () => {
+        settled.push((await lot.now()).membership)
+        await lot.tell()
+      },
+    ])
+
+    assert.deepEqual(settled, ['finished'])
+    const next = await lot.now()
+    assert.strictEqual(next.state, 'queued')
+    assert.notStrictEqual(next.attempt, attempt)
+  })
+
+  test('gets its one retry when the session started for the notice fails before finishing', async (t) => {
+    const lot = await finishedThenFailed(t)
+    await lot.tell()
+    await lot.pass()
+    await lot.end('failed')
+    await lot.pass()
+    const third = await lot.now()
+    assert.deepEqual([third.state, third.attempts], ['queued', 3])
+
+    await lot.end('failed')
+    await lot.pass()
+
+    const { state, attempts } = await lot.now()
+    assert.deepEqual([state, attempts], ['failed', 3])
+  })
+
+  test('shows it Failed when its input has grown too large, until it fits again', async (t) => {
+    const lot = await finishedThenFailed(t)
+    // Over the 240 KiB of an input, under the 256 KiB of a lot's media.
+    const evidence = await seedNotedPhotos(lot.fixture, lot.batchId, lot.lotId, {
+      count: 29,
+      text: 'n'.repeat(8000),
+    })
+    const key = await lot.tell()
+
+    await lot.pass()
+    await lot.pass()
+
+    assert.deepInclude(await lot.shown(), {
+      state: 'failed',
+      start_fresh: { allowed: false, reason: 'processing_input_capacity' },
+    })
+    assert.deepInclude(await lot.now(), { attempt: lot.failedAttempt, attempts: 1 })
+    await grantMedia(lot.fixture.db.pool, lot.fixture.api.name, 'api')
+    const media = mediaEditor(lot.fixture.api.pool, lot.fixture.config, lot.batchId)
+    for (const evidence_id of evidence) {
+      await media.applied({ kind: 'evidence_note', evidence_id, text: 'Blurred.' })
+    }
+    assert.deepInclude(await lot.shown(), { start_fresh: { allowed: true } })
+    assert.strictEqual(await lot.startFresh(), 'accepted')
+    await lot.pass()
+    assert.strictEqual((await lot.now()).state, 'queued')
+    assert.deepEqual(await lot.unread(), [key])
   })
 
   test('leaves a paused batch’s lot as it is until Resume', async (t) => {
@@ -343,7 +428,7 @@ describe('a notice to a lot whose group finished it and then failed', () => {
     assert.strictEqual((await lot.now()).state, 'queued')
   })
 
-  type Notice = 'told' | 'context' | 'value' | 'count'
+  type Notice = 'told' | 'value' | 'count'
   type Turn = 'read' | 'publish' | 'finished' | 'failed'
   type Event = Notice | Turn | 'settle' | 'identify' | 'fresh'
   type Step = Event | { pass: (Notice | undefined)[] }
@@ -352,7 +437,7 @@ describe('a notice to a lot whose group finished it and then failed', () => {
   const notice = fc.oneof(
     { weight: 6, arbitrary: fc.constant(undefined) },
     { weight: 6, arbitrary: fc.constant<Notice>('told') },
-    { weight: 3, arbitrary: fc.constantFrom<Notice>('context', 'value', 'count') },
+    { weight: 3, arbitrary: fc.constantFrom<Notice>('value', 'count') },
   )
   const mostly = fc.integer({ min: 0, max: 3 }).map((chance) => chance > 0)
 
@@ -362,7 +447,7 @@ describe('a notice to a lot whose group finished it and then failed', () => {
       at: fc.array(notice, { minLength: 5, maxLength: 5 }),
       publishes: mostly,
       fails: mostly,
-      gaps: fc.array(notice, { maxLength: 3 }),
+      gaps: fc.array(notice, { maxLength: 6 }),
       then: fc.constantFrom(undefined, undefined, 'settle', 'identify', 'fresh'),
     })
     .map(({ at, publishes, fails, gaps, then }) => {
@@ -379,7 +464,7 @@ describe('a notice to a lot whose group finished it and then failed', () => {
     })
 
   // Notices land anywhere: before the turn, between its calls, after it fails and between the
-  // transactions of the pass that recovers it.
+  // reads and transactions of the pass that recovers it.
   test(
     'in any order, reaches a session or leaves the lot Failed, and never starts it without end',
     SEQUENCE_TIME,
@@ -409,9 +494,12 @@ describe('a notice to a lot whose group finished it and then failed', () => {
       return attempt !== null && membership === 'active' && !failed
     }
     const send = {
-      told: () => lot.tell('told'),
-      context: () => lot.tell('context'),
-      value: () => lot.tell('value'),
+      told: () => lot.tell(),
+      value: async () => {
+        counted += 1
+        output = undefined
+        await lot.quantity(String(counted))
+      },
       count: async () => {
         counted += 1
         output = undefined
@@ -421,7 +509,7 @@ describe('a notice to a lot whose group finished it and then failed', () => {
     /** Waking notices nobody has read; one still settling wakes nobody yet. */
     const waking = async () => {
       await lot.settleValues()
-      return (await lot.unread()).filter((key) => !key.startsWith('context:'))
+      return lot.unread()
     }
     const run = {
       ...send,
@@ -469,7 +557,7 @@ describe('a notice to a lot whose group finished it and then failed', () => {
     for (const step of steps) {
       const before = await lot.now()
       const unread = await lot.unread()
-      const urgent = unread.filter((key) => !/^(context|value):/.test(key))
+      const urgent = unread.filter((key) => !key.startsWith('value:'))
       if (typeof step === 'string') {
         await run[step]()
       } else {

@@ -124,6 +124,18 @@ export function updateMembershipEnded(
   )
 }
 
+/** The lot's last attempt, if its session failed with the lot finished or not. */
+export function selectLastFailedAttempt(client: PoolClient, jobId: string) {
+  return client.query<{ attempt_id: string }>(
+    `SELECT m.attempt_id FROM public.processing_attempt_lot m
+     JOIN public.processing_attempt a ON a.id=m.attempt_id
+     WHERE m.job_id=$1 AND m.state IN ('finished','failed') AND a.state='failed'
+       AND m.joined_at = (SELECT max(x.joined_at) FROM public.processing_attempt_lot x
+                          WHERE x.job_id=$1)`,
+    [jobId],
+  )
+}
+
 /** The lot's membership before this attempt's, if its group failed: once done too, with `finished`. */
 export function selectPreviousGroupFailed(
   client: PoolClient,

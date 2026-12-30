@@ -190,6 +190,27 @@ export function fakeLotWork({
           return ids.map((id) => ({ id }))
         },
       },
+      // `selectLastFailedAttempt` and `updateFailedJobAttempt`
+      {
+        match: "m.state IN ('finished','failed') AND a.state='failed'",
+        reply: ([id]) =>
+          fake
+            .find('processing_attempt_lot', { job_id: id })
+            .sort((a, b) => (String(a.joined_at) > String(b.joined_at) ? -1 : 1))
+            .slice(0, 1)
+            .filter(
+              (last) =>
+                ['finished', 'failed'].includes(String(last.state)) &&
+                fake.stateOf('processing_attempt', last.attempt_id) === 'failed',
+            ),
+      },
+      {
+        match: 'SET current_attempt_id=$2',
+        reply: ([id, attempt]) =>
+          fake
+            .find('processing_job', { id, state: 'failed', current_attempt_id: null })
+            .map((row) => Object.assign(row, { current_attempt_id: attempt })),
+      },
       // `selectPreviousGroupFailed`
       {
         match: 'm.joined_at = (SELECT max(x.joined_at)',
