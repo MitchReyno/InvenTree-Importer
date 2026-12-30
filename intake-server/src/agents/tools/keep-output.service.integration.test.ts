@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import type { OutputPatchDto } from '@invimport/contracts'
 import { assert, describe, test, type TestContext } from 'vitest'
 import { edit, snapshotOf } from '#test/support/batch-routes.ts'
@@ -10,9 +11,11 @@ import {
   citations,
   researchOutput,
   result,
+  revisions,
   stageJob,
   tools,
 } from '#test/support/stage-outputs.ts'
+import { jobRevision } from '#test/support/continuation.ts'
 import { running } from '#test/support/stage-sessions.ts'
 import { amendment } from '#test/support/identify-lots.ts'
 import { reliedNow } from '#test/support/relied-values.ts'
@@ -22,6 +25,7 @@ import { materializeWithMedia } from '#/review/media/media-material.service.ts'
 import { transaction } from '#/db/database.ts'
 import { recordPhotoRelease } from './photo-release.service.ts'
 import { recordsReader } from '#/records/reader.service.ts'
+import { replaceSession } from '#/processing/sessions/session-replacement.service.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 
 useSystemClock()
@@ -53,14 +57,29 @@ async function lotInput({ fixture }: Batch, jobId: string) {
 }
 
 /** A lot's Research session with one output published, and what can happen to the lot after it. */
-async function published(t: TestContext, { citesObservation = false, citesNote = true } = {}) {
+async function published(
+  t: TestContext,
+  { citesObservation = false, citesNote = true, notAnchor = false } = {},
+) {
   const batch = await formedBatch(t, { lotsPerSession: { research: 2, images: 2 } })
   const { fixture, batchId } = batch
   const pool = fixture.db.pool
   await publishIdentity(batch, await ledLot(batch), LED)
   await settleClear(fixture)
-  const research = await stageJob(batch, 'led 0603 red', 'research')
-  const peer = await stageJob(batch, '16 mhz crystal', 'research')
+  const jobs = [
+    await stageJob(batch, 'led 0603 red', 'research'),
+    await stageJob(batch, '16 mhz crystal', 'research'),
+  ]
+  // One lot's job anchors the group, and gives its attempts their numbers.
+  const { rows } = await pool.query<{ anchor: string }>(
+    'SELECT job_id AS anchor FROM processing_attempt WHERE id=$1',
+    [jobs[0].attemptId],
+  )
+  if (notAnchor && jobs[0].jobId === rows[0].anchor) {
+    jobs.reverse()
+  }
+  const [research, peer] = jobs
+  const { label } = research.lot
   const lotId = research.lot.id
   let token = await acknowledgeInbox(batch, research.attemptId)
   const manifest = await lotInput(batch, research.jobId)
@@ -98,6 +117,10 @@ async function published(t: TestContext, { citesObservation = false, citesNote =
     relies_on: await reliance(),
   }
   const session = tools(batch)
+  if (notAnchor) {
+    const other = researchOutput(peer.lot.id, await lotInput(batch, peer.jobId))
+    assert.strictEqual((await result(session.propose(token, { proposal: other }))).ok, true)
+  }
   const first = await result(session.propose(token, { proposal: value }))
   assert.strictEqual(first.ok, true, JSON.stringify(first))
 
@@ -135,8 +158,25 @@ async function published(t: TestContext, { citesObservation = false, citesNote =
     },
     /** The lead names the lot again, Match settles, and the session reads what it was told. */
     settleAs: async (candidate: typeof LED, more: object = {}) => {
-      await publishIdentity(batch, await ledLot(batch), candidate, more)
+      await publishIdentity(batch, await ledLot(batch, label), candidate, more)
       await settleClear(fixture)
+      token = await acknowledgeInbox(batch, research.attemptId)
+    },
+    /** The operator starts the lot's Research fresh, and the new session reads its inbox. */
+    startFresh: async () => {
+      await replaceSession(
+        fixture.api.pool,
+        fixture.config,
+        batchId,
+        research.jobId,
+        randomUUID(),
+        {
+          expected_capture_revision: (await snapshotOf(fixture, batchId)).revision,
+          expected_revision: await jobRevision(fixture, research.jobId),
+          attempt_id: research.attemptId,
+        },
+      )
+      research.attemptId = (await stageJob(batch, label, 'research')).attemptId
       token = await acknowledgeInbox(batch, research.attemptId)
     },
     /** The operator says what the lot is, Match settles, and its session reads what it was told. */
@@ -156,7 +196,7 @@ async function published(t: TestContext, { citesObservation = false, citesNote =
         },
       })
       await settleClear(fixture)
-      const { attemptId } = await stageJob(batch, 'led 0603 red', 'research')
+      const { attemptId } = await stageJob(batch, label, 'research')
       token = await acknowledgeInbox(batch, attemptId)
     },
     /** The output as the operator's page reads it. */
@@ -248,6 +288,35 @@ describe('keeping an earlier output', () => {
     assert.notStrictEqual(again.id, whole.id)
     assert.deepInclude(await keep(), { id: again.id, unchanged: true })
     assert.strictEqual((await outputs()).size, 4)
+  })
+
+  test('a restated reliance is stored once', async (t) => {
+    const { id, keep, reliance, outputs } = await published(t)
+    const restated = { ...(await reliance()), fields: ['identity', 'research'] }
+    const kept = await keep({ relies_on: restated })
+    assert.strictEqual(kept.kept_from, id, JSON.stringify(kept))
+    assert.deepInclude(await keep({ relies_on: restated }), { id: kept.id, unchanged: true })
+    assert.deepEqual((await outputs()).get(String(kept.id))!.relies_on, restated)
+  })
+
+  test('the newest output is the newer session’s, whatever its attempt’s number', async (t) => {
+    const setup = await published(t, { notAnchor: true })
+    const { batch, keep, correct, settleAs, startFresh, propose, value, outputs, research } = setup
+    await startFresh()
+    const newer = await propose({ ...value, summary: 'Found by the newer session.' })
+    assert.strictEqual(newer.ok, true, JSON.stringify(newer))
+    const again = await keep({ proposal_id: String(newer.id) })
+    assert.deepInclude(again, { id: newer.id, unchanged: true })
+    assert.strictEqual((await outputs()).size, 2)
+
+    await correct()
+    await settleAs(OTHER)
+
+    const decision = (await revisions(batch.fixture, research.jobId)).at(-1)!
+    const listed = decision.changes.flatMap((change) =>
+      change.kind === 'proposal' ? [change.proposal_id] : [],
+    )
+    assert.deepEqual(listed, [String(newer.id)])
   })
 
   describe('under an identity the operator gave', () => {

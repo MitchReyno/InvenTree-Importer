@@ -1336,6 +1336,29 @@
     },
     {
       "producer": {
+        "owner": "processing",
+        "file": "src/processing/kept-outputs.repository.ts",
+        "name": "lotOutputsSql",
+        "fingerprint": "b8c24ad6f812b842"
+      },
+      "constants": [],
+      "consumers": [
+        {
+          "file": "src/processing/identity-notices.repository.ts",
+          "function": "selectOutputsToDecide",
+          "fingerprint": "f97ceac24af4425f",
+          "count": 1
+        },
+        {
+          "file": "src/processing/kept-outputs.repository.ts",
+          "function": "selectHeldCopy",
+          "fingerprint": "200b39b745f8794f",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "producer": {
         "owner": "processing/match",
         "file": "src/processing/match/held.repository.ts",
         "name": "attemptNotHeld",
@@ -2877,40 +2900,6 @@
         "processing_lot_group": "processing"
       },
       "reason": "Reads the lots group sessions hold with each session's lineage, sealed input and whether it has had a turn, archived batches apart, so a hold or decision goes to every session holding the lot at one snapshot."
-    },
-    {
-      "file": "src/processing/identity-notices.repository.ts",
-      "fingerprint": "8a779241f3c6d48c",
-      "count": 1,
-      "access": "read",
-      "tables": {
-        "processing_attempt": "processing",
-        "processing_attempt_lot": "processing",
-        "processing_job": "processing",
-        "processing_lot_group": "processing",
-        "processing_match": "processing/match",
-        "processing_message": "processing",
-        "processing_proposal": "processing",
-        "processing_proposal_match": "processing",
-        "processing_proposal_stale": "processing"
-      },
-      "reason": "Reads the newest output of each kind a lot job published that none of its kind still holds under the lot's outcome and identity revision, so a decision lists what is undecided at one snapshot."
-    },
-    {
-      "file": "src/processing/kept-outputs.repository.ts",
-      "fingerprint": "aac59cef8781284f",
-      "count": 1,
-      "access": "read",
-      "tables": {
-        "processing_attempt": "processing",
-        "processing_match": "processing/match",
-        "processing_message": "processing",
-        "processing_proposal": "processing",
-        "processing_proposal_kept": "processing",
-        "processing_proposal_match": "processing",
-        "processing_proposal_stale": "processing"
-      },
-      "reason": "Reads the newest of an output and its whole copies that holds under the lot's outcome and identity revision, so keeping it again returns that one at one snapshot."
     },
     {
       "file": "src/processing/inputs.repository.ts",

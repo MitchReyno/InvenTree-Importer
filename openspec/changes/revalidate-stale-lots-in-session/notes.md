@@ -698,6 +698,11 @@ Checked at `6648a6699`, 186 commits after the plan's own check. Read from the co
   - A plain keep after a patched one returned the older whole copy and left the patched one newest. It now stores a new copy.
   - The scripted Images session kept before fetching its photo. A refusal with no issues sent an empty list. Three guides didn't name the tool.
   - Impact check: `selectHeldCopy` has one caller, `currentCopy`, and that has one, `prepareKeep`. `listIssues` has two, the tool reply and the keep's wrapper, and both take none. A repeated plain keep still returns the first one's copy.
+- **2026-12-30T20:29+11:00, PR-D review round 2 (Opus 5.6, `3bc7f80d8`): three blocking findings and two smaller ones, all fixed.**
+  - Two queries took a lot's newest output by attempt number and message sequence. A group's number comes from its anchor lot's job and the sequence starts again in each session, so after Start fresh the older session's output could win. A keep of the current output then stored a copy each time, and the decision item (merged in #1645) listed the replaced session's output. Both now read `lotOutputsSql`, which orders by when the lot joined each session. The regression fails under the old order.
+  - The ownership map hadn't followed the first round's query, so the policy suite failed. The spec's scenario still gave the old rule. A keep that restated `relies_on` dropped it when a copy was current.
+  - Impact check: every `number DESC` order in `intake-server/src` was read. Those left are on one job's own attempts (Examine's lead), already order by `joined_at` first, or are the two datasheet reads in #1690.
+  - The sequence test now takes the newest output from the order it saw them stored, not from the query.
 
 ## Open items
 

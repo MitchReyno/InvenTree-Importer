@@ -282,6 +282,8 @@ function underTest(batch: Batch, reader: MatchReader, trace: string[]) {
   const wasCurrent = new Set<string>()
   /** The session that published each output. */
   const publishedBy = new Map<string, string>()
+  /** Each lot's outputs in the order this test saw them stored. */
+  const publishedFor = new Map<string, Set<string>>()
   const ended = new Set<string>()
   /** Each lot's identity revision after the step before. */
   const revisionAt = new Map<string, bigint>()
@@ -1136,6 +1138,7 @@ function underTest(batch: Batch, reader: MatchReader, trace: string[]) {
     )
     for (const row of outputs.rows) {
       publishedBy.set(row.id, row.attempt)
+      publishedFor.set(row.lot, (publishedFor.get(row.lot) ?? new Set()).add(row.id))
       const current = !facts.get(row.id)?.stale
       assert.isTrue(!current || row.pinned, `output ${row.id} is current under another identity`)
       if (current) {
@@ -1265,6 +1268,10 @@ function underTest(batch: Batch, reader: MatchReader, trace: string[]) {
             : [],
       ),
     )
+    if (member.manifest.stage === 'research' && now.outputs.length) {
+      const newest = [...(publishedFor.get(member.lotId) ?? [])].at(-1)
+      assert.strictEqual(now.outputs[0]!.id, newest, `the newest output of ${member.lotId}`)
+    }
     // A session begun since reads what an earlier one published in its own brief.
     for (const output of now.outputs.filter(
       (each) => publishedBy.get(each.id) === group.attemptId && !otherwiseStale.has(each.id),

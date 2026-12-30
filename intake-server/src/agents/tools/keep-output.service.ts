@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util'
 import type { PoolClient } from 'pg'
 import {
   applyOutputPatch,
@@ -166,6 +167,22 @@ function named(patch: OutputPatchDto, issues: ValidationIssue[] | undefined) {
   })
 }
 
+/** The current copy a plain keep returns; none when the call restates a reliance it doesn't have. */
+async function heldCopy(
+  client: PoolClient,
+  jobId: string,
+  earlier: KeepableOutput,
+  { proposal_id: proposalId, relies_on }: SessionKeepOutputArgsDto,
+) {
+  const held = await currentCopy(client, { proposalId, jobId, lotId: earlier.subject_id })
+  if (!held || !relies_on) {
+    return held
+  }
+  const { value_bytes, value_digest } = (await proposalSealedValue(client, held.id)).rows[0]!
+  const has = (unseal(value_bytes, value_digest) as KeepableOutput).relies_on
+  return isDeepStrictEqual(has, relies_on) ? held : undefined
+}
+
 export type PreparedKeep =
   { held: { id: string; kept_from?: string } } | { value: KeepableOutput; kept: KeptFrom }
 
@@ -182,7 +199,7 @@ export async function prepareKeep(
   const earlier = await earlierOutput(client, principal, call.proposal_id)
   await refuseChangedIdentity(client, principal, 'keeping an output')
   const patch = call.patch ?? []
-  const held = patch.length ? undefined : await currentCopy(client, call.proposal_id)
+  const held = patch.length ? undefined : await heldCopy(client, principal.jobId, earlier, call)
   if (held) {
     return { held: { id: held.id, ...(held.kept_from ? { kept_from: held.kept_from } : {}) } }
   }
