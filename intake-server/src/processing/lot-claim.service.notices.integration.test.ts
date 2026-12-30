@@ -867,7 +867,10 @@ describe('a notice to a lot whose group finished it and then failed', () => {
       publishes: mostly,
       fails: mostly,
       stands: fc.boolean(),
-      gaps: fc.array(gap, { maxLength: 6 }),
+      // From any step on: a pass that recovers, restarts and claims the lot takes eight.
+      gaps: fc
+        .tuple(fc.oneof(fc.constant(0), fc.nat({ max: 8 })), fc.array(gap, { maxLength: 6 }))
+        .map(([idle, drawn]) => [...Array<Gap>(idle).fill(undefined), ...drawn]),
       troubles,
       then: fc.constantFrom(undefined, 'count', 'count', 'value', 'settle', 'identify', 'fresh'),
     })
@@ -899,7 +902,7 @@ describe('a notice to a lot whose group finished it and then failed', () => {
 
   // Notices land anywhere: before the turn, between its calls, a read's delivery and its
   // acknowledgement included, after it fails and between the reads and transactions of the pass that
-  // recovers it.
+  // recovers it, starts it again and claims it.
   test(
     'in any order, reaches a session, waits beside output in force or leaves the lot Failed',
     SEQUENCE_TIME,

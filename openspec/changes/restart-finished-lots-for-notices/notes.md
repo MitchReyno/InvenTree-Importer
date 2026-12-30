@@ -171,3 +171,8 @@
 **Round 14 (`1431952c1`):** one finding against the bar, accepted as a known limit by the manager of this work.
 
 - Cancelling a lot that a notice queued, before a session claims it, takes it off Processing's lists. The gap is Pre-existing ([#454](https://github.com/MitchReyno/InvenTree-Importer/issues/454)) and any lot queued again can meet it. The route through a notice is Introduced: before, such a lot stayed Done and couldn't be cancelled. It takes the operator's own Cancel, loses nothing, and Start queues the lot again. Limiting which lots restart wouldn't avoid it, because it doesn't depend on size. The fix is planned next, with the other lots Processing doesn't show.
+
+**Round 15 (`27700bd25`):** one blocking wording and one test point, both Introduced and fixed.
+
+- The known limit read as if Start brought the earlier output back. Start brings back only the lot's place in the list. The design says so now.
+- The sequence drew at most six gaps in a pass, and one that recovers, restarts and claims a lot has eight steps, so nothing landed between the restart and the claim. The gaps now start at any step.
