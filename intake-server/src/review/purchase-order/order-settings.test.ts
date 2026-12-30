@@ -1,7 +1,7 @@
 import type { CaptureSettingsIntentDto } from '@invimport/contracts'
 import { testId } from '@invimport/contracts/testing'
 import { assert, describe, test } from 'vitest'
-import { DRAFTED_SUPPLIER, orderBatch } from '#test/support/order-batch.ts'
+import { DRAFTED_SUPPLIER, NEW_SUPPLIER, orderBatch } from '#test/support/order-batch.ts'
 import { changedOrderFields, leavesOrder, refusedNumber, takesOrder } from './order-settings.ts'
 
 const settings = (fields: Partial<CaptureSettingsIntentDto> = {}) =>
@@ -13,6 +13,8 @@ const ANOTHER = settings({ purchase_order: { ...order, draft_id: testId('d', 9) 
 const { purchase_order: _order, ...NEVER } = ON
 const numbered = (value: string) =>
   settings({ order: { ...ON.order, reference: { mode: 'manual', value } } })
+const changed = (was: CaptureSettingsIntentDto, now: CaptureSettingsIntentDto) =>
+  changedOrderFields({ intent: was, drafts: [] }, { intent: now, drafts: [] })
 
 describe('order-settings', () => {
   test('an order is left by turning it off or naming another, and taken by the reverse', () => {
@@ -33,9 +35,9 @@ describe('order-settings', () => {
 
   test('how lots are received or numbered is no part of what an order is made with', () => {
     const linked = { ...order, receiving: 'link', missing_sku: 'placeholder' } as const
-    assert.isEmpty(changedOrderFields(ON, settings({ purchase_order: linked })))
+    assert.isEmpty(changed(ON, settings({ purchase_order: linked })))
     // InvenTree trims a number, so spaces make no other order.
-    assert.isEmpty(changedOrderFields(numbered('SO-1'), numbered(' SO-1 ')))
+    assert.isEmpty(changed(numbered('SO-1'), numbered(' SO-1 ')))
   })
 
   test('another supplier, number or date is named', () => {
@@ -46,9 +48,22 @@ describe('order-settings', () => {
         purchase_date: { mode: 'manual', value: '2026-12-01' },
       },
     })
-    assert.deepEqual(changedOrderFields(ON, now), ['supplier', 'order_number', 'purchase_date'])
+    assert.deepEqual(changed(ON, now), ['supplier', 'order_number', 'purchase_date'])
     const none = settings({ supplier: { absent: true, selection: { mode: 'unset' } } })
-    assert.deepEqual(changedOrderFields(ON, none), ['supplier'])
+    assert.deepEqual(changed(ON, none), ['supplier'])
+  })
+
+  test('a new supplier renamed is another supplier, and otherwise edited is the same one', () => {
+    const intent = settings({ supplier: DRAFTED_SUPPLIER })
+    const draft = { name: 'Rockby', description: '', also_manufacturer: false, logo: null }
+    const edited = (value: Partial<typeof draft>) => ({
+      intent,
+      drafts: [{ draft_id: NEW_SUPPLIER, value: { ...draft, ...value } }],
+    })
+    const was = edited({})
+    assert.isEmpty(changedOrderFields(was, edited({ description: 'Surplus' })))
+    assert.isEmpty(changedOrderFields(was, edited({ name: 'Rockby ' })))
+    assert.deepEqual(changedOrderFields(was, edited({ name: 'Another' })), ['supplier'])
   })
 
   test('a number longer than InvenTree keeps is refused, unless the batch had it', () => {

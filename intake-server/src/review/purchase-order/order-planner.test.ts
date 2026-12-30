@@ -417,7 +417,7 @@ describe('order-planner', () => {
       assert.isFalse(chosen({ finishes: false }))
     })
 
-    test('an order InvenTree would complete by itself is warned of while lots remain', () => {
+    test('an order InvenTree would complete by itself is warned of unless the round completes it', () => {
       const settings = { autoComplete: true }
       const round = { settings, otherLots: [otherLot(7), otherLot(8)] }
       const { warned, preview, order } = plan(round)
@@ -425,6 +425,9 @@ describe('order-planner', () => {
       assert.include(preview!.warnings[0]!.message, '“Lot 7” and “Lot 8”')
       assert.isTrue(order!.autoComplete)
       assert.isEmpty(plan({ settings }).warned)
+      const open = plan({ settings, finishes: false })
+      assert.deepEqual(open.warned, [['order_closes_early', null]])
+      assert.match(open.preview!.warnings[0]!.message, /after this round\. To keep it open/)
       assert.isEmpty(plan({ ...round, finishes: true }).warned)
       assert.isEmpty(plan({ ...round, ask: { receiving: 'link' } }).warned)
       // Another line still outstanding keeps it open.

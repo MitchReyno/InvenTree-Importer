@@ -12,6 +12,7 @@ import {
   onRecord,
   readyLotIds,
   summary,
+  withTicks,
 } from './model'
 
 const node = (value: Partial<PreparationNodeDto> & Pick<PreparationNodeDto, 'key' | 'kind'>) =>
@@ -192,6 +193,25 @@ describe('preparation views', () => {
       ['Locations', 2],
     ])
     expect(summary(nodes)).toEqual({ new: 8, update: 0 })
+  })
+
+  it('lists a purchase order and its lines, which a lot takes with it', () => {
+    const line = (n: number) =>
+      node({ key: `order_line:${n}`, kind: 'order_line', parent_key: 'order:1', lot_id: lot(n) })
+
+    const order = node({ key: 'order:1', kind: 'purchase_order', state: 'exists' })
+    const all = [order, line(1), line(2), ...nodes]
+    expect(byType(all).map((section) => section.title)).toEqual([
+      'Purchase order',
+      'Order lines',
+      ...byType(nodes).map((section) => section.title),
+    ])
+    const last = categoryTree(all).at(-1)!
+    expect(last.node.key).toBe('order:1')
+    expect(last.children).toHaveLength(2)
+    expect(locationTree(all)).toHaveLength(locationTree(nodes).length)
+    const left = withTicks(all, [lot(1), lot(2)], [lot(1)])
+    expect(left.slice(0, 3).map(({ state }) => state)).toEqual(['exists', 'new', 'not_ticked'])
   })
 
   it('nests the category view under categories and the location view under locations', () => {

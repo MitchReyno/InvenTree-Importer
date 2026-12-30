@@ -320,6 +320,7 @@ const connectionTarget: Required<ConnectionStatusDto['target']> = {
   write_label: null,
   writer_username: null,
   stock_details: false,
+  purchase_orders: false,
   credential_source: 'environment',
   credential_saved_at: null,
 }
@@ -1563,7 +1564,10 @@ test('Changes reopened from cache says each command is updating until its own re
   const approve = await screen.findByRole('button', { name: 'Approve 1 lot and add to InvenTree' })
   await waitFor(() => expect(approve).toHaveAccessibleDescription('Updating…'))
   expect(approve).toHaveAttribute('aria-disabled', 'true')
-  expect(screen.getByRole('checkbox', { name: 'Packet A' })).toBeDisabled()
+  expect(screen.getByRole('checkbox', { name: 'Packet A' })).toHaveAttribute(
+    'aria-disabled',
+    'true',
+  )
   await user.click(approve)
   expect(client.approve).not.toHaveBeenCalled()
   await landPreparations()

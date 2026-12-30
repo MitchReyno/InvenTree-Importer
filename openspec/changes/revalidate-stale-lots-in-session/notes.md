@@ -677,6 +677,8 @@ Checked at `6648a6699`, 186 commits after the plan's own check. Read from the co
   - The host releases sequence expected an undelivered photo to be refused before a changed identity. `publish` checks the identity first, so a held lot's session hears the reason that applies.
   - The Coverage job found the new notices service one line short of the written-lines rule. The rule for when a decision answers a hold is now `holdAnswered`, with unit cases.
 - **2026-12-30T21:00+11:00, migrations now 0123 and 0124.** `main` took 0122.
+- **2026-12-30T21:20+11:00, read level now 26.** `main` took 25.
+- **2026-12-30T21:35+11:00, review round 7** (`ebfcad1e0`): clean on the code. One nit, fixed: #1660 halved the Records read to 78 queries, so its limit is now 85, not the 170 this change had raised it to.
 
 ## Open items
 

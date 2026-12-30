@@ -1044,6 +1044,7 @@ describe('designation', () => {
           label: 'Bench stock',
           writer: 'intake-writer',
           stockDetails: true,
+          purchaseOrders: false,
         },
       )
       assert.deepEqual(
@@ -1053,9 +1054,16 @@ describe('designation', () => {
           label: 'Workshop InvenTree',
           writer: 'intake-writer',
           stockDetails: true,
+          purchaseOrders: false,
         },
       )
-      const none = { writes: 'none' as const, label: null, writer: null, stockDetails: false }
+      const none = {
+        writes: 'none' as const,
+        label: null,
+        writer: null,
+        stockDetails: false,
+        purchaseOrders: false,
+      }
       // No deployment, an unknown one, or another target's.
       assert.deepEqual(await applyTarget(local.db.pool, undefined, local.identity.target), none)
       assert.deepEqual(await applyTarget(local.db.pool, randomUUID(), local.identity.target), none)
@@ -1081,6 +1089,7 @@ describe('designation', () => {
         label: null,
         writer: null,
         stockDetails: false,
+        purchaseOrders: false,
       })
     } finally {
       await local.close()

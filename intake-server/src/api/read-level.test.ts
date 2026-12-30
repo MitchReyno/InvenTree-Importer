@@ -113,8 +113,8 @@ describe('read-level', () => {
         { change_kinds: ['match_hold', 'identity'] },
       ],
     }
-    assert.deepEqual(forReadLevel(at('25'), changed), changed)
-    assert.deepEqual(forReadLevel(at('24'), changed) as unknown, {
+    assert.deepEqual(forReadLevel(at('26'), changed), changed)
+    assert.deepEqual(forReadLevel(at('25'), changed) as unknown, {
       lots: [matchLot],
       questions: [retained],
       entries: [asked, { answer }, {}, {}, { change_kinds: ['match_hold', 'identity'] }],
@@ -384,6 +384,18 @@ describe('read-level', () => {
     assert.deepEqual(forReadLevel(at('23'), value) as unknown, {
       batches: [batch],
       truncated: false,
+    })
+  })
+
+  test('a build before level 25 reads neither whether orders are available nor a round’s order', () => {
+    const value = {
+      target: { writes: 'owned_test', purchase_orders: true },
+      runs: [{ run_id: '1', round_order: { draft_id: '2', pk: null } }],
+    }
+    assert.strictEqual(forReadLevel(at(String(READ_LEVEL)), value), value)
+    assert.deepEqual(forReadLevel(at('24'), value) as unknown, {
+      target: { writes: 'owned_test' },
+      runs: [{ run_id: '1' }],
     })
   })
 })
