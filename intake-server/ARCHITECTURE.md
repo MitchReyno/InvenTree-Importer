@@ -11,6 +11,8 @@
 `api/server.ts` assembles the API. The web process never starts an apply worker, decoder or provider. Review the [development launcher](../docs/development.md) before changing supervision. Keep migrations explicit and separate from restricted runtime credentials.
 Use configured actor, target and context. Validate Host, Origin, CSRF, content and exact scalars before commands. Never let request input select an origin, role, credential or deployment.
 
+A request the app declines is a `Refusal` (`errors/refusal.ts`), whichever module declines it, and every route module answers one through `api/errors.ts`. Anything else is a failure, which `api/server.ts` answers 500 and logs.
+
 ## Signing in with InvenTree
 
 `access` owns who is asking. The server has one access mode, fixed at startup: the development key, or sign-in through the configured InvenTree. The [setup guide](../docs/sign-in.md) covers registration and settings.
