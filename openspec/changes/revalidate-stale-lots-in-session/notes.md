@@ -724,6 +724,7 @@ Checked at `6648a6699`, 186 commits after the plan's own check. Read from the co
 - **2026-12-30T22:09+11:00, PR-D review round 6 (Opus 5.6 subagent, `ff47627a7`).** Nothing blocking. Both findings were introduced by this PR.
   - The keep tests the design names for `processing-stages` and `processing-images` weren't in those flows' lists in the test register. They are now. No test has a running worker wake a session that then keeps: the integration test queues the resume itself.
   - The sequence test asks `matchGate` whether Match holds a lot, as the server does, so it can't catch a fault inside that function. Accepted: the gate has three test files of its own, and the fixed-order case must still store a whole and a patched keep.
+- **2026-12-30T22:42+11:00, the deep sequence run passed in CI on `845a7f641`.** Forty random orders from seed 1938467535, with keeps stored whole, stored patched, refused as stale and already current among them. The tooling test that counts Deep's PostgreSQL files failed in the same run and now expects nine.
 
 ## Open items
 
