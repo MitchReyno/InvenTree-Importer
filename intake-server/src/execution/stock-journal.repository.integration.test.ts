@@ -21,8 +21,8 @@ describe('stock-journal.repository', () => {
       [requestId, runId],
     )
     await pool.query(
-      `INSERT INTO executor_record_file(id,run_id,request_id,record_model,record_pk,outcomes_digest,name,comment,file_bytes,file_digest)
-       VALUES($1,$2,$3,'stockitem','1',$4,'provenance-0123abcd-0123456789ab.json','Import provenance',$5,$4)`,
+      `INSERT INTO executor_record_file(id,run_id,request_id,record_model,record_pk,outcomes_digest,purpose,name,comment,file_bytes,file_digest)
+       VALUES($1,$2,$3,'stockitem','1',$4,'provenance','provenance-0123abcd-0123456789ab.json','Import provenance',$5,$4)`,
       [fileId, runId, requestId, sha256(bytes), bytes],
     )
     await pool.query(

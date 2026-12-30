@@ -10,11 +10,7 @@ import {
   type CapabilityKind,
   type GatedCapability,
 } from '#/execution/effects/effects-capability.ts'
-import {
-  MAX_RECORD_FILE_BYTES,
-  RECORD_FILE_MODELS,
-  type RecordFileModel,
-} from '#/execution/record-files/model.ts'
+import { RECORD_FILE_MODELS, type RecordFileModel } from '#/execution/record-files/model.ts'
 import { STOCK_DETAIL_FIELDS } from '#/execution/effects/stock-line-details.ts'
 import { STOCK_NOTE_TITLE } from './note-html.ts'
 import {
@@ -760,6 +756,12 @@ function cancelOnBodyEnd(response: Response, cancel: () => void, echoToken?: str
   })
 }
 
+/** A request's time when it sends or reads this many bytes: five seconds, and one for each 512 KiB. */
+export const transferTimeoutMs = (bytes: number) => 5000 + Math.ceil((bytes / (512 * 1024)) * 1000)
+
+/** For a file InvenTree holds, which is never larger than it takes. */
+const FILE_TIMEOUT_MS = transferTimeoutMs(INVENTREE_UPLOAD_LIMIT_BYTES)
+
 /**
  * Transport defense in depth, NOT approval or request-journal authority. Only T03 apply may receive this closure.
  * Options apply only to the app's reads; the approval runner's transport keeps the defaults.
@@ -786,7 +788,7 @@ export function inventoryTransport(
     method: 'GET' | 'POST' | 'PATCH',
     body?: string | Uint8Array<ArrayBuffer>,
     headers: Record<string, string> = {},
-    timeoutMs = 5000,
+    timeoutMs = transferTimeoutMs(body?.length ?? 0),
     signal?: AbortSignal,
   ): Promise<Response> {
     const token = currentCredential()
@@ -1012,7 +1014,7 @@ export function inventoryTransport(
         }
       }
       const path = qualifiedAttachmentPath(input.path, destination)
-      return request(path, 'GET')
+      return request(path, 'GET', undefined, {}, FILE_TIMEOUT_MS)
     },
     /** The file a Part's retained `image` field names, only under same-origin `/media/part_images/`. */
     async readPartImageFile(binding: TargetBinding, input: { partPk: string; path: string }) {
@@ -1020,7 +1022,8 @@ export function inventoryTransport(
       if (!isPk(input.partPk)) {
         throw new Error('part_image_read_refused')
       }
-      return request(qualifiedMediaPath(input.path, destination, '/media/part_images/'), 'GET')
+      const path = qualifiedMediaPath(input.path, destination, '/media/part_images/')
+      return request(path, 'GET', undefined, {}, FILE_TIMEOUT_MS)
     },
     async sendPartAttachment(binding: TargetBinding, body: Buffer, contentType: string) {
       assertBinding(binding)
@@ -1118,14 +1121,14 @@ export function inventoryTransport(
         'content-type': contentType,
       })
     },
-    /** A provenance file: one multipart create naming its record's model. */
+    /** A provenance file or an order's archive: one multipart create naming its record's model. */
     async sendRecordFile(binding: TargetBinding, body: Buffer, contentType: string) {
       assertBinding(binding)
       requireWritableTarget()
       if (!effectsAllowed(profile, profile.effectsCapability, 'record_file')) {
         throw new Error('effects_capability_refused')
       }
-      if (body.length > MAX_RECORD_FILE_BYTES + 8192 || !MULTIPART.test(contentType)) {
+      if (body.length > INVENTREE_UPLOAD_LIMIT_BYTES + 8192 || !MULTIPART.test(contentType)) {
         throw new Error('record_file_send_refused')
       }
       return request('/api/attachment/', 'POST', new Uint8Array(body), {
@@ -1159,16 +1162,6 @@ export function inventoryTransport(
         ownKey(value, binding.originalSourceKey),
       )
       return request(`/api/order/po/${orderPk}/receive/`, 'POST', retainedRequestBytes)
-    },
-    /** A file on an order: one multipart create, within InvenTree's own upload limit. */
-    async sendOrderFile(binding: TargetBinding, body: Buffer, contentType: string) {
-      requireOrders(binding)
-      if (body.length > INVENTREE_UPLOAD_LIMIT_BYTES + 8192 || !MULTIPART.test(contentType)) {
-        throw new Error('order_file_send_refused')
-      }
-      return request('/api/attachment/', 'POST', new Uint8Array(body), {
-        'content-type': contentType,
-      })
     },
     async sendCompanyWithImage(binding: TargetBinding, body: Buffer, contentType: string) {
       assertBinding(binding)

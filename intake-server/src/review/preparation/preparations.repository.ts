@@ -7,6 +7,7 @@ import {
   manualOrderReadings,
   manualPreparationLots,
   manualPreparationMedia,
+  manualPreparationArchives,
   manualPreparationRecordBases,
   manualPreparationReviews,
   manualPreparations,
@@ -391,6 +392,27 @@ export function selectPreparationBasis(client: Pool | PoolClient, preparationId:
       })
       .from(manualPreparationRecordBases)
       .where(eq(manualPreparationRecordBases.preparationId, preparationId)),
+  )
+}
+
+export function insertPreparationArchive(
+  client: PoolClient,
+  preparationId: string,
+  list: { bytes: Buffer; digest: Buffer },
+) {
+  return executeDatabaseQuery(
+    queryDatabase(client)
+      .insert(manualPreparationArchives)
+      .values({ preparationId, listBytes: list.bytes, listDigest: list.digest }),
+  )
+}
+
+export function selectPreparationArchive(client: Pool | PoolClient, preparationId: string) {
+  return executeDatabaseQuery(
+    queryDatabase(client)
+      .select({ listBytes: manualPreparationArchives.listBytes })
+      .from(manualPreparationArchives)
+      .where(eq(manualPreparationArchives.preparationId, preparationId)),
   )
 }
 

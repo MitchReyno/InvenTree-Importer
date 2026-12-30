@@ -53,7 +53,7 @@ async function showRound(files: Files) {
   const client = manualClient()
   vi.mocked(client.workspace).mockResolvedValue({ ...workspace, runs: [round(files)] })
   render(<ManualWorkspace batch={batch} client={client} stage="results" navigate={vi.fn()} />)
-  const button = await screen.findByRole('button', { name: /round 1’s provenance files$/ })
+  const button = await screen.findByRole('button', { name: /round 1’s files$/ })
   await waitFor(() => expect(button).toBeEnabled())
   return { client, button }
 }

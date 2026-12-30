@@ -40,10 +40,13 @@ describe('grants', () => {
       return held
     }
     const basis = 'manual_preparation_record_basis'
+    const archive = 'manual_preparation_archive'
     const request = 'executor_record_file_request'
 
     assert.deepEqual(await holders(basis, 'basis_bytes', 'INSERT'), ['api'])
     assert.deepEqual(await holders(basis, 'basis_bytes', 'SELECT'), ['api', 'runner', 'apply'])
+    assert.deepEqual(await holders(archive, 'list_bytes', 'INSERT'), ['api'])
+    assert.deepEqual(await holders(archive, 'list_bytes', 'SELECT'), ['api', 'runner', 'apply'])
     assert.deepEqual(await holders(request, 'run_id', 'INSERT'), ['api', 'runner'])
     assert.deepEqual(await holders(request, 'state', 'UPDATE'), ['runner'])
     assert.deepEqual(await holders(request, 'stop_requested', 'UPDATE'), ['api'])

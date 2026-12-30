@@ -226,15 +226,15 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: Memory while building a zip near the limit.
 
-- [ ] 7.1 Choose how the zip is written, and record the comparison.
+- [x] 7.1 Choose how the zip is written, and record the comparison.
 
-- [ ] 7.2 RED: add failing tests for equal bytes, files left out, a repeat with the same evidence, a failed upload, a lost one found by its bytes, and an order that gets both files.
+- [x] 7.2 RED: add failing tests for equal bytes, files left out, a repeat with the same evidence, a failed upload, a lost one found by its bytes, and an order that gets both files.
 
-- [ ] 7.3 GREEN: seal the list, build and send the zip, and show what it holds and what it leaves out.
+- [x] 7.3 GREEN: seal the list, build and send the zip, and show what it holds and what it leaves out.
 
-- [ ] 7.4 Count the sender's own read of an order in a round's last read of it (`order-last-read.service.ts`), so an order it finds deleted isn't shown as it was before.
+- [x] 7.4 Count the sender's own read of an order in a round's last read of it (`order-last-read.service.ts`), so an order it finds deleted isn't shown as it was before.
 
-- [ ] 7.5 Verify the scenarios.
+- [x] 7.5 Verify the scenarios.
 
 ## 8. Prove it and turn it on
 

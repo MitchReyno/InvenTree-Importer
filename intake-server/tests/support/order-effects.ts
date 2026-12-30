@@ -1,5 +1,4 @@
-import type { TestContext } from 'vitest'
-import { testCleanup } from '@invimport/test-kit'
+import { testCleanup, type TestHooks } from '@invimport/test-kit'
 import type { EffectsStockOperation, RecordPrior } from '#/execution/effects/effects-plan.ts'
 import {
   orderManifestDigest,
@@ -50,7 +49,7 @@ interface PlannedOrder extends Omit<Partial<PurchaseOrderPlan>, 'lots'> {
  * The `/5` fixture with a supplier InvenTree can order from and its part of the seeded Part, and
  * automatic completion turned off, as the setup guide asks.
  */
-export async function orderEffectsFixture(t: TestContext) {
+export async function orderEffectsFixture(t: TestHooks) {
   const f = await fifthEffectsFixture()
   testCleanup(t).after(() => f.dispose())
   const { fake } = f.fixture

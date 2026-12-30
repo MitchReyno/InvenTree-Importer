@@ -5,6 +5,7 @@ import { serverQueryKey } from '#/queries/scope'
 import { confirmedAnswerRefusal } from '#/processing/question-summary'
 import { useFieldQuestions } from '#/processing/useFieldQuestions'
 import { answerReadIn } from '#/changes/answer-due'
+import type { OrderChoices } from '#/changes/order-choices'
 import { useFreshRead } from '#/queries/useFreshRead'
 import { useRestoredSnapshot, useSnapshotWriter } from '#/queries/useSnapshot'
 import type {
@@ -117,7 +118,7 @@ function commandMessage(error: unknown) {
       prior_record_spec_changed:
         'An earlier round used the draft of a new record these lots need, and that draft has been edited since. Changes › Added shows what it was sent as. If it is a location or supplier, change the draft back or choose another in Capture › Batch settings. If it is any other record, prepare the lots again to see which draft to change.',
       record_files_not_offered:
-        'This round’s provenance files aren’t waiting for Try again now, so nothing was asked for. The round says how they are.',
+        'This round’s files aren’t waiting for Try again now, so nothing was asked for. The round says how they are.',
       run_writes_unavailable:
         'This server isn’t set up to start or recover runs, or attach their files, while you sign in with InvenTree. It needs a deployment ID.',
     }
@@ -374,10 +375,10 @@ export function ManualWorkspace({
   }
 
   function prepare() {
-    prepareLots(validSelected)
+    prepareLots(validSelected, {})
   }
 
-  function prepareLots(lotIds: string[], finishesOrder?: boolean) {
+  function prepareLots(lotIds: string[], choices: OrderChoices) {
     if (!commandsReadyNow()) {
       return
     }
@@ -387,7 +388,7 @@ export function ManualWorkspace({
         {
           expected_batch_revision: batch.revision,
           selected_lot_ids: lotIds,
-          ...(finishesOrder === undefined ? {} : { finishes_order: finishesOrder }),
+          ...choices,
         },
         crypto.randomUUID(),
       )

@@ -291,9 +291,24 @@ export interface EffectsPlan extends Omit<
   /** `/5` only: each datasheet, with the whole document it was cut from after it. */
   manufacturerDatasheets?: ManufacturerDatasheet[]
   /** `/5` only: what the round's provenance files rest on, which the preparation keeps. */
-  recordFiles?: { basisDigest: string }
+  recordFiles?: {
+    basisDigest: string
+    /** The files the order's archive holds; absent when the round attaches none. */
+    archiveDigest?: string
+  }
   /** `/5` only, and only in a batch that asks for an order. */
   purchaseOrder?: PurchaseOrderPlan
+}
+
+const isDigest = (value: unknown) => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)
+
+/** Only an order's round has an archive. */
+function requireRecordFiles(value: unknown, ordered: boolean) {
+  const archived = ordered && Object.hasOwn(Object(value) as object, 'archiveDigest')
+  const named = record(value, ['basisDigest', ...(archived ? ['archiveDigest'] : [])])
+  if (!isDigest(named.basisDigest) || (archived && !isDigest(named.archiveDigest))) {
+    throw new Error('invalid_effects_plan')
+  }
 }
 
 export function partSpecDigest(spec: CapturePartSpecDto) {
@@ -831,10 +846,7 @@ function effectsPlan(bytes: Buffer, digest: Buffer): EffectsPlan {
     })
     expectedEffects.push(...existingPartEffects(changes, catalogue, companies))
     if (detailed) {
-      const { basisDigest } = record(value.recordFiles, ['basisDigest'])
-      if (typeof basisDigest !== 'string' || !/^[a-f0-9]{64}$/.test(basisDigest)) {
-        throw new Error('invalid_effects_plan')
-      }
+      requireRecordFiles(value.recordFiles, ordered)
       const datasheets = decodeManufacturerDatasheets(value.manufacturerDatasheets, {
         versions,
         parts: value.parts as PartBinding[],
