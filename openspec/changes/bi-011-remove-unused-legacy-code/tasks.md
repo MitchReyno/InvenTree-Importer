@@ -251,7 +251,7 @@ Common gates for every delivery PR: `pnpm test`, `pnpm lint:readability`, `pnpm 
 
 - Invariants and traps: design D8.
 
-- Spec obligations: writes the "Apply single physical writer" delta; any new hit in another change's delta goes in `notes.md` as a new row of the design's "Deferred spec deltas", which only PR-Z resolves.
+- Spec obligations: writes the "Apply single physical writer" delta and the two `inventory-target-protection` ones for the owned origin; any new hit in another change's delta goes in `notes.md` as a new row of the design's "Deferred spec deltas", which only PR-Z resolves.
 
 - [x] 11.1 Derive; separate the switch activation from the external activation gate; decide the read-only verification entry.
 

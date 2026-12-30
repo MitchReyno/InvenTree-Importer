@@ -20,4 +20,4 @@ Before any of a run's requests, the supervisor SHALL hold a non-expiring host-le
 
 - **GIVEN** a writer holding its target's host claim
 - **WHEN** a check of an earlier run's effect or attachment on that target is dispatched to another writer
-- **THEN** the claim refuses it and it sends nothing, and the check is offered again once its dispatch is settled.
+- **THEN** the claim refuses it before it sends any request of the run, and the check is offered again once its dispatch is settled.

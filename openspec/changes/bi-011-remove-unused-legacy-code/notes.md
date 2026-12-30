@@ -958,6 +958,16 @@ BI-042 is archived, so the prerequisite holds. Effects `/5` came after the plan 
 
 - **Found and fixed.** Two exports nothing used any more.
 
+### Round 1
+
+On `726796ca`, by Claude Opus 5.6. One blocking and three non-blocking findings, all Introduced and all fixed.
+
+- **Blocking.** Two `inventory-target-protection` requirements still allowed writes to `[::1]`. The change's delta now modifies both. The first spec search looked for the cutover's names and missed them. Searching the main specs for `[::1]` finds no others.
+
+- **Non-blocking.** The single-writer scenario said a refused check sends nothing, but a designated target's version and identity are read before the claim. `dev/local-writer.ts` imported one module twice. The `speed-up-intake-test-tiers` plan named tests that this deletes.
+
+- **Left.** `designate.service.ts` treats any failure to read the given gate as a different gate. It is a comparison with the recorded gate and refuses either way, so it isn't #746.
+
 ## Open items
 
 - [#1656](https://github.com/MitchReyno/InvenTree-Importer/issues/1656) (Pre-existing): a sign-in imported from an older image can't be deleted once it is replaced.

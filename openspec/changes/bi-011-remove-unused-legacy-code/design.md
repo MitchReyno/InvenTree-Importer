@@ -236,6 +236,7 @@ Searches ran on 2026-12-22 and 2026-12-23 over `openspec/specs` and every active
 | `processing-coordination` "Processing start command"                                                                                                                      | MODIFIED  | PR-G | Earlier-input start and Inventory go                                                                       |
 | `processing-match` "Approval checks the latest search", "Validation searches are preparation reads"                                                                       | MODIFIED  | PR-G | No configuration or batch from before `/7`                                                                 |
 | `approval-preparation` "Confirmed images and gap fills become effects"                                                                                                    | MODIFIED  | PR-G | The retained `/6` lot cannot exist                                                                         |
+| `inventory-target-protection` "Target writes only to owned or designated targets", "Target protected loopback grouping"                                                   | MODIFIED  | PR-K | Only `127.0.0.1` is writable for an owned target                                                           |
 
 ### Deltas a waiting PR writes at its start
 
