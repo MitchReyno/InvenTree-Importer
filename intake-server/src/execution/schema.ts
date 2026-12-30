@@ -116,7 +116,8 @@ export const supportedRecoveries = pgTable('executor_supported_recovery', {
  * Migration 0072 adds `resend_link`, a `/4` link's one selected resend; 0073 adds
  * `settle_without_link`, which settles a stuck link without its barcode and sends nothing;
  * 0092 adds `resend_tags`, another send of a lost tags update; 0099 adds the operator's answers
- * for an effect nothing else can settle (`CreateAnswer`), which send nothing.
+ * for an effect nothing else can settle (`CreateAnswer`), which send nothing; 0117 adds those of a
+ * lost receive, issue or completion (`orderRecovery`).
  */
 export type SupportedRecoveryKind =
   | 'resume_effect'
@@ -127,6 +128,10 @@ export type SupportedRecoveryKind =
   | 'name_record'
   | 'settle_not_made'
   | 'keep_as_found'
+  | 'resend_receive'
+  | 'settle_not_received'
+  | 'resend_order_action'
+  | 'leave_order_as_is'
 
 export const supportedIntents = pgTable('executor_supported_intent', {
   id: uuid().primaryKey(),
@@ -207,6 +212,14 @@ export type SupportedConflictReason =
   | 'create_not_made'
   | 'record_kept_as_found'
   | 'earlier_stock_found'
+  | 'order_not_unique'
+  | 'order_differs'
+  | 'order_status_changed'
+  | 'order_line_differs'
+  | 'order_line_received'
+  | 'order_settings_changed'
+  | 'order_left_as_is'
+  | 'part_virtual'
 
 export const supportedConflicts = pgTable('executor_supported_conflict', {
   intentId: uuid('intent_id').primaryKey(),

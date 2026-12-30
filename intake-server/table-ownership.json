@@ -203,6 +203,7 @@
         "processing_proposal",
         "processing_proposal_figure",
         "processing_proposal_image",
+        "processing_proposal_link",
         "processing_proposal_match",
         "processing_proposal_stale",
         "processing_question",

@@ -88,6 +88,7 @@ describe('order-request.service', () => {
     const stopped: [MadeRound, string][] = [
       [{ specDigest: 'ab'.repeat(32) }, 'order_differs'],
       [{ outcome: 'gone' }, 'order_ended'],
+      [{ outcome: 'gone', specDigest: 'ab'.repeat(32) }, 'order_ended'],
       [{ outcome: 'unknown' }, 'prior_record_unconfirmed'],
     ]
     for (const [before, code] of stopped) {
@@ -98,6 +99,15 @@ describe('order-request.service', () => {
         [code],
       )
       assert.isNull(request.ask)
+    }
+  })
+
+  test('one the operator kept isn’t used, whatever the settings now say', async () => {
+    for (const settings of [{}, { specDigest: 'ab'.repeat(32) }]) {
+      const orders = { [ORDER_BATCH_DRAFT]: chain([{ outcome: 'kept', ...settings }]) }
+      const [issue] = (await round(undefined, orders).found)!.issues
+      assert.strictEqual(issue!.code, 'order_differs')
+      assert.match(issue!.message, /^You kept order #12 as it is/)
     }
   })
 

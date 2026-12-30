@@ -1,3 +1,4 @@
+import { DecodeError } from '@invimport/contracts/json'
 import {
   CATALOGUE_CREATES,
   partDraftIds,
@@ -8,6 +9,7 @@ import { logicalEffectKey } from '#/execution/effects/effects-keys.ts'
 import type { EffectKind, EffectsPlan } from '#/execution/effects/effects-plan.ts'
 import { existingPartChangeKey } from '#/execution/effects/existing-part-changes.ts'
 import { manufacturerDatasheetKey } from '#/execution/effects/manufacturer-datasheets.ts'
+import { orderCreateKey } from '#/execution/effects/order-steps.ts'
 import { gapsFillKey, partImageKey } from '#/execution/effects/stage-effects-scope.ts'
 import { partTransferKey } from '#/execution/attachments/part-attachment-plan.ts'
 import type { RecordFileModel } from './model.ts'
@@ -37,7 +39,7 @@ export function planSteps(plan: EffectsPlan): PlanStep[] {
   ]
 }
 
-type Owner = 'itself' | 'its_part' | 'its_stock_item' | 'its_manufacturer_part'
+type Owner = 'itself' | 'its_part' | 'its_stock_item' | 'its_manufacturer_part' | 'its_order'
 
 /**
  * The record each kind of step writes to, whose file it is told in. InvenTree takes no attachment
@@ -65,12 +67,12 @@ const RECORDS: Readonly<
   stock_attachment: { model: 'stockitem', owner: 'its_stock_item' },
   create_company: { model: 'company', owner: 'itself' },
   create_manufacturer: { model: 'company', owner: 'itself' },
-  // An order's own steps are told in no file, since apply makes no order yet.
-  create_order: null,
-  order_note: null,
-  create_order_line: null,
-  issue_order: null,
-  complete_order: null,
+  // InvenTree takes no attachment on an order's line, so the order's file tells of it.
+  create_order: { model: 'purchaseorder', owner: 'its_order' },
+  order_note: { model: 'purchaseorder', owner: 'its_order' },
+  create_order_line: { model: 'purchaseorder', owner: 'its_order' },
+  issue_order: { model: 'purchaseorder', owner: 'its_order' },
+  complete_order: { model: 'purchaseorder', owner: 'its_order' },
   create_category: null,
   create_template: null,
   create_category_link: null,
@@ -82,7 +84,7 @@ function target(pk: string | null, operationKey: string | null): CatalogueTarget
     return { pk }
   }
   if (operationKey === null) {
-    throw new Error('record_file_target_missing')
+    throw new DecodeError('record_file_target_missing')
   }
   return { operationKey }
 }
@@ -136,10 +138,13 @@ export function recordTarget(plan: EffectsPlan, step: PlanStep): RecordTarget | 
   if (owner === 'its_stock_item') {
     return { model, record: { operationKey: step.partSubjectId } }
   }
+  if (owner === 'its_order') {
+    return { model, record: target(plan.purchaseOrder?.prior?.pk ?? null, orderCreateKey(plan)) }
+  }
   const record =
     owner === 'its_part' ? partOf(plan, step) : (datasheetOf(plan, step)?.manufacturerPart ?? null)
   if (!record) {
-    throw new Error('record_file_target_missing')
+    throw new DecodeError('record_file_target_missing')
   }
   return { model, record }
 }
@@ -189,6 +194,11 @@ export function lotsOfStep(plan: EffectsPlan, step: PlanStep): string[] {
   const rule = RECORDS[kind]
   if (rule?.model === 'stockitem') {
     return [partSubjectId]
+  }
+  if (rule?.model === 'purchaseorder') {
+    return kind === 'create_order_line'
+      ? [partSubjectId]
+      : plan.purchaseOrder!.lots.map((lot) => lot.stockOperationKey)
   }
   const supplier = plan.companies?.find((item) => item.draftId === partSubjectId)
   // All the batch's lots came from its own new supplier.

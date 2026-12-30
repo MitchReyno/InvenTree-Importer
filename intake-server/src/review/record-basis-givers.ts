@@ -33,10 +33,26 @@ const STOCK_VALUES = {
   status: records('condition'),
   purchase_price: records('unit_price'),
   purchase_price_currency: records('unit_price'),
+  purchase_order: 'record',
+  supplier_part: 'record',
 } as const satisfies Record<
-  Exclude<keyof StockLineDetails, 'notes'> | 'part' | 'location' | 'quantity',
+  | Exclude<keyof StockLineDetails, 'notes'>
+  | 'part'
+  | 'location'
+  | 'quantity'
+  | 'purchase_order'
+  | 'supplier_part',
   Giver
 >
+
+/** The app works a line's amounts out from the lot's, which its stock item's file credits. */
+const ORDER_LINE_VALUES = {
+  supplier_part: 'record',
+  reference: 'app',
+  quantity: 'app',
+  purchase_price: 'app',
+  purchase_price_currency: 'app',
+} as const satisfies Record<string, Giver>
 
 /**
  * Who gives each value of each kind of step, or null for a kind no file tells of. Its test sends
@@ -85,11 +101,20 @@ export const GIVERS: Readonly<Record<PlanStep['kind'], StepGivers | null>> = {
     values: { name: 'operator', description: 'operator', roles: 'operator', logo: 'operator' },
   },
   create_manufacturer: { values: { name: 'operator', roles: 'app' } },
-  create_order: null,
-  order_note: null,
-  create_order_line: null,
-  issue_order: null,
-  complete_order: null,
+  // The batch's settings give an order's supplier, number and date, and the lots its lines.
+  create_order: {
+    values: {
+      supplier: 'operator',
+      supplier_reference: 'operator',
+      creation_date: 'operator',
+      description: 'app',
+      order_currency: 'app',
+    },
+  },
+  order_note: { values: { title: 'app', text: 'operator' } },
+  create_order_line: { values: ORDER_LINE_VALUES },
+  issue_order: { values: {} },
+  complete_order: { values: {} },
   create_category: null,
   create_template: null,
   create_category_link: null,

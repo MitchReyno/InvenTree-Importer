@@ -673,3 +673,4 @@ Checked at `6648a6699`, 186 commits after the plan's own check. Read from the co
   - A lot excused from the membership check stayed excused. It is now excused until Match records its next outcome. One settlement is too short: a changed draft Part takes effect at the lot's next search.
   - Read level 24 was safe only behind #1618, which has since merged with 23.
 - **An observation added to or moved from a lot still releases it from a session that hasn't started** (`lotRegrouped`), as the proposal keeps it. The fixed run covers it.
+- **2026-12-30T16:35+11:00, migrations now 0121 and 0122.** `main` took 0120. Read level 24 stands, as #1618 merged with 23. Its 0120 refuses a database holding proposals, so existing batches must go before either change starts.

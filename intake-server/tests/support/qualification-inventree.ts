@@ -36,6 +36,7 @@ const MODELS: Record<string, { path: string; gone: string; rules: string[] }> = 
     gone: 'Company',
     rules: ['purchase_order', 'sales_order', 'return_order'],
   },
+  purchaseorder: { path: 'order/po', gone: 'PurchaseOrder', rules: ['purchase_order'] },
 }
 
 const RULESETS = ['part', 'part_category', 'stock', 'stock_location', 'build', 'purchase_order']

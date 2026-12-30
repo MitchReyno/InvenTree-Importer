@@ -5,6 +5,7 @@ export const RECORD_FILE_MODELS = [
   'supplierpart',
   'stockitem',
   'company',
+  'purchaseorder',
 ] as const
 export type RecordFileModel = (typeof RECORD_FILE_MODELS)[number]
 

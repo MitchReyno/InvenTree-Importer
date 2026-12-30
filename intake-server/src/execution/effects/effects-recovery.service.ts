@@ -7,6 +7,7 @@ import type { SupportedRecoveryKind } from '#/execution/schema.ts'
 import { lockRun, snapshot } from '#/execution/authority.service.ts'
 import { supportedStates, type SupportedState } from './effects-state.service.ts'
 import { resumable } from './state-rules.ts'
+import { isCheckable } from './order-recovery.ts'
 import {
   isStepChoice,
   onlyStepChoices,
@@ -30,6 +31,10 @@ const NOT_OFFERED: Record<StepChoice, string> = {
   resend_link: 'link_not_resendable',
   settle_without_link: 'link_not_settleable',
   resend_tags: 'tags_not_resendable',
+  resend_receive: 'receive_not_resendable',
+  settle_not_received: 'receive_not_settleable',
+  resend_order_action: 'order_action_not_resendable',
+  leave_order_as_is: 'order_action_not_settleable',
 }
 
 /** A recovery to select: a kind that names nothing more, or an answer with what it names. */
@@ -72,7 +77,7 @@ export async function selectSupportedRecovery(
       throw new Error(NOT_OFFERED[kind])
     }
   } else if (kind === 'verify_effect') {
-    if (!state.createIntentId || state.remotePks.length !== 1 || state.certainty === 'none') {
+    if (!state.createIntentId || !isCheckable(state)) {
       throw new Error('unattributed_effect_not_verifiable')
     }
   } else if (!resumable(state) || (await snapshot(client, runId)).state === 'recovery_required') {
@@ -148,7 +153,7 @@ export async function supportedVerificationOnly(client: PoolClient, runId: strin
 }
 
 /**
- * Whether a dispatch asks only to resend or settle its run's links or tags, or gives an answer for
+ * Whether a dispatch asks only to resend or settle one of its run's own steps, or gives an answer for
  * an unknown effect, and whether the run still offers that. Anything `other` is known from its kinds alone, with no state read.
  */
 export type ChoiceSelection = 'offered' | 'withdrawn' | 'other'

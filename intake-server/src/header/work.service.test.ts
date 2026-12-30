@@ -1,6 +1,7 @@
 import { testId } from '@invimport/contracts/testing'
 import { assert, describe, expect, test } from 'vitest'
 import { useSystemClock } from '#test/support/clocks.ts'
+import { captureLogs } from '#test/support/logs.ts'
 import { BATCH, LOTS } from '#test/support/fake-lot-group.ts'
 import { FAKE_BINDING } from '#test/support/fake-media-batch.ts'
 import { fakeProcessingRead } from '#test/support/fake-processing-read.ts'
@@ -73,6 +74,23 @@ describe('work.service', () => {
       batch_steps!.map(({ batch_id, paused }) => [batch_id, paused]),
       [[BATCH, true]],
     )
+  })
+
+  test('still answers when the batch at work can’t be read, and says what is missing', async (t) => {
+    const { records } = captureLogs(t)
+    const { header, tables } = await world()
+    for (const input of tables.processing_input!) {
+      input.manifest_bytes = Buffer.from('{}')
+    }
+
+    for (const open of [undefined, BATCH]) {
+      const seen = await header(open)
+
+      assert.deepEqual([seen.work, seen.active_sessions], [[], []])
+      assert.isTrue(seen.work_truncated)
+      assert.isTrue(seen.sessions_truncated)
+    }
+    assert.isNotEmpty(records)
   })
 
   test('is refused once the server it was opened for is another', async () => {

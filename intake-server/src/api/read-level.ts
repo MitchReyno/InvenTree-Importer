@@ -91,7 +91,19 @@ const VALUE_LEVEL: Readonly<Record<string, Readonly<Record<string, number>>>> = 
   blocked_code: { unsupported_processing_input: 6, retained_evidence_required: 6 },
   waits_for: { notices_settling: 4 },
   change_kinds: { identity_hold: 24, open_question: 24, open_flag: 24 },
-  conflict: { create_not_made: 11, record_kept_as_found: 11, earlier_stock_found: 13 },
+  conflict: {
+    create_not_made: 11,
+    record_kept_as_found: 11,
+    earlier_stock_found: 13,
+    order_not_unique: 23,
+    order_differs: 23,
+    order_status_changed: 23,
+    order_line_differs: 23,
+    order_line_received: 23,
+    order_settings_changed: 23,
+    order_left_as_is: 23,
+    part_virtual: 23,
+  },
 }
 
 /**

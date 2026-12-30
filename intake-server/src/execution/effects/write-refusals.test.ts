@@ -1,5 +1,6 @@
 import { assert, describe, test } from 'vitest'
-import { writeRefused } from './write-refusals.ts'
+import { recordingsOf } from '#test/support/inventree-recordings.ts'
+import { barcodeTaken, writeRefused } from './write-refusals.ts'
 
 const CREATES = [
   'create_stock',
@@ -17,8 +18,11 @@ const CREATES = [
   'add_manufacturer_part',
   'add_supplier_part',
   'stock_note',
+  'create_order',
+  'order_note',
 ]
 const UPLOADS = ['part_attachment', 'datasheet_fill', 'stock_attachment', 'manufacturer_datasheet']
+const ACTIONS = ['issue_order', 'complete_order']
 const UPDATES = ['part_image', 'link_stock_barcode', 'stock_tags', 'parameter_change']
 
 const reply = (status: number, body: string) => ({
@@ -29,10 +33,12 @@ const reply = (status: number, body: string) => ({
 const REFUSED = reply(400, '{"units":["Invalid physical unit"]}')
 
 describe('write-refusals', () => {
-  test('a retained 400 refuses each create and update, and never an upload', () => {
+  test('a retained 400 refuses each create and update, and never an upload or an order’s line', () => {
     assert.deepEqual(
-      [...CREATES, ...UPLOADS, ...UPDATES].filter((kind) => writeRefused(kind, [REFUSED])),
-      [...CREATES, ...UPDATES],
+      [...CREATES, 'create_order_line', ...UPLOADS, ...UPDATES, ...ACTIONS].filter((kind) =>
+        writeRefused(kind, [REFUSED]),
+      ),
+      [...CREATES, ...UPDATES, ...ACTIONS],
     )
   })
 
@@ -63,5 +69,21 @@ describe('write-refusals', () => {
 
   test('a kind with no entry is never refused', () => {
     assert.isFalse(writeRefused('unlisted', [REFUSED]))
+  })
+
+  test('a receive refused for its barcode is known in both of InvenTree’s wordings', () => {
+    const { sequenceNamed } = recordingsOf('1.7.8')
+    const refusal = (name: string, step: number) =>
+      reply(400, JSON.stringify(sequenceNamed(name).steps[step]!.response.body))
+    assert.isTrue(barcodeTaken(refusal('sequence_receive', 6)))
+    assert.isTrue(barcodeTaken(refusal('sequence_receive_twice_at_once', 1)))
+    for (const other of [
+      refusal('sequence_order_issue', 0),
+      reply(500, '{"barcode":["Barcode is already in use"]}'),
+      reply(400, '<html>'),
+      { outcome: 'transport_loss', status: null, responseBytes: null },
+    ]) {
+      assert.isFalse(barcodeTaken(other))
+    }
   })
 })

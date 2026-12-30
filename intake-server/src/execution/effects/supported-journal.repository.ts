@@ -123,6 +123,7 @@ export function selectSupportedCreateAttempts(client: Pool | PoolClient, runId: 
       .select({
         id: supportedIntents.id,
         operationKey: supportedIntents.operationKey,
+        kind: supportedIntents.kind,
         requestBytes: supportedIntents.requestBytes,
         requestDigest: supportedIntents.requestDigest,
         createdAt: supportedIntents.createdAt,
@@ -136,7 +137,13 @@ export function selectSupportedCreateAttempts(client: Pool | PoolClient, runId: 
       .from(supportedIntents)
       .leftJoin(supportedEffects, eq(supportedEffects.intentId, supportedIntents.id))
       .leftJoin(supportedResults, eq(supportedResults.intentId, supportedIntents.id))
-      .where(and(eq(supportedIntents.runId, runId), eq(supportedIntents.kind, 'create')))
+      .where(
+        and(
+          eq(supportedIntents.runId, runId),
+          // A read that found an order's step already done stands for its send (`recordFoundEffect`).
+          or(eq(supportedIntents.kind, 'create'), eq(supportedEffects.certainty, 'confirmed')),
+        ),
+      )
       .orderBy(asc(supportedIntents.createdAt), asc(supportedIntents.id)),
   )
 }
@@ -200,6 +207,7 @@ export function selectRunIntents(client: Pool | PoolClient, runId: string) {
         certainty: supportedEffects.certainty,
         status: supportedResults.status,
         responseBytes: supportedResults.responseBytes,
+        createdAt: supportedIntents.createdAt,
       })
       .from(supportedIntents)
       .leftJoin(supportedRecoveries, eq(supportedRecoveries.id, supportedIntents.recoveryId))

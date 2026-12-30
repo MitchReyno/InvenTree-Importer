@@ -91,7 +91,7 @@ describe('transport-orders', () => {
         `POST /api/order/po/7/receive/ ${receive(ITEM)}`,
         'POST /api/order/po/7/complete/ {}',
         'POST /api/attachment/',
-        'GET /api/order/po/7/',
+        'GET /api/order/po/7/?tags=true',
         'GET /api/order/po-line/9/',
         'GET /api/note/11/',
       ])

@@ -64,6 +64,12 @@ describe('why a step made nothing', () => {
       { kind: 'create_part', rejected: true },
       'InvenTree refused it without naming a field, and may already have the same record',
     ],
+    [{ kind: 'create_order_line', rejected: true }, 'InvenTree refused it without naming a field'],
+    [
+      { conflict: 'order_status_changed', existing_record: { pk: '12', value: 'Cancelled' } },
+      'the order was “Cancelled” by then',
+    ],
+    [{ conflict: 'order_status_changed' }, 'the order had moved on by then'],
     [{ conflict: 'create_not_made' }, 'you said nothing was made'],
     [
       { conflict: 'earlier_stock_found', existing_record: { pk: '60', value: null } },
@@ -290,6 +296,10 @@ describe('what became of a lot in its last round', () => {
     [
       { ...live, outcome: 'gone', stock_item: '60' },
       'Round 2 added this lot, and its stock item was deleted in InvenTree. It isn’t added again.',
+    ],
+    [
+      { ...live, outcome: 'gone', conflict: 'order_line_received' },
+      'Round 2 sent this lot and got no answer, and then something was already received on its order line. Its stock may be in InvenTree already. It isn’t added again.',
     ],
     [
       { ...live, outcome: 'kept', stock_item: '60' },

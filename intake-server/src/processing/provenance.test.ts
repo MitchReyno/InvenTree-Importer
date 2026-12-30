@@ -1,4 +1,10 @@
-import { validate, type ResearchIdentityV1Dto, type ResearchV1Dto } from '@invimport/contracts'
+import {
+  Id,
+  StageProposal,
+  validate,
+  type ResearchIdentityV1Dto,
+  type ResearchV1Dto,
+} from '@invimport/contracts'
 import { examineFacts, examineIdentity, testId } from '@invimport/contracts/testing'
 import { sha256Hex } from '@invimport/test-kit'
 import { assert, expect, test, describe } from 'vitest'
@@ -7,10 +13,12 @@ import {
   deliveredSourceCheck,
   examineReferences,
   proposalCitations,
+  proposalLinks,
   referenceRelied,
   valueSourceEntries,
 } from '#/processing/provenance.ts'
 import { mediaInputs, MEDIA_BATCH, originalVersion } from '#test/support/media-inputs.ts'
+import { proposalsNamingSources } from '#test/support/named-sources.ts'
 
 /** The `n`th page a proposal cites, so each citation can be told apart. */
 const page = (n: number) => ({ kind: 'web_page' as const, url: `https://example.com/${n}` })
@@ -27,6 +35,68 @@ function written(value: unknown, key = ''): unknown[] {
   }
   return Object.entries(value).flatMap(([name, item]) => written(item, name))
 }
+
+/** Ids that name no source: the output's own lot, a file's owner and InvenTree's context. */
+const OTHER_IDS = ['subject_id', 'evidence_id', 'target_context_id']
+
+/** The fields under a schema that hold an id a source could have, found by the id's format. */
+function idFields(schema: Record<string, any>): string[] {
+  const inside = [...(schema.anyOf ?? []), ...(schema.items ? [schema.items] : [])]
+  const isId = (field: Record<string, any>): boolean =>
+    field.pattern === Id.pattern ||
+    [...(field.anyOf ?? []), ...(field.items ? [field.items] : [])].some(isId)
+  return [
+    ...inside.flatMap((option: object) => idFields(option)),
+    ...Object.entries<Record<string, any>>(schema.properties ?? {}).flatMap(([name, field]) => [
+      ...(isId(field) && !OTHER_IDS.includes(name) ? [name] : []),
+      ...idFields(field),
+    ]),
+  ]
+}
+
+const ROW_IDS = [...new Set(idFields(StageProposal))]
+
+/** Every place an output's contract can name such a row, as `candidates[].sources[].note_id`. */
+function placesInContract(schema: Record<string, any>, at = ''): string[] {
+  if (schema.anyOf?.some((option: object) => 'type' in option || 'anyOf' in option)) {
+    return schema.anyOf.flatMap((option: object) => placesInContract(option, at))
+  }
+  if (schema.items) {
+    return placesInContract(schema.items, `${at}[]`)
+  }
+  return Object.entries<Record<string, any>>(schema.properties ?? {}).flatMap(([name, value]) => [
+    ...(ROW_IDS.includes(name) ? [`${at}.${name}`] : []),
+    ...placesInContract(value, at ? `${at}.${name}` : name),
+  ])
+}
+
+/** Each place an output names a row, with the row's id. */
+function placesIn(value: unknown, at = ''): { place: string; id: string }[] {
+  if (Array.isArray(value)) {
+    return value.flatMap((item) => placesIn(item, `${at}[]`))
+  }
+  if (!value || typeof value !== 'object') {
+    return []
+  }
+  return Object.entries(value).flatMap(([name, item]) => [
+    ...(ROW_IDS.includes(name) ? [{ place: `${at}.${name}`, id: item as string }] : []),
+    ...placesIn(item, at ? `${at}.${name}` : name),
+  ])
+}
+
+/**
+ * Places that name a row but link nothing: a value is relied on by its reference, a picture shows
+ * a file its output cites when it rests on it, and a catalogue choice names an InvenTree record.
+ */
+const unlinked = (place: string) =>
+  place.startsWith('relies_on.values[]') ||
+  place.startsWith('images[].recipe') ||
+  place.includes('figures[].source.') ||
+  /\.(reference|template|category_mapping)\./.test(place)
+
+/** Whether an Examine value's sources are at this place: references to what the output relies on. */
+const refers = (version: string, place: string) =>
+  version.startsWith('examine-') && !/^(sources|match_notes|markings|relies_on)\b/.test(place)
 
 describe('provenance', () => {
   test('an Examine output resolves its values’ sources to the entries it relies on, each once', () => {
@@ -215,5 +285,106 @@ describe('provenance', () => {
     // A file sent after the session started counts once it is named as sent.
     assert.isFalse(check(cited(later)))
     assert.isTrue(deliveredSourceCheck(delivered, [later])(cited(later)))
+  })
+
+  describe('proposalLinks', () => {
+    const outputs = proposalsNamingSources()
+
+    test('links every place an output of each kind can name a source, by how it names it', () => {
+      assert.strictEqual(outputs.length, StageProposal.anyOf.length)
+      for (const output of outputs) {
+        const version = output.schema_version
+        const expected = placesIn(output)
+          .filter(({ place }) => !unlinked(place) && !refers(version, place))
+          .map(({ place, id }) => {
+            const relation = place.startsWith('relies_on.')
+              ? 'relied'
+              : place.startsWith('markings[]')
+                ? 'marked'
+                : 'cited'
+            return `${relation} ${id}`
+          })
+        const links = proposalLinks(output).map((link) => `${link.relation} ${link.sourceId}`)
+        assert.deepEqual([...links].sort(), [...expected].sort(), version)
+      }
+    })
+
+    test('the outputs above fill every place their contracts have, so a new one is not missed', () => {
+      for (const schema of StageProposal.anyOf) {
+        const version = schema.properties.schema_version.const
+        const filled = placesIn(outputs.find((output) => output.schema_version === version))
+        const contract = placesInContract(schema).filter((place) => !unlinked(place))
+        assert.deepEqual(
+          contract.filter((place) => !filled.some((one) => one.place === place)),
+          [],
+          version,
+        )
+      }
+    })
+
+    test('an Examine value refers only to what its output relies on', () => {
+      for (const output of outputs) {
+        const links = proposalLinks(output)
+        for (const { place, id } of placesIn(output)) {
+          if (refers(output.schema_version, place) && !unlinked(place)) {
+            assert.isTrue(
+              links.some((link) => link.relation === 'relied' && link.sourceId === id),
+              `${output.schema_version} ${place}`,
+            )
+          }
+        }
+      }
+    })
+
+    test('keeps each kind, and the version of an observation set alone', () => {
+      const relied = proposalLinks(outputs[0]).filter((link) => link.relation === 'relied')
+      assert.deepEqual(
+        new Set(relied.map((link) => link.kind)),
+        new Set([
+          'note',
+          'media_version',
+          'evidence_observation',
+          'observation_set',
+          'inbox_item',
+          'proposal',
+        ]),
+      )
+      for (const link of relied) {
+        // Above JavaScript's safe integers, so it can't have passed through a number.
+        const version = link.kind === 'observation_set' ? 9007199254740993n : undefined
+        assert.strictEqual(link.version, version, link.kind)
+      }
+    })
+
+    test('a source named twice links once for each way it is named', () => {
+      const seen = { kind: 'note' as const, note_id: testId('c', 1), text_sha256: 'a'.repeat(64) }
+      const observation = testId('c', 2)
+      const base = examineIdentity()
+      const output = examineIdentity({
+        sources: [seen],
+        match_notes: [{ kind: 'alias', text: 'Same', sources: [seen] }],
+        markings: [
+          { observation_id: observation, text: ['A'] },
+          { observation_id: observation, text: ['B'] },
+        ],
+        relies_on: {
+          ...base.relies_on,
+          sources: [
+            ...base.relies_on.sources,
+            seen,
+            { kind: 'evidence_observation', evidence_observation_id: observation, revision: '1' },
+          ],
+        },
+      })
+      const named = proposalLinks(output)
+        .filter((link) => [seen.note_id, observation].includes(link.sourceId))
+        .map((link) => `${link.relation} ${link.kind}`)
+      assert.deepEqual(named.sort(), [
+        'cited note',
+        'marked evidence_observation',
+        'relied evidence_observation',
+        'relied note',
+      ])
+    })
   })
 })

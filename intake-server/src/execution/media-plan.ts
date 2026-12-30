@@ -2,7 +2,7 @@ import { decodeEffectsPlan, isEffectsVersion, type EffectsPlan } from './effects
 import { isRealServerVersion } from './effects/effects-version.ts'
 import { Digest } from '@invimport/contracts'
 import { canonical, strictJson } from '@invimport/contracts/json'
-import { sha256, verifyBytes } from '#/db/authority.ts'
+import { decodeStored, sha256, verifyBytes } from '#/digest.ts'
 import { CAPABILITY, EXECUTOR_BUILD, decodePlan, id, type StockPlan } from './plan.ts'
 
 export const MEDIA_EXECUTOR_BUILD = 'bench-media/1'
@@ -127,6 +127,10 @@ function validateAttachment(value: unknown, stockKeys: Set<string>): AttachmentO
 
 /** V1 is delegated byte-exact to its original decoder; no media fields are added to old plans. */
 export function decodeExecutablePlan(bytes: Buffer, expectedDigest: Buffer): ExecutablePlan {
+  return decodeStored(() => executablePlan(bytes, expectedDigest))
+}
+
+function executablePlan(bytes: Buffer, expectedDigest: Buffer): ExecutablePlan {
   verifyBytes(bytes, expectedDigest)
   const parsed = strictJson(bytes.toString('utf8'))
   if (
