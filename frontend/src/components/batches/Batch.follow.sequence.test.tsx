@@ -26,6 +26,7 @@ const STEPS = 40
 const RUN_MS = 2000
 /** Drawn more often, as their faults need several of them in a row. */
 const OFTEN = ['tick', 'start', 'answer', 'type', 'save', 'capture', 'review']
+const REPEAT = ['answer', 'start', 'answer', 'start', 'answer', 'start']
 
 installOperatorReviewTest()
 afterEach(() => sessionStorage.clear())
@@ -225,7 +226,8 @@ async function sequence(seed: number, seen: Record<string, number>) {
 
   const names = [...Object.keys(events), ...OFTEN, ...OFTEN]
   for (let step = 0; step < STEPS; step += 1) {
-    const name = pick(names)
+    // A start left unanswered is repeated too seldom otherwise.
+    const name = pick(unconfirmed ? [...names, ...REPEAT] : names)
     trace.push(name)
     try {
       await events[name]()
