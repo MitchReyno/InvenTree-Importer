@@ -1,4 +1,3 @@
-import { useEffect } from 'react'
 import { Small, Button, SegmentedControl } from '#/components/ui'
 import { ChoicePicker, Fieldset, Form, Input, Label, TextArea } from '#/forms'
 import { Controller, useForm } from 'react-hook-form'
@@ -16,7 +15,7 @@ import { QuantityField } from './QuantityField'
 import { AssignedLocationField } from './AssignedLocationField'
 import { ReferenceField } from './ReferenceField'
 import type { CaptureEdit } from '#/capture/types'
-import { useFieldEdit } from '#/capture/useFieldEdit'
+import { useFieldEdit, useInputReport } from '#/capture/useFieldEdit'
 import { useReportDirty } from '#/navigation/useReportDirty'
 import { useBatchCommands } from '#/context'
 
@@ -68,9 +67,11 @@ export function CaptureEditor({ batch, selected, frozen, onDirty, edit }: Editor
   })
   const dirty = draft.unsaved
   useReportDirty(dirty, onDirty)
-  useEffect(() => {
-    onDirty(dirty)
-  }, [dirty, onDirty])
+
+  const report = (entered: CaptureEditorValues) =>
+    onDirty(draft.differing(captureEditorFields(batch, selected, entered)).length > 0)
+
+  useInputReport(watch, report, dirty)
 
   return (
     <Form onSubmit={handleSubmit(() => draft.save(edit))}>

@@ -455,7 +455,11 @@ export function ReviewWorkspace({
           batch={batch}
           subjectId={editing}
           subjectDisabled={
-            busy || (stale && !typed) || batch.archived || drafts.hasOtherSources('subject')
+            busy ||
+            operatorReviewFailed ||
+            (stale && !typed) ||
+            batch.archived ||
+            drafts.hasOtherSources('subject')
           }
           attachmentDisabled={
             busy || stale || batch.archived || drafts.hasOtherSources('attachment')

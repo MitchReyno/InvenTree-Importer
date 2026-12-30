@@ -13,7 +13,7 @@ export const same = (left: unknown, right: unknown) =>
   hashKey([left ?? null]) === hashKey([right ?? null])
 
 /** An observation still in use: one replaced or removed takes no correction. */
-export function activeObservation(batch: Pick<Snapshot, 'evidence_observations'>, id: string) {
+export function activeObservation(batch: Snapshot, id: string) {
   return batch.evidence_observations.find((item) => item.id === id && item.status === 'active')
 }
 

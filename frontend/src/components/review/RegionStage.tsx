@@ -8,48 +8,22 @@ import { Button, HelpButton, PhotoBackdrop, Small, ratioStyle } from '#/componen
 import { Input, Label, Select } from '#/forms'
 import { useReportDirty } from '#/navigation/useReportDirty'
 import { regionLabel } from '#/operator/value-evidence'
-import { activeObservation } from '#/capture/replan'
 import type { CaptureEdit } from '#/capture/types'
-import { useFieldEdit } from '#/capture/useFieldEdit'
 
 type Evidence = MediaSnapshotDto['evidence'][number]
 type Box = { x: number; y: number; width: number; height: number }
 type Draft = Box & { observationId?: string; sourceWidth: number; sourceHeight: number }
 
-type Observations = CaptureSnapshotDto['evidence_observations']
-
 type Props = {
   batchId: string
   evidence: Evidence
   label: string
-  observations: Observations
+  observations: NonNullable<CaptureSnapshotDto['evidence_observations']>
   disabled: boolean
   save: CaptureEdit
   /** Reports an unsaved region draft to the navigation guard. */
   onDirtyChange?: (dirty: boolean) => void
 }
-
-type Pixels = Extract<Observations[number]['region'], { kind: 'pixels' }>
-
-const regionOf = (draft: Draft): Pixels => ({
-  kind: 'pixels',
-  x: draft.x,
-  y: draft.y,
-  width: draft.width,
-  height: draft.height,
-  source_width: draft.sourceWidth,
-  source_height: draft.sourceHeight,
-})
-
-const draftOf = (observationId: string, region: Pixels): Draft => ({
-  observationId,
-  x: region.x,
-  y: region.y,
-  width: region.width,
-  height: region.height,
-  sourceWidth: region.source_width,
-  sourceHeight: region.source_height,
-})
 
 /** The file's original version, whose pages its regions are drawn on. */
 function originalVersion(evidence: Evidence) {
@@ -107,45 +81,19 @@ export function RegionStage({
     moveable.current?.updateRect()
   }, [draft, surfaceWidth])
 
+  useReportDirty(draft !== null, onDirtyChange)
+
+  function changeDraft(next: Draft | null) {
+    setDraft(next)
+    onDirtyChange?.(next !== null)
+  }
+
   const page = version?.pages.find((value) => value.page === pageNumber) ?? version?.pages[0]
-  const editedId = draft?.observationId
-
-  const placed = (from: Observations[number]) => ({
-    region: { evidence_version_id: from.evidence_version_id, page: from.page ?? 1, ...from.region },
-  })
-
-  // A region being added is over nothing; one being adjusted leaves its reading as it is.
-  const edit = useFieldEdit({
-    batch: { evidence_observations: observations },
-    subject: editedId ?? (draft ? 'added' : undefined),
-    read(from) {
-      const now = editedId ? activeObservation(from, editedId) : undefined
-      return now ? placed(now) : editedId ? null : { region: null }
-    },
-    entered: {
-      region: draft && {
-        evidence_version_id: version?.id,
-        page: page?.page,
-        ...regionOf(draft),
-      },
-    },
-    change: () => ({
-      kind: 'observation',
-      ...(editedId ? { observation_id: editedId } : {}),
-      evidence_version_id: version!.id,
-      page: page!.page,
-      region: regionOf(draft!),
-    }),
-  })
-  const { unsaved } = edit
-  useReportDirty(unsaved, onDirtyChange)
-  useEffect(() => {
-    onDirtyChange?.(unsaved)
-  }, [unsaved, onDirtyChange])
-
   if (!version || !page) {
     return null
   }
+  const versionId = version.id
+  const shownPage = page.page
   const regions = observations.filter(
     (item) =>
       item.status === 'active' &&
@@ -160,15 +108,29 @@ export function RegionStage({
   const scale = (sourceWidth: number) => (surfaceWidth ? surfaceWidth / sourceWidth : 0)
 
   async function submit() {
-    if (!unsaved || outside) {
+    if (!draft || outside) {
       return
     }
     setSaving(true)
     try {
       // The batch edit resolves false when the save was refused or not confirmed.
-      const saved = await edit.save(save)
+      const saved = await save({
+        kind: 'observation',
+        ...(draft.observationId ? { observation_id: draft.observationId } : {}),
+        evidence_version_id: versionId,
+        page: shownPage,
+        region: {
+          kind: 'pixels',
+          x: draft.x,
+          y: draft.y,
+          width: draft.width,
+          height: draft.height,
+          source_width: draft.sourceWidth,
+          source_height: draft.sourceHeight,
+        },
+      })
       if (saved !== false) {
-        setDraft(null)
+        changeDraft(null)
       }
     } finally {
       setSaving(false)
@@ -279,7 +241,7 @@ export function RegionStage({
                 }
               }}
               onDrag={(event) =>
-                setDraft({
+                changeDraft({
                   ...draft,
                   x: clamp(Math.round(event.left / draftScale), draft.sourceWidth - draft.width),
                   y: clamp(Math.round(event.top / draftScale), draft.sourceHeight - draft.height),
@@ -295,7 +257,7 @@ export function RegionStage({
                   Math.round(start.y + event.drag.beforeTranslate[1] / draftScale),
                   draft.sourceHeight - 1,
                 )
-                setDraft({
+                changeDraft({
                   ...draft,
                   x,
                   y,
@@ -323,7 +285,16 @@ export function RegionStage({
               aria-pressed={draft?.observationId === item.id}
               aria-label={`Adjust ${nameOf(item, index)}`}
               onClick={() =>
-                item.region.kind === 'pixels' && setDraft(draftOf(item.id, item.region))
+                item.region.kind === 'pixels' &&
+                changeDraft({
+                  observationId: item.id,
+                  x: item.region.x,
+                  y: item.region.y,
+                  width: item.region.width,
+                  height: item.region.height,
+                  sourceWidth: item.region.source_width,
+                  sourceHeight: item.region.source_height,
+                })
               }
             >
               {index + 1} · {nameOf(item, index)}
@@ -335,7 +306,7 @@ export function RegionStage({
           variant="ghost"
           disabled={locked || draft !== null}
           onClick={() =>
-            setDraft({
+            changeDraft({
               x: Math.round(page.width / 4),
               y: Math.round(page.height / 4),
               width: Math.round(page.width / 2),
@@ -359,7 +330,7 @@ export function RegionStage({
                 value={draft[key]}
                 disabled={locked}
                 onChange={(event) =>
-                  setDraft({ ...draft, [key]: Math.max(0, Number(event.target.value) || 0) })
+                  changeDraft({ ...draft, [key]: Math.max(0, Number(event.target.value) || 0) })
                 }
               />
             </Label>
@@ -377,12 +348,12 @@ export function RegionStage({
             <Button
               size="sm"
               variant="primary"
-              disabled={locked || outside || !unsaved}
+              disabled={locked || outside}
               onClick={() => void submit()}
             >
               Save region
             </Button>{' '}
-            <Button size="sm" variant="ghost" disabled={saving} onClick={() => setDraft(null)}>
+            <Button size="sm" variant="ghost" disabled={saving} onClick={() => changeDraft(null)}>
               Discard
             </Button>
           </span>

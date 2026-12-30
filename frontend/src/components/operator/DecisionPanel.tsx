@@ -527,9 +527,8 @@ export function DecisionPanel({
       )}
       {excluding && !lot.excluded && (
         <ExcludeForm
-          batch={batch}
           lot={lot}
-          disabled={typedDisabled || drafts.hasOtherSources('exclude')}
+          disabled={disabled || drafts.hasOtherSources('exclude')}
           edit={edit}
           onDone={() => setExcluding(false)}
           onDirtyChange={drafts.forSource('exclude')}

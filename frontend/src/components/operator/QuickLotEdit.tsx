@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Controller, useForm } from 'react-hook-form'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { Small, Button } from '#/components/ui'
@@ -6,7 +6,7 @@ import { ChoicePicker, Fieldset, Form, Input, Label, Select } from '#/forms'
 import { useReportDirty } from '#/navigation/useReportDirty'
 import { reportDirty, type DirtyReport, type UnsavedChange } from '#/navigation/unsaved-changes'
 import type { CaptureEdit } from '#/capture/types'
-import { useFieldEdit } from '#/capture/useFieldEdit'
+import { useFieldEdit, useInputReport } from '#/capture/useFieldEdit'
 
 type Lot = CaptureSnapshotDto['lots'][number]
 type Mode = 'inherit' | 'set' | 'unknown' | 'clear' | 'unset'
@@ -125,24 +125,23 @@ export function QuickLotEdit({ batch, lot, disabled, edit, onDirtyChange }: Prop
     }
   })
 
-  // Each changed field is named by lot, and dropped with the whole editor's discard.
-  const fields = isSubmitting ? '' : draft.changed.join()
-  const changes = useMemo<UnsavedChange[]>(
-    () =>
-      fields
-        .split(',')
-        .filter(Boolean)
-        .map((field) => ({ label: `${lot.label} · ${field}`, discard })),
-    [fields, lot.label, discard],
-  )
+  /** Each changed field is named by lot, and dropped with the whole editor's discard. */
+  const named = (fields: string[]): UnsavedChange[] =>
+    saving.current ? [] : fields.map((field) => ({ label: `${lot.label} · ${field}`, discard }))
+
   const unsaved = draft.unsaved || isSubmitting
-  useReportDirty(unsaved, onDirtyChange, changes)
-  useEffect(() => {
-    reportDirty(onDirtyChange, unsaved, changes)
-  }, [onDirtyChange, unsaved, changes])
+  useReportDirty(unsaved, onDirtyChange, named(draft.changed))
+
+  const report = (entered: Values) => {
+    const fields = draft.differing(fieldsOf(entered))
+    reportDirty(onDirtyChange, fields.length > 0 || saving.current, named(fields))
+  }
+
+  useInputReport(watch, report, unsaved, isSubmitting)
 
   async function save() {
     saving.current = true
+    reportDirty(onDirtyChange, true, [])
     try {
       await draft.save(edit)
     } finally {

@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { FieldValues, UseFormWatch } from 'react-hook-form'
 import type { CaptureEditDto } from '@invimport/contracts'
 import { same, useReplan, type Replaced } from './replan'
 import type { CaptureEdit, Snapshot } from './types'
@@ -13,21 +14,14 @@ const NAMES: Record<string, string> = {
   choice: 'Part choice',
 }
 
-interface FieldEdit<K extends keyof Snapshot> {
-  batch: Pick<Snapshot, K>
-  /** What is edited, where one form edits several in turn. */
-  subject?: string
+interface FieldEdit {
+  batch: Snapshot
   /** The fields as saved in a batch; null when what is edited isn't in it. */
-  read: (batch: Pick<Snapshot, K>) => EditFields | null
+  read: (batch: Snapshot) => EditFields | null
   /** The same fields as the form would save them now. */
   entered: EditFields
   /** The edit of just the fields named, on `batch`. */
-  change: (batch: Pick<Snapshot, K>, names: readonly string[]) => CaptureEditDto['change']
-}
-
-interface Over {
-  subject: string | undefined
-  fields: EditFields
+  change: (batch: Snapshot, names: readonly string[]) => CaptureEditDto['change']
 }
 
 /**
@@ -35,21 +29,15 @@ interface Over {
  * whether there is anything to save, what is sent, and what must be as the operator saw it. The
  * server takes each field a change names as a correction, so no other is ever named.
  */
-export function useFieldEdit<K extends keyof Snapshot>({
-  batch,
-  subject,
-  read,
-  entered,
-  change,
-}: FieldEdit<K>) {
+export function useFieldEdit({ batch, read, entered, change }: FieldEdit) {
   // The values the draft is over: those the form opened on, or last saved.
-  const [over, setOver] = useState<Over>(() => ({ subject, fields: read(batch) ?? {} }))
-  let before = over.fields
-  if (over.subject !== subject) {
-    before = read(batch) ?? {}
-    setOver({ subject, fields: before })
-  }
-  const changed = Object.keys(entered).filter((name) => !same(entered[name], before[name]))
+  const [before, setBefore] = useState<EditFields>(() => read(batch) ?? {})
+
+  /** The fields that would be saved differently, for what is entered or is just being entered. */
+  const differing = (fields: EditFields) =>
+    Object.keys(fields).filter((name) => !same(fields[name], before[name]))
+
+  const changed = differing(entered)
   const unsaved = changed.length > 0
   const replan = useReplan(unsaved)
 
@@ -71,10 +59,33 @@ export function useFieldEdit<K extends keyof Snapshot>({
       ),
     )
     if (saved !== false) {
-      setOver({ subject, fields: entered })
+      setBefore(entered)
     }
     return saved
   }
 
-  return { changed, unsaved, save }
+  return { changed, differing, unsaved, save }
+}
+
+/**
+ * Tells `report` the values as each input event sets them, so leaving right after one is guarded,
+ * and again once a save has settled what is unsaved.
+ */
+export function useInputReport<T extends FieldValues>(
+  watch: UseFormWatch<T>,
+  report: (entered: T) => void,
+  ...settled: boolean[]
+) {
+  const latest = useRef(report)
+  useLayoutEffect(() => {
+    latest.current = report
+  })
+  useEffect(() => {
+    const input = watch((entered) => latest.current(entered as T))
+    return () => input.unsubscribe()
+  }, [watch])
+  const state = settled.join()
+  useEffect(() => {
+    latest.current(watch())
+  }, [watch, state])
 }

@@ -110,10 +110,10 @@ test.each([
   }
 })
 
-test('an exclusion typed before another client saved is sent again on their batch', async () => {
+test('an exclusion changed after another client saved first is sent as a new save', async () => {
   let current = batch
   // Any other revision is refused before anything is applied (`capture/capture.service.ts`).
-  const { sent, type, exclude } = await openExclusion(
+  const { sent, reason, type, exclude } = await openExclusion(
     async (_id, edit) => {
       if (edit.expected_revision !== current.revision) {
         throw new IntakeRequestError(412, 'revision_conflict')
@@ -125,11 +125,16 @@ test('an exclusion typed before another client saved is sent again on their batc
   await type('Damaged')
   current = { ...batch, revision: String(BigInt(batch.revision) + 1n) }
   await exclude()
+  expect(await screen.findByText(/Another client saved first/)).toBeVisible()
+
+  // The draft keeps the revision it was opened on, so the server refuses it again as a conflict.
+  await type(' leads')
+  await exclude()
   await waitFor(() => expect(sent).toHaveBeenCalledTimes(2))
-  const [[, refused, first], [, taken, second]] = sent.mock.calls
-  expect(taken).toEqual({ ...refused, expected_revision: current.revision })
-  expect(second).not.toBe(first)
-  expect(screen.queryByText(/Another client saved first/)).toBeNull()
+  expect(sent.mock.calls[1][2]).not.toBe(sent.mock.calls[0][2])
+  expect(await screen.findByText(/Another client saved first/)).toBeVisible()
+  expect(screen.queryByText(/An earlier save is unconfirmed/)).toBeNull()
+  expect(reason).toHaveValue('Damaged leads')
 })
 
 const theirQuantity = (page: ReturnType<typeof mountFollowed>, value: string) =>
@@ -233,6 +238,20 @@ test('Review stays locked when its operator review can’t be read, though the b
   await waitFor(() => expect(quantity).toBeDisabled())
   await page.readAgain('operator-review')
   await waitFor(() => expect(quantity).toBeEnabled())
+})
+
+test('the lot editor is locked too while the operator review can’t be read', async () => {
+  const page = mountFollowed(`review/lots/${a}`)
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('button', { name: 'Edit lot details' }))
+  const label = await screen.findByLabelText('Lot label')
+  await user.type(label, '!')
+  vi.mocked(page.operator.read).mockRejectedValueOnce(new IntakeRequestError(500, 'internal_error'))
+  await page.readAgain('operator-review')
+  await waitFor(() => expect(label).toBeDisabled())
+  await page.readAgain('operator-review')
+  await waitFor(() => expect(label).toBeEnabled())
+  expect(label).toHaveValue('Packet A!')
 })
 
 test('a value typed for a lot split since is kept, and says the lot is gone', async () => {

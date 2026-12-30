@@ -124,7 +124,7 @@ The system SHALL record each agent-created observation, lot, observation link an
 
 ### Requirement: Human edits take precedence
 
-A lot SHALL be marked as edited by the operator once they change its label, observations, Part, quantity or context, or merge, split or retire it. An observation SHALL be marked as edited once the operator moves, adjusts or creates its region. The lead session MUST NOT change, relink or retire an edited lot or observation. It MAY propose adding observations to an edited lot only as a suggestion that the operator accepts. A form SHALL offer a save, and send a field, only when what would be saved of it differs from what the form was opened on or last saved.
+A lot SHALL be marked as edited by the operator once they change its label, observations, Part, quantity or context, or merge, split or retire it. An observation SHALL be marked as edited once the operator moves, adjusts or creates its region. The lead session MUST NOT change, relink or retire an edited lot or observation. It MAY propose adding observations to an edited lot only as a suggestion that the operator accepts. The lot and Part forms SHALL offer a save, and send a field, only when what would be saved of it differs from what the form was opened on or last saved.
 
 #### Scenario: Operator split is kept
 
