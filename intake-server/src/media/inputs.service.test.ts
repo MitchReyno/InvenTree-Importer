@@ -12,6 +12,7 @@ import {
 import { croppedFrom, originalVersion } from '#test/support/media-inputs.ts'
 import { MediaInputUnavailableError } from './input-errors.ts'
 import {
+  assessMediaInputs,
   BATCH_MEDIA_SCOPE,
   decodeMediaInputs,
   readBatchMediaInputResult,
@@ -119,6 +120,22 @@ describe('inputs.service', () => {
       unavailable('not_ready')(refusal(() => scopeMediaInputs(snapshot({ evidence }), [LOT]))),
     )
     assert.deepEqual(versionsOf(snapshot({ evidence }), BATCH_MEDIA_SCOPE), [testId('6', 2)])
+  })
+
+  test('evidence still preparing counts towards the limit, which is told first', () => {
+    const linked = { linked_subject_ids: [LOT] }
+    const evidence = [
+      waiting(1, linked),
+      ...Array.from({ length: MEDIA_INPUT_MAX_VERSIONS }, (_, index) =>
+        decodedPhoto(index + 2, linked),
+      ),
+    ]
+    const media = snapshot({ evidence, groups: [] })
+
+    const { preparing, overLimit } = assessMediaInputs(media, [LOT])
+
+    assert.deepEqual([preparing, overLimit], [true, true])
+    assert.isTrue(unavailable('capacity')(refusal(() => scopeMediaInputs(media, [LOT]))))
   })
 
   test('a linked PDF too long to preview holds no lot up, and the lead is not given it', () => {
