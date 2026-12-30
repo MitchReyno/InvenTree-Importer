@@ -158,19 +158,16 @@ describe('start-fresh-eligibility.service', () => {
   test('a lot its next claim would fail for its size may not start again', async () => {
     const longest = await longestAlone()
     // Finished by a session that then failed, never finished by one, and never taken by one.
-    for (const ended of ['finished', 'failed', undefined]) {
+    for (const ended of ['finished', 'failed', undefined] as const) {
       const photos = notedPhotos(FIRST.lot, 10, longest)
-      const { claim, eligibility, failUnclaimed, find, job } = world({ cap: 1, batch: { photos } })
+      const { claim, eligibility, failSession, failUnclaimed, states } = world({
+        cap: 1,
+        batch: { photos },
+      })
       if (ended) {
         await claim()
-        const { current_attempt_id: attempt_id } = job(FIRST.job)!
-        Object.assign(find('processing_attempt_lot', { attempt_id })[0]!, {
-          state: ended,
-          ended_at: 'now',
-        })
-        find('agent_session', { attempt_id })[0]!.session_state = 'failed'
-        find('processing_attempt', { id: attempt_id })[0]!.state = 'failed'
-        job(FIRST.job)!.state = ended === 'finished' ? 'ready' : 'failed'
+        await failSession(FIRST.job, ended)
+        assert.strictEqual(states()[0], ended === 'finished' ? 'ready' : 'failed')
       } else {
         failUnclaimed()
       }

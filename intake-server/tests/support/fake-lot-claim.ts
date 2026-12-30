@@ -17,6 +17,7 @@ import { MAX_PROCESSING_INPUT_BYTES } from '#/processing/limits.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { sha256 } from '#/digest.ts'
 import { matchResult, UNBOUND } from './match-results.ts'
+import { settleFailedGroup } from '#/processing/lot-work.service.ts'
 import { outcomeState, outcomeWaits } from '#/processing/match/settle.service.ts'
 import {
   decisionModes,
@@ -572,12 +573,31 @@ export function fakeLotClaim({
     })
   }
   const states = () => LOTS.map(({ job }) => work.job(job)!.state)
+  /**
+   * The session of a lot claimed alone fails, and recovery ends its part: Done if it had finished
+   * the lot, or Failed as the second session in a row that hadn't.
+   */
+  const failSession = async (job_id: string, ended: 'finished' | 'failed') => {
+    const { current_attempt_id: attempt_id, subject_id } = work.job(job_id)!
+    work.find('agent_session', { attempt_id })[0]!.session_state = 'failed'
+    work.find('processing_attempt', { id: attempt_id })[0]!.state = 'failed'
+    work.job(job_id)!.state = 'failed'
+    if (ended === 'finished') {
+      work.finished.add(subject_id)
+    } else {
+      work.failedBefore.add(job_id)
+    }
+
+    await settleFailedGroup(await work.pool.connect(), config, String(attempt_id))
+  }
+
   return {
     ...work,
     claim,
     conclude,
     config,
     examine,
+    failSession,
     groups,
     identifying,
     sealUnder,

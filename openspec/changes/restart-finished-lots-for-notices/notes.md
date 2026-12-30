@@ -162,3 +162,8 @@
 - The kept-lot text left out the retry limit: a lot whose group before failed too stays Failed.
 - Two unit tests failed a session without failing its attempt, which a real failure does together. Both now fail both (search: `git grep -n "session_state = 'failed'" -- intake-server/src/processing`).
 - A test comment still said Start fresh refuses work of an earlier outcome.
+
+**Round 13 (`6e6c4846d`):** clean, with two points of round 12's kinds, both Introduced and fixed.
+
+- DA-5's exception for the retry now says that only an earlier group that failed without finishing the lot counts.
+- The same two unit tests still set a failure's result by hand. They now run `settleFailedGroup` itself (`failSession` in the fake), so the state is what recovery leaves.
