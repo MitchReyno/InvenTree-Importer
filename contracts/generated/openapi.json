@@ -706,17 +706,6 @@
       }
     },
     "/api/v1/batches/{id}": {
-      "parameters": [
-        {
-          "name": "id",
-          "in": "path",
-          "required": true,
-          "schema": {
-            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
-            "type": "string"
-          }
-        }
-      ],
       "get": {
         "x-intake-client": {
           "timeoutMs": 10000,
@@ -744,9 +733,7 @@
             }
           }
         }
-      }
-    },
-    "/api/v1/batches/{id}/edits": {
+      },
       "parameters": [
         {
           "name": "id",
@@ -757,7 +744,9 @@
             "type": "string"
           }
         }
-      ],
+      ]
+    },
+    "/api/v1/batches/{id}/edits": {
       "post": {
         "x-intake-client": {
           "timeoutMs": 10000,
@@ -845,9 +834,7 @@
             }
           }
         }
-      }
-    },
-    "/api/v1/batches/{id}/field-answers": {
+      },
       "parameters": [
         {
           "name": "id",
@@ -858,7 +845,9 @@
             "type": "string"
           }
         }
-      ],
+      ]
+    },
+    "/api/v1/batches/{id}/field-answers": {
       "post": {
         "x-intake-client": {
           "timeoutMs": 10000,
@@ -946,9 +935,7 @@
             }
           }
         }
-      }
-    },
-    "/api/v1/batches/{id}/observations": {
+      },
       "parameters": [
         {
           "name": "id",
@@ -959,7 +946,9 @@
             "type": "string"
           }
         }
-      ],
+      ]
+    },
+    "/api/v1/batches/{id}/observations": {
       "post": {
         "x-intake-client": {
           "timeoutMs": 10000,
@@ -1047,29 +1036,20 @@
             }
           }
         }
-      }
+      },
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+            "type": "string"
+          }
+        }
+      ]
     },
     "/api/v1/batches/{id}/catalogue/{model}": {
-      "parameters": [
-        {
-          "name": "id",
-          "in": "path",
-          "required": true,
-          "schema": {
-            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
-            "type": "string"
-          }
-        },
-        {
-          "name": "model",
-          "in": "path",
-          "required": true,
-          "schema": {
-            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
-            "type": "string"
-          }
-        }
-      ],
       "get": {
         "x-intake-client": {
           "timeoutMs": 10000,
@@ -1110,29 +1090,41 @@
             }
           }
         ]
-      }
+      },
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+            "type": "string"
+          }
+        },
+        {
+          "name": "model",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "anyOf": [
+              {
+                "const": "location",
+                "type": "string"
+              },
+              {
+                "const": "supplier",
+                "type": "string"
+              },
+              {
+                "const": "category",
+                "type": "string"
+              }
+            ]
+          }
+        }
+      ]
     },
     "/api/v1/batches/{id}/catalogue/{model}/candidates": {
-      "parameters": [
-        {
-          "name": "id",
-          "in": "path",
-          "required": true,
-          "schema": {
-            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
-            "type": "string"
-          }
-        },
-        {
-          "name": "model",
-          "in": "path",
-          "required": true,
-          "schema": {
-            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
-            "type": "string"
-          }
-        }
-      ],
       "get": {
         "x-intake-client": {
           "timeoutMs": 20000,
@@ -1160,20 +1152,41 @@
             }
           }
         }
-      }
-    },
-    "/api/v1/catalogue/{model}": {
+      },
       "parameters": [
         {
-          "name": "model",
+          "name": "id",
           "in": "path",
           "required": true,
           "schema": {
             "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
             "type": "string"
           }
+        },
+        {
+          "name": "model",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "anyOf": [
+              {
+                "const": "location",
+                "type": "string"
+              },
+              {
+                "const": "supplier",
+                "type": "string"
+              },
+              {
+                "const": "category",
+                "type": "string"
+              }
+            ]
+          }
         }
-      ],
+      ]
+    },
+    "/api/v1/catalogue/{model}": {
       "get": {
         "x-intake-client": {
           "timeoutMs": 10000,
@@ -1214,20 +1227,32 @@
             }
           }
         ]
-      }
-    },
-    "/api/v1/catalogue/{model}/candidates": {
+      },
       "parameters": [
         {
           "name": "model",
           "in": "path",
           "required": true,
           "schema": {
-            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
-            "type": "string"
+            "anyOf": [
+              {
+                "const": "location",
+                "type": "string"
+              },
+              {
+                "const": "supplier",
+                "type": "string"
+              },
+              {
+                "const": "category",
+                "type": "string"
+              }
+            ]
           }
         }
-      ],
+      ]
+    },
+    "/api/v1/catalogue/{model}/candidates": {
       "get": {
         "x-intake-client": {
           "timeoutMs": 20000,
@@ -1255,7 +1280,30 @@
             }
           }
         }
-      }
+      },
+      "parameters": [
+        {
+          "name": "model",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "anyOf": [
+              {
+                "const": "location",
+                "type": "string"
+              },
+              {
+                "const": "supplier",
+                "type": "string"
+              },
+              {
+                "const": "category",
+                "type": "string"
+              }
+            ]
+          }
+        }
+      ]
     },
     "/api/v1/batch-defaults": {
       "get": {
@@ -2163,26 +2211,7 @@
               }
             }
           }
-        },
-        "parameters": [
-          {
-            "name": "provider",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "anyOf": [
-                {
-                  "const": "claude",
-                  "type": "string"
-                },
-                {
-                  "const": "codex",
-                  "type": "string"
-                }
-              ]
-            }
-          }
-        ]
+        }
       },
       "parameters": [
         {
@@ -2190,8 +2219,16 @@
           "in": "path",
           "required": true,
           "schema": {
-            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
-            "type": "string"
+            "anyOf": [
+              {
+                "const": "claude",
+                "type": "string"
+              },
+              {
+                "const": "codex",
+                "type": "string"
+              }
+            ]
           }
         }
       ]
@@ -3739,6 +3776,15 @@
               "pattern": "^[A-Za-z0-9_-]+(?![\\s\\S])",
               "type": "string"
             }
+          },
+          {
+            "name": "attempt_id",
+            "in": "query",
+            "description": "Only this session of the job; all of its sessions without it.",
+            "schema": {
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+              "type": "string"
+            }
           }
         ]
       },
@@ -5181,7 +5227,8 @@
           "in": "path",
           "required": true,
           "schema": {
-            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+            "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+            "format": "int64",
             "type": "string"
           }
         }
@@ -5339,8 +5386,32 @@
           "in": "path",
           "required": true,
           "schema": {
-            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
-            "type": "string"
+            "anyOf": [
+              {
+                "const": "mpn",
+                "type": "string"
+              },
+              {
+                "const": "manufacturer",
+                "type": "string"
+              },
+              {
+                "const": "quantity",
+                "type": "string"
+              },
+              {
+                "const": "packaging",
+                "type": "string"
+              },
+              {
+                "const": "date_code",
+                "type": "string"
+              },
+              {
+                "const": "condition",
+                "type": "string"
+              }
+            ]
           }
         },
         {
@@ -5368,6 +5439,48 @@
       ]
     },
     "/api/v1/batches/{batchId}/processing/images/{proposalId}/crops/{index}/{size}": {
+      "parameters": [
+        {
+          "name": "batchId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+            "type": "string"
+          }
+        },
+        {
+          "name": "proposalId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+            "type": "string"
+          }
+        },
+        {
+          "name": "index",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10
+          }
+        },
+        {
+          "name": "size",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "enum": [
+              "view",
+              "thumb"
+            ]
+          }
+        }
+      ],
       "get": {
         "x-intake-browser-resource": true,
         "description": "The app's rendering of an Images proposal's crop recipe (size view or thumb, index 1 to 10); use a browser resource URL.",
@@ -5404,49 +5517,7 @@
             }
           }
         }
-      },
-      "parameters": [
-        {
-          "name": "batchId",
-          "in": "path",
-          "required": true,
-          "schema": {
-            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
-            "type": "string"
-          }
-        },
-        {
-          "name": "proposalId",
-          "in": "path",
-          "required": true,
-          "schema": {
-            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
-            "type": "string"
-          }
-        },
-        {
-          "name": "index",
-          "in": "path",
-          "required": true,
-          "schema": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 5
-          }
-        },
-        {
-          "name": "size",
-          "in": "path",
-          "required": true,
-          "schema": {
-            "type": "string",
-            "enum": [
-              "view",
-              "thumb"
-            ]
-          }
-        }
-      ]
+      }
     },
     "/api/v1/batches/{batchId}/media/observations/{resourceId}/crop": {
       "get": {
@@ -6808,26 +6879,6 @@
       ]
     },
     "/api/v1/batches/{id}/records/existing/parts/{part_pk}": {
-      "parameters": [
-        {
-          "name": "id",
-          "in": "path",
-          "required": true,
-          "schema": {
-            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
-            "type": "string"
-          }
-        },
-        {
-          "name": "part_pk",
-          "in": "path",
-          "required": true,
-          "schema": {
-            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
-            "type": "string"
-          }
-        }
-      ],
       "get": {
         "x-intake-client": {
           "timeoutMs": 20000,
@@ -6855,7 +6906,28 @@
             }
           }
         }
-      }
+      },
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+            "type": "string"
+          }
+        },
+        {
+          "name": "part_pk",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+            "format": "int64",
+            "type": "string"
+          }
+        }
+      ]
     },
     "/api/v1/batches/{id}/issue-dispositions": {
       "post": {
