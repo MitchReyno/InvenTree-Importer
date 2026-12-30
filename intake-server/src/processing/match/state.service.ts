@@ -1,5 +1,5 @@
 import type { PoolClient } from 'pg'
-import { canonicalRecord, strictJson } from '@invimport/contracts/json'
+import { DecodeError, canonicalRecord, strictJson } from '@invimport/contracts/json'
 import {
   validate,
   type MatchBindingDto,
@@ -297,7 +297,7 @@ export function decodeRequest(bytes: Buffer): MatchRequest {
     typeof value.reason !== 'string' ||
     !REQUEST_REASONS.includes(value.reason)
   ) {
-    throw new Error('match_request_corrupt')
+    throw new DecodeError('match_request_corrupt')
   }
   validate('MatchIdentity', value.identity)
   for (const key of [...value.keys, ...(value.core_keys ?? [])]) {
@@ -325,7 +325,7 @@ export async function currentOutcome(client: PoolClient, row: MatchRow) {
     return undefined
   }
   if (!sha256(latest.outcomeBytes).equals(latest.outcomeDigest)) {
-    throw new Error('match_outcome_corrupt')
+    throw new DecodeError('match_outcome_corrupt')
   }
   const value: unknown = strictJson(latest.outcomeBytes.toString('utf8'))
   validate('MatchOutcome', value)
@@ -350,7 +350,7 @@ export async function latestOutcome(client: PoolClient, lotId: string) {
     return undefined
   }
   if (!sha256(latest.outcomeBytes).equals(latest.outcomeDigest)) {
-    throw new Error('match_outcome_corrupt')
+    throw new DecodeError('match_outcome_corrupt')
   }
   const value: unknown = strictJson(latest.outcomeBytes.toString('utf8'))
   validate('MatchOutcome', value)

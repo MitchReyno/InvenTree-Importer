@@ -1,3 +1,4 @@
+import { DecodeError } from '@invimport/contracts/json'
 import { prepareMediaTransaction } from './transaction.ts'
 import type { PoolClient } from 'pg'
 import { captureInTransaction } from '#/capture/capture.service.ts'
@@ -103,12 +104,12 @@ export async function requireApprovedMediaPins(
 ) {
   const result = await selectApprovalPinVersions(client, approvalId)
   if (result.rows.length !== plan.evidence.length) {
-    throw new Error('approved_media_pin_missing')
+    throw new DecodeError('approved_media_pin_missing')
   }
   for (const expected of plan.evidence) {
     const retained = result.rows.find((version) => version.id === expected.versionId)
     if (!retained || !versionMatches(expected, retained)) {
-      throw new Error('approved_media_pin_changed')
+      throw new DecodeError('approved_media_pin_changed')
     }
   }
 }

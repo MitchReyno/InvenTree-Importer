@@ -1,4 +1,5 @@
 import { Type, type Static, type TProperties } from '@sinclair/typebox'
+import { DecodeError } from './json.ts'
 import { copyValidationIssues, listableInFull } from './validation-issues.ts'
 import { sharedValidationSchemas } from './validation-schemas.ts'
 export type { ValidationIssue } from './validation-issues.ts'
@@ -453,7 +454,7 @@ function listingValidatorFor(name: ContractName) {
 
 export function validate(name: keyof typeof schemas, value: unknown): void {
   if (!conforms(name, value)) {
-    throw new Error('invalid_contract')
+    throw new DecodeError('invalid_contract')
   }
 }
 

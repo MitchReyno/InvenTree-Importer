@@ -10,7 +10,7 @@ import { cancellationVersion } from './cancellation.service.ts'
 import { stockIndexBytes } from './effects/effects-output.service.ts'
 import { supportedStates } from './effects/effects-state.service.ts'
 import { retainSupportedIndex, requireSupportedIndex } from './effects/effects-index.service.ts'
-import { canonical as canonicalStock } from '@invimport/contracts/json'
+import { canonical as canonicalStock, DecodeError } from '@invimport/contracts/json'
 import { randomUUID } from 'node:crypto'
 import type { PoolClient, Pool } from 'pg'
 import { canonical } from '@invimport/contracts/json'
@@ -245,11 +245,11 @@ export async function loadRun(client: Pool | PoolClient, runId: string): Promise
     row.original_key !== plan.originalSourceKey ||
     row.deployment_id !== plan.deploymentId
   ) {
-    throw new Error('command_authority_mismatch')
+    throw new DecodeError('command_authority_mismatch')
   }
   const operations = await selectRunOperations(client, runId)
   if (operations.length !== plan.operations.length) {
-    throw new Error('operation_authority_missing')
+    throw new DecodeError('operation_authority_missing')
   }
   for (const operation of plan.operations) {
     const stored = operations.find((value) => value.operation_key === operation.operationKey)
@@ -259,11 +259,11 @@ export async function loadRun(client: Pool | PoolClient, runId: string): Promise
       stored.original_key !== plan.originalSourceKey ||
       stored.target_id !== plan.targetId
     ) {
-      throw new Error('operation_binding_mismatch')
+      throw new DecodeError('operation_binding_mismatch')
     }
     verifyBytes(stored.request_bytes, stored.request_digest)
     if (!stored.request_bytes.equals(stockIndexBytes(operation, stockBytes, canonicalStock))) {
-      throw new Error('operation_bytes_mismatch')
+      throw new DecodeError('operation_bytes_mismatch')
     }
   }
   if (isEffectsPlan(plan)) {

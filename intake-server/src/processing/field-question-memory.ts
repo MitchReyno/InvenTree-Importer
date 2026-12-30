@@ -12,10 +12,13 @@ export const FIELD_QUESTION_COUNT_MS = 10 * 60_000
  * read under one stream head stands until that head moves.
  */
 export function fieldQuestionMemory() {
-  const counts = new Map<string, { head: string; count: number; at: number }>()
+  const counts = new Map<string, { head: string; count: number | undefined; at: number }>()
 
   return {
-    /** The batch's count under this head, and whether it is old enough to work out again. */
+    /**
+     * The batch's count under this head, undefined when its records couldn't be read, and whether
+     * it is old enough to work out again.
+     */
     recall(batchId: string, head: string) {
       const known = counts.get(batchId)
       if (known?.head !== head) {
@@ -24,8 +27,8 @@ export function fieldQuestionMemory() {
       return { count: known.count, due: clock.now() - known.at >= FIELD_QUESTION_COUNT_MS }
     },
 
-    /** Keeps the count worked out in a snapshot that read the stream at this head. */
-    record(batchId: string, head: string, count: number) {
+    /** Keeps what a snapshot that read the stream at this head worked out. */
+    record(batchId: string, head: string, count: number | undefined) {
       counts.set(batchId, { head, count, at: clock.now() })
     },
   }

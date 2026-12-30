@@ -1,6 +1,6 @@
 import type { Pool, PoolClient } from 'pg'
 import { strictJson } from '@invimport/contracts/json'
-import { verifyBytes } from '#/db/authority.ts'
+import { decodeStored, verifyBytes } from '#/digest.ts'
 import { responsePk } from '#/execution/response.ts'
 import { recordRow } from './answer-facts.service.ts'
 import type { EffectsPlan } from './effects-plan.ts'
@@ -65,10 +65,13 @@ function itemLocation(reply: Reply | undefined, pk: string) {
   if (!reply?.responseBytes || !reply.responseDigest) {
     return null
   }
-  verifyBytes(reply.responseBytes, reply.responseDigest)
-  const parsed = strictJson(reply.responseBytes.toString('utf8'))
-  // A `/4` or `/5` create answers a list of one (`replyRules`).
-  const row = Array.isArray(parsed) ? parsed[0] : recordRow(reply.responseBytes, pk)
-  const location = (row as Record<string, unknown> | null | undefined)?.location ?? null
-  return location === null ? null : responsePk(location)
+  const { responseBytes, responseDigest } = reply
+  return decodeStored(() => {
+    verifyBytes(responseBytes, responseDigest)
+    const parsed = strictJson(responseBytes.toString('utf8'))
+    // A `/4` or `/5` create answers a list of one (`replyRules`).
+    const row = Array.isArray(parsed) ? parsed[0] : recordRow(responseBytes, pk)
+    const location = (row as Record<string, unknown> | null | undefined)?.location ?? null
+    return location === null ? null : responsePk(location)
+  })
 }
