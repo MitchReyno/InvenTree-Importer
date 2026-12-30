@@ -317,14 +317,18 @@ function response(intentId: string, { status, body }: { status: number; body: un
   }
 }
 
+type SourceLooksValues = [
+  targetId: unknown,
+  originalKey: unknown,
+  statuses: number[],
+  pks: string[] | null,
+]
+
 /**
  * `selectSourceLooks`: the reads and checks of single records by a source's runs, oldest first. The
  * reads its provenance files' pass keeps are left to the PostgreSQL test.
  */
-function sourceLooks(
-  tables: Tables,
-  [targetId, originalKey, statuses, pks]: [unknown, unknown, number[], string[] | null],
-) {
+function sourceLooks(tables: Tables, [targetId, originalKey, statuses, pks]: SourceLooksValues) {
   const has = (table: string, id: unknown, wanted: Row) =>
     tables[table]!.some(
       (row) =>
@@ -646,7 +650,7 @@ export function fakeExecutor({
     },
     {
       match: 'UNION ALL\n         SELECT i.run_id, i.request_bytes',
-      reply: (values) => sourceLooks(tables, values as Parameters<typeof sourceLooks>[1]),
+      reply: (values) => sourceLooks(tables, values as SourceLooksValues),
     },
     // `selectTakenRecords`: the records other effects of the given kinds have on the target.
     {
