@@ -313,7 +313,7 @@ The workflow details SHALL then say what is missing:
 
 - **GIVEN** the operator is in a batch whose records can't be read, while another batch works
 - **WHEN** the masthead renders
-- **THEN** the other batch's work is still listed, and nothing says that no agents are working in the open batch
+- **THEN** the other batch's work is still listed, and nothing says that no agents are working in the open batch or shows counts from an earlier read
 
 #### Scenario: The database fails
 
