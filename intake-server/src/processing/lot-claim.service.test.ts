@@ -13,6 +13,7 @@ import { outcomeRow } from '#test/support/fake-lot-work.ts'
 import { photoIds } from '#test/support/fake-media-batch.ts'
 import { captureLogs } from '#test/support/logs.ts'
 import { partCandidate, UNBOUND } from '#test/support/match-results.ts'
+import { MAX_PROCESSING_INPUT_BYTES } from './limits.ts'
 import { decisionModes, outcomeRecord } from './match/outcome.ts'
 
 useSystemClock()
@@ -202,6 +203,84 @@ describe('lot-claim.service', () => {
 
     assert.strictEqual(await claim(), 2)
     assert.deepEqual(lots(groups()), [[FIRST.lot, THIRD.lot], [SECOND.lot]])
+  })
+
+  /** 15 noted photos of the lot from the `from`th, the first's note `last` characters long. */
+  const notedPhotos = (lot: string, from: number, last: number) =>
+    Array.from({ length: 15 }, (_, index) => ({
+      n: from + index,
+      lots: [lot],
+      note: 'n'.repeat(index ? 8000 : last),
+    }))
+
+  /** The longest `last` with which those photos' lot still fits a session alone. */
+  async function longestAlone(t: TestContext) {
+    const alone = world(t, { cap: 1, batch: { photos: notedPhotos(FIRST.lot, 10, 1) } })
+    await alone.claim()
+    const sizes = alone.tables.processing_input!.map((row) => (row.manifest_bytes as Buffer).length)
+    // The input holds a note twice.
+    return 1 + Math.floor((MAX_PROCESSING_INPUT_BYTES - Math.max(...sizes)) / 2)
+  }
+
+  test('the oldest lot goes in every group, however many lots too large for one join after it', async (t) => {
+    const longest = await longestAlone(t)
+    const { claim, groups, job, leave, state } = world(t, {
+      batch: {
+        photos: [
+          { n: 1, lots: [FIRST.lot] },
+          ...notedPhotos(SECOND.lot, 10, longest),
+          ...notedPhotos(THIRD.lot, 30, longest),
+        ],
+      },
+    })
+    state.perPass = 1
+    let now = 0
+    const queued = new Map(LOTS.map(({ job: id }) => [id, (now += 1)]))
+    for (let turn = 0; turn < 9; turn += 1) {
+      for (const [id, at] of queued) {
+        state.waited.set(id, 100_000 - at)
+      }
+
+      const [oldest] = LOTS.toSorted((a, b) => queued.get(a.job)! - queued.get(b.job)!)
+      assert.strictEqual(await claim(), 1)
+      const [served] = lots(groups()).slice(-1)
+      assert.include(served, oldest!.lot, `turn ${turn}`)
+      // What was served is queued again at once, behind the rest.
+      for (const { job: id } of LOTS.filter(({ lot }) => served!.includes(lot))) {
+        leave(id, 'released')
+        Object.assign(job(id)!, {
+          state: 'unclaimed',
+          current_attempt_id: null,
+          unclaimed_since: 'now',
+        })
+        queued.set(id, (now += 1))
+      }
+    }
+  })
+
+  test('a lot whose input fits alone but not with its group’s lot IDs goes alone', async (t) => {
+    const noted = (last: number) => ({
+      photos: [
+        ...notedPhotos(FIRST.lot, 3, last),
+        { n: 1, lots: [SECOND.lot] },
+        { n: 2, lots: [THIRD.lot] },
+      ],
+    })
+    const longest = await longestAlone(t)
+
+    const exact = world(t, { cap: 3, batch: noted(longest) })
+    exact.state.recent = true
+    assert.strictEqual(await exact.claim(), 0, 'alone it is no full group')
+    exact.state.recent = false
+    assert.strictEqual(await exact.claim(), 2)
+    assert.deepEqual(lots(exact.groups()), [[FIRST.lot], [SECOND.lot, THIRD.lot]])
+    assert.deepEqual(exact.states(), ['queued', 'queued', 'queued'])
+
+    // One more character and it fits no session: it fails, and the others go.
+    const over = world(t, { batch: noted(longest + 1) })
+    await over.claim()
+    assert.deepEqual(over.states(), ['failed', 'queued', 'queued'])
+    assert.deepEqual(lots(over.groups()), [[SECOND.lot, THIRD.lot]])
   })
 
   test('a lot retired, or whose stage Match skips, ends instead', async (t) => {
