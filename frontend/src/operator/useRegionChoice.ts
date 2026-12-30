@@ -38,7 +38,8 @@ interface Held {
 /**
  * A choice that holds only while the regions it is about stay where they were when it was made.
  * `placeOf` must read the batch whose revision the command is sent at: the server refuses any other
- * revision, so nothing can change between this check and the save.
+ * revision, so no move or mark can land between this check and the save. Removing or restoring a
+ * photo doesn't raise that revision, so it can.
  */
 export function useRegionChoice(placeOf: (value: string) => string) {
   const [held, setHeld] = useState<Held | null>(null)

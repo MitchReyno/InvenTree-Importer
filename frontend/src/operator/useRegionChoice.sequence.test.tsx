@@ -149,7 +149,10 @@ test('a move is only sent while nobody moved or marked its region since the choi
             if (!server.get(each.id).photoRemoved && !server.get(each.as).photoRemoved) {
               const left = server.groupOf('one').some((item) => item.id === each.id)
               const marked = server.mark(each.id, each.as)
-              if (marked && server.groupOf('one').some((item) => item.id === each.id)) {
+              // The page can't know a region whose photo was back only between two of its reads.
+              const known = page.regions.some((item) => item.id === each.as)
+              const joined = marked && server.groupOf('one').some((item) => item.id === each.id)
+              if (joined && known) {
                 touchedAt = server.revision()
               } else if (marked && left) {
                 groupShrank = true
@@ -160,10 +163,6 @@ test('a move is only sent while nobody moved or marked its region since the choi
           case 'restore-photo':
             server.get(each.id).photoRemoved = each.do === 'remove-photo'
             groupShrank = true
-            // A restored region is read before anyone can act on it.
-            if (each.do === 'restore-photo') {
-              read()
-            }
             break
           case 'send': {
             const value = result.current.value

@@ -866,6 +866,7 @@ async function moveByOperator(
 }
 
 /** A same-item mark holds only while both observations are active in one lot; moves end it. */
+// TODO(#1711): also ends the mark of a region whose photo is removed, which the operator can't see.
 async function dropBrokenSameItems(client: PoolClient, batchId: string) {
   await clearBrokenSameItems(client, batchId)
 }
