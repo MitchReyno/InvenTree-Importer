@@ -33,9 +33,10 @@ async function database({ confirmed, kept }: { confirmed?: Buffer; kept?: Buffer
   const { pool } = fakePool([
     {
       match: /executor_record_file/,
-      reply: () => {
+      reply: (values) => {
         asked.push('confirmed')
-        return confirmed ? [[confirmed]] : []
+        const has = values.some((value) => Buffer.isBuffer(value) && confirmed?.equals(value))
+        return has ? [['file']] : []
       },
     },
     { match: /manual_preparation_archive/, reply: () => (kept ? [[kept]] : []) },

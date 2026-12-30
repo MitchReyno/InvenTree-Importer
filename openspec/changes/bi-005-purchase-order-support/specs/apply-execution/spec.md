@@ -220,13 +220,14 @@ An order that was refused, not made or deleted SHALL rule out its note, lines, i
 
 ### Requirement: Apply the import archive
 
-Once settled, a round that wrote to an order SHALL attach one zip of the batch's evidence to it, unless the operator left it out or, just before the send, the order's last confirmed archive has the same list. It SHALL be sent, confirmed and tried again as a provenance file is. The same list SHALL give the same bytes. The largest files SHALL be left out until it fits InvenTree's upload limit, and the zip and the result SHALL name each one.
+Once settled, a round that wrote to an order SHALL attach one zip of the batch's evidence to it, unless the operator left it out or, just before the send, an archive confirmed on the order has the same list. A later round's archive SHALL NOT change what an earlier round says of its own. It SHALL be sent, confirmed and tried again as a provenance file is. The same list SHALL give the same bytes. The largest files SHALL be left out until it fits InvenTree's upload limit, and the zip and the result SHALL name each one.
 
 #### Scenario: Unchanged evidence
 
 - **GIVEN** a second round with the same evidence
 - **WHEN** it applies
 - **THEN** no second archive is sent
+- **AND** the second round says the order has it, also after a third round attaches one with other evidence
 
 #### Scenario: Too large
 

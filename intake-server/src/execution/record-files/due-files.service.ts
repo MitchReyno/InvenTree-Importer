@@ -27,22 +27,24 @@ function dueRecords(plan: EffectsPlan, states: StatesByKey, files: readonly Jour
 const unsettled = (states: readonly SupportedState[]) =>
   states.some((state) => state.certainty === 'unknown')
 
-/** Whether an order's last confirmed archive has this list, whichever round sent it. */
+/**
+ * Whether an archive of this list was ever confirmed on the order, whichever round sent it. So a
+ * later round's archive never changes what an earlier round says.
+ */
 export async function archiveHeld(
   client: PoolClient,
   targetId: string,
   orderPk: string,
   listDigest: Buffer,
 ) {
-  const [confirmed] = await selectConfirmedArchive(client, targetId, orderPk)
-  return confirmed?.listDigest.equals(listDigest) ?? false
+  return (await selectConfirmedArchive(client, targetId, orderPk, listDigest)).length > 0
 }
 
 /** The archive a round's order is to have, from the round itself or an earlier one. */
 interface OrderArchive {
   orderPk: string
   listDigest: Buffer
-  /** The order's last confirmed archive has the same list, so the round sends none. */
+  /** An archive on the order has the same list, so the round sends none. */
   heldAlready: boolean
 }
 

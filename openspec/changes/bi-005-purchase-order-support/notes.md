@@ -302,6 +302,20 @@ My own pass read each page against the server's rules for the same setting, look
 
 - **Fixed:** no preparation with an archive could be kept, since the count of its files was a number and a kept preview holds only text. The test of the whole path found it.
 - **Tried, and held:** a zip one kilobyte under the limit, sent and read back; the same zip whose reply was lost, found by its own round and by the next one; an unreadable photo; an order deleted before the send; new evidence between two rounds; a photo removed after preparing; ticking each of the page's two boxes after the other, and another choice of lots after both.
-- **Sequence test:** ten seeds over two rounds of one order. A lost reply, a refusal, an unreadable photo, a stop and a crash land between any two requests. The order ends with one zip for each list.
+- **Sequence test:** ten seeds over two rounds of one order, nine over three since round 1. A lost reply, a refusal, an unreadable photo, a stop and a crash land between any two requests. The order ends with one zip for each list.
 - **Siblings:** `outcomes_digest` means the list for an archive, and only `selectConfirmedArchive` reads it as that. `dueRecords` reads it for provenance files, which `fileKey` now keeps apart. The page's Stop and Try again count the archive too, and the line on provenance files doesn't.
 - **Accepted:** an archive deleted in InvenTree isn't sent again while the evidence stays the same. The guide says so.
+
+**PR-G, review round 1.** One blocking finding, three minor ones and a gap in the tests. All were introduced by this PR but the timeout, and all are fixed.
+
+- **Blocking: a round's page changed after a later round.** A round that sent no archive keeps no row, so its page works out each time whether the order has it. It asked about the order's last archive alone. So once a later round attached other evidence, the page said the archive wasn't attached and offered Try again. It now asks for any confirmed archive with the same list. The rule: what a finished round says can't rest on something a later round changes.
+- **Minor: a media store that didn't open stopped every file of the round,** since the child opened it before sending. It is now opened only to build an archive.
+- **Minor: a large file had five seconds.** An upload, and the download that checks it, now get a second more for each 512 KiB, up to 25 seconds in all for InvenTree's largest file. This was so before for a large datasheet or photo, and it covers those too.
+- **Minor: a left-out file removed before approval** was still named. Approval now refuses, as for a file the archive holds. A file removed after approval is still sent, and the guide says so.
+- **Tests:** the seeded sequence has three rounds, and checks after every step that no round takes back that the order has its archive. It fails at seed 1 with the old rule.
+
+**PR-G, own pass before round 2.** Checked what the fixes changed:
+
+- **Readers of the changed rule** (`archiveHeld`): preparation, the sender's last check and a round's page. All three want any confirmed archive. When evidence goes back to an earlier set, no archive is sent, and the page says the order has it.
+- **Siblings that ask for a last row:** `latestFiles` is of one round's own files, and a round makes one archive only. `orderLastRead` is of one round's own reads.
+- **Order of events:** apply opens the store at the point it did before. A stop or a waiting dispatch waits for the request that is out, so up to 25 seconds rather than five when a large transfer stalls. Review's reads of files keep their own limit of five.

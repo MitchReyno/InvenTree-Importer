@@ -1,4 +1,4 @@
-import { assert, describe, test } from 'vitest'
+import { assert, describe, test, type TestContext } from 'vitest'
 import type { ManualPreviewDto } from '@invimport/contracts'
 import { sha256 } from '#/digest.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
@@ -13,11 +13,12 @@ useSystemClock()
 const MIB = 1024 * 1024
 
 describe('evidence-archive.service', () => {
-  test('a batch’s photos go to its order once, but for those too large, and each page says so', async (t) => {
-    const { b, ticking, prepared, plan, approve, fixture, batchId } = await orderedBatch(t)
+  /** A batch with an order that stays open over its rounds. */
+  async function world(t: TestContext, extraLots = 0) {
+    const batch = await orderedBatch(t, undefined, extraLots)
+    const { fixture, approve } = batch
     await fixture.fake.setOrderSetting('PURCHASEORDER_AUTO_COMPLETE', false)
-    const scan = Buffer.alloc(11 * MIB, 'scan')
-    await seedReadyVersion(fixture, batchId, 'application/pdf', scan, 'scan.pdf')
+
     const zips = async () =>
       (
         await fixture.db.pool.query<{ filename: string; bytes: Buffer }>(
@@ -25,16 +26,24 @@ describe('evidence-archive.service', () => {
            WHERE model_type='purchaseorder' AND filename LIKE '%.zip'`,
         )
       ).rows
+
     /** Approves and applies a round, sends its files, and reads what the page is told. */
-    const round = async (preview: ManualPreviewDto) => {
+    async function round(preview: ManualPreviewDto) {
       const { status, value } = await approve(preview)
       assert.strictEqual(status, 200, JSON.stringify(value))
       await applyDispatched(fixture, await startRun(fixture, value.run_id))
-      const waiting = (await readRun(fixture, value.run_id)).record_files
+      const read = async () => (await readRun(fixture, value.run_id)).record_files
+      const waiting = await read()
       assert.isTrue(await sendFiles(fixture))
-      return { waiting, sent: (await readRun(fixture, value.run_id)).record_files }
+      return { waiting, sent: await read(), read }
     }
+    return { ...batch, round, zips }
+  }
 
+  test('a batch’s photos go to its order once, but for those too large, and each page says so', async (t) => {
+    const { b, ticking, prepared, plan, round, zips, fixture, batchId } = await world(t)
+    const scan = Buffer.alloc(11 * MIB, 'scan')
+    await seedReadyVersion(fixture, batchId, 'application/pdf', scan, 'scan.pdf')
     const offered = await prepared()
     assert.deepInclude(offered.evidence_archive, { chosen: true, held_already: false })
     const unticked = await ticking({ attaches_archive: false })
@@ -67,6 +76,23 @@ describe('evidence-archive.service', () => {
     assert.lengthOf(await zips(), 1)
   })
 
+  test('a round that sent none says the order has its zip, whatever a later round adds', async (t) => {
+    const { a, b, lots, prepared, round, zips, fixture, batchId } = await world(t, 1)
+    const add = (label: string) =>
+      seedReadyVersion(fixture, batchId, 'application/pdf', Buffer.from(label), label)
+    await round(await prepared([a]))
+    const second = await round(await prepared([b]))
+    assert.strictEqual(second.sent!.round_archive!.result, 'held_already')
+    await add('invoice.pdf')
+
+    const third = await round(await prepared([lots[2]!]))
+
+    assert.strictEqual(third.sent!.round_archive!.result, 'attached')
+    assert.lengthOf(await zips(), 2)
+    assert.deepEqual(await second.read(), second.sent)
+    assert.isFalse(second.sent!.can_attach)
+  })
+
   test('a stored photo that can’t be read leaves the archive to try again, and attaches the rest', async (t) => {
     const { prepared, approve, fixture } = await orderedBatch(t)
     const preview = await prepared()
@@ -90,22 +116,22 @@ describe('evidence-archive.service', () => {
     assert.strictEqual(again.round_archive!.result, 'attached')
   })
 
-  test('approval refuses once a photo the archive holds is removed', async (t) => {
-    const { prepared, approve, fixture, batchId } = await orderedBatch(t)
-    await seedReadyVersion(
-      fixture,
-      batchId,
-      'image/png',
-      Buffer.from('a photo of the box'),
-      'box.png',
-    )
-    const media = mediaEditor(fixture.api.pool, fixture.config, batchId)
-    const box = (await media.snapshot()).evidence.find(({ label }) => label === 'box.png')!
-    const preview = await prepared()
-    await media.applied({ kind: 'remove', evidence_ids: [box.id] })
+  for (const [where, bytes] of [
+    ['holds', Buffer.from('a photo of the box')],
+    ['names as left out', Buffer.alloc(11 * MIB, 'box')],
+  ] as const) {
+    test(`approval refuses once a photo the archive ${where} is removed`, async (t) => {
+      const { prepared, approve, fixture, batchId } = await orderedBatch(t)
+      await seedReadyVersion(fixture, batchId, 'image/png', bytes, 'box.png')
+      const media = mediaEditor(fixture.api.pool, fixture.config, batchId)
+      const box = (await media.snapshot()).evidence.find(({ label }) => label === 'box.png')!
+      const preview = await prepared()
+      assert.lengthOf(preview.evidence_archive!.left_out, where === 'holds' ? 0 : 1)
+      await media.applied({ kind: 'remove', evidence_ids: [box.id] })
 
-    const { status, value } = await approve(preview)
+      const { status, value } = await approve(preview)
 
-    assert.deepEqual([status, value.code], [409, 'approval_evidence_removed'])
-  })
+      assert.deepEqual([status, value.code], [409, 'approval_evidence_removed'])
+    })
+  }
 })

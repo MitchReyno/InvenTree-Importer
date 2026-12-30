@@ -8,8 +8,12 @@ import { orderedSettings, orderSetting } from './order-settings.ts'
 export const ORDERED_PART = 7101
 
 /** Two lots of Part 144, which Mouser sells as one part number, and a batch that orders from it. */
-export async function orderedBatch(t: TestContext, parts = [{ pk: ORDERED_PART, sku: 'M-144' }]) {
-  const batch = await existingPartBatch(t)
+export async function orderedBatch(
+  t: TestContext,
+  parts = [{ pk: ORDERED_PART, sku: 'M-144' }],
+  extraLots = 0,
+) {
+  const batch = await existingPartBatch(t, { extraLots })
   const { fixture, batchId, accepted, fake } = batch
   const { pk: supplier, name } = PART_144.supplier
   const sells = (rows: typeof parts) =>

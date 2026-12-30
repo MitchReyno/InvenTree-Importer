@@ -1,11 +1,11 @@
 import { encodeRecordBasis } from '#/execution/record-files/basis.ts'
 import {
   sendRecordFiles,
+  type RecordFilesDependencies,
   type RecordFilesInput,
 } from '#/execution/record-files/record-files-apply.service.ts'
 import { latestFiles, runFiles } from '#/execution/record-files/record-files.service.ts'
 import { assert } from 'vitest'
-import type { ApplyDependencies } from '#/execution/apply.service.ts'
 import { mediaManifestDigest } from '#/review/media/media-plan.ts'
 import { effectsRun } from './effects-run.ts'
 import { RUN } from './fake-executor.ts'
@@ -69,7 +69,7 @@ export async function recordFilesRun(
     plan,
     faults,
     input,
-    send: (changes: Partial<ApplyDependencies> = {}, given: Partial<RecordFilesInput> = {}) =>
+    send: (changes: Partial<RecordFilesDependencies> = {}, given: Partial<RecordFilesInput> = {}) =>
       sendRecordFiles(
         { ...run.deps, ...changes },
         RUN.runId,

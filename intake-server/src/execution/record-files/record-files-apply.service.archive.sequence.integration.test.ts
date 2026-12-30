@@ -1,18 +1,22 @@
 import { assert, chai, describe, test } from 'vitest'
 import { cleanupScope, type TestCleanup } from '@invimport/test-kit'
+import { transaction } from '#/db/database.ts'
 import { sha256 } from '#/digest.ts'
+import { contributionBarcode } from '#/execution/plan.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { generator } from '#test/support/continuation.ts'
 import { storedArchive } from '#test/support/evidence-archives.ts'
 import { orderEffectsFixture } from '#test/support/order-effects.ts'
 import { reserveWithFiles } from '#test/support/record-files-sent.ts'
+import { roundFiles } from './due-files.service.ts'
 import { archiveName, buildArchive, decodeEvidenceArchive } from './evidence-archive.ts'
 
 useSystemClock()
 
 /**
- * Two rounds of one order, with the same evidence or not, whose files go wrong between any two
- * requests. The order's provenance files and archives never stand in for each other.
+ * Three rounds of one order, with the same evidence or not, whose files go wrong between any two
+ * requests. The order's provenance files and archives never stand in for each other, and no round
+ * changes what an earlier one says of its archive.
  */
 describe('record-files-archive-sequence', () => {
   type Random = ReturnType<typeof generator>
@@ -41,7 +45,7 @@ describe('record-files-archive-sequence', () => {
     'refused',
     'second archive',
   ]
-  const DEFAULT_SEEDS = 10
+  const DEFAULT_SEEDS = 9
   const SEEDS = Number(process.env.ARCHIVE_SEQUENCE_SEEDS ?? DEFAULT_SEEDS)
   const FIRST_SEED = Number(process.env.ARCHIVE_SEQUENCE_FIRST_SEED ?? 1)
   const TURNS = 6
@@ -58,13 +62,37 @@ describe('record-files-archive-sequence', () => {
       readable ? read(digest) : Promise.reject(new Error('blob_unreadable'))
 
     const photo = Buffer.from(`photo ${seed}`)
-    const lists = [await storedArchive(f.base, { 'bag.jpg': photo })]
-    // Odd seeds add a document before the second round.
-    lists.push(
-      seed % 2
-        ? await storedArchive(f.base, { 'bag.jpg': photo, 'invoice.pdf': Buffer.from('invoice') })
-        : lists[0]!,
-    )
+    const few = await storedArchive(f.base, { 'bag.jpg': photo })
+    const more = await storedArchive(f.base, {
+      'bag.jpg': photo,
+      'invoice.pdf': Buffer.from('invoice'),
+    })
+    // A document comes before the last round, or before the second and may be gone by the last.
+    const lists = [
+      [few, few, more],
+      [few, more, few],
+      [few, more, more],
+    ][seed % 3]!
+    await f.capture.edit({
+      kind: 'add_lot',
+      label: 'Packet C',
+      note: '3 counted.',
+      part_subject_id: f.capture.partId,
+    })
+    const third = f.capture.batch.lots.find(({ label }) => label === 'Packet C')!
+    /** Each round's lot; the third takes the first's place in the order. */
+    const LOTS = [
+      { lot: 'a', stock: {} },
+      { lot: 'b', stock: {} },
+      {
+        lot: 'a',
+        stock: {
+          operationKey: third.id,
+          contributionKey: third.contribution_key,
+          barcode: contributionBarcode(f.source.original_key, third.contribution_key),
+        },
+      },
+    ] as const
     const built = await Promise.all(
       lists.map((list) =>
         buildArchive(decodeEvidenceArchive(list.bytes, list.digest.toString('hex')), read),
@@ -75,26 +103,46 @@ describe('record-files-archive-sequence', () => {
 
     async function nextRound() {
       const [first] = rounds
-      const lot = first ? 'b' : 'a'
+      const { lot, stock } = LOTS[rounds.length]!
       const earlier = first
         ? { prior: await f.run(first.runId).prior(), status: 'placed' as const }
         : {}
       const run = await reserveWithFiles(
         f.base,
         {
-          operations: [f.stock(lot)],
-          purchaseOrder: f.order({ ...earlier, lots: { [lot]: {} } }),
+          operations: [f.stock(lot, stock)],
+          purchaseOrder: f.order({ ...earlier, lots: { [lot]: { stock } } }),
         },
         {},
         lists[rounds.length],
       )
       assert.strictEqual((await f.apply(run.runId)).state, 'settled_complete')
       rounds.push({ ...run, zipName: names[rounds.length]! })
-      log.push(`round ${lot}`)
+      log.push(`round ${rounds.length - 1}`)
     }
 
     const archiveOf = async (round: Round) =>
       (await round.files()).find(({ purpose }) => purpose === 'archive')
+
+    /** Rounds whose page has said the order has their archive. */
+    const settled = new Set<Round>()
+
+    /** No round's page takes back that the order has its archive. */
+    async function pages() {
+      const { pool } = f.fixture.db
+      for (const round of rounds) {
+        const states = await f.states(round.runId)
+        const { files, archiveHeldAlready } = await transaction(pool, (client) =>
+          roundFiles(client, round.runId, round.plan, states),
+        )
+        const own = files.find(({ purpose }) => purpose === 'archive')
+        const has = archiveHeldAlready || own?.reason === null
+        assert.isTrue(has || !settled.has(round), 'an archive said to be there still is')
+        if (has) {
+          settled.add(round)
+        }
+      }
+    }
 
     /** What the order holds, by name. */
     async function onOrder() {
@@ -122,6 +170,7 @@ describe('record-files-archive-sequence', () => {
         }
         reached.add((await archiveOf(round))?.state.reason ?? 'attached')
       }
+      await pages()
       const requests = await fake.records()
       let looked = false
       for (const { method, path, body } of requests) {
@@ -206,7 +255,7 @@ describe('record-files-archive-sequence', () => {
           await fake.fault('')
           readable = true
         }
-        if (rounds.length === 1 && random.chance(0.4)) {
+        if (rounds.length < LOTS.length && random.chance(0.4)) {
           await fake.fault('')
           await nextRound()
         }
@@ -214,7 +263,7 @@ describe('record-files-archive-sequence', () => {
       log.push('drain')
       await fake.fault('')
       readable = true
-      if (rounds.length === 1) {
+      while (rounds.length < LOTS.length) {
         await nextRound()
       }
       for (const round of rounds) {

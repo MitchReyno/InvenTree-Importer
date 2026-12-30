@@ -1,5 +1,5 @@
 import type { Pool, PoolClient } from 'pg'
-import { and, asc, desc, eq } from 'drizzle-orm'
+import { and, asc, eq } from 'drizzle-orm'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { sha256 } from '#/digest.ts'
 import {
@@ -60,28 +60,28 @@ export function selectRunFileAttempts(client: Pool | PoolClient, runId: string) 
   )
 }
 
-/** The list of the archive last confirmed on an order, by any round on the order's target. */
+/** An archive of this list confirmed on an order, by any round on the order's target. */
 export function selectConfirmedArchive(
   client: Pool | PoolClient,
   targetId: string,
   orderPk: string,
+  listDigest: Buffer,
 ) {
   return executeDatabaseQuery(
     queryDatabase(client)
-      .select({ listDigest: recordFiles.outcomesDigest })
+      .select({ id: recordFiles.id })
       .from(recordFiles)
       .innerJoin(executorRuns, eq(executorRuns.id, recordFiles.runId))
       .innerJoin(recordFileChecks, eq(recordFileChecks.fileId, recordFiles.id))
-      .innerJoin(recordFileIntents, eq(recordFileIntents.id, recordFileChecks.intentId))
       .where(
         and(
           eq(recordFiles.purpose, 'archive'),
           eq(recordFiles.recordPk, orderPk),
+          eq(recordFiles.outcomesDigest, listDigest),
           eq(executorRuns.targetId, targetId),
           eq(recordFileChecks.outcome, 'attached'),
         ),
       )
-      .orderBy(desc(recordFileIntents.sequence))
       .limit(1),
   )
 }

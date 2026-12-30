@@ -171,11 +171,12 @@ export async function approvePreparation(
         }
         const basis = await preparationBasis(client, preview.id, preparation.plan)
         const archive = await preparationArchive(client, preview.id, preparation.plan)
+        const named = archive ? [...archive.files, ...archive.left_out] : []
         await requirePresentPreparationEvidence(
           client,
           preview.batch_id,
           preparation.plan,
-          [...(basis?.files ?? []), ...(archive?.files ?? [])].map((file) => file.version_id),
+          [...(basis?.files ?? []), ...named].map((file) => file.version_id),
         )
         const material = await materializeWithMedia(
           client,

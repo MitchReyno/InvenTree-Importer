@@ -149,20 +149,23 @@ describe('the archive of a round’s order', () => {
     assert.strictEqual(await uploads(), 1)
   })
 
-  test('a stored photo that can’t be read holds up only the archive', async (t) => {
-    const { f, archiveOf, round, zips } = await world(t)
-    const list = await archiveOf({ 'bag.jpg': PHOTO })
-    const run = await round('a', list)
-    const { store } = f.fixture
-    const read = store!.read.bind(store)
-    store!.read = () => Promise.reject(new Error('blob_corrupt'))
+  for (const [what, openMediaStore] of [
+    [
+      'a stored photo that can’t be read',
+      async () => ({ read: () => Promise.reject(new Error('blob_corrupt')) }),
+    ],
+    ['a store that won’t open', () => Promise.reject(new Error('blob_store_root_invalid'))],
+  ] as const) {
+    test(`${what} holds up only the archive`, async (t) => {
+      const { archiveOf, round, zips } = await world(t)
+      const run = await round('a', await archiveOf({ 'bag.jpg': PHOTO }))
 
-    assert.deepEqual(await run.send(), { ended: 'sent' })
-    assert.deepEqual(await run.reasons(), { provenance: null })
-    assert.isEmpty(await zips())
+      assert.deepEqual(await run.send({ openMediaStore }), { ended: 'sent' })
+      assert.deepEqual(await run.reasons(), { provenance: null })
+      assert.isEmpty(await zips())
 
-    store!.read = read
-    await run.send()
-    assert.deepEqual(await run.reasons(), { provenance: null, archive: null })
-  })
+      await run.send()
+      assert.deepEqual(await run.reasons(), { provenance: null, archive: null })
+    })
+  }
 })

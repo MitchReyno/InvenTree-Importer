@@ -748,6 +748,11 @@ function cancelOnBodyEnd(response: Response, cancel: () => void, echoToken?: str
   })
 }
 
+const REQUEST_TIMEOUT_MS = 5000
+
+/** What a file adds to a request's time, for a link of 512 KiB a second. */
+const transferMs = (bytes: number) => Math.ceil((bytes / (512 * 1024)) * 1000)
+
 /**
  * Transport defense in depth, NOT approval or request-journal authority. Only T03 apply may receive this closure.
  * Options apply only to the app's reads; the approval runner's transport keeps the defaults.
@@ -774,7 +779,7 @@ export function inventoryTransport(
     method: 'GET' | 'POST' | 'PATCH',
     body?: string | Uint8Array<ArrayBuffer>,
     headers: Record<string, string> = {},
-    timeoutMs = 5000,
+    timeoutMs = REQUEST_TIMEOUT_MS + transferMs(body?.length ?? 0),
     signal?: AbortSignal,
   ): Promise<Response> {
     const token = currentCredential()
@@ -1000,7 +1005,8 @@ export function inventoryTransport(
         }
       }
       const path = qualifiedAttachmentPath(input.path, destination)
-      return request(path, 'GET')
+      const timeoutMs = REQUEST_TIMEOUT_MS + transferMs(INVENTREE_UPLOAD_LIMIT_BYTES)
+      return request(path, 'GET', undefined, {}, timeoutMs)
     },
     /** The file a Part's retained `image` field names, only under same-origin `/media/part_images/`. */
     async readPartImageFile(binding: TargetBinding, input: { partPk: string; path: string }) {

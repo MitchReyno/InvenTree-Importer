@@ -16,6 +16,7 @@ import { decodeRecordBasis } from './basis.ts'
 import { keepDueArchive, keepDueFiles } from './due-files.service.ts'
 import { buildArchive, decodeEvidenceArchive } from './evidence-archive.ts'
 import { log } from '#/events/log.ts'
+import type { BlobStore } from '#/media/blobs/blob-store.service.ts'
 import {
   attachmentOn,
   listedAs,
@@ -58,6 +59,11 @@ const UNAVAILABLE = [
   'external_epoch_mismatch',
 ]
 
+export type RecordFilesDependencies = Omit<ApplyDependencies, 'mediaStore'> & {
+  /** Opens the stored photos and documents. Only an archive needs them. */
+  openMediaStore?: () => Promise<Pick<BlobStore, 'read'>>
+}
+
 type Transport = ReturnType<typeof inventoryTransport>
 type Reply = { status: number; bytes: Buffer; intentId: string }
 
@@ -67,7 +73,7 @@ type Reply = { status: number; bytes: Buffer; intentId: string }
  * own journal.
  */
 export async function sendRecordFiles(
-  deps: ApplyDependencies,
+  deps: RecordFilesDependencies,
   runId: string,
   input: RecordFilesInput,
   transport: Transport = inventoryTransport(deps.profile),
@@ -87,7 +93,7 @@ export async function sendRecordFiles(
 }
 
 async function sendAll(
-  deps: ApplyDependencies,
+  deps: RecordFilesDependencies,
   runId: string,
   { requestId, round, approvedAt, basis, archive }: RecordFilesInput,
   transport: Transport,
@@ -124,7 +130,7 @@ async function sendAll(
 
   let archiveBuilt: Promise<Buffer | null> | undefined
 
-  /** The archive's zip, built once. A stored file that can't be read holds up no other file. */
+  /** The archive's zip, built once. A store that can't be read holds up no other file. */
   const archiveBytes = () => {
     archiveBuilt ??= archiveOf(deps, plan.recordFiles?.archiveDigest, archive).catch(
       (error: unknown) => {
@@ -349,15 +355,16 @@ async function sendAll(
 }
 
 async function archiveOf(
-  { mediaStore }: ApplyDependencies,
+  { openMediaStore }: RecordFilesDependencies,
   listDigest: string | undefined,
   list: string | null,
 ) {
-  if (!mediaStore || !listDigest || list === null) {
+  if (!openMediaStore || !listDigest || list === null) {
     throw new Error('evidence_archive_unavailable')
   }
   const decoded = decodeEvidenceArchive(Buffer.from(list), listDigest)
-  return buildArchive(decoded, (digest) => mediaStore.read(digest))
+  const store = await openMediaStore()
+  return buildArchive(decoded, (digest) => store.read(digest))
 }
 
 function readable<T>(read: () => T): T | null {

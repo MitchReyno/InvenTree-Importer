@@ -180,7 +180,7 @@ const archivedCounts = {
 export const ManualEvidenceArchive = object({
   /** The round attaches it, as chosen. */
   chosen: Type.Boolean(),
-  /** The order's last confirmed archive holds the same files, so none is sent. */
+  /** An archive on the order holds the same files, so none is sent. */
   held_already: Type.Boolean(),
   byte_size: ArchiveBytes,
   ...archivedCounts,
