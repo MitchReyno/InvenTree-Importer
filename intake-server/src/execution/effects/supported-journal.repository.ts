@@ -3,7 +3,6 @@ import { and, asc, desc, eq, inArray, isNull, ne, or } from 'drizzle-orm'
 import { sha256 } from '#/digest.ts'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import {
-  executorRuns,
   supportedEffects,
   supportedIntents,
   supportedRecoveries,
@@ -11,12 +10,6 @@ import {
 } from '#/execution/schema.ts'
 import type { SupportedJournalContext, SupportedRecovery, SupportedRequestKind } from './model.ts'
 import type { JournalResponse } from '#/execution/journal-response.ts'
-
-/** The source whose runs share a guard, so only one writes at a time. */
-interface SourceKey {
-  targetId: string
-  originalKey: string
-}
 
 type JournalScope = Pick<SupportedJournalContext, 'runId'>
 
@@ -191,63 +184,6 @@ export function selectMissingReplies(client: Pool | PoolClient, runId: string) {
         ),
       ),
   )
-}
-
-/** The same replies from every run of a source, oldest first. */
-export function selectSourceMissingReplies(client: Pool | PoolClient, source: SourceKey) {
-  return executeDatabaseQuery(
-    queryDatabase(client)
-      .select({
-        requestBytes: supportedIntents.requestBytes,
-        requestDigest: supportedIntents.requestDigest,
-        status: supportedResults.status,
-        responseBytes: supportedResults.responseBytes,
-        responseDigest: supportedResults.responseDigest,
-        sequence: supportedIntents.sequence,
-      })
-      .from(supportedIntents)
-      .innerJoin(executorRuns, eq(executorRuns.id, supportedIntents.runId))
-      .innerJoin(supportedResults, eq(supportedResults.intentId, supportedIntents.id))
-      .leftJoin(supportedRecoveries, eq(supportedRecoveries.id, supportedIntents.recoveryId))
-      .where(
-        and(
-          eq(executorRuns.targetId, source.targetId),
-          eq(executorRuns.originalKey, source.originalKey),
-          inArray(supportedIntents.kind, ['read', 'verify']),
-          eq(supportedResults.status, 404),
-          or(isNull(supportedRecoveries.kind), ne(supportedRecoveries.kind, 'name_record')),
-        ),
-      )
-      .orderBy(asc(supportedIntents.sequence)),
-  )
-}
-
-/** The reads and checks of these PKs that any run of a source had answered 200, oldest first. */
-export async function selectSourceReads(
-  client: Pool | PoolClient,
-  source: SourceKey,
-  pks: readonly string[],
-) {
-  const { rows } = await client.query<{
-    requestBytes: Buffer
-    requestDigest: Buffer
-    status: number
-    responseBytes: Buffer | null
-    responseDigest: Buffer | null
-    sequence: string
-  }>(
-    `SELECT i.request_bytes AS "requestBytes", i.request_digest AS "requestDigest", r.status,
-            r.response_bytes AS "responseBytes", r.response_digest AS "responseDigest", i.sequence
-       FROM executor_supported_intent i
-       JOIN executor_run e ON e.id=i.run_id
-       JOIN executor_supported_result r ON r.intent_id=i.id
-      WHERE e.target_id=$1 AND e.original_key=$2
-        AND i.kind IN ('read','verify') AND r.status=200
-        AND convert_from(i.request_bytes,'UTF8')::jsonb->>'pk'=ANY($3::text[])
-      ORDER BY i.sequence`,
-    [source.targetId, source.originalKey, [...pks]],
-  )
-  return rows.map((row) => ({ ...row, sequence: Number(row.sequence) }))
 }
 
 export function selectRunIntents(client: Pool | PoolClient, runId: string) {

@@ -1,4 +1,5 @@
 import { assert, describe, test } from 'vitest'
+import { check, fc } from '@invimport/test-kit/sequence'
 import { deletedRecords, type RecordReply } from './deleted-records.ts'
 
 describe('deleted-records', () => {
@@ -41,6 +42,8 @@ describe('deleted-records', () => {
     ['create_category_link', 'PartCategoryParameterTemplate'],
     ['get_company', 'Company'],
     ['create_manufacturer', 'Company'],
+    ['parameter', 'Parameter'],
+    ['supplier', 'SupplierPart'],
   ] as const) {
     test(`a ${kind} read answered as deleted proves that record deleted`, () => {
       const deleted = deletedRecords([
@@ -71,6 +74,71 @@ describe('deleted-records', () => {
       assert.deepEqual(deleted.pks, [...pks])
       assert.strictEqual(deleted.has({ model: 'Part', pk: '144' }), pks.length > 0)
     }
+  })
+
+  const FILE_READS = [
+    ['part', 'Part'],
+    ['manufacturerpart', 'ManufacturerPart'],
+    ['supplierpart', 'SupplierPart'],
+    ['stockitem', 'StockItem'],
+    ['company', 'Company'],
+  ] as const
+  for (const [model, gone] of FILE_READS) {
+    test(`a provenance file’s read of a ${model} answered as deleted proves that`, () => {
+      const read = { kind: 'read', model, pk: '144' }
+      const deleted = deletedRecords([reply(read, `No ${gone} matches the given query.`)])
+      assert.ok(deleted.has({ model: gone, pk: '144' }))
+      assert.lengthOf(deleted.pks, 1)
+    })
+  }
+
+  test('after each answer, a record is deleted when the last that settles it said so', async () => {
+    const asks = [
+      { model: 'Part', request: { kind: 'get_part' } },
+      { model: 'Part', request: { kind: 'read', model: 'part' } },
+      { model: 'StockItem', request: { kind: 'create_stock' } },
+      { model: 'StockItem', request: { kind: 'read', model: 'stockitem' } },
+      { model: 'SupplierPart', request: { kind: 'supplier' } },
+    ] as const
+    const event = fc.record({
+      ask: fc.constantFrom(...asks),
+      pk: fc.constantFrom('1', '2'),
+      answer: fc.constantFrom('gone', 'there', 'another', 'proxy', 'refused'),
+    })
+    await check(
+      'intake/last-found-deleted',
+      'replies',
+      [fc.array(event, { minLength: 1, maxLength: 12 })],
+      (events) => {
+        const replies: RecordReply[] = []
+        const last = new Map<string, boolean>()
+        for (const { ask, pk, answer } of events) {
+          const answers = {
+            gone: [404, { detail: `No ${ask.model} matches the given query.` }],
+            there: [200, { pk: Number(pk) }],
+            another: [200, { pk: 3 }],
+            proxy: [404, { detail: 'Not found.' }],
+            refused: [403, { detail: 'No permission.' }],
+          } as const
+          const [status, body] = answers[answer]
+          replies.push({
+            requestBytes: Buffer.from(JSON.stringify({ ...ask.request, pk })),
+            status,
+            responseBytes: Buffer.from(JSON.stringify(body)),
+          })
+          if (answer === 'gone' || answer === 'there') {
+            last.set(`${ask.model} ${pk}`, answer === 'gone')
+          }
+          const deleted = deletedRecords(replies)
+          for (const { model } of asks) {
+            for (const each of ['1', '2']) {
+              const expected = last.get(`${model} ${each}`) ?? false
+              assert.strictEqual(deleted.has({ model, pk: each }), expected, `${model} ${each}`)
+            }
+          }
+        }
+      },
+    )
   })
 
   const UNPROVING: [string, RecordReply][] = [

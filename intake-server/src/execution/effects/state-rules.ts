@@ -103,11 +103,18 @@ const CREATED_MODELS: Readonly<Record<string, TargetModel>> = {
 export function createdRecord(
   state: Pick<SupportedState, 'kind' | 'remotePks'>,
 ): TargetRecord | null {
-  if (state.remotePks.length !== 1) {
+  return oneRecord(CREATED_MODELS, state)
+}
+
+function oneRecord(
+  models: Readonly<Record<string, TargetModel>>,
+  { kind, remotePks }: Pick<SupportedState, 'kind' | 'remotePks'>,
+): TargetRecord | null {
+  if (remotePks.length !== 1) {
     return null
   }
-  const model = Object.hasOwn(CREATED_MODELS, state.kind) ? CREATED_MODELS[state.kind] : null
-  return model ? { model, pk: state.remotePks[0] } : null
+  const model = Object.hasOwn(models, kind) ? models[kind] : null
+  return model ? { model, pk: remotePks[0] } : null
 }
 
 function madeBy(states: readonly SupportedState[], key: string | null | undefined) {
@@ -352,7 +359,14 @@ function onDeletedRecord(
   )
 }
 
-/** A step with its deletion marks as another set of deleted records gives them. */
+/** The records a new Part's own effects make that no later effect needs. */
+const SHOWN_MODELS: Readonly<Record<string, TargetModel>> = {
+  ...CREATED_MODELS,
+  parameter: 'Parameter',
+  supplier: 'SupplierPart',
+}
+
+/** A step with its deletion marks as another set of deleted records gives them, only to show. */
 export function withDeletions(
   plan: EffectsPlan,
   states: readonly SupportedState[],
@@ -361,7 +375,7 @@ export function withDeletions(
 ): SupportedState {
   return {
     ...state,
-    recordDeleted: deleted.has(createdRecord(state)),
+    recordDeleted: deleted.has(oneRecord(SHOWN_MODELS, state)),
     parentDeleted: onDeletedRecord(plan, states, state, deleted),
   }
 }

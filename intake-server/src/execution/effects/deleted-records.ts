@@ -1,3 +1,4 @@
+import type { RecordFileModel } from '#/execution/record-files/model.ts'
 import { recordGone, responseObject, responsePk, type GoneModel } from '#/execution/response.ts'
 
 /** The records other effects are written to or name, and so can't once InvenTree deleted them. */
@@ -12,6 +13,9 @@ export type TargetModel = Extract<
   | 'PartCategoryParameterTemplate'
   | 'Company'
   | 'Attachment'
+  // No other effect names these two, so only what is shown asks for them.
+  | 'Parameter'
+  | 'SupplierPart'
 >
 
 export interface TargetRecord {
@@ -48,12 +52,26 @@ const READ_MODELS: Readonly<Record<string, TargetModel>> = {
   create_company: 'Company',
   create_manufacturer: 'Company',
   get_part_attachment: 'Attachment',
+  parameter: 'Parameter',
+  supplier: 'SupplierPart',
+}
+
+/** The records the provenance pass reads before it attaches a file, by the `model` it names. */
+const FILE_MODELS: Readonly<Record<RecordFileModel, TargetModel>> = {
+  part: 'Part',
+  manufacturerpart: 'ManufacturerPart',
+  supplierpart: 'SupplierPart',
+  stockitem: 'StockItem',
+  company: 'Company',
+}
+
+function named(models: Readonly<Record<string, TargetModel>>, name: unknown) {
+  return typeof name === 'string' && Object.hasOwn(models, name) ? models[name] : undefined
 }
 
 function readTarget(requestBytes: Buffer): TargetRecord | null {
-  const { kind, pk } = responseObject(requestBytes)
-  const model =
-    typeof kind === 'string' && Object.hasOwn(READ_MODELS, kind) ? READ_MODELS[kind] : undefined
+  const { kind, model: ofFile, pk } = responseObject(requestBytes)
+  const model = kind === 'read' ? named(FILE_MODELS, ofFile) : named(READ_MODELS, kind)
   return model && typeof pk === 'string' ? { model, pk } : null
 }
 

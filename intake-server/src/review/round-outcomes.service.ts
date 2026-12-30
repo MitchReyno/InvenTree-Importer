@@ -175,7 +175,8 @@ export async function batchLotRounds(
     config,
     claims.map(({ runId }) => runId),
   )
-  const look = await lastLook(client, claims)
+  const live = [...chains.values()].flatMap((chain) => chain.live ?? [])
+  const look = await lastLook(client, live)
   const claimed = lots.filter((lot) => chains.has(lot.contribution_key))
   const confirmed = await confirmationTimes(
     client,
@@ -191,9 +192,8 @@ export async function batchLotRounds(
   const stepsOf = (lotId: string, chain: ClaimChain) => {
     // Rounds are read oldest first, so the last to plan a field is the one kept.
     const steps = new Map<string, PlannedStep>()
-    for (const claim of chain.claims) {
-      const { plan, states } = claim
-      const round = rounds.get(claim.runId)
+    for (const { plan, states, runId } of chain.claims) {
+      const round = rounds.get(runId)
       for (const { key, operationKey } of isEffectsPlan(plan) ? plannedKeys(plan) : []) {
         const state = states.find((item) => item.operationKey === operationKey)
         if (!round || !state || !isEffectsPlan(plan)) {
@@ -206,7 +206,7 @@ export async function batchLotRounds(
           key,
           round: {
             ...round.ref,
-            ...stepFacts(plan, states, look(claim, state)),
+            ...stepFacts(plan, states, state),
             ...plannedValue(key),
             ...(at && at > since ? { confirmed_since: true as const } : {}),
           },

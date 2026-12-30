@@ -16,11 +16,10 @@ import {
 import {
   selectMissingReplies,
   selectScanReplies,
-  selectSourceMissingReplies,
-  selectSourceReads,
   selectSupportedCreateAttempts,
 } from './supported-journal.repository.ts'
 import { isRealServerVersion } from './effects-version.ts'
+import { selectSourceLooks } from './source-looks.repository.ts'
 import { linkFactsFor } from './link-facts.service.ts'
 import type { LinkFacts } from './link-recovery.ts'
 import {
@@ -325,22 +324,22 @@ export async function provenDeleted(client: Pool | PoolClient, runId: string) {
 }
 
 /**
- * The records any run of a source last found deleted. One a later read has again isn't among them.
+ * The records any run of a source, or its files' pass, last found deleted. One a later read has again isn't among them.
  * Only what is shown uses this: a run settles its own steps by its own journal (`provenDeleted`).
  */
 export async function lastFoundDeleted(
   client: Pool | PoolClient,
   source: { targetId: string; originalKey: string },
 ) {
-  const missing = await selectSourceMissingReplies(client, source)
+  const missing = await selectSourceLooks(client, source, { statuses: [404] })
   verifyReplies(missing)
   const deleted = deletedRecords(missing)
   if (!deleted.pks.length) {
     return deleted
   }
-  const reads = await selectSourceReads(client, source, deleted.pks)
-  verifyReplies(reads)
-  return deletedRecords([...missing, ...reads].sort((a, b) => a.sequence - b.sequence))
+  const looks = await selectSourceLooks(client, source, { statuses: [200, 404], pks: deleted.pks })
+  verifyReplies(looks)
+  return deletedRecords(looks)
 }
 
 type JournalledReply = Awaited<ReturnType<typeof selectMissingReplies>>[number]

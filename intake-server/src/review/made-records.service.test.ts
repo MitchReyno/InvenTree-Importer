@@ -135,6 +135,25 @@ describe('made-records.service', () => {
     assert.deepEqual(await outcomes(), { ...all('gone'), draft: 'gone' })
   })
 
+  test('a supplier part or a value deleted alone goes, and its Part stays', async () => {
+    const { keys, read, states, tables } = await applyAll()
+    const made = await states()
+    for (const [kind, key] of [
+      ['supplier_part', keys.supplier],
+      ['parameter', keys.parameter],
+    ] as const) {
+      const { kind: step, remotePks } = made.find((state) => state.operationKey === key)!
+      const round = async (of: string) => (await read()).find((item) => item.kind === of)!.round
+      assert.strictEqual((await round(kind)).outcome, 'made')
+      const asked = { kind: step, pk: remotePks[0]! }
+      journalRead(tables, LATER_RUN.runId, asked, deletedReply(step))
+      assert.strictEqual((await round(kind)).outcome, 'gone')
+      assert.strictEqual((await round('part')).outcome, 'made')
+      journalRead(tables, LATER_RUN.runId, asked, { status: 200, body: { pk: Number(asked.pk) } })
+      assert.strictEqual((await round(kind)).outcome, 'made')
+    }
+  })
+
   test('another source’s runs say nothing of these', async () => {
     const run = await applyAll()
     const runs = run.tables.executor_run!

@@ -227,8 +227,9 @@ const SEQUENCED = [
 ]
 
 /**
- * A read of one record that a run's journal kept, after everything these tables hold so far. A run
- * they don't have yet is another of the first run's source.
+ * A read of one record that a run's journal kept, newer than all these tables hold. A run they don't
+ * have yet is another of the first run's source, with its steps (0010's foreign key). A step's
+ * attempts count up, as `effects-journal.service.ts` counts them.
  */
 export function journalRead(
   tables: Tables,
@@ -236,34 +237,131 @@ export function journalRead(
   request: { kind: string; pk: string },
   reply: { status: number; body: unknown },
 ) {
-  const intents = tables.executor_supported_intent!
-  const runs = tables.executor_run!
-  if (!runs.some((row) => row.id === runId)) {
-    runs.push({ ...runs[0], id: runId })
+  const steps = tables.executor_supported_operation!
+  const [first] = tables.executor_run!
+  if (!tables.executor_run!.some((row) => row.id === runId)) {
+    tables.executor_run!.push({ ...first, id: runId })
   }
-  const id = testId('6', intents.length + 1)
-  const requestBytes = Buffer.from(canonical(request))
-  const responseBytes = Buffer.from(JSON.stringify(reply.body))
-  intents.push({
-    id,
+  if (!steps.some((row) => row.run_id === runId)) {
+    steps.push(
+      ...steps.filter((row) => row.run_id === first!.id).map((row) => ({ ...row, run_id: runId })),
+    )
+  }
+  const { operation_key } = steps.find((row) => row.run_id === runId)!
+  const intents = tables.executor_supported_intent!
+  const asked = intents.filter(
+    (row) => row.run_id === runId && row.operation_key === operation_key && row.kind === 'read',
+  )
+  const intent = {
+    ...nextIntent(tables, 'executor_supported_intent', request),
     run_id: runId,
-    operation_key: tables.executor_supported_operation![0]!.operation_key,
+    operation_key,
     recovery_id: null,
     kind: 'read',
-    attempt: 1,
+    attempt: asked.length + 1,
+  }
+  intents.push(intent)
+  tables.executor_supported_result!.push(response(intent.id, reply))
+}
+
+/** The read of its record that the provenance pass kept before it would send a run's file. */
+export function journalFileRead(
+  tables: Tables,
+  runId: string,
+  { model, pk }: { model: string; pk: string },
+  reply: { status: number; body: unknown },
+) {
+  const files = tables.executor_record_file!
+  let file = files.find((row) => row.run_id === runId && row.record_pk === pk)
+  if (!file) {
+    file = {
+      id: testId('7', files.length + 1),
+      run_id: runId,
+      record_model: model,
+      record_pk: pk,
+      sequence: files.length + 1,
+    }
+    files.push(file)
+  }
+  const intent = {
+    ...nextIntent(tables, 'executor_record_file_intent', { kind: 'read', model, pk }),
+    run_id: runId,
+    file_id: file.id,
+    kind: 'read',
+  }
+  tables.executor_record_file_intent!.push(intent)
+  tables.executor_record_file_result!.push(response(intent.id, reply))
+}
+
+const JOURNALS = ['executor_supported_intent', 'executor_record_file_intent']
+
+function nextIntent(tables: Tables, table: string, request: object) {
+  const kept = JOURNALS.reduce((total, name) => total + tables[name]!.length, 0)
+  const requestBytes = Buffer.from(canonical(request))
+  return {
+    id: testId(table === JOURNALS[0] ? '6' : '8', kept + 1),
     request_bytes: requestBytes,
     request_digest: sha256(requestBytes),
-    created_at: '2026-01-01T00:03:00.000Z',
-    sequence: Math.max(0, ...intents.map((row) => Number(row.sequence))) + 1,
-  })
-  tables.executor_supported_result!.push({
-    intent_id: id,
+    created_at: new Date(Date.UTC(2026, 0, 1, 1) + kept * 1000).toISOString(),
+    sequence: Math.max(0, ...tables[table]!.map((row) => Number(row.sequence))) + 1,
+  }
+}
+
+function response(intentId: string, { status, body }: { status: number; body: unknown }) {
+  const responseBytes = Buffer.from(JSON.stringify(body))
+  return {
+    intent_id: intentId,
     outcome: 'response',
-    status: reply.status,
+    status,
     response_bytes: responseBytes,
     response_digest: sha256(responseBytes),
     response_size: BigInt(responseBytes.length),
-  })
+  }
+}
+
+/** `selectSourceLooks`: both journals' reads of single records by a source's runs, oldest first. */
+function sourceLooks(
+  tables: Tables,
+  [targetId, originalKey, statuses, pks]: [unknown, unknown, number[], string[] | null],
+) {
+  const runs = new Set(
+    tables
+      .executor_run!.filter((row) => row.target_id === targetId && row.original_key === originalKey)
+      .map((row) => row.id),
+  )
+  const named = new Set(
+    tables
+      .executor_supported_recovery!.filter((row) => row.kind === 'name_record')
+      .map(({ id }) => id),
+  )
+  const at = (row: Row) => (row.created_at ? new Date(row.created_at as string).getTime() : 0)
+  return [
+    ...tables
+      .executor_supported_intent!.filter(
+        (row) => row.kind !== 'create' && !named.has(row.recovery_id as string),
+      )
+      .map((row) => [row, 'executor_supported_result'] as const),
+    ...tables
+      .executor_record_file_intent!.filter((row) => row.kind === 'read')
+      .map((row) => [row, 'executor_record_file_result'] as const),
+  ]
+    .filter(([row]) => runs.has(row.run_id))
+    .sort(([a], [b]) => at(a) - at(b) || Number(a.sequence) - Number(b.sequence))
+    .flatMap(([row, results]) => {
+      const result = tables[results]!.find((item) => item.intent_id === row.id)
+      const { pk } = JSON.parse(String(row.request_bytes)) as { pk?: string }
+      return result && statuses.includes(Number(result.status)) && (!pks || pks.includes(pk!))
+        ? [
+            {
+              requestBytes: row.request_bytes,
+              requestDigest: row.request_digest,
+              status: result.status,
+              responseBytes: result.response_bytes,
+              responseDigest: result.response_digest,
+            },
+          ]
+        : []
+    })
 }
 
 /** Every create of the deployment whose outcome is `wanted`, joining a journal's rows onto its deployment, for the raw SQL the table store does not run. */
@@ -550,31 +648,9 @@ export function fakeExecutor({
       match: 'JOIN public.manual_list_read_intent i',
       reply: () => heldStock.map(preparationRead),
     },
-    // `selectSourceReads`
     {
-      match: "AND i.kind IN ('read','verify') AND r.status=200",
-      reply: ([targetId, originalKey, pks]) =>
-        tables.executor_supported_intent!.flatMap((intent) => {
-          const run = find('executor_run', 'id', intent.run_id)[0]
-          const [result] = find('executor_supported_result', 'intent_id', intent.id)
-          const { pk } = JSON.parse(String(intent.request_bytes)) as { pk?: string }
-          return run?.target_id === targetId &&
-            run?.original_key === originalKey &&
-            intent.kind !== 'create' &&
-            result?.status === 200 &&
-            (pks as unknown[]).includes(pk)
-            ? [
-                {
-                  requestBytes: intent.request_bytes,
-                  requestDigest: intent.request_digest,
-                  status: result.status,
-                  responseBytes: result.response_bytes,
-                  responseDigest: result.response_digest,
-                  sequence: String(intent.sequence),
-                },
-              ]
-            : []
-        }),
+      match: 'UNION ALL\n         SELECT i.run_id, i.request_bytes',
+      reply: (values) => sourceLooks(tables, values as Parameters<typeof sourceLooks>[1]),
     },
     // `selectTakenRecords`: the records other effects of the given kinds have on the target.
     {

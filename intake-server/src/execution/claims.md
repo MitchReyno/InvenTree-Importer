@@ -21,7 +21,7 @@ Only the last claim of a chain can be live. It is released once both hold:
 
 Nothing about a release is stored. What was made, kept or deleted since stays claimed, and so does a step that waits to be resumed. The operator resumes that one in its own round. Runs from before effects plans keep every claim.
 
-Review shows a claimed record as gone once any run of the source found it deleted, unless a later one has read it again (`lastFoundDeleted`). That is only shown: no run settles a step, or releases a claim, by another's journal.
+Review shows a claimed record as gone once any run of the source, or the pass that attaches a run's provenance files, found it deleted, unless a later one has read it again (`lastFoundDeleted`). That is only shown: no run settles a step, or releases a claim, by another's journal.
 
 ## What guards a released claim
 
