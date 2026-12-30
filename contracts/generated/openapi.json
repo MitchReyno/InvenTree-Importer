@@ -21602,6 +21602,7 @@
               "supplier_name",
               "basis",
               "options",
+              "purchaseable",
               "outcome",
               "found",
               "chosen"
@@ -21629,7 +21630,8 @@
                     "choice",
                     "number",
                     "pack_size",
-                    "placeholder"
+                    "placeholder",
+                    "from_other_lot"
                   ],
                   "properties": {
                     "choice": {
@@ -21647,9 +21649,15 @@
                     },
                     "placeholder": {
                       "type": "boolean"
+                    },
+                    "from_other_lot": {
+                      "type": "boolean"
                     }
                   }
                 }
+              },
+              "purchaseable": {
+                "type": "boolean"
               },
               "outcome": {
                 "anyOf": [
@@ -21667,6 +21675,10 @@
                   },
                   {
                     "const": "none",
+                    "type": "string"
+                  },
+                  {
+                    "const": "gone",
                     "type": "string"
                   }
                 ]

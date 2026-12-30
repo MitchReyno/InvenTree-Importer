@@ -15,15 +15,23 @@ interface Told extends Pick<OrderRound, 'ask'> {
   companies?: CompanyBinding[]
   held?: HeldSupplierPart[]
   numbers?: Partial<LotNumbers>
+  others?: string[]
+  purchaseable?: boolean
 }
 
 /** What Records is told of lot 1, on a new Part, or lot 2, on one InvenTree has. */
-function told(n: 1 | 2, { held = [], numbers, ask, companies = [] }: Told = {}) {
+function told(
+  n: 1 | 2,
+  { held = [], numbers, others = [], purchaseable = true, ask, companies = [] }: Told = {},
+) {
   const lot = requestedLot(n)
   const { request, parts } = orderInput({ lots: [lot], ask })
   const used = parts.filter(({ subjectId }) => subjectId === lot.partSubjectId)
-  const asked = { ask: request.ask!, lot, parts: used, companies }
-  const value = lotBoughtAs({ ...asked, numbers: { confirmed: [], read: [], ...numbers } }, held)
+  const asked = { ask: request.ask!, lot, parts: used, companies, others }
+  const value = lotBoughtAs(
+    { ...asked, numbers: { confirmed: [], read: [], ...numbers } },
+    { purchaseable, supplierParts: held },
+  )
   validate('LotBoughtAs', value)
   return value as Extract<LotBoughtAsDto, { state: 'read' }>
 }
@@ -32,8 +40,20 @@ describe('lot-bought-as', () => {
   test('InvenTree’s supplier parts are offered with their packs, and a made-up one as such', () => {
     const { basis, options, outcome, chosen } = told(2, { held: [reel, made] })
     assert.deepEqual(options, [
-      { choice: { pk: '3002' }, number: 'A-REEL', pack_size: '2500', placeholder: false },
-      { choice: { pk: '3003' }, number: made.sku, pack_size: '1', placeholder: true },
+      {
+        choice: { pk: '3002' },
+        number: 'A-REEL',
+        pack_size: '2500',
+        placeholder: false,
+        from_other_lot: false,
+      },
+      {
+        choice: { pk: '3003' },
+        number: made.sku,
+        pack_size: '1',
+        placeholder: true,
+        from_other_lot: false,
+      },
     ])
     assert.deepEqual([outcome, chosen], ['unclear', null])
     assert.deepEqual(basis.part, { pk: EXISTING_PART })
@@ -74,10 +94,33 @@ describe('lot-bought-as', () => {
       found: chosen,
       chosen,
     })
-    const other = { ...reel, pk: '3004', sku: 'A-CUT' }
-    const gone = told(2, { held: [made, other], numbers: { chosen } })
-    assert.deepInclude(gone, { outcome: 'unclear', found: null, chosen })
+    const gone = told(2, { held: [made], numbers: { chosen } })
+    assert.deepInclude(gone, { outcome: 'gone', found: null, chosen })
     assert.strictEqual(told(2, { numbers: { read: ['X'] } }).outcome, 'missing')
     assert.strictEqual(told(2).outcome, 'none')
+  })
+
+  test('what another lot adds to the Part is offered, as only that lot’s to add', () => {
+    const others = ['M-REEL']
+    const [added] = told(2, { others }).options
+    assert.deepInclude(added, { choice: { number: 'M-REEL' }, from_other_lot: true })
+    const outcome = (more: Told) => told(2, { others, ...more }).outcome
+    assert.strictEqual(outcome({}), 'found')
+    assert.strictEqual(outcome({ numbers: { read: ['M-CT'] } }), 'unclear')
+    assert.strictEqual(outcome({ others: ['M-REEL', 'M-CT'] }), 'unclear')
+    // One of its own, or one InvenTree has, leaves nothing for another lot to add.
+    for (const more of [{ numbers: { confirmed: ['M-CT'] } }, { held: [reel] }]) {
+      const { options } = told(2, { others, ...more })
+      assert.deepEqual(
+        options.map((option) => option.from_other_lot),
+        [false],
+      )
+    }
+    assert.lengthOf(told(1, { others }).options, 1)
+  })
+
+  test('a Part InvenTree doesn’t buy is said to be one', () => {
+    assert.isFalse(told(2, { purchaseable: false }).purchaseable)
+    assert.isTrue(told(2).purchaseable)
   })
 })

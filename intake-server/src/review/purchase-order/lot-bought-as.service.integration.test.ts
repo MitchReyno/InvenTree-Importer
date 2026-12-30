@@ -1,4 +1,9 @@
-import type { BoughtAsBasisDto, BoughtAsDto, LotBoughtAsDto } from '@invimport/contracts'
+import type {
+  BoughtAsBasisDto,
+  BoughtAsDto,
+  LotBoughtAsDto,
+  RestructureResultDto,
+} from '@invimport/contracts'
 import { assert, describe, test, type TestContext } from 'vitest'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { orderedBatch, ORDERED_PART } from '#test/support/ordered-batch.ts'
@@ -88,8 +93,85 @@ describe('lot-bought-as.service', () => {
     assert.deepEqual(purchaseOrder!.lots[0]!.supplierPart, { pk: CUT })
     await fixture.db.pool.query('DELETE FROM fake_match_supplier_part WHERE pk = $1', [CUT])
     await sells([TWO[1]!])
-    assert.deepInclude(await shown(), { outcome: 'unclear', found: null })
+    assert.deepInclude(await shown(), { outcome: 'gone', found: null })
     assert.strictEqual((await issues())[0]!.code, 'order_supplier_part_unclear')
+  })
+
+  test('two lots of one Part are told what preparing both does with the number one of them adds', async (t) => {
+    const batch = await boughtAs(t, [])
+    const { a, accepted, b, choose, companyPart, issues, mouser, plan, prepared, shown } = batch
+    const reel = { company: mouser, number: 'M-REEL' }
+    await accepted(companyPart('supplier', reel, { lot_id: b }))
+    const both = [a, b]
+    const lineOf = async () => {
+      const { purchaseOrder } = await plan(await prepared(both))
+      const [mine, theirs] = both.map(
+        (lot) => purchaseOrder!.lots.find((item) => item.stockOperationKey === lot)!.supplierPart,
+      )
+      assert.deepEqual(mine, theirs)
+    }
+    const says = async (outcome: string) => {
+      const value = await shown()
+      assert.strictEqual(value.outcome, outcome)
+      assert.deepEqual(
+        value.options.map(({ choice, from_other_lot: other }) => [choice, other]),
+        [[{ number: 'M-REEL' }, true]],
+      )
+    }
+
+    // No number of its own.
+    await says('found')
+    await lineOf()
+
+    await choose({ no_number: true })
+    await says('found')
+    await lineOf()
+
+    await choose({ number: 'M-REEL' })
+    await says('found')
+    await lineOf()
+    // Prepared without the lot that adds it, the choice is asked about and not passed over.
+    const [alone] = await issues([a])
+    assert.strictEqual(alone!.code, 'order_supplier_part_unclear')
+    assert.include(alone!.message, 'Prepare it with the lot that adds it')
+  })
+
+  test('the lots a split or merge makes were bought as what they came from was', async (t) => {
+    const { a, choose, fixture, batchId, read } = await boughtAs(t)
+    await choose({ pk: REEL })
+    const restructure = async (change: object) => {
+      const { revision } = (await fixture.http(`/batches/${batchId}`)).value
+      const body = { expected_revision: revision, preview: false, change }
+      const { status, value } = await fixture.http(`/batches/${batchId}/restructures`, body)
+      assert.strictEqual(status, 200, JSON.stringify(value))
+      return (value as RestructureResultDto).impact.created_lots.map(({ lot_id: id }) => id!)
+    }
+    const chosenOf = async (lot: string) => {
+      const value = await read(lot)
+      return value.state === 'read' ? value.chosen : assert.fail(value.state)
+    }
+    const children = await restructure({
+      kind: 'split_lot',
+      lot_id: a,
+      children: [
+        { label: 'Loose', quantity: '7' },
+        { label: 'Taped', quantity: '10' },
+      ],
+    })
+    for (const child of children) {
+      assert.deepEqual(await chosenOf(child), { pk: REEL })
+    }
+    const [merged] = await restructure({
+      kind: 'merge_lots',
+      lot_ids: children,
+      label: 'Together',
+      quantity: '17',
+      part_subject_id: (await fixture.http(`/batches/${batchId}`)).value.lots.find(
+        (lot: { id: string }) => lot.id === children[0],
+      ).part_subject_id,
+      confirm_same_physical_contribution: true,
+    })
+    assert.deepEqual(await chosenOf(merged!), { pk: REEL })
   })
 
   test('only a lot on the batch’s order is asked about, and only of the batch', async (t) => {

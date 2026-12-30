@@ -1,7 +1,9 @@
 import {
+  isDraftReference,
   partNumber,
   partSpecSupplierDraftId,
   type BoughtAsBasisDto,
+  type CompanyPartChoiceDto,
   type MatchKeyDto,
 } from '@invimport/contracts'
 import { companiesAgree } from '#/processing/match/keys.ts'
@@ -85,6 +87,16 @@ export function lotNumbers({ given, shared, read }: NumberSources, supplier: Sup
     ),
   }
 }
+
+/** The numbers other lots of a Part InvenTree has confirmed for it, from the order's supplier. */
+export const othersNumbers = (choices: readonly CompanyPartChoiceDto[], supplier: Supplier) =>
+  distinct(
+    choices
+      .filter(({ company }) =>
+        sameSupplier(supplier, isDraftReference(company) ? company : { pk: company.pk }),
+      )
+      .map(({ number }) => number),
+  )
 
 /** What a choice for the lot is made for now. What the batch adds stays its own once it is made. */
 export function boughtAsBasis(

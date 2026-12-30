@@ -1,7 +1,7 @@
 import type { BoughtAsDto, CaptureSnapshotDto } from '@invimport/contracts'
 import { FieldChanged } from '#/components/capture/FieldChanged'
 import { ChoicePicker } from '#/forms'
-import { boughtAsChoices, boughtAsValue, type BoughtAsRead } from '#/records/bought-as'
+import { boughtAsChoices, pickedValue, type BoughtAsRead } from '#/records/bought-as'
 import { SaveRow, useFieldDraft, useRecordSave, type Save } from './draft'
 
 type Props = {
@@ -20,7 +20,7 @@ export function BoughtAsEditor({ batch, lotId, read, ready, save, disabled, repo
   const draft = useFieldDraft<BoughtAsDto | null>(read.chosen, report)
   const { send, problem, busy, retry } = useRecordSave(batch, save)
   const choices = boughtAsChoices(read)
-  const picked = boughtAsValue(draft.value)
+  const picked = pickedValue(read, draft.value)
   const known = picked === '' || choices.some(({ value }) => value === picked)
 
   const confirm = () =>
@@ -46,7 +46,7 @@ export function BoughtAsEditor({ batch, lotId, read, ready, save, disabled, repo
         <FieldChanged
           label="What it was bought as"
           now={
-            choices.find(({ value }) => value === boughtAsValue(read.chosen))?.label ??
+            choices.find(({ value }) => value === pickedValue(read, read.chosen))?.label ??
             'nothing chosen'
           }
           disabled={disabled || busy}

@@ -40,12 +40,16 @@ export const ChooseBoughtAsChange = object({
   base: Type.Union([BoughtAs, Type.Null()]),
 })
 
-/** How a lot's supplier part is decided: `none` and `missing` have no supplier part to be of. */
+/**
+ * How a lot's supplier part is decided: `none` and `missing` have no supplier part to be of, and
+ * `gone` has a choice that is none of the options.
+ */
 const BoughtAsOutcome = Type.Union([
   Type.Literal('found'),
   Type.Literal('unclear'),
   Type.Literal('missing'),
   Type.Literal('none'),
+  Type.Literal('gone'),
 ])
 
 /** What a lot on the batch's order could have been bought as, read on request; nothing is stored. */
@@ -65,9 +69,13 @@ export const LotBoughtAs = Type.Union([
         pack_size: Type.String({ minLength: 1, maxLength: 64 }),
         /** Whether the app made the number up, for a lot whose supplier gave none. */
         placeholder: Type.Boolean(),
+        /** Another lot of the Part adds it, so this one can go on it only with that lot or after. */
+        from_other_lot: Type.Boolean(),
       }),
       { maxItems: MAX_HELD_SUPPLIER_PARTS + 1 },
     ),
+    /** InvenTree refuses a supplier part for a Part it doesn't buy. */
+    purchaseable: Type.Boolean(),
     outcome: BoughtAsOutcome,
     /** The one the lot goes on as it stands, whoever decided it. */
     found: Type.Union([BoughtAs, Type.Null()]),

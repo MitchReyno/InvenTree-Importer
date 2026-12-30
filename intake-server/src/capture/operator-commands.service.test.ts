@@ -45,8 +45,34 @@ const MERGE: RestructureDto['change'] = {
   confirm_same_physical_contribution: true,
 }
 
-function batch() {
-  const world = fakeManualBatch()
+/** What a lot was said to be bought as, as Capture keeps it. */
+const boughtAs = (lotId: string, supplierPart: string) => ({
+  lot_id: lotId,
+  part_pk: '144',
+  part_subject_id: null,
+  supplier_pk: '72',
+  supplier_draft_id: null,
+  numbers: [],
+  supplier_part_pk: supplierPart,
+  number: null,
+  no_number: null,
+})
+
+function batch(choices: ReturnType<typeof boughtAs>[] = []) {
+  /** By lot made, the supplier part it was said to be bought as. */
+  const carried: [string, string][] = []
+  const world = fakeManualBatch({
+    routes: [
+      {
+        match: 'INSERT INTO public.capture_bought_as',
+        reply: ([, , lotId, , , , , , supplierPart]) => {
+          carried.push([lotId as string, supplierPart as string])
+          return []
+        },
+      },
+      { match: 'FROM public.capture_bought_as', reply: () => choices },
+    ],
+  })
   const { client, config, tables } = world
   const open = () => lockCaptureForOperatorCommand(client, config, BATCH, '1')
   /** Restructures the batch and reads the lots it made back as the next command would. */
@@ -65,7 +91,7 @@ function batch() {
       }
     })
   }
-  return { client, open, restructure, tables }
+  return { carried, client, open, restructure, tables }
 }
 
 describe('operator-commands.service', () => {
@@ -85,6 +111,20 @@ describe('operator-commands.service', () => {
         stock: { mode: 'set', value: { kind: 'Reel' } },
       })),
     )
+  })
+
+  test('what a lot was bought as goes to its children, and to a merge of lots that agree', async () => {
+    const split = batch([boughtAs(FIRST, '3001')])
+    await split.restructure(SPLIT)
+    const children = split.tables.capture_lot!.slice(-2).map((row) => [row.id, '3001'])
+    assert.deepEqual(split.carried, children as typeof split.carried)
+
+    const agreed = batch([boughtAs(FIRST, '3001'), boughtAs(SECOND, '3001')])
+    await agreed.restructure(MERGE)
+    assert.lengthOf(agreed.carried, 1)
+    const apart = batch([boughtAs(FIRST, '3001'), boughtAs(SECOND, '3002')])
+    await apart.restructure(MERGE)
+    assert.isEmpty(apart.carried)
   })
 
   test('a lot following the batch’s settings has children that follow them too', async () => {

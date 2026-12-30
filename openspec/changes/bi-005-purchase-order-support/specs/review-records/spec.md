@@ -6,6 +6,8 @@
 
 When a lot on an order can't be tied to one of its Part's supplier parts, Records SHALL list those of the order's supplier with their numbers and pack sizes, and SHALL let the operator choose one for the lot, or say that it has no number. The choice SHALL count only while the lot has the same Part and number and the order the same supplier.
 
+The list SHALL include a supplier part that another lot of the Part adds to it, and say so. A choice that counts, but that the Part no longer has, SHALL be asked about again, whatever else the lot's number matches. Lots made by a split, or by a merge of lots that agree, SHALL keep the choice.
+
 #### Scenario: Choose the existing one
 
 - **GIVEN** a lot with a cut-tape number, and a Part with only the reel's
@@ -23,6 +25,18 @@ When a lot on an order can't be tied to one of its Part's supplier parts, Record
 - **GIVEN** that choice, and a lot then matched to another Part
 - **WHEN** it is prepared
 - **THEN** the choice isn't used, and Records asks again if it needs one
+
+#### Scenario: Another lot adds the supplier part
+
+- **GIVEN** a Part with no supplier part from the supplier, and two lots of it, one of which adds the reel's number
+- **WHEN** Records shows the other
+- **THEN** it offers the reel's, says that another lot adds it, and gives the same result as preparing both lots
+
+#### Scenario: The chosen one was deleted
+
+- **GIVEN** a lot with a cut-tape number whose operator chose the reel's, which was then deleted in InvenTree
+- **WHEN** it is prepared, and the Part has the cut tape's
+- **THEN** it is asked about again, and isn't put on the cut tape's line
 
 ### Requirement: A new supplier can be chosen for a Part
 

@@ -1,5 +1,6 @@
 import {
   isPlaceholderSku,
+  partNumber,
   sameValue,
   shownSku,
   type BoughtAsDto,
@@ -13,6 +14,8 @@ export const MADE_UP = 'Placeholder: the supplier gave no number, so this one wa
 
 export const NO_NUMBER = 'This lot has no number'
 
+const packText = (pack: string) => (pack === '1' ? 'single pieces' : `packs of ${pack}`)
+
 /** A choice as a picker's value, with nothing chosen as the empty one. */
 export function boughtAsValue(choice: BoughtAsDto | null) {
   if (choice === null) {
@@ -24,20 +27,38 @@ export function boughtAsValue(choice: BoughtAsDto | null) {
   return 'number' in choice ? `number:${choice.number}` : 'none'
 }
 
+const NONE: BoughtAsDto = { no_number: true }
+
+/** The option a choice names. One made by number stays it once a round has made the record. */
+function optionOf({ options }: BoughtAsRead, choice: BoughtAsDto | null): Option | undefined {
+  if (choice && 'number' in choice) {
+    const alike = options.filter(({ number }) => partNumber(number) === partNumber(choice.number))
+    return alike.find(({ number }) => number === choice.number) ?? alike[0]
+  }
+  return options.find((option) => sameValue(option.choice, choice))
+}
+
+/** The picker's value for a choice, which names the option it is of while there is one. */
+export const pickedValue = (read: BoughtAsRead, choice: BoughtAsDto | null) =>
+  boughtAsValue(optionOf(read, choice)?.choice ?? choice)
+
 /** What the operator can say the lot was bought as, in the picker's own form. */
 export function boughtAsChoices({ options }: BoughtAsRead) {
-  const parts = options.map(({ choice, number, pack_size: pack }) => ({
+  const parts = options.map(({ choice, number, pack_size: pack, from_other_lot: other }) => ({
     choice,
     value: boughtAsValue(choice),
-    label: `${shownSku(number)} · ${pack === '1' ? 'single pieces' : `packs of ${pack}`}`,
+    label: `${shownSku(number)} · ${other ? 'added with another lot' : packText(pack)}`,
   }))
-  const none: BoughtAsDto = { no_number: true }
-  return [...parts, { choice: none, value: boughtAsValue(none), label: NO_NUMBER }]
+  return [...parts, { choice: NONE, value: boughtAsValue(NONE), label: NO_NUMBER }]
 }
 
 /** Whether there is anything to say: the Part has several, or the lot's number is none of them. */
 export const offersChoice = ({ outcome, options, chosen }: BoughtAsRead) =>
-  chosen !== null || outcome === 'unclear' || outcome === 'missing' || options.length > 1
+  chosen !== null ||
+  outcome === 'unclear' ||
+  outcome === 'missing' ||
+  outcome === 'gone' ||
+  options.length > 1
 
 function listed(numbers: readonly string[]) {
   const shown = numbers.slice(0, 2).map((number) => `“${shownSku(number)}”`)
@@ -45,33 +66,39 @@ function listed(numbers: readonly string[]) {
   return more ? `${shown.join(', ')} and ${more} more` : shown.join(' and ')
 }
 
-const optionOf = ({ options }: BoughtAsRead, choice: BoughtAsDto | null): Option | undefined =>
-  options.find((option) => sameValue(option.choice, choice))
+const NOT_BOUGHT = ' InvenTree doesn’t have its Part as purchaseable, so change that there first.'
 
-/** What the lot goes on the order as, or why that isn't known yet. */
-export function boughtAsText(read: BoughtAsRead) {
+function outcomeText(read: BoughtAsRead) {
   const { basis, chosen, found, options, outcome, supplier_name: supplier } = read
   const own = chosen && 'no_number' in chosen ? [] : basis.numbers
   const number = own.length
     ? `This lot’s part number is ${listed(own)}`
     : 'This lot has no part number'
-  const lost =
-    chosen && !('no_number' in chosen) && !optionOf(read, chosen)
-      ? `The one chosen before is no longer on the Part. `
-      : ''
+  const has = listed(options.map((option) => option.number))
   switch (outcome) {
-    case 'found':
-      return `It goes on the order as ${listed([optionOf(read, found)!.number])} from ${supplier}.`
-    case 'unclear': {
-      const has = listed(options.map((option) => option.number))
-      return `${lost}${number}, and its Part has ${has} from ${supplier}. Choose which one it was bought as.`
+    case 'found': {
+      const option = optionOf(read, found)!
+      const as = `${listed([option.number])} from ${supplier}`
+      return option.from_other_lot
+        ? `Prepared with the lot that adds it, or after, it goes on the order as ${as}.`
+        : `It goes on the order as ${as}.`
     }
+    case 'unclear':
+      return options.some((option) => option.from_other_lot)
+        ? `${number}, and another lot adds ${has} from ${supplier} to its Part. Choose which one it was bought as.`
+        : `${number}, and its Part has ${has} from ${supplier}. Choose which one it was bought as.`
     case 'missing':
-      return `${lost}${number}, and its Part has none from ${supplier}. Add it to the Part, or say that the lot has no number.`
+      return `${number}, and its Part has none from ${supplier}. Add it to the Part, or say that the lot has no number.`
     case 'none':
-      return `${lost}${number}, and its Part has none from ${supplier}. Batch settings decide what such lots go on the order as.`
+      return `${number}, and its Part has none from ${supplier}. Batch settings decide what such lots go on the order as.`
+    case 'gone':
+      return `What was chosen for this lot is no longer one of its Part’s from ${supplier}. Choose again.`
   }
 }
+
+/** What the lot goes on the order as, or why that isn't known yet. */
+export const boughtAsText = (read: BoughtAsRead) =>
+  `${outcomeText(read)}${read.purchaseable || read.outcome === 'none' ? '' : NOT_BOUGHT}`
 
 /** Whether the lot goes on the order under a number the app made up. */
 export function usesPlaceholder(read: BoughtAsRead) {

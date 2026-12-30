@@ -14,7 +14,7 @@ import {
 } from '#/execution/effects/existing-part-changes.ts'
 import { placeholderKey } from '#/execution/effects/purchase-order-plan.ts'
 import type { OrderAsk, OrderInput, ReadPart, RequestedLot } from './order-facts.ts'
-import { listed, quoted, refusal, unclearSupplierPart } from './order-messages.ts'
+import { chosenPartGone, listed, quoted, refusal, unclearSupplierPart } from './order-messages.ts'
 import { chooseSupplierPart, type AvailablePart } from './supplier-part-choice.ts'
 
 function sameCompany(
@@ -110,6 +110,9 @@ export function supplierPartOf(lot: RequestedLot, ask: OrderAsk, input: OrderInp
   if (choice.kind === 'unclear') {
     const held = available.map(({ sku }) => sku)
     return { issue: unclearSupplierPart(lot.lotId, choice.numbers, held, supplierLabel) }
+  }
+  if (choice.kind === 'gone') {
+    return { issue: chosenPartGone(lot.lotId, choice.chosen, supplierLabel) }
   }
   const adds = choice.kind === 'missing' || missingSku === 'placeholder'
   if (adds && read && !read.purchaseable) {

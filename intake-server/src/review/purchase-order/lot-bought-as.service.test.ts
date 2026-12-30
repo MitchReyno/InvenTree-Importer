@@ -3,6 +3,7 @@ import type { HeldSupplierPart, OrderReader } from '#/inventory/order-reads.ts'
 import { heldParts } from './lot-bought-as.service.ts'
 
 const reel: HeldSupplierPart = { pk: '3002', sku: 'A-REEL', pack: '1', packaging: null }
+const NONE = { purchaseable: true, supplierParts: [] }
 
 /** An InvenTree that answers these for a Part, noting what it was asked. */
 function reader({ purchaseable = true, count = 1, part = 'found' } = {}) {
@@ -24,20 +25,26 @@ function reader({ purchaseable = true, count = 1, part = 'found' } = {}) {
 describe('lot-bought-as.service', () => {
   test('the Part’s supplier parts from the order’s supplier are read', async () => {
     const { answers, asked } = reader()
-    assert.deepEqual(await heldParts(answers, { part: '144' }, { supplierPk: '72' }), [reel])
+    assert.deepEqual(await heldParts(answers, { part: '144' }, { supplierPk: '72' }), {
+      purchaseable: true,
+      supplierParts: [reel],
+    })
     assert.deepEqual(asked, ['part 144', 'supplier parts of 144 from 72'])
   })
 
   test('InvenTree isn’t asked about a Part or supplier it doesn’t have', async () => {
     const { answers, asked } = reader()
-    assert.deepEqual(await heldParts(answers, { part: null }, { supplierPk: '72' }), [])
-    assert.deepEqual(await heldParts(answers, { part: '144' }, { supplierPk: null }), [])
+    assert.deepEqual(await heldParts(answers, { part: null }, { supplierPk: '72' }), NONE)
+    assert.deepEqual(await heldParts(answers, { part: '144' }, { supplierPk: null }), NONE)
     assert.isEmpty(asked)
   })
 
   test('a Part it doesn’t buy has none, and its list, which InvenTree refuses, isn’t asked for', async () => {
     const { answers, asked } = reader({ purchaseable: false })
-    assert.deepEqual(await heldParts(answers, { part: '144' }, { supplierPk: '72' }), [])
+    assert.deepEqual(await heldParts(answers, { part: '144' }, { supplierPk: '72' }), {
+      ...NONE,
+      purchaseable: false,
+    })
     assert.deepEqual(asked, ['part 144'])
   })
 

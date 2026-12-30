@@ -54,10 +54,14 @@ describe('supplier-part-choice', () => {
     assert.strictEqual(choose({ read: ['X'], chosen: { number: 'A-NEW' } }, 'A-NEW'), 'A-NEW')
   })
 
-  test('a chosen one the Part no longer has is asked about again', () => {
-    const numbers = { read: ['A-CUT'], chosen: { pk: '9' } }
-    assert.deepEqual(choose(numbers, 'A-REEL'), { kind: 'unclear', numbers: ['A-CUT'] })
-    assert.deepEqual(choose(numbers), { kind: 'missing', numbers: ['A-CUT'] })
+  test('a chosen one the Part no longer has is asked about again, whatever else would match', () => {
+    for (const chosen of [{ pk: '9' }, { number: 'A-NEW' }]) {
+      const gone = { kind: 'gone' as const, chosen }
+      const numbers = { read: ['A-CUT'], chosen }
+      assert.deepEqual(choose(numbers, 'A-CUT'), gone)
+      assert.deepEqual(choose(numbers, 'A-REEL'), gone)
+      assert.deepEqual(choose({ chosen }), gone)
+    }
   })
 
   test('a lot said to have no number is decided as one with none', () => {

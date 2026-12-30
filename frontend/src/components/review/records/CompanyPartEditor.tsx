@@ -3,6 +3,7 @@ import styled from 'styled-components'
 import {
   COMPANY_PART_NUMBER_MAX_CHARACTERS,
   referenceKey,
+  shownSku,
   specReferenceLabel,
   type BatchRecordDto,
   type CaptureSnapshotDto,
@@ -293,7 +294,11 @@ export function CompanyPartEditor({
       {changed && (
         <FieldChanged
           label={`${title} part`}
-          now={chosen ? `${chosen.number} from ${companyName(chosen.company)}` : 'nothing chosen'}
+          now={
+            chosen
+              ? `${role === 'supplier' ? shownSku(chosen.number) : chosen.number} from ${companyName(chosen.company)}`
+              : 'nothing chosen'
+          }
           disabled={disabled || busy}
           onKeep={draft.keep}
           onTake={draft.reset}

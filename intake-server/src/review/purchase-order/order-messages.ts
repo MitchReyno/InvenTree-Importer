@@ -57,3 +57,17 @@ export function unclearSupplierPart(
 
 export const refusal = (code: string, text: string, lotId: string | null = null) =>
   issue(code, message(text), lotId)
+
+/** A lot whose choice in Records is none of what its Part has, or gets in this round. */
+export function chosenPartGone(
+  lotId: string,
+  chosen: { pk: string } | { number: string },
+  supplier: string,
+) {
+  const from = `from ${quoted(supplier)}`
+  const text =
+    'pk' in chosen
+      ? `The supplier part ${from} chosen for this lot in Records is no longer on its Part in InvenTree. Choose again there.`
+      : `Its Part has no ${quoted(shownSku(chosen.number))} ${from}, which was chosen for this lot in Records. Prepare it with the lot that adds it, or choose again there.`
+  return refusal('order_supplier_part_unclear', text, lotId)
+}

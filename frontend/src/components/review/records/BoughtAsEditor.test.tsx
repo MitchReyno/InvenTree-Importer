@@ -12,9 +12,22 @@ const READ: BoughtAsRead = {
   supplier_name: 'Mouser',
   basis: { part: { pk: '144' }, supplier: { pk: '72' }, numbers: ['X-1'] },
   options: [
-    { choice: { pk: '1' }, number: 'M-CT', pack_size: '1', placeholder: false },
-    { choice: { pk: '2' }, number: 'M-ND', pack_size: '2500', placeholder: false },
+    {
+      choice: { pk: '1' },
+      number: 'M-CT',
+      pack_size: '1',
+      placeholder: false,
+      from_other_lot: false,
+    },
+    {
+      choice: { pk: '2' },
+      number: 'M-ND',
+      pack_size: '2500',
+      placeholder: false,
+      from_other_lot: false,
+    },
   ],
+  purchaseable: true,
   outcome: 'unclear',
   found: null,
   chosen: null,
@@ -105,5 +118,16 @@ describe('BoughtAsEditor', () => {
     await pick(REEL)
     reads({ options: READ.options.slice(0, 1) })
     expect(saveButton()).toBeDisabled()
+  })
+
+  test('a choice made by number still shows once a round has made that supplier part', async () => {
+    const chosen = { number: 'M-ND' }
+    const { save } = show({ outcome: 'found', found: { pk: '2' }, chosen })
+    expect(screen.getByText(REEL)).toBeVisible()
+    await pick('M-CT · single pieces')
+    await userEvent.click(saveButton())
+    expect(save).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ choice: { pk: '1' }, base: chosen }),
+    )
   })
 })

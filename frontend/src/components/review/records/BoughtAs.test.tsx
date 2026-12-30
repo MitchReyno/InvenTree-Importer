@@ -18,9 +18,22 @@ function shown(fields: Partial<Read> = {}) {
     supplier_name: 'Mouser',
     basis,
     options: [
-      { choice: { pk: '1' }, number: 'M-CT', pack_size: '1', placeholder: false },
-      { choice: { pk: '2' }, number: 'M-ND', pack_size: '2500', placeholder: false },
+      {
+        choice: { pk: '1' },
+        number: 'M-CT',
+        pack_size: '1',
+        placeholder: false,
+        from_other_lot: false,
+      },
+      {
+        choice: { pk: '2' },
+        number: 'M-ND',
+        pack_size: '2500',
+        placeholder: false,
+        from_other_lot: false,
+      },
     ],
+    purchaseable: true,
     outcome: 'unclear',
     found: null,
     chosen: null,
@@ -55,6 +68,7 @@ describe('BoughtAs', () => {
       number: 'NO-SKU-1A2B3C4D',
       pack_size: '1',
       placeholder: true,
+      from_other_lot: false,
     }
     view(async () => shown({ options: [made], outcome: 'found', found: made.choice }))
     expect(
@@ -69,8 +83,10 @@ describe('BoughtAs', () => {
   test('supplier parts InvenTree can’t show can be read again', async () => {
     const answers: LotBoughtAsDto[] = [{ state: 'unavailable' }, shown()]
     view(async () => answers.shift()!)
-    expect(await screen.findByRole('alert')).toHaveTextContent(/InvenTree couldn’t show/)
-    await userEvent.click(screen.getByRole('button', { name: 'Read InvenTree again' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /wasn’t read, so it can’t be chosen yet/,
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Read again' }))
     expect(await screen.findByText(/^This lot’s part number/)).toBeVisible()
     expect(screen.queryByRole('alert')).toBeNull()
   })
@@ -81,10 +97,12 @@ describe('BoughtAs', () => {
     await screen.findByText(/^This lot’s part number/)
     await pickOption(userEvent.setup(), 'This lot was bought as', /M-ND/)
     revise()
-    expect(await screen.findByRole('alert')).toHaveTextContent(/InvenTree couldn’t show/)
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /wasn’t read, so it can’t be chosen yet/,
+    )
     const save = screen.getByRole('button', { name: 'Save what it was bought as' })
     expect(save).toBeDisabled()
-    await userEvent.click(screen.getByRole('button', { name: 'Read InvenTree again' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Read again' }))
     await waitFor(() => expect(save).toBeEnabled())
   })
 })

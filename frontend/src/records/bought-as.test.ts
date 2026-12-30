@@ -5,6 +5,7 @@ import {
   boughtAsText,
   boughtAsValue,
   offersChoice,
+  pickedValue,
   usesPlaceholder,
   type BoughtAsRead,
 } from './bought-as'
@@ -14,6 +15,7 @@ const option = (pk: string, number: string, pack = '1', placeholder = false) => 
   number,
   pack_size: pack,
   placeholder,
+  from_other_lot: false,
 })
 
 const CUT = option('1', 'M-CT')
@@ -25,6 +27,7 @@ function read(fields: Partial<BoughtAsRead>): BoughtAsRead {
     supplier_name: 'Mouser',
     basis: { part: { pk: '144' }, supplier: { pk: '72' }, numbers: [] },
     options: [CUT, REEL],
+    purchaseable: true,
     outcome: 'unclear',
     found: null,
     chosen: null,
@@ -80,9 +83,35 @@ test('each outcome says what the lot goes on as, or what is in the way', () => {
 test('a choice is told from the numbers, and from one the Part no longer has', () => {
   const none = read({ ...numbered('X-1'), chosen: { no_number: true } })
   expect(boughtAsText(none)).toMatch(/^This lot has no part number, and/)
-  expect(boughtAsText(read({ chosen: { pk: '9' } }))).toMatch(
-    /^The one chosen before is no longer on the Part\. This lot has no part number/,
+  expect(boughtAsText(read({ outcome: 'gone', chosen: { pk: '9' } }))).toBe(
+    'What was chosen for this lot is no longer one of its Part’s from Mouser. Choose again.',
   )
+})
+
+test('a number another lot adds is said to be that lot’s, and needs it', () => {
+  const added = { ...option('1', 'M-ND'), choice: { number: 'M-ND' }, from_other_lot: true }
+  const found = read({ options: [added], outcome: 'found', found: added.choice })
+  expect(boughtAsText(found)).toBe(
+    'Prepared with the lot that adds it, or after, it goes on the order as “M-ND” from Mouser.',
+  )
+  expect(boughtAsText(read({ ...numbered('M-CT'), options: [added] }))).toBe(
+    'This lot’s part number is “M-CT”, and another lot adds “M-ND” from Mouser to its Part. Choose which one it was bought as.',
+  )
+  expect(boughtAsChoices(found)[0]!.label).toBe('M-ND · added with another lot')
+})
+
+test('a Part InvenTree doesn’t buy has to be changed there first', () => {
+  const said = (fields: Partial<BoughtAsRead>) =>
+    boughtAsText(read({ options: [], purchaseable: false, ...fields }))
+
+  expect(said({ ...numbered('X'), outcome: 'missing' })).toMatch(/purchaseable, so change that/)
+  expect(said({ outcome: 'none' })).not.toMatch(/purchaseable/)
+})
+
+test('a choice by number names its option, however either is written', () => {
+  const chosen = { number: 'm-nd' }
+  expect(pickedValue(read({ chosen }), chosen)).toBe('pk:2')
+  expect(pickedValue(read({}), { number: 'X' })).toBe('number:X')
 })
 
 test('a made-up number is known for one, and the supplier’s own is not', () => {

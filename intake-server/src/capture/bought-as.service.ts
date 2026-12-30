@@ -53,6 +53,26 @@ export function countingBoughtAs(kept: KeptBoughtAs | undefined, now: BoughtAsBa
   return kept && sameBoughtAsBasis(kept.basis, now) ? kept.choice : undefined
 }
 
+const rowOf = (
+  lotId: string,
+  {
+    basis: { part, supplier, numbers },
+    choice,
+  }: { basis: BoughtAsBasisDto; choice: BoughtAsDto | null },
+  saved: { batchId: string; actorId: string; revision: string },
+) => ({
+  ...saved,
+  lot_id: lotId,
+  part_pk: 'pk' in part ? part.pk : null,
+  part_subject_id: 'pk' in part ? null : part.part_subject_id,
+  supplier_pk: 'pk' in supplier ? supplier.pk : null,
+  supplier_draft_id: 'pk' in supplier ? null : supplier.draft_id,
+  numbers,
+  supplier_part_pk: choice && 'pk' in choice ? choice.pk : null,
+  number: choice && 'number' in choice ? choice.number : null,
+  no_number: choice && 'no_number' in choice ? (true as const) : null,
+})
+
 /** Whether the lot still uses that existing Part, or still none for a new one. */
 async function usesPart(
   client: PoolClient,
@@ -74,7 +94,7 @@ export async function chooseBoughtAs(
   { lot_id: lotId, basis, choice, base }: ChooseBoughtAsChangeDto,
   revision: string,
 ) {
-  const { part, supplier, numbers } = basis
+  const { part, supplier } = basis
   const kept = (await keptBoughtAs(client, batchId, [lotId])).get(lotId)
   const saved = countingBoughtAs(kept, basis) ?? null
   const unchanged = [base, choice].some((shown) => canonical(shown) === canonical(saved))
@@ -87,18 +107,22 @@ export async function chooseBoughtAs(
       fail('company_draft_unavailable', 409)
     }
   }
-  await insertBoughtAs(client, {
-    batchId,
-    lot_id: lotId,
-    part_pk: 'pk' in part ? part.pk : null,
-    part_subject_id: 'pk' in part ? null : part.part_subject_id,
-    supplier_pk: 'pk' in supplier ? supplier.pk : null,
-    supplier_draft_id: 'pk' in supplier ? null : supplier.draft_id,
-    numbers,
-    supplier_part_pk: choice && 'pk' in choice ? choice.pk : null,
-    number: choice && 'number' in choice ? choice.number : null,
-    no_number: choice && 'no_number' in choice ? true : null,
-    revision,
-    actorId,
-  })
+  await insertBoughtAs(client, rowOf(lotId, { basis, choice }, { batchId, actorId, revision }))
+}
+
+/**
+ * Keeps for a lot made from others what each of them was said to be bought as, when they agree. It
+ * counts for the new lot as it did for them, only while the lot has what it was said for.
+ */
+export async function carryBoughtAs(
+  client: PoolClient,
+  saved: { batchId: string; actorId: string; revision: string },
+  sourceIds: readonly string[],
+  lotId: string,
+) {
+  const kept = await keptBoughtAs(client, saved.batchId, sourceIds)
+  const [first, ...rest] = sourceIds.map((id) => kept.get(id))
+  if (first && rest.every((other) => canonical(other ?? null) === canonical(first))) {
+    await insertBoughtAs(client, rowOf(lotId, first, saved))
+  }
 }

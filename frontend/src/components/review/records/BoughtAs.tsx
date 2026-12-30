@@ -55,12 +55,11 @@ export function BoughtAs({ batch, lotId, readBoughtAs, save, disabled, report }:
             tone="warn"
             action={
               <Button size="sm" disabled={fetching} onClick={() => void readAgain()}>
-                Read InvenTree again
+                Read again
               </Button>
             }
           >
-            InvenTree couldn’t show the Part’s supplier parts, so what this lot was bought as can’t
-            be chosen yet.
+            What this lot could have been bought as wasn’t read, so it can’t be chosen yet.
           </Banner>
         </div>
       )}

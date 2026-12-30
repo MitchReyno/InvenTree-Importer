@@ -9894,8 +9894,10 @@ export interface components {
                 number: string;
                 pack_size: string;
                 placeholder: boolean;
+                from_other_lot: boolean;
             }[];
-            outcome: "found" | "unclear" | "missing" | "none";
+            purchaseable: boolean;
+            outcome: "found" | "unclear" | "missing" | "none" | "gone";
             found: components["schemas"]["BoughtAs"] | null;
             chosen: components["schemas"]["BoughtAs"] | null;
         };

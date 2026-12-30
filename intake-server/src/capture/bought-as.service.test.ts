@@ -4,7 +4,12 @@ import { testId } from '@invimport/contracts/testing'
 import { fakePool } from '@invimport/test-kit/fake-pool'
 import { assert, describe, expect, test } from 'vitest'
 import type { BoughtAsRow } from './bought-as.repository.ts'
-import { chooseBoughtAs, countingBoughtAs, keptBoughtAs } from './bought-as.service.ts'
+import {
+  carryBoughtAs,
+  chooseBoughtAs,
+  countingBoughtAs,
+  keptBoughtAs,
+} from './bought-as.service.ts'
 
 const [LOT, PART, DRAFT] = [testId('a', 1), testId('a', 2), testId('a', 3)]
 const owner = { batchId: testId('b', 1), actorId: testId('b', 2) }
@@ -18,8 +23,16 @@ const BASIS: BoughtAsBasisDto = {
 function batch(usedPart: string | null = '144') {
   const saved: BoughtAsRow[] = []
   const { pool } = fakePool([
-    { match: 'JOIN LATERAL', reply: () => (usedPart ? [{ lot_id: LOT, part_pk: usedPart }] : []) },
-    { match: 'FROM public.capture_bought_as', reply: () => saved.slice(-1) },
+    {
+      match: 'JOIN LATERAL',
+      reply: ([, lots]) =>
+        usedPart ? (lots as string[]).map((lot_id) => ({ lot_id, part_pk: usedPart })) : [],
+    },
+    {
+      match: 'FROM public.capture_bought_as',
+      reply: ([, lots]) =>
+        (lots as string[]).flatMap((id) => saved.filter((row) => row.lot_id === id).slice(-1)),
+    },
     {
       match: 'INSERT INTO public.capture_bought_as',
       reply: ([, , lot, part, subject, supplier, draft, numbers, pk, number, none]) => {
@@ -48,7 +61,9 @@ function batch(usedPart: string | null = '144') {
       '3',
     )
   const kept = async () => (await keptBoughtAs(client, owner.batchId, [LOT])).get(LOT)
-  return { choose, kept, saved }
+  const carry = (from: string[], to: string) =>
+    carryBoughtAs(client, { ...owner, revision: '4' }, from, to)
+  return { carry, choose, kept, saved }
 }
 
 describe('bought-as.service', () => {
@@ -100,5 +115,21 @@ describe('bought-as.service', () => {
     await expect(batch().choose({ pk: '3001' }, { basis })).rejects.toThrow(
       'company_draft_unavailable',
     )
+  })
+
+  test('a lot made from others keeps their choice only when they agree', async () => {
+    const [other, made] = [testId('a', 4), testId('a', 5)]
+    const { carry, choose, saved } = batch()
+    await carry([LOT], made)
+    assert.isEmpty(saved)
+    await choose({ pk: '3001' })
+    await carry([LOT, other], made)
+    assert.lengthOf(saved, 1)
+    await choose({ pk: '3001' }, { lot_id: other })
+    await carry([LOT, other], made)
+    assert.deepEqual(saved.at(-1), { ...saved[0]!, lot_id: made })
+    await choose({ pk: '3002' }, { lot_id: other, base: { pk: '3001' } })
+    await carry([LOT, other], made)
+    assert.lengthOf(saved, 4)
   })
 })
