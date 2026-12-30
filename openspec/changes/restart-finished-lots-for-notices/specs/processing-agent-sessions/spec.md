@@ -101,4 +101,4 @@ A lot that a live session keeps through an identity change SHALL NOT be started 
 - **GIVEN** a running session that published its output for a lot
 - **WHEN** the lot gets a new identity, and Match tells the session what to do with it
 - **THEN** the lot stays in that session, and no other session starts for that notice
-- **AND** if the session then fails without publishing again, the lot is queued once, and its next session is given the notice.
+- **AND** if the session then fails without publishing again, the lot is queued once. Its next session works under the new identity, and is given the notice only if no session has acknowledged it.

@@ -151,3 +151,8 @@
 
 - **Fixed (Introduced, tests only):** `claim-input.service.test.ts` was over its time budget. Its size-limit case is gone: the offer, the command and the claim each have one at the exact limit. The case that stays compares the two inputs byte for byte, and fails if the lot is sealed without its group.
 - **Recorded (Pre-existing, out of scope):** the preview pictures test over the VM relay lost its PostgreSQL connection once ([#1684](https://github.com/MitchReyno/InvenTree-Importer/issues/1684)).
+
+**Round 11 (`56b715b24`):** no defect in the code. One blocking wording and one minor one, both Introduced by the merge and fixed.
+
+- The new kept-lot text promised the next session a notice its last session may have acknowledged. An acknowledged item isn't delivered again, and the next session's input already has the new identity. Every other "is given the notice" in the spec is about an unread one (search: `grep -n "given the notice"`), or says so.
+- Shortening `ARCHITECTURE.md` had dropped that a lot with a new Match outcome stays Done until it fits. It is back.
