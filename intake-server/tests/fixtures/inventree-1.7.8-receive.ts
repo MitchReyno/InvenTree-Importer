@@ -1,3 +1,5 @@
+import type { Pool } from 'pg'
+import { transaction } from '#/db/database.ts'
 import {
   barcodeHash,
   detailed,
@@ -124,7 +126,7 @@ export async function receiveOrder({
   body,
   requestId,
   fault,
-}: Turn): Promise<Answer> {
+}: ReceiveTurn): Promise<Answer> {
   const item = itemOf(body)
   if (!item) {
     return unmodelledAnswer('receive_body')
@@ -183,13 +185,34 @@ export async function receiveOrder({
   return { status: 201, body: made, stored: 'order_receive' }
 }
 
+type ReceiveTurn = Pick<Turn, 'client' | 'pk' | 'body' | 'fault'> & { requestId: string | null }
+
+export interface HandReceipt {
+  order: string
+  line: string
+  location: string
+  quantity: string
+  barcode: string
+}
+
+/** Someone receives some of a line in InvenTree. Throws for a receipt InvenTree would refuse. */
+export async function receiveByHand(pool: Pool, { order, line, ...receipt }: HandReceipt) {
+  await transaction(pool, async (client) => {
+    const body = { items: [{ line_item: line, ...receipt }] }
+    const answer = await receiveOrder({ client, pk: order, body, fault: '', requestId: null })
+    if (answer.status !== 201) {
+      throw new Error(`fake_receipt_refused:${JSON.stringify(answer.body)}`)
+    }
+  })
+}
+
 interface Receipt {
   item: Item
   part: SupplierPartRow
   order: string
   price: Json
   hash: string
-  requestId: string
+  requestId: string | null
 }
 
 /** Stores the received item and answers it as a plain read of it does (`sequence_receive.json`). */

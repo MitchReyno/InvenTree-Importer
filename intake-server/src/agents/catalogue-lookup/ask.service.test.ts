@@ -33,7 +33,7 @@ describe('asking the web process to look a record up', () => {
     return { id, stored: queries.find(({ text }) => text.includes('INSERT'))?.values }
   }
 
-  test('a request names its attempt, batch and scope, and only a search or an ID of one kind', async () => {
+  test('a request names its attempt, batch and scope, and only one of a search, an ID and a category', async () => {
     const search = await asked(0, { model: 'category', query: 'memory' })
     assert.deepEqual(search.stored?.slice(0, 9), [
       search.id,
@@ -54,8 +54,11 @@ describe('asking the web process to look a record up', () => {
       'company',
       null,
       '12',
+      null,
       new Date('2026-12-28T00:00:15.000Z'),
     ])
+    const listing = await asked(0, { model: 'category_parameter', category: '12' })
+    assert.deepEqual(listing.stored?.slice(6, 10), ['category_parameter', null, null, '12'])
   })
 
   test('an attempt at its limit asks nothing', async () => {
@@ -90,7 +93,7 @@ describe('waiting for a lookup', () => {
           const now = left.length > 1 ? left.shift()! : left[0]
           const state = expired ? 'expired' : now?.state
           const found = state === 'answered' ? [[], 0] : [null, null]
-          return now ? [[state, ...found, null, now.late ?? false]] : []
+          return now ? [[state, ...found, null, null, now.late ?? false]] : []
         },
       },
     ])

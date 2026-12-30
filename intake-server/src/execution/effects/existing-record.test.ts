@@ -1,4 +1,5 @@
 import { assert, describe, test } from 'vitest'
+import { orderLot, orderOf, orderPlan } from '#test/support/order-plan.ts'
 import type { SupportedConflictReason } from '#/execution/schema.ts'
 import {
   changesPlan,
@@ -85,5 +86,15 @@ describe('existing-record', () => {
       value: 'A',
     })
     assert.isNull(named(change, 'manufacturer_part_present', reply))
+  })
+
+  test('names the status someone moved an order to', () => {
+    const { plan } = orderPlan(orderOf({ lots: [orderLot(2)] }))
+    const found = (body: object) => {
+      const conflict = { reason: 'order_status_changed', responseBytes: bytes(body) } as const
+      return existingRecord(plan, orderLot(2).stockOperationKey, conflict, () => null)
+    }
+    assert.deepEqual(found({ pk: 61, status_text: 'Cancelled' }), { pk: '61', value: 'Cancelled' })
+    assert.deepEqual(found({ pk: 61 }), { pk: '61', value: null })
   })
 })

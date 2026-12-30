@@ -1,4 +1,4 @@
-import type { CaptureEditDto } from '@invimport/contracts'
+import type { CaptureEditDto, CaptureObservationDto } from '@invimport/contracts'
 import { testId } from '@invimport/contracts/testing'
 import { assert, describe, expect, test, vi } from 'vitest'
 import { valueNotices } from '#/processing/value-notices.service.ts'
@@ -256,6 +256,75 @@ describe('capture.service', () => {
         { pk: '6', name: 'Maker' },
         { pk: '7', name: 'MAKER' },
       ],
+    })
+  })
+
+  describe('a session’s reads of records', () => {
+    const template = (n: number, more: Partial<CaptureObservationDto> = {}) => ({
+      id: testId('e', n),
+      model: 'parameter_template' as const,
+      pk: '71',
+      label: 'Access Time',
+      mapping: { kind: 'parameter_template' as const, model_type: null, enabled: true },
+      target_context_id: STOCK_PLAN.contextId,
+      observed_at: '2026-01-02T00:00:00.000Z',
+      ...more,
+    })
+    const link = {
+      ...template(9),
+      model: 'category_parameter' as const,
+      pk: '81',
+      label: 'Category 12 / template 71',
+      mapping: { kind: 'category_parameter' as const, category_id: '12', template_id: '71' },
+    }
+
+    test('leave out what the batch holds as it is, and give each as held', async () => {
+      const { events, service, tables } = capture()
+      const before = tables.capture_observation!.length
+      const missing = async (...args: Parameters<typeof service.observeMissing>) =>
+        ((await service.observeMissing(...args)) as { id: string }[]).map(({ id }) => id)
+      const [saved] = await missing(BATCH, testId('8', 1), [template(1)], 100)
+      assert.strictEqual(saved, testId('e', 1))
+      const pair = await missing(BATCH, testId('8', 2), [link, template(2)], 100)
+      assert.deepEqual(pair, [link.id, testId('e', 1)])
+      assert.lengthOf(tables.capture_observation!, before + 2)
+      assert.lengthOf(events(), 2)
+
+      const [again] = await missing(BATCH, testId('8', 3), [template(3)], 0)
+      assert.strictEqual(again, testId('e', 1))
+      const mapping = { ...template(4).mapping, enabled: false }
+      const [changed] = await missing(BATCH, testId('8', 4), [template(4, { mapping })], 100)
+      assert.strictEqual(changed, testId('e', 4))
+
+      // Renamed in InvenTree since: preparation compares the name, so the old read won't do.
+      const renamed = template(5, { mapping, label: 'Access Time (tAA)' })
+      const [last] = await missing(BATCH, testId('8', 5), [renamed], 100)
+      assert.strictEqual(last, testId('e', 5))
+    })
+
+    test('are saved whole or not at all', async () => {
+      const { events, service, tables } = capture()
+      const before = tables.capture_observation!.length
+      const pair = [link, template(1)] as const
+      await expect(
+        service.observeMissing(BATCH, testId('8', 1), pair, before + 1),
+      ).rejects.toMatchObject({ code: 'capture_capacity' })
+      assert.lengthOf(tables.capture_observation!, before)
+      assert.lengthOf(events(), 0)
+      const saved = await service.observeMissing(BATCH, testId('8', 1), pair, before + 2)
+      assert.lengthOf(tables.capture_observation!, before + 2)
+
+      // A repeat answers the same, but not once either record has changed.
+      const again = [{ ...link, id: testId('e', 8) }, template(2)] as const
+      assert.deepEqual(
+        await service.observeMissing(BATCH, testId('8', 1), again, before + 2),
+        saved,
+      )
+      const renamed = [link, template(3, { label: 'Speed' })] as const
+      await expect(
+        service.observeMissing(BATCH, testId('8', 1), renamed, before + 3),
+      ).rejects.toThrow('payload_conflict')
+      assert.lengthOf(tables.capture_observation!, before + 2)
     })
   })
 

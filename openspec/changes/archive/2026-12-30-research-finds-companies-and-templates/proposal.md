@@ -10,7 +10,7 @@ Afterwards Research searches InvenTree for these records as it already does for 
 
 - Canonical change name: `research-finds-companies-and-templates`.
 - Planned fix for #1545. Related: #1531, the same gap in Records' own pickers, which stays separate.
-- Related changes, checked on 2026-12-30: [`bi-087-search-inventree-categories`](../archive/2026-12-28-bi-087-search-inventree-categories/) built the lookup this extends. `bi-005-purchase-order-support` changes how the operator chooses a supplier, which this leaves alone.
+- Related changes, checked on 2026-12-30: [`bi-087-search-inventree-categories`](../2026-12-28-bi-087-search-inventree-categories/) built the lookup this extends. `bi-005-purchase-order-support` changes how the operator chooses a supplier, which this leaves alone.
 
 ## Current behavior and evidence
 

@@ -1,7 +1,7 @@
 import { assert, describe, test } from 'vitest'
 import type { EffectsStockOperation } from '#/execution/effects/effects-plan.ts'
 import { heldLine, heldOrder, lineKey } from '#test/support/order-round.ts'
-import { isOutstanding, lineAmounts, lineDifference, receivedLine } from './order-lines.ts'
+import { isOutstanding, lineAmounts, earlierLineDifference, receivedLine } from './order-lines.ts'
 
 const PART = { target: { pk: '5001' }, sku: 'SKU-9', pack: '1', packaging: null }
 
@@ -32,9 +32,9 @@ describe('order-lines', () => {
   test('a line is compared by its amounts, however InvenTree writes them', () => {
     const planned = { quantity: '2.5', packSize: '1', price: '0.25', currency: 'AUD' }
     const equal = { quantity: '2.50000', price: '0.250000', currency: 'AUD' }
-    assert.isNull(lineDifference(heldLine(2, equal), planned, PART))
+    assert.isNull(earlierLineDifference(heldLine(2, equal), planned, PART))
     const changed = (fields: Parameters<typeof heldLine>[1]) =>
-      lineDifference(heldLine(2, { ...equal, ...fields }), planned, PART)
+      earlierLineDifference(heldLine(2, { ...equal, ...fields }), planned, PART)
     assert.strictEqual(changed({ quantity: '3' }), 'quantity')
     assert.strictEqual(changed({ price: '0.26' }), 'price')
     assert.strictEqual(changed({ currency: 'USD' }), 'price')

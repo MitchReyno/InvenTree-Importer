@@ -32,7 +32,15 @@ import {
   type FrontDoorRow,
   type QueryRule,
 } from './inventree-1.5.0-front-door.ts'
-import { createParameter, parameterDetail, patchParameter } from './inventree-1.5.0-parameters.ts'
+import {
+  createParameter,
+  PARAMETER_FILTER,
+  parameterDetail,
+  partsByValue,
+  patchParameter,
+  selectionEntries,
+  templateValues,
+} from './inventree-1.5.0-parameters.ts'
 import {
   LOCATIONS,
   locationDetail,
@@ -108,6 +116,9 @@ async function recordList({ client, request, query, fault }: Turn): Promise<Answ
  * with.
  */
 async function partList(turn: Turn): Promise<Answer> {
+  if ([...turn.query.keys()].some((name) => PARAMETER_FILTER.test(name))) {
+    return partsByValue(turn)
+  }
   if (turn.query.has('ordering')) {
     return recordList(turn)
   }
@@ -224,7 +235,11 @@ export const FRONT_DOOR: FrontDoorRow[] = [
 
   lists(
     'part',
-    [{ must: { limit: is('1') } }, paged({ ordering: is('name'), search: text })],
+    [
+      { must: { limit: is('1') } },
+      paged({ ordering: is('name'), search: text }),
+      { ...paged({ ordering: is('name') }), keyed: { name: PARAMETER_FILTER, value: text } },
+    ],
     TRANSPORT,
     partList,
   ),
@@ -256,8 +271,18 @@ export const FRONT_DOOR: FrontDoorRow[] = [
 
   lists(
     'parameter',
-    [paged({ model_type: is('part'), model_id: model, ordering: is('template') })],
+    [
+      paged({ model_type: is('part'), model_id: model, ordering: is('template') }),
+      paged({ template: id, ordering: is('data') }, { search: text }),
+    ],
     TRANSPORT,
+    (turn) => (turn.query.has('template') ? templateValues(turn) : recordList(turn)),
+  ),
+  lists(
+    `selection/${PK}/entry`,
+    [paged({ active: is('true') }, { value: text })],
+    TRANSPORT,
+    selectionEntries,
   ),
   reads('parameter', 'sequence_parameter_update.json', parameterDetail),
   creates('parameter', `parameter_create.json, ${EFFECTS}`, createParameter),
@@ -326,7 +351,7 @@ export const FRONT_DOOR: FrontDoorRow[] = [
     `sequence_order_lookup.json, ${ORDERS}`,
     orderList,
   ),
-  reads('order/po', `sequence_order_create.json, ${ORDERS}`, orderDetail),
+  reads('order/po', `sequence_order_create.json, ${ORDERS}`, orderDetail, TAGS),
   creates('order/po', `sequence_order_create*.json, ${ORDERS}`, createOrder),
   acts('issue', 'sequence_order_issue.json', orderAction('issue')),
   acts('complete', 'sequence_order_complete.json', orderAction('complete')),

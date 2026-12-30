@@ -20,6 +20,7 @@ export const RECORD_READS: Readonly<
   supplierpart: { kind: 'supplier', gone: 'SupplierPart' },
   stockitem: { kind: 'create_stock', gone: 'StockItem' },
   company: { kind: 'create_company', gone: 'Company' },
+  purchaseorder: { kind: 'create_order', gone: 'PurchaseOrder' },
 }
 
 export function recordFileMultipart(file: RecordFileUpload, bytes: Buffer) {

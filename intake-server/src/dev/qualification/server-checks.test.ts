@@ -1,4 +1,5 @@
 import { assert, describe, expect, test } from 'vitest'
+import { RECORD_FILE_MODELS } from '#/execution/record-files/model.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { qualificationInventree, type Differences } from '#test/support/qualification-inventree.ts'
 import { basic, inventreeUser, token } from './inventree-user.ts'
@@ -39,7 +40,7 @@ describe('server-checks', () => {
     const { report, server, wrong } = await checked()
     assert.deepEqual(wrong, [])
     const names = report.findings().map(({ name }) => name)
-    for (const model of ['part', 'manufacturerpart', 'supplierpart', 'stockitem', 'company']) {
+    for (const model of RECORD_FILE_MODELS) {
       assert.isTrue(names.includes(`the files on a ${model} are in its list, newest first`))
       assert.isTrue(
         names.includes(
@@ -63,7 +64,7 @@ describe('server-checks', () => {
 
   test('a list that is oldest first is a failure', async () => {
     const { wrong } = await checked({ oldestFirst: true })
-    assert.strictEqual(wrong.length, 5)
+    assert.strictEqual(wrong.length, RECORD_FILE_MODELS.length)
     assert.isTrue(wrong.every(([, name]) => name!.endsWith('newest first')))
   })
 
@@ -96,14 +97,14 @@ describe('server-checks', () => {
 
   test('a hidden record whose files are refused rather than empty is a failure', async () => {
     const { wrong } = await checked({ hiddenList: 403 })
-    assert.strictEqual(wrong.length, 5)
+    assert.strictEqual(wrong.length, RECORD_FILE_MODELS.length)
     assert.isTrue(wrong.every(([outcome]) => outcome === 'failed'))
   })
 
   test('a download with other bytes is a failure', async () => {
     const { wrong } = await checked({ downloads: Buffer.from('other') })
-    // Both accounts for each of five models, and both files under one name.
-    assert.strictEqual(wrong.length, 12)
+    // Both accounts for each model, and both files under one name.
+    assert.strictEqual(wrong.length, 2 * RECORD_FILE_MODELS.length + 2)
   })
 
   test('a deleted record whose 404 says something else is a failure', async () => {

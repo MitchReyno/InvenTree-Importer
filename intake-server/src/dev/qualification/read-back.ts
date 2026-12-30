@@ -26,6 +26,11 @@ const PATHS: Partial<Record<EffectKind, string>> = {
   part_attachment: 'attachment',
   manufacturer_datasheet: 'attachment',
   stock_attachment: 'attachment',
+  create_order: 'order/po',
+  order_note: 'note',
+  create_order_line: 'order/po-line',
+  issue_order: 'order/po',
+  complete_order: 'order/po',
 }
 
 /** The records a round's provenance files go on, by the effect that wrote to them. */
@@ -37,6 +42,7 @@ const FILED: Partial<Record<EffectKind, RecordFileModel>> = {
   add_supplier_part: 'supplierpart',
   create_stock: 'stockitem',
   create_manufacturer: 'company',
+  create_order: 'purchaseorder',
 }
 
 export const effectsOf = (run: ManualRunDto, kind: EffectKind) =>

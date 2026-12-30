@@ -24,7 +24,7 @@ import { placeHref } from '#/changes/fix-place'
 import { PROMISES } from '#/changes/promises'
 import { waitingFor, waitReason } from '#/changes/runner-waits'
 import { placeOf, refusedFields, whyNotMade } from '#/changes/round-words'
-import { lotsOf, openLots, wayOnNow, type WayOn } from '#/changes/way-on'
+import { isOrderStep, lotsOf, openLots, wayOnNow, type WayOn } from '#/changes/way-on'
 import { approvalDestination, type ApprovalTarget } from '#/header/approval-target'
 import { batchHref } from '#/navigation/batch-route'
 import type { RunAction, RunRecoverySelection } from '#/manual/types'
@@ -186,10 +186,14 @@ const partsRuledOut = (run: ManualRunDto) =>
 
 /** Why a stock line will never be added. A result doesn't say which Part its line is of. */
 function stockRuledOut(run: ManualRunDto) {
-  const needed = partsRuledOut(run).length
-    ? 'its Part, a location it needs, or a record its Part needs,'
-    : 'its Part, or a location it needs,'
-  return `Not added: ${needed} was deleted in InvenTree.`
+  const needed = [
+    'its Part',
+    'a location it needs',
+    ...(partsRuledOut(run).length ? ['a record its Part needs'] : []),
+    ...(run.supported_effects?.some(isOrderStep) ? ['its purchase order'] : []),
+  ]
+  const last = needed.pop()
+  return `Not added: ${needed.join(', ')}, or ${last}, was deleted in InvenTree.`
 }
 
 /** Why a create that made nothing, or whose record was kept as it is, is over; null for another. */

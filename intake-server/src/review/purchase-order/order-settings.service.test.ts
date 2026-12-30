@@ -41,6 +41,12 @@ describe('order-settings.service', () => {
     assert.strictEqual((await turnOff()).code, 'saved')
   })
 
+  test('one kept though it differs holds nothing, since no round adds to it', async () => {
+    const { save, turnOff, ELEMENT14 } = await orderedRound('kept', foundOrder('placed'))
+    assert.strictEqual((await save(NUMBERED, ELEMENT14)).code, 'saved')
+    assert.strictEqual((await turnOff()).code, 'saved')
+  })
+
   test('a number InvenTree can’t keep is refused before there is any order', async () => {
     const { save } = orderedCapture()
     const long = { ...NUMBERED.order, reference: manual('S'.repeat(65)) }

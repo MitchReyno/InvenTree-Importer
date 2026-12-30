@@ -1,6 +1,7 @@
 import { clock } from '#/time/clock.ts'
 import { selectStreamHead } from '#/db/stream.repository.ts'
 import { randomUUID } from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
 import type { Pool, PoolClient } from 'pg'
 import {
   deleteEditPublication,
@@ -1720,6 +1721,69 @@ function checkNamedCompany(
   }
 }
 
+/** What an observation's command key binds: the record asked for. */
+const recordOf = ({ model, pk }: CaptureObservationDto) => ({ model, pk })
+
+/** What a read says of its record. */
+const readFacts = ({ label, mapping, path, structural }: CaptureObservationDto) => ({
+  label,
+  mapping: mapping ?? null,
+  path: path ?? null,
+  structural: structural ?? null,
+})
+
+/** The batch's latest observation of the same record, when it was read as it is now. */
+function heldAsRead(held: readonly CaptureObservationDto[], read: CaptureObservationDto) {
+  const last = held.findLast(
+    ({ model, pk, target_context_id }) =>
+      model === read.model && pk === read.pk && target_context_id === read.target_context_id,
+  )
+
+  return last && isDeepStrictEqual(readFacts(last), readFacts(read)) ? last : undefined
+}
+
+/** Saves the observations under the batch's lock, all of them or none, each under its own event. */
+async function saveObservations(
+  c: PoolClient,
+  config: Binding,
+  id: string,
+  capacity: number,
+  choose: () => Promise<readonly CaptureObservationDto[]>,
+) {
+  const b = await batch(c, config, id, true)
+  if (b.archived) {
+    fail('batch_archived', 409)
+  }
+  const observations = await choose()
+  const count = await countObservations(c, id)
+  if (
+    observations.length > 0 &&
+    BigInt(count[0].count) + BigInt(observations.length) > BigInt(capacity)
+  ) {
+    fail('capture_capacity', 409)
+  }
+  for (const observation of observations) {
+    await insertObservation(c, {
+      id: observation.id,
+      batchId: id,
+      targetId: b.target_id,
+      targetContextId: b.target_context_id,
+      model: observation.model,
+      pk: observation.pk,
+      label: observation.label,
+      observedAt: observation.observed_at,
+      mapping: observation.mapping ?? null,
+      path: observation.path ?? null,
+      structural: observation.structural ?? null,
+    })
+    await appendEvent(c, b.stream_id, 'capture_observation', {
+      batch_id: id,
+      observation_id: observation.id,
+    })
+  }
+  await snapshot(c, config, id) // Enforce the same retained-response budget before publication.
+}
+
 export function captureService(pool: Pool, config: Binding, hooks?: CaptureHooks) {
   const command = (
     action: string,
@@ -1886,48 +1950,36 @@ export function captureService(pool: Pool, config: Binding, hooks?: CaptureHooks
         return applyEdit(c, id, key, locked, edit, [input.field])
       })
     },
-    async observe(
+    /** Saves an operator's read of a record, whether or not the batch holds it already. */
+    async observe(id: string, key: string, observation: CaptureObservationDto) {
+      // Network read already completed outside this transaction. Key binds requested model/PK.
+      return command('capture_observe', id, key, recordOf(observation), async (c) => {
+        await saveObservations(c, config, id, OBSERVATION_CAPACITY, async () => [observation])
+        return observation
+      })
+    },
+    /**
+     * Saves those of a session's reads the batch doesn't already hold as they are, all or none, and
+     * resolves each as the batch holds it. Chosen under the batch's lock, so a record read
+     * meanwhile is neither saved twice nor counted against `capacity`. The key binds what was read,
+     * so a repeat that finds a record changed is refused, not answered with the earlier read.
+     */
+    async observeMissing(
       id: string,
       key: string,
-      observation: CaptureObservationDto,
-      capacity = OBSERVATION_CAPACITY,
+      observations: readonly [CaptureObservationDto, ...CaptureObservationDto[]],
+      capacity: number,
     ) {
-      // Network read already completed outside this transaction. Key binds requested model/PK.
-      return command(
-        'capture_observe',
-        id,
-        key,
-        { model: observation.model, pk: observation.pk },
-        async (c) => {
-          const b = await batch(c, config, id, true)
-          if (b.archived) {
-            fail('batch_archived', 409)
-          }
-          const count = await countObservations(c, id)
-          if (BigInt(count[0].count) >= BigInt(capacity)) {
-            fail('capture_capacity', 409)
-          }
-          await insertObservation(c, {
-            id: observation.id,
-            batchId: id,
-            targetId: b.target_id,
-            targetContextId: b.target_context_id,
-            model: observation.model,
-            pk: observation.pk,
-            label: observation.label,
-            observedAt: observation.observed_at,
-            mapping: observation.mapping ?? null,
-            path: observation.path ?? null,
-            structural: observation.structural ?? null,
-          })
-          await appendEvent(c, b.stream_id, 'capture_observation', {
-            batch_id: id,
-            observation_id: observation.id,
-          })
-          await snapshot(c, config, id) // Enforce the same retained-response budget before publication.
-          return observation
-        },
-      )
+      const reads = observations.map((read) => ({ ...recordOf(read), ...readFacts(read) }))
+      return command('capture_observe', id, key, reads, async (c) => {
+        let resolved = [...observations]
+        await saveObservations(c, config, id, capacity, async () => {
+          const held = await observationsInTransaction(c, config, id)
+          resolved = observations.map((read) => heldAsRead(held, read) ?? read)
+          return observations.filter((read) => resolved.includes(read))
+        })
+        return resolved
+      })
     },
   }
 }
