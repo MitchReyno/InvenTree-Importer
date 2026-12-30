@@ -104,3 +104,20 @@
   - The Start fresh command still locks the agent settings, and its offer and the pass don't.
   - `KeyedFailureRun.keep` is new (search: `git grep "KeyedFailureRun"`): only the pass calls it, with its scan's own key kept.
   - What was tried: the longest note Start fresh accepts, found by bisection through the real routes, then one character more, for a finished lot and for one that failed unfinished; a lot no session ever took; a retained mode under the same and an earlier identity; its own step text. Having `sealLotAlone` seal without the group, as Start fresh did, fails unit tests for the rule, the offer and the command.
+
+**Round 6 (`f7a1286f4`):** one blocking finding and three others.
+
+- **Fixed (Pre-existing for the lot, Introduced as a wrong claim in the spec):** the pass took an output as in force unless it had a stale row or its own Match revision had moved. Processing also shows an output as stale once a note it cites was replaced, which writes no row. Such a lot stayed Done with an unread notice, as on `main`. The operator could see the stale output and, with this change, start the lot fresh. This was one more rule that differs from the one the operator sees, so the pass now uses that one (DA-1).
+- **Fixed (Introduced, tests only):** the sequence let any lot whose Match outcome changed while its media couldn't be used wait for Processing's Start, a finished one included. Only a lot that isn't Done at that moment may.
+- **Fixed (Introduced, tests only):** the claim input test paired a clear outcome with Research identifying the lot, which Match never records.
+- **Fixed (Introduced):** a parameter type was taken from another function's argument position.
+- **Every place this change decides whether an output is in force** (search: `git grep -nE "readsStaleSql|finishedIn\(|proposalCurrentnessFacts\(" -- intake-server/src`, tests left out):
+  - The pass, for its list and again under the lock (`selectNoticedFinishedLots`): `readsStaleSql`.
+  - What Processing shows (`proposalCurrentnessFacts`): the same causes. After every step the sequence checks that Processing shows output it expects in force as current.
+  - `finishedIn`, which settling a group, a group's turn and Match's queueing use, is as on `main`. It decides whether work was finished, and leaving a lot Done there hides nothing: the pass looks at it next.
+- **Impact check before round 7:**
+  - `movedOutcomeSql` moved from Match's repository to `inputs.repository.ts` unchanged, and `STALE_AMENDMENT` has the same two parts.
+  - `proposals.repository.ts` is as on `main` again.
+  - More lots now count as out of force, so more can reach the limit or the size check. Both keep the lot's attempt, and the output is already shown as stale.
+  - Going back to the old rule in the pass fails the new case and the sequence. 30 random orders of the sequence pass.
+  - Considered: sessions whose output is stale at once. They can't go on without end, because the limit counts the failures.

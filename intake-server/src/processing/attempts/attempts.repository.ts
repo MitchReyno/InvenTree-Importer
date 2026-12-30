@@ -4,7 +4,7 @@ import type { Pool, PoolClient } from 'pg'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { commands } from '#/db/schema.ts'
 import { wakingInboxItem } from '#/agents/tools/inbox.repository.ts'
-import { inForceLotProposalSql } from '#/processing/proposals.repository.ts'
+import { readsStaleSql } from '#/processing/inputs.repository.ts'
 import { RELIED_FIELDS } from './attempt-currentness.repository.ts'
 import type {
   ImagesProposalRow,
@@ -174,7 +174,12 @@ export function selectNoticedFinishedLots(
      JOIN public.capture_batch b ON b.id=j.batch_id
      WHERE j.state='ready' AND j.stage IN ('research','images')
        AND a.state='failed' AND m.state='finished'
-       AND NOT EXISTS (${sql.raw(inForceLotProposalSql('a.id', 'j.subject_id'))})
+       AND NOT EXISTS (
+         SELECT 1 FROM public.processing_proposal made
+         WHERE made.attempt_id=a.id
+           AND convert_from(made.value_bytes,'UTF8')::jsonb->>'subject_id'=j.subject_id::text
+           AND convert_from(made.value_bytes,'UTF8')::jsonb->>'schema_version' IN ('research/1','images/1')
+           AND NOT ${sql.raw(readsStaleSql('ARRAY[made.id]'))})
        AND (${jobId}::uuid IS NULL OR j.id=${jobId}::uuid)
        AND b.actor_id=${binding.actorId}::uuid AND b.target_id=${binding.targetId}::uuid
        AND b.target_context_id=${binding.targetContextId} AND NOT b.archived

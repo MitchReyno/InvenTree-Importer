@@ -59,6 +59,8 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [x] 1.8 Leave a finished lot Done on its attempt while its input can't be sealed, look at it again only when something may have changed, and check in the sequence that no step hides a lot or loses a notice.
 
+- [x] 1.9 Decide whether an output is in force by the rule Processing shows it with.
+
 ## 2. Sync specs and archive
 
 - PR delivery: PR-Z, the change's final PR.

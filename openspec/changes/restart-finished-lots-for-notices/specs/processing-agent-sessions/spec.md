@@ -6,7 +6,7 @@
 
 A lot whose identity is changed after the claim by anyone but the group's own session SHALL be released and requeued, with the session told. A failed session's incomplete lots SHALL be requeued one by one, and Start fresh on a lot SHALL move it to a new session.
 
-A lot that a failed session had finished SHALL read as Done and keep its output. An output is in force while it isn't stale and the lot still has the Match outcome and identity it was published under. Once the lot has no output in force from that session, and has an unread notice that would wake a session, whether it came before, during or after the failure, the system SHALL queue the lot's stage again when Match lets it start, and its next session SHALL be given every unread notice. A notice that would wake no session yet, such as a value notice still settling or one sent as context, SHALL NOT queue it by itself.
+A lot that a failed session had finished SHALL read as Done and keep its output. An output is in force until Processing shows it as stale. That is so once it was marked stale, once a note it rests on was replaced, or once a lot it rests on has moved on from the Match outcome, identity or binding it was published under. Once the lot has no output in force from that session, and has an unread notice that would wake a session, whether it came before, during or after the failure, the system SHALL queue the lot's stage again when Match lets it start, and its next session SHALL be given every unread notice. A notice that would wake no session yet, such as a value notice still settling or one sent as context, SHALL NOT queue it by itself.
 
 The system SHALL take such a lot from its last session's attempt only in the transaction that sealed its input and found that one session can take it. While its input can't be sealed, for example because its Part has a selected attachment or a photo is still being decoded, the lot SHALL stay Done with its out-of-date output, and the notice SHALL wait. The system SHALL look at the lot again within 30 seconds of a change to its batch or to the agent settings, and otherwise at least every 15 minutes, and SHALL NOT seal its input again in between.
 
@@ -46,6 +46,13 @@ Start fresh SHALL measure a lot's input as the lot's next claim would seal it fo
 - **GIVEN** a Research session that finished a lot and then failed, once, so that recovery left the lot Done
 - **WHEN** the operator corrects the count of an observation the lot's output relied on
 - **THEN** the lot's Research is queued again although its identity is unchanged, and the new session reads what was corrected.
+
+#### Scenario: A note the output cites is replaced
+
+- **GIVEN** a finished lot whose session failed, with an unread notice beside its output in force
+- **WHEN** the operator replaces a photo note the output cites
+- **THEN** Processing shows the output as stale and the lot's stage is queued again
+- **AND** its next session is given the notice.
 
 #### Scenario: A notice that leaves the output in force
 

@@ -619,7 +619,7 @@
         {
           "file": "src/processing/attempts/attempts.repository.ts",
           "function": "selectNoticedFinishedLots",
-          "fingerprint": "5e2336a2fe1489dd",
+          "fingerprint": "3057fd67a9c81326",
           "count": 1
         }
       ]
@@ -1126,9 +1126,9 @@
       "constants": [],
       "consumers": [
         {
-          "file": "src/processing/match/match.repository.ts",
-          "function": "STALE_AMENDMENT",
-          "fingerprint": "11f6b724af0f7749",
+          "file": "src/processing/inputs.repository.ts",
+          "function": "readsStaleSql",
+          "fingerprint": "dc3f380e19bc9633",
           "count": 1
         }
       ]
@@ -1217,6 +1217,29 @@
       "producer": {
         "owner": "processing",
         "file": "src/processing/inputs.repository.ts",
+        "name": "movedOutcomeSql",
+        "fingerprint": "0c5666b485c39c65"
+      },
+      "constants": [],
+      "consumers": [
+        {
+          "file": "src/processing/inputs.repository.ts",
+          "function": "readsStaleSql",
+          "fingerprint": "dc3f380e19bc9633",
+          "count": 1
+        },
+        {
+          "file": "src/processing/match/match.repository.ts",
+          "function": "selectReliesOnMovedOutcome",
+          "fingerprint": "705675bb607f70d5",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "producer": {
+        "owner": "processing",
+        "file": "src/processing/inputs.repository.ts",
         "name": "pastSetSql",
         "fingerprint": "b22017aba3116063"
       },
@@ -1232,6 +1255,29 @@
           "file": "src/processing/inputs.repository.ts",
           "function": "failingSql",
           "fingerprint": "caa7404b19eeaf21",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "producer": {
+        "owner": "processing",
+        "file": "src/processing/inputs.repository.ts",
+        "name": "readsStaleSql",
+        "fingerprint": "dcc1aaf945ddde30"
+      },
+      "constants": [],
+      "consumers": [
+        {
+          "file": "src/processing/attempts/attempts.repository.ts",
+          "function": "selectNoticedFinishedLots",
+          "fingerprint": "3057fd67a9c81326",
+          "count": 1
+        },
+        {
+          "file": "src/processing/match/match.repository.ts",
+          "function": "STALE_AMENDMENT",
+          "fingerprint": "ded1aa388f4eab62",
           "count": 1
         }
       ]
@@ -1431,31 +1477,8 @@
       "producer": {
         "owner": "processing/match",
         "file": "src/processing/match/match.repository.ts",
-        "name": "movedOutcomeSql",
-        "fingerprint": "0c5666b485c39c65"
-      },
-      "constants": [],
-      "consumers": [
-        {
-          "file": "src/processing/match/match.repository.ts",
-          "function": "STALE_AMENDMENT",
-          "fingerprint": "11f6b724af0f7749",
-          "count": 1
-        },
-        {
-          "file": "src/processing/match/match.repository.ts",
-          "function": "selectReliesOnMovedOutcome",
-          "fingerprint": "705675bb607f70d5",
-          "count": 1
-        }
-      ]
-    },
-    {
-      "producer": {
-        "owner": "processing/match",
-        "file": "src/processing/match/match.repository.ts",
         "name": "STALE_AMENDMENT",
-        "fingerprint": "a36d3636868c8337"
+        "fingerprint": "d4e99fa27c7cd14a"
       },
       "constants": [],
       "consumers": [
@@ -1601,37 +1624,14 @@
       "consumers": [
         {
           "file": "src/processing/inputs.repository.ts",
-          "function": "failingSql",
-          "fingerprint": "caa7404b19eeaf21",
-          "count": 1
-        },
-        {
-          "file": "src/processing/match/match.repository.ts",
           "function": "movedOutcomeSql",
           "fingerprint": "b8fbeaac3a1dd26c",
           "count": 1
-        }
-      ]
-    },
-    {
-      "producer": {
-        "owner": "processing",
-        "file": "src/processing/proposals.repository.ts",
-        "name": "inForceLotProposalSql",
-        "fingerprint": "5057e36444cf5c19"
-      },
-      "constants": [],
-      "consumers": [
-        {
-          "file": "src/processing/attempts/attempts.repository.ts",
-          "function": "selectNoticedFinishedLots",
-          "fingerprint": "5e2336a2fe1489dd",
-          "count": 1
         },
         {
-          "file": "src/processing/proposals.repository.ts",
-          "function": "selectInForceLotProposal",
-          "fingerprint": "541b9e1e00fbec88",
+          "file": "src/processing/inputs.repository.ts",
+          "function": "failingSql",
+          "fingerprint": "caa7404b19eeaf21",
           "count": 1
         }
       ]
@@ -2740,7 +2740,7 @@
     },
     {
       "file": "src/processing/attempts/attempts.repository.ts",
-      "fingerprint": "5e2336a2fe1489dd",
+      "fingerprint": "3057fd67a9c81326",
       "count": 1,
       "access": "read",
       "tables": {
@@ -2751,7 +2751,8 @@
         "capture_batch": "capture",
         "processing_attempt": "processing",
         "processing_attempt_lot": "processing",
-        "processing_job": "processing"
+        "processing_job": "processing",
+        "processing_proposal": "processing"
       },
       "reason": "Finds the lots a failed group had finished whose output is no longer in force and that hold an unread notice which would wake a session, in batches neither paused nor archived, in one statement, so a lot's work, its batch and its inbox are read from one snapshot."
     },
@@ -3119,6 +3120,19 @@
         "processing_proposal_stale": "processing"
       },
       "reason": "Reads the lot's unstale proposals under the lot's current Match outcome and identity revision, newest first, so Fetch PDF fetches only the address Research has on the lot now."
+    },
+    {
+      "file": "src/processing/proposals.repository.ts",
+      "fingerprint": "084f846891b0d011",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "processing_match": "processing/match",
+        "processing_proposal": "processing",
+        "processing_proposal_match": "processing",
+        "processing_proposal_stale": "processing"
+      },
+      "reason": "Reads whether an attempt published an unstale Research or Images proposal for the lot under the lot's current Match outcome and identity revision."
     },
     {
       "file": "src/processing/proposals.repository.ts",

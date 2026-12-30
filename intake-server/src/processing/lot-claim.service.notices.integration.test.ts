@@ -3,25 +3,28 @@ import { useClock, useSystemClock } from '#test/support/clocks.ts'
 import { systemClock } from '#/time/clock.ts'
 import type { Pool } from 'pg'
 import { assert, describe, test } from 'vitest'
-import type { ProcessingSnapshotDto } from '@invimport/contracts'
+import type { ProcessingInputV7Dto, ProcessingSnapshotDto } from '@invimport/contracts'
 import { cleanupScope, type TestHooks } from '@invimport/test-kit'
 import { check, fc } from '@invimport/test-kit/sequence'
 import { syntheticQuestion } from '#/agents/session/synthetic-turn.ts'
 import { setSessionState } from '#/agents/session/session-transition.service.ts'
+import { evidenceNotes } from '#/capture/context-input.ts'
 import { transaction } from '#/db/database.ts'
 import { grantMedia } from '#/media/grants.ts'
+import { sha256 } from '#/db/authority.ts'
 import { UNPACED } from '#test/support/claim-pacing.ts'
 import { edit, snapshotOf } from '#test/support/batch-routes.ts'
 import { replace } from '#test/support/continuation.ts'
 import { formedBatch, settleClear } from '#test/support/lot-pipeline.ts'
 import { mediaEditor } from '#test/support/media-removal.ts'
 import { seedNotedPhotos, seedUndecodedPhoto } from '#test/support/queued-research.ts'
-import { reliedNow } from '#test/support/relied-values.ts'
+import { reliedNow, staleReason } from '#test/support/relied-values.ts'
 import { citations, result, tools } from '#test/support/stage-outputs.ts'
 import { inputOf, lotInputOf, running } from '#test/support/stage-sessions.ts'
 import { catalogue } from '#test/support/field-figures.ts'
 import { ageNotices } from '#test/support/value-notices.ts'
 import { MAX_PROCESSING_INPUT_BYTES } from './limits.ts'
+import { proposalCurrentnessFacts } from './read.service.ts'
 import { RESTART_LOOK_MS } from './restart-looks.ts'
 import { claimLotGroups, lotClaimRuns } from './lot-claim.service.ts'
 
@@ -224,7 +227,22 @@ async function researching(t: TestHooks, { ofPart = false } = {}) {
       await acknowledge(token)
     }
   }
-  const publish = async () => {
+  /** The growing photo's note, as its session's input holds it, unless it was replaced since. */
+  const photoNote = async ({ notes }: ProcessingInputV7Dto) => {
+    const { rows } = await pool.query<{ id: string }>(
+      `SELECT id FROM media_evidence_note WHERE evidence_id=$1 ORDER BY revision DESC LIMIT 1`,
+      [growing[0]],
+    )
+    const held = evidenceNotes(notes, batchId).find(({ id }) => id === rows[0].id)
+    return (
+      held && {
+        kind: 'note',
+        note_id: held.id,
+        text_sha256: sha256(Buffer.from(held.text, 'utf8')).toString('hex'),
+      }
+    )
+  }
+  const publish = async (photo?: Awaited<ReturnType<typeof photoNote>>) => {
     const { attempt } = await now()
     const { manifest } = await lotInputOf(fixture, attempt!)
     const { note, reliesOn } = citations(manifest)
@@ -235,7 +253,7 @@ async function researching(t: TestHooks, { ofPart = false } = {}) {
           schema_version: 'research/1',
           subject_id: lotId,
           summary: 'A red LED.',
-          sources: [note],
+          sources: photo ? [note, photo] : [note],
           relies_on: {
             ...reliesOn,
             sources: [...reliesOn.sources, cited],
@@ -276,9 +294,13 @@ async function researching(t: TestHooks, { ofPart = false } = {}) {
       await gap()
     }
   }
+  /** Whether Processing shows the output as stale. */
   const stale = async (id: string) =>
-    (await pool.query('SELECT 1 FROM processing_proposal_stale WHERE proposal_id=$1', [id]))
-      .rowCount !== 0
+    (
+      await transaction(fixture.runner.pool, (client) =>
+        proposalCurrentnessFacts(client, batchId, [id]),
+      )
+    ).get(id)!.stale !== null
   await quantity(held)
   await readInbox()
   assert.deepEqual(await unread(), [])
@@ -323,10 +345,15 @@ async function researching(t: TestHooks, { ofPart = false } = {}) {
           [jobId, attempt],
         )
       ).rows[0].state,
-    /** Research reads its inbox, publishes and ends its turn. */
-    finish: async () => {
+    /** The photo note its session's output can cite. */
+    photoNote: async () => photoNote((await lotInputOf(fixture, (await now()).attempt!)).manifest),
+    /** Research reads its inbox, publishes, citing the photo's note or not, and ends its turn. */
+    finish: async ({ citesPhoto = false } = {}) => {
       await readInbox()
-      const id = await publish()
+      const { manifest } = await lotInputOf(fixture, (await now()).attempt!)
+      const photo = citesPhoto ? await photoNote(manifest) : undefined
+      assert.strictEqual(photo !== undefined, citesPhoto, 'its input lacks the note')
+      const id = await publish(photo)
       await end('finished')
       return id
     },
@@ -461,6 +488,30 @@ describe('a notice to a lot whose group finished it and then failed', () => {
     assert.deepEqual(await lot.unread(), notices)
     await lot.finish()
     assert.deepEqual(await lot.unread(), [])
+  })
+
+  test('starts it once a note its output cites is replaced, which marks nothing stale', async (t) => {
+    const lot = await finishedThenFailed(t)
+    // The first session's input is older than the photos.
+    assert.strictEqual(await lot.startFresh(), 'accepted')
+    await lot.pass()
+    const output = await lot.finish({ citesPhoto: true })
+    await lot.end('failed')
+    await lot.tell()
+    await lot.pass()
+    assert.isFalse(await lot.stale(output))
+    const done = await lot.now()
+    assert.deepInclude(done, { state: 'ready', membership: 'finished' })
+    const notices = await lot.unread()
+    assert.lengthOf(notices, 1)
+
+    await lot.note(0, 20)
+    assert.isTrue(await lot.stale(output))
+    assert.isNull(await staleReason(lot.batch, output))
+    await lot.pass()
+
+    assert.deepInclude(await lot.now(), { state: 'queued', attempts: done.attempts + 1 })
+    assert.deepEqual(await lot.unread(), notices)
   })
 
   test('starts it with every notice that waited once one takes its output out of force', async (t) => {
@@ -848,7 +899,8 @@ describe('a notice to a lot whose group finished it and then failed', () => {
     let failures = 0
     let sinceFresh = 0
     /** The lot's output in force, and the attempt that published it. */
-    let output: { id: string; attempt: string | null } | undefined
+    let output: { id: string; attempt: string | null; citesPhoto: boolean } | undefined
+    let published = 0
     /** A delivery its session hasn't acknowledged, and what it held. */
     let delivered: { token: string; attempt: string | null; keys: string[] } | undefined
     /** Every notice seen that no session has acknowledged, whatever became of the lot since. */
@@ -863,9 +915,15 @@ describe('a notice to a lot whose group finished it and then failed', () => {
      * finished lot waits for the pass until it fits. A Failed or queued one waits for Start (#1652).
      */
     let passedOver = false
+    /** As it was then: only a lot that wasn't Done may wait for Start. */
+    let needsStart = false
     const setter = (key: keyof typeof inputs, value: boolean, name: Change) => async () => {
       if (inputs[key] !== value) {
         inputs[key] = value
+        // The photo's note is replaced.
+        if (key === 'large' && output?.citesPhoto) {
+          output = undefined
+        }
         await lot.changes[name]()
         outgrew ||= inputs.large && (await lot.now()).state === 'unclaimed'
       }
@@ -925,7 +983,11 @@ describe('a notice to a lot whose group finished it and then failed', () => {
       publish: async () => {
         if (await live()) {
           const { attempt } = await lot.now()
-          output = { id: await lot.publish(), attempt }
+          // Every other output that can cites the note that growing and shrinking replace.
+          const held = await lot.photoNote()
+          published += held ? 1 : 0
+          const photo = published % 2 ? held : undefined
+          output = { id: await lot.publish(photo), attempt, citesPhoto: photo !== undefined }
         }
       },
       finished: async () => {
@@ -947,18 +1009,20 @@ describe('a notice to a lot whose group finished it and then failed', () => {
         passedOver = !sealable()
         failures = 0
         await lot.identify(`KP-${named}`)
+        needsStart = passedOver && (await lot.now()).state !== 'ready'
         // Match queues it whatever its size.
         outgrew ||= inputs.large
       },
       fresh: async () => {
         const { state, attempt } = await lot.now()
-        if (passedOver && state !== 'ready' && sealable() && !inputs.large) {
+        if (needsStart && sealable() && !inputs.large) {
           await lot.start()
           passedOver = false
+          needsStart = false
           return
         }
 
-        if (state === 'failed' && attempt && sealable() && !inputs.large && !passedOver) {
+        if (state === 'failed' && attempt && sealable() && !inputs.large && !needsStart) {
           await lot.pass()
           if ((await lot.now()).state === 'failed') {
             failures = 0
@@ -991,6 +1055,7 @@ describe('a notice to a lot whose group finished it and then failed', () => {
         }
         if (after.attempts > before.attempts) {
           passedOver = false
+          needsStart = false
           assert.isAtMost(failures, 2, 'started again past the limit')
           if (failures === 2) {
             const left = await lot.membershipIn(before.attempt!)
@@ -1048,13 +1113,13 @@ describe('a notice to a lot whose group finished it and then failed', () => {
       assert.deepEqual(waits, [], 'a notice was left with no session to read it')
     }
     assert.notStrictEqual(settled.state, 'unclaimed', 'the lot waits for a session it can have')
-    if (settled.state === 'failed' && !outgrew && !passedOver) {
+    if (settled.state === 'failed' && !outgrew && !needsStart) {
       assert.deepInclude(await lot.shown(), { start_fresh: { allowed: true } })
     }
     // With nothing new, more passes start nothing.
     await lot.pass()
     assert.deepEqual(await lot.now(), settled)
-    if (settled.state !== 'ready' && passedOver) {
+    if (needsStart) {
       await lot.start()
       await lot.pass()
       const { state, attempts } = await lot.now()

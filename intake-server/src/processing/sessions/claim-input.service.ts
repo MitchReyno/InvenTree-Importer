@@ -18,7 +18,7 @@ import { pinsOf } from '#/processing/match/identity.service.ts'
 import { decodeIdentity, readMatch, sameBinding } from '#/processing/match/state.service.ts'
 import type { MatchRow } from '#/processing/match/state.service.ts'
 import { fail, type LotGroupStage } from '#/processing/model.ts'
-import { prepareSessionAttempt } from './session-attempts.service.ts'
+import { prepareSessionAttempt, type SessionMedia } from './session-attempts.service.ts'
 import type { SessionProfileId } from './session-policy.ts'
 
 /** What Match gives a lot's stage to start with. */
@@ -64,8 +64,6 @@ interface ClaimLot {
   stage: LotGroupStage
 }
 
-type LotMedia = Parameters<typeof prepareSessionAttempt>[5]
-
 /** Seals the input of one lot of a claimed group, which names every lot of that group. */
 export function sealClaimInput(
   client: PoolClient,
@@ -73,7 +71,7 @@ export function sealClaimInput(
   profileId: SessionProfileId,
   snapshot: CaptureSnapshotDto,
   lot: ClaimLot & ClaimTerms,
-  media: LotMedia,
+  media: SessionMedia,
   {
     lotIds,
     settings,
@@ -118,7 +116,7 @@ export async function sealLotAlone(
     /** The match the lot would be queued again with. */
     retained: SealedMatchDto | null | undefined
   },
-  media: LotMedia,
+  media: SessionMedia,
   {
     settings: given,
     lockSettings = true,
