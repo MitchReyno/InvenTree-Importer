@@ -1,4 +1,4 @@
-import { canonical } from '@invimport/contracts/json'
+import { canonical, DecodeError } from '@invimport/contracts/json'
 import { sha256 } from '#/digest.ts'
 import type { CatalogueTarget } from '#/execution/effects/catalogue-plan.ts'
 import type { SupportedState } from '#/execution/effects/effects-state.service.ts'
@@ -42,14 +42,14 @@ export function stepOutcome(state: SupportedState): StepOutcome {
     return { outcome: state.foundDone ? 'already_done' : 'written', pk: onlyPk(state) }
   }
   if (state.certainty === 'unknown') {
-    throw new Error('record_file_step_unsettled')
+    throw new DecodeError('record_file_step_unsettled')
   }
   return { outcome: 'not_sent' }
 }
 
 function onlyPk({ remotePks }: SupportedState) {
   if (remotePks.length !== 1) {
-    throw new Error('record_file_step_unattributed')
+    throw new DecodeError('record_file_step_unattributed')
   }
   return remotePks[0]!
 }
@@ -64,7 +64,7 @@ export function statesByKey(states: readonly SupportedState[]): StatesByKey {
 export function stateOf(states: StatesByKey, operationKey: string) {
   const state = states.get(operationKey)
   if (!state) {
-    throw new Error('record_file_state_missing')
+    throw new DecodeError('record_file_state_missing')
   }
   return state
 }

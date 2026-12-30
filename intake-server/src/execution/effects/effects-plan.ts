@@ -10,7 +10,7 @@ import { effectsManifestDigestFor } from './effects-capability.ts'
 import { stockSteps, isStockStepKind, type StockStepKind } from './stock-steps.ts'
 import { MAX_PART_FILES, Quantity, validate, type CapturePartSpecDto } from '@invimport/contracts'
 import { canonical, strictJson } from '@invimport/contracts/json'
-import { sha256, verifyBytes } from '#/db/authority.ts'
+import { decodeStored, sha256, verifyBytes } from '#/digest.ts'
 import { id, pk, contributionBarcode, type StockPlan } from '#/execution/plan.ts'
 import {
   validateEvidence,
@@ -458,6 +458,10 @@ export const MAX_PLAN_BYTES = 262144
 
 /** Rebuild the index from typed specifications; arbitrary handler/body/dependency inputs are refused. */
 export function decodeEffectsPlan(bytes: Buffer, digest: Buffer): EffectsPlan {
+  return decodeStored(() => effectsPlan(bytes, digest))
+}
+
+function effectsPlan(bytes: Buffer, digest: Buffer): EffectsPlan {
   verifyBytes(bytes, digest)
   const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
   const parsed = strictJson(text)

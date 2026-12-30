@@ -1,6 +1,6 @@
 import { assert, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
-import { canonical } from '@invimport/contracts/json'
+import { canonical, DecodeError } from '@invimport/contracts/json'
 import { sha256 } from '#/db/authority.ts'
 import {
   CAPABILITY,
@@ -62,7 +62,7 @@ describe('executor-plan', () => {
       const bytes = Buffer.from(
         JSON.stringify({ ...plan, operations: [{ ...plan.operations[0], quantity }] }),
       )
-      assert.throws(() => decodePlan(bytes, sha256(bytes)))
+      assert.throws(() => decodePlan(bytes, sha256(bytes)), DecodeError)
     }
     for (const changes of [
       { build: 'new-build' },
@@ -72,7 +72,7 @@ describe('executor-plan', () => {
       { operations: [...plan.operations, ...plan.operations] },
     ]) {
       const bytes = Buffer.from(canonical({ ...plan, ...changes }))
-      assert.throws(() => decodePlan(bytes, sha256(bytes)))
+      assert.throws(() => decodePlan(bytes, sha256(bytes)), DecodeError)
     }
     const { bytes, digest } = encodePlan(plan)
     const damaged = Buffer.from(bytes)

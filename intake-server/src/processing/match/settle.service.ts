@@ -2,7 +2,7 @@ import { clock } from '#/time/clock.ts'
 import { holdInGroups } from '#/processing/lot-groups.service.ts'
 import { randomUUID } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
-import { canonicalRecord } from '@invimport/contracts/json'
+import { DecodeError, canonicalRecord } from '@invimport/contracts/json'
 import type { CaptureSnapshotDto, MatchIdentityDto, MatchOutcomeDto } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
 import { appendEvent, sha256 } from '#/db/authority.ts'
@@ -742,7 +742,7 @@ export async function settlePendingSearches(
     // A request that fails to settle waits out a backoff, so it never holds up the rest.
     try {
       if (!sha256(pending.request_bytes).equals(pending.request_digest)) {
-        throw new Error('match_request_corrupt')
+        throw new DecodeError('match_request_corrupt')
       }
       const request = decodeRequest(pending.request_bytes)
       if (await discardIfReplaced(pool, request)) {

@@ -1,3 +1,4 @@
+import { DecodeError } from '@invimport/contracts/json'
 import type { PoolClient } from 'pg'
 import { selectDispositions, selectLatestInstructions } from './instructions.repository.ts'
 import { selectLineage, selectRetirements } from './lot-history.repository.ts'
@@ -72,7 +73,7 @@ function retiredRecords(
   return retirements.map((retirement) => {
     const edges = lineage.filter((edge) => edge.predecessorLotId === retirement.lotId)
     if (!edges.length) {
-      throw new Error('capture_retirement_without_lineage')
+      throw new DecodeError('capture_retirement_without_lineage')
     }
     return {
       lotId: retirement.lotId,
