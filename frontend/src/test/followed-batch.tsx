@@ -60,30 +60,42 @@ export function mountFollowed(
 
   let added = 0
 
-  function addLotUnread() {
+  function newLot() {
     added += 1
     const id = uuid('3', 0x100 + added)
-    const lot = captureLot({
+    return captureLot({
       id,
       label: `LED reel ${added}`,
       contribution_key: uuid('7', 0x100 + added),
     })
-    change((read) => ({ ...read, lots: [...read.lots, lot] }))
-    review = { ...review, lots: [...review.lots, operatorLot(id, lot.label, {})] }
-    return id
   }
 
-  /** Splitting retires a lot for good, and both reads say so (`operator-commands.service.ts`). */
+  const listed = (lots: CaptureSnapshotDto['lots']) =>
+    lots.map((lot) => operatorLot(lot.id, lot.label, {}))
+
+  function addLotUnread() {
+    const lot = newLot()
+    change((read) => ({ ...read, lots: [...read.lots, lot] }))
+    review = { ...review, lots: [...review.lots, ...listed([lot])] }
+  }
+
+  /**
+   * A split makes its lots and retires the first for good, in one revision that both reads show
+   * (`intake-server/src/operator-review/operator-review.service.ts`).
+   */
   function splits(lotId: string) {
-    const label = current.lots.find((lot) => lot.id === lotId)!.label
-    const successors = [addLotUnread(), addLotUnread()]
+    const { label } = current.lots.find((lot) => lot.id === lotId)!
+    const made = [newLot(), newLot()]
     change((read) => ({
       ...read,
-      lots: read.lots.map((lot) => (lot.id === lotId ? { ...lot, retired: true as const } : lot)),
+      lots: [
+        ...read.lots.map((lot) => (lot.id === lotId ? { ...lot, retired: true as const } : lot)),
+        ...made,
+      ],
     }))
     review = {
       ...review,
-      lots: review.lots.filter((lot) => lot.lot_id !== lotId),
+      lots: [...review.lots.filter((lot) => lot.lot_id !== lotId), ...listed(made)],
       retired_lots: [
         ...review.retired_lots,
         {
@@ -91,7 +103,7 @@ export function mountFollowed(
           label,
           action: 'split',
           retired_revision: current.revision,
-          successor_lot_ids: successors,
+          successor_lot_ids: made.map((lot) => lot.id),
         },
       ],
     }

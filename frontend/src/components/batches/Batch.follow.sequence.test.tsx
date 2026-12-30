@@ -1,6 +1,10 @@
 import { act, cleanup, fireEvent, screen } from '@testing-library/react'
 import { IntakeRequestError } from '@invimport/contracts/client'
-import type { ProcessingStartDto } from '@invimport/contracts'
+import {
+  validate,
+  type ProcessingCommandReceiptDto,
+  type ProcessingStartDto,
+} from '@invimport/contracts'
 import { executedTuples, fullCorpus, runs } from '@invimport/test-kit'
 import { afterEach, expect, test, vi } from 'vitest'
 import { mountFollowed } from '#/test/followed-batch'
@@ -123,12 +127,14 @@ async function sequence(seed: number, seen: Record<string, number>) {
     if (how === 'lost') {
       throw lost()
     }
-    return {
+    const receipt: ProcessingCommandReceiptDto = {
       schema_version: 'bench-intake-processing-receipt/2',
       batch_id: batchId,
-      job_ids: input.subject_ids,
+      job_ids: input.subject_ids.map((id) => `7${id.slice(1)}`),
       attempt_ids: [],
     }
+    validate('ProcessingCommandReceipt', receipt)
+    return receipt
   })
 
   const events: Record<string, () => Promise<void> | void> = {
