@@ -179,6 +179,9 @@ export async function manualFixture(
   if (options.fifth && options.fourth) {
     throw new Error('one_effects_version')
   }
+  if (!options.fourth) {
+    options = { ...options, fifth: true }
+  }
   if (options.sessions) {
     options = { ...options, match: true }
   }
