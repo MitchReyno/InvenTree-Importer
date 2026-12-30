@@ -102,3 +102,9 @@ it('gives no advice for a lot that can’t be prepared', () => {
     /Round 2 didn’t add this lot, but isn’t finished\.$/,
   )
 })
+
+it('warns of a lot that may be in InvenTree already', () => {
+  const lost = { outcome: 'gone', live: true, conflict: 'order_line_received' } as const
+  expect(show(lost)).toHaveTextContent(/Its stock may be in InvenTree already/)
+  expect(screen.queryByText(/deleted in InvenTree/)).toBeNull()
+})

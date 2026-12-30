@@ -29,7 +29,9 @@ import { READ_LEVEL_HEADER } from '@invimport/contracts'
  * level 20 added which round made a new record to the records read;
  * level 21 added which new supplier a record is to the records read;
  * level 22 added the purchase order settings to the Capture read, and the order to the preparation read;
- * level 25 added what was established about each suggested tag to the Processing read and the session
+ * level 25 added whether a batch can ask for an order to the connection read, and a round's order to the
+ * run reads.
+ * level 27 added what was established about each suggested tag to the Processing read and the session
  * history.
  * Each name is unique to its field across every response, and the field is optional.
  */
@@ -76,7 +78,9 @@ const FIELD_LEVEL: Readonly<Record<string, number>> = {
   purchase_order: 22,
   order_plan: 22,
   existing_order: 22,
-  tag_checks: 25,
+  purchase_orders: 25,
+  round_order: 25,
+  tag_checks: 27,
   // TODO(#1336): a record's `identity`, `waits_on` and `blocks` have no level.
 }
 
@@ -106,7 +110,7 @@ const VALUE_LEVEL: Readonly<Record<string, Readonly<Record<string, number>>>> = 
 }
 
 /** `tags` of a Research output, a name older fields have too, and the values Records makes of them. */
-const SUGGESTED_TAGS_LEVEL = 25
+const SUGGESTED_TAGS_LEVEL = 27
 
 /**
  * The read level that added each later value of a field an item can't go without. An older build

@@ -5,7 +5,7 @@ With Auto tags on, Research suggests tags for each new Part and the operator add
 ## Changes to the plan
 
 - **2026-12-30T16:43+11:00, task 2 (PR-A):** The Auto checkbox's help text says that a Part whose Research has finished needs Start fresh. The coordinating agent asked for it when it read the plan, so that Auto doesn't look broken again. The design, delta and task 2.3 carry it.
-- **2026-12-30T16:43+11:00, task 1 (PR-A):** The read level is 25, not 24, which #1664 took. Both it and the migration number are checked against `main` again before merging.
+- **2026-12-30T16:43+11:00, task 1 (PR-A):** The read level is 27 and the migration 0125. Numbers below them went to #1664, #1666, #1670 and #1645, which merges first.
 
 ## Unexpected challenges
 
@@ -14,7 +14,7 @@ With Auto tags on, Research suggests tags for each new Part and the operator add
 ## Decisions made during implementation
 
 - **2026-12-30T16:43+11:00, task 2:** The old reader credited tags to any step whose output held an untyped `tags` list, which no output has had since BI-069. It is removed rather than kept beside the new one. This is the tags part of #1447; its other three fields are left.
-- **2026-12-30T16:43+11:00, task 1:** A build before read level 25 has a record's `proposed_values` dropped when only tags were in it, because the contract asks for at least one.
+- **2026-12-30T16:43+11:00, task 1:** A build before read level 27 has a record's `proposed_values` dropped when only tags were in it, because the contract asks for at least one.
 - **2026-12-30T16:43+11:00, task 1:** The synthetic session suggests one tag, "Synthetic", so the mock and the pipeline tests exercise the search and the publish.
 
 ## Pre-review impact check
@@ -33,6 +33,10 @@ With Auto tags on, Research suggests tags for each new Part and the operator add
 - **2026-12-30T17:19+11:00, round 3 on f49062860 (Codex):** 0 blocking, 2 not, both about fixtures. Fixed: the retry test uses a full brief entry and checks that the newer quantity is named, and the fake's tag list holds orders' tags. A search of the fake's tables found no other with tags.
 
 - **2026-12-30T17:27+11:00, round 4 on eae85a4bb (Codex):** 0 blocking, 3 not, all fixtures, as round 3's were. Shared rule: a fixture is built by the contract builders or the real projection, or checked against its schema, and its parts agree with each other. Every fixture in the change's test files was checked against it, not only the three named. Changed: the frontend's tag tests read the real projection; the sealed Auto note comes from one helper over a whole Capture read; the synthetic brief's references are derived from its values; a partial tag list holds a full page; an order's tags take the spelling already held. Left: `read-level.test.ts`, whose cases are fragments because the filter reads any shape.
+
+- **2026-12-30T17:44+11:00, round 5 on ee36d758d (Codex):** 1 blocking, 3 not. Blocking: the tag comparison lowered its upper case, so the ohm sign and Greek omega counted as one tag. The rule came unchanged from `inventory/tags.ts`, so its fault is pre-existing there and introduced for suggestions; both now compare in upper case alone, one character for one as PostgreSQL does. Not blocking: the notes two fixtures cite carry their real digest, the synthetic brief is a whole tool reply, and a test names its type.
+
+- **Impact of round 5's fix:** every use of `inventreeTagKey` was listed: the publish check, the tag check, Records, the synthetic session and the inventory writer. Each compares keys only with keys, so none depended on a lower-case key.
 
 ## Open items
 

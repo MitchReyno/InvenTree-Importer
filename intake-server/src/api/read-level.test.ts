@@ -317,7 +317,7 @@ describe('read-level', () => {
     })
   })
 
-  test('a build before level 25 reads no tag Research suggested', () => {
+  test('a build before level 27 reads no tag Research suggested', () => {
     const output = { schema_version: 'research/1', summary: 'Found.', tags: [{ name: 'SMD' }] }
     const name = { field: 'name', value: 'LM337T' }
     const tag = { field: 'tag', value: 'SMD', tag_check: 'checked' }
@@ -329,7 +329,7 @@ describe('read-level', () => {
     assert.strictEqual(forReadLevel(at(String(READ_LEVEL)), value), value)
     const { tags: _tags, ...untagged } = output
     // The Part's own tags stay, and a record left with no proposed value has no list of them.
-    assert.deepEqual(forReadLevel(at('24'), value) as unknown, {
+    assert.deepEqual(forReadLevel(at('26'), value) as unknown, {
       proposals: [{ value: untagged }],
       records: [{ spec, proposed_values: [name] }, {}],
     })
@@ -378,6 +378,18 @@ describe('read-level', () => {
     assert.deepEqual(forReadLevel(at('23'), value) as unknown, {
       batches: [batch],
       truncated: false,
+    })
+  })
+
+  test('a build before level 25 reads neither whether orders are available nor a round’s order', () => {
+    const value = {
+      target: { writes: 'owned_test', purchase_orders: true },
+      runs: [{ run_id: '1', round_order: { draft_id: '2', pk: null } }],
+    }
+    assert.strictEqual(forReadLevel(at(String(READ_LEVEL)), value), value)
+    assert.deepEqual(forReadLevel(at('24'), value) as unknown, {
+      target: { writes: 'owned_test' },
+      runs: [{ run_id: '1' }],
     })
   })
 })

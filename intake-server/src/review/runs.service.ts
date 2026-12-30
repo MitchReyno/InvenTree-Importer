@@ -20,6 +20,7 @@ import {
   supportedEffectsPreview,
 } from './effects-preview.ts'
 import { recordFilesRead } from './record-files-read.service.ts'
+import { roundOrder } from './purchase-order/round-order.service.ts'
 import { matchValidationDigest } from './match/match-receipts.service.ts'
 import { requirePartTransferReads } from './part-attachments.service.ts'
 import { provenDeleted, supportedStates } from '#/execution/effects/effects-state.service.ts'
@@ -661,6 +662,13 @@ export async function manualRunSnapshot(
       dispatch: dispatchResult[0],
       cancelled: journal.cancellationRequested,
     }))
+  const order =
+    isEffectsPlan(preparation.plan) &&
+    (await roundOrder(
+      client,
+      { runId, plan: preparation.plan, states: supported! },
+      preparation.preview.order_plan,
+    ))
   const result: ManualRunDto = {
     run_id: runId,
     batch_id: row.batch_id,
@@ -686,6 +694,7 @@ export async function manualRunSnapshot(
       : {}),
     ...(preparation.plan.version !== 'bench-stock-plan/1' ? { attachments } : {}),
     ...(recordFiles ? { record_files: recordFiles } : {}),
+    ...(order ? { round_order: order } : {}),
     cursor: { stream_id: row.stream_id, sequence: streamResult[0].head },
   }
   validate('ManualRun', result)

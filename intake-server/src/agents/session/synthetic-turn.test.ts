@@ -189,9 +189,25 @@ describe('synthetic-turn', () => {
         return { field, value, ...given, ref: valueRef(LOT, field, value) }
       })
       const entries = [{ kind: 'values', lot_id: LOT, values }]
-      const page = { schema_version: 'bench-intake-brief-page/1', index: 1, entries }
-      assert.isTrue(conforms('BriefPage', page))
-      return { ok: true, brief: { revision: '7', entries, next_page_token: null } }
+      const reply = {
+        ok: true,
+        pending_inbox: 0,
+        brief: {
+          view: 'current',
+          stage: 'research',
+          lot_id: LOT,
+          revision: '7',
+          sha256: sha256(Buffer.from(JSON.stringify(entries))).toString('hex'),
+          sections: [{ name: 'identity', count: 1 }],
+          page: 1,
+          page_count: 1,
+          entries,
+          next_page_token: null,
+          newer: null,
+        },
+      }
+      assert.isTrue(conforms('SessionToolResult', reply))
+      return reply
     }
 
     test('suggests one tag when the batch asked for some, as InvenTree spells it', async () => {

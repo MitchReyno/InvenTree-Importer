@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { examinedFacts, examineIds } from '#/test/examine-records'
 import { researchedIdentity, researchedPart, unresolvedIdentity } from '#/test/research-records'
-import { choiceName, researchFields } from './research-fields'
+import { choiceName, researchFields, type NameChecks } from './research-fields'
 
 const photos = new Map([[examineIds.version, 'photo' as const]])
 
@@ -51,7 +51,7 @@ describe('researchFields', () => {
       tags: [tag('SMD'), { ...tag('Audio'), reason: 'Its use.' }],
     }
 
-    const shown = (checks: Parameters<typeof researchFields>[3]) =>
+    const shown = (checks: NameChecks) =>
       researchFields(tagged, 'p', photos, checks)!.filter(({ label }) => label === 'Suggested tag')
 
     expect(shown({ tag_checks: ['name_exists', 'checked'] })).toMatchObject([

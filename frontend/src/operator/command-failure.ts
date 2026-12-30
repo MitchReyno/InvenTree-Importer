@@ -14,6 +14,8 @@ export type CommandFailureKind = 'boundary' | 'conflict' | 'rejected' | 'uncerta
 export interface CommandFailure {
   kind: CommandFailureKind
   code: string | null
+  /** The fields the refusal names, when it names some. */
+  fields?: readonly string[]
 }
 
 /** The sign-in gate's answers, given before any route runs. */
@@ -74,7 +76,11 @@ export function classifyFailure(error: unknown): CommandFailure {
     if (error.status === 412 || error.code === 'revision_conflict') {
       return { kind: 'conflict', code: error.code }
     }
-    return { kind: 'rejected', code: error.code }
+    return {
+      kind: 'rejected',
+      code: error.code,
+      ...(error.fields ? { fields: error.fields } : {}),
+    }
   }
   return { kind: 'uncertain', code: null }
 }
@@ -176,6 +182,17 @@ const REJECTION_MESSAGES: Record<string, string> = {
   page_range_out_of_bounds: 'The document has fewer pages than that. Enter a range inside it.',
   media_capacity:
     'This batch, or this file, holds as many versions as it can, so nothing more was added.',
+  purchase_order_unavailable:
+    'This server can’t make purchase orders yet, so nothing was saved. Turn the order off in Batch settings.',
+  order_number_too_long: 'InvenTree keeps 64 characters of an order number. Shorten it.',
+  order_ended:
+    'The order these settings name has ended, so nothing was saved. Turn Create a purchase order off, then on, to start a new one.',
+  order_already_made:
+    'This batch’s purchase order is already made, so what it was made with can’t change and it can’t be turned off.',
+  order_unsettled:
+    'It isn’t known yet whether InvenTree has this batch’s purchase order, so the batch keeps it. Changes › Added shows what can settle it.',
+  order_unreadable:
+    'InvenTree couldn’t be read to see whether this batch’s purchase order has ended, so the batch keeps it.',
   ...FETCH_REFUSALS,
   invalid_parameter_fill:
     'InvenTree couldn’t keep this value exactly as typed, so nothing was saved. Use up to 256 ordinary characters.',

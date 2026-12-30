@@ -81,6 +81,14 @@ describe('capture-primitives', () => {
     assert.strictEqual(inventreeTagKey('ÉLAN'), inventreeTagKey('élan'))
     assert.strictEqual(inventreeTagKey('10\u00b5F'), inventreeTagKey('10\u03bcF'))
     assert.notStrictEqual(inventreeTagKey('reel'), inventreeTagKey('reels'))
+    // Each pair is one only in lower case, or where a letter becomes two.
+    for (const [one, other] of [
+      ['10\u2126', '10\u03a9'],
+      ['\u212a', 'K'],
+      ['stra\u00dfe', 'STRASSE'],
+    ] as const) {
+      assert.notStrictEqual(inventreeTagKey(one), inventreeTagKey(other), one)
+    }
     assert.isUndefined(repeatedTag([]))
     assert.isUndefined(repeatedTag(['Reel', 'SMD']))
     assert.strictEqual(repeatedTag(['Reel', 'SMD', 'smd', 'REEL']), 2)

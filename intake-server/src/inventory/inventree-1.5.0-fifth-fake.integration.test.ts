@@ -671,9 +671,10 @@ describe('inventree-1.5.0-fifth-fake', () => {
     const seller = { pk: 4590, name: 'Tagged seller', is_manufacturer: false, is_supplier: true }
     await fake.seedCatalogue({ companies: [seller] })
     await fake.holdTag('PROCURED one')
+    await fake.holdTag('Procured 10\u2126')
     const ordered = await send('POST', '/api/order/po/', {
       supplier: 4590,
-      tags: ['Procured', 'Procured ONE'],
+      tags: ['Procured', 'Procured ONE', 'Procured 10\u03a9'],
     })
     assert.strictEqual(ordered.status, 201)
     const list = async (query: string) => {
@@ -683,8 +684,9 @@ describe('inventree-1.5.0-fifth-fake', () => {
     }
     assert.deepEqual(await list('search=listed&'), [2, ['Listed one']])
     assert.deepEqual(await list('search=two+LISTED&'), [1, ['LISTED two']])
-    // The order took the spelling already held, so that tag is listed once.
-    assert.deepEqual(await list('search=procured&'), [2, ['Procured']])
+    // The order took the spelling already held, so that tag is listed once. The ohm sign and Greek
+    // omega differ in upper case, so those are two.
+    assert.deepEqual(await list('search=procured&'), [4, ['Procured']])
     assert.deepEqual(await list('search=procured+one&'), [1, ['PROCURED one']])
     assert.isAtLeast((await list(''))[0] as number, 4)
   })

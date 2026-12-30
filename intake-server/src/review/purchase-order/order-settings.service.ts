@@ -56,10 +56,11 @@ export function orderSettings(
     async allow(
       client: PoolClient,
       { source_id: sourceKey, ...before }: CaptureSnapshotDto,
-      now,
+      change,
       shown,
     ) {
       const was = before.settings_intent?.value
+      const now = change.intent
       if (refusedNumber(was, now)) {
         fail('order_number_too_long')
       }
@@ -84,7 +85,7 @@ export function orderSettings(
         }
         return shown.ended ? undefined : fail('order_already_made', 409)
       }
-      const changed = changedOrderFields(was, now)
+      const changed = changedOrderFields({ intent: was, drafts: before.reference_drafts }, change)
       if (changed.length) {
         fail('order_already_made', 409, changed)
       }

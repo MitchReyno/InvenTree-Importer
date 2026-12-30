@@ -2,10 +2,12 @@ import {
   DEFAULT_DECISION_SETTINGS,
   emptySettingsIntent,
   projectRecords,
+  sha256Hex,
   validate,
 } from '@invimport/contracts'
 import {
   captureLot,
+  captureNote,
   captureSnapshot,
   processingJob,
   processingSnapshot,
@@ -15,7 +17,11 @@ import {
 
 const PART = testId('4', 1)
 
-const note = { kind: 'note', note_id: TEST_IDS.note, text_sha256: 'a'.repeat(64) } as const
+const note = {
+  kind: 'note',
+  note_id: TEST_IDS.note,
+  text_sha256: sha256Hex(captureNote().text),
+} as const
 
 /** A batch with Auto tags on and one new Part, which holds these tags. */
 export function taggedCapture(held: string[]) {

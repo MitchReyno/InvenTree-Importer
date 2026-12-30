@@ -47,7 +47,12 @@ export function tagKey(value: string) {
  * One key for the names InvenTree takes as one tag. It matches a name in any case, comparing in
  * upper case, so the micro sign matches Greek mu, and answers with the spelling it already had.
  */
-export const inventreeTagKey = (name: string) => name.toUpperCase().toLowerCase()
+export const inventreeTagKey = (name: string) =>
+  Array.from(name, (character) => {
+    const upper = character.toUpperCase()
+    // PostgreSQL's `upper` gives one character for each, so `ß` is not `SS`.
+    return Array.from(upper).length === 1 ? upper : character
+  }).join('')
 
 /** The first tag that an earlier one already names, as InvenTree compares them, by its place. */
 export function repeatedTag(names: readonly string[]) {

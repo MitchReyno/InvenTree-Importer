@@ -13,6 +13,7 @@ const target = (value: Partial<ApprovalTarget>): ApprovalTarget => ({
   label: null,
   writer: null,
   stockDetails: false,
+  purchaseOrders: false,
   ...value,
 })
 
@@ -64,6 +65,15 @@ describe('designated', () => {
   ])('%s', (_, value, expected) => {
     expect(designated(value)).toBe(expected)
   })
+})
+
+it('says whether a batch can ask for a purchase order', () => {
+  const read = (purchase_orders?: boolean) =>
+    approvalTarget({ writes: 'local_inventree', purchase_orders } as never)?.purchaseOrders
+
+  expect(read(true)).toBe(true)
+  expect(read(false)).toBe(false)
+  expect(read()).toBe(false)
 })
 
 describe('approvalSentence', () => {

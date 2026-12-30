@@ -1,6 +1,7 @@
 import { assert, describe, test } from 'vitest'
 import {
   captureLot,
+  captureNote,
   captureSnapshot,
   processingJob,
   processingSnapshot,
@@ -15,6 +16,7 @@ import {
   applyRecordChange,
   emptySettingsIntent,
   projectRecords,
+  sha256Hex,
   validate,
   type CaptureSnapshotDto,
   type ProcessingJobDto,
@@ -24,7 +26,11 @@ import {
 const context = TEST_IDS.targetContext
 const part = testId('4', 1)
 const lots = [TEST_IDS.lot, testId('5', 2)]
-const note = { kind: 'note', note_id: TEST_IDS.note, text_sha256: 'a'.repeat(64) } as const
+const note = {
+  kind: 'note',
+  note_id: TEST_IDS.note,
+  text_sha256: sha256Hex(captureNote().text),
+} as const
 const category = {
   observation_id: testId('6', 1),
   target_context_id: context,

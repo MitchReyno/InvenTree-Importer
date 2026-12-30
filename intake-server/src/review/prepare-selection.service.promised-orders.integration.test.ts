@@ -1,10 +1,13 @@
 import { randomUUID } from 'node:crypto'
-import { assert, describe, test, type TestContext } from 'vitest'
+import { assert, describe, expect, test, type TestContext } from 'vitest'
 import { ORDER_PROMISES, type OrderPromise } from '@invimport/contracts'
 import { observe } from '#test/support/batch-routes.ts'
 import { catalogueBatch } from '#test/support/catalogue-batch.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
+import { answerEffect } from '#test/support/create-answers.ts'
+import { PART_144 } from '#test/support/existing-part-batch.ts'
 import { supplierSettings } from '#test/support/new-supplier.ts'
+import { crash, Crash, once } from '#test/support/order-effects.ts'
 import { orderSetting } from '#test/support/order-settings.ts'
 import { orderedBatch } from '#test/support/ordered-batch.ts'
 import { importRounds } from '#test/support/rounds.ts'
@@ -80,7 +83,18 @@ async function orderRounds(t: TestContext) {
     )
     assert.lengthOf(await fake.items(), 1)
   }
-  return { ...batch, ...rounds, lost, orders, stopped, usesOrder }
+  /** The order turned off, then on, as the page does it, whose next round of `lot` makes another. */
+  const startsAnother = async (lot: string) => {
+    const before = (await orders()).length
+    await batch.accepted(batch.ordered({ enabled: false }))
+    await batch.accepted(batch.ordered({ draft_id: randomUUID() }))
+    const { result } = await rounds.round([lot])
+    assert.strictEqual(result.state, 'settled_complete', JSON.stringify(result))
+    const all = await orders()
+    assert.lengthOf(all, before + 1)
+    assert.lengthOf(all.at(-1)!.lines, 1)
+  }
+  return { ...batch, ...rounds, lost, orders, startsAnother, stopped, usesOrder }
 }
 
 const CASES: Record<OrderPromise, (t: TestContext) => Promise<void>> = {
@@ -102,6 +116,28 @@ const CASES: Record<OrderPromise, (t: TestContext) => Promise<void>> = {
     assert.include(await sent.codes(), 'order_not_unique')
     await sent.fake.deleteOrder(copy!)
     await sent.usesOrder(pk)
+  },
+
+  async order_started(t) {
+    const deleted = await orderRounds(t)
+    await deleted.round([deleted.a])
+    const [made] = await deleted.orders()
+    await deleted.fake.deleteOrder(String(made!.pk))
+    assert.include(await deleted.codes([deleted.b]), 'order_ended')
+    await deleted.startsAnother(deleted.b)
+
+    const kept = await orderRounds(t)
+    const runId = await kept.approved(await kept.prepared())
+    await expect(
+      kept.apply(runId, { checkpoint: once('intent_committed', 'create', crash) }),
+    ).rejects.toThrow(Crash)
+    const order = (await kept.states(runId)).find(({ kind }) => kind === 'create_order')!
+    const { supplier } = { supplier: String(PART_144.supplier.pk) }
+    const remotePk = await kept.fake.addToOrders('order', { supplier, tags: [] })
+    await answerEffect(kept, runId, order.operationKey, { kind: 'name_record', remotePk })
+    await answerEffect(kept, runId, order.operationKey, { kind: 'keep_as_found', remotePk })
+    assert.include(await kept.codes(), 'order_differs')
+    await kept.startsAnother(kept.a)
   },
 
   async order_put_right(t) {

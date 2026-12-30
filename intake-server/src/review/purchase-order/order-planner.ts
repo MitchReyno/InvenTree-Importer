@@ -56,8 +56,7 @@ function planRound(
   const lotsRemain = input.otherLots.some(({ state }) => state === 'remaining')
   const offered = received.length > 0 && !left.length
   const chosen = offered && (input.finishes ?? !lotsRemain)
-  const closesItself =
-    offered && !chosen && lotsRemain && input.reading.settings?.autoComplete === true
+  const closesItself = offered && !chosen && input.reading.settings?.autoComplete === true
   return { lots, warnings, left, finishes: { offered, chosen }, closesItself }
 }
 
