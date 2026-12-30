@@ -1,5 +1,5 @@
 import type { PoolClient } from 'pg'
-import type { HeaderWorkDto } from '@invimport/contracts'
+import { validate, type HeaderWorkDto } from '@invimport/contracts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { latestStatuses } from '#/agents/tools/outbox.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
@@ -31,9 +31,13 @@ export async function activeHeaderSessions(
   const sessions: HeaderWorkDto['active_sessions'] = []
   let truncated = rows.length > 50
   for (const row of rows.slice(0, 50)) {
-    const input = await unreadable.readable(row.attempt.batchId, () =>
-      decodeSessionInput(row.bytes, row.digest),
-    )
+    const status = statuses.get(row.attempt.id) ?? null
+    const input = await unreadable.readable(row.attempt.batchId, () => {
+      if (status) {
+        validate('SessionLatestStatus', status)
+      }
+      return decodeSessionInput(row.bytes, row.digest)
+    })
     if (!input) {
       truncated = true
       continue
@@ -49,7 +53,7 @@ export async function activeHeaderSessions(
       progress: row.session.progress,
       occupies_lane: row.slotAttempt !== null,
       session_state: row.session.sessionState,
-      latest_status: statuses.get(row.attempt.id) ?? null,
+      latest_status: status,
       current: row.currentAttempt === row.attempt.id,
     })
   }

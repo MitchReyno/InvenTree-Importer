@@ -1,6 +1,6 @@
 import { DecodeError, strictJson } from '@invimport/contracts/json'
 import { validate } from '@invimport/contracts'
-import { sha256 } from '#/db/authority.ts'
+import { decodeStored, sha256 } from '#/digest.ts'
 import type { MatchQuestionContent } from './questions.ts'
 import type { processingMatchQuestions } from './schema.ts'
 
@@ -11,6 +11,10 @@ type QuestionRow = typeof processingMatchQuestions.$inferSelect
 
 /** A stored question's content, verified against its digest and checked field by field. */
 export function decodeQuestionContent(row: QuestionRow): StoredQuestion {
+  return decodeStored(() => questionContent(row))
+}
+
+function questionContent(row: QuestionRow): StoredQuestion {
   if (!sha256(row.questionBytes).equals(row.questionDigest)) {
     throw new DecodeError('match_question_corrupt')
   }

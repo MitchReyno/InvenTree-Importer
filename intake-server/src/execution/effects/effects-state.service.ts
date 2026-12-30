@@ -1,5 +1,5 @@
 import type { Pool, PoolClient } from 'pg'
-import { strictJson } from '@invimport/contracts/json'
+import { DecodeError, strictJson } from '@invimport/contracts/json'
 import { verifyBytes } from '#/db/authority.ts'
 import { refusedFields } from '#/execution/response.ts'
 import type { EffectsPlan } from './effects-plan.ts'
@@ -106,7 +106,7 @@ export async function supportedStates(
   for (const row of written) {
     if (row.outcome === 'response') {
       if (!row.responseBytes || !row.responseDigest) {
-        throw new Error('supported_result_authority_missing')
+        throw new DecodeError('supported_result_authority_missing')
       }
       verifyBytes(row.responseBytes, row.responseDigest)
     }
@@ -320,7 +320,7 @@ export async function provenDeleted(client: Pool | PoolClient, runId: string) {
   const replies = await selectMissingReplies(client, runId)
   for (const reply of replies) {
     if (!reply.responseDigest) {
-      throw new Error('supported_result_authority_missing')
+      throw new DecodeError('supported_result_authority_missing')
     }
     verifyBytes(reply.requestBytes, reply.requestDigest)
     // A download's 404 can be too large for the journal to keep its body (`journalResponse`).

@@ -3,11 +3,11 @@ import { validate } from '@invimport/contracts'
 import { testId } from '@invimport/contracts/testing'
 import { DatabaseError } from 'pg'
 import { assert, describe, expect, test } from 'vitest'
-import { fail as refuseCapture } from '#/capture/model.ts'
+import { CaptureError, fail as refuseCapture } from '#/capture/model.ts'
 import { verifyBytes } from '#/digest.ts'
 import { manualClock, useClock } from '#test/support/clocks.ts'
 import { captureLogs } from '#test/support/logs.ts'
-import { fail as refuseProcessing } from './model.ts'
+import { fail as refuseProcessing, ProcessingError } from './model.ts'
 import { UNREADABLE_LOG_MS, unreadableBatches } from './unreadable-batches.ts'
 
 const BATCH = testId('b', 1)
@@ -38,7 +38,14 @@ describe('unreadableBatches', () => {
     useClock(t, manualClock().clock)
     const { records } = captureLogs(t)
     const timeout = new DatabaseError('canceling statement due to statement timeout', 1, 'error')
-    for (const error of [timeout, new TypeError('undefined is not a function'), new Error('x')]) {
+    const others = [
+      timeout,
+      new TypeError('undefined is not a function'),
+      new Error('x'),
+      new CaptureError(404, 'not_found'),
+      new ProcessingError('processing_media_scope_missing'),
+    ]
+    for (const error of others) {
       await expect(unreadableBatches().readable(BATCH, () => Promise.reject(error))).rejects.toBe(
         error,
       )

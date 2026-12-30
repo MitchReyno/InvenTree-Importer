@@ -10,3 +10,18 @@ export function verifyBytes(bytes: Buffer, expected: Buffer): void {
     throw new DecodeError('retained_bytes_corrupt')
   }
 }
+
+/**
+ * What `decode` makes of stored bytes. It may read nothing else, so whatever it throws means the
+ * bytes can't be read, however deep the check that found it.
+ */
+export function decodeStored<T>(decode: () => T): T {
+  try {
+    return decode()
+  } catch (error) {
+    if (error instanceof DecodeError) {
+      throw error
+    }
+    throw new DecodeError((error as Error).message, { cause: error })
+  }
+}

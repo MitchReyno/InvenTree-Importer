@@ -1,5 +1,7 @@
+import { canonical } from '@invimport/contracts/json'
 import { testId } from '@invimport/contracts/testing'
 import { assert, describe, test } from 'vitest'
+import { sha256 } from '#/digest.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { captureLogs } from '#test/support/logs.ts'
 import { journalCreate, RUN } from '#test/support/fake-executor.ts'
@@ -54,6 +56,18 @@ describe('imports.service', () => {
     captureLogs(t)
     const { tables, work } = header('running')
     tables.manual_preparation![0]!.preview_bytes = Buffer.from('{}')
+
+    assert.deepEqual(await work(), { work: [], truncated: true })
+  })
+
+  test('so is one whose approved plan matches its digest but is no plan this build reads', async (t) => {
+    captureLogs(t)
+    const { tables, work } = header('running')
+    const [preparation] = tables.manual_preparation!
+    const plan = Buffer.from(
+      canonical({ ...JSON.parse(String(preparation!.plan_bytes)), build: '' }),
+    )
+    Object.assign(preparation!, { plan_bytes: plan, plan_digest: sha256(plan) })
 
     assert.deepEqual(await work(), { work: [], truncated: true })
   })

@@ -29,6 +29,8 @@ interface Session {
   owner?: Partial<typeof OWNER>
   /** Its input's bytes no longer match their digest. */
   corrupt?: boolean
+  /** Its latest status line, when it isn't text. */
+  status?: unknown
 }
 
 /** The sessions the header lists, the first of `given` queued first. */
@@ -93,7 +95,7 @@ async function listed(given: Session[], batchId?: string) {
       session_id: ids(1).attempt,
       seq,
       kind: 'status',
-      payload: { text },
+      payload: { text: rows[0]?.session.status ?? text },
       created_at: at(Number(seq)),
     })),
   })
@@ -105,6 +107,14 @@ describe('active-sessions.service', () => {
   test('a session whose input can’t be read is left out, and the list says it is partial', async (t: TestContext) => {
     captureLogs(t)
     const { order, truncated } = await listed([{ corrupt: true }, {}])
+
+    assert.deepEqual(order, [2])
+    assert.isTrue(truncated)
+  })
+
+  test('so is a session whose latest status is no longer text', async (t: TestContext) => {
+    captureLogs(t)
+    const { order, truncated } = await listed([{ status: {} }, {}])
 
     assert.deepEqual(order, [2])
     assert.isTrue(truncated)

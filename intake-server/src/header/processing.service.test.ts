@@ -1,6 +1,8 @@
+import { DecodeError } from '@invimport/contracts/json'
 import { testId } from '@invimport/contracts/testing'
 import { DatabaseError } from 'pg'
 import { assert, describe, expect, test } from 'vitest'
+import { CaptureError } from '#/capture/model.ts'
 import { fieldQuestionMemory } from '#/processing/field-question-memory.ts'
 import { processingActivity } from '#/processing/read.service.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
@@ -25,8 +27,8 @@ async function world(setup?: Parameters<typeof fakeProcessingRead>[0]) {
     waiting: [] as { batch_id: string; asks: boolean }[],
     /** The batches with a doubtful value, and how many fields each still asks about. */
     doubtful: new Map<string, number>(),
-    /** What the database refuses a query about the unreadable batch with, if it does. */
-    refusal: undefined as Error | undefined,
+    /** What reading the unreadable batch's rows fails with. */
+    refusal: new DecodeError('retained_bytes_corrupt') as Error,
   }
   const memory = fieldQuestionMemory()
   const fake = await fakeProcessingRead({
@@ -55,12 +57,8 @@ async function world(setup?: Parameters<typeof fakeProcessingRead>[0]) {
   ) => Promise<unknown>
   fake.client.query = (async (...args: readonly unknown[]) => {
     const values = (args[1] ?? (args[0] as { values?: unknown[] }).values ?? []) as unknown[]
-    // `selectBatch` finds no row, which the capture read refuses.
     if (values[0] === UNREADABLE) {
-      if (state.refusal) {
-        throw state.refusal
-      }
-      return { rows: [], rowCount: 0 }
+      throw state.refusal
     }
     return query(...args)
   }) as typeof fake.client.query
@@ -118,6 +116,13 @@ describe('processing.service', () => {
       seen.waiting = [{ batch_id: UNREADABLE, asks: true }]
 
       await expect(work()).rejects.toBe(seen.refusal)
+      await expect(work(UNREADABLE)).rejects.toBe(seen.refusal)
+    })
+
+    test('fails the whole read when it isn’t there at all', async () => {
+      const { seen, work } = await world()
+      seen.refusal = new CaptureError(404, 'not_found')
+
       await expect(work(UNREADABLE)).rejects.toBe(seen.refusal)
     })
 
