@@ -71,7 +71,6 @@ describe('dispatch-wait', () => {
         new Error('apply_runner_profile_refused'),
         new Error('manual_dispatch_authority_missing'),
         new Error('manual_dispatch_binding_mismatch'),
-        new Error('verification_only_runner_not_switched'),
         coded('23505'),
         coded('42501'),
         coded('57P04'),

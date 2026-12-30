@@ -3,7 +3,6 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, describe, expect, test } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
 import { sha256 } from '#/digest.ts'
-import { requireGateWitnesses } from '#/execution/cutover-bind.service.ts'
 import { ExternalGate, reconcileWitnesses } from '#/execution/ownership.service.ts'
 import { fifthEffectsFixture } from '#test/support/fourth-effects.ts'
 
@@ -42,19 +41,14 @@ describe('stock-journal.repository', () => {
         sha256(bytes),
         plan.deploymentId,
       )
-    const retained = () =>
-      requireGateWitnesses(pool, plan.deploymentId, f.fixture.gateRoot, { inFlight: true })
-    return { intentId, witness, retained }
+    return { intentId, witness }
   }
 
   test('a provenance file’s witness lets the next round write, and an unknown one stops it', async (t) => {
     const f = await fifthEffectsFixture()
     testCleanup(t).after(() => f.dispose())
-    const { intentId, witness, retained } = await uploaded(f)
-    // Binding an earlier gate asks for the witness of every upload that may have been sent.
-    await expect(retained()).rejects.toThrow('earlier_gate_witness_missing')
+    const { intentId, witness } = await uploaded(f)
     await witness(intentId)
-    await retained()
 
     const next = await f.reserve({ operations: [f.stock('b')] })
     assert.strictEqual((await f.apply(next.runId)).state, 'settled_complete')

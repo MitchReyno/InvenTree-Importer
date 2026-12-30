@@ -63,8 +63,8 @@ export interface RecordFilesPasses {
 
 /**
  * Starts one pass in the background whenever the turn is free, so the runner's loop never waits for
- * files. A verify-only runner never writes, so it sends none. After a pass that failed it waits, as
- * long as a dispatch would, so a server that is down isn't asked at every turn of the loop.
+ * files. After a pass that failed it waits, as long as a dispatch would, so a server that is down
+ * isn't asked at every turn of the loop.
  */
 export function recordFilesPasses(
   turns: WriterTurns,
@@ -81,7 +81,7 @@ export function recordFilesPasses(
 
   const next = () => {
     const started =
-      pass.config.verifyOnly || pass.stopping() || clock.now() < retryAt
+      pass.stopping() || clock.now() < retryAt
         ? null
         : turns.files((stop) => sendNextRecordFiles(pass, stop))
     if (started) {

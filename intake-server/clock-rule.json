@@ -18,10 +18,8 @@
     "src/media/worker-main.ts",
     "src/operations/deployment-provision.service.ts",
     "src/operations/designate-main.ts",
-    "src/operations/effects-activation-main.ts",
     "src/operations/main.ts",
     "src/operations/migrate-main.ts",
-    "src/operations/retained-apply-main.ts",
     "src/review/runner/runner-main.ts"
   ],
   "testEntryPoints": [

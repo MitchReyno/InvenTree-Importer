@@ -28,8 +28,7 @@ import {
   executeManualDispatch,
   settleRevokedDispatches,
 } from './runner.service.ts'
-import { lockRunDispatchDecision, shareTargetDispatches } from '#/review/dispatches.repository.ts'
-import { lockTarget } from '#/execution/cutover-policy.service.ts'
+import { lockRunDispatchDecision } from '#/review/dispatches.repository.ts'
 import { ExternalGate } from '#/execution/ownership.service.ts'
 import { settlesWithin } from '@invimport/test-kit/owned'
 
@@ -441,41 +440,6 @@ describe('runner.service', () => {
       } finally {
         await fixture.dispose()
       }
-    }
-  })
-
-  test('the runner settling a revoked dispatch and a switch taking the target, then the dispatch rows, both finish', async () => {
-    const fixture = await manualFixture()
-    try {
-      const dispatch = await startedDispatch(fixture)
-      await requestCancel(fixture, dispatch.runId)
-      const targetId = fixture.config.targetId
-      const holder = await fixture.db.pool.connect()
-      const switcher = await fixture.db.pool.connect()
-      try {
-        await holder.query('BEGIN')
-        await holder.query('SELECT 1 FROM target WHERE id=$1 FOR UPDATE', [targetId])
-        // The switch's own order (`switchEffectsDeployment`, `activeManualDispatches`).
-        const switching = (async () => {
-          await switcher.query('BEGIN')
-          await lockTarget(switcher, targetId)
-          await shareTargetDispatches(switcher, targetId)
-          await switcher.query('COMMIT')
-        })()
-        await untilLockWaits(fixture, 1)
-        const settling = settleRevokedDispatches(fixture.runner.pool, fixture.runnerConfig)
-        await untilLockWaits(fixture, 2)
-        await holder.query('COMMIT')
-        assert.strictEqual(await settlesWithin(Promise.all([switching, settling]), 3000), true)
-        assert.strictEqual(await settling, 1)
-      } finally {
-        await holder.query('ROLLBACK')
-        holder.release()
-        switcher.release()
-      }
-      assert.strictEqual(await guardHolder(fixture, dispatch.runId), 0)
-    } finally {
-      await fixture.dispose()
     }
   })
 

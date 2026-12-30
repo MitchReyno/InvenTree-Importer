@@ -551,7 +551,7 @@ export function neverMade(
   return state.rejected || madeNothing || foundUnusable(state) || Boolean(settledUnsent)
 }
 
-/** Whether a step never sent may still be: the rule its offer, its selection and the cutover share. */
+/** Whether a step never sent may still be: the rule its offer and its selection share. */
 export function resumable(
   state: Pick<
     SupportedState,

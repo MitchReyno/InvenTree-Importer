@@ -236,40 +236,6 @@ export function insertStockVerification(
   )
 }
 
-/** Every create of the deployment's runs that was sent, or with `inFlight` may still be in flight. */
-export function selectSentCreates(
-  client: Pick<PoolClient, 'query'>,
-  deploymentId: string,
-  options: { inFlight: boolean },
-) {
-  // proven_not_sent never reached the send; a null outcome is a create with no result yet.
-  const sentFilter = options.inFlight
-    ? "x.outcome IS DISTINCT FROM 'proven_not_sent'"
-    : "x.outcome IN ('response','transport_loss')"
-  return client.query<{ id: string; request_digest: Buffer; plan_digest: Buffer }>(
-    `SELECT i.id,i.request_digest,a.plan_digest FROM executor_intent i
-       LEFT JOIN executor_result x ON x.intent_id=i.id
-       JOIN executor_run r ON r.id=i.run_id JOIN executor_approval a ON a.id=r.approval_id
-     WHERE a.deployment_id=$1 AND i.kind='create_stock' AND ${sentFilter}
-     UNION ALL
-     SELECT i.id,i.request_digest,a.plan_digest FROM executor_attachment_intent i
-       LEFT JOIN executor_attachment_result x ON x.intent_id=i.id
-       JOIN executor_run r ON r.id=i.run_id JOIN executor_approval a ON a.id=r.approval_id
-     WHERE a.deployment_id=$1 AND i.kind='create_attachment' AND ${sentFilter}
-     UNION ALL
-     SELECT i.id,i.request_digest,a.plan_digest FROM executor_supported_intent i
-       LEFT JOIN executor_supported_result x ON x.intent_id=i.id
-       JOIN executor_run r ON r.id=i.run_id JOIN executor_approval a ON a.id=r.approval_id
-     WHERE a.deployment_id=$1 AND i.kind='create' AND ${sentFilter}
-     UNION ALL
-     SELECT i.id,i.request_digest,a.plan_digest FROM executor_record_file_intent i
-       LEFT JOIN executor_record_file_result x ON x.intent_id=i.id
-       JOIN executor_run r ON r.id=i.run_id JOIN executor_approval a ON a.id=r.approval_id
-     WHERE a.deployment_id=$1 AND i.kind='upload' AND ${sentFilter}`,
-    [deploymentId],
-  )
-}
-
 /** Which create journals this database has: the media and supported tables may be absent. */
 export function selectWitnessFamilies(pool: Pick<Pool, 'query'>) {
   return pool.query(

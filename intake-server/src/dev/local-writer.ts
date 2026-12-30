@@ -8,7 +8,7 @@ import { DESIGNATED_FIFTH_EFFECTS_CAPABILITY } from '#/execution/effects/effects
 import { selectDesignatedDeployment } from '#/execution/deployments.service.ts'
 import { loadDesignation } from '#/execution/designation.service.ts'
 import { designate, DesignationRefusal } from '#/operations/designate.service.ts'
-import { refreshApplyGrants } from '#/operations/retained-apply.service.ts'
+import { refreshApplyGrants } from '#/review/grants.ts'
 import { grantManual } from '#/review/grants.ts'
 import { generatePassword, rolePasswordSql } from '#/redaction/secrets.ts'
 import type { ManualRunnerConfig } from '#/review/runner/runner.service.ts'

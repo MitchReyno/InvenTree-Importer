@@ -128,7 +128,7 @@ Requirements another active change's delta holds are listed in the design with t
 
 - **Contracts:** a PR moves `CLIENT_LEVEL` when its regenerated contracts change BI-034's effective write-contract projection, `ErrorDto` included, or what a write means (design D9; BI-028 holds the requirement). By trial, PR-M moves it and PR-H does not; each other PR finds out in its derivation.
 
-- **Data:** PR-G to PR-M each need the development batches wiped (`pnpm dev:wipe-batches --write --yes`) when they land, and PR-B does when a batch references a retired profile or stage; PR-E to PR-G rely on BI-077's wipe. PR-K drops the cutover tables, PR-L deletes retired deployment rows but keeps target claims and origin bindings, and PR-O strips the Inventory model selection from the agent settings, which the wipe keeps. The wipe is a manual prerequisite: migrations refuse only the rows the design's D6 table lists.
+- **Data:** PR-G to PR-M, except PR-K, each need the development batches wiped (`pnpm dev:wipe-batches --write --yes`) when they land, and PR-B does when a batch references a retired profile or stage; PR-E to PR-G rely on BI-077's wipe. PR-K drops the cutover tables, PR-L deletes retired deployment rows but keeps target claims and origin bindings, and PR-O strips the Inventory model selection from the agent settings, which the wipe keeps. The wipe is a manual prerequisite: migrations refuse only the rows the design's D6 table lists.
 
 - **Known issues:** PR-G is the planned fix for #386, #411, #412, #1043 and #1165 and rechecks #393, #394, #410 and #506.
 
