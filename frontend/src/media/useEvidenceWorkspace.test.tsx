@@ -274,7 +274,7 @@ test('a command’s own conflict message is never shown for the command after it
   const answer = heldRead(media)
   let first: Promise<unknown> = Promise.resolve()
   await act(async () => {
-    first = result.current.move([front], group, '4', { onConflict: () => 'The first was refused' })
+    first = result.current.move([front], group, '4', { conflictMessage: 'The first was refused' })
     await vi.waitFor(() => expect(media.snapshot).toHaveBeenCalledTimes(2))
   })
   vi.mocked(media.edit).mockRejectedValueOnce(new Error('lost'))
@@ -294,35 +294,36 @@ test('a command’s own conflict message is never shown for the command after it
   expect(result.current.command.message).toMatch(/^Another client saved first/)
 })
 
-test.each(['finishes', 'fails'])(
-  'a reload that %s keeps a refusal shown while it ran',
-  async (end) => {
-    const media = client()
-    const { result } = await mount(media)
-    act(() => result.current.select([front]))
+test.each([
+  ['reload', 'finishes'],
+  ['reload', 'fails'],
+  ['Refresh', 'fails'],
+])('a %s that %s keeps a refusal shown while it ran', async (read, end) => {
+  const media = client()
+  const { result } = await mount(media)
+  act(() => result.current.select([front]))
 
-    let settle: (value: MediaSnapshotDto | Promise<never>) => void = () => undefined
+  let settle: (value: MediaSnapshotDto | Promise<never>) => void = () => undefined
 
-    vi.mocked(media.snapshot).mockReturnValueOnce(
-      new Promise<MediaSnapshotDto>((resolve) => (settle = resolve)),
-    )
-    let reloaded: Promise<unknown> = Promise.resolve()
-    await act(async () => {
-      reloaded = result.current.reconcile()
-      await vi.waitFor(() => expect(media.snapshot).toHaveBeenCalledTimes(2))
-    })
-    vi.mocked(media.edit).mockRejectedValueOnce(new IntakeRequestError(412, 'revision_conflict'))
-    await act(async () => {
-      await result.current.move([back], group, '3', { onConflict: () => 'It was refused' })
-    })
-    await act(async () => {
-      settle(end === 'fails' ? Promise.reject(new Error('offline')) : snapshot('5'))
-      await reloaded
-    })
+  vi.mocked(media.snapshot).mockReturnValueOnce(
+    new Promise<MediaSnapshotDto>((resolve) => (settle = resolve)),
+  )
+  let reloaded: Promise<unknown> = Promise.resolve()
+  await act(async () => {
+    reloaded = read === 'reload' ? result.current.reconcile() : result.current.refreshSaved()
+    await vi.waitFor(() => expect(media.snapshot).toHaveBeenCalledTimes(2))
+  })
+  vi.mocked(media.edit).mockRejectedValueOnce(new IntakeRequestError(412, 'revision_conflict'))
+  await act(async () => {
+    await result.current.move([back], group, '3', { conflictMessage: 'It was refused' })
+  })
+  await act(async () => {
+    settle(end === 'fails' ? Promise.reject(new Error('offline')) : snapshot('5'))
+    await reloaded
+  })
 
-    expect(result.current.error).toBe('It was refused')
-  },
-)
+  expect(result.current.error).toBe('It was refused')
+})
 
 test('a refusal is shown even when something newer has started since its command', async () => {
   const media = client()
@@ -335,7 +336,7 @@ test('a refusal is shown even when something newer has started since its command
   const { result } = await mount(media)
   let undone: Promise<unknown> = Promise.resolve()
   act(() => {
-    undone = result.current.move([front], group, '3', { onConflict: () => 'It was refused' })
+    undone = result.current.move([front], group, '3', { conflictMessage: 'It was refused' })
   })
   vi.mocked(media.snapshot).mockResolvedValue(snapshot('5'))
   const crop: MediaEditDto = {
@@ -371,4 +372,15 @@ test('a refusal is shown even when something newer has started since its command
   })
 
   expect(result.current.error).toBe('It was refused')
+})
+
+test('a Refresh that fails says so', async () => {
+  const media = client()
+  const { result } = await mount(media)
+  vi.mocked(media.snapshot).mockRejectedValue(new Error('offline'))
+  await act(async () => {
+    expect(await result.current.refreshSaved()).toBeNull()
+  })
+
+  expect(result.current.error).toBe('Refresh failed. Local drafts are preserved.')
 })

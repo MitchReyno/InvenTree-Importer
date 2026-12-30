@@ -1107,26 +1107,8 @@ function frontInB(revision: string): MediaSnapshotDto {
   }
 }
 
-/** The batch once the front label is moved to Packet B and then deleted. */
-const frontDeleted: MediaSnapshotDto = {
-  ...arranged,
-  revision: '8',
-  evidence: arranged.evidence.filter((item) => item.id !== front),
-  removed: [
-    {
-      id: front,
-      label: 'Front label',
-      preview_id: null,
-      removed_revision: '8',
-      removed_at: '2026-11-04T00:00:00Z',
-      position: 0,
-      removed_versions: [{ id: original(front).id, kind: 'original', media_type: 'image/jpeg' }],
-    },
-  ],
-}
-
 test('the snapshots the Undo tests answer with are ones the contract accepts', () => {
-  for (const value of [arranged, frontInB('7'), frontDeleted]) {
+  for (const value of [arranged, frontInB('7')]) {
     expect(() => validate('MediaSnapshot', value)).not.toThrow()
   }
 })
@@ -1151,25 +1133,6 @@ test('Undo is sent at the revision its move made, so it is refused after a later
   expect(screen.getAllByRole('alert')).toHaveLength(1)
   expect(screen.getByRole('checkbox', { name: 'Select Front label' })).toBeChecked()
   expect(screen.getByRole('region', { name: /Packet B · 1/ })).toBeVisible()
-})
-
-test('a refused Undo of a file deleted since points at no selection', async () => {
-  const user = userEvent.setup()
-  const client = mediaClient()
-  vi.mocked(client.snapshot).mockResolvedValue(arranged)
-  vi.mocked(client.edit).mockImplementationOnce(async () => {
-    vi.mocked(client.snapshot).mockResolvedValue(frontDeleted)
-    return frontInB('7')
-  })
-  vi.mocked(client.edit).mockRejectedValueOnce(new IntakeRequestError(412, 'revision_conflict'))
-  renderMoves(client)
-  await moveFrontToB(user)
-  await user.click(await screen.findByRole('button', { name: 'Undo' }))
-
-  expect(
-    await screen.findByText('Files in this batch changed after the move, so it wasn’t undone.'),
-  ).toBeVisible()
-  expect(screen.queryByText(/Reload membership/)).toBeNull()
 })
 
 test('an Undo whose answer was lost says why when its retry is refused', async () => {

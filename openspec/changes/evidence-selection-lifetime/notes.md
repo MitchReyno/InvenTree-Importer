@@ -51,6 +51,15 @@ PR-A carries the selection rule and Undo. PR-Z archives the change.
   - **Broken on purpose** again, three runs of 60 sequences each: losing a refusal, a reload that counts for any selection, moving on to the answer's revision, and a drag at the old selection's revision are caught every time. A reload that always reports is caught two times in three, and has its own test. A refusal that gives way can't be reached in the page, which refuses a reload while a command is out, so a hook test covers it.
   - The first mount of a cold run could take longer than `waitFor`'s default second, which failed a run now and then. It now waits up to ten. The count went from 100 to 60 to stay within the file's time budget.
 
+- **2026-12-30T21:03+11:00, review round 4 (`11a71a5fc`), both Introduced:** nothing blocking.
+  - A failed Refresh could still replace a newer refusal, because the page wrote the message itself. The round 3 search listed it as shown at once, which was wrong. Refresh is now a hook command under DL-5, and the hook no longer offers a way to write the message.
+  - The refusal said the files were still selected, which a reload could make untrue while it showed. It now says what to do whatever is selected.
+  - Recorded, not reviewed again: the model offers Undo before the toast's read ends, one crop names a version the fixture lacks, and some confirmed moves leave the file ungrouped. None changes what its test proves.
+
+- **2026-12-30T21:03+11:00, before review round 5, impact and adversarial pass:**
+  - **Every writer of the message** (search: `git grep -n "setErrorText\|setError(\|report(" frontend/src/media/useEvidenceWorkspace.ts`): four failed reads, all through `startReporting`; a refused Undo and two checks before sending, at once. Nothing outside the hook writes it.
+  - **Every caller of `refresh`** (search: `git grep -n "refresh\b" frontend/src/components/media/MediaWorkspace.tsx`): the two in the upload queue handle their own failure and stay silent here. Refresh now also clears an old message when it starts, as a reload does.
+
 ## Open items
 
 - [#1689](https://github.com/MitchReyno/InvenTree-Importer/issues/1689) (Low, Introduced): an unrelated media edit since the move refuses Undo too. Left because it is rare, nothing is lost, and the fix needs a contract field.

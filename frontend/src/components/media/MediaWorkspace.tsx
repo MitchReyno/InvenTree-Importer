@@ -102,13 +102,8 @@ const EVIDENCE_CHANGED =
 const SELECTION_CHANGED =
   'The saved evidence changed after you selected these files. Close this and choose “Reload membership for a new move”.'
 
-/** `selected`: the moved files are still in the batch, and so still selected. */
-function undoRefused(selected: boolean) {
-  const reason = 'Files in this batch changed after the move, so it wasn’t undone.'
-  return selected
-    ? `${reason} The moved files are still selected. To move them back, choose “Reload membership for a new move” first.`
-    : reason
-}
+const UNDO_REFUSED =
+  'Files in this batch changed after the move, so it wasn’t undone. To move files back, select them and choose “Reload membership for a new move” first.'
 
 /**
  * Marks a region that script is about to focus, so it shows the focus ring even when the action
@@ -443,7 +438,9 @@ export function MediaWorkspace({
     setToast(null)
     if (undo.kind === 'move') {
       // TODO(#1689): an unrelated media edit since the move refuses Undo too.
-      await state.move(undo.ids, undo.groupId, undo.revision, { onConflict: undoRefused })
+      await state.move(undo.ids, undo.groupId, undo.revision, {
+        conflictMessage: UNDO_REFUSED,
+      })
       return
     }
     const saved = await restore(undo.ids)
@@ -571,10 +568,7 @@ export function MediaWorkspace({
           aria-label="Refresh saved evidence"
           disabled={command.busy}
           onClick={() =>
-            void state
-              .refresh()
-              .then((value) => uploads.forgetPlaced(value.evidence))
-              .catch(() => state.setError('Refresh failed. Local drafts are preserved.'))
+            void state.refreshSaved().then((value) => value && uploads.forgetPlaced(value.evidence))
           }
         >
           Refresh

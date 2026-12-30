@@ -39,7 +39,7 @@ Trade-off: if the operator changes the selection while a reload runs, the reload
 
 ### DL-4. Undo is sent at the revision its move made
 
-The toast keeps `revisionAfter` of the revision the move was sent at. Any change since to the batch's media, someone else's or the operator's own, makes the server refuse Undo as a conflict. The page says so without naming who made it, and those still in the batch stay selected, as they do after any refused move, so the operator can reload and move them.
+The toast keeps `revisionAfter` of the revision the move was sent at. Any change since to the batch's media, someone else's or the operator's own, makes the server refuse Undo as a conflict. The page says so without naming who made it. Those still in the batch stay selected, as they do after any refused move. The message says how to move files back without saying what is selected, which can change while it shows.
 
 Rejected: sending Undo at the revision on screen if the files are still where the move put them. It survives an unrelated change, but it overwrites someone who moved a file away and back on purpose.
 
@@ -53,7 +53,7 @@ Undo of a move isn't offered while files are selected, because it would replace 
 
 ### DL-5. A message belongs to the command or reload it is about
 
-The workspace has one place for its own messages. A command or reload clears it when it starts. The failed read of an older one can't replace what a newer one shows, or any refusal. A command's own failure is always shown: a refused Undo takes the place at once, and every other failure uses the retained command's own message.
+The workspace has one place for its own messages. A command, reload or Refresh clears it when it starts, and the hook alone writes it. The failed read of an older one can't replace what a newer one shows, or any refusal. A command's own failure is always shown: a refused Undo takes the place at once, and every other failure uses the retained command's own message.
 
 ## State, authority and failure behavior
 
@@ -63,7 +63,7 @@ Nothing is persisted. The state lives while the workspace is open.
 | --------------------- | ---------------------------------------------------------------- | ----------------------- | ------------------------- | ------------------------------------ | -------------------------------------------- |
 | `selection`           | the files selected, their revision and their choice              | `hold`                  | `hold` with no file left  | every selection command, `reconcile` | every file is in the accepted snapshot       |
 | `retained`            | the request awaiting an answer, and its own words for a conflict | `send`                  | its answer, or Discard    | `confirmed`                          | it matches the retained command's payload    |
-| `reporting`           | the latest command or reload to start                            | its start               | any message shown at once | its failed read                      | an older read never replaces a newer message |
+| `reporting`           | the latest command or read to start                              | its start               | any message shown at once | its failed read                      | an older read never replaces a newer message |
 | toast `undo.revision` | the revision the move made                                       | the move's confirmation | the toast closing         | Undo                                 | no later change is included                  |
 
 A lost answer keeps the request, and an exact retry settles the selection as the first answer would have.

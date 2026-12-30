@@ -471,7 +471,7 @@ test('a selection or Undo acts only on the batch as the operator last saw it', a
       const mine = sending
       const outcome = now().move(ids, to, revision, {
         readConfirmed: by === 'upload',
-        onConflict: by === 'undo' ? () => UNDO_REFUSED : undefined,
+        conflictMessage: by === 'undo' ? UNDO_REFUSED : undefined,
       })
       if (vi.mocked(server.client.edit).mock.calls.length > calls) {
         moves.set(lastKey(), mine)
