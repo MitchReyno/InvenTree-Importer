@@ -21836,6 +21836,9 @@
               "stock_details": {
                 "type": "boolean"
               },
+              "purchase_orders": {
+                "type": "boolean"
+              },
               "write_label": {
                 "anyOf": [
                   {
@@ -26067,6 +26070,132 @@
               }
             }
           },
+          "round_order": {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "draft_id",
+              "pk",
+              "number",
+              "last_read"
+            ],
+            "properties": {
+              "draft_id": {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                "type": "string"
+              },
+              "pk": {
+                "anyOf": [
+                  {
+                    "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                    "format": "int64",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "number": {
+                "anyOf": [
+                  {
+                    "minLength": 1,
+                    "maxLength": 256,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "made": {
+                "anyOf": [
+                  {
+                    "const": "made",
+                    "type": "string"
+                  },
+                  {
+                    "const": "gone",
+                    "type": "string"
+                  },
+                  {
+                    "const": "kept",
+                    "type": "string"
+                  },
+                  {
+                    "const": "unknown",
+                    "type": "string"
+                  },
+                  {
+                    "const": "waiting",
+                    "type": "string"
+                  },
+                  {
+                    "const": "not_made",
+                    "type": "string"
+                  }
+                ]
+              },
+              "last_read": {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "status",
+                      "read_at"
+                    ],
+                    "properties": {
+                      "status": {
+                        "anyOf": [
+                          {
+                            "const": "pending",
+                            "type": "string"
+                          },
+                          {
+                            "const": "placed",
+                            "type": "string"
+                          },
+                          {
+                            "const": "on_hold",
+                            "type": "string"
+                          },
+                          {
+                            "const": "complete",
+                            "type": "string"
+                          },
+                          {
+                            "const": "cancelled",
+                            "type": "string"
+                          },
+                          {
+                            "const": "lost",
+                            "type": "string"
+                          },
+                          {
+                            "const": "returned",
+                            "type": "string"
+                          },
+                          {
+                            "const": "deleted",
+                            "type": "string"
+                          }
+                        ]
+                      },
+                      "read_at": {
+                        "maxLength": 40,
+                        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,6})?(Z|[+-]\\d{2}:\\d{2})$",
+                        "type": "string"
+                      }
+                    }
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          },
           "supported_effects": {
             "maxItems": 434,
             "type": "array",
@@ -27011,6 +27140,14 @@
               },
               {
                 "const": "attachment",
+                "type": "string"
+              },
+              {
+                "const": "purchase_order",
+                "type": "string"
+              },
+              {
+                "const": "order_line",
                 "type": "string"
               }
             ]

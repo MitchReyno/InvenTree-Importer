@@ -586,6 +586,10 @@ describe('a fill, whose section doesn’t read InvenTree', () => {
 it('a lot a round has says it once, and what to do only once it was added', () => {
   const instead = 'Change its Part in InvenTree instead.'
   expect(claimedText(ADDED, instead).text).toBe(`Round 2 already added this lot. ${instead}`)
+  const lost = { ...ADDED, outcome: 'gone', conflict: 'attribution_key_taken' } as const
+  expect(claimedText(lost, instead).text).toBe(
+    `Round 2 may have added this lot already. ${instead}`,
+  )
   expect(claimedText(HAS, instead).text).toBe(
     'Round 2 has this lot, so nothing more can be sent from it now.',
   )

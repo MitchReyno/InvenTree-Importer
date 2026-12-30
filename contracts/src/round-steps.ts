@@ -22,15 +22,17 @@ const reason = {
   target_deleted: Type.Optional(Type.Literal(true)),
 }
 
+/**
+ * `gone`: made, or maybe made, and deleted in InvenTree since. `kept`: the operator kept what was
+ * found. `waiting`: never sent, and that round still can. `not_made`: never made, and that round
+ * never will.
+ */
+export const StepOutcome = choice(['made', 'gone', 'kept', 'unknown', 'waiting', 'not_made'])
+
 /** What a round did with one step it was approved for. */
 const roundStep = {
   ...RoundRef.properties,
-  /**
-   * `gone`: made, or maybe made, and deleted in InvenTree since. `kept`: the operator kept what was
-   * found. `waiting`: never sent, and that round still can. `not_made`: never made, and that round
-   * never will.
-   */
-  outcome: choice(['made', 'gone', 'kept', 'unknown', 'waiting', 'not_made']),
+  outcome: StepOutcome,
   ...reason,
   /**
    * Never sent, because this step of the same round made nothing, was kept as found, or lost a

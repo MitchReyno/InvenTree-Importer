@@ -18,6 +18,8 @@ type Props = {
   disabled?: boolean
   maxLength?: number
   error?: string
+  /** What Auto does here, in place of proposing from evidence. */
+  autoHint?: string
 }
 
 const choices = [
@@ -40,6 +42,7 @@ export function AutoValueField({
   disabled = false,
   maxLength,
   error,
+  autoHint,
 }: Props) {
   const id = useId()
   const [open, setOpen] = useState(false)
@@ -84,7 +87,7 @@ export function AutoValueField({
             <TriggerHint id={`${id}-hint`}>
               {value.mode === 'manual'
                 ? value.value.trim() || 'Not entered'
-                : TRIGGER_HINT[value.mode]}
+                : (value.mode === 'auto' && autoHint) || TRIGGER_HINT[value.mode]}
             </TriggerHint>
           </Trigger>
         </Popover.Trigger>
@@ -103,7 +106,9 @@ export function AutoValueField({
                     aria-describedby={`${id}-${choice.mode}-hint`}
                   />
                   <span id={`${id}-${choice.mode}-label`}>{choice.label}</span>
-                  <Hint id={`${id}-${choice.mode}-hint`}>{choice.hint}</Hint>
+                  <Hint id={`${id}-${choice.mode}-hint`}>
+                    {(choice.mode === 'auto' && autoHint) || choice.hint}
+                  </Hint>
                 </Choice>
               ))}
             </Choices>
