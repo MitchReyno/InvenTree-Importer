@@ -104,6 +104,8 @@ export async function cleanCredentialKind(
     const orphans = list.versions
       .filter(
         (version) =>
+          // TODO(#1656): a replaced sign-in an older image imported is still the guest's default and
+          // has no owner, so it stays.
           version.owner_id === ownerId &&
           version.age_ms >= OWNED_ORPHAN_AGE_MS &&
           !protectedVersions.has(version.version_id) &&

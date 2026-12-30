@@ -14,7 +14,6 @@ import {
   validate,
   type AgentProviderId,
   type AgentProviderSettingsDto,
-  type AgentSelectionDto,
   type AgentSettingsDto,
   type AgentSettingsSaveReplayDto,
   type AgentSettingsUpdateDto,
@@ -143,28 +142,6 @@ export function stepInstructionsFor(settings: AgentSettingsDto, stage: string) {
 
 function isInstructionStage(stage: string): stage is AgentInstructionStage {
   return (AGENT_INSTRUCTION_STAGES as readonly string[]).includes(stage)
-}
-
-/**
- * The rollback columns from before independent providers: the default provider while one is
- * on, otherwise left as they are, or a valid fallback on a first save.
- */
-function legacySelection(input: AgentSettingsUpdateDto): AgentSelectionDto | undefined {
-  if (!input.default_provider) {
-    return undefined
-  }
-  const provider = input.providers[input.default_provider]
-  return {
-    provider: input.default_provider,
-    authentication: provider.authentication,
-    model: provider.default_model,
-  }
-}
-
-const FIRST_SAVE_FALLBACK: AgentSelectionDto = {
-  provider: 'claude',
-  authentication: 'subscription',
-  model: DEFAULT_MODEL_BEFORE_SAVE.claude,
 }
 
 /** Save receipts kept per settings scope: the newest this many, for at most a week. */
@@ -330,7 +307,6 @@ async function writeSettings(
   binding: CaptureBinding,
   input: AgentSettingsUpdateDto,
 ) {
-  const legacy = legacySelection(input)
   const fields = {
     defaultProvider: input.default_provider,
     stageSelections: input.stage_selections,
@@ -351,7 +327,6 @@ async function writeSettings(
       actorId: binding.actorId,
       targetId: binding.targetId,
       targetContextId: binding.targetContextId,
-      ...(legacy ?? FIRST_SAVE_FALLBACK),
       ...fields,
       revision: 1n,
     })
@@ -361,7 +336,6 @@ async function writeSettings(
   } else {
     const updated = await updateSettings(
       client,
-      legacy,
       fields,
       BigInt(input.expected_revision) + 1n,
       binding,
