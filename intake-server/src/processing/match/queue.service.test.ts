@@ -155,7 +155,7 @@ describe('queue.service', () => {
       state: 'stale',
       reason: 'answer_received',
     })
-    assert.include(item!.reason, 'publish a revised one')
+    assert.include(item!.reason, 'keep it with keep_output')
   })
 
   describe('work is queued afresh', () => {

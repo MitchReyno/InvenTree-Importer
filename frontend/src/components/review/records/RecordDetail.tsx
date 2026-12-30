@@ -42,6 +42,7 @@ import { PartDecision } from './PartDecision'
 import { PartEditor } from './PartEditor'
 import { SourcingEditor } from './SourcingEditor'
 import { TemplateEditor } from './TemplateEditor'
+import { KeptOutputs } from './KeptOutputs'
 import { RecordFields } from './RecordFields'
 import { RecordRoundNote } from './RecordRoundNote'
 import { RecordDescription } from './RecordDescription'
@@ -344,6 +345,7 @@ export function RecordDetail({
         }
       />
       <ProposedValues batch={batch} record={record} save={save} disabled={disabled} />
+      <KeptOutputs batchId={batch.id} lots={batch.lots} outputs={record.kept_outputs} />
       {/* TODO(#1427): an unsaved edit is lost when its lot is retired. */}
       {stockLot && (
         <StockDetailsEditor

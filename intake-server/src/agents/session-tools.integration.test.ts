@@ -143,6 +143,7 @@ describe('session-tools', () => {
         'close_question',
         'fetch_evidence',
         'flag',
+        'keep_output',
         'match_logo',
         'propose',
         'read_guide',

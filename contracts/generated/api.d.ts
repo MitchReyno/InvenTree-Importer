@@ -9343,6 +9343,16 @@ export interface components {
             number?: string;
             category_check?: "checked" | "name_exists" | "unchecked";
         };
+        RecordKeptOutput: {
+            proposal_id: string;
+            step: components["schemas"]["ProcessingStage"];
+            lot_id: string;
+            job_id: string;
+            kept_from: string;
+            /** Format: int64 */
+            kept_under?: string;
+            patched_fields?: string[];
+        };
         BatchRecord: {
             key: string;
             type: components["schemas"]["RecordType"];
@@ -9445,6 +9455,7 @@ export interface components {
                 };
             };
             proposed_values?: components["schemas"]["RecordProposedValue"][];
+            kept_outputs?: components["schemas"]["RecordKeptOutput"][];
             confirm_all?: components["schemas"]["RecordConfirmChange"];
             /** @constant */
             stock_details_unapplied?: true;
@@ -19581,6 +19592,7 @@ export type RecordConfirmChange = components['schemas']['RecordConfirmChange']
 export type RecordProposedValue = components['schemas']['RecordProposedValue']
 export type RecordSources = components['schemas']['RecordSources']
 export type RecordDraftOffer = components['schemas']['RecordDraftOffer']
+export type RecordKeptOutput = components['schemas']['RecordKeptOutput']
 export type BatchRecord = components['schemas']['BatchRecord']
 export type BatchRecords = components['schemas']['BatchRecords']
 export type RecordMapped = components['schemas']['RecordMapped']

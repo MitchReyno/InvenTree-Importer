@@ -31,6 +31,7 @@ import { useDirtySources } from '#/operator/useDirtySources'
 import { display } from '#/capture/display'
 import {
   blockingIssues,
+  closedBySession,
   countsEach,
   toSettle,
   lotLocationFact,
@@ -40,7 +41,9 @@ import {
   type OpenQuestion,
   type SettleTarget,
 } from '#/operator/review-model'
+import { ClosedQuestion } from '#/components/processing/questions/ClosedQuestion'
 import { QuestionAnswer } from '#/components/processing/questions/QuestionAnswer'
+import { closedLinks } from '#/processing/answered-items'
 import { CompareMatches } from './CompareMatches'
 import { ProvenanceChip } from './ProvenanceChip'
 import { partFacts, type PartFacts } from '#/operator/part-facts'
@@ -338,6 +341,13 @@ export function DecisionPanel({
         focus={settle === 'question'}
         onFocused={onSettleShown}
       />
+      {closedBySession(processing, lot).map((question) => (
+        <ClosedQuestion
+          key={question.id}
+          question={question}
+          {...closedLinks(processing!.jobs, question, batch.id)}
+        />
+      ))}
       {answerQuestion && answering && (
         <>
           <QuestionAnswer

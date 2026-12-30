@@ -7,6 +7,7 @@ import type { SessionTurn } from './session-adapters.ts'
 import {
   tagKey,
   type MatchLotDto,
+  type OutputPatchDto,
   type ProcessingInputV7Dto,
   type TagLookupDto,
 } from '@invimport/contracts'
@@ -180,6 +181,11 @@ async function syntheticBriefRead(
   }
 }
 
+/** The part of a Research output the scripted session redoes when it keeps one. */
+const KEPT_RESEARCH_PATCH: OutputPatchDto = [
+  { op: 'set', path: ['summary'], value: 'Synthetic research, kept for the new identity.' },
+]
+
 type Call = (name: string, args: Record<string, unknown>) => Promise<SyntheticResult>
 type LotInput = Extract<ProcessingInputV7Dto, { subject_id: string }>
 
@@ -248,7 +254,13 @@ function deliveredMode(items: NonNullable<SyntheticResult['items']>) {
   return undefined
 }
 
-type InboxChange = { kind?: string; lot_id?: string; question_id?: string }
+type InboxChange = {
+  kind?: string
+  lot_id?: string
+  question_id?: string
+  proposal_id?: string
+  proposal_kind?: string
+}
 
 function changesOf(items: NonNullable<SyntheticResult['items']>) {
   return items.flatMap((item) => (item.payload?.changes ?? []) as InboxChange[])
@@ -270,6 +282,34 @@ function withoutWork(items: NonNullable<SyntheticResult['items']>) {
   )
 }
 
+/**
+ * Keeps the output the newest decision item lists, with the patch given: whether it did. One that
+ * relied on something else that changed is published anew instead, as any other output is.
+ */
+async function keptListed(
+  items: NonNullable<SyntheticResult['items']>,
+  kind: 'research/1' | 'images/1',
+  call: Call,
+  patch?: OutputPatchDto,
+) {
+  const listed = items
+    .map((item) => changesOf([item]))
+    .filter((changes) => changes.some((change) => change.kind === 'identity'))
+    .at(-1)
+    ?.find((change) => change.kind === 'proposal' && change.proposal_kind === kind)
+  if (!listed) {
+    return false
+  }
+  const kept = await call('keep_output', {
+    proposal_id: listed.proposal_id,
+    ...(patch ? { patch } : {}),
+  })
+  if (!kept.ok && kept.error !== 'stale') {
+    throw new SyntheticRefusal('synthetic_keep_refused', kept.error)
+  }
+  return kept.ok
+}
+
 /** Closes the first of the session's own questions a decision item lists, as made redundant. */
 async function closeListedQuestion(items: NonNullable<SyntheticResult['items']>, call: Call) {
   const listed = changesOf(items).find((change) => change.kind === 'open_question')
@@ -282,7 +322,8 @@ async function closeListedQuestion(items: NonNullable<SyntheticResult['items']>,
  * A Research session's typed output, in the mode it works in: in identify mode an identity
  * amendment, resolved from what the delivered note scripts or else unresolved; otherwise
  * `research/1` from the delivered note, with only notes in gaps mode since the note names no
- * datasheet or parameter. Images publishes its recipes with its own tool, so it publishes nothing
+ * datasheet or parameter. An earlier `research/1` a decision item lists is patched and kept
+ * instead. Images publishes its recipes with its own tool, so it publishes nothing
  * here.
  */
 async function publishStageOutput(
@@ -369,6 +410,10 @@ async function publishStageOutput(
     }
     return
   }
+  // Gaps mode takes fewer fields than an earlier output may have.
+  if (mode === 'full' && (await keptListed(items, 'research/1', call, KEPT_RESEARCH_PATCH))) {
+    return
+  }
   const values =
     mode === 'full'
       ? {
@@ -431,7 +476,7 @@ async function publishStageOutput(
 }
 
 /**
- * An Images session's output: the lot's first photo fetched, its first page previewed as a
+ * An Images session's output: one a decision item lists, kept whole; otherwise the lot's first photo fetched, its first page previewed as a
  * whole-page stock image with no adjustments, and proposed through `propose_images`. A lot with no
  * delivered photo, or a worker without image tools, publishes nothing; a refused preview fails the turn.
  */
@@ -455,6 +500,10 @@ async function publishImages(
   })
   const page = fetched.pages?.[0]
   if (!fetched.ok || !fetched.delivered || !fetched.source || !page) {
+    return
+  }
+  // A kept output's citations must have been delivered to this session, as a new one's must.
+  if (await keptListed(items, 'images/1', call)) {
     return
   }
   const recipe = {
