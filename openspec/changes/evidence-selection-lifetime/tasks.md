@@ -49,7 +49,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [x] 1.3 Send Undo at the revision its move made.
 
-- [x] 1.4 Add a regression for each case, and remove `TODO(#1678)`.
+- [x] 1.4 Add a regression for each case, and remove the TODO for #1678.
 
 ## 2. Sync specs and archive
 

@@ -215,13 +215,12 @@ export function useEvidenceWorkspace(
     const close = onRetainedConfirmed.current
     onRetainedConfirmed.current = null
     close?.()
-    try {
-      await fresh()
-    } catch {
+    // Not waited for: a caller acts on what was saved, before anything else can happen.
+    void fresh().catch(() =>
       sent.report(
         'Change saved. The subsequent read failed; the saved receipt is retained. Refresh saved evidence to recover.',
-      )
-    }
+      ),
+    )
     return true
   }
 

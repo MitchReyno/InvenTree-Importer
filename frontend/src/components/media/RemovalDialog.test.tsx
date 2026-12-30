@@ -52,7 +52,6 @@ function show(
       revision="4"
       name={(item) => item.label}
       busy={false}
-      sent={false}
       waitReason={null}
       onConfirm={onConfirm}
       onClose={onClose}

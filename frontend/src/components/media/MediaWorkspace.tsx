@@ -779,7 +779,6 @@ export function MediaWorkspace({
           revision={removal.revision}
           name={fileName}
           busy={command.busy}
-          sent={removal.sending ?? false}
           waitReason={removalWaitReason(removal)}
           onConfirm={() => void confirmRemoval(removal)}
           onClose={() => setRemoval(null)}

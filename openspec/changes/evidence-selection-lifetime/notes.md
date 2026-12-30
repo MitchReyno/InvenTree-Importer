@@ -61,13 +61,24 @@ PR-A carries the selection rule and Undo. PR-Z archives the change.
   - **Every caller of `refresh`** (search: `git grep -n "refresh\b" frontend/src/components/media/MediaWorkspace.tsx`): the two in the upload queue handle their own failure and stay silent here. Refresh now also clears an old message when it starts, as a reload does.
 
 - **2026-12-30T21:20+11:00, review round 5 (`c4561028f`):** nothing blocking.
-  - Pre-existing, from #206: after a delete was saved, its dialog's Delete could be pressed again while the page read the batch, and the second request was refused as a conflict. Reproduced and fixed here, since it is one line in the same flow. Cancel still closes the dialog.
+  - Pre-existing, from #206: after a delete was saved, its dialog's Delete could be pressed again while the page read the batch, and the second request was refused as a conflict. Reproduced and fixed here. Round 6 replaced that fix with DL-6.
   - Introduced: the sequence test couldn't see a command that silently does nothing. It now checks that every command the page allows is sent.
   - Recorded, not reviewed again: the restored file in the removal tests keeps an attachment choice the server would have cleared. Those tests don't read it.
 
 - **2026-12-30T21:20+11:00, before review round 6, impact and adversarial pass:**
   - **Other controls that could send again during the read after a save** (search: `git grep -n "state.send(\|state.edit(\|state.move(\|restore(" frontend/src/components/media/MediaWorkspace.tsx`): the saved snapshot is shown before that read, so a moved file is in its group, a restored file has left Deleted files, and each editor closes before the read starts. Only the delete dialog kept its old files.
   - **Broken on purpose:** a delete of several files that does nothing, as in #1678, now fails the sequence test.
+
+- **2026-12-30T21:44+11:00, review round 6 (`b0bc55f61`):** nothing blocking.
+  - Pre-existing, from #206: an earlier delete, still reading the batch, could close a newer delete's dialog. It has the same cause as the repeated delete of round 5: a command finished only after its read. DL-6 removes that wait for every caller, so round 5's flag is gone.
+  - Introduced: the sequence test could ask for an upload's move, or another command during an upload, that the page wouldn't send, and so fail at random. It now takes no other command while an upload is placed, as `blocked` does.
+  - Recorded, not reviewed again: the removal tests start from files with no original version. The new test doesn't read them.
+
+- **2026-12-30T21:44+11:00, before review round 7, impact and adversarial pass:**
+  - **Every caller that acts after a command** (search: `git grep -n "await state\.\|await restore(\|state.retry()" frontend/src/components/media/MediaWorkspace.tsx`): delete, move, Undo, Restore, Retry and an upload's placement. Each uses the saved answer, which is shown before it continues, and none reads what the later read brings. The next upload reads the batch for itself.
+  - **The crop dialog** still waits for its read, and stays busy and open until then, so nothing can overlap it.
+  - **Longer runs** found one more fault in the test's own account, after 456 sequences: it kept a deleted file selected until the step ended, though the page drops it at once. Fixed, and 1,800 further sequences pass.
+  - **Broken on purpose:** each of eight rules, waiting for the read included, fails a fixed test every time. Of the seven that were also run against the sequence test, it caught three in every one of three runs and two in some. It missed the other two, which only their fixed tests cover.
 
 ## Open items
 

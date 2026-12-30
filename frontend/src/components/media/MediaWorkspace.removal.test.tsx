@@ -220,7 +220,7 @@ test('a confirmed delete sends remove, and Undo sends restore and focuses the fi
   expect(screen.queryByText('Deleted Front label')).toBeNull()
 })
 
-test('a saved delete can’t be sent again while the page reads the batch', async () => {
+test('the delete dialog closes once the delete is saved, before the page reads the batch', async () => {
   const user = userEvent.setup()
   const client = mediaClient()
   vi.mocked(client.edit).mockResolvedValueOnce(afterRemoval)
@@ -230,13 +230,13 @@ test('a saved delete can’t be sent again while the page reads the batch', asyn
   const dialog = await screen.findByRole('dialog', { name: 'Delete Front label?' })
   vi.mocked(client.snapshot).mockReturnValueOnce(reread.promise)
   await user.click(within(dialog).getByRole('button', { name: 'Delete file' }))
-  await waitFor(() => expect(screen.queryByRole('button', { name: 'Open Front label' })).toBeNull())
-  await user.click(within(dialog).getByRole('button', { name: 'Delete file' }))
-
-  expect(client.edit).toHaveBeenCalledTimes(1)
-  await act(async () => reread.resolve(afterRemoval))
-  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   expect(await screen.findByText('Deleted Front label')).toBeVisible()
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+
+  await chooseDelete(user, 'Back marking')
+  await act(async () => reread.resolve(afterRemoval))
+  expect(await screen.findByRole('dialog', { name: 'Delete Back marking?' })).toBeVisible()
+  expect(client.edit).toHaveBeenCalledTimes(1)
 })
 
 test('Deleted files lists each file with its thumbnail and label, and Restore sends restore', async () => {

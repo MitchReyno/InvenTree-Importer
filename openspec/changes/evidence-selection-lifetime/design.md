@@ -55,6 +55,10 @@ Undo of a move isn't offered while files are selected, because it would replace 
 
 The workspace has one place for its own messages. A command, reload or Refresh clears it when it starts, and the hook alone writes it. The failed read of an older one can't replace what a newer one shows, or any refusal. A command's own failure is always shown: a refused Undo takes the place at once, and every other failure uses the retained command's own message.
 
+### DL-6. A command finishes when it is confirmed, not when the page has read again
+
+The read after a saved command isn't waited for. The caller shows the command's toast and closes its dialog straight away. Nothing the operator starts during that read can be closed or replaced by the older command, and a saved delete can't be sent twice. If the read fails, DL-5 says so.
+
 ## State, authority and failure behavior
 
 Nothing is persisted. The state lives while the workspace is open.

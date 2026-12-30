@@ -20,6 +20,14 @@ const STARTED_AT = 1n + BigInt(STARTING + GROUPS.length)
 
 type Change = MediaEditDto['change']
 const UNDO_REFUSED = 'Undo was refused'
+const COMMANDS = new Set([
+  'delete-one',
+  'delete-selected',
+  'move-selected',
+  'drag',
+  'undo',
+  'upload',
+])
 type Loss = 'none' | 'answer' | 'request'
 /** Where a command or read waits while something else happens. */
 type Gate = 'request' | 'answer' | 'read' | 'read-answer'
@@ -420,6 +428,10 @@ test('a selection or Undo acts only on the batch as the operator last saw it', a
 
     const now = () => result.current
 
+    // An upload is being placed. The page takes no other command until it is (`blocked` in
+    // `MediaWorkspace.tsx`), though files can be selected.
+    let uploading = false
+
     // The operator's account: what they picked and still see, the revision they saw it on, and
     // which choice it is.
     let picked: string[] = []
@@ -503,7 +515,16 @@ test('a selection or Undo acts only on the batch as the operator last saw it', a
         .catch(() => null)
     }
 
+    /** A file the page no longer has can't be selected, even if it comes back later. */
+    function stillShown(ids: string[]) {
+      const here = now()
+        .current()!
+        .evidence.map((item) => item.id)
+      return ids.filter((id) => here.includes(id))
+    }
+
     async function run(next: Step) {
+      picked = stillShown(picked)
       const shown = now().snapshot!
       const pending = now().command.hasPendingIntent()
       if (next.kind === 'elsewhere') {
@@ -527,7 +548,7 @@ test('a selection or Undo acts only on the batch as the operator last saw it', a
         }
         server.dismissFailure()
         now().discard()
-      } else if (pending) {
+      } else if (pending || (uploading && COMMANDS.has(next.kind))) {
         return
       } else if (next.kind === 'reload' && picked.length) {
         const reloading = choice
@@ -581,7 +602,7 @@ test('a selection or Undo acts only on the batch as the operator last saw it', a
         const { ids, from, revision, made } = undo
         undo = null
         if (!ids.every((id) => groupOf(id) === from)) {
-          picked = ids
+          picked = stillShown(ids)
           seen = made
           choice += 1
         }
@@ -589,7 +610,9 @@ test('a selection or Undo acts only on the batch as the operator last saw it', a
         await move(ids, from, revision, 'undo')
       } else if (next.kind === 'upload') {
         const id = server.upload()
+        uploading = true
         const current = await refreshed()
+        uploading = false
 
         // The upload queue reads again later and moves nothing until then.
         if (!current) {
@@ -612,10 +635,7 @@ test('a selection or Undo acts only on the batch as the operator last saw it', a
     }
 
     function checkState() {
-      const here = now()
-        .current()!
-        .evidence.map((item) => item.id)
-      picked = picked.filter((id) => here.includes(id))
+      picked = stillShown(picked)
       expect(server.problems).toEqual([])
       const failure = server.failed()
 
