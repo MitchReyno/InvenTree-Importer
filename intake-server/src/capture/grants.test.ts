@@ -56,6 +56,7 @@ describe('grants', () => {
       'capture_issue_disposition',
       'capture_fill_confirmation',
       'capture_company_part_confirmation',
+      'capture_bought_as',
       'capture_lot_retirement',
       'capture_instruction',
     ]
@@ -78,6 +79,7 @@ describe('grants', () => {
       'INSERT capture_selection',
       'INSERT capture_fill_confirmation',
       'INSERT capture_company_part_confirmation',
+      'INSERT capture_bought_as',
       'UPDATE(operator_edited) capture_lot',
     ])
     assert.deepEqual(

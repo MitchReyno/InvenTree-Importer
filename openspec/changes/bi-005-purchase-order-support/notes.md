@@ -105,6 +105,16 @@ Recorded on 2026-12-29 from the local InvenTree 1.7.8, on records made for it an
 
 - **`sendOrderFile` is removed.** Task 2 added it for the archive, which goes with the provenance files' own send.
 
+- **The choice names what it was made for in full.** The design said the lot's Part and number. The row also holds the supplier, and every number a label gave, since adding one can change which was meant.
+
+- **Records asks the server what a lot goes on as.** The page could not work it out from the records, because it depends on supplier parts that only InvenTree has. The read prepares the lot alone, by the rules a preparation uses, and keeps nothing.
+
+- **A choice of one InvenTree has settles a confirmed number only while InvenTree has another from that supplier.** If the chosen one has gone, the lot is asked about again, whatever its numbers match.
+
+- **Records answers for every lot of the Part prepared together.** A number that another lot adds is offered, and said to be that lot's. Prepared without that lot, a choice of it stops with a message that says so.
+
+- **A lot in a round isn't asked about,** since its line is already planned or made.
+
 ## Open items
 
 - **Pre-existing, #1603:** an issue about a new category, template or manufacturer can name a lot whose Part is already made. Found in PR-C's review, which fixed the same for suppliers.
@@ -339,3 +349,55 @@ My own pass read each page against the server's rules for the same setting, look
 - **Nit:** the contract's comment still said an earlier round, and it can be a later one.
 
 **PR-G, first full CI run.** Two failures of its own, both in tests that hadn't been run locally. Ready to add's line about an earlier round's zip wasn't written through `PROMISES`, which a policy test requires. An older test's direct insert of a record file had no `purpose`. A third, a web process that stopped as it started, matches #1491. Its log doesn't say why it stopped.
+
+**PR-I, own pass before round 1.** Searched for every use of a supplier part's number, every reader of the lot's own numbers, and every event that can land between a read of the choice and its save.
+
+- **An unsaved choice was lost** when InvenTree failed to answer after another edit, because the editor went with the reading. The last reading now stays, and nothing can be saved until a new one succeeds.
+- **Two messages worded a supplier part's number without saying it was a placeholder,** both about a supplier part InvenTree already has. The search was `sku`, `SKU` and `.number` over the three packages. What's left passes the number on, compares it, or is an input.
+- **A choice against each thing that can change first.** A seeded sequence mixes choices with changes of the lot's number, and compares what Records and preparation say after each. Another Part, another supplier, a removed supplier part, a choice made elsewhere since and a lot no longer on the order are tested one by one. A removed lot is refused by the check that guards every edit of one.
+- **Preparation reads the choice twice,** with the lot's numbers, so one saved between the two makes the preparation stale. Approval works it out again as well.
+- **Records and preparation share one rule** (`availableParts` and `chooseSupplierPart`), so they decide alike from the same supplier parts. Round 1 found that they weren't given the same ones.
+- **Three database tests failed once,** in the first run after the read was split in two, and the output wasn't kept. They have passed in every run since, five so far, also beside other files. The cause isn't known.
+
+**PR-I, review round 1 (`0932b1b26`, Claude Opus 5.6).** Two blocking findings, two to settle before merge and five minor ones. All were introduced here, and all are fixed.
+
+- **Blocking: Records and a preparation of two lots disagreed.** When one lot adds a supplier part to a Part that has none, the other lot goes on it, but Records didn't know of it. Records now reads what every other lot of the Part adds. A test prepares both lots and compares.
+- **Blocking: a stopped step's reason showed a placeholder as the supplier's number,** in the words lots share in Changes and Review. Fixed, with the same in the company part editor.
+- **A deleted choice was passed over** when the lot's own number matched something else. It is now asked about, as a case of its own.
+- **A split or merge lost the choice.** Both now keep it. A merge keeps it only when its lots agree.
+- **Minor:** the picker looked empty once a round had made the chosen part. Records blamed InvenTree for a failure of the app's own, and called a part that was only planned "no longer on the Part". It didn't say that the Part isn't purchaseable. A comment in the contracts client was on the wrong function.
+- The reviewer found no cause in the code for the three tests that failed once. A slow read of InvenTree on a loaded computer would give the same failure.
+
+**PR-I, own pass before round 2.** Searched for every use of `chooseSupplierPart`, of a counted choice, of `existing_record` and of `carryStock`.
+
+- **The new case `gone`** is handled in both places that decide, preparation and Records. It keeps the code `order_supplier_part_unclear`, so Changes still links to the stock item.
+- **Lots that can't be prepared** don't add to the options: removed ones and those left out of the batch. A lot of another supplier's still counts, because its addition is planned whether or not it is on the order.
+- **Moving a lot to another Part** keeps its ID and its row, and the choice stops counting because the Part differs.
+
+**PR-I, review round 2 (`f7d1ec894`, Claude Opus 5.6).** Nothing blocking. All were introduced here, and all are fixed but the one listed last.
+
+- **Records and preparation were given different inputs in four more cases,** the class round 1 found. So the design changed instead of each case: both now use one decision (`decideSupplierPart`) and one read of the Part (`readPart`), and what other lots add leaves out those InvenTree has. A seeded test compares what Records says with what a preparation does, over 400 generated lots. It fails when any of three of the rules is broken on purpose. The cases were a Part an earlier round made, a Part that isn't purchaseable with a new supplier or with placeholders, and a lot already added whose supplier part was then deleted.
+- **A deleted choice on a Part that isn't purchaseable** was said to be gone, though the app couldn't tell. Both now say that the Part isn't purchaseable, which is an outcome of its own.
+- **Records didn't say what happens to a lot prepared before the one that adds its supplier part.** It now does, and lets the operator choose that supplier part so that the lot waits for it.
+- **A merge compared numbers more strictly than a choice does,** so lots read with other spacing lost theirs.
+- **Kept as it is: a split's lots count the choice only once they have the same numbers.** A split doesn't carry a confirmed company part, for any use of one, and that was so before this change. Records asks again when a lot needs a choice, but one whose read number is a supplier part's goes on that without being asked. The spec, README and state table say so.
+
+**PR-I, own pass before round 3.** Searched for every caller of `supplierPartOf`, `readPart`, `availableParts` and `carryBoughtAs`, and every reader of the outcome.
+
+- **A preparation's refusals are the same** but for one: a Part that isn't purchaseable is refused as that before anything else about its supplier part. A confirmed number on such a Part was already refused, earlier, with the same code.
+- **A Part that wasn't shown** still stops a preparation as before, and Records still says that the supplier parts weren't read.
+- **Several lots adding different numbers** aren't in the generated cases, because a preparation refuses them before it plans the order. Records offers each.
+
+**PR-I, review round 3 (`515d20309`, Claude Opus 5.6).** One blocking finding and two minor ones, all introduced here and all fixed. The reviewer compared the shared decision with the old one case by case, and found no preparation it changes wrongly.
+
+- **Blocking: Records said that a waiting lot's choice was gone while the lot it waits for was being added.** A lot counted as added from its approval, which was my fix for round 2. It now counts once InvenTree has the lot. A test looks after approval, after adding and after deleting. It needs an order that exists: while a round is making the batch's order, Records doesn't show the section, because no lot can be prepared for that order yet.
+- **On a Part that isn't purchaseable, Records was stricter than a preparation of the lot alone.** Another lot can't add a supplier part there, so none is offered.
+- **With several supplier parts still to be added, Records didn't say what happens before that.** It now does.
+- The generated lots now have only numbers a new Part can have, and some have a new supplier.
+
+**PR-I, own pass before round 4.** Went through each outcome a claim can have, and each point at which Records can read.
+
+- **The claims are read before InvenTree,** so a lot that is added in between shows its supplier part as InvenTree's. The other order could have shown neither.
+- **A stopped round, or one with an unknown result,** still counts as adding, because it can go on.
+- **A round that was given up** has no live claim, so its lot can be prepared again and still counts.
+- **The sentence "after that one is added"** in Changes is true before approval, while a round runs and after it.

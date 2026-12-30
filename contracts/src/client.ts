@@ -339,6 +339,13 @@ export function recordsClient(baseUrl: string, csrfToken: string, transport: typ
           body,
         }),
       ),
+    /** Which supplier part a lot on the batch's order goes on it as, and those it could. */
+    boughtAs: (batchId: string, lotId: string) =>
+      successfulData(
+        client.GET('/api/v1/batches/{id}/lots/{lot_id}/bought-as', {
+          params: { path: { id: batchId, lot_id: lotId } },
+        }),
+      ),
     /** What one existing Part of the batch holds in the target that a change could touch. */
     existingPart: (batchId: string, partPk: string) =>
       successfulData(

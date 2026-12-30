@@ -38,6 +38,15 @@ describe('keys', () => {
     assert.notStrictEqual(mpnKey('1N4148W-7-F'), mpnKey('1N4148W7F'))
   })
 
+  test('a placeholder the app made up is no key, whoever gives it and as whatever kind', () => {
+    const made = 'NO-SKU-1A2B3C4D'
+    assert.isUndefined(keyText(` ${made.toLowerCase()} `))
+    for (const kind of ['sku', 'house_number', 'distributor_code', 'mpn', 'ipn'] as const) {
+      assert.isEmpty(aliasKey(kind, made, 'Yageo'), kind)
+    }
+    assert.isEmpty(amendmentKeys({ mpn: made } as ResearchIdentityV1Dto, 'Yageo'))
+  })
+
   test('company names agree without their legal suffixes, or as one starting the other', () => {
     assert.strictEqual(companiesAgree('Yageo Corporation', 'YAGEO'), true)
     assert.strictEqual(companiesAgree('Diodes Incorporated', 'Diodes Inc.'), true)
