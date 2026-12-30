@@ -197,6 +197,7 @@ test('discarding after the warning shows the changed reading', async () => {
   expect(await screen.findByText(TOLD)).toBeVisible()
   await user.click(screen.getByRole('button', { name: 'Discard' }))
   expect(await screen.findByDisplayValue('LM324')).toBeVisible()
+  expect(screen.queryByText(TOLD)).toBeNull()
 })
 
 test('a reading typed after discarding is told of the change again', async () => {

@@ -3,7 +3,7 @@ import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { executedTuples, fullCorpus, runs } from '@invimport/test-kit'
 import { afterEach, expect, test } from 'vitest'
 import { createWriteGate } from '#/lifecycle/write-gate'
-import { mountFollowed, observedBatch } from '#/test/followed-batch'
+import { applied, mountFollowed, observedBatch } from '#/test/followed-batch'
 import { installOperatorReviewTest } from '#/test/operator-review'
 
 /*
@@ -56,17 +56,24 @@ const sourceKind = (batch: CaptureSnapshotDto) => readings(batch).source_kind
 
 const marking = (batch: CaptureSnapshotDto) => readings(batch).markings[0]
 
-/** The reading changed at the batch's new revision. */
-const revised = (
-  batch: CaptureSnapshotDto,
-  next: Partial<Readings>,
-  corrected = false,
-): CaptureSnapshotDto => ({
+/** Another client's correction, which always lands on the reading itself. */
+function corrected(batch: CaptureSnapshotDto, markings: string[]) {
+  const [reading] = batch.evidence_observations
+  return applied(batch, {
+    kind: 'observation',
+    observation_id: reading.id,
+    evidence_version_id: reading.evidence_version_id,
+    region: reading.region,
+    readings: { ...reading.readings, markings },
+  })
+}
+
+/** An agent's revision, at the batch's new one. */
+const revised = (batch: CaptureSnapshotDto, next: Partial<Readings>): CaptureSnapshotDto => ({
   ...batch,
   evidence_observations: batch.evidence_observations.map((item) => ({
     ...item,
     revision: batch.revision,
-    operator_edited: item.operator_edited || corrected,
     readings: { ...item.readings, ...next },
   })),
 })
@@ -96,8 +103,7 @@ async function sequence(seed: number, seen: Record<string, number>) {
     'another lot': () => void page.addLotUnread(),
     theirs() {
       count += 1
-      // Another client's correction, which always lands on the reading itself.
-      page.change((batch) => revised(batch, { markings: [`LM${500 + count}`] }, true))
+      page.change((batch) => corrected(batch, [`LM${500 + count}`]))
     },
     beside() {
       count += 1

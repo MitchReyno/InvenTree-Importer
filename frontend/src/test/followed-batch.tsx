@@ -272,7 +272,10 @@ export function mountFollowed(
 }
 
 /** A corrected reading as `intake-server/src/capture/evidence-observations.service.ts` saves it. */
-function applied(read: CaptureSnapshotDto, change: CaptureEditDto['change']): CaptureSnapshotDto {
+export function applied(
+  read: CaptureSnapshotDto,
+  change: CaptureEditDto['change'],
+): CaptureSnapshotDto {
   if (change.kind === 'observation') {
     return {
       ...read,
