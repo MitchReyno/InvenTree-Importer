@@ -68,6 +68,10 @@ With Auto tags on, Research suggests tags for each new Part and the operator add
 
 - **First full CI run, on bc46d31ab:** two checks failed. The table ownership map still had the old text of the history query that now reads `tag_checks` too, on the same tables, and `stages.md` was seven words over its limit. Both are fixed. Neither is run by the unit suite, so run `pnpm docs:check` and the intake `policy` project after changing a joined query or a guide.
 
+- **2026-12-30T19:28+11:00, round 15 on abfd53b60, that commit alone (Codex):** 0 blocking, 3 not, all in the synthetic turn's test. They go in the archive PR.
+
+- **Second full CI run, on abfd53b60:** one unit test failed. It still expected an effects plan to take `Ω` and `ω` as two tags, the rule `tagKey` had before round 5. InvenTree has one tag for both, so the plan is right to refuse them, and the test now says so.
+
 ## Open items
 
 - \#1680, pre-existing: an accepted Part name reads as the operator's once the Research that gave it is stale.
