@@ -729,8 +729,16 @@ describe('lot-delivery.service', () => {
       // No control has been acknowledged yet, so the lane has no cursor row to read.
       await acknowledgeDeliveries(client, groupSession, given)
 
-      const next = await nextTurnDelivery(pool, groupSession, new TurnDeliveries())
+      const later = new TurnDeliveries()
+      const next = await nextTurnDelivery(pool, groupSession, later)
       assert.include(next?.text, first)
+
+      // Taken this time, they move the lane from no cursor at all.
+      const last = await nextTurnDelivery(pool, groupSession, later)
+      later.accept(next!.seq)
+      later.accept(last!.seq)
+      await acknowledgeDeliveries(client, groupSession, later)
+      assert.isUndefined(await nextTurnDelivery(pool, groupSession, new TurnDeliveries()))
     })
 
     test('a refused item the agent read for itself holds nothing back', async () => {
