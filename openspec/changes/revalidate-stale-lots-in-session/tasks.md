@@ -235,15 +235,15 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - TDD approach: RED integration cases, each refusal beside an accepted control: keeping after a reading correction once the identity settled; keeping without `relies_on` when a cited observation moved, refused naming it, then accepted with it restated; keeping while the lot waits; keeping another lot's or another lineage's output; keeping an amendment; keeping a current output, and a plain keep twice, returning the current one; a patch setting one Research value accepted, and its result equal to the earlier output with that value; a patch whose result `publish` would refuse (a description left with no sources) refused the same way; a patch path past an array's end refused naming the operation; a patched `images/1` whose recipe names another original refused as `propose_images` refuses it; a kept `images/1` with its image rows; a kept Research output whose value reference changed, refused; the lot staying reviewed after a plain keep and after a patch of a value the lot does not use, and voided by a patch changing a used value. Unit vectors for `patched_fields`, derived in the retained proposal read from `patch_bytes` (`processing/proposals.repository.ts`): an empty patch giving none, two operations under `description` giving `description` once, and operations on `notes` and `name` giving both sorted. They fail because the tool does not exist.
 
-- Verification: the cases through `pnpm db:intake test:files`; `pnpm test`; `pnpm test:obligations`. Flows: `processing-stages` (`stage-briefs.functional.test.ts`, extended with a keep) and `processing-images` (`intake-server/src/agents/tools/image-tools.service.functional.test.ts`, extended with a kept `images/1`).
+- Verification: the cases through `pnpm db:intake test:files`; `pnpm test`; `pnpm test:obligations`. Flows: `processing-stages` (`stage-briefs.functional.test.ts`, extended with a keep once task 10's synthetic turns make one) and `processing-images` (`intake-server/src/agents/tools/keep-output.service.integration.test.ts`: a keep renders nothing, so it needs no decoder).
 
 - Risks and decisions: a patch's `value` has no type in the tool's schema, so a provider may send an object as JSON text. The tool's description says `value` is the JSON value itself, and task 12 has both Claude and Codex patch an object. The PR states that existing batches must be removed first and names them.
 
-- [ ] 8.1 Confirm `publish`'s steps in order, which of them a keep repeats, and the readers of a retained proposal; record them in notes.md.
+- [x] 8.1 Confirm `publish`'s steps in order, which of them a keep repeats, and the readers of a retained proposal; record them in notes.md.
 
-- [ ] 8.2 RED: add the cases above and run them failing.
+- [x] 8.2 RED: add the cases above and run them failing.
 
-- [ ] 8.3 GREEN: the migration, the extracted store, the handler and the tool. Give `kept_from`, `kept_under` and `patched_fields` PR-D's read level (design, Migration), with a case that an older level gets none of them.
+- [x] 8.3 GREEN: the migration, the extracted store, the handler and the tool. Give `kept_from`, `kept_under` and `patched_fields` PR-D's read level (design, Migration), with a case that an older level gets none of them.
 
 - [ ] 8.4 Verify the named files, `pnpm test`, `pnpm test:obligations`, `pnpm lint:readability` and the impact analysis before commit.
 

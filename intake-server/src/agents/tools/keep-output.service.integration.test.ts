@@ -2,6 +2,7 @@ import type { OutputPatchDto } from '@invimport/contracts'
 import { assert, describe, test, type TestContext } from 'vitest'
 import { edit, snapshotOf } from '#test/support/batch-routes.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
+import { catalogue } from '#test/support/field-figures.ts'
 import { ledLot } from '#test/support/lead-facts.ts'
 import { formedBatch, settleClear, type Batch } from '#test/support/lot-pipeline.ts'
 import {
@@ -13,7 +14,13 @@ import {
   tools,
 } from '#test/support/stage-outputs.ts'
 import { running } from '#test/support/stage-sessions.ts'
+import { amendment } from '#test/support/identify-lots.ts'
+import { reliedNow } from '#test/support/relied-values.ts'
 import { publishIdentity } from '#test/support/value-notices.ts'
+import type { ManualConfig } from '#/review/authority.service.ts'
+import { materializeWithMedia } from '#/review/media/media-material.service.ts'
+import { transaction } from '#/db/database.ts'
+import { recordPhotoRelease } from './photo-release.service.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 
 useSystemClock()
@@ -23,6 +30,15 @@ const OTHER = { mpn: 'LTST-C191KGKT', manufacturer: 'Lite-On' }
 
 type Value = Record<string, unknown> & {
   relies_on: { fields: string[]; sources: Record<string, unknown>[] }
+}
+
+/** The lot's match row, whose revision a kept output names. */
+async function batchMatch({ fixture }: Batch, lotId: string) {
+  const rows = await fixture.db.pool.query<{ identity_revision: number }>(
+    'SELECT identity_revision FROM processing_match WHERE lot_id=$1',
+    [lotId],
+  )
+  return rows.rows[0]
 }
 
 /** The input a group sealed for one of its lots. */
@@ -117,8 +133,8 @@ async function published(t: TestContext, { citesObservation = false } = {}) {
       })
     },
     /** The lead names the lot again, Match settles, and the session reads what it was told. */
-    settleAs: async (candidate: typeof LED) => {
-      await publishIdentity(batch, await ledLot(batch), candidate)
+    settleAs: async (candidate: typeof LED, more: object = {}) => {
+      await publishIdentity(batch, await ledLot(batch), candidate, more)
       await settleClear(fixture)
       token = await acknowledgeInbox(batch, research.attemptId)
     },
@@ -141,7 +157,8 @@ function refused(reply: Awaited<ReturnType<typeof result>>, error: string, says:
 
 describe('keeping an earlier output', () => {
   test('waits for the lot’s identity, then keeps it whole under the new one', async (t) => {
-    const { id, value, keep, correct, settleAs, outputs, read } = await published(t)
+    const { id, value, keep, correct, settleAs, outputs, read, batch, research } =
+      await published(t)
     await correct()
     refused(await keep(), 'stale', /identity changed/)
     assert.strictEqual((await outputs()).size, 1)
@@ -154,7 +171,12 @@ describe('keeping an earlier output', () => {
     const stored = (await outputs()).get(String(kept.id))!
     assert.deepEqual({ ...stored, relies_on: null }, { ...value, relies_on: null })
     assert.notDeepEqual(stored.relies_on.sources, value.relies_on.sources)
-    assert.include(await read(String(kept.id)), { kept_from: id })
+    const shown = await read(String(kept.id))
+    assert.strictEqual(shown.kept_from, id)
+    assert.strictEqual(
+      shown.kept_under,
+      (await batchMatch(batch, research.lot.id)).identity_revision,
+    )
     assert.deepEqual((await read(String(kept.id))).currentness, { state: 'current' })
     assert.notProperty(await read(String(kept.id)), 'patched_fields')
     assert.notProperty(await read(id), 'kept_from')
@@ -231,6 +253,102 @@ describe('keeping an earlier output', () => {
   })
 })
 
+describe('what the review of a kept output’s lot binds', () => {
+  /** A lot whose new Part takes its description from Research, and what its review binds now. */
+  async function described(t: TestContext) {
+    const setup = await published(t)
+    const { batch, research, keep, settleAs } = setup
+    const { fixture, batchId } = batch
+    const refs = await catalogue(batch)
+    await edit(fixture, batchId, {
+      kind: 'start_part',
+      label: 'Red LED',
+      lot_ids: [research.lot.id],
+      spec: {
+        name: 'Red LED',
+        category: refs.category,
+        parameters: [],
+        manufacturer: null,
+        supplier: null,
+        tags: [],
+      },
+    })
+    const bound = async () => {
+      const snapshot = await snapshotOf(fixture, batchId)
+      const config = { ...fixture.config, origin: '', credentialRef: '' } as ManualConfig
+      const { subjects } = await transaction(fixture.api.pool, (client) =>
+        materializeWithMedia(client, config, snapshot, [research.lot.id], false),
+      )
+      return subjects.map(({ bytes }) => bytes.toString('utf8'))
+    }
+    await settleAs(LED, { summary: 'Looked at again.' })
+    const first = await keep()
+    assert.strictEqual(first.kept_from, setup.id, JSON.stringify(first))
+    const before = await bound()
+    // The same identifiers, reworded: the output is stale, and nothing the lot uses changed.
+    await settleAs(LED, { summary: 'Looked at once more.' })
+    assert.notDeepEqual(await bound(), before, 'the Part takes nothing from Research')
+    return { id: String(first.id), keep, bound, before }
+  }
+
+  for (const [what, path, value, same] of [
+    ['nothing', undefined, undefined, true],
+    ['a value the lot does not use', ['summary'], 'Looked at again.', true],
+    ['the description', ['description', 'text'], 'LED 0603, red', false],
+    ['its level', ['description', 'confidence'], 'low', false],
+  ] as const) {
+    test(`a patch of ${what} ${same ? 'leaves it as reviewed' : 'needs it reviewed again'}`, async (t) => {
+      const { id, keep, bound, before } = await described(t)
+      const patch = path ? [{ op: 'set', path, value }] : []
+      const kept = await keep({ proposal_id: id, patch })
+      assert.strictEqual(kept.kept_from, id, JSON.stringify(kept))
+      assert.strictEqual((await bound()).join() === before.join(), same)
+    })
+  }
+})
+
+describe('what a kept output may not be or rest on', () => {
+  test('an amendment is refused, since it is part of the identity itself', async (t) => {
+    const { batch, research, propose, keep } = await published(t)
+    const manifest = await lotInput(batch, research.jobId)
+    const { relies_on } = researchOutput(research.lot.id, manifest)
+    const amended = await propose({
+      ...amendment(manifest, { resolution: 'resolved', mpn: OTHER.mpn }),
+      relies_on: { ...relies_on, sources: relies_on.sources.slice(0, 1) },
+    })
+    assert.strictEqual(amended.ok, true, JSON.stringify(amended))
+    refused(await keep({ proposal_id: String(amended.id) }), 'validation_failed', /Keep only/)
+  })
+
+  test('a lot value that changed is refused by its reference, and accepted as it is now', async (t) => {
+    const { batch, research, propose, keep, correct, settleAs, reliance, value } =
+      await published(t)
+    const lotId = research.lot.id
+    const count = (quantity: string) =>
+      edit(batch.fixture, batch.batchId, {
+        kind: 'lot',
+        id: lotId,
+        quantity: { mode: 'set', value: quantity },
+      })
+    await count('480')
+    const relying = async () => ({
+      ...(await reliance()),
+      fields: ['identity', 'quantity'],
+      values: [await reliedNow(batch, lotId, 'quantity')],
+    })
+    const counted = await propose({ ...value, relies_on: await relying() })
+    assert.strictEqual(counted.ok, true, JSON.stringify(counted))
+    await correct()
+    await count('500')
+    await settleAs(LED)
+
+    const proposal_id = String(counted.id)
+    refused(await keep({ proposal_id }), 'stale', /quantity changed/)
+    const kept = await keep({ proposal_id, relies_on: await relying() })
+    assert.strictEqual(kept.kept_from, proposal_id, JSON.stringify(kept))
+  })
+})
+
 describe('keeping an earlier output with a patch', () => {
   test('changes only what the patch names, and says so', async (t) => {
     const { id, value, note, keep, correct, settleAs, outputs, read } = await published(t)
@@ -292,5 +410,131 @@ describe('keeping an earlier output with a patch', () => {
     assert.strictEqual((await outputs()).size, 1)
     assert.strictEqual((await keep({ patch: [fine] })).ok, true)
     assert.strictEqual((await outputs()).size, 2)
+  })
+})
+
+describe('keeping an earlier images/1', () => {
+  /** The batch's photo as a recipe crops it. */
+  async function crop({ fixture, batchId }: Batch) {
+    const rows = await fixture.db.pool.query<{
+      evidence_id: string
+      id: string
+      digest: string
+      width: number
+      height: number
+    }>(
+      `SELECT v.evidence_id, v.id, encode(v.blob_digest,'hex') AS digest, p.width, p.height
+       FROM media_version v JOIN media_preview p ON p.version_id=v.id AND p.page=1
+       WHERE v.batch_id=$1 AND v.kind='original'`,
+      [batchId],
+    )
+    const [photo] = rows.rows
+    return {
+      photo,
+      recipe: {
+        version: 'bench-intake-view/2',
+        source_version_id: photo.id,
+        source_digest: photo.digest,
+        page: 1,
+        page_width: photo.width,
+        page_height: photo.height,
+        view: {
+          region: { x: 100, y: 50, width: 300, height: 200 },
+          quarter_turns: 1,
+          straighten_millidegrees: 0,
+        },
+        light: {
+          white_balance: false,
+          contrast_clip_permille: null,
+          gamma_thousandths: null,
+          sharpen: false,
+        },
+      },
+    }
+  }
+
+  async function cropped(t: TestContext) {
+    const batch = await formedBatch(t, { images: true })
+    const { fixture } = batch
+    const session = tools(batch)
+    await publishIdentity(batch, await ledLot(batch), LED)
+    await settleClear(fixture)
+    const images = await stageJob(batch, 'led 0603 red', 'images')
+    const research = await stageJob(batch, 'led 0603 red', 'research')
+    let token = await acknowledgeInbox(batch, images.attemptId)
+    const { photo, recipe } = await crop(batch)
+    const shown = await result(
+      session.fetch_evidence(token, { evidence_id: photo.evidence_id, version_id: photo.id }),
+    )
+    assert.strictEqual(shown.ok, true, JSON.stringify(shown))
+    await recordPhotoRelease(fixture.runner.pool, images.attemptId, String(shown.view_seq))
+    const first = await result(
+      session.propose_images(token, {
+        proposal: {
+          schema_version: 'images/1',
+          subject_id: images.lot.id,
+          summary: 'The LEDs on their own.',
+          sources: [shown.source!],
+          relies_on: { fields: ['identity'], sources: [shown.source!] },
+          images: [
+            { role: 'part_image', recipe },
+            {
+              role: 'stock_image',
+              recipe: { ...recipe, view: { ...recipe.view, quarter_turns: 0 } },
+            },
+          ],
+        },
+      }),
+    )
+    assert.strictEqual(first.ok, true, JSON.stringify(first))
+    await publishIdentity(batch, await ledLot(batch), OTHER)
+    await settleClear(fixture)
+    token = await acknowledgeInbox(batch, images.attemptId)
+    const id = String(first.id)
+    return {
+      batch,
+      id,
+      recipe,
+      keep: (args: object = {}) => result(session.keep_output(token, { proposal_id: id, ...args })),
+      byResearch: async () =>
+        result(
+          session.keep_output(await acknowledgeInbox(batch, research.attemptId), {
+            proposal_id: id,
+          }),
+        ),
+      rows: async (proposalId: string) => {
+        const stored = await fixture.db.pool.query<{ image_index: number; recipe: string }>(
+          `SELECT image_index, encode(recipe_digest,'hex') AS recipe FROM processing_proposal_image
+           WHERE proposal_id=$1 ORDER BY image_index`,
+          [proposalId],
+        )
+        return stored.rows
+      },
+    }
+  }
+
+  test('keeps its crops, by the session of its own lineage alone', async (t) => {
+    const { id, keep, byResearch, rows } = await cropped(t)
+    refused(await byResearch(), 'validation_failed', /Keep only/)
+    const kept = await keep()
+    assert.strictEqual(kept.kept_from, id, JSON.stringify(kept))
+    assert.strictEqual((await rows(id)).length, 2)
+    assert.deepEqual(await rows(String(kept.id)), await rows(id))
+  })
+
+  test('takes a patched crop as a new proposal would, and refuses one of another original', async (t) => {
+    const { id, keep, rows, recipe, batch } = await cropped(t)
+    const set = (value: string | number, ...path: (string | number)[]) => ({
+      patch: [{ op: 'set', path: ['images', 1, 'recipe', ...path], value }],
+    })
+    const another = await keep(set(batch.batchId, 'source_version_id'))
+    assert.strictEqual(another.ok, false, JSON.stringify(another))
+    assert.include(JSON.stringify(another.issues), 'patch operation 0')
+
+    const kept = await keep(set(recipe.view.quarter_turns + 1, 'view', 'quarter_turns'))
+    assert.strictEqual(kept.kept_from, id, JSON.stringify(kept))
+    const [before, after] = [await rows(id), await rows(String(kept.id))]
+    assert.deepEqual(after[0], before[0])
+    assert.notStrictEqual(after[1].recipe, before[1].recipe)
   })
 })
