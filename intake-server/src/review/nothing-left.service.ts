@@ -1,5 +1,5 @@
 import type { PoolClient } from 'pg'
-import { confirmedChoices } from '#/capture/reads.service.ts'
+import { confirmations } from '#/capture/reads.service.ts'
 import type { Claim } from '#/execution/claims.service.ts'
 import { draftCreateKey, referencePk } from '#/execution/effects/catalogue-plan.ts'
 import type { EffectsPlan } from '#/execution/effects/effects-plan.ts'
@@ -102,8 +102,8 @@ export type Askers = ReadonlyMap<string, ReadonlySet<string>>
  * The lots that ask for each step that comes of a change to an existing Part. This is the one place
  * that decides it: other lots on the same Part never count.
  *
- * - A change is for the lots that still confirm it. Lots may add parts of different companies to one
- *   Part, so another company's isn't this one's.
+ * - A change is for the lots that confirmed that very value, or company and number, and haven't
+ *   cleared it since. One that confirmed something else for the same field never asked for this.
  * - A file for a manufacturer part is for the lots that chose that part. When InvenTree has it
  *   already the plan doesn't say whose it is, so every lot with a choice for the Part counts.
  * - A company made only for other steps is for their lots.
@@ -118,37 +118,56 @@ export async function stepAskers(
   states: readonly SupportedState[],
 ): Promise<Askers> {
   const lotIds = plan.operations.map((line) => line.operationKey)
-  const confirmed = await confirmedChoices(client, batchId, lotIds)
+  const all = await confirmations(client, batchId, lotIds)
 
-  const names = (key: PlannedKey, chosen: string) => {
-    if (key.kind !== 'company' || chosen === key.company) {
-      return true
+  /** The lots that asked for it and haven't cleared the field since, or null when none ever asked. */
+  const stillAsking = (field: string, isIt: (choice: string, number: string | null) => boolean) => {
+    const asking = new Map<string, boolean>()
+    for (const { lotId, field: said, choice, number } of all) {
+      if (said !== field) {
+        continue
+      }
+      if (choice !== null && isIt(choice, number)) {
+        asking.set(lotId, true)
+      } else if (choice === null && asking.has(lotId)) {
+        asking.set(lotId, false)
+      }
     }
-    const pk = companyPk(plan, states, key.company)
-    return pk !== null && pk === companyPk(plan, states, chosen)
+    return asking.size ? new Set([...asking.keys()].filter((lotId) => asking.get(lotId))) : null
+  }
+
+  const isChange = (key: PlannedKey) => (choice: string, number: string | null) => {
+    switch (key.kind) {
+      case 'parameter':
+        return choice === key.value
+      case 'company': {
+        const pk = companyPk(plan, states, key.company)
+        const same =
+          choice === key.company || (pk !== null && pk === companyPk(plan, states, choice))
+        return same && number === key.number
+      }
+      // Chosen as evidence, which no lot confirms here.
+      case 'datasheet':
+      case 'part_image':
+        return false
+    }
   }
 
   const askers = new Map<string, ReadonlySet<string>>()
   for (const { key, operationKey } of plannedKeys(plan)) {
-    const field = plannedField(key)
-    const said = lotIds.filter((lotId) => confirmed.has(`${lotId}:${field}`))
-    const wanting = said.filter((lotId) => {
-      const chosen = confirmed.get(`${lotId}:${field}`)
-      return typeof chosen === 'string' && names(key, chosen)
-    })
-    if (said.length) {
-      askers.set(operationKey, new Set(wanting))
+    const lots = stillAsking(plannedField(key), isChange(key))
+    if (lots) {
+      askers.set(operationKey, lots)
     }
   }
   for (const item of plan.manufacturerDatasheets ?? []) {
     const { part, manufacturerPart: target } = item
-    const choosing = lotIds.filter((lotId) => confirmed.has(`${lotId}:${part}:manufacturer`))
     const lots =
       'operationKey' in target
         ? askers.get(target.operationKey)
-        : choosing.filter((lotId) => confirmed.get(`${lotId}:${part}:manufacturer`) !== null)
-    if (lots && choosing.length) {
-      askers.set(manufacturerDatasheetKey(item), new Set(lots))
+        : stillAsking(`${part}:manufacturer`, () => true)
+    if (lots) {
+      askers.set(manufacturerDatasheetKey(item), lots)
     }
   }
 

@@ -50,8 +50,11 @@ import {
 } from './lots.repository.ts'
 import { selectObservationLabels, selectTemplateLabels } from './observations.repository.ts'
 import { canReadExecutorRuns } from './privileges.repository.ts'
-import { selectLatestCompanyPartConfirmations } from './existing-part-choices.repository.ts'
-import { selectConfirmationTimes, selectLatestFillConfirmations } from './selections.repository.ts'
+import {
+  selectConfirmations,
+  selectConfirmationTimes,
+  selectLatestFillConfirmations,
+} from './selections.repository.ts'
 import { selectSubjectDisplay, selectSubjectIds } from './subjects.repository.ts'
 
 // Capture's reads and row locks for other modules, which call them on their own client.
@@ -268,23 +271,13 @@ export async function confirmationTimes(client: PoolClient, batchId: string, lot
   return new Map(rows.map((row) => [`${row.lot_id}:${row.part_pk}:${row.field}`, row.confirmed_at]))
 }
 
-/**
- * The value, or the company's PK or draft, each lot now confirms for a field the operator ever
- * decided, by the keys of `confirmationTimes`. Null once it was cleared.
- */
-export async function confirmedChoices(client: PoolClient, batchId: string, lotIds: string[]) {
-  const values = await selectLatestFillConfirmations(client, batchId, lotIds)
-  const companies = await selectLatestCompanyPartConfirmations(client, batchId, lotIds)
-  return new Map<string, string | null>([
-    ...values.rows.map(
-      (row) => [`${row.lot_id}:${row.part_pk}:${row.template_pk}`, row.value] as const,
-    ),
-    ...companies.rows.map(
-      (row) =>
-        [
-          `${row.lot_id}:${row.part_pk}:${row.role}`,
-          row.company_pk ?? row.draft_id ?? row.supplier_draft_id,
-        ] as const,
-    ),
-  ])
+/** Every value and company part these lots confirmed or cleared, oldest first; a cleared one is null. */
+export async function confirmations(client: PoolClient, batchId: string, lotIds: string[]) {
+  const { rows } = await selectConfirmations(client, batchId, lotIds)
+  return rows.map(({ lot_id: lotId, part_pk: part, field, choice, number }) => ({
+    lotId,
+    field: `${part}:${field}`,
+    choice,
+    number,
+  }))
 }

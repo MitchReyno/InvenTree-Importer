@@ -242,10 +242,13 @@ function ofNewPart(plan: EffectsPlan, step: SupportedState, partSubjectId: strin
 
 /**
  * Whether what a step was for isn't in InvenTree either, given that this round didn't make it: a
- * record of its own, or a new Part the step was to be set on.
+ * record of its own, or a new Part or order the step was to be set on.
  */
 function recordUnmade(plan: EffectsPlan, states: readonly SupportedState[], state: SupportedState) {
   const effect = plan.effects.find((item) => item.operationKey === state.operationKey)
+  if (isOrderStepKind(state.kind)) {
+    return states.some((item) => item.kind === 'create_order' && neverMade(item))
+  }
   if (state.kind !== 'part_attachment') {
     return state.kind.startsWith('create_') || ofNewPart(plan, state, effect?.partSubjectId ?? '')
   }
@@ -304,9 +307,15 @@ function besideMadePages(
 
 /**
  * Whether a later plan has the same step. An upload's key also names the Part's spec, which may
- * change, and a datasheet's names its manufacturer part, which InvenTree may have by then.
+ * change, and a datasheet's names its manufacturer part, which InvenTree may have by then. A file
+ * for another manufacturer part is another step.
  */
-function plansAgain(plan: EffectsPlan, state: SupportedState, later: Claim['plan']) {
+function plansAgain(
+  plan: EffectsPlan,
+  states: readonly SupportedState[],
+  state: SupportedState,
+  later: Claim['plan'],
+) {
   const { operationKey } = state
   if (!isEffectsPlan(later)) {
     return false
@@ -316,7 +325,15 @@ function plansAgain(plan: EffectsPlan, state: SupportedState, later: Claim['plan
   }
   const datasheet = datasheetStep(plan, state)
   if (datasheet) {
+    const { manufacturerPart: target } = datasheet
+    const pk =
+      'pk' in target
+        ? target.pk
+        : states.find((item) => item.operationKey === target.operationKey)?.remotePks[0]
+
     const sameFile = (item: ManufacturerDatasheet) =>
+      'pk' in item.manufacturerPart &&
+      item.manufacturerPart.pk === pk &&
       item.partSubjectId === datasheet.partSubjectId &&
       item.document === datasheet.document &&
       item.version.versionId === datasheet.version.versionId
@@ -409,7 +426,7 @@ export async function preparedAgain(
     })
     const later = [...(own ? [own] : []), ...needing.map(({ chain }) => chain)]
       .flatMap(after)
-      .filter((claim) => plansAgain(plan, state, claim.plan))
+      .filter((claim) => plansAgain(plan, run.states, state, claim.plan))
       .map((claim) => claim.runId)
     const beside = besideMadePages(plan, run.states, state)
     const asking = askers.get(state.operationKey)

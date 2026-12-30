@@ -56,6 +56,8 @@ describe('released-sequence', () => {
     /** Clears that change in Records, or null when the batch has none. */
     clearChange: (() => Promise<void>) | null
     cleared: boolean
+    /** Confirms or clears another value of the same parameter for the other lot. */
+    otherValue: ((value: string | null) => Promise<void>) | null
     edit: (change: CaptureEditDto['change']) => Promise<void>
     /** Lots the operator has left out. */
     excluded: Set<string>
@@ -110,6 +112,10 @@ describe('released-sequence', () => {
       clearChange: changed
         ? () => accepted(valueChange(PART_144.tolerance, null, { base: '1%' }))
         : null,
+      otherValue: async (value: string | null) => {
+        const base = value === null ? '3%' : null
+        await accepted(valueChange(PART_144.tolerance, value, { lot_id: batch.b, base }))
+      },
       rename: null,
       edit: accepted,
     }
@@ -123,6 +129,7 @@ describe('released-sequence', () => {
       confirmChange: null,
       undoChange: null,
       clearChange: null,
+      otherValue: null,
       // The fixture sends the revision it last saved, so every edit has to go through it.
       edit: (change: CaptureEditDto['change']) => batch.edit(change),
       rename: async (away: boolean) => {
@@ -324,6 +331,14 @@ describe('released-sequence', () => {
       }))
       const has = ({ chain }: (typeof lots)[number]) => chain.live?.runId === runId
       const says = `round ${run.round_number} asks: ${need}`
+
+      // Only the first lot ever confirms a change this test plans.
+      for (const { kind, wanted_by: wanted = [] } of effects) {
+        assert.isEmpty(
+          wanted.filter((id) => id !== world.lots[0]),
+          `${says}, ${kind} for a lot that never asked`,
+        )
+      }
 
       if (effects.some(({ certainty }) => certainty === 'unknown')) {
         assert.isNotNull(need, `${says}, with an unknown result`)
@@ -706,7 +721,7 @@ describe('released-sequence', () => {
     const isLate = world.pending.size > 0 && random.chance(0.4)
     const event = isLate
       ? 'land'
-      : random.pick(['change', 'change', 'exclude', 'clear', 'none'] as const)!
+      : random.pick(['change', 'change', 'exclude', 'clear', 'other', 'none'] as const)!
     world.log.push(`  idle: ${event}`)
     if (event === 'land') {
       await land(world)
@@ -714,6 +729,10 @@ describe('released-sequence', () => {
       await toggleExcluded(world, random)
     } else if (event === 'clear') {
       await clearChange(world)
+    } else if (event === 'other' && world.rounds.length) {
+      await world.otherValue?.('3%')
+      await assertAsks(world)
+      await world.otherValue?.(null)
     } else if (event === 'change' && world.rename) {
       await world.rename(!world.renamed)
       world.renamed = !world.renamed

@@ -1924,7 +1924,7 @@ describe('Added for a round that changes an existing Part', () => {
       'a supplier part whose manufacturer part was kept as it is',
       { manufacturerPart: kept('8101') },
       SUPPLIER,
-      'Not sent, and never will be: the manufacturer part “RC0603 · Yageo” it is of was kept as it is, not as this round planned it. Add it to the Part in InvenTree instead. Then clear it in Records.',
+      'Not sent, and never will be: the manufacturer part “RC0603 · Yageo” it is of was kept as it is, not as this round planned it.',
     ],
   ])('%s says so', (_case, results, title, words) => {
     expect(reason(show(results)(title))).toBe(words)
@@ -1944,9 +1944,7 @@ describe('Added for a round that changes an existing Part', () => {
     const keeping = show({ maker: kept('7101') }, { drafted: true })
     expect(reason(keeping(maker))).toMatch(/its manufacturer was kept as it is, not as/)
     // Its manufacturer part was never sent, so that is what to blame.
-    expect(reason(keeping(supplier))).toMatch(
-      /“RC0603 · SEEQ” it is of was never added\. Add it to the Part/,
-    )
+    expect(reason(keeping(supplier))).toMatch(/“RC0603 · SEEQ” it is of was never added\.$/)
     cleanup()
 
     const waiting = show({ maker: LOST }, { drafted: true })
@@ -1996,7 +1994,7 @@ describe('Added for a round that changes an existing Part', () => {
       'was made, and its pages kept as they are',
       { ...MADE, pages: kept('8301'), book: {} },
       'You kept #8301 as it is. This round writes nothing more to it.',
-      `${NEVER} the datasheet it goes beside was kept as it is, not as this round planned it. ${BY_HAND}`,
+      `${NEVER} the datasheet it goes beside was kept as it is, not as this round planned it.`,
     ],
     [
       'was made, and its pages lost',
@@ -2086,7 +2084,7 @@ describe('Added for a round that changes an existing Part', () => {
     )
   })
 
-  it('a record kept as it is isn’t counted as not made, but what it rules out is', () => {
+  it('a record kept as it is isn’t counted as not made, nor is what it rules out', () => {
     const strip = () => screen.getByRole('region', { name: 'Outcome' })
 
     const heading = () => screen.getByRole('heading', { name: /^Round 1/ })
@@ -2097,7 +2095,7 @@ describe('Added for a round that changes an existing Part', () => {
     cleanup()
 
     show({ ...MADE, manufacturerPart: kept('8101'), supplierPart: {} })
-    expect(strip()).toHaveTextContent('1 not made')
+    expect(strip()).toHaveTextContent('0 not made')
     expect(heading()).toHaveTextContent('Round 1 · Some changes weren’t made')
   })
 })

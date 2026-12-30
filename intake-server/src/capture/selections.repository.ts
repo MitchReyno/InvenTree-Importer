@@ -229,3 +229,29 @@ export function selectConfirmationTimes(client: PoolClient, batchId: string, lot
     [batchId, lotIds],
   )
 }
+
+/**
+ * Every value and company part the operator ever confirmed or cleared for these lots, oldest first,
+ * by the Part and the template or role it is for. `choice` is a value, or a company's PK or draft.
+ */
+export function selectConfirmations(client: PoolClient, batchId: string, lotIds: string[]) {
+  return client.query<{
+    lot_id: string
+    part_pk: string
+    field: string
+    choice: string | null
+    number: string | null
+  }>(
+    `SELECT lot_id, part_pk::text, template_pk::text AS field, value AS choice, NULL AS number, revision
+     FROM public.capture_fill_confirmation
+     WHERE batch_id=$1 AND lot_id = ANY($2::uuid[])
+     UNION ALL
+     SELECT c.lot_id, c.part_pk::text, c.role,
+       coalesce(o.pk::text, c.draft_id::text, c.supplier_draft_id::text), c.number, c.revision
+     FROM public.capture_company_part_confirmation c
+     LEFT JOIN public.capture_observation o ON o.batch_id = c.batch_id AND o.id = c.observation_id
+     WHERE c.batch_id=$1 AND c.lot_id = ANY($2::uuid[])
+     ORDER BY revision`,
+    [batchId, lotIds],
+  )
+}

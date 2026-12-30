@@ -3,10 +3,13 @@ import { assert, describe, test } from 'vitest'
 import type { PoolClient } from 'pg'
 import type { SupportedState } from '#/execution/effects/effects-state.service.ts'
 import {
-  datasheetPlan,
-  placedKeys,
-  type DatasheetOn,
-} from '#test/support/manufacturer-datasheets.ts'
+  changesPlan,
+  parameterChange,
+  supplierPartAddition,
+} from '#test/support/existing-part-changes.ts'
+import { existingPartChangeKey } from '#/execution/effects/existing-part-changes.ts'
+import type { EffectsPlan } from '#/execution/effects/effects-plan.ts'
+import { datasheetPlan, placedKeys } from '#test/support/manufacturer-datasheets.ts'
 import { nothingLeft, stepAskers, type StepLot, type UnmadeStep } from './nothing-left.service.ts'
 
 const [RUN, LATER] = [testId('9', 1), testId('9', 2)]
@@ -81,32 +84,56 @@ describe('nothing-left.service', () => {
 })
 
 describe('stepAskers', () => {
-  /** Who asks for the pages and book on a manufacturer part, once its lot chose `company`. */
-  async function askersOf(on: DatasheetOn, company: string | null | undefined) {
-    const { plan } = datasheetPlan(on)
-    const lot = plan.operations[0]!.operationKey
-    const chosen = {
-      lot_id: lot,
-      part_pk: '144',
-      role: 'manufacturer',
-      company_pk: company,
-      draft_id: null,
-      supplier_draft_id: null,
+  const [FIRST, SECOND] = [testId('a', 1), testId('a', 2)]
+  type Said = { lot: string; field: string; choice: string | null; number?: string }
+
+  /** Who asks for each of the steps, once the lots of the plan said these in turn. */
+  async function askersOf(plan: EffectsPlan, keys: string[], said: Said[]) {
+    const [line] = plan.operations
+    const two = {
+      ...plan,
+      operations: [FIRST, SECOND].map((operationKey) => ({ ...line!, operationKey })),
     }
-    const rows = company === undefined ? [] : [chosen]
-    const query = (sql: unknown) =>
-      Promise.resolve({ rows: JSON.stringify(sql).includes('company_part') ? rows : [] })
-    const askers = await stepAskers({ query } as unknown as PoolClient, testId('b', 1), plan, [])
-    return placedKeys(on).map(
-      (key) => askers.has(key) && [...askers.get(key)!].map((id) => id === lot),
-    )
+    const rows = said.map(({ lot: lot_id, field, choice, number = null }) => {
+      return { lot_id, part_pk: '144', field, choice, number }
+    })
+    const client = { query: () => Promise.resolve({ rows }) } as unknown as PoolClient
+    const askers = await stepAskers(client, testId('b', 1), two, [])
+    return keys.map((key) => (askers.has(key) ? [...askers.get(key)!] : 'all'))
   }
 
-  test('a file for a manufacturer part InvenTree has is for the lot that chose it, till it clears it', async () => {
-    assert.deepEqual(await askersOf('held', '7'), [[true], [true]])
-    assert.deepEqual(await askersOf('held', null), [[], []])
+  test('a change is for the lots that confirmed that very change, until they clear it', async () => {
+    const [value, bought] = [parameterChange(), supplierPartAddition()]
+    const { plan } = changesPlan([value, bought])
+    const keys = [value, bought].map(existingPartChangeKey)
+    const wanted = { lot: FIRST, field: value.template, choice: value.value }
+    const company = typeof bought.supplier === 'string' ? bought.supplier : bought.supplier.draftId
+    const part = { lot: FIRST, field: 'supplier', choice: company, number: bought.sku }
+    const others = [
+      { ...wanted, lot: SECOND, choice: 'another value' },
+      { ...part, lot: SECOND, number: 'ANOTHER' },
+    ]
+
+    assert.deepEqual(await askersOf(plan, keys, [wanted, part, ...others]), [[FIRST], [FIRST]])
+    const cleared = [wanted, part].map((item) => ({ ...item, choice: null }))
+    assert.deepEqual(await askersOf(plan, keys, [wanted, part, ...others, ...cleared]), [[], []])
+    // One that confirms something else instead hasn't cleared it.
+    const replaced = [{ ...wanted, choice: 'another value' }]
+    assert.deepEqual(await askersOf(plan, keys, [wanted, part, ...replaced]), [[FIRST], [FIRST]])
+    // Confirming something else after that doesn't bring the first back, but the same again does.
+    const after = [wanted, part, ...cleared, ...replaced]
+    assert.deepEqual(await askersOf(plan, keys, after), [[], []])
+    assert.deepEqual(await askersOf(plan, keys, [...after, wanted]), [[FIRST], []])
     // Nothing says who asked, so every line that needs it does.
-    assert.deepEqual(await askersOf('held', undefined), [false, false])
-    assert.deepEqual(await askersOf('new', null), [false, false])
+    assert.deepEqual(await askersOf(plan, keys, []), ['all', 'all'])
+  })
+
+  test('a file for a manufacturer part InvenTree has is for the lots that chose one', async () => {
+    const { plan } = datasheetPlan('held')
+    const chosen = { lot: FIRST, field: 'manufacturer', choice: '7', number: 'MPN-1' }
+    const of = (said: Said[]) => askersOf(plan, placedKeys('held'), said)
+    assert.deepEqual(await of([chosen]), [[FIRST], [FIRST]])
+    assert.deepEqual(await of([chosen, { ...chosen, choice: null }]), [[], []])
+    assert.deepEqual(await of([]), ['all', 'all'])
   })
 })

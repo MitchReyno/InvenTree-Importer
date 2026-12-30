@@ -16,7 +16,8 @@ import {
 import { journalRead, RUN } from '#test/support/fake-executor.ts'
 import { deletedReply } from '#test/support/fake-inventory.ts'
 import { caseNamed } from '#test/support/inventree-recordings.ts'
-import { PAGES } from '#test/support/manufacturer-datasheets.ts'
+import { buildRealServerPlan } from '#/execution/effects/stage-effects-plan.ts'
+import { datasheetPlanInput, PAGES } from '#test/support/manufacturer-datasheets.ts'
 import { newRecordsPlan } from '#test/support/new-records-plan.ts'
 import {
   batchLotRounds,
@@ -205,6 +206,24 @@ describe('round-outcomes.service', () => {
     const again = await preparedAgain(run.client as unknown as PoolClient, reader, scope)
     assert.deepEqual(again.get(line), { may_prepare_again: true })
     assert.deepEqual(again.get(book), {})
+
+    // The lot's next round puts the same files on another manufacturer part.
+    const input = datasheetPlanInput('held', PAGES)
+    const manufacturerDatasheets = input.manufacturerDatasheets!.map((item) => ({
+      ...item,
+      manufacturerPart: { pk: '99' },
+    }))
+    const { plan: other } = buildRealServerPlan(
+      { ...input, manufacturerDatasheets },
+      'owned-fake-effects/5',
+    )
+    await run.approveLater(other)
+    for (const row of run.tables.executor_operation!) {
+      row.replaces_run_id = row.run_id === LATER_RUN.runId ? RUN.runId : null
+    }
+    const since = await preparedAgain(run.client as unknown as PoolClient, reader, scope)
+    assert.strictEqual(since.get(line)!.prepared_again?.run_id, LATER_RUN.runId)
+    assert.deepEqual(since.get(book), {})
   })
 
   test('each change says what its last round did, and whether it was confirmed since', async () => {

@@ -407,6 +407,8 @@ describe('when a round stops asking for somebody', () => {
     await batch.setValue(tolerance, '2%')
     await batch.apply(runId)
     await finishRound(batch.fixture.db.pool, batch, runId)
+    // The refused lot wants another value, which wouldn't make this one.
+    await batch.accepted(batch.valueChange(tolerance, '3%', { lot_id: batch.b }))
     await batch.accepted({ kind: 'lot_exclusion', lot_id: batch.b, reason: 'Counted twice' })
 
     const change = (await page.effects(runId)).find(({ kind }) => kind === 'parameter_change')!
