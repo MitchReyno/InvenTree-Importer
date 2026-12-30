@@ -4,7 +4,7 @@ import type {
   CapturePartSpecDto,
 } from '@invimport/contracts'
 import { assert, describe, test } from 'vitest'
-import { PartSpecError, partSpecReferences, validatePartSpec } from './part-spec.ts'
+import { PartSpecError, partSpecReferences, usableForParts, validatePartSpec } from './part-spec.ts'
 
 const CONTEXT = 'context'
 
@@ -69,6 +69,15 @@ function refusal(
 }
 
 describe('part-spec', () => {
+  test('a Part can use a template that is enabled, and for Parts or any model', () => {
+    const usable = (enabled: boolean, model_type: string | null) =>
+      usableForParts({ enabled, model_type })
+    assert.isTrue(usable(true, null))
+    assert.isTrue(usable(true, 'part.part'))
+    assert.isFalse(usable(true, 'build.build'))
+    assert.isFalse(usable(false, null))
+  })
+
   test('a spec whose every reference was observed in its role is valid', () => {
     assert.isNull(refusal())
     assert.deepEqual(

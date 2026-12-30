@@ -557,6 +557,8 @@ const SEED_LIMITS: Record<keyof MatchFakeRecords | keyof CatalogueRecords, numbe
   categories: FIRST_PKS.catalogue,
   categoryParameters: FIRST_PKS.catalogue,
   templates: FIRST_PKS.catalogue,
+  // No create makes one.
+  selectionEntries: Infinity,
   companies: FIRST_PKS.record,
 }
 

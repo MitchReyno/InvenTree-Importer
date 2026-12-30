@@ -53,6 +53,7 @@ import {
   madeReceipt,
   requireCatalogueReads,
 } from './catalogue-reads.service.ts'
+import { requireParameterValueReads } from './parameter-value-reads.service.ts'
 import { decodeExecutablePlan } from '#/execution/media-plan.ts'
 import { requirePreparationMedia } from './media/media-preparation.service.ts'
 import { evidencePreview } from './media/media-preview.ts'
@@ -311,7 +312,6 @@ export async function retainedPreparation(
     }
   >()
   const catalogue = isEffectsPlan(plan) ? (plan.catalogue ?? []) : []
-  // TODO(#1613): a supplier another round made while this was preparing was never read.
   // The lot's own validation reads a manufacturer only a change names.
   const partDrafts = isEffectsPlan(plan)
     ? draftsOfParts(catalogue, plan.companies ?? [], plan.parts)
@@ -439,6 +439,11 @@ export async function retainedPreparation(
       { batchId: row.batch_id, commandId: row.prepare_command_id },
       catalogue,
       plan.companies ?? [],
+    )
+    await requireParameterValueReads(
+      client,
+      { batchId: row.batch_id, commandId: row.prepare_command_id },
+      plan.parts,
     )
   }
   if (

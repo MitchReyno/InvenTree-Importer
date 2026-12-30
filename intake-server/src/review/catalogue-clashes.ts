@@ -5,9 +5,7 @@ import {
   type CatalogueRef,
 } from '#/execution/effects/catalogue-plan.ts'
 import type { CompanyBinding } from '#/execution/effects/effects-plan.ts'
-
-/** Rows one list read takes, the transport's largest page. */
-export const CLASH_PAGE = 100
+import { LIST_PAGE } from './list-search.ts'
 
 type Catalogue = readonly CatalogueBinding[]
 
@@ -41,7 +39,7 @@ function siblings(
   parent: CatalogueRef | null,
   filter: { name: string } | { search: string },
 ): MatchListOperation | null {
-  const page = { limit: CLASH_PAGE, offset: 0 }
+  const page = { limit: LIST_PAGE, offset: 0 }
   if (!parent) {
     return { kind: 'list_top_categories', ...filter, ...page }
   }
@@ -56,7 +54,7 @@ function siblings(
  * something the draft names is itself new, so no such record can exist.
  */
 export function clashRead(catalogue: Catalogue, binding: RecordDraft): MatchListOperation | null {
-  const page = { limit: CLASH_PAGE, offset: 0 }
+  const page = { limit: LIST_PAGE, offset: 0 }
   if (!('kind' in binding)) {
     return { kind: 'list_companies', name: binding.spec.name, ...page }
   }
@@ -136,7 +134,7 @@ export function twinRead(
     return siblings(catalogue, binding.spec.parent, { search: binding.spec.name })
   }
   return binding.kind === 'manufacturer'
-    ? { kind: 'list_companies', search: binding.spec.name, limit: CLASH_PAGE, offset: 0 }
+    ? { kind: 'list_companies', search: binding.spec.name, limit: LIST_PAGE, offset: 0 }
     : null
 }
 

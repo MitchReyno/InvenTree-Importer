@@ -365,4 +365,16 @@ describe('mock-catalogue', () => {
       ['22 kΩ'],
     )
   })
+
+  test('the mock lists a category’s links with their templates, as a Research lookup reads them', async (t) => {
+    const { fixture } = await devMock(t)
+    const found = await fixture.matchReader.linkedTemplates('81')
+    assert.strictEqual(found.kind, 'found', JSON.stringify(found))
+    const rows = found.kind === 'found' ? found.rows : []
+    assert.isNotEmpty(rows)
+    assert.include(
+      rows.map(({ template }) => template.name),
+      'Resistance',
+    )
+  })
 })

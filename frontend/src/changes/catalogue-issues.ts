@@ -26,6 +26,7 @@ const PART_ISSUES: ReadonlySet<string> = new Set([
   'parameter_fill_no_longer_missing',
   'made_change_undone',
   'part_locked',
+  'part_parameter_repeated',
   'part_text_unsupported',
   'parameter_template_deleted',
   'parameter_value_refused',

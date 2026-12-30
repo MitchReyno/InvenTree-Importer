@@ -1,12 +1,16 @@
 import type { Pool } from 'pg'
 import { transaction } from '#/db/database.ts'
 import {
+  convertedValue,
   convertible,
+  pageOf,
   templateMissing,
   templateRow,
   type TemplateRow,
 } from './inventree-1.5.0-catalogue-fake.ts'
-import { partLocked, recordReply } from './inventree-1.5.0-records.ts'
+import { FIFTH_TABLES, partLocked, recordReply } from './inventree-1.5.0-records.ts'
+import { found } from './inventree-1.5.0-search.ts'
+import { matchRows } from './inventory-match-lists.ts'
 import {
   hasFields,
   missingPk,
@@ -34,7 +38,11 @@ const MAX_DATA_LENGTH = 500
  * `convert_physical_value` (InvenTree/conversion.py) converts; `Parameter.save` rewrites a checkbox's
  * value to `True` or `False`.
  */
-function storedValue(template: TemplateRow, data: unknown): string | null {
+function storedValue(
+  template: TemplateRow,
+  data: unknown,
+  choices = choicesOf(template),
+): string | null {
   if (!plainName(data, MAX_DATA_LENGTH)) {
     return null
   }
@@ -42,8 +50,8 @@ function storedValue(template: TemplateRow, data: unknown): string | null {
     return TRUE_WORDS.has(data.toLowerCase()) ? 'True' : 'False'
   }
   const taken =
-    template.choices !== ''
-      ? choicesOf(template).includes(data)
+    choices.length > 0
+      ? choices.includes(data)
       : template.units === '' || convertible(template.units, data)
   return taken ? data : null
 }
@@ -60,26 +68,169 @@ function choicesOf(template: TemplateRow) {
 }
 
 /**
+ * The values in use of the template's selection list, which 1.7.8 takes in place of its choices,
+ * even when there are none (`ParameterTemplate.get_choices`, `SelectionList.get_choices`,
+ * common/models.py).
+ */
+async function choicesInUse(client: Client, template: TemplateRow) {
+  if (template.selectionlist === null) {
+    return choicesOf(template)
+  }
+  const { rows } = await client.query(
+    'SELECT value FROM fake_selection_entry WHERE list = $1 AND active ORDER BY pk',
+    [template.selectionlist],
+  )
+  return rows.map(({ value }) => value as string)
+}
+
+/** A value as `data_numeric` keeps it (`Parameter.calculate_numeric_value`, common/models.py). */
+function numeric({ units }: TemplateRow, value: string) {
+  if (units !== '') {
+    const converted = convertedValue(units, value)
+    if (converted === null) {
+      throw new Error(`fake_unmodelled_conversion: ${value} to ${units}`)
+    }
+    return converted
+  }
+  return /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(value) ? Number(value) : null
+}
+
+/** `numeric_range` (InvenTree/conversion.py), whose ends count: conversion loses a little. */
+const nearly = (held: number, wanted: number) =>
+  held >= wanted - Math.abs(wanted) * 1e-9 && held <= wanted + Math.abs(wanted) * 1e-9
+
+const valuesOf = async (client: Client, template: string) =>
+  (await client.query('SELECT * FROM fake_listed_parameter WHERE template = $1', [template]))
+    .rows as { pk: string; model_type: string; model_id: string; data: string }[]
+
+/**
+ * Whether another record has a value its template takes once (`Parameter.validate_uniqueness`,
+ * common/models.py in 1.7.8): a number in the same `numeric_range` when the template has units, else
+ * the same text in any case, by the database's own capitals (`iexact`).
+ */
+async function taken(client: Client, template: TemplateRow, value: string, own?: string) {
+  if (template.unique_rule === 0) {
+    return false
+  }
+  const number = template.units === '' ? null : numeric(template, value)
+  const held = await valuesOf(client, template.pk)
+  const alike = await client.query<{ data: string }>(
+    'SELECT data FROM unnest($1::text[]) AS held (data) WHERE upper(data) = upper($2)',
+    [held.map(({ data }) => data), value],
+  )
+  const sameText = new Set(alike.rows.map(({ data }) => data))
+  return held.some(({ pk, model_type: model, data }) => {
+    const other = numeric(template, data)
+    const same = number === null ? sameText.has(data) : other !== null && nearly(other, number)
+    return pk !== own && (template.unique_rule === 2 || model === 'part') && same
+  })
+}
+
+/**
+ * A template's values on any record (`ParameterFilter` and `ParameterList.search_fields`,
+ * common/api.py in 1.7.8). The search also looks in the template's own name and units, and the
+ * list can't be filtered by value.
+ */
+export async function templateValues(turn: Turn): Promise<Answer> {
+  const { client, query } = turn
+  const template = await templateRow(client, query.get('template')!)
+  if (!template) {
+    return unmodelledAnswer('parameter_template_unseeded')
+  }
+  const rows = (await valuesOf(client, template.pk)).map((row) => ({
+    ...row,
+    template: template.pk,
+    name: template.name,
+    units: template.units,
+  }))
+  const matching = found(rows, ['data', 'name', 'units'], query.get('search')).sort((one, other) =>
+    String(one.data) < String(other.data) ? -1 : 1,
+  )
+  return pageOf(
+    turn,
+    await matchRows(client, '/api/parameter/', new URLSearchParams(), matching, FIFTH_TABLES),
+  )
+}
+
+/** How a Part list names the template whose value it filters by (`filter_parametric_data`). */
+export const PARAMETER_FILTER = /^parameter_([1-9]\d*)$/
+
+/**
+ * The Parts with one value for a template (`filter_parameters_by_value`, common/filters.py in
+ * 1.7.8). It compares numbers whether or not the template has units, and other text in the same
+ * case. A checkbox isn't modelled.
+ */
+export async function partsByValue(turn: Turn): Promise<Answer> {
+  const { client, query } = turn
+  const [name, value] = [...query].find(([key]) => PARAMETER_FILTER.test(key))!
+  const pk = PARAMETER_FILTER.exec(name)![1]!
+  const template = await templateRow(client, pk)
+  if (!template || template.checkbox) {
+    return unmodelledAnswer('part_parameter_filter')
+  }
+  const number = numeric(template, value)
+  const parts = (await valuesOf(client, pk)).filter(({ model_type: model, data }) => {
+    const other = numeric(template, data)
+    const same = number === null || other === null ? data === value : nearly(other, number)
+    return model === 'part' && same
+  })
+  const { rows } = await client.query(
+    `SELECT * FROM ${FIFTH_TABLES.part} WHERE pk = ANY ($1::bigint[]) ORDER BY name, pk`,
+    [parts.map(({ model_id: part }) => part)],
+  )
+  return pageOf(turn, await matchRows(client, '/api/part/', query, rows, FIFTH_TABLES))
+}
+
+/**
+ * A selection list's entries (`SelectionEntryList`, common/api.py in 1.7.8), whose PK is `id`
+ * (`SelectionEntrySerializer`, common/serializers.py). A list nobody made has none.
+ */
+export async function selectionEntries(turn: Turn): Promise<Answer> {
+  const { client, pk: list, query } = turn
+  const { rows } = await client.query(
+    `SELECT * FROM fake_selection_entry
+     WHERE list = $1 AND active AND ($2::text IS NULL OR value = $2) ORDER BY pk`,
+    [list, query.get('value')],
+  )
+  return pageOf(
+    turn,
+    rows.map((row) => ({
+      id: Number(row.pk),
+      list: Number(row.list),
+      value: row.value,
+      label: row.value,
+      description: '',
+      active: row.active,
+    })),
+  )
+}
+
+/**
  * The value to store, or the refusal of one the template doesn't take. Only a value outside a template's
- * choices has a known reply, read from 1.5.0's source and not recorded: `Parameter.clean`
+ * choices, or one it takes once and has, has a known reply, read from 1.5.0's source and not recorded: `Parameter.clean`
  * (common/models.py), whose message `run_validation` (InvenTree/serializers.py) answers by field.
  */
 async function valueToStore(
   client: Client,
   template: string,
   data: unknown,
+  own?: string,
 ): Promise<{ stored: string } | { refusal: Answer }> {
   const row = await templateRow(client, template)
   if (!row) {
     return { refusal: unmodelledAnswer('parameter_template_unseeded') }
   }
-  const stored = storedValue(row, data)
+  const choices = await choicesInUse(client, row)
+  const stored = storedValue(row, data, choices)
   if (stored !== null) {
-    return { stored }
+    // `Parameter.clean` compares the value as sent, before a checkbox's is rewritten.
+    return (await taken(client, row, data as string, own))
+      ? { refusal: { status: 400, body: { data: ['Parameter value must be unique'] } } }
+      : { stored }
   }
   return {
     refusal:
-      row.choices !== '' && plainName(data, MAX_DATA_LENGTH)
+      choices.length > 0 && plainName(data, MAX_DATA_LENGTH)
         ? { status: 400, body: { data: ['Invalid choice for parameter value'] } }
         : unmodelledAnswer('parameter_value'),
   }
@@ -174,7 +325,7 @@ export async function patchParameter({ client, pk, body, fault }: Turn): Promise
   if (!hasFields(body, ['data'])) {
     return unmodelledAnswer('parameter_update_fields')
   }
-  const value = await valueToStore(client, String(held.template), body.data)
+  const value = await valueToStore(client, String(held.template), body.data, pk)
   if ('refusal' in value) {
     return value.refusal
   }
@@ -207,11 +358,15 @@ export async function parameterDetail({ client, pk, fault }: Turn): Promise<Answ
 }
 
 /** A value the template takes that isn't the one stored, or null when none is known. */
-function otherValue(template: TemplateRow, data: unknown) {
-  const candidates = [...choicesOf(template), 'edited', 'edited again', '1', '2', 'True', 'False']
-  return (
-    candidates.find((value) => value !== data && storedValue(template, value) === value) ?? null
-  )
+async function otherValue(client: Client, template: TemplateRow, pk: string, data: unknown) {
+  const choices = await choicesInUse(client, template)
+  for (const value of [...choices, 'edited', 'edited again', '1', '2', 'True', 'False']) {
+    const stored = storedValue(template, value, choices) === value
+    if (value !== data && stored && !(await taken(client, template, value, pk))) {
+      return value
+    }
+  }
+  return null
 }
 
 /**
@@ -221,7 +376,7 @@ function otherValue(template: TemplateRow, data: unknown) {
 async function changeParameter(client: Client, pk: string): Promise<boolean> {
   const held = await parameterReply(client, pk)
   const template = held && (await templateRow(client, String(held.template)))
-  const value = template ? otherValue(template, held.data) : null
+  const value = template ? await otherValue(client, template, pk, held.data) : null
   if (value === null) {
     return false
   }

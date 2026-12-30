@@ -126,8 +126,10 @@ import {
   draftedValueIssues,
   existingTemplateIssues,
   partTextIssues,
+  repeatedParameterIssues,
   type ReadTemplate,
 } from './new-record-issues.ts'
+import { observeParameterValues } from './parameter-value-reads.service.ts'
 import { evidenceWithinBounds, materializeWithMedia } from './media/media-material.service.ts'
 import {
   commandScope,
@@ -338,6 +340,7 @@ async function observePreparation(
       const observation = context.capture.snapshot.observations.find(
         (item) => item.id === reference.observation_id,
       )!
+      // TODO(#1633): the last read a Part cites replaces another's, so only it is compared.
       requests.set(`${reference.model}:${reference.pk}`, {
         model: reference.model,
         pk: reference.pk,
@@ -454,10 +457,10 @@ async function observePreparation(
       }),
     )
   }
-  return [
-    ...issues,
+  issues.push(
     ...existingTemplateIssues(context.material, context.parts, context.catalogue, templates),
-  ]
+  )
+  return { issues, templates }
 }
 
 /**
@@ -602,6 +605,12 @@ export async function prepareSelection(
             { companies, refused: refusedSuppliers },
           ),
           ...partTextIssues(selected.material, parts, selected.capture.snapshot),
+          ...repeatedParameterIssues(
+            selected.material,
+            parts,
+            catalogue,
+            selected.capture.snapshot,
+          ),
           ...batchRecordTextIssues(selected.material, companies),
           ...draftedValueIssues(selected.material, parts, catalogue),
         ]
@@ -719,7 +728,18 @@ export async function prepareSelection(
       ...staffTemplateIssues(retained.material, retained.parts, retained.catalogue, readIssues),
     )
   }
-  readIssues.push(...(await observePreparation(pool, read, retained, deadline)))
+  const observed = await observePreparation(pool, read, retained, deadline)
+  readIssues.push(
+    ...observed.issues,
+    ...(await observeParameterValues(
+      pool,
+      match.reader,
+      { batchId, commandId: retained.commandId },
+      retained,
+      observed.templates,
+      deadline,
+    )),
+  )
   readIssues.push(
     ...(await observePartTransfers(
       pool,
@@ -873,6 +893,8 @@ export async function prepareSelection(
     if (!issues.length && isEffectsBinding(binding)) {
       const records = {
         ...(await knownRecordBindings(client, capture.source, material, retained.parts, claims)),
+        // Those the reads were made for: approval refuses a plan whose drafts a round made since.
+        companies: retained.companies,
         catalogue: retained.catalogue,
       }
       if (order && orderReading) {

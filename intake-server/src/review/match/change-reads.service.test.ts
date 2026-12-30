@@ -9,7 +9,13 @@ import { readChangeFacts, type ChangeReads } from './change-reads.service.ts'
 useSystemClock()
 
 const FAILED = { kind: 'unavailable', reason: 'status' } as const
-const RULES: TemplateValues = { checkbox: false, choices: [], units: null, selectionList: false }
+const RULES: TemplateValues = {
+  checkbox: false,
+  choices: [],
+  units: null,
+  selectionList: null,
+  unique: 'none',
+}
 
 interface Held {
   parameters?: { pk: string; template: string; data: string }[]

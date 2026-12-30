@@ -20,6 +20,8 @@ export interface QueryRule {
   must?: Checks
   may?: Checks
   some?: string[]
+  /** A filter whose name holds a PK, which the query must have once. */
+  keyed?: { name: RegExp; value: Check }
 }
 
 export interface FrontDoorRow {
@@ -62,11 +64,17 @@ export function filtered(must: Checks, filters: Checks): QueryRule {
 }
 
 /** Whether a query is one the rule describes. */
-export function queryTaken({ must = {}, may = {}, some }: QueryRule, query: URLSearchParams) {
-  const names = [...query.keys()]
+export function queryTaken(
+  { must = {}, may = {}, some, keyed }: QueryRule,
+  query: URLSearchParams,
+) {
+  const every = [...query.keys()]
+  const isKeyed = (name: string) => keyed?.name.test(name) === true && keyed.value(query.get(name)!)
+  const names = every.filter((name) => !isKeyed(name))
   const known: Checks = { ...must, ...may }
   return (
     new Set(names).size === names.length &&
+    every.length - names.length === (keyed ? 1 : 0) &&
     names.every((name) => Object.hasOwn(known, name) && known[name]!(query.get(name)!)) &&
     Object.keys(must).every((name) => query.has(name)) &&
     (!some || some.some((name) => query.has(name)))

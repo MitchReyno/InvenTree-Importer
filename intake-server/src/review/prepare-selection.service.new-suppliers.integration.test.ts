@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import { assert, describe, test, type TestContext } from 'vitest'
 import type { BatchRecordDto, CapturePartSpecDto } from '@invimport/contracts'
+import type { MatchReader } from '#/inventory/match-reads.ts'
 import { snapshotOf } from '#test/support/batch-routes.ts'
-import { catalogueBatch } from '#test/support/catalogue-batch.ts'
+import { catalogueBatch, COMPONENTS } from '#test/support/catalogue-batch.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { existingPartBatch, PART_144 } from '#test/support/existing-part-batch.ts'
 import { supplierSettings } from '#test/support/new-supplier.ts'
@@ -10,8 +11,11 @@ import { supplierSettings } from '#test/support/new-supplier.ts'
 useSystemClock()
 
 /** A batch with one new supplier, named by both its new Parts, and by its settings no longer. */
-async function suppliedBatch(t: TestContext) {
-  const batch = await catalogueBatch(t)
+async function suppliedBatch(
+  t: TestContext,
+  wrapMatchReader?: (reader: MatchReader) => MatchReader,
+) {
+  const batch = await catalogueBatch(t, 'fifth', false, wrapMatchReader)
   const { capture, edit } = batch
   const rockby = { draft_id: randomUUID(), name: 'Rockby' }
   await edit(supplierSettings([rockby]))
@@ -172,6 +176,50 @@ describe('a new supplier through review, preparation and apply', () => {
     )
     await edit(supplierSettings([rockby]))
     await prepared([capture.b.id])
+  })
+
+  test('one a round makes while another prepares leaves that preparation stale, not broken', async (t) => {
+    let afterLists = async () => {}
+    const batch = await suppliedBatch(
+      t,
+      (reader) =>
+        ({
+          ...reader,
+          list: async (...asked: Parameters<MatchReader['list']>) => {
+            const result = await reader.list(...asked)
+            await afterLists()
+            return result
+          },
+        }) as MatchReader,
+    )
+    const { capture, addLotIn, supply, prepared, applied, approve, tree } = batch
+    // Its category is InvenTree's, so the supplier is all the two rounds share.
+    const other = await addLotIn(String(COMPONENTS))
+    await supply(capture.batch.lots.find(({ id }) => id === other)!.part_subject_id!, 'R-3')
+    const first = await prepared()
+    let looked = 0
+    afterLists = async () => {
+      looked += 1
+      if (looked === 1) {
+        await applied(first)
+      }
+    }
+    const crossed = await prepared([other])
+    assert.isAtLeast(looked, 1)
+    assert.include(
+      crossed.supported_effects!.map(({ kind }) => kind),
+      'create_company',
+    )
+    assert.isTrue((await tree(crossed)).complete)
+    const refused = await approve(crossed)
+    assert.deepEqual([refused.status, refused.value.code], [409, 'stale_preparation'])
+
+    const again = await prepared([other])
+    assert.notInclude(
+      again.supported_effects!.map(({ kind }) => kind),
+      'create_company',
+    )
+    await applied(again)
   })
 
   test('one deleted from InvenTree since blocks the lots that need it, by name', async (t) => {
