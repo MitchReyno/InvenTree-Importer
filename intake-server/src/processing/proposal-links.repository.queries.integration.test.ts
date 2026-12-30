@@ -74,7 +74,7 @@ const setVersion = ({ pool, lot }: Linked, version: number) =>
 describe('what rests on a proposal', () => {
   test('is found at any depth, but not at or past a stale one', async (t) => {
     const linked = await linkedProposals(t)
-    const { publish, batch, ids } = linked
+    const { publish, ids } = linked
     const root = await publish()
     const middle = await publish({ relied: [aProposal(root)] })
     const last = await publish({ relied: [aProposal(middle)] })
@@ -84,7 +84,7 @@ describe('what rests on a proposal', () => {
     await linked.markStale(stale)
 
     assert.deepEqual(
-      await ids((client) => selectProposalsBuiltOn(client, batch, [root])),
+      await ids((client) => selectProposalsBuiltOn(client, [root])),
       sorted(root, middle, last),
     )
     // One level, which the cascade repeats.
@@ -94,13 +94,13 @@ describe('what rests on a proposal', () => {
   })
 
   test('a cycle ends', async (t) => {
-    const { publish, batch, ids } = await linkedProposals(t)
+    const { publish, ids } = await linkedProposals(t)
     const first = randomUUID()
     const second = await publish({ relied: [aProposal(first)] })
     await publish({ id: first, relied: [aProposal(second)] })
 
     assert.deepEqual(
-      await ids((client) => selectProposalsBuiltOn(client, batch, [first])),
+      await ids((client) => selectProposalsBuiltOn(client, [first])),
       sorted(first, second),
     )
   })

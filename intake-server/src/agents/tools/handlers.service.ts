@@ -479,7 +479,6 @@ async function refuseRelyingOnRetired(
   const earlier = new Set(
     await builtOn(
       client,
-      principal.batchId,
       await earlierIdentities(client, principal.batchId, proposal.subject_id, proposalId),
     ),
   )

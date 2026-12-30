@@ -276,14 +276,14 @@ async function retireEarlierIdentities(
 }
 
 /**
- * Every current proposal of the batch that rests on the identities given, at any depth through
+ * Every current proposal that rests on the identities given, at any depth through
  * `proposal` sources, the identities included: what retiring them makes stale.
  */
-export async function builtOn(client: PoolClient, batchId: string, ids: readonly string[]) {
+export async function builtOn(client: PoolClient, ids: readonly string[]) {
   if (!ids.length) {
     return []
   }
-  const rows = await selectProposalsBuiltOn(client, batchId, ids)
+  const rows = await selectProposalsBuiltOn(client, ids)
   return rows.rows.map((row) => row.id)
 }
 

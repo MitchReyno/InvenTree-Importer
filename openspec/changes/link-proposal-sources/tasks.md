@@ -77,19 +77,19 @@ Branch names follow the repository convention, or the branch a hosted session is
 
 - Risks and decisions: unit fakes that match queries by their SQL text ([design.md](design.md#verification-strategy)).
 
-- [ ] 2.1 List the queries again on current `main`, with the relations and stale rule of each.
+- [x] 2.1 List the queries again on current `main`, with the relations and stale rule of each.
 
-- [ ] 2.2 Add the missing characterization cases and run them on the old SQL.
+- [x] 2.2 Add the missing characterization cases and run them on the old SQL.
 
-- [ ] 2.3 Add the two walks and move the six queries that walk.
+- [x] 2.3 Add the two walks and move the six queries that walk.
 
-- [ ] 2.4 Move the queries that match one source kind.
+- [x] 2.4 Move the queries that match one source kind.
 
-- [ ] 2.5 Remove the replaced SQL and the agreement test, and confirm the search finds nothing.
+- [x] 2.5 Remove the replaced SQL and the agreement test, and confirm the search finds nothing.
 
-- [ ] 2.6 Compare the plans of `failingSql` and `selectProposalsBuiltOn` before and after on a batch of 33 lots.
+- [x] 2.6 Compare the plans of `failingSql` and `selectProposalsBuiltOn` before and after on a batch of 33 lots.
 
-- [ ] 2.7 Run the owning checks.
+- [x] 2.7 Run the owning checks.
 
 ## 3. Sync specs and archive
 
