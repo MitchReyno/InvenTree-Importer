@@ -71,17 +71,17 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Verification: as task 1.
 
-- Risks and decisions: none beyond the design's.
+- Risks and decisions: this uses migration 0118. Check the number and the pack digests again before merging.
 
-- [ ] 2.1 Confirm what InvenTree's link and template lists answer, from the 1.7.8 recordings.
+- [x] 2.1 Confirm what InvenTree's link and template lists answer, from the 1.7.8 recordings.
 
-- [ ] 2.2 RED: add the cases above and see them fail.
+- [x] 2.2 RED: add the cases above and see them fail.
 
-- [ ] 2.3 GREEN: add both kinds, the paired save, the lower limit and the instructions.
+- [x] 2.3 GREEN: add both kinds, the paired save, the lower limit and the instructions.
 
-- [ ] 2.4 Add both kinds to the sequence test and run it.
+- [x] 2.4 Add both kinds to the sequence test and run it.
 
-- [ ] 2.5 Update the documents and run the checks.
+- [x] 2.5 Update the documents and run the checks.
 
 ## 3. Sync specs and archive
 
@@ -93,10 +93,10 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Verification: `pnpm openspec:overlap --change research-finds-companies-and-templates`, strict validation, no unchecked box in the PR head's `tasks.md`, then post-merge checkout cleanup after PR-Z merges into `main`.
 
-- [ ] 3.1 Reconcile `tasks.md` so every box outside this task is checked (check already-done lines in this PR; never check undone work).
+- [x] 3.1 Reconcile `tasks.md` so every box outside this task is checked (check already-done lines in this PR; never check undone work).
 
-- [ ] 3.2 Run `pnpm openspec:overlap --change research-finds-companies-and-templates`, then sync the delta specs into the main specs.
+- [x] 3.2 Run `pnpm openspec:overlap --change research-finds-companies-and-templates`, then sync the delta specs into the main specs.
 
-- [ ] 3.3 Record final open items in `notes.md`, archive the change and repair active links to its new path.
+- [x] 3.3 Record final open items in `notes.md`, archive the change and repair active links to its new path.
 
 After PR-Z merges into `main`, read and follow `openspec/schemas/bench-intake/guides/archive.md#post-merge-checkout-cleanup` to remove this change's safe worktrees and local branches and report any unsafe or ambiguous checkout. Do not add a checkbox for this removal; the change is fully archived only once every belonging checkout is removed or the user says to leave it.

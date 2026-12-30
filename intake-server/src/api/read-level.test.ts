@@ -113,8 +113,8 @@ describe('read-level', () => {
         { change_kinds: ['match_hold', 'identity'] },
       ],
     }
-    assert.deepEqual(forReadLevel(at('23'), changed), changed)
-    assert.deepEqual(forReadLevel(at('22'), changed) as unknown, {
+    assert.deepEqual(forReadLevel(at('24'), changed), changed)
+    assert.deepEqual(forReadLevel(at('23'), changed) as unknown, {
       lots: [matchLot],
       questions: [retained],
       entries: [asked, { answer }, {}, {}, { change_kinds: ['match_hold', 'identity'] }],

@@ -57,12 +57,45 @@ describe('vocabulary', () => {
       structural,
     })
     const entries = catalogueVocabulary(
-      [read(20, '1', false), read(21, '2', false), read(22, '2', true), read(23, '3', true)],
+      [
+        read(20, '1', false),
+        read(21, '2', false),
+        read(22, '2', true),
+        read(23, '3', true),
+        read(24, '4', true),
+        read(25, '4', false),
+      ],
       context,
     )
     assert.deepEqual(
       entries.map((entry) => [entry.reference.pk, entry.path]),
-      [['1', 'ICs/Memory 1']],
+      [
+        ['1', 'ICs/Memory 1'],
+        ['4', 'ICs/Memory 4'],
+      ],
+    )
+  })
+
+  test('a template no Part can use is left out, and so is a read from when none could', () => {
+    const read = (id: number, pk: string, enabled: boolean): CaptureObservationDto => ({
+      ...observation(id, 'parameter_template', `Template ${pk}`),
+      pk,
+      mapping: { kind: 'parameter_template', model_type: null, enabled },
+    })
+    const entries = catalogueVocabulary(
+      [
+        read(30, '1', true),
+        read(31, '2', true),
+        read(32, '2', false),
+        read(33, '3', false),
+        read(34, '4', false),
+        read(35, '4', true),
+      ],
+      context,
+    )
+    assert.deepEqual(
+      entries.map(({ reference }) => reference.observation_id),
+      [observation(30, 'category', '').id, observation(35, 'category', '').id],
     )
   })
 })

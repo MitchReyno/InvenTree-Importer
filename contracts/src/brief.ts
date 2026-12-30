@@ -551,13 +551,18 @@ export const VOCABULARY_PAGE_MAX_ENTRIES = 50
 /** The longest `read_vocabulary` search, matched against labels regardless of case. */
 export const VOCABULARY_SEARCH_MAX_CHARACTERS = 100
 
-/** The kinds `read_vocabulary` also looks up in InvenTree; of the rest it has the batch's own. */
-export const CATALOGUE_LOOKUP_KINDS = ['category', 'company'] as const satisfies readonly Static<
-  typeof VocabularyKind
->[]
+/** The kinds a `read_vocabulary` search also looks for in InvenTree. Links are listed by category. */
+export const CATALOGUE_SEARCH_KINDS = [
+  'category',
+  'parameter_template',
+  'company',
+] as const satisfies readonly Static<typeof VocabularyKind>[]
 
 /** The most InvenTree records one `read_vocabulary` search returns. */
 export const CATALOGUE_LOOKUP_MAX_RESULTS = 25
+
+/** The most template links one category's listing returns; InvenTree is asked for no more. */
+export const CATALOGUE_LINKS_MAX_RESULTS = 100
 
 const foundRecord = {
   pk: PositivePk,
@@ -566,11 +571,21 @@ const foundRecord = {
   reference: Type.Optional(BriefVocabularyEntry.properties.reference),
 }
 
-const searchedKind = <K extends VocabularyKindDto, R extends TSchema>(kind: K, result: R) =>
+const templateFacts = {
+  units: Type.Optional(Type.String({ minLength: 1, maxLength: 256 })),
+  /** InvenTree has it disabled or for another model, so a Part's parameter can't use it. */
+  unusable: Type.Optional(Type.Literal(true)),
+}
+
+const searchedKind = <K extends VocabularyKindDto, R extends TSchema>(
+  kind: K,
+  result: R,
+  maxItems = CATALOGUE_LOOKUP_MAX_RESULTS,
+) =>
   object({
     state: Type.Literal('searched'),
     kind: Type.Literal(kind),
-    results: Type.Array(result, { maxItems: CATALOGUE_LOOKUP_MAX_RESULTS }),
+    results: Type.Array(result, { maxItems }),
     /** At least how many match in InvenTree; more than `results` holds means the list is partial. */
     total: Type.Integer({ minimum: 0 }),
   })
@@ -594,6 +609,20 @@ export const CatalogueLookup = Type.Union([
       not_manufacturer: Type.Optional(Type.Literal(true)),
     }),
   ),
+  searchedKind('parameter_template', object({ ...foundRecord, ...templateFacts })),
+  searchedKind(
+    'category_parameter',
+    object({
+      /** The link's own ID, and its template's name. */
+      ...foundRecord,
+      ...templateFacts,
+      template: PositivePk,
+      template_reference: Type.Optional(BriefVocabularyEntry.properties.reference),
+      /** The link is to a category above, so a parameter cites the template alone. */
+      inherited: Type.Optional(Type.Literal(true)),
+    }),
+    CATALOGUE_LINKS_MAX_RESULTS,
+  ),
   object({
     state: Type.Literal('not_searched'),
     reason: Type.Union([Type.Literal('unavailable'), Type.Literal('limit_reached')]),
@@ -603,14 +632,16 @@ export const CatalogueLookup = Type.Union([
 /**
  * `read_vocabulary`: the batch's catalogue records, optionally of one kind and matching a search,
  * a page at a time. A page token continues the same kind and search. The first page of a search for
- * a kind of `CATALOGUE_LOOKUP_KINDS` also searches InvenTree, and `pk`, sent with its kind alone,
- * reads that one record into the batch.
+ * a kind of `CATALOGUE_SEARCH_KINDS` also searches InvenTree, and `pk`, sent with its kind alone,
+ * reads that one record into the batch, a link with its template. `category`, sent with the kind
+ * `category_parameter` alone, lists the templates InvenTree links to it.
  */
 export const SessionReadVocabularyArgs = object({
   kind: Type.Optional(VocabularyKind),
   search: Type.Optional(Type.String({ minLength: 1, maxLength: VOCABULARY_SEARCH_MAX_CHARACTERS })),
   page_token: Type.Optional(BriefPageToken),
   pk: Type.Optional(PositivePk),
+  category: Type.Optional(PositivePk),
 })
 
 export const briefSchemas = {
@@ -640,6 +671,6 @@ export type SessionReadGuideArgsDto = Static<typeof SessionReadGuideArgs>
 export type SessionReadVocabularyArgsDto = Static<typeof SessionReadVocabularyArgs>
 export type BriefVocabularyEntryDto = Static<typeof BriefVocabularyEntry>
 export type CatalogueLookupDto = Static<typeof CatalogueLookup>
-export type CatalogueLookupKindDto = (typeof CATALOGUE_LOOKUP_KINDS)[number]
+export type CatalogueSearchKindDto = (typeof CATALOGUE_SEARCH_KINDS)[number]
 export type VocabularyKindDto = Static<typeof VocabularyKind>
 export type SessionReadBriefBatchArgsDto = Static<typeof SessionReadBriefBatchArgs>

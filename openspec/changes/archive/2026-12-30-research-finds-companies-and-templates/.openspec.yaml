@@ -5,11 +5,17 @@ x-planning:
   type: Fix
   priority: Medium
   size: M
-  decision: In progress
+  decision: Done
   prerequisites: []
   conditions: None.
   intent: Research sees only the companies, parameter templates and category links
     a batch has already read, so in a new batch it proposes ones InvenTree has as
     new. Let it search InvenTree for them and read a chosen one into the batch, as
     it does for categories.
-  evidence: "Known issue #1545, left open by BI-087 (#1407, #1523)."
+  evidence: "Known issue #1545, left open by BI-087 (#1407, #1523). Companies
+    merged in #1607 and templates in #1621."
+  delivery:
+    mergedImplementation: "#1621"
+    acceptance: "Every CI tier passed on both pull requests. Tests run the new
+      reads on replies recorded from InvenTree 1.7.8. No Research session was
+      run live."

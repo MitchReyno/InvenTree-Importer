@@ -660,6 +660,7 @@ Checked at `6648a6699`, 186 commits after the plan's own check. Read from the co
   - The sequence test gains an operator's stated identity, evidence removal and restore, same-item marks, Check again and an unavailable Match. It checks that each hold had its cause, and that the slot scan and the claim agree. A retired lot stays out of it: retirement ends the membership, which the group turn tests cover.
   - Not a defect: an output published after Match's item but before the session reads it is stale at once, because it was worked out under the earlier outcome. The item says to acknowledge it before publishing. This was so before the change.
   - Left for follow-up, pre-existing: a search that settles while its batch is archived tells the lot's sessions nothing, so the lot waits after a restore until Check again (#1650). Reproduced.
+- **2026-12-30T15:40+11:00, migrations 0120 and 0121, read level 24.** `main` took 0118 and 0119, and #1618 holds 0117 and read level 23. `main`'s 0118 also changes Research's packs, so their digests were read again from a database with both applied. Check the numbers again before merging.
 
 ## Open items
 

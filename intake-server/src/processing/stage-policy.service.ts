@@ -6,8 +6,8 @@ import { selectBatchInput, selectLeadInput } from './attempts/attempts.repositor
 
 /**
  * Each stage pack's digest by profile, as migrations `0039`, `0044`, `0086`, `0090`, `0096`,
- * `0103`, `0109`, `0110`, `0112`, `0116` and `0118` store them. An input seals its stage's, and the claim
- * checks the stored pack against it.
+ * `0103`, `0109`, `0110`, `0112`, `0116`, `0118` and `0121` store them. An input seals its stage's, and
+ * the claim checks the stored pack against it.
  */
 export const stagePacks: Record<SessionProfileId, Record<BriefStageDto, string>> = {
   'synthetic-session/1': {
@@ -17,19 +17,19 @@ export const stagePacks: Record<SessionProfileId, Record<BriefStageDto, string>>
   },
   'shared-vm-agent/4': {
     examine: 'd5eb73860d4f151506fcc7b54cfedb46a5ee35e30afb780a5ae376cb76485b22',
-    research: '68b364b73582ce8b31177779f4ff5fcad49c557d2f374629d50e662d8a0a51ae',
+    research: 'c65df830bf982cf4e1ebad01c4db9a789c886a358fd6f511a9b8d3b6f4a1961f',
     images: '5b93f4e1c0735a450c2c821a8cc9a7b5ea7ca4936651dc259ea95ea3d2ba9efd',
   },
   'native-agent/3': {
     examine: 'ee633c15fbf97e22eacad1b042547d400908ce7e744f9f4e67d1c55808963458',
-    research: '64d87eb4ae25301017594453bdf572f5ada1d158325f4225b38b2c881ed51d33',
+    research: '486519dd48bbf32bae3f0b1b8ff4669a19dc6a2efdf60c00a10611886206325c',
     images: '5b93f4e1c0735a450c2c821a8cc9a7b5ea7ca4936651dc259ea95ea3d2ba9efd',
   },
 }
 
 /**
  * Each stage guide's digest by profile: the SHA-256 of the canonical ordered list of its sections'
- * names, titles and text digests. The guide table (migrations `0044`, `0079`, `0086`, `0109` and `0116`) holds only each
+ * names, titles and text digests. The guide table (migrations `0044`, `0079`, `0086`, `0109`, `0116` and `0118`) holds only each
  * section's own digest; this is what pins the whole guide. `read_guide` serves a
  * guide only while its stored sections still give this digest, so a section added, removed or
  * reordered after the profile was sealed is refused, not served.
@@ -42,12 +42,12 @@ export const stageGuides: Record<SessionProfileId, Record<BriefStageDto, string>
   },
   'shared-vm-agent/4': {
     examine: 'eb4cfb51c5954111e9fb865f789e00b4d375f834ce85785bedf385ee584cc957',
-    research: '3b1c205ebaa78645deb1c070c731ad1cf01f9393ba9aeac8ccc0415bec751a74',
+    research: '3f7655584fc15388b587d92034557b006db5883f140e338f08668a46716792df',
     images: 'b41231f10a0f1b358d27f26746a46ce6aab0ee37a466c0ce8e82ced8446d6031',
   },
   'native-agent/3': {
     examine: 'eb4cfb51c5954111e9fb865f789e00b4d375f834ce85785bedf385ee584cc957',
-    research: 'bc80e64168c7a18c9f02ce277e2bf45644a8d72d22af7d95c51120d110d9bbfe',
+    research: 'f7295a63298e954182bb2ff0c1d5395ec02b6cdb76836eb063fa5b5ebc914d6c',
     images: 'b41231f10a0f1b358d27f26746a46ce6aab0ee37a466c0ce8e82ced8446d6031',
   },
 }
