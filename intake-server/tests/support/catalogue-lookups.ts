@@ -2,7 +2,7 @@ import { catalogueLookupServer } from '#/agents/catalogue-lookup/serve.service.t
 import { lookupReaders } from '#/agents/catalogue-lookup/readers.service.ts'
 import type { ListOperation, MatchListOperation, ReadOperation } from '#/inventory/transport.ts'
 import { COMPANY_SEARCHED } from '#test/fixtures/inventree-1.5.0-catalogue-fake.ts'
-import { found } from '#test/fixtures/inventree-1.5.0-search.ts'
+import { byName, found } from '#test/fixtures/inventree-1.5.0-search.ts'
 import type { Batch } from './lot-pipeline.ts'
 import { successorOf } from './stage-briefs.ts'
 import { result, tools } from './stage-outputs.ts'
@@ -11,15 +11,16 @@ import { snapshotOf } from './batch-routes.ts'
 
 /** Rows of `/api/part/category/`, as far as they are read (`category_list_for_parent.json`). */
 const TREE = [
-  { pk: 5, pathstring: 'ICs', structural: true },
-  { pk: 12, pathstring: 'ICs/Memory', structural: false },
-  { pk: 34, pathstring: 'Modules/Memory', structural: false },
-  { pk: 40, pathstring: 'Discretes/Diodes', structural: false },
+  { pk: 5, parent: null, pathstring: 'ICs', structural: true },
+  { pk: 12, parent: 5, pathstring: 'ICs/Memory', structural: false },
+  { pk: 33, parent: null, pathstring: 'Modules', structural: true },
+  { pk: 34, parent: 33, pathstring: 'Modules/Memory', structural: false },
+  { pk: 39, parent: null, pathstring: 'Discretes', structural: true },
+  { pk: 40, parent: 39, pathstring: 'Discretes/Diodes', structural: false },
 ].map((row) => ({
   ...row,
   name: row.pathstring.split('/').at(-1)!,
   description: '',
-  parent: null,
 }))
 
 /** `CategoryMixin.search_fields`, part/api.py. */
@@ -32,6 +33,61 @@ const COMPANIES = [
   { pk: 63, name: 'Rockby Electronics', is_manufacturer: false, is_supplier: true },
 ].map((row) => ({ ...row, description: '', website: '', tax_id: '', email: '' }))
 
+/** Rows of `/api/parameter/template/`, as far as they are read (`template_read.json`). */
+const TEMPLATES = [
+  { pk: 71, name: 'Terminal Count', units: '', model_type: null, enabled: true },
+  { pk: 72, name: 'Access Time', units: 'ns', model_type: 'part.part', enabled: true },
+  { pk: 73, name: 'Access Mode', units: '', model_type: null, enabled: false },
+  { pk: 74, name: 'Mounting Type', units: '', model_type: null, enabled: true },
+].map((row) => ({
+  ...row,
+  description: '',
+  checkbox: false,
+  choices: '',
+  selectionlist: null,
+  unique: 0,
+}))
+
+/** `TemplateFilter`'s view, `search_fields` in common/api.py. */
+const TEMPLATE_SEARCHED = ['name', 'description']
+
+/** Rows of `/api/part/category/parameters/` (`category_parameter_list.json`). */
+const LINKS = [
+  { pk: 81, category: 12, template: 71 },
+  { pk: 82, category: 5, template: 74 },
+  { pk: 83, category: 12, template: 73 },
+  { pk: 84, category: 40, template: 72 },
+]
+
+const linkRow = (link: (typeof LINKS)[number]) => ({
+  ...link,
+  template_detail: TEMPLATES.find(({ pk }) => pk === link.template)!,
+  default_value: '',
+})
+
+/**
+ * A category's links with those of the categories above it. A category InvenTree doesn't have
+ * isn't filtered by, so every link is listed (`fixtures/README.md`).
+ */
+function linksOf(category: string) {
+  const kept = new Set<number>()
+  let row = TREE.find(({ pk }) => String(pk) === category)
+  while (row) {
+    kept.add(row.pk)
+    const { parent } = row
+    row = TREE.find(({ pk }) => pk === parent)
+  }
+  return LINKS.filter((link) => kept.size === 0 || kept.has(link.category)).map(linkRow)
+}
+
+/** Each record's rows and InvenTree's name for it, by the kind of read. */
+const RECORDS: Partial<Record<ReadOperation['kind'], [readonly { pk: number }[], string]>> = {
+  get_category: [TREE, 'PartCategory'],
+  get_company: [COMPANIES, 'Company'],
+  get_parameter_template: [TEMPLATES, 'ParameterTemplate'],
+  get_category_parameter: [LINKS.map(linkRow), 'PartCategoryParameterTemplate'],
+}
+
 const json = (value: unknown, status = 200) =>
   new Response(JSON.stringify(value), {
     status,
@@ -42,7 +98,7 @@ const page = <Row>(found: readonly Row[], limit: number) =>
   json({ count: found.length, next: null, previous: null, results: found.slice(0, limit) })
 
 /**
- * InvenTree's category and company lists and details, searched as `inventree-1.5.0-search.ts` does.
+ * InvenTree's category, template, link and company lists and details, searched as `inventree-1.5.0-search.ts` does.
  * `pause` runs before each answer.
  */
 export function inventreeCatalogue(targetContextId: string) {
@@ -60,8 +116,7 @@ export function inventreeCatalogue(targetContextId: string) {
 
   const read = ({ kind, pk }: ReadOperation) =>
     answer(`${kind} ${pk}`, () => {
-      const [rows, model]: [readonly { pk: number }[], string] =
-        kind === 'get_company' ? [COMPANIES, 'Company'] : [TREE, 'PartCategory']
+      const [rows, model] = RECORDS[kind]!
       const row = rows.find((item) => String(item.pk) === pk)
       // `company_read_missing.json`; a category's differs only in the model's name.
       return row ? json(row) : json({ detail: `No ${model} matches the given query.` }, 404)
@@ -72,13 +127,26 @@ export function inventreeCatalogue(targetContextId: string) {
     list: ({ kind, search = '', limit }: ListOperation) =>
       answer(`${kind} ${search}`, () => page(found(TREE, CATEGORY_SEARCHED, search), limit)),
     matchList: (operation: MatchListOperation) => {
-      if (operation.kind !== 'list_companies') {
-        throw new Error(`unexpected ${operation.kind}`)
+      switch (operation.kind) {
+        case 'list_companies': {
+          const { kind, search = '', limit } = operation
+          return answer(`${kind} ${search}`, () =>
+            page(found(COMPANIES, COMPANY_SEARCHED, search).sort(byName), limit),
+          )
+        }
+        case 'search_parameter_templates': {
+          const { kind, search, limit } = operation
+          return answer(`${kind} ${search}`, () =>
+            page(found(TEMPLATES, TEMPLATE_SEARCHED, search).sort(byName), limit),
+          )
+        }
+        case 'list_category_parameters': {
+          const { kind, category } = operation
+          return answer(`${kind} ${category}`, () => page(linksOf(category), 100))
+        }
+        default:
+          throw new Error(`unexpected ${operation.kind}`)
       }
-      const { kind, search = '', limit } = operation
-      return answer(`${kind} ${search}`, () =>
-        page(found(COMPANIES, COMPANY_SEARCHED, search), limit),
-      )
     },
     read,
   })

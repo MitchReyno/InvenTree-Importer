@@ -174,17 +174,19 @@ function matches(
  * A page of `read_vocabulary`: the catalogue records among a batch's observations, optionally of one kind and
  * whose labels contain a search regardless of case, `VOCABULARY_PAGE_SIZE` to a page. A token
  * continues only the list it came from: once the matching records change, it is refused as
- * stale and the session reads again from the first page.
+ * stale and the session reads again from the first page. `leaveOut` is for a list that
+ * then fits one page.
  */
 export function vocabularyPage(
   observations: readonly CaptureObservationDto[],
   targetContextId: string,
   input: SessionReadVocabularyArgsDto,
+  leaveOut: (entry: BriefVocabularyEntryDto) => boolean = () => false,
 ) {
   const cursor = continuedCursor(input)
   const search = searchPattern(input.search)
-  const found = catalogueVocabulary(observations, targetContextId).filter((entry) =>
-    matches(entry, input.kind, search),
+  const found = catalogueVocabulary(observations, targetContextId).filter(
+    (entry) => matches(entry, input.kind, search) && !leaveOut(entry),
   )
   const list = listDigest(found)
   if (cursor && cursor.list !== list) {

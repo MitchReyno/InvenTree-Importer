@@ -220,7 +220,8 @@ describe('new-record-issues', () => {
       checkbox: false,
       choices: ['Commercial', 'Industrial'],
       units: null,
-      selectionList: false,
+      selectionList: null,
+      unique: 'none',
     }
     const said = (pk: string, records: CatalogueRecords, read: Partial<ReadTemplate> = {}) => {
       const templates = new Map([[pk, { label: 'Range', values: rules, ...read }]])
