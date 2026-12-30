@@ -82,7 +82,10 @@ With Auto tags on, Research suggests tags for each new Part and the operator add
 
 - **2026-12-30T20:17+11:00, archive review on fd57b1b2d, that commit alone (Codex):** 1 blocking, in the test again: Examine's identity cited an observation set the sealed lot did not have. Each of these findings was a brief that disagreed with its sealed input, because the test built the two apart. Both now come from one Capture read, with the brief's scope from `briefScope` and the Auto note from the batch's saved settings.
 
+- **2026-12-30T20:27+11:00, archive review on e9679149a, that commit alone (Codex):** the briefs now agree with their sealed input. 2 marked blocking, both pre-existing in tests this change didn't touch, and in the synthetic turn's test only. Filed as #1692 instead of widening this PR.
+
 ## Open items
 
 - \#1680, pre-existing: an accepted Part name reads as the operator's once the Research that gave it is stale.
 - \#1682, pre-existing: an accepted value, tags now included, reads as the operator's after Research is started fresh.
+- \#1692, pre-existing: two synthetic turn tests use input the server never gives.

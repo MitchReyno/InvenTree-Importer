@@ -257,6 +257,7 @@ describe('synthetic-turn', () => {
       }
     })
 
+    // TODO(#1692): the server seals no input with neither a note nor a photo.
     test('a lot with no note publishes nothing', async () => {
       const { call, names } = tools()
 
@@ -939,6 +940,7 @@ describe('synthetic-turn', () => {
       })
     })
 
+    // TODO(#1692): a real brief gives the quantity, so `stale` is retried once first.
     test('a lot now held, or gone since the read, is passed over; other refusals fail', async () => {
       const refuse = (error: string, scope: SyntheticResult) => {
         let published = false
