@@ -59,6 +59,7 @@ describe('imports.service', () => {
     assert.lengthOf((await work(testId('7', 9))).work, 0)
     assert.lengthOf((await work(BATCH)).work, 1)
   })
+
   test('a run whose preparation can’t be read is left out, and the list says it is partial', async (t) => {
     captureLogs(t)
     const { tables, work } = header('running')

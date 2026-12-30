@@ -75,3 +75,11 @@ The other matches run, settle, recover or approve rounds, or are the enum's own 
   - **What is left was checked for the same question:** `git grep -nE "wanted_by|stepAskers|clearedInRecords|confirmations\("` finds nothing in the three packages. `linesNeeding` gives every lot that could need a step, so it can only ask too long. A by-hand link reads the step's inputs, its stock item, the create it depends on, or its round's one order.
   - **Contract:** `needs_nobody` is read by `roundNeed` and by Added's advice, and `round_need` by the header and Batches. Both are new to an older tab, so read level 30 stays.
   - **The seeded test's drain stopped on an excluded lot.** With fewer event kinds its seeds excluded a lot while a drained round was sent, and the test took lots back in only once, before draining. The app was right to refuse the lot. The test now includes lots again on every pass.
+
+- **2026-12-31, review round 5 (`608076cb1`, Codex `gpt-6.3-astra`), three blocking and two not.** It found the split clean. The three are one class: a page or count that works out a round's need its own way. The rule is that each reads `roundNeed`, or a field made from it. `grep -rnE "settled_complete|settled_incomplete|neverStarted|round_need"` over the header, attention, review, Batches and Changes code gave every such reader:
+  - Introduced, fixed: the header's "+N" left out a complete round that needs checking again (`openGroups`).
+  - Pre-existing, fixed: Added's count left out a round nobody queued. The attention read now counts those in `to_queue`.
+  - Pre-existing, fixed: an archived batch dropped a by-hand step's advice, so its link fell back to Records (`wayOnNow`).
+  - Pre-existing, found by the search and fixed: the header left a complete round that needs checking out of every page but its own batch's (`imports.service.ts`).
+  - Not blocking, fixed: the header fixture gave a done Inventory step to a round that needs somebody, and the design said an older tab shows a round as before.
+  - The other matches describe a round's own state, not what it needs: Added's titles in `RoundOutcome.tsx`, the runner, dispatch and run commands. `FAILED_RUN_STATES` only splits the rounds `needsSomebody` found into failed and uncertain. `batchState.tsx` reads `round_need`.

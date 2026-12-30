@@ -10189,6 +10189,7 @@ export interface components {
                 ready: number;
                 failed: number;
                 uncertain: number;
+                to_queue?: number;
                 runs: number;
             };
             items: components["schemas"]["AttentionItem"][];

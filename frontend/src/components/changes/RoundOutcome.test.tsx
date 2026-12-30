@@ -852,20 +852,24 @@ test('a filled value kept as it is leads to Records, only while a lot of its rou
   expect(row()).toBe(keptWords)
 })
 
-test('a value whose parameter was deleted is entered in InvenTree, and leads only there', () => {
-  const fill = effect({
-    kind: 'parameter_fill',
-    label: 'Power',
-    conflict: 'parameter_missing',
-    inputs: { part: '144', data: '1 W' },
-  })
-  show(round({ state: 'settled_incomplete', operations: [line()], supported_effects: [fill] }), {
-    claimed: [LOT],
-  })
-  expect(screen.getByText(/in InvenTree instead\.$/)).toBeVisible()
-  expect(screen.getByRole('link', { name: 'See in InvenTree: Part #144' })).toBeVisible()
-  expect(screen.queryByRole('link', { name: /^See in Records/ })).toBeNull()
-})
+test.each([false, true])(
+  'a value whose parameter was deleted leads only to InvenTree, archived: %s',
+  (archived) => {
+    const fill = effect({
+      kind: 'parameter_fill',
+      label: 'Power',
+      conflict: 'parameter_missing',
+      inputs: { part: '144', data: '1 W' },
+    })
+    show(round({ state: 'settled_incomplete', operations: [line()], supported_effects: [fill] }), {
+      claimed: [LOT],
+      batch: { ...batch, archived },
+    })
+    expect(screen.getByText(/in InvenTree instead\.$/)).toBeVisible()
+    expect(screen.getByRole('link', { name: 'See in InvenTree: Part #144' })).toBeVisible()
+    expect(screen.queryByRole('link', { name: /^See in Records/ })).toBeNull()
+  },
+)
 
 test('a round that left its order open stops saying so once a later one finishes it', () => {
   const orderRead = (status: 'placed' | 'complete', hour: number) => ({

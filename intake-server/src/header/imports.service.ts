@@ -25,10 +25,10 @@ export async function importHeaderWork(
       truncated = true
       continue
     }
-    if (run.state === 'settled_complete' && row.batchId !== batchId) {
+    const need = roundNeed(run)
+    if (run.state === 'settled_complete' && !need && row.batchId !== batchId) {
       continue
     }
-    const need = roundNeed(run)
     if (run.state === 'settled_incomplete' && !need) {
       continue
     }

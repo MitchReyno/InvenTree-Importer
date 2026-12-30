@@ -231,7 +231,8 @@ export function wayOnNow(
   roundOver: boolean,
 ): WayOn | null {
   const way = wayOn(effect, run.supported_effects ?? [], roundOver)
-  if (way?.round) {
+  // Neither is done in this batch, so archiving it changes nothing.
+  if (way?.round || way?.byHand) {
     return way
   }
   if (batch.archived) {

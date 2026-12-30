@@ -4,7 +4,7 @@
 
 ### Requirement: When a round needs the operator
 
-A round SHALL ask for the operator only while they have something left to do about it, and attention, Added, the header and the Batches page SHALL agree on what that is. A round SHALL ask while it was approved but not queued, while anything can be recovered, while any result is unknown, and while something it didn't make isn't accounted for. When it can't be shown that nothing is left to do, the round SHALL ask.
+A round SHALL ask for the operator only while they have something left to do about it, and attention, Added and its count, the header and the Batches page SHALL agree on what that is. A round SHALL ask while it was approved but not queued, while anything can be recovered, while any result is unknown, and while something it didn't make isn't accounted for. When it can't be shown that nothing is left to do, the round SHALL ask.
 
 What a round didn't make SHALL be accounted for when a later round took it up, when the operator kept the record as it was found, or when one of these holds:
 
@@ -47,7 +47,7 @@ Each failure in Added SHALL come with its own fix, and never a plain retry that 
 - a stock item left without its intake barcode says so, and that a lost link may still put the barcode on it;
 - a value InvenTree refused is named and, while a round can still send it, linked to where it is set: its Part record or lot in Review, or its draft in Capture;
 - a create with no retained record names the record to look for in InvenTree;
-- a step no round can send any more says to do it in InvenTree and links to the record it goes on there, when that record is known. It links to no other page.
+- a step no round can send any more says to do it in InvenTree and links to the record it goes on there, when that record is known. It links to no other page, and an archived batch's says and links the same.
 
 #### Scenario: Refused value
 

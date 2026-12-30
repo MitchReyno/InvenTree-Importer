@@ -22,6 +22,12 @@ The masthead chip SHALL be about one subject: one batch's Processing, or one imp
 - **WHEN** the masthead chip renders
 - **THEN** it reads "Some import changes weren’t made", and never that the import failed.
 
+#### Scenario: A finished import that needs checking again
+
+- **GIVEN** an import run that completed, and a later check that couldn't find a file it added
+- **WHEN** the masthead chip renders on any page about other work
+- **THEN** the run is in its "+N" count and the workflow details list it as waiting for the operator.
+
 #### Scenario: An import beside queued Processing
 
 - **GIVEN** an open batch with Research queued and an import run working

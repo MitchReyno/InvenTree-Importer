@@ -108,7 +108,7 @@ export function tabCount(tab: TabKey, input: TabCountInput): TabCount | undefine
     case 'changes/ready':
       return count(changes.ready, 'ready to add', 'ok')
     case 'changes/added': {
-      const problems = changes.failed + changes.uncertain
+      const problems = changes.failed + changes.uncertain + (changes.to_queue ?? 0)
 
       return problems > 0
         ? count(problems, plural(problems, 'needs attention', 'need attention'), 'bad')

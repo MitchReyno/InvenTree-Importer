@@ -221,7 +221,10 @@ function headerRead(rng: Random, snapshot: Server): HeaderWorkDto {
     () => rng.chance(0.1),
   )
   for (const [index, state] of runs.entries()) {
-    work.push(importRun({ id: uuid('d', index), batch_id: batch, state }))
+    // A complete round can need somebody again, once a check misses what it made.
+    const isMissing = state === 'settled_complete' && rng.chance(0.5)
+    const need = isMissing ? { round_need: 'recover' as const } : {}
+    work.push(importRun({ id: uuid('d', index), batch_id: batch, state, ...need }))
   }
   // The header's own Processing jobs and sessions, possibly older than the attention read.
   // A session per running job's current attempt, and now and then an earlier, cancelled attempt
@@ -340,7 +343,7 @@ function expectOtherWork(
     }),
   ]
 
-  const isOpen = (item: Work) => item.state !== 'settled_complete'
+  const isOpen = (item: Work) => item.state !== 'settled_complete' || isUnsettled(item)
 
   const holders = data.active_sessions
     .filter((session) => session.occupies_lane)
@@ -425,7 +428,10 @@ function expectAwayWork(rng: Random, header: HeaderWorkDto, context: string) {
   const jobs = data.work.filter((item) => item.kind === 'processing')
   const open = new Set([
     ...data.work
-      .filter((item) => item.kind === 'import' && item.state !== 'settled_complete')
+      .filter(
+        (item) =>
+          item.kind === 'import' && (item.state !== 'settled_complete' || isUnsettled(item)),
+      )
       .map((item) => item.id),
     ...(data.active_sessions.some((session) => session.occupies_lane) ||
     jobs.length > 0 ||
@@ -480,6 +486,8 @@ function expectLeader(rng: Random, header: HeaderWorkDto, context: string) {
   }
 }
 
+const isUnsettled = (item: Work) => item.kind === 'import' && item.round_need !== undefined
+
 describe('openBatchView over two reads in either order', () => {
   it('derives the pill, spinner, headline state and idle from the one set of counts it shows', () => {
     for (let seed = 1; seed <= 1000; seed += 1) {
@@ -523,7 +531,7 @@ describe('openBatchView over two reads in either order', () => {
       }
       const imports = header.work
         .filter((item) => item.kind === 'import')
-        .map((item) => workState(item.state))
+        .map((item) => (isUnsettled(item) ? 'waiting_for_you' : workState(item.state)))
       const laneHeld = header.active_sessions.some((session) => session.occupies_lane)
       const states = [
         ...activeRows,

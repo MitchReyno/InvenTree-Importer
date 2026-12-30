@@ -54,7 +54,7 @@ function pages(fixture: Awaited<ReturnType<typeof manualFixture>>, batchId: stri
         uncertain: changes.uncertain,
         listed: items.filter(({ group }) => group === 'result').map(({ route }) => route),
         header: work
-          .filter(({ kind, state }) => kind === 'import' && state !== 'settled_complete')
+          .filter((item) => item.kind === 'import' && item.round_need !== undefined)
           .map(({ id }) => id),
       }
     },
@@ -64,6 +64,12 @@ function pages(fixture: Awaited<ReturnType<typeof manualFixture>>, batchId: stri
       const { work } = await headerWork(fixture.api.pool, config, batchId)
       const [run] = work.filter(({ kind }) => kind === 'import')
       return run!.steps.find((step) => 'name' in step && step.name === 'inventory')!.state
+    },
+    /** What the header says every round needs, read outside any batch. */
+    elsewhere: async () => {
+      const config = fixture.config as unknown as HeaderReadConfig
+      const { work } = await headerWork(fixture.api.pool, config)
+      return work.flatMap((item) => (item.kind === 'import' ? [[item.id, item.round_need]] : []))
     },
     blocking: async () => {
       const { lots } = await read<ManualWorkspaceDto>(`/batches/${batchId}/manual`)
@@ -416,6 +422,22 @@ describe('a stock note, on every page', () => {
     }
     return { ...batch, page, note, assertOver }
   }
+
+  test('one found gone from a finished round asks on every page, not only its batch’s', async (t) => {
+    const batch = await noted(t)
+    const { fixture, fake, round, page, note, recover, apply } = batch
+    const { runId } = await round()
+    await finishRound(fixture.db.pool, batch, runId)
+    assert.deepEqual(await page.needing(), { failed: 0, uncertain: 0, listed: [], header: [] })
+    assert.isEmpty(await page.elsewhere())
+
+    const made = await note(runId)
+    await fake.deleteNote(made.remote_pks[0]!)
+    await apply(runId, { recoveryIds: [await recover(runId, made.operation_key, 'verify_effect')] })
+    assert.strictEqual((await page.run(runId)).state, 'settled_complete')
+    assert.deepEqual((await page.needing()).header, [runId])
+    assert.deepEqual(await page.elsewhere(), [[runId, 'recover']])
+  })
 
   test('one InvenTree refused isn’t prepared again, since its item was made', async (t) => {
     const { fake, round, page, assertOver } = await noted(t)

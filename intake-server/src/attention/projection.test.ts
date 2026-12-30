@@ -237,7 +237,7 @@ describe('projection', () => {
       to_decide: 2,
       records: 3,
     })
-    assert.deepEqual(attention.changes, { ready: 2, failed: 1, uncertain: 1, runs: 3 })
+    assert.deepEqual(attention.changes, { ready: 2, failed: 1, uncertain: 1, to_queue: 0, runs: 3 })
     assert.strictEqual(attention.revision, '7')
   })
 
@@ -435,7 +435,7 @@ describe('projection', () => {
         manual: { ...manual, runs } as unknown as ManualWorkspaceDto,
         records,
       })
-      assert.deepEqual([changes.failed, changes.uncertain], [0, 0])
+      assert.deepEqual([changes.failed, changes.uncertain, changes.to_queue], [0, 0, 1])
       const listed = items.filter((item) => item.group === 'result')
       assert.deepEqual(
         listed.map(({ title, route }) => [title, route]),

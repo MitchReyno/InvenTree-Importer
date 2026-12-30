@@ -305,6 +305,7 @@ export function projectAttention(sources: AttentionSources): BatchAttentionDto {
   const failed = sources.manual.runs.filter(
     (run) => needsSomebody(run) && FAILED_RUN_STATES.has(run.state),
   ).length
+  const toQueue = sources.manual.runs.filter(neverStarted).length
 
   return {
     batch_id: sources.batchId,
@@ -340,7 +341,8 @@ export function projectAttention(sources: AttentionSources): BatchAttentionDto {
         (lot) => lot.reviewed && lot.issues.length === 0 && !approved.has(lot.lot_id),
       ).length,
       failed,
-      uncertain: results.length - failed - sources.manual.runs.filter(neverStarted).length,
+      uncertain: results.length - failed - toQueue,
+      to_queue: toQueue,
       runs: sources.manual.runs.length,
     },
     items,

@@ -807,9 +807,9 @@ export function processingGroup(batchId: string) {
   return `processing:${batchId}`
 }
 
-/** The entries with a listed job still under way. */
+/** The entries with a listed job still under way, or a finished import that needs the operator. */
 export function openGroups(work: WorkItem[]) {
-  return work.filter((item) => !SETTLED.includes(item.state)).map(jobGroup)
+  return work.filter((item) => !SETTLED.includes(item.state) || uncertainSince(item)).map(jobGroup)
 }
 
 /** A batch's Processing entry takes the most pressing of its jobs' states. */
