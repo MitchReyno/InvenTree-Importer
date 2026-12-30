@@ -32,7 +32,7 @@ function show(selected: string, props: Partial<Props> = {}) {
 
 const save = () => screen.getByRole('button', { name: 'Save human changes' })
 
-const field = (name: string) => screen.getByRole('textbox', { name })
+const field = (name: string | RegExp) => screen.getByRole('textbox', { name })
 
 const fields = (names: string[]) => names.filter((name) => screen.queryByLabelText(name) !== null)
 
@@ -56,6 +56,26 @@ test('a lot is saved with its changes, and what was left alone isn’t named', a
       expect.any(Function),
     ],
   ])
+})
+
+test('an agent’s estimate is accepted by entering it as it is', async () => {
+  const estimated = {
+    ...batch,
+    lots: batch.lots.map((lot) =>
+      lot.id === a
+        ? { ...lot, quantity: { mode: 'unset' as const }, estimated_quantity: '50' }
+        : lot,
+    ),
+  }
+  const { edit } = show(a, { batch: estimated as Snapshot })
+  await userEvent.selectOptions(screen.getByLabelText('Quantity mode'), 'set')
+  await userEvent.type(field(/^Exact quantity/), '50')
+  await userEvent.click(save())
+  expect(edit.mock.calls[0][0]).toEqual({
+    kind: 'lot',
+    id: a,
+    quantity: { mode: 'set', value: '50' },
+  })
 })
 
 test('a value put back as it was leaves nothing to save', async () => {

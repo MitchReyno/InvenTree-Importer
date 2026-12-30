@@ -17,18 +17,18 @@ const lot = {
 } as Lot
 const batch = { id: 'batch-1', observations: [], lots: [lot] } as unknown as CaptureSnapshotDto
 
-function renderEdit(edit = vi.fn(async () => true)) {
+function renderEdit(edit = vi.fn(async () => true), shown = lot) {
   const onDirtyChange = vi.fn()
   const view = render(
     <QuickLotEdit
       batch={batch}
-      lot={lot}
+      lot={shown}
       disabled={false}
       edit={edit}
       onDirtyChange={onDirtyChange}
     />,
   )
-  return { ...view, edit, onDirtyChange, quantity: screen.getByLabelText('Exact pieces') }
+  return { ...view, edit, onDirtyChange, quantity: screen.queryByLabelText('Exact pieces')! }
 }
 
 test('editing the quantity reports unsaved work, and typing it back releases it', async () => {
@@ -41,6 +41,21 @@ test('editing the quantity reports unsaved work, and typing it back releases it'
   await user.type(quantity, '{Backspace}')
   expect(quantity).toHaveValue('5')
   expect(onDirtyChange).toHaveBeenLastCalledWith(false)
+})
+
+test('an agent’s estimate is accepted by entering it as it is', async () => {
+  const user = userEvent.setup()
+  const unset = { ...lot, quantity: { mode: 'unset' }, estimated_quantity: '50' } as Lot
+  const { edit } = renderEdit(undefined, unset)
+  await user.selectOptions(screen.getByLabelText('Quantity'), 'set')
+  await user.type(screen.getByLabelText('Exact pieces'), '50')
+  await user.click(screen.getByRole('button', { name: 'Save lot values' }))
+  expect(edit).toHaveBeenCalledWith(
+    { kind: 'lot', id: 'lot-1', quantity: { mode: 'set', value: '50' } },
+    undefined,
+    undefined,
+    expect.any(Function),
+  )
 })
 
 test('a save sends only the fields that changed', async () => {

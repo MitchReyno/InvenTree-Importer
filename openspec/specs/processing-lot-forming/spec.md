@@ -97,7 +97,8 @@ Each lot the lead session forms SHALL be created at once as a draft lot labelled
 
 - **GIVEN** an operator draft loaded at batch revision R
 - **WHEN** the lead session records an observation, advancing the batch to R+1, and the operator then saves
-- **THEN** the operator save is treated exactly as any other concurrent edit at a newer revision, with the existing conflict handling and no silent rebase.
+- **THEN** the server refuses it as it does any other edit at an older revision, and nothing is applied
+- **AND** the page sends it again on the newer batch only while every value it replaces is as the operator saw it; otherwise it says what changed, and only the operator's next save replaces that.
 
 ### Requirement: Agent-attributed lot writes stay within draft authority
 
