@@ -102,7 +102,17 @@ None needed. The first pass starts lots that are already waiting this way.
 - A finished lot whose Part has a selected attachment keeps its out-of-date output, and its notice waits, until the attachment is cleared. This is chosen (DA-5).
 - A lot already Failed when a new outcome came while its media couldn't be used still gets no new session from Match, and nor does a Done lot without a notice. Start fresh and Start queue them ([#1652](https://github.com/MitchReyno/InvenTree-Importer/issues/1652)).
 - A lot that fits when it is queued and grows too large before its claim fails without being listed in Processing, as any queued lot does ([#1644](https://github.com/MitchReyno/InvenTree-Importer/issues/1644)). So does an unfinished lot that is requeued after a failure.
-- A lot queued for a notice that the operator cancels before a session claims it is no longer listed in Processing. Start queues it again and lists it, but the earlier output, already out of date, isn't shown again, as for any lot queued again. The gap in the list happens to any lot queued again ([#454](https://github.com/MitchReyno/InvenTree-Importer/issues/454)). This change adds one way to reach it.
+- A lot queued for a notice that stops waiting before a session claims it has no attempt, so Processing lists neither its job nor its earlier, out-of-date output ([#454](https://github.com/MitchReyno/InvenTree-Importer/issues/454)). Every such end goes through `endUnclaimedLot`:
+
+  | What ends the wait                                        | What happens next                                                                           |
+  | --------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+  | The operator cancels                                      | Unlisted until Start queues it again                                                        |
+  | The lot's observations are regrouped                      | Unlisted until its new identity settles and Match queues it again                           |
+  | Match decides the stage is skipped, or the lot is retired | Stays unlisted, with nothing left to do                                                     |
+  | It grew too large while waiting                           | Failed and unlisted ([#1644](https://github.com/MitchReyno/InvenTree-Importer/issues/1644)) |
+
+  Any lot queued again can meet these. This change adds the notice as a way to reach them.
+- While such a lot has no attempt, Review shows a value the operator confirmed from its earlier output as the operator's, without its sources, until a later output gives the same value ([#1682](https://github.com/MitchReyno/InvenTree-Importer/issues/1682)). The value and the stored output don't change. Match and Start fresh already do this. This change adds the notice.
 - A session that acted on a notice and failed before acknowledging it leaves the notice unread, so the lot is started once more. That repeats work and loses none.
 - Match can start such a lot once more past the limit when a search settles, with the decision unchanged, before the next pass ([#1637](https://github.com/MitchReyno/InvenTree-Importer/issues/1637)).
 - Two failures count as in a row even when Match queued the lot for a new identity between them. The lot is then Failed one session early, and Start fresh starts it.

@@ -176,3 +176,9 @@
 
 - The known limit read as if Start brought the earlier output back. Start brings back only the lot's place in the list. The design says so now.
 - The sequence drew at most six gaps in a pass, and one that recovers, restarts and claims a lot has eight steps, so nothing landed between the restart and the claim. The gaps now start at any step.
+
+**Round 16 (`2bbc16048`):** one finding against the bar, of round 14's class, and one test point.
+
+- **Accepted as a known limit by the manager of this work:** a regroup or a skipped stage also ends a waiting lot's job with no attempt, so Processing doesn't list it. The shared cause is that every end of a wait before a claim leaves no attempt. The four ends are in the design (search: `git grep -n "endUnclaimedLot\|endUnclaimedStages" -- intake-server/src`).
+- **Checked before accepting it:** a temporary PostgreSQL test ran the same events with and without the restart, and compared the stored output and the lot's records. The output stays stored. The records were the same after a regroup, and while the lot waited when no value had been confirmed. While it waited with a confirmed value, that value was credited to the operator, without its sources. That is [#1682](https://github.com/MitchReyno/InvenTree-Importer/issues/1682), also accepted. The test goes to the change that fixes the listing and the credit, which is next.
+- **Fixed (Introduced, tests only):** the sequence noted unread notices only after a whole pass, so one that came and was lost within a pass went unseen. It now notes them after each event.

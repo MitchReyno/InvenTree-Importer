@@ -932,6 +932,11 @@ describe('a notice to a lot whose group finished it and then failed', () => {
     let delivered: { token: string; attempt: string | null; keys: string[] } | undefined
     /** Every notice seen that no session has acknowledged, whatever became of the lot since. */
     const awaited = new Set<string>()
+    const noteUnread = async () => {
+      const unread = await lot.unread()
+      unread.forEach((key) => awaited.add(key))
+      return unread
+    }
     /** What is true of the lot's inputs now. */
     const inputs = { attached: false, undecoded: false, large: false }
     const sealable = () => !inputs.attached && !inputs.undecoded
@@ -1073,7 +1078,15 @@ describe('a notice to a lot whose group finished it and then failed', () => {
           sealable() &&
           !(passedOver && large) &&
           !step.pass.some((name) => name === 'attach' || name === 'add')
-        await lot.pass(step.pass.map((name) => async () => name && land[name]()))
+        await lot.pass(
+          step.pass.map((name) => async () => {
+            if (name) {
+              await land[name]()
+              // Noted at once, so the rest of the pass can't lose it unseen.
+              await noteUnread()
+            }
+          }),
+        )
         const after = await lot.now()
         // Recovery queues a lot it finds unfinished whatever its size, and leaves a finished one to
         // the check of what fits.
@@ -1103,8 +1116,7 @@ describe('a notice to a lot whose group finished it and then failed', () => {
           assert.strictEqual(after.membership, 'active', 'a pass left a notice with no session')
         }
       }
-      const waiting = await lot.unread()
-      waiting.forEach((key) => awaited.add(key))
+      const waiting = await noteUnread()
       assert.sameMembers(waiting, [...awaited], `${JSON.stringify(step)} lost a notice unread`)
       // Whatever happens to it, the operator still sees a lot a session has worked on.
       const { state: held, attempt } = await lot.now()
