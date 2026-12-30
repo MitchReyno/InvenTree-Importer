@@ -1,5 +1,5 @@
 import { sessionList } from '#/test/agent-sessions'
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest'
 import { setDebugMode } from '#/test/debug-mode'
@@ -213,6 +213,7 @@ test('a start with no answer is repeated as it was sent once the batch has moved
   expect(box).toBeDisabled()
   await act(async () => first.reject(new Error('acknowledgement_lost')))
   expect(box).toBeDisabled()
+  expect(screen.getByText(/^These lots may already be queued/)).toBeInTheDocument()
 
   client.read.mockResolvedValue({ ...snapshot, capture_revision: '9' })
   rerender(
@@ -241,6 +242,28 @@ test('a start with no answer is repeated as it was sent once the batch has moved
   await waitFor(() => expect(client.start).toHaveBeenCalledTimes(3))
   expect(client.start.mock.calls[2][1]).toMatchObject({ expected_capture_revision: '9' })
   expect(client.start.mock.calls[2][2]).not.toBe(client.start.mock.calls[0][2])
+})
+
+test('a start that never gets an answer leaves the lots free to choose after a reload', async () => {
+  const user = userEvent.setup()
+  const client = clientFixture()
+  client.start.mockReturnValueOnce(new Promise(() => {}))
+  mount(client)
+  await user.click(await screen.findByRole('checkbox', { name: 'Packet A' }))
+
+  const queue = () => screen.getByRole('button', { name: 'Queue new processing attempts' })
+
+  await waitFor(() => expectAvailable(queue()))
+  await user.click(queue())
+  expect(screen.getByRole('checkbox', { name: 'Packet A' })).toBeDisabled()
+
+  cleanup()
+  mount(client)
+  const box = await screen.findByRole('checkbox', { name: 'Packet A' })
+  expect(box).toBeEnabled()
+  expect(box).not.toBeChecked()
+  await user.click(box)
+  await waitFor(() => expectAvailable(queue()))
 })
 
 test('a start with no answer can be repeated after its only lot is retired', async () => {

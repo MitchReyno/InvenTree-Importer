@@ -1213,6 +1213,12 @@ export function ProcessingWorkspace({
           </label>
         ))}
       </Selection>
+      {sentStart && !busy && (
+        <Small>
+          These lots may already be queued. Queue them again to find out, which can’t queue them
+          twice, or reload the page to choose others.
+        </Small>
+      )}
       <QueueActions>
         <Button
           disabled={

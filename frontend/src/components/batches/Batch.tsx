@@ -284,16 +284,19 @@ export function Batch({
     setAccepted((current) => current && { ...current, batch: value, shownAt })
   }
 
-  // Autosave acknowledgements and reconnection reads may resolve out of order; keep the newest.
+  // Capture's autosave replies and reads may land out of order, or after a move to Processing,
+  // which takes the newest from the cache once nothing is unsaved there.
   function acceptNewerBatch(value: CaptureSnapshotDto) {
     const shownAt = Date.now()
-    setAccepted((current) => {
-      if (current && BigInt(current.batch.revision) > BigInt(value.revision)) {
-        return current
-      }
-      queryClient.setQueryData(queryKey, value)
-      return { batch: value, shownAt, loaded: value.revision }
-    })
+    queryClient.setQueryData<CaptureSnapshotDto>(queryKey, (read) =>
+      isNewer(read, value) ? read : value,
+    )
+    if (onProcessing.current) {
+      return
+    }
+    setAccepted((current) =>
+      isNewer(current?.batch, value) ? current : { batch: value, shownAt, loaded: value.revision },
+    )
   }
 
   // Archive stays disabled while any screen holds an unsaved draft; the notice names its changes.

@@ -41,12 +41,18 @@ const ATTEMPT = '70000000-0000-4000-8000-000000000002'
 installOperatorReviewTest()
 afterEach(() => sessionStorage.clear())
 
+/** Lot `c` was split, which Capture and the operator review both say. */
+const splitBatch: CaptureSnapshotDto = {
+  ...batch,
+  lots: batch.lots.map((item) => (item.id === c ? { ...item, retired: true as const } : item)),
+}
+
 /**
  * A batch server that an agent or the operator changes, and the reads a live hint asks for. A
  * change raises the batch's revision and its event sequence, and the operator review names the
  * same revision (`lockCaptureForEdit` in `intake-server/src/capture/capture.service.ts`).
  */
-function mount(tab = 'processing/overview', start: CaptureSnapshotDto = batch) {
+function mount(tab = 'processing/overview', start: CaptureSnapshotDto = splitBatch) {
   history.replaceState(null, '', `#${batchId}/${tab}`)
   const cache = createServerQueryClient()
   let current = start
@@ -100,7 +106,9 @@ function mount(tab = 'processing/overview', start: CaptureSnapshotDto = batch) {
     operator,
     readAgain,
     saved: () => current,
+    review: () => review,
     show: (route: string) => view.rerender(page(route)),
+    retitles: () => change((read) => ({ ...read, title: 'Bench drawer' })),
     resumes: () => change((read) => ({ ...read, archived: false })),
     addLotUnread,
     async agentAddsLot({ waitForCapture = true } = {}) {
@@ -264,7 +272,7 @@ test('a newer batch waits for a save with no answer, which is sent again as it w
 
 test('a save whose reply lands after a newer read leaves the newer batch to follow', async () => {
   const user = userEvent.setup()
-  const page = mount('processing/overview', { ...batch, archived: true })
+  const page = mount('processing/overview', { ...splitBatch, archived: true })
   const reply = deferred<CaptureSnapshotDto>()
   page.client.edit.mockReturnValueOnce(reply.promise)
   await user.click(await screen.findByRole('button', { name: 'Resume archived batch' }))
@@ -313,15 +321,11 @@ test('Capture gives no count for a photo of a split lot until the review says wh
   const operator = operatorClient()
   const review = deferred<OperatorReviewDto>()
   vi.mocked(operator.read).mockReturnValue(review.promise)
-  const split = {
-    ...batch,
-    lots: batch.lots.map((item) => (item.id === c ? { ...item, retired: true as const } : item)),
-  }
   render(
     <Batch
       id={batchId}
       route={`${batchId}/capture`}
-      client={{ read: vi.fn(async () => split) } as unknown as Client}
+      client={{ read: vi.fn(async () => splitBatch) } as unknown as Client}
       manual={manualClient()}
       onDirtyChange={vi.fn()}
     />,
@@ -351,5 +355,29 @@ test('a read that recovers after a move to Processing leaves its drawer open', a
   await act(async () => read.resolve(page.saved()))
   await page.readAgain('operator-review')
   expect((await lots(4)).length).toBeGreaterThan(0)
+  expect(drawer).toBeInTheDocument()
+})
+
+test('a Capture read after a save leaves the drawer open on Processing', async () => {
+  const user = userEvent.setup()
+  const page = mount('capture')
+  const field = await screen.findByRole('textbox', { name: /instructions/i })
+  await waitFor(() => expect(field).toBeEnabled())
+  const read = deferred<CaptureSnapshotDto>()
+  vi.mocked(page.operator.instruct).mockImplementationOnce(async () => {
+    page.retitles()
+    page.client.read.mockReturnValueOnce(read.promise)
+    return page.review()
+  })
+  await user.type(field, 'Keep packets apart.')
+  await user.tab()
+  await waitFor(() => expect(page.client.read).toHaveBeenCalledTimes(2))
+
+  page.show('processing/research')
+  await user.click(await screen.findByRole('button', { name: /^Open session: Research/ }))
+  const drawer = screen.getByRole('dialog', { name: /^Research/ })
+  await act(async () => read.resolve(page.saved()))
+  await page.readAgain('operator-review')
+  expect((await screen.findAllByText('Bench drawer')).length).toBeGreaterThan(0)
   expect(drawer).toBeInTheDocument()
 })
