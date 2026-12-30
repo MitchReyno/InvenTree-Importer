@@ -465,6 +465,7 @@ function originsFromOne(
       ),
     parameter: (templatePk: string, parameterValue: string): Origin => {
       const usable = usableParameters(catalogue as unknown as CatalogueProposalDto, capture)
+      // TODO(#1726): one picked from an output's alternatives reads as the operator's.
       const item = parameterReadings(catalogue?.parameters ?? [], usable).find(
         ({ parameter }) =>
           parameter.template?.pk === templatePk && parameter.value === parameterValue,
@@ -480,7 +481,8 @@ function originsFromOne(
       )
       return {
         ...matched,
-        ...(different.length
+        // Each can be used in its place, and a stale output offers nothing.
+        ...(latest.current && different.length
           ? {
               alternatives: different.slice(0, 4).map((other) => ({
                 value: other.value,

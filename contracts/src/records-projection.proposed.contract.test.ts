@@ -635,6 +635,7 @@ describe('an accepted MPN and manufacturer', () => {
       processing: processing([
         processingJob({
           id: id(700),
+          attempt_id: id(1700),
           subject_id: null,
           stage: 'examine',
           state: 'ready',
@@ -645,6 +646,7 @@ describe('an accepted MPN and manufacturer', () => {
         }),
         processingJob({
           id: id(701),
+          attempt_id: id(1701),
           subject_id: lot,
           state: 'ready',
           can_cancel: false,

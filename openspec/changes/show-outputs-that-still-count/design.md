@@ -49,6 +49,8 @@ An accepted quantity, approximate mark or stock note still reads as the operator
 
 A value whose output can't be found has no level. [#1700](https://github.com/MitchReyno/InvenTree-Importer/pull/1700) makes such a value provisional, and this change makes the output findable.
 
+A stale output's credit leaves out the alternatives it listed, since Records offers to use each. A value picked from an output's alternatives reads as the operator's, as before ([#1726](https://github.com/MitchReyno/InvenTree-Importer/issues/1726)).
+
 ## Confirmed fills
 
 The operator confirms a parameter value from a Research output, which the plan then fills. It stands while that output isn't stale and the lot's newest one is current and gives the same value. A newer output that gives another value, or goes stale, leaves the fill for the operator to confirm again (`proposalBacksFill`), as a stale source already did.

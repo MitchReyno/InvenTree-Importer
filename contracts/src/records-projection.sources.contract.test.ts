@@ -154,6 +154,7 @@ type Job = ProcessingSnapshotDto['jobs'][number]
 const job = (n: number, stage: 'examine' | 'research', proposals: object[]) =>
   processingJob({
     id: id(n),
+    attempt_id: id(n + 100),
     // Examine's one job is of the batch, not of a lot.
     subject_id: stage === 'examine' ? null : lot,
     stage,

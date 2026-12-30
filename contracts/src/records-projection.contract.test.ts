@@ -1351,6 +1351,22 @@ test('a parameter keeps the values it was not given and why, and a Part names th
     alternatives: [{ value: '4.75 kΩ', confidence: 'medium', source_kind: 'distributor_page' }],
     chosen_because: 'Using the label.',
   })
+  // Once stale it still gives the value and says so, but its alternative can't be used.
+  const processing = partAUnfilled(catalogue)
+  for (const proposal of processing.jobs.flatMap(({ proposals }) => proposals)) {
+    proposal.currentness = { state: 'stale', reason: 'source_superseded' }
+  }
+  const later = projectRecords({
+    settings: DEFAULT_DECISION_SETTINGS,
+    capture: withPower,
+    processing,
+    lotGroups: null,
+  })
+  const { alternatives: _used, ...credit } = value!.fields[0]!.origin as { alternatives: object[] }
+  assert.deepEqual(
+    later.records.find((record) => record.key === `parameter:${partA}:201`)?.fields[0]!.origin,
+    credit,
+  )
   const part = result.records.find((record) => record.key === `part:${partA}`)
   assert.deepEqual(part?.required_missing, [
     { template_pk: '202', name: 'Power', reason: 'Not in the datasheet pages read.' },
