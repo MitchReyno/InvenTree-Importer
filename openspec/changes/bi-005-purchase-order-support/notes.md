@@ -434,3 +434,5 @@ My own pass read each page against the server's rules for the same setting, look
 - **`pnpm dev`'s mock can't start on data made between plan 5 and purchase orders,** because its order tables are missing. The development guide says to start with a fresh `INTAKE_APP_STATE`.
 - **The qualification's guide said that everything but stock carries the run's code.** Files and the placeholder supplier part don't, and it now says so.
 - **Nits:** a second proxy that Docker reports as failed is stopped in case it did start, and two sentences in these notes and the PR were corrected.
+
+**PR-H, review round 3 (`f0a69c9e4`, Claude Opus 5.6).** Nothing blocking or minor. One wording nit in the qualification's guide, fixed.
