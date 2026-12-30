@@ -916,6 +916,8 @@ BI-040 is archived with its task 11.1 done, and #1138 is merged, so both prerequ
 
 - **Round 2** (`3b6684dd0`): nothing blocking. #1656 and its TODO gave the wrong reason: a replaced import stays the guest's default, because a page save never moves it. Both corrected.
 
+- **CI on `7e416639c`** failed 12 unit files that share one fake (`fake-lot-claim.ts`). It answers a settings row by column position, so the removed columns shifted its values. Searched the test support and unit tests for every other fake that answers the settings query: only `fake-agent-settings.ts`, already changed. The search for the removed columns looked for their names, which this row doesn't have.
+
 ## Open items
 
 - [#1656](https://github.com/MitchReyno/InvenTree-Importer/issues/1656) (Pre-existing): a sign-in imported from an older image can't be deleted once it is replaced.
