@@ -13,9 +13,11 @@ import { formedBatch } from '#test/support/lot-pipeline.ts'
 import { formedLotSessions } from '#test/support/lot-sessions.ts'
 import { processingFixture } from '#test/support/processing.ts'
 import { seedPhoto } from '#test/support/sessions.ts'
+import { until } from '@invimport/test-kit/io'
 import { ownedResources, stoppable } from '@invimport/test-kit/owned'
 import { edit } from '#test/support/batch-routes.ts'
 import { ledLot } from '#test/support/lead-facts.ts'
+import { backendPid, observeAnyBlocked } from '#test/support/pg-locks.ts'
 
 useSystemClock()
 
@@ -237,6 +239,68 @@ describe('session-worker', () => {
         waiting.attempt_id,
       ])
       assert.deepEqual(session.rows[0], { session_state: 'finished', capability_sha256: null })
+    },
+  )
+
+  test(
+    'a cancelled pass is tried again, and a failure once started stops the worker with its own code',
+    { timeout: 120000 },
+    async (t) => {
+      const own = ownedResources(t)
+      const { fixture } = await formedBatch(t)
+      const root = await mkdtemp(join(tmpdir(), 'session-passes-'))
+      own(() => rm(root, { recursive: true, force: true }))
+      const stateRoot = join(root, 'state')
+      await mkdir(stateRoot, { mode: 0o700 })
+      const worker = syntheticWorker(fixture, root, stateRoot)
+      let output = ''
+      worker.stdout.on('data', (bytes: Buffer) => (output += bytes.toString()))
+      worker.stderr.on('data', (bytes: Buffer) => (output += bytes.toString()))
+      own(stoppable(worker))
+      const reached = (what: string, done: () => boolean) =>
+        until(what, () => output, done, { timeoutMs: 40_000 }).catch((error: unknown) => {
+          throw new Error(output, { cause: error })
+        })
+      await reached('ready', () => output.includes('session supervisor ready'))
+
+      /** The worker's whole log records of an event so far. */
+      const records = (event: string) =>
+        output
+          .slice(0, output.lastIndexOf('\n') + 1)
+          .split('\n')
+          .filter((line) => line.startsWith('{'))
+          .map((line) => JSON.parse(line) as { event?: string; code?: string; step?: string })
+          .filter((record) => record.event === event)
+
+      // Dispatch and wake both read the commands, so one waits here until its statement is cancelled.
+      const holder = await fixture.db.pool.connect()
+      own(async () => holder.release(true))
+      await holder.query('BEGIN')
+      await holder.query('LOCK TABLE command IN ACCESS EXCLUSIVE MODE')
+      const pid = await backendPid(holder)
+      await observeAnyBlocked(fixture.db.pool, pid)
+      await fixture.db.pool.query(
+        `SELECT pg_cancel_backend(pid) FROM pg_stat_activity
+         WHERE datname=current_database() AND $1::integer=ANY(pg_blocking_pids(pid))`,
+        [pid],
+      )
+      const retried = () => records('session_worker_step_retrying')[0]?.step
+      await reached('the step is retried', () => retried() !== undefined)
+      await holder.query('ROLLBACK')
+      await reached('the same step recovers', () =>
+        records('session_worker_step_recovered').some(({ step }) => step === retried()),
+      )
+      assert.isNull(worker.exitCode, output)
+
+      // A table gone from under the worker is no brief failure.
+      await fixture.db.pool.query('ALTER TABLE command RENAME TO command_gone')
+      // Its last output can arrive after it has exited.
+      await reached(
+        'the worker stops',
+        () => worker.exitCode !== null && records('session_agent_stopped').length > 0,
+      )
+      const [stopped] = records('session_agent_stopped')
+      assert.strictEqual(stopped?.code, 'session_agent_failed', output)
     },
   )
 

@@ -2,6 +2,7 @@ import { assert, describe, test } from 'vitest'
 import type { EffectsPlan } from '#/execution/effects/effects-plan.ts'
 import { cataloguePlan } from '#test/support/catalogue-plan.ts'
 import { everyEffectPlan, EXISTING_PART, id, REUSED_PART } from '#test/support/effects-run-plan.ts'
+import { suppliedPlan } from '#test/support/new-supplier.ts'
 import { changesPlan, everyChange } from '#test/support/existing-part-changes.ts'
 import { datasheetPlan, HELD_MAKER_PART } from '#test/support/manufacturer-datasheets.ts'
 import { linesNeeding } from '#/execution/effects/needing-lines.ts'
@@ -166,6 +167,8 @@ describe('targets', () => {
       everyEffectPlan(),
       cataloguePlan(),
       changesPlan(everyChange()),
+      suppliedPlan(),
+      suppliedPlan({}),
       ...(['held', 'added', 'new'] as const).map((on) => datasheetPlan(on)),
     ]
     for (const { plan } of plans) {

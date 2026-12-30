@@ -1,3 +1,4 @@
+import { EMPTY_CAPTURE, OPERATOR_LOT } from '@invimport/contracts/testing'
 import { act, fireEvent, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Profiler, useState } from 'react'
@@ -30,6 +31,7 @@ function savedRevision(label: string) {
 }
 
 const batch: CaptureSnapshotDto = {
+  ...EMPTY_CAPTURE,
   id: '10000000-0000-4000-8000-000000000001',
   source_id: '20000000-0000-4000-8000-000000000002',
   actor_id: '30000000-0000-4000-8000-000000000003',
@@ -38,7 +40,7 @@ const batch: CaptureSnapshotDto = {
   revision: '1',
   updated_at: '2026-11-03T00:00:00Z',
   archived: false,
-  defaults: { quantity: { mode: 'unknown' }, location: { mode: 'clear' } },
+  defaults: { location: { mode: 'clear' } },
   lots: [],
   parts: [],
   notes: [],
@@ -485,6 +487,7 @@ test('lot overrides stay visible and link to the pinned Review subject', () => {
       ...batch,
       lots: [
         {
+          ...OPERATOR_LOT,
           id: lotId,
           label: 'Packet A',
           revision: '1',
@@ -1068,7 +1071,6 @@ function countingCatalogue() {
 const batchWithSavedChoices: CaptureSnapshotDto = {
   ...batch,
   defaults: {
-    quantity: { mode: 'unknown' },
     location: {
       mode: 'set',
       value: {
@@ -1184,10 +1186,7 @@ test('opening Default location and Parent location shares one location candidate
   const { candidates, client } = countingCatalogue()
   const batchWithLocationDraft: CaptureSnapshotDto = {
     ...batch,
-    defaults: {
-      quantity: { mode: 'unknown' },
-      location: { mode: 'unset' },
-    },
+    defaults: { location: { mode: 'unset' } },
     settings_intent: {
       version: '1',
       actor_id: batch.actor_id,
@@ -1246,7 +1245,7 @@ function savedWithStock(base: CaptureSnapshotDto, save: Save): CaptureSnapshotDt
   const defaults = Object.fromEntries(
     Object.entries(sentDefaults(save)).filter(([, value]) => value.mode !== 'unset'),
   )
-  return { ...nextSnapshot(base, save), stock: { defaults, lots: base.stock?.lots ?? [] } }
+  return { ...nextSnapshot(base, save), stock: { defaults, lots: base.stock.lots } }
 }
 
 test('stock defaults for every lot autosave with the batch settings, each save sending them all', async () => {

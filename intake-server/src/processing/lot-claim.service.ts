@@ -249,9 +249,7 @@ async function claimGroup(
   if (jobs.rows.length < cap && needsFullGroup(jobs.rows[0].waited_ms)) {
     return 'waiting' as const
   }
-  const retired = new Set(
-    capture.snapshot.lots.filter((lot) => lot.retired === true).map((lot) => lot.id),
-  )
+  const retired = new Set(capture.snapshot.lots.filter((lot) => lot.retired).map((lot) => lot.id))
   const chosen: Candidate[] = []
   const versions = new Set<string>()
   for (const job of jobs.rows) {

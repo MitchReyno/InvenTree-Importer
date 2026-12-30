@@ -1,9 +1,10 @@
-import type { CaptureEditDto } from '@invimport/contracts'
+import type { CaptureEditDto, CaptureObservationDto } from '@invimport/contracts'
 import { testId } from '@invimport/contracts/testing'
-import { assert, describe, expect, test } from 'vitest'
+import { assert, describe, expect, test, vi } from 'vitest'
+import { valueNotices } from '#/processing/value-notices.service.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { STOCK_PLAN } from '#test/support/fake-executor.ts'
-import { BATCH, STREAM } from '#test/support/fake-manual-run.ts'
+import { BATCH, PART, STREAM } from '#test/support/fake-manual-run.ts'
 import {
   captureInTransaction,
   captureService,
@@ -14,7 +15,9 @@ import {
   lockCaptureForOperatorCommand,
   observationsInTransaction,
 } from './capture.service.ts'
-import { FIRST, SECOND, set, capture } from '#test/support/fake-capture.ts'
+import { FIRST, SECOND, SPEC, capture, set } from '#test/support/fake-capture.ts'
+
+vi.mock('#/processing/value-notices.service.ts', { spy: true })
 
 useSystemClock()
 
@@ -230,6 +233,75 @@ describe('capture.service', () => {
     })
   })
 
+  describe('a session’s reads of records', () => {
+    const template = (n: number, more: Partial<CaptureObservationDto> = {}) => ({
+      id: testId('e', n),
+      model: 'parameter_template' as const,
+      pk: '71',
+      label: 'Access Time',
+      mapping: { kind: 'parameter_template' as const, model_type: null, enabled: true },
+      target_context_id: STOCK_PLAN.contextId,
+      observed_at: '2026-01-02T00:00:00.000Z',
+      ...more,
+    })
+    const link = {
+      ...template(9),
+      model: 'category_parameter' as const,
+      pk: '81',
+      label: 'Category 12 / template 71',
+      mapping: { kind: 'category_parameter' as const, category_id: '12', template_id: '71' },
+    }
+
+    test('leave out what the batch holds as it is, and give each as held', async () => {
+      const { events, service, tables } = capture()
+      const before = tables.capture_observation!.length
+      const missing = async (...args: Parameters<typeof service.observeMissing>) =>
+        ((await service.observeMissing(...args)) as { id: string }[]).map(({ id }) => id)
+      const [saved] = await missing(BATCH, testId('8', 1), [template(1)], 100)
+      assert.strictEqual(saved, testId('e', 1))
+      const pair = await missing(BATCH, testId('8', 2), [link, template(2)], 100)
+      assert.deepEqual(pair, [link.id, testId('e', 1)])
+      assert.lengthOf(tables.capture_observation!, before + 2)
+      assert.lengthOf(events(), 2)
+
+      const [again] = await missing(BATCH, testId('8', 3), [template(3)], 0)
+      assert.strictEqual(again, testId('e', 1))
+      const mapping = { ...template(4).mapping, enabled: false }
+      const [changed] = await missing(BATCH, testId('8', 4), [template(4, { mapping })], 100)
+      assert.strictEqual(changed, testId('e', 4))
+
+      // Renamed in InvenTree since: preparation compares the name, so the old read won't do.
+      const renamed = template(5, { mapping, label: 'Access Time (tAA)' })
+      const [last] = await missing(BATCH, testId('8', 5), [renamed], 100)
+      assert.strictEqual(last, testId('e', 5))
+    })
+
+    test('are saved whole or not at all', async () => {
+      const { events, service, tables } = capture()
+      const before = tables.capture_observation!.length
+      const pair = [link, template(1)] as const
+      await expect(
+        service.observeMissing(BATCH, testId('8', 1), pair, before + 1),
+      ).rejects.toMatchObject({ code: 'capture_capacity' })
+      assert.lengthOf(tables.capture_observation!, before)
+      assert.lengthOf(events(), 0)
+      const saved = await service.observeMissing(BATCH, testId('8', 1), pair, before + 2)
+      assert.lengthOf(tables.capture_observation!, before + 2)
+
+      // A repeat answers the same, but not once either record has changed.
+      const again = [{ ...link, id: testId('e', 8) }, template(2)] as const
+      assert.deepEqual(
+        await service.observeMissing(BATCH, testId('8', 1), again, before + 2),
+        saved,
+      )
+      const renamed = [link, template(3, { label: 'Speed' })] as const
+      await expect(
+        service.observeMissing(BATCH, testId('8', 1), renamed, before + 3),
+      ).rejects.toThrow('payload_conflict')
+      assert.lengthOf(tables.capture_observation!, before + 2)
+    })
+  })
+
   describe('an answer to a field question', () => {
     const answer = {
       expected_capture_revision: '1',
@@ -243,7 +315,7 @@ describe('capture.service', () => {
 
       await expect(
         edit({ kind: 'lot', id: FIRST, label: 'Reel' }, 'key', {
-          field_basis: { lot_id: FIRST, basis: answer.basis },
+          field_basis: { lot_id: FIRST, basis: answer.basis, manufacturer_name: null },
         }),
       ).rejects.toMatchObject({ code: 'field_answers_unavailable' })
     })
@@ -260,7 +332,7 @@ describe('capture.service', () => {
       })
 
       await edit({ kind: 'lot', id: FIRST, label: 'Reel' }, 'key', {
-        field_basis: { lot_id: FIRST, basis: answer.basis },
+        field_basis: { lot_id: FIRST, basis: answer.basis, manufacturer_name: null },
       })
 
       assert.deepEqual(seen, [
@@ -268,6 +340,77 @@ describe('capture.service', () => {
         ['applied', '2', 'lot', 0],
       ])
       assert.lengthOf(events(), 1)
+    })
+
+    test('uses the one manufacturer its name means now, whatever the page had read', async () => {
+      const { edit, events, tables } = capture({ async checkFieldBasis() {}, async afterEdit() {} })
+      const start = (manufacturer_name: string | null, company?: object) =>
+        edit(
+          {
+            kind: 'part',
+            id: PART,
+            choice: {
+              mode: 'create',
+              spec: {
+                ...SPEC,
+                manufacturer: { ...SPEC.manufacturer!, ...(company && { company }) },
+              } as typeof SPEC,
+            },
+          },
+          `start ${String(manufacturer_name)} ${JSON.stringify(company)}`,
+          { field_basis: { lot_id: FIRST, basis: answer.basis, manufacturer_name } },
+        )
+      const maker = tables.capture_observation!.find((row) => row.model === 'company')!
+      const conflict = { statusCode: 412, code: 'revision_conflict' }
+
+      // The page drafted or chose something else than the company of that name.
+      const draft = { draft_id: testId('d', 1), kind: 'manufacturer' }
+      await expect(start('maker', draft)).rejects.toMatchObject(conflict)
+      await expect(start('Someone else')).rejects.toMatchObject(conflict)
+      const osram = { ...maker, id: testId('8', 41), pk: '8', label: 'Osram' }
+      tables.capture_observation!.push(osram)
+      await expect(start('Osram')).rejects.toMatchObject(conflict)
+      tables.capture_observation!.pop()
+
+      // Read since the page loaded the batch, with no new revision.
+      const other = { ...maker, id: testId('8', 40), pk: '7', label: 'MAKER' }
+      tables.capture_observation!.push(other)
+      await expect(start('Maker')).rejects.toMatchObject({
+        statusCode: 409,
+        code: 'manufacturer_ambiguous',
+        companies: [
+          { pk: '6', name: 'Maker' },
+          { pk: '7', name: 'MAKER' },
+        ],
+      })
+      // Nor is anything drafted for the name first, before the edit that uses it.
+      const drafted = (name: string) =>
+        edit(
+          {
+            kind: 'catalogue_draft',
+            op: 'create',
+            drafts: [{ draft_id: testId('d', 1), kind: 'manufacturer', value: { name } }],
+          },
+          `draft ${name}`,
+          { field_basis: { lot_id: FIRST, basis: answer.basis, manufacturer_name: name } },
+        )
+      await expect(drafted('Maker')).rejects.toMatchObject({ code: 'manufacturer_ambiguous' })
+      tables.capture_observation!.pop()
+      await expect(drafted('MAKER')).rejects.toMatchObject(conflict)
+      assert.lengthOf(events(), 0)
+      vi.mocked(valueNotices).mockClear()
+      const told = () => vi.mocked(valueNotices).mock.lastCall![2].answered
+      assert.lengthOf((await drafted('Kingbright')).catalogue_drafts, 1)
+      assert.deepEqual(told(), [], 'a draft answers nothing yet')
+
+      // The one company of that name, in any case, and then one the operator chose itself.
+      for (const name of ['MAKER', null]) {
+        const after = await start(name)
+        assert.deepEqual(told(), ['mpn', 'manufacturer'])
+        const made = after.parts.find((part) => part.id === PART)!
+        assert(made.choice.mode === 'create')
+        assert.deepEqual(made.choice.spec.manufacturer, SPEC.manufacturer)
+      }
     })
   })
 

@@ -1,0 +1,192 @@
+# Implementation notes
+
+## What 1.7.8 does
+
+Recorded on 2026-12-29 from the local InvenTree 1.7.8, on records made for it and removed afterwards. The files are the `*order*` and `sequence_receive*` ones in `intake-server/tests/fixtures/inventree-1.7.8/`. `intake-server/src/inventory/inventree-1.7.8-order-recordings.test.ts` pins each fact.
+
+**As the plan read it from the source**
+
+| Fact                                                                                                                | Recording                                                                            |
+| ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| An order keeps its supplier number, date, currency and tag, and InvenTree numbers it                                | `sequence_order_create`                                                              |
+| A tag finds its order exactly, apart from letter case                                                               | `sequence_order_lookup`                                                              |
+| Lines of one supplier part merge unless told not to. The merged line keeps the first one's reference                | `sequence_order_line_merged`                                                         |
+| Issue and complete are refused when repeated or in the wrong state, and the refusal gives the status                | `sequence_order_issue`, `sequence_order_complete`, `sequence_order_complete_pending` |
+| A completed order can't be issued or held again                                                                     | `sequence_order_complete`                                                            |
+| Two orders can share a supplier number                                                                              | `sequence_order_duplicate`                                                           |
+| An order's date can't be changed. The edit is answered 200 and ignored                                              | `sequence_order_edit`                                                                |
+| A receive needs a Placed order and a location                                                                       | `sequence_order_issue`, `sequence_receive`                                           |
+| The same key is refused, and nothing more is received                                                               | `sequence_receive`                                                                   |
+| **Two receives with one key at the same moment make one item**                                                      | `sequence_receive_twice_at_once`                                                     |
+| A line can be received past its quantity under another key                                                          | `sequence_receive`                                                                   |
+| A receive counts packs, drops a zero price, uses the supplier part's packaging and makes nothing for a virtual Part | `sequence_receive_values`                                                            |
+| Automatic completion ends the order with its last receive                                                           | `sequence_order_auto_complete`                                                       |
+| Stock can name an order without raising the received count of its line                                              | `sequence_stock_create_on_order`                                                     |
+| Both tokens can read the settings                                                                                   | `sequence_order_settings`                                                            |
+
+**New, and now in the plan**
+
+| Fact                                                                                                                                                                    | What changed                                                                   |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| Text read as HTML is refused in an order's description and supplier number: a tag, an entity, `<` before a letter, a no-break space. Other uses of `<` and `&` are kept | D3: uses `storedText` and `readsAsHtml`, and stops a number that can't be sent |
+| A duplicate has the tag and number only when the request sends them. InvenTree's page does send them                                                                    | D2: a duplicate made there shares both                                         |
+| An edit of a line must name its supplier part                                                                                                                           | D4: one more reason not to edit lines                                          |
+| A cancelled order still takes a line                                                                                                                                    | D4: the app reads the order first                                              |
+| Asking for a deleted order's lines answers 400, and its own read 404                                                                                                    | D4: the order is read before its lines                                         |
+| A create echoes a quantity it then rounds to 5 decimals                                                                                                                 | D4: a line is compared by a read                                               |
+| A line with no price gets InvenTree's default currency                                                                                                                  | D4: that currency isn't compared                                               |
+| A lost race for a barcode is worded differently, under `non_field_errors`                                                                                               | D5 gives both wordings                                                         |
+| A received line can't be deleted, even by an admin                                                                                                                      | None. The app never deletes one                                                |
+| A tag over 100 characters gets a 500, as BI-085 found                                                                                                                   | None. The app's tag has 36 characters                                          |
+
+**Read from the source only**
+
+- InvenTree's Duplicate form fills in the order's fields and tags (`PurchaseOrderDetail.tsx`, `PurchaseOrderForms.tsx` and `ApiForm.tsx`). The recorded request was built from that, and not captured from a browser. It also sends the date, which the form doesn't, so a real duplicate is dated the day it is made.
+- An edit of a line must name its order as well as its supplier part. Only the refusal for the supplier part is recorded.
+- `PURCHASEORDER_AUTO_COMPLETE` is on by default.
+- A receive is the only request that raises a line's received count. `received` is read-only on the line.
+- An edit of a line that leaves out `auto_pricing` reprices it when its supplier part has price breaks (`order/api.py` `perform_update`). The recorded one had none, and kept its price.
+- `PURCHASEORDER_EDIT_COMPLETED_ORDERS`, off by default, lets a completed order take lines. It was off throughout.
+- A deleted order's number is used again, since the next number follows the highest one there is.
+
+**Not shown**
+
+- A 400 to a line that InvenTree had stored. None of the five recorded had. The source saves the line and the order apart, so D4 still reads the lines after one.
+- Two receives of one line sent by different users, and any plugin.
+- A missing permission. The local writer holds every role, so only the reader was refused. Read from the source, orders, lines and order actions need `purchase_order.add`, and an order's note and file need `purchase_order.change`. `WRITE_ROLES` in `intake-server/src/access/manifest.ts` already asks for both.
+
+## Departures
+
+- Task 1 ran on the existing local InvenTree, as Mitch chose, and not on a throwaway one. Its settings and record counts matched the start afterwards. Its internal record IDs have moved on.
+
+- Task 2 leaves `RECORD_FILE_MODELS` alone. Adding an order there would let a provenance file be planned that the database refuses.
+
+- The transport can also read one order line by its primary key. The step that confirms any created record reads it back that way. The spec now says so.
+
+- **Task 3 is split.** The choice between a Part's supplier parts and the placeholder rule do nothing until an order is planned, so they move to a new task 9, delivered by PR-I after task 4. PR-C is only the new supplier, which fixes #1529 by itself.
+
+- **A new supplier outlives the settings that added it.** The settings page sends only what it uses, so changing the supplier would have removed the one a Part names. The server now keeps it. The spec says so.
+
+- **A picker still marks a made supplier as new.** Its record and the Part's say created. Pickers do the same for a manufacturer, so the spec now asks for it only of the records.
+
+- **Received lots keep their stock line in the plan.** `purchaseOrder` names them as received, so Match, approval and the claims read every lot the same way. The step that makes the stock differs.
+
+- **The round's settings are asked for twice, and read once.** Preparation reads InvenTree outside the locks, then works out again what the batch asks for. Approval plans from the kept reading. So a lot added to the batch since doesn't make it stale, unless it shares a selected lot's new Part, and whether the round finishes the order is kept as it was chosen.
+
+- **An order found by its tag** keeps its create step, which takes it up at apply. It has to match the supplier, number and date. One whose ID is known has to match only the supplier, since InvenTree lets people change the rest.
+
+- **An order is planned only when nothing else stops the round.** Its messages would otherwise be about lots that aren't going anywhere.
+
+- **A lot with a received line says only that.** Whatever else is wrong with it doesn't matter until someone has looked.
+
+- **An approved order with no known ID can't be left.** Nothing says what became of it. Its round's page settles that first.
+
+- **A read takes at most five seconds,** as every read of InvenTree does, within the preparation's thirty.
+
+- **A supplier part made up for a Part InvenTree has** is planned as an addition, and its provenance says its number was not recorded.
+
+- **What a deployment can do comes first.** One without the `purchase_order` gate gets `order_unavailable`, and `executeRun` refuses any plan with an order until task 5.
+
+## Open items
+
+- **Words for a refused settings save.** The server sends a code and the settings that changed. The page gets its words in task 6, with the settings. Nothing can be refused before then, since the app doesn't pass the hook.
+- **Whether an order's plan is drawn.** The tree of What will change leaves the order's steps out and says it isn't complete, until task 6.
+- **An order made by a real round.** Apply refuses orders until task 5, so preparation after one is tested with claims written by the tests. Task 5 tests it from end to end.
+- **An order's own provenance file.** The transport sends an order's file, and the database doesn't yet allow a record file on an order. Task 5 widens that check.
+- **Pre-existing, #1603:** an issue about a new category, template or manufacturer can name a lot whose Part is already made. Found in PR-C's review, which fixed the same for suppliers.
+- **Introduced, #1378:** its case, a new supplier InvenTree already has, can now also be reached through a Part. Its own fix waits for PR-C.
+
+## Review rounds
+
+**PR-A, own pass before round 1.** Tried to break the corrections against the recordings.
+
+- InvenTree rounds a quantity and a price without saying so, which could make a correct line look edited. It can't: Capture refuses a price over 6 decimals, and D9 stops a pack that doesn't divide exactly.
+- An HTML tag in the supplier number was read from the source and not recorded. Recorded it, along with a plain `<`, which is kept.
+- The local writer holds every role. Read each request's permission in the source and compared it with `WRITE_ROLES`.
+
+**Round 1 (`60727dfe3`, Claude Opus 5.6).** Five blocking findings, all right, and four minor ones. Every case was recorded again in one run, so all files come from one state of the server.
+
+- The notes said a duplicate never copies the tag. InvenTree's page does copy it. Recorded and corrected.
+- The linked stock creates ran before the order had a line, so they couldn't show that its line stays as it was. The line now comes first.
+- One file joined two runs, with two orders holding one number. No number is now held by two orders in any file.
+- A test named the refused field and didn't check it. This and the other weak checks are now exact.
+- The design said everything not recorded was marked, and it wasn't. Most of those cases are now recorded, and the rest are listed above.
+- Minor: D3 had lost the rule for stored text, completing a Pending order was refused for its lines and not its state, and the setting that unlocks completed orders wasn't named. All fixed.
+- Found while recording: D4 said any edit overwrites a line's price. It does only with price breaks.
+
+**Own pass before round 2.** Read every changed statement against the new files. Checked by script that no order number is held by two orders across them, and that the refused texts are those `storedText` or `readsAsHtml` catches.
+
+**Round 2 (`9619546c5`, Claude Opus 5.6).** Nothing blocks, and every round 1 finding is resolved. Three minor points on wording, fixed in the text: the page's duplicate form has no date, only half of what an edited line must name is recorded, and two facts were missing from the source-only list.
+
+**PR-B, own pass before round 1.** Tried to get each send to do something the spec forbids, and to find where the fake is kinder than the server.
+
+- The transport could read a line by its key, and neither the spec nor the fake knew that read. Both now do.
+- A received item's serial number is empty text, and a created item's is null. The replay caught the fake giving null to both.
+- The fake starts with automatic completion on, as InvenTree does. A test that forgets the setting sees the order close.
+- Two refusals at once, two lines in one receipt and an entity without its semicolon were never recorded, so each gets a 501.
+- The `/5` manifests are compared field by field in `effects-capability.test.ts`, by a test this change leaves alone, so their digests are the same.
+- Stock notes and order notes share one table. The delete of an item's notes now names its model, so an order with the same key keeps its own.
+- The test of the gating table left out four of the fifth version's kinds, this one among them. It now checks every kind.
+
+**Round 1 (`ece6afa29`, Claude Opus 5.6).** Nothing in the app's code blocks. All findings were right and are fixed.
+
+- A test helper was copied into three more files. The tests now share one, and two older copies are gone as well.
+- A sentence above said a test file hadn't changed when it had.
+- The fake could word a refused barcode in only one of InvenTree's two ways. The `order_receive_raced` fault gives the other, and task 5 now names both.
+- Minor: an import in two parts, a comment on the order of a list, and a date in year 0.
+- Not changed: a description with half of a surrogate pair passes the check all stored text shares. Normal input can't hold one.
+
+**Round 2 (`9b6757744`, the same reviewer).** Nothing blocks. With the new fault, a repeat of the receipt that completed an order was refused for the order's status. InvenTree loaded the order before that receipt, so it refuses the barcode instead. Fixed, with a test. The commit's impact record says a fault clears itself after one request. It doesn't; each test clears it first.
+
+**PR-C, own pass before round 1.** Walked the whole flow in a browser on the fake InvenTree, at 1440 and 390 px, and tried to lose, double or misplace a new supplier.
+
+- An existing Part's new supplier was refused in a batch with no catalogue draft, since the server only asked whether it may create records when there was one. It now asks for a new supplier too.
+- Kept suppliers counted towards nothing, so a batch could pass its limit of 16 new records and then fail to load. A save over the limit is refused.
+- After a round made the supplier, its record still said to change it in Capture. It no longer does.
+- A round can now make several suppliers, and Added called them all "Create new supplier company". Each now has its name.
+- Typing the name of a supplier the batch still holds made a second one, which stops the preparation. It now chooses the one held, which is also how one that only Parts use is edited.
+- The plan digest tests pass unchanged, so a plan without such a supplier keeps its bytes.
+- Not changed: a browser page left open from an older build can't read a batch once a Part names a new supplier, as with new categories and manufacturers. It needs a reload.
+
+**Round 1 (`3ea17308a`, a fresh Opus reviewer).** No way found to write a supplier twice, to the wrong record or without approval. One finding met the bar, and all five are fixed, each but the wording with a test.
+
+- **Fixed, met the bar:** a supplier that only an existing Part's supplier part names was kept and made, but Records didn't list it and no other Part could choose it. Those choices aren't in the batch snapshot, so the rule missed them. The pickers now offer every new supplier the batch has, and Records also counts those choices.
+- **Fixed:** a supplier only Parts name that couldn't be used again stopped the whole request, naming neither it nor a lot. It is now an issue on a lot that needs it.
+- **Fixed:** such a supplier from an earlier round, later found missing, held every line's stock. Each supplier part create reads its company first, so stock no longer checks it.
+- **Fixed, wording:** "draft a new one" can't be followed for a supplier, because typing its name finds the same draft. It says to choose another. A name taken by a new supplier no longer says it is in Batch settings, where it may not be.
+- **Taken from `main` (#1597):** a new supplier's text is planned, and compared in Records, as InvenTree stores it, whichever way it is named. The refusal of its text says "that Parts use" when it isn't in the settings.
+- **Checked before round 2:** every reader of `refused`, of the supplier lists and of `reusedRecordsUsable`. Limiting the repeated-name check to suppliers still to be made would have missed a twin of one a made Part names, so it still covers all of them.
+
+**Round 2 (`6c1c5e741`, the same reviewer).** Nothing blocks. Three small findings, all from this change and all fixed.
+
+- The issue for a supplier that can't be used again could name a lot whose Part an earlier round had already made. It now names the first lot that needs the supplier, by the same rule as the one for a deleted record.
+- `effects.md` still said stock waits for every reused supplier.
+- That issue had no link. It opens the Part that chose the supplier.
+
+**Round 3 (`93eb56a28`, the same reviewer).** Nothing new.
+
+**PR-D, own pass before round 1.** Read every new file against the spec's scenarios, and tried to get an order planned twice, planned from something InvenTree no longer shows, or planned with a lot in the wrong place.
+
+- **Fixed:** every read of an order was refused, because each was given the whole of the preparation's time and the transport allows five seconds.
+- **Fixed:** a new order was stopped by the number of one that was lost or returned, though the app had just said to start a new one. Only cancelled orders were left out. One rule now says which orders have ended.
+- **Fixed:** the prepare route dropped the reader of orders, so every order would have been unavailable outside the tests.
+- **Fixed in the fake:** its supplier parts had no pack and its Parts didn't say whether they are virtual. Both are in the recordings.
+- **Fixed:** the new table had no owner in the server's table map, and the reading's error wasn't one of the server's own kind. The policy tests for each package say so.
+- **Readers checked:** the search for a lost stock item reads every kept read of a preparation, and takes only stock reads from them. A lot's receipts and the catalogue's are asked for by kind, so an order's reads don't reach them.
+- **Checked, right as it is:** two windows approving a first round, since the second finds the first one's claim. An order deleted, completed, put on hold or copied between rounds. A line received by hand, then the lot split, linked, moved to another supplier or prepared with the setting off. A lot added to the batch between preparation and approval. A Part shared by lots with different numbers.
+- **Not covered here:** a change in InvenTree between approval and the writes. Task 5 reads the order again before each.
+
+**Round 1 (`2f8173684`, a fresh Opus reviewer).** No way found to plan a second order or line, or to change a plan without an order. Two findings met the bar. All seven are fixed.
+
+- **Fixed, met the bar:** two lots with separate proposals for one Part in InvenTree, neither with a number, made preparation fail with no reason. One made-up number was kept for the Part, but each lot named the step of its own proposal. The first lot's now makes it for all.
+- **Fixed, met the bar:** a lot whose supplier is unknown went on the order with nothing said. A merge of lots from two suppliers makes one. Only a lot that follows the batch's supplier or names it is on the order now, and the rest are named.
+- **Fixed, minor:** the guides said a lot added since never makes a preparation stale. One that shares a selected lot's new Part does.
+- **Fixed, minor:** a number over 100 characters, kept from before this change, was searched for first, and the message blamed the reading. It now says the number can't be used.
+- **Fixed, small:** a round with no lot on the order said that no order existed. What Research found counted as the supplier's number, though nothing says whose it is. The batch's orders were compared in the order the database gave them.
+- **Checked before round 2:** the other values planned once for several lots. A new Part's placeholder and an addition chosen in Records are looked up by the Part, not by the lot's proposal. Nothing else in Review or apply reads a lot's own supplier. Search also reads the batch's, and only when it is set.
+
+**Round 2 (`affa261c8`, the same reviewer).** Nothing blocks, and every round 1 finding is resolved.
+
+- **Fixed, minor, from the round 1 fix:** a lot left for later whose supplier is unknown no longer counted as one still to add. So the order was offered as finished, and nothing warned that it would close without the lot. Whether a lot is on the order now and whether it could still be are now told apart. A lot marked No supplier, or with another one, is the only kind that never comes back.
+- **Fixed, small:** two comments still named only lots of another supplier.
+- **For task 5:** no integration test prepares a second round of an order that exists, because nothing makes one yet.

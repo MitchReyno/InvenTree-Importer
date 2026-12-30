@@ -30,6 +30,11 @@ const RECORDS: Record<StepKind, 'draft' | 'part' | 'stock_item' | null> = {
   manufacturer_datasheet: 'part',
   part_image: null,
   stock_attachment: null,
+  create_order: null,
+  order_note: null,
+  create_order_line: 'stock_item',
+  issue_order: null,
+  complete_order: null,
 }
 
 interface Step {

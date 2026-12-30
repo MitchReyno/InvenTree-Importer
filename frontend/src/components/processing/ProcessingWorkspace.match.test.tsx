@@ -1,3 +1,4 @@
+import { EMPTY_CAPTURE, OPERATOR_LOT } from '@invimport/contracts/testing'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, test, vi } from 'vitest'
@@ -30,6 +31,7 @@ const resistorQuestion = id(201)
 const asked = '2026-11-27T13:10:00Z'
 
 const lot = (lotId: string, label: string, n: number) => ({
+  ...OPERATOR_LOT,
   id: lotId,
   label,
   revision: '1',
@@ -40,6 +42,7 @@ const lot = (lotId: string, label: string, n: number) => ({
 })
 
 const batch: CaptureSnapshotDto = {
+  ...EMPTY_CAPTURE,
   id: batchId,
   source_id: id(2),
   title: 'Mouser 3381-22 + bench bag',
@@ -48,7 +51,7 @@ const batch: CaptureSnapshotDto = {
   updated_at: '2026-11-27T13:00:00Z',
   actor_id: id(3),
   target_context_id: id(4),
-  defaults: { quantity: { mode: 'unknown' }, location: { mode: 'clear' } },
+  defaults: { location: { mode: 'clear' } },
   parts: [],
   notes: [],
   observations: [],

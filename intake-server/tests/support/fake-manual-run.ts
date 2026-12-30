@@ -127,6 +127,8 @@ function manualRows(plan: ExecutablePlan): Tables {
     manual_prepare_outcome: [
       { command_id: PREPARE, response_bytes: response, response_digest: sha256(response) },
     ],
+    // Empty for a round with no purchase order.
+    manual_order_reading: [],
     manual_preparation: [
       {
         ...bound,

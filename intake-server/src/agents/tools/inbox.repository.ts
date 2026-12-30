@@ -1,5 +1,5 @@
 import { and, asc, count, desc, eq, gt, sql, type SQL, type SQLWrapper } from 'drizzle-orm'
-import type { Pool, PoolClient } from 'pg'
+import type { PoolClient } from 'pg'
 import { agentSessionAcks, agentSessionCursors, agentSessionInbox } from '#/agents/schema.ts'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { NOTICE_PERIODS, type NoticePeriods } from './notice-periods.ts'
@@ -24,10 +24,13 @@ function valueNotice(item: SQL) {
   return sql`(${item}.idempotency_key LIKE 'override:%' OR ${item}.idempotency_key LIKE 'value:%')`
 }
 
+/** An item that wakes no session: it waits for the next turn something else starts. */
+const contextNotice = (item: SQL) => sql`${item}.idempotency_key LIKE 'context:%'`
+
 /**
- * Holds for an inbox item that may wake an idle session: any but a value notice, and a value
- * notice once the newest on `lineages` is `quietMs` old or it has itself waited `maxWaitMs`, so a
- * run of the operator's edits wakes the session once. A lot group reads several lineages, and must
+ * Holds for an inbox item that may wake an idle session: any but a context or value notice, and a
+ * value notice once the newest on `lineages` is `quietMs` old or it has itself waited `maxWaitMs`,
+ * so a run of the operator's edits wakes the session once. A lot group reads several lineages, and must
  * give them all: the item's own alone is only enough to pick out groups that may be woken. `item`
  * names the inbox row in the query. Only the decisions to wake a session apply it; a running
  * session is given every item at once.
@@ -40,13 +43,13 @@ export function wakingInboxItem(
   const together = lineages
     ? sql`newer.session_lineage_id IN ${[...lineages]}`
     : sql`newer.session_lineage_id = ${item}.session_lineage_id`
-  return sql`(NOT ${valueNotice(item)}
+  return sql`(NOT ${contextNotice(item)} AND (NOT ${valueNotice(item)}
     OR ${item}.created_at <= ${periodAgo(maxWaitMs)}
     OR NOT EXISTS (
       SELECT 1 FROM public.agent_session_inbox newer
        WHERE ${together}
          AND ${valueNotice(sql.raw('newer'))}
-         AND newer.created_at > ${periodAgo(quietMs)}))`
+         AND newer.created_at > ${periodAgo(quietMs)})))`
 }
 
 export function selectDeliverableAfter(
@@ -68,13 +71,6 @@ export function selectDeliverableAfter(
       )
       .orderBy(agentSessionInbox.seq)
       .limit(1),
-  )
-}
-
-export function selectAckedSeq(pool: Pool, currentJobId: string) {
-  return pool.query<{ acked_seq: string }>(
-    'SELECT acked_seq FROM agent_session_cursor WHERE session_lineage_id=$1',
-    [currentJobId],
   )
 }
 
@@ -106,6 +102,32 @@ export function selectAckedSeqText(client: PoolClient, jobId: string) {
   return client.query<{ acked_seq: string }>(
     'SELECT acked_seq::text FROM public.agent_session_cursor WHERE session_lineage_id=$1',
     [jobId],
+  )
+}
+
+/**
+ * The proposals that items about these lots' identities, keyed like one of these, call stale, and
+ * why. The items are the batch lead's and the lots' Research's.
+ */
+export function selectToldStale(
+  client: PoolClient,
+  batchId: string,
+  lotIds: readonly string[],
+  keys: readonly string[],
+) {
+  return client.query<{ id: string; reason: string }>(
+    `SELECT change->>'proposal_id' AS id, change->>'reason' AS reason
+     FROM public.agent_session_inbox i
+     CROSS JOIN LATERAL jsonb_array_elements(i.payload->'changes') change
+     WHERE i.session_lineage_id IN (
+         SELECT j.id FROM public.processing_job j WHERE j.batch_id=$1
+           AND (j.stage='examine' OR (j.stage='research' AND j.subject_id=ANY($2::uuid[]))))
+       AND i.idempotency_key LIKE ANY($3::text[])
+       AND change->>'kind'='proposal' AND change->>'state'='stale'
+       AND EXISTS (SELECT 1 FROM jsonb_array_elements(i.payload->'changes') about
+         WHERE about->>'kind'='identity' AND (about->>'lot_id')::uuid=ANY($2::uuid[]))
+     ORDER BY i.session_lineage_id, i.seq`,
+    [batchId, [...lotIds], [...keys]],
   )
 }
 
@@ -168,9 +190,14 @@ export function selectPendingCount(
   reader: string,
   ackedSeq: bigint,
 ) {
+  const settles = valueNotice(sql.raw('"agent_session_inbox"'))
   return executeDatabaseQuery(
     queryDatabase(client)
-      .select(pendingCounts())
+      .select({
+        ...pendingCounts(),
+        /** Those that wake the session once they settle. */
+        settling: sql`count(*) FILTER (WHERE ${settles})`.mapWith(Number),
+      })
       .from(agentSessionInbox)
       .where(
         and(

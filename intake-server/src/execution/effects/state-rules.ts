@@ -95,6 +95,7 @@ const CREATED_MODELS: Readonly<Record<string, TargetModel>> = {
   create_template: 'ParameterTemplate',
   create_category_link: 'PartCategoryParameterTemplate',
   create_manufacturer: 'Company',
+  create_company: 'Company',
   manufacturer_datasheet: 'Attachment',
 }
 

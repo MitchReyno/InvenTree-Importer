@@ -10,7 +10,7 @@ import {
   type CatalogueTarget,
 } from './catalogue-plan.ts'
 import { logicalEffectKey, planRecord } from './effects-keys.ts'
-import type { EffectOperation } from './effects-plan.ts'
+import type { CompanyBinding, EffectOperation } from './effects-plan.ts'
 
 /**
  * `/5`'s changes to an existing Part: a new value for a parameter that has one, and a manufacturer
@@ -42,7 +42,8 @@ export interface SupplierPartAddition {
   kind: 'add_supplier_part'
   partSubjectId: string
   part: string
-  supplier: string
+  /** An existing supplier's PK, or one of the plan's new suppliers. */
+  supplier: string | { draftId: string }
   sku: string
   /** The Part's manufacturer part it is of: one InvenTree has, or the one this plan adds. */
   manufacturerPart: CatalogueTarget | null
@@ -61,6 +62,13 @@ export function isCompanyPartKind(kind: string): kind is CompanyPartKind {
   return (COMPANY_PART_KINDS as readonly string[]).includes(kind)
 }
 
+/** The supplier a supplier part names, as every other reference of the plan is held. */
+export function supplierRef({ supplier }: Pick<SupplierPartAddition, 'supplier'>): CatalogueRef {
+  return typeof supplier === 'string' ? { pk: supplier } : supplier
+}
+
+const refId = (reference: CatalogueRef) => ('pk' in reference ? reference.pk : reference.draftId)
+
 /** No plan holds more: each is an effect, and a `/5` plan has 300. */
 const MAX_EXISTING_PART_CHANGES = 300
 
@@ -72,20 +80,29 @@ export function existingPartChangeKey(change: ExistingPartChange) {
       field = change.template
       break
     case 'add_manufacturer_part':
-      field = 'pk' in change.company ? change.company.pk : change.company.draftId
+      field = refId(change.company)
       break
     case 'add_supplier_part':
-      field = change.supplier
+      field = refId(supplierRef(change))
       break
   }
   return logicalEffectKey(partSubjectId, kind, `${part}:${field}`)
 }
 
-/** The drafts the additions name, which the plan's catalogue must hold. */
+/** The manufacturers' drafts the additions name, which the plan's catalogue must hold. */
 export function changeDraftIds(changes: readonly ExistingPartChange[]) {
   return changes.flatMap((change) =>
     change.kind === 'add_manufacturer_part' && 'draftId' in change.company
       ? [change.company.draftId]
+      : [],
+  )
+}
+
+/** The new suppliers the additions name, which the plan's companies must hold. */
+export function changeSupplierDraftIds(changes: readonly ExistingPartChange[]) {
+  return changes.flatMap((change) =>
+    change.kind === 'add_supplier_part' && typeof change.supplier !== 'string'
+      ? [change.supplier.draftId]
       : [],
   )
 }
@@ -100,6 +117,7 @@ function dependencies(...targets: (CatalogueTarget | null)[]) {
 export function existingPartEffects(
   changes: readonly ExistingPartChange[],
   catalogue: readonly CatalogueBinding[],
+  companies: readonly CompanyBinding[] = [],
 ): EffectOperation[] {
   return changes.map((change) => {
     const { kind, part, partSubjectId } = change
@@ -120,14 +138,15 @@ export function existingPartEffects(
       const input = { part, ...referenceInput('manufacturer', company), MPN: change.mpn }
       return { ...effect, dependencies: dependencies(company), input }
     }
-    const { manufacturerPart, supplier, sku } = change
+    const { manufacturerPart, sku } = change
+    const supplier = catalogueTarget(companies, supplierRef(change))
     const input = {
       part,
-      supplier,
+      ...referenceInput('supplier', supplier),
       SKU: sku,
       ...(manufacturerPart ? referenceInput('manufacturer_part', manufacturerPart) : {}),
     }
-    return { ...effect, dependencies: dependencies(manufacturerPart), input }
+    return { ...effect, dependencies: dependencies(supplier, manufacturerPart), input }
   })
 }
 
@@ -186,7 +205,11 @@ function decodeChange(item: unknown): ExistingPartChange {
     }
     return validCompanyPartNumber(value.mpn) ? (value as unknown as ExistingPartChange) : invalid()
   }
-  pk(value.supplier)
+  if (typeof value.supplier === 'string') {
+    pk(value.supplier)
+  } else {
+    id(planRecord(value.supplier, ['draftId']).draftId)
+  }
   if (value.manufacturerPart !== null) {
     decodeTarget(value.manufacturerPart)
   }
@@ -197,17 +220,21 @@ interface ChangeContext {
   operations: readonly { part: string | null }[]
   gapsFills: readonly { kind: string; part: string; template?: string }[]
   catalogue: readonly CatalogueBinding[]
+  companies: readonly CompanyBinding[]
 }
 
 /** The one field a change writes; two of the plan's changes never share one. */
-function changedField(change: ExistingPartChange, catalogue: readonly CatalogueBinding[]) {
+function changedField(
+  change: ExistingPartChange,
+  { catalogue, companies }: Pick<ChangeContext, 'catalogue' | 'companies'>,
+) {
   switch (change.kind) {
     case 'parameter_change':
       return `${change.part}:parameter:${change.template}`
     case 'add_manufacturer_part':
       return `${change.part}:manufacturer:${canonical(catalogueTarget(catalogue, change.company))}`
     case 'add_supplier_part':
-      return `${change.part}:supplier:${change.supplier}`
+      return `${change.part}:supplier:${canonical(catalogueTarget(companies, supplierRef(change)))}`
   }
 }
 
@@ -225,7 +252,7 @@ export function decodeExistingPartChanges(value: unknown): ExistingPartChange[] 
  */
 export function checkExistingPartChanges(
   changes: readonly ExistingPartChange[],
-  { operations, gapsFills, catalogue }: ChangeContext,
+  { operations, gapsFills, catalogue, companies }: ChangeContext,
 ) {
   const fields = new Set(
     gapsFills
@@ -237,7 +264,7 @@ export function checkExistingPartChanges(
     if (!operations.some((operation) => operation.part === change.part)) {
       throw new Error('unselected_existing_part_change')
     }
-    const field = changedField(change, catalogue)
+    const field = changedField(change, { catalogue, companies })
     if (fields.has(field)) {
       throw new Error('duplicate_existing_part_change')
     }

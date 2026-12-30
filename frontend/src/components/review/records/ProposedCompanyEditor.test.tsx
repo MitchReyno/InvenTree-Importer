@@ -4,6 +4,7 @@ import { expect, test, vi } from 'vitest'
 import type { BatchRecordDto, CaptureSnapshotDto } from '@invimport/contracts'
 import { listedOptions, picker, pickOption } from '#/test/picker'
 import { batch, entry, id, partA, partB, ref } from '#/test/records-stage'
+import { DRAFT_SUPPLIER, withNewSupplier } from '#/test/existing-part'
 import { render } from '#/test/render'
 import type { Save } from './draft'
 import { ProposedCompanyEditor } from './ProposedCompanyEditor'
@@ -149,6 +150,25 @@ test('a name already new as a supplier isn’t drafted again, and says why', () 
   } as unknown as CaptureSnapshotDto)
   expect(button(/^Create /)).toBeNull()
   expect(screen.getByText(/InvenTree keeps one company per name/)).toBeVisible()
+})
+
+test('the batch’s new supplier can be used instead', async () => {
+  const save = show(supplier, {
+    ...open,
+    settings_intent: withNewSupplier().settings_intent,
+    reference_drafts: withNewSupplier().reference_drafts,
+  })
+  await pickOption(userEvent.setup(), 'Use another supplier', 'Rockby (new)')
+  await userEvent.click(button('Use this supplier')!)
+  expect(save.mock.calls).toEqual([
+    [
+      {
+        kind: 'record',
+        target: { kind: 'supplier_part', part_subject_id: partA },
+        operation: { op: 'set_sku', company: DRAFT_SUPPLIER, sku: 'DK-1', base: null },
+      },
+    ],
+  ])
 })
 
 test('elsewhere creating one is said to be unsupported', () => {

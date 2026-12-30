@@ -7,7 +7,7 @@ import type {
   ManualWorkspaceDto,
   SupportedEffectResultDto,
 } from '@invimport/contracts'
-import { testId } from '@invimport/contracts/testing'
+import { testId, EMPTY_CAPTURE, OPERATOR_LOT } from '@invimport/contracts/testing'
 import { LotRoundNote } from '#/components/operator/LotRoundNote'
 import { render } from '#/test/render'
 import { Added } from './Added'
@@ -18,12 +18,13 @@ type Conflict = NonNullable<SupportedEffectResultDto['conflict']>
 
 const LOT = testId('b', 1)
 const batch = {
+  ...EMPTY_CAPTURE,
   id: testId('a', 1),
   archived: false,
   parts: [],
   observations: [],
-  defaults: { quantity: { mode: 'unknown' }, location: { mode: 'unset' } },
-  lots: [{ id: LOT, label: 'Packet A', part_subject_id: testId('d', 1) }],
+  defaults: { location: { mode: 'unset' } },
+  lots: [{ ...OPERATOR_LOT, id: LOT, label: 'Packet A', part_subject_id: testId('d', 1) }],
   catalogue_drafts: [],
 } as unknown as CaptureSnapshotDto
 

@@ -24,7 +24,7 @@ import { S, sessionList, sessionRow } from '#/test/agent-sessions'
 import { H, attemptHeader, history } from '#/test/session-history'
 import { invalidateStartFreshReads } from './processing/start-fresh'
 import { deferred } from '#/test/deferred'
-import { nextProcessing } from '@invimport/contracts/testing'
+import { nextProcessing, EMPTY_CAPTURE, OPERATOR_LOT } from '@invimport/contracts/testing'
 
 const scope: ServerScope = {
   origin: 'http://127.0.0.1:4310',
@@ -34,6 +34,7 @@ const scope: ServerScope = {
 }
 
 const batch: CaptureSnapshotDto = {
+  ...EMPTY_CAPTURE,
   id: H.batch,
   source_id: 'a9000000-0000-4000-8000-000000000009',
   title: 'Heyyy',
@@ -42,12 +43,13 @@ const batch: CaptureSnapshotDto = {
   updated_at: '2026-11-02T00:00:00Z',
   actor_id: scope.actorId,
   target_context_id: scope.targetContextId,
-  defaults: { quantity: { mode: 'unknown' }, location: { mode: 'clear' } },
+  defaults: { location: { mode: 'clear' } },
   parts: [],
   notes: [],
   observations: [],
   lots: [
     {
+      ...OPERATOR_LOT,
       id: H.lot,
       label: 'GE S2CN1 diodes',
       revision: '3',
@@ -248,7 +250,7 @@ test('the overview’s rows and start time come from the batch’s session list,
     .closest('li')!
   expect(within(item).getAllByText("The Claude CLI refused this session's setup")[0]).toBeVisible()
   expect(within(item).getByRole('button', { name: 'What to do' })).toBeVisible()
-  const started = screen.getByText('Started').parentElement!
+  const started = screen.getByText(/^Started/).parentElement!
   expect(started.querySelector('time')).toHaveAttribute('datetime', '2026-11-24T00:05:00.000Z')
 
   fireEvent.click(within(card).getByRole('button', { name: 'Load more' }))

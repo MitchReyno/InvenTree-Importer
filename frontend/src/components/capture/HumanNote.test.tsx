@@ -1,3 +1,4 @@
+import { EMPTY_CAPTURE } from '@invimport/contracts/testing'
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test } from 'vitest'
@@ -6,6 +7,7 @@ import { fixtureScope, render } from '#/test/render'
 import { HumanNote } from './HumanNote'
 
 const batch: Snapshot = {
+  ...EMPTY_CAPTURE,
   id: '10000000-0000-4000-8000-000000000001',
   source_id: '20000000-0000-4000-8000-000000000002',
   actor_id: fixtureScope.actorId,
@@ -14,7 +16,7 @@ const batch: Snapshot = {
   revision: '3',
   archived: false,
   updated_at: '2026-11-03T00:00:00Z',
-  defaults: { quantity: { mode: 'unknown' }, location: { mode: 'unset' } },
+  defaults: { location: { mode: 'unset' } },
   lots: [],
   parts: [],
   notes: [

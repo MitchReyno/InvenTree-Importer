@@ -7,6 +7,8 @@ import {
 } from './capture-location.ts'
 import {
   isDraftReference,
+  supplierDraft,
+  supplierDraftsInUse,
   type CaptureCatalogueDraftRecordDto,
   type CapturePartSpecDto,
   type DraftReferenceDto,
@@ -61,6 +63,7 @@ import {
   usedValues,
   leftOutOfConfirmAll,
 } from './records-outcomes.ts'
+import { inInvenTree, madeRecords, type MadeRecord } from './records-made.ts'
 import {
   RECORD_TYPES,
   recordScope,
@@ -168,6 +171,8 @@ export interface RecordsInput {
   capture: CaptureSnapshotDto
   /** Undefined when Processing is unconfigured or unreadable; origins then read as the operator's. */
   processing: ProcessingSnapshotDto | undefined
+  /** The deployment has no Processing, so a new Part's saved spec is all a plan would hold. */
+  withoutAgents?: boolean
   lotGroups: LotLocationGroups | null
   /** The batch's Match read: merged identities, decisions and targets. */
   match?: BatchMatchDto
@@ -203,6 +208,8 @@ export interface RecordsInput {
   companyParts?: readonly CompanyPartConfirmation[]
   /** What the batch's import rounds did with each lot, and planned for its existing Part. */
   lotRounds?: readonly LotPartRounds[]
+  /** The batch's new records that a round made, or may have. */
+  madeRecords?: readonly MadeRecord[]
   /**
    * Whether the deployment can change an existing Part (`/5`). Without it a proposed value over one
    * the Part has is not supported yet, and a confirmed change waits.
@@ -502,7 +509,7 @@ function originsFromOne(
     supplier: () =>
       when(
         spec.supplier !== null &&
-          existingPk(catalogue?.supplier?.company) === spec.supplier.company.pk,
+          existingPk(catalogue?.supplier?.company) === specPk(spec.supplier.company),
         catalogue?.supplier && company(catalogue.supplier),
         existingPk(catalogue?.supplier?.company),
       ),
@@ -510,7 +517,7 @@ function originsFromOne(
       when(
         spec.supplier !== null &&
           catalogue?.supplier?.sku === spec.supplier.sku &&
-          existingPk(catalogue.supplier.company) === spec.supplier.company.pk,
+          existingPk(catalogue.supplier.company) === specPk(spec.supplier.company),
         catalogue?.supplier,
         catalogue?.supplier?.sku ?? undefined,
       ),
@@ -598,7 +605,7 @@ const NEAREST: Record<CatalogueUnsupportedReason, string> = {
   parameter_category_incompatible: 'Choose a category this template applies to.',
   category_not_applicable: 'Choose an existing category first.',
   new_manufacturer: 'Use an existing manufacturer company.',
-  new_supplier: 'Use an existing supplier company.',
+  new_supplier: 'Use an existing supplier, or the new one in this batch’s settings.',
   supplier_sku_missing: 'Enter the supplier’s SKU.',
   supplier_price_unsupported: 'Record the price in InvenTree after approval.',
   company_role_incompatible: 'Choose a company set up for that role.',
@@ -614,7 +621,7 @@ const WHY: Record<CatalogueUnsupportedReason, string> = {
   parameter_category_incompatible: "This parameter template does not apply to the Part's category.",
   category_not_applicable: 'This parameter waits for an existing category.',
   new_manufacturer: 'Creating a manufacturer is not supported yet.',
-  new_supplier: 'Creating a supplier is not supported yet.',
+  new_supplier: 'Records doesn’t create suppliers; Capture’s batch settings can add one.',
   supplier_sku_missing: 'A supplier part needs a SKU.',
   supplier_price_unsupported: 'Supplier prices are not supported yet.',
   company_role_incompatible: 'This company is not set up for that role in InvenTree.',
@@ -743,23 +750,47 @@ type SpecReference = { observation_id: string; pk: string } | DraftReferenceDto
 export const DRAFT_RECORD_TYPES: Record<DraftReferenceDto['kind'], BatchRecordDto['type']> = {
   category: 'category',
   manufacturer: 'company',
+  company: 'company',
   parameter_template: 'parameter_template',
   // A link is listed with the templates, as Records has no type of its own for it.
   category_parameter: 'parameter_template',
 }
 
-function sharedState(value: { draft?: DraftReferenceDto; type: BatchRecordDto['type'] }) {
-  if (value.draft) {
-    // TODO(#1403): still `new` once a round has created it, as is a created Part.
-    return 'new'
+type Made = ReturnType<typeof madeRecords>
+
+/** The draft a record is, and that this deployment can't create a catalogue one. */
+function draftFields(
+  draft: DraftReferenceDto | undefined,
+  catalogueCreation: boolean,
+): Pick<BatchRecordDto, 'catalogue_draft' | 'supplier_draft' | 'catalogue_unapplied'> {
+  if (!draft) {
+    return {}
   }
-  return value.type === 'tag' ? 'update' : 'exists'
+  if (draft.kind === 'company') {
+    return { supplier_draft: { draft_id: draft.draft_id } }
+  }
+  return { catalogue_draft: draft, ...(catalogueCreation ? {} : { catalogue_unapplied: true }) }
+}
+
+/** Mapped records already exist; a draft may; tags apply to the Parts the batch creates. */
+function sharedState(
+  value: { draft?: DraftReferenceDto; type: BatchRecordDto['type'] },
+  made: Made,
+): Pick<BatchRecordDto, 'state' | 'made_by'> {
+  if (value.draft) {
+    return made.read({ kind: 'draft', subject_id: value.draft.draft_id })
+  }
+  return { state: value.type === 'tag' ? 'update' : 'exists' }
+}
+
+const DRAFT_KEY_PREFIXES: Partial<Record<DraftReferenceDto['kind'], string>> = {
+  manufacturer: 'company:manufacturer',
+  company: 'company:supplier',
 }
 
 /** A draft's record key: by kind, so a draft never collides with an existing record's key. */
 function draftRecordKey(reference: DraftReferenceDto) {
-  const prefix = reference.kind === 'manufacturer' ? 'company:manufacturer' : reference.kind
-  return `${prefix}:draft:${reference.draft_id}`
+  return `${DRAFT_KEY_PREFIXES[reference.kind] ?? reference.kind}:draft:${reference.draft_id}`
 }
 
 function draftName(drafts: Drafts, draftId: string) {
@@ -767,9 +798,13 @@ function draftName(drafts: Drafts, draftId: string) {
   return draft && draft.kind !== 'category_parameter' ? draft.value.name : undefined
 }
 
-/** A draft as Records names it: its name marked new, or a link's template in its category. */
+/**
+ * A draft as Records names it: its name, or a link's template in its category, marked new until a
+ * round has made it.
+ */
 function catalogueDraftLabel(
   drafts: Drafts,
+  made: Made,
   draftId: string,
   label: (observationId: string, fallback: string) => string,
 ): string {
@@ -777,8 +812,9 @@ function catalogueDraftLabel(
   if (!draft) {
     return 'Missing draft'
   }
+  const exists = made.has({ kind: 'draft', subject_id: draftId })
   if (draft.kind !== 'category_parameter') {
-    return clip(`${draft.value.name} (new)`)
+    return clip(exists ? draft.value.name : `${draft.value.name} (new)`)
   }
 
   const name = (reference: SpecReference) =>
@@ -786,7 +822,8 @@ function catalogueDraftLabel(
       ? (draftName(drafts, reference.draft_id) ?? 'Missing draft')
       : label(reference.observation_id, reference.pk)
 
-  return clip(`${name(draft.value.template)} in ${name(draft.value.category)} (new link)`)
+  const link = `${name(draft.value.template)} in ${name(draft.value.category)}`
+  return clip(exists ? link : `${link} (new link)`)
 }
 
 function companyDecisionDetail(
@@ -795,7 +832,7 @@ function companyDecisionDetail(
   catalogueCreation: boolean,
 ) {
   if (role === 'supplier') {
-    return 'Creating a supplier here is not supported yet. Use an existing company or pick another.'
+    return 'Use an existing company, or a new supplier added in Capture’s batch settings.'
   }
   if (catalogueCreation) {
     return clip(`Use an existing company, pick another, or create ${name} as a new manufacturer.`)
@@ -872,6 +909,7 @@ function proposedReason(choice: { choice: string; reason?: string }) {
 export function projectRecords({
   capture,
   processing,
+  withoutAgents = false,
   lotGroups,
   match,
   partImages = [],
@@ -886,6 +924,7 @@ export function projectRecords({
   changeConfirmations = [],
   companyParts = [],
   lotRounds = [],
+  madeRecords: roundRecords = [],
   existingPartChanges: changesDeployed = false,
   mediaKinds = new Map(),
   settings,
@@ -893,15 +932,22 @@ export function projectRecords({
   const label = (observationId: string, fallback: string) =>
     capture.observations.find((item) => item.id === observationId)?.label ?? fallback
 
-  const drafts = new Map((capture.catalogue_drafts ?? []).map((draft) => [draft.draft_id, draft]))
+  const drafts = new Map(capture.catalogue_drafts.map((draft) => [draft.draft_id, draft]))
 
-  const draftLabel = (draftId: string) => catalogueDraftLabel(drafts, draftId, label)
+  const made = madeRecords(roundRecords)
 
-  /** A spec reference's label: an observed record's, or a draft's name marked new. */
+  const draftLabel = ({ draft_id: draftId, kind }: DraftReferenceDto) => {
+    if (kind !== 'company') {
+      return catalogueDraftLabel(drafts, made, draftId, label)
+    }
+    const name = supplierDraft(capture, draftId)?.value.name
+    const exists = made.has({ kind: 'draft', subject_id: draftId })
+    return name === undefined ? 'Missing draft' : clip(exists ? name : `${name} (new)`)
+  }
+
+  /** A spec reference's label: an observed record's, or a draft's. */
   const referenceLabel = (reference: SpecReference, fallback: string) =>
-    isDraftReference(reference)
-      ? draftLabel(reference.draft_id)
-      : label(reference.observation_id, fallback)
+    isDraftReference(reference) ? draftLabel(reference) : label(reference.observation_id, fallback)
 
   // Retired and excluded lots add nothing to the target.
   const activeLots = capture.lots.filter((lot) => !lot.retired && !lot.excluded)
@@ -1036,6 +1082,7 @@ export function projectRecords({
     }
     const own = part.choice.spec
     const lead = partLeadLot(capture, part.id)
+    // TODO(#1567): without them, a value only an agent gave has no record, even one a round made.
     if (!lead || !match || !processing) {
       specs.set(part.id, own)
       shownSpecs.set(part.id, own)
@@ -1141,6 +1188,8 @@ export function projectRecords({
     }
   }
 
+  const approvedLots = new Set(lotRounds.flatMap((lot) => (lot.approved ? [lot.lot_id] : [])))
+
   const field = (name: string, value: string | null, origin: Origin): Field => ({
     name,
     value: value === null ? null : value.slice(0, 512),
@@ -1199,7 +1248,7 @@ export function projectRecords({
     share(
       draftRecordKey(reference),
       DRAFT_RECORD_TYPES[reference.kind],
-      draftLabel(reference.draft_id),
+      draftLabel(reference),
       null,
       partId,
       undefined,
@@ -1210,6 +1259,12 @@ export function projectRecords({
   // Every active draft is listed, used or not, so the operator can edit or retire it.
   for (const draft of drafts.values()) {
     shareDraft({ draft_id: draft.draft_id, kind: draft.kind }, null)
+  }
+  const forExistingParts = companyParts.flatMap(({ choice: { company } }) =>
+    company && isDraftReference(company) ? [company.draft_id] : [],
+  )
+  for (const { draft_id } of supplierDraftsInUse(capture, forExistingParts)) {
+    shareDraft({ draft_id, kind: 'company' }, null)
   }
 
   // An edit of a shared record rewrites captured specs, so one that only accepted agent values use
@@ -1276,13 +1331,11 @@ export function projectRecords({
       key,
       type: value.type,
       label: value.label,
-      // Mapped records already exist; drafts are new; tags apply to the Parts the batch creates.
-      state: sharedState(value),
+      ...sharedState(value, made),
       target: value.target,
       part_ids: value.parts,
       ...(value.mapped ? { mapped: value.mapped } : {}),
-      ...(value.draft ? { catalogue_draft: value.draft } : {}),
-      ...(value.draft && !catalogueCreation ? { catalogue_unapplied: true as const } : {}),
+      ...draftFields(value.draft, catalogueCreation),
     })
   }
 
@@ -1290,6 +1343,7 @@ export function projectRecords({
     if (part.choice.mode === 'create') {
       const own = part.choice.spec
       const spec = shownSpecs.get(part.id) ?? own
+      const shownPart = { spec, complete: true }
 
       // Confirm all still writes a provisional value, so only an accepted one counts as filling.
       const accepted = addedTo(own, specs.get(part.id) ?? own)
@@ -1322,7 +1376,14 @@ export function projectRecords({
         key: `part:${part.id}`,
         type: 'part',
         label: spec.name,
-        state: 'new',
+        ...made.read(
+          { kind: 'part', subject_id: part.id },
+          {
+            spec: specs.get(part.id) ?? own,
+            complete:
+              withoutAgents || Boolean(match && processing && partLeadLot(capture, part.id)),
+          },
+        ),
         target: { kind: 'part', part_subject_id: part.id },
         part_ids: [part.id],
         fields: [
@@ -1350,7 +1411,7 @@ export function projectRecords({
           key: `manufacturer_part:${part.id}`,
           type: 'manufacturer_part',
           label: clip(`${spec.manufacturer.mpn} · ${spec.name}`),
-          state: 'new',
+          ...made.read({ kind: 'manufacturer_part', subject_id: part.id }, shownPart),
           target: { kind: 'manufacturer_part', part_subject_id: part.id },
           part_ids: [part.id],
           fields: [
@@ -1368,13 +1429,13 @@ export function projectRecords({
           key: `supplier_part:${part.id}`,
           type: 'supplier_part',
           label: clip(`${spec.supplier.sku} · ${spec.name}`),
-          state: 'new',
+          ...made.read({ kind: 'supplier_part', subject_id: part.id }, shownPart),
           target: { kind: 'supplier_part', part_subject_id: part.id },
           part_ids: [part.id],
           fields: [
             field(
               'company',
-              label(spec.supplier.company.observation_id, spec.supplier.company.pk),
+              referenceLabel(spec.supplier.company, specPk(spec.supplier.company)),
               origin.supplier(),
             ),
             field('sku', spec.supplier.sku, origin.sku()),
@@ -1391,7 +1452,10 @@ export function projectRecords({
             key: `parameter:${part.id}:draft:${template.draft_id}`,
             type: 'parameter',
             label: shown,
-            state: 'new',
+            ...made.read(
+              { kind: 'parameter', subject_id: part.id, template: template.draft_id },
+              shownPart,
+            ),
             target: {
               kind: 'parameter',
               part_subject_id: part.id,
@@ -1406,7 +1470,10 @@ export function projectRecords({
           key: `parameter:${part.id}:${template.pk}`,
           type: 'parameter',
           label: shown,
-          state: 'new',
+          ...made.read(
+            { kind: 'parameter', subject_id: part.id, template: template.pk },
+            shownPart,
+          ),
           target: { kind: 'parameter', part_subject_id: part.id, template_pk: template.pk },
           part_ids: [part.id],
           fields: [
@@ -1670,6 +1737,7 @@ export function projectRecords({
       state: BatchRecordDto['state']
       decision: BatchRecordDto['decision']
       mapped?: BatchRecordDto['mapped']
+      made_by?: BatchRecordDto['made_by']
     }
   >()
 
@@ -1732,7 +1800,10 @@ export function projectRecords({
         {
           label: clip(locationDraft.value.name),
           ...(locationDraft.parentValid
-            ? { state: 'new', decision: null }
+            ? {
+                ...made.read({ kind: 'draft', subject_id: locationDraft.draftId }),
+                decision: null,
+              }
             : {
                 state: 'choose',
                 decision: {
@@ -1783,16 +1854,17 @@ export function projectRecords({
       lot_ids: value.lots,
       decision: value.decision,
       ...(value.mapped ? { mapped: value.mapped } : {}),
+      ...(value.made_by ? { made_by: value.made_by } : {}),
     })
   }
 
-  // A lot that inherits takes the batch default, as approval does.
-  const quantityOf = (quantity: (typeof activeLots)[number]['quantity']) => {
-    const resolved = quantity.mode === 'inherit' ? capture.defaults.quantity : quantity
-    return resolved.mode === 'set' ? resolved.value : null
-  }
+  const quantityOf = (quantity: (typeof activeLots)[number]['quantity']) =>
+    quantity.mode === 'set' ? quantity.value : null
 
   const partIds = new Set(parts.map((part) => part.id))
+  const addedLots = new Set(
+    lotRounds.flatMap((lot) => (inInvenTree(lot.claimed_by) ? [lot.lot_id] : [])),
+  )
 
   for (const lot of activeLots) {
     const outcomes = outcomesOf(lot.id)
@@ -1841,7 +1913,7 @@ export function projectRecords({
     const hasPart = lot.part_subject_id !== null && partIds.has(lot.part_subject_id)
     // One decision per record: a lot needs its Part before its quantity matters. An
     // estimate's outcome replaces its Accept: a held or unconfirmed value is asked about instead.
-    const decision = !hasPart
+    const undecided = !hasPart
       ? { code: 'part_choice_required' as const, detail: 'Choose the Part for this lot.' }
       : (agentIssues(lotAgentUse(outcomes)).at(0) ??
         (estimated && !estimateOutcome
@@ -1852,6 +1924,9 @@ export function projectRecords({
           : quantity === null
             ? { code: 'quantity_required' as const, detail: 'Set an exact quantity for this lot.' }
             : null))
+    // An approved lot asks for nothing: no answer changes what its round imports.
+    const approved = approvedLots.has(lot.id)
+    const decision = approved ? null : undecided
 
     // An accepted value already fills its field, where the lot has none of its own.
     const leftOut = (value: { field: string }) =>
@@ -1878,13 +1953,14 @@ export function projectRecords({
       proposedValues,
       (value) => value.field === 'quantity' || filled.some((item) => item.name === value.field),
     )
-    const asked = askedLines(outcomes)
+    const lotState = addedLots.has(lot.id) ? 'exists' : 'new'
+    const asked = approved ? undefined : askedLines(outcomes)
     const identity = lotIdentity(outcomes)
     records.push({
       key: `stock_item:${lot.id}`,
       type: 'stock_item',
       label: lot.label,
-      state: decision ? 'choose' : 'new',
+      state: decision ? 'choose' : lotState,
       target: null,
       fields: [field('quantity', quantity, quantityOrigin), ...stock.fields, ...filled],
       part_ids: hasPart ? [lot.part_subject_id!] : [],

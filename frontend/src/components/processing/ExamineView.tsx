@@ -194,9 +194,7 @@ export function ExamineView({
     }
   }
 
-  const observations = (batch.evidence_observations ?? []).filter(
-    (item) => item.status === 'active',
-  )
+  const observations = batch.evidence_observations.filter((item) => item.status === 'active')
   const lots = new Map(batch.lots.map((lot) => [lot.id, lot]))
   // Photos in the order their first observation was read.
   const photos = [...new Set(observations.map((item) => item.evidence_version_id))]
@@ -210,8 +208,7 @@ export function ExamineView({
     ),
   )
   const formed = batch.lots.filter(
-    (lot) =>
-      !lot.retired && ((lot.evidence_observation_ids?.length ?? 0) > 0 || examinedLots.has(lot.id)),
+    (lot) => !lot.retired && (lot.evidence_observation_ids.length > 0 || examinedLots.has(lot.id)),
   )
   // A sent answer may be refused and reopen, so its lot shows wherever it comes in the list.
   const shownLots = formed.filter(

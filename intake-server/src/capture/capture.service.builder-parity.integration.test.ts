@@ -86,7 +86,7 @@ describe('repository', () => {
       }
 
       // An ordinary edit.
-      let after = await edit({ kind: 'settings', title: 'Packets, sorted' })
+      let after = await edit({ kind: 'batch', title: 'Packets, sorted' })
       assert.strictEqual(after.title, 'Packets, sorted')
       assert.deepEqual(after, predicted(read, { events: 1, batch: 1 }, after))
       read = after

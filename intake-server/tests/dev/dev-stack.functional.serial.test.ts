@@ -1,3 +1,4 @@
+import { settingsSave } from '@invimport/contracts/testing'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, expect, test, describe } from 'vitest'
 import { spawn, type ChildProcess } from 'node:child_process'
@@ -223,7 +224,9 @@ describe('dev-stack', () => {
           }
         }
         await edit({ kind: 'part', id: current.parts[0].id, choice: await observe('part', '29') })
-        await edit({ kind: 'defaults', location: await observe('location', '43') })
+        await edit(
+          settingsSave(current, { default_location: await observe('location', '43') } as never),
+        )
         await edit({
           kind: 'add_lot',
           label: 'Controlled counted packet',

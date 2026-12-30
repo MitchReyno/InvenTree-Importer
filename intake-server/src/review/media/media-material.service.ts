@@ -158,9 +158,12 @@ export function batchMaterials(
   lock = false,
 ): BatchMaterials {
   const reviewContext = once(() => loadReviewContext(client, snapshot.id))
+  // A Part may name a new supplier in a batch with no catalogue draft.
+  const drafted =
+    snapshot.catalogue_drafts.length > 0 ||
+    snapshot.reference_drafts.some((draft) => draft.kind === 'company')
   const catalogueDrafts = once(
-    async () =>
-      Boolean(snapshot.catalogue_drafts?.length) && (await createsCatalogueDrafts(client, config)),
+    async () => drafted && (await createsCatalogueDrafts(client, config)),
   )
   // A deployment that never had media has none to miss.
   const mediaMissing = once(

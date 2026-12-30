@@ -5,6 +5,7 @@ import {
   companyWords,
   isDraftReference,
   partNumber,
+  supplierDraft,
 } from '@invimport/contracts'
 import type {
   CaptureSnapshotDto,
@@ -223,9 +224,7 @@ type Lot = CaptureSnapshotDto['lots'][number]
 
 /** A lot the operator added with no evidence for Examine, whose identity is theirs. */
 export function operatorLot(lot: Lot) {
-  return (
-    lot.retired !== true && lot.origin !== 'agent' && !(lot.evidence_observation_ids ?? []).length
-  )
+  return !lot.retired && lot.origin !== 'agent' && !lot.evidence_observation_ids.length
 }
 
 /**
@@ -233,9 +232,11 @@ export function operatorLot(lot: Lot) {
  * manufacturer's MPN and the supplier's SKU, with the companies they chose. A name with no
  * manufacturer may be the MPN, but alone it isn't a strong key.
  */
-function draftManufacturerName(snapshot: CaptureSnapshotDto, draftId: string) {
-  const draft = snapshot.catalogue_drafts?.find((item) => item.draft_id === draftId)
-  return draft?.kind === 'manufacturer' ? draft.value.name : undefined
+function companyDraftName(snapshot: CaptureSnapshotDto, draftId: string) {
+  const draft = snapshot.catalogue_drafts.find((item) => item.draft_id === draftId)
+  return draft?.kind === 'manufacturer'
+    ? draft.value.name
+    : supplierDraft(snapshot, draftId)?.value.name
 }
 
 export function operatorKeys(snapshot: CaptureSnapshotDto, lot: Lot): MatchKeyDto[] {
@@ -255,7 +256,7 @@ export function operatorKeys(snapshot: CaptureSnapshotDto, lot: Lot): MatchKeyDt
     // A new manufacturer is matched by its drafted name; it has no PK yet.
     const manufacturer = keyText(
       isDraftReference(company)
-        ? draftManufacturerName(snapshot, company.draft_id)
+        ? companyDraftName(snapshot, company.draft_id)
         : companyName(company.observation_id),
     )
     keys.push({
@@ -267,12 +268,18 @@ export function operatorKeys(snapshot: CaptureSnapshotDto, lot: Lot): MatchKeyDt
   }
   const sku = keyText(spec.supplier?.sku)
   if (spec.supplier && sku) {
-    const supplier = keyText(companyName(spec.supplier.company.observation_id))
+    const { company } = spec.supplier
+    // A new supplier, like a new manufacturer, is matched by its name.
+    const supplier = keyText(
+      isDraftReference(company)
+        ? companyDraftName(snapshot, company.draft_id)
+        : companyName(company.observation_id),
+    )
     keys.push({
       kind: 'sku',
       sku,
       ...(supplier ? { supplier } : {}),
-      supplier_pk: spec.supplier.company.pk,
+      ...(isDraftReference(company) ? {} : { supplier_pk: company.pk }),
     })
   }
   const name = keyText(spec.name)

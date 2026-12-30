@@ -1,3 +1,4 @@
+import { EMPTY_CAPTURE } from '@invimport/contracts/testing'
 import { cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, expect, test, vi } from 'vitest'
@@ -11,6 +12,7 @@ import App from './App'
 import { fixtureHistory, fixtureScope, render } from './test/render'
 
 const batch: CaptureSnapshotDto = {
+  ...EMPTY_CAPTURE,
   id: '10000000-0000-4000-8000-000000000001',
   source_id: '20000000-0000-4000-8000-000000000002',
   actor_id: fixtureScope.actorId,
@@ -19,7 +21,7 @@ const batch: CaptureSnapshotDto = {
   revision: '1',
   updated_at: '2026-11-02T00:00:00Z',
   archived: false,
-  defaults: { quantity: { mode: 'unknown' }, location: { mode: 'clear' } },
+  defaults: { location: { mode: 'clear' } },
   lots: [],
   parts: [],
   notes: [],

@@ -1,0 +1,593 @@
+{
+  "source": "Recorded from the local InvenTree 1.7.8 (API 570, image sha256:01d8279b07bf) on 2026-12-29 UTC for bi-005-purchase-order-support task 1, with automatic completion off unless said otherwise. No origin or token appears. Complete an order with a line outstanding; delete a received line, and the outstanding one; complete it; read it; complete it again, issue it and hold it; add a line, list the lines and receive on it; and create stock that names it.",
+  "name": "sequence_order_complete",
+  "steps": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/order/po/61/complete/",
+        "token": "writer",
+        "body": {}
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "accept_incomplete": [
+            "Order has incomplete line items"
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "DELETE",
+        "path": "/api/order/po-line/84/",
+        "token": "admin"
+      },
+      "response": {
+        "status": 400,
+        "body": [
+          "Cannot delete line items which have received stock"
+        ]
+      }
+    },
+    {
+      "request": {
+        "method": "DELETE",
+        "path": "/api/order/po-line/95/",
+        "token": "admin"
+      },
+      "response": {
+        "status": 204,
+        "body": null
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/order/po/61/complete/",
+        "token": "writer",
+        "body": {}
+      },
+      "response": {
+        "status": 201,
+        "body": {
+          "accept_incomplete": false
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/order/po/61/",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "pk": 61,
+          "created_by": {
+            "pk": 3,
+            "username": "intake-writer",
+            "first_name": "",
+            "last_name": "",
+            "email": "intake-writer@localhost"
+          },
+          "creation_date": "2026-11-30",
+          "issue_date": "2026-12-29",
+          "start_date": null,
+          "target_date": null,
+          "description": "Bench Intake: Order recording",
+          "line_items": 8,
+          "completed_lines": 8,
+          "link": "",
+          "project_code": null,
+          "reference": "PO-0001",
+          "responsible": null,
+          "contact": null,
+          "address": null,
+          "status": 30,
+          "status_text": "Complete",
+          "status_custom_key": null,
+          "barcode_hash": "",
+          "overdue": false,
+          "address_detail": null,
+          "contact_detail": null,
+          "project_code_detail": null,
+          "project_code_label": null,
+          "responsible_detail": null,
+          "complete_date": "2026-12-29",
+          "supplier": 20,
+          "supplier_reference": "OR-1001",
+          "supplier_name": "Order recording supplier",
+          "total_price": 6.5,
+          "order_currency": "AUD",
+          "destination": null,
+          "receiving_company": null,
+          "delivery_address": null,
+          "delivery_address_detail": null,
+          "updated_at": "2026-12-29 12:41"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/order/po/61/complete/",
+        "token": "writer",
+        "body": {}
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "detail": "Purchase Order is already Complete",
+          "transition": "complete_order",
+          "state": 30,
+          "blocking_reason": null
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/order/po/61/issue/",
+        "token": "writer",
+        "body": {}
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "detail": "Transition 'place_order' is not available from state '30'.",
+          "transition": "place_order",
+          "state": 30,
+          "blocking_reason": null
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/order/po/61/hold/",
+        "token": "writer",
+        "body": {}
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "detail": "Transition 'hold_order' is not available from state '30'.",
+          "transition": "hold_order",
+          "state": 30,
+          "blocking_reason": null
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/order/po-line/",
+        "token": "writer",
+        "body": {
+          "order": 61,
+          "part": 30,
+          "quantity": 1,
+          "reference": "bench-line-4fc82b26aecb47d2868c4efbe3581732",
+          "merge_items": false,
+          "auto_pricing": false
+        }
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "non_field_errors": [
+            "The order is locked and cannot be modified"
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/order/po-line/?order=61&limit=100&offset=0",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "count": 8,
+          "next": null,
+          "previous": null,
+          "results": [
+            {
+              "pk": 84,
+              "line": "",
+              "link": "",
+              "notes": "",
+              "order": 61,
+              "project_code": null,
+              "quantity": 10.0,
+              "reference": "bench-line-6b86b273ff34fce19d6b804eff5a3f57",
+              "target_date": null,
+              "project_code_label": null,
+              "project_code_detail": null,
+              "part": 30,
+              "build_order": null,
+              "discount": 0.0,
+              "overdue": false,
+              "received": 13.0,
+              "purchase_price": 0.25,
+              "purchase_price_currency": "AUD",
+              "auto_pricing": false,
+              "destination": null,
+              "total_price": 2.5,
+              "sku": "OR-1",
+              "mpn": null,
+              "ipn": "",
+              "internal_part": 20,
+              "internal_part_name": "Order recording part 1",
+              "build_order_detail": null,
+              "destination_detail": null
+            },
+            {
+              "pk": 85,
+              "line": "",
+              "link": "",
+              "notes": "",
+              "order": 61,
+              "project_code": null,
+              "quantity": 5.0,
+              "reference": "bench-line-d4735e3a265e16eee03f59718b9b5d03",
+              "target_date": null,
+              "project_code_label": null,
+              "project_code_detail": null,
+              "part": 30,
+              "build_order": null,
+              "discount": 0.0,
+              "overdue": false,
+              "received": 5.0,
+              "purchase_price": null,
+              "purchase_price_currency": "USD",
+              "auto_pricing": false,
+              "destination": null,
+              "total_price": null,
+              "sku": "OR-1",
+              "mpn": null,
+              "ipn": "",
+              "internal_part": 20,
+              "internal_part_name": "Order recording part 1",
+              "build_order_detail": null,
+              "destination_detail": null
+            },
+            {
+              "pk": 86,
+              "line": "",
+              "link": "",
+              "notes": "",
+              "order": 61,
+              "project_code": null,
+              "quantity": 2.0,
+              "reference": "bench-line-4e07408562bedb8b60ce05c1decfe3ad",
+              "target_date": null,
+              "project_code_label": null,
+              "project_code_detail": null,
+              "part": 31,
+              "build_order": null,
+              "discount": 0.0,
+              "overdue": false,
+              "received": 2.0,
+              "purchase_price": 1.0,
+              "purchase_price_currency": "AUD",
+              "auto_pricing": false,
+              "destination": null,
+              "total_price": 2.0,
+              "sku": "OR-1-PACK",
+              "mpn": null,
+              "ipn": "",
+              "internal_part": 20,
+              "internal_part_name": "Order recording part 1",
+              "build_order_detail": null,
+              "destination_detail": null
+            },
+            {
+              "pk": 90,
+              "line": "",
+              "link": "",
+              "notes": "",
+              "order": 61,
+              "project_code": null,
+              "quantity": 4.0,
+              "reference": "bench-line-ef2d127de37b942baad06145e54b0c61",
+              "target_date": null,
+              "project_code_label": null,
+              "project_code_detail": null,
+              "part": 32,
+              "build_order": null,
+              "discount": 0.0,
+              "overdue": false,
+              "received": 4.0,
+              "purchase_price": 0.0,
+              "purchase_price_currency": "AUD",
+              "auto_pricing": false,
+              "destination": null,
+              "total_price": null,
+              "sku": "OR-2",
+              "mpn": null,
+              "ipn": "",
+              "internal_part": 21,
+              "internal_part_name": "Order recording part 2",
+              "build_order_detail": null,
+              "destination_detail": null
+            },
+            {
+              "pk": 91,
+              "line": "",
+              "link": "",
+              "notes": "",
+              "order": 61,
+              "project_code": null,
+              "quantity": 1.0,
+              "reference": "bench-line-e7f6c011776e8db7cd330b54174fd76f",
+              "target_date": null,
+              "project_code_label": null,
+              "project_code_detail": null,
+              "part": 34,
+              "build_order": null,
+              "discount": 0.0,
+              "overdue": false,
+              "received": 1.0,
+              "purchase_price": null,
+              "purchase_price_currency": "USD",
+              "auto_pricing": false,
+              "destination": null,
+              "total_price": null,
+              "sku": "OR-V",
+              "mpn": null,
+              "ipn": "",
+              "internal_part": 22,
+              "internal_part_name": "Order recording virtual part",
+              "build_order_detail": null,
+              "destination_detail": null
+            },
+            {
+              "pk": 92,
+              "line": "",
+              "link": "",
+              "notes": "",
+              "order": 61,
+              "project_code": null,
+              "quantity": 2.0,
+              "reference": "bench-line-7902699be42c8a8e46fbbb4501726517",
+              "target_date": null,
+              "project_code_label": null,
+              "project_code_detail": null,
+              "part": 30,
+              "build_order": null,
+              "discount": 0.0,
+              "overdue": false,
+              "received": 2.0,
+              "purchase_price": null,
+              "purchase_price_currency": "USD",
+              "auto_pricing": false,
+              "destination": null,
+              "total_price": null,
+              "sku": "OR-1",
+              "mpn": null,
+              "ipn": "",
+              "internal_part": 20,
+              "internal_part_name": "Order recording part 1",
+              "build_order_detail": null,
+              "destination_detail": null
+            },
+            {
+              "pk": 93,
+              "line": "",
+              "link": "",
+              "notes": "",
+              "order": 61,
+              "project_code": null,
+              "quantity": 6.0,
+              "reference": "bench-line-2c624232cdd221771294dfbb310aca00",
+              "target_date": null,
+              "project_code_label": null,
+              "project_code_detail": null,
+              "part": 30,
+              "build_order": null,
+              "discount": 0.0,
+              "overdue": false,
+              "received": 6.0,
+              "purchase_price": null,
+              "purchase_price_currency": "USD",
+              "auto_pricing": false,
+              "destination": null,
+              "total_price": null,
+              "sku": "OR-1",
+              "mpn": null,
+              "ipn": "",
+              "internal_part": 20,
+              "internal_part_name": "Order recording part 1",
+              "build_order_detail": null,
+              "destination_detail": null
+            },
+            {
+              "pk": 94,
+              "line": "",
+              "link": "",
+              "notes": "",
+              "order": 61,
+              "project_code": null,
+              "quantity": 1.0,
+              "reference": "bench-line-19581e27de7ced00ff1ce50b2047e7a5",
+              "target_date": null,
+              "project_code_label": null,
+              "project_code_detail": null,
+              "part": 30,
+              "build_order": null,
+              "discount": 0.0,
+              "overdue": false,
+              "received": 1.0,
+              "purchase_price": 2.0,
+              "purchase_price_currency": "AUD",
+              "auto_pricing": false,
+              "destination": null,
+              "total_price": 2.0,
+              "sku": "OR-1",
+              "mpn": null,
+              "ipn": "",
+              "internal_part": 20,
+              "internal_part_name": "Order recording part 1",
+              "build_order_detail": null,
+              "destination_detail": null
+            }
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/order/po/61/receive/",
+        "token": "writer",
+        "body": {
+          "items": [
+            {
+              "line_item": 85,
+              "quantity": 1,
+              "barcode": "bi1:00000000-0000-4000-8000-00000000f0a1:00000000-0000-4000-8000-000000000012",
+              "location": 9
+            }
+          ]
+        }
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "non_field_errors": [
+            "Lines can only be received against an order marked as 'PLACED'"
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/stock/",
+        "token": "writer",
+        "body": {
+          "part": 20,
+          "quantity": 1,
+          "location": 9,
+          "purchase_order": 61,
+          "supplier_part": 30,
+          "use_pack_size": false
+        }
+      },
+      "response": {
+        "status": 201,
+        "body": [
+          {
+            "pk": 84,
+            "part": 20,
+            "quantity": 1.0,
+            "serial": null,
+            "batch": "",
+            "location": 9,
+            "belongs_to": null,
+            "build": null,
+            "consumed_by": null,
+            "customer": null,
+            "delete_on_deplete": true,
+            "expiry_date": null,
+            "in_stock": true,
+            "is_building": false,
+            "link": "",
+            "owner": null,
+            "packaging": null,
+            "parent": null,
+            "purchase_order": 61,
+            "purchase_order_reference": "PO-0001",
+            "sales_order": null,
+            "sales_order_reference": null,
+            "status": 10,
+            "status_text": "OK",
+            "status_custom_key": 10,
+            "supplier_part": 30,
+            "SKU": "OR-1",
+            "MPN": null,
+            "barcode_hash": "",
+            "creation_date": "2026-12-29 12:41",
+            "stocktake_date": null,
+            "updated": "2026-12-29 12:41",
+            "purchase_price": null,
+            "purchase_price_currency": "USD",
+            "allocated": null,
+            "expired": null,
+            "installed_items": null,
+            "child_items": null,
+            "stale": null,
+            "location_detail": {
+              "pk": 9,
+              "name": "Order recording",
+              "pathstring": "Order recording"
+            },
+            "location_path": [
+              {
+                "pk": 9,
+                "name": "Order recording",
+                "icon": ""
+              }
+            ],
+            "part_detail": {
+              "pk": 20,
+              "IPN": "",
+              "barcode_hash": "",
+              "category_default_location": null,
+              "default_location": null,
+              "default_expiry": 0,
+              "name": "Order recording part 1",
+              "revision": "",
+              "full_name": "Order recording part 1",
+              "description": "Order recording",
+              "image": null,
+              "thumbnail": "/static/img/blank_image.thumbnail.png",
+              "active": true,
+              "locked": false,
+              "assembly": false,
+              "component": true,
+              "minimum_stock": "0.000000",
+              "is_template": false,
+              "purchaseable": true,
+              "salable": false,
+              "testable": false,
+              "trackable": false,
+              "virtual": false,
+              "consumable": false,
+              "units": "",
+              "pricing_min": null,
+              "pricing_max": null
+            },
+            "supplier_part_detail": {
+              "description": null,
+              "in_stock": null,
+              "link": null,
+              "active": true,
+              "primary": true,
+              "manufacturer_part": null,
+              "MPN": null,
+              "note": null,
+              "pk": 30,
+              "barcode_hash": "",
+              "packaging": null,
+              "pack_quantity": "1",
+              "pack_quantity_native": 1.0,
+              "part": 20,
+              "SKU": "OR-1",
+              "supplier": 20,
+              "updated": "2026-12-29 12:41"
+            },
+            "tags": [],
+            "tests": []
+          }
+        ]
+      }
+    }
+  ]
+}

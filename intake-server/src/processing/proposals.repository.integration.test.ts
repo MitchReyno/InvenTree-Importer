@@ -84,7 +84,7 @@ describe('selectDoubtfulBatches', () => {
       summary: 'Red LEDs.',
       sources: [led.note],
       relies_on: { fields: ['identity'], sources: led.sources },
-      markings: [{ observation_id: led.lot.evidence_observation_ids![0], text: ['LED 0603 red'] }],
+      markings: [{ observation_id: led.lot.evidence_observation_ids[0], text: ['LED 0603 red'] }],
       ...given,
     })
     const question = { prompt: 'What does the reel say?', free_text: true }

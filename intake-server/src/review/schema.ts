@@ -47,6 +47,14 @@ export const manualPreparationRecordBases = pgTable('manual_preparation_record_b
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 })
 
+/** What a preparation read for its purchase order, which approval plans from again. */
+export const manualOrderReadings = pgTable('manual_order_reading', {
+  prepareCommandId: uuid('prepare_command_id').primaryKey(),
+  readingBytes: bytea('reading_bytes').notNull(),
+  readingDigest: bytea('reading_digest').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+})
+
 export const manualApprovals = pgTable('manual_approval', {
   id: uuid('id').primaryKey(),
   batchId: uuid('batch_id').notNull(),
@@ -164,8 +172,11 @@ export const manualListReadIntents = pgTable('manual_list_read_intent', {
   id: uuid('id').primaryKey(),
   batchId: uuid('batch_id').notNull(),
   prepareCommandId: uuid('prepare_command_id').notNull(),
-  subjectKind: text('subject_kind').$type<'lot' | 'catalogue_draft'>().notNull().default('lot'),
-  /** The lot, or for `catalogue_draft` the draft, the read was for. */
+  subjectKind: text('subject_kind')
+    .$type<'lot' | 'catalogue_draft' | 'part' | 'purchase_order'>()
+    .notNull()
+    .default('lot'),
+  /** The lot, or for another kind the draft, new Part or batch (`purchase_order`), it was for. */
   lotId: uuid('lot_id').notNull(),
   sequence: integer('sequence').notNull(),
   intentBytes: bytea('intent_bytes').notNull(),

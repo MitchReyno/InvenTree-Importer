@@ -2,8 +2,8 @@
 
 // Times whole runs, start to finish, for the elapsed gates of the Node packages: JUnit times
 // cases only, so import and startup cost spread across files shows only here. Runs each command
-// in turn from the repository root, writes `{ gate: seconds }` for `timings.cjs --elapsed-file`,
-// and fails when any command fails. See TESTING.md, "Speed budgets".
+// in turn from the repository root, writes `{ elapsed: { gate: seconds }, failed: [gate] }` for
+// `timings.cjs --elapsed-file`, and fails when any command fails. See TESTING.md, "Speed budgets".
 //
 // Usage: node tooling/test-budgets/time-runs.cjs <elapsed.json> <gate>=<command>...
 
@@ -49,7 +49,7 @@ function main(argv) {
     return 2
   }
   const { elapsed, failed } = timeRuns(runArguments.map(parseRun))
-  writeFileSync(output, `${JSON.stringify(elapsed, null, 2)}\n`)
+  writeFileSync(output, `${JSON.stringify({ elapsed, failed }, null, 2)}\n`)
   for (const gate of failed) {
     process.stderr.write(`time-runs: ${gate} failed\n`)
   }

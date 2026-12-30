@@ -22,6 +22,7 @@ import {
   type ReliedField,
   type ResearchIdentityV1Dto,
   type ResearchV1Dto,
+  type RevisionChangeDto,
   type ValueField,
 } from '@invimport/contracts'
 import type { RevisionContext } from './currentness.service.ts'
@@ -41,6 +42,11 @@ export interface ValueWrite {
   origin?: RevisionContext['origin']
   /** The fields the write set by answering a question. */
   answered?: AnsweredFields
+  /**
+   * That answer, step by step, and the fields its question was about: a session told of a value it
+   * set is told the rest with it.
+   */
+  answer?: { change: RevisionChangeDto; fields: readonly ProcessingFieldDto[] }
   /** The session whose question was answered: it gets the answer, not a `value` item for it. */
   asker?: string
   /** The revision a session sees the change at, when it isn't the capture's own yet. */
@@ -365,10 +371,11 @@ export function changedLots(before: CaptureSnapshotDto, after: CaptureSnapshotDt
     JSON.stringify([
       lot,
       capture.parts.find((part) => part.id === lot.part_subject_id) ?? null,
-      capture.stock?.lots.find((item) => item.lot_id === lot.id) ?? null,
-      capture.stock?.defaults ?? null,
+      capture.stock.lots.find((item) => item.lot_id === lot.id) ?? null,
+      capture.stock.defaults,
       capture.defaults,
-      capture.catalogue_drafts ?? null,
+      capture.catalogue_drafts,
+      capture.reference_drafts,
     ])
 
   const was = new Map(before.lots.map((lot) => [lot.id, facts(before, lot)]))

@@ -1,9 +1,11 @@
+import { EMPTY_CAPTURE } from './testing/index.ts'
 import { DEFAULT_DECISION_SETTINGS } from './agents.ts'
 import { assert, test } from 'vitest'
 import {
   projectRecords,
   validate,
   type BatchRecordDto,
+  type CapturePartSpecDto,
   type CaptureSnapshotDto,
   type InventoryPartSpecDto,
   type ProcessingSnapshotDto,
@@ -96,10 +98,11 @@ const inBin = { mode: 'set' as const, value: ref(913, 'location') }
 const inherit = { mode: 'inherit' as const }
 
 const capture = {
+  ...EMPTY_CAPTURE,
   id: id(1),
   revision: '7',
   target_context_id: context,
-  defaults: { quantity: { mode: 'unset' }, location: { mode: 'unset' } },
+  defaults: { location: { mode: 'unset' } },
   notes: [],
   parts: [
     { id: partA, label: 'A', revision: '1', choice: { mode: 'create', spec: specA } },
@@ -480,10 +483,10 @@ test('locations waiting on evidence groups are a decision with a reason', () => 
   assert.strictEqual(waiting?.decision?.code, 'location_groups_unavailable')
 })
 
-test('an AI lot taking the batch quantity shows its estimate and needs it accepted', () => {
+test('an AI lot given no quantity shows its estimate and needs it accepted', () => {
   const estimated = {
     ...capture,
-    defaults: { quantity: { mode: 'set', value: '10' }, location: { mode: 'unset' } },
+    defaults: { location: { mode: 'unset' } },
     lots: capture.lots.map((item) =>
       item.id === id(102)
         ? { ...item, quantity: { mode: 'inherit' }, origin: 'agent', estimated_quantity: '12' }
@@ -508,7 +511,7 @@ test('an AI lot taking the batch quantity shows its estimate and needs it accept
 test('an AI lot with no estimate asks for an exact quantity, not to accept one', () => {
   const unestimated = {
     ...capture,
-    defaults: { quantity: { mode: 'set', value: '10' }, location: { mode: 'unset' } },
+    defaults: { location: { mode: 'unset' } },
     lots: capture.lots.map((item) =>
       item.id === id(102) ? { ...item, quantity: { mode: 'inherit' }, origin: 'agent' } : item,
     ),
@@ -686,19 +689,19 @@ test('a batch at the subject limit with every Part full stays within the contrac
   validate('BatchRecords', result)
 })
 
-test('a stock item that takes the batch quantity shows it', () => {
+test('a stock item whose lot was given no quantity shows none', () => {
   const result = projectRecords({
     settings: DEFAULT_DECISION_SETTINGS,
     capture: {
       ...capture,
-      defaults: { quantity: { mode: 'set', value: '10' }, location: { mode: 'unset' } },
+      defaults: { location: { mode: 'unset' } },
       lots: [{ ...capture.lots[0], quantity: { mode: 'inherit' } }],
     } as unknown as CaptureSnapshotDto,
     processing: undefined,
     lotGroups: null,
   })
   const stock = result.records.find((record) => record.type === 'stock_item')!
-  assert.strictEqual(stock.fields.find((field) => field.name === 'quantity')?.value, '10')
+  assert.isNull(stock.fields.find((field) => field.name === 'quantity')!.value)
 })
 
 test('a Part’s field also shows the step when a proposal about one of its lots matches', () => {
@@ -1733,6 +1736,97 @@ test('every draft is a new record, named as new, and says this deployment doesn�
   assert.strictEqual(parameter?.label, 'Tolerance (new): 1%')
 })
 
+test('a new supplier is one record, with every Part that names it, and exists once a round made it', () => {
+  const [chosen, named] = [960, 961]
+  const settings = { ...draftSettings(id(1)), default_location_draft: null }
+  const supplier = (n: number, name: string) =>
+    draft(n, 'company', { name, description: '', also_manufacturer: false, logo: null })
+  const input = {
+    settings: DEFAULT_DECISION_SETTINGS,
+    capture: {
+      ...capture,
+      settings_intent: {
+        ...settings,
+        value: {
+          ...settings.value,
+          supplier: { absent: false, selection: { mode: 'draft', draft_id: id(chosen) } },
+        },
+      },
+      reference_drafts: [
+        supplier(chosen, 'Rockby'),
+        supplier(named, 'Mouser'),
+        supplier(962, 'Old'),
+      ],
+      parts: capture.parts.map((part) =>
+        part.id === partB
+          ? {
+              ...part,
+              choice: {
+                mode: 'create',
+                spec: {
+                  ...specB,
+                  supplier: { company: { draft_id: id(named), kind: 'company' }, sku: 'M-1' },
+                },
+              },
+            }
+          : part,
+      ),
+    } as unknown as CaptureSnapshotDto,
+    processing: undefined,
+    lotGroups: null,
+  }
+  const result = projectRecords(input)
+  validate('BatchRecords', result)
+  const suppliers = (records: typeof result.records) =>
+    records
+      .filter((record) => record.supplier_draft)
+      .map((record) => [record.key, record.label, record.state, record.part_ids])
+  assert.deepEqual(suppliers(result.records), [
+    [`company:supplier:draft:${id(chosen)}`, 'Rockby (new)', 'new', []],
+    [`company:supplier:draft:${id(named)}`, 'Mouser (new)', 'new', [partB]],
+  ])
+  const field = (records: typeof result.records) =>
+    records
+      .find((record) => record.key === `supplier_part:${partB}`)
+      ?.fields?.find(({ name }) => name === 'company')?.value
+  assert.strictEqual(field(result.records), 'Mouser (new)')
+  // It needs no catalogue creation, so nothing says it can't be made.
+  assert.isFalse(
+    result.records.some((record) => record.supplier_draft && record.catalogue_unapplied),
+  )
+
+  // One chosen for an existing Part is in use too, though no Part's own spec names it.
+  const { capture: held } = input
+  const existing = projectRecords({
+    ...input,
+    capture: { ...held, settings_intent: null, parts: capture.parts },
+    companyParts: [
+      {
+        lot_id: held.lots[0]!.id,
+        part_pk: '144',
+        role: 'supplier',
+        choice: { company: { draft_id: id(named), kind: 'company' }, number: 'M-1' },
+      },
+    ],
+  })
+  assert.deepEqual(suppliers(existing.records), [
+    [`company:supplier:draft:${id(named)}`, 'Mouser (new)', 'new', []],
+  ])
+
+  const made = projectRecords({
+    ...input,
+    madeRecords: [
+      {
+        kind: 'draft',
+        subject_id: id(named),
+        round: { round_number: '1', run_id: id(980), outcome: 'made', pk: '64' },
+      },
+    ],
+  })
+  assert.deepEqual(suppliers(made.records)[1]!.slice(1, 3), ['Mouser', 'exists'])
+  assert.strictEqual(field(made.records), 'Mouser')
+})
+
 test('with catalogue creation, a value the Part already takes from a draft is not offered again', () => {
   const result = projectRecords({
     settings: DEFAULT_DECISION_SETTINGS,
@@ -1752,4 +1846,109 @@ test('with catalogue creation, a value the Part already takes from a draft is no
       ?.catalogue_unapplied,
     undefined,
   )
+})
+
+test('what a round made exists, without “(new)”, and what it didn’t make is still new', () => {
+  const round = (outcome: 'made' | 'gone', pk: string) => ({
+    round_number: '1',
+    run_id: id(980),
+    outcome,
+    pk,
+  })
+  const draftMade = (n: number, pk: string) => ({
+    kind: 'draft' as const,
+    subject_id: id(n),
+    round: round('made', pk),
+  })
+  const lot = drafted.lots.find((item) => item.part_subject_id === partB)!
+  const input = {
+    settings: DEFAULT_DECISION_SETTINGS,
+    capture: drafted,
+    processing: undefined,
+    lotGroups: null,
+    catalogueCreation: true,
+  }
+  const result = projectRecords({
+    ...input,
+    madeRecords: [
+      draftMade(950, '61'),
+      draftMade(951, '62'),
+      draftMade(952, '63'),
+      { ...draftMade(953, '64'), round: round('gone', '64') },
+      { kind: 'part', subject_id: partB, round: round('made', '65') },
+      { kind: 'parameter', subject_id: partB, template: id(951), round: round('made', '66') },
+    ],
+    lotRounds: [
+      {
+        lot_id: lot.id,
+        approved: true,
+        claimed_by: { round_number: '1', run_id: id(980), outcome: 'made', live: true },
+        steps: [],
+      },
+    ],
+  })
+  validate('BatchRecords', result)
+  const read = (records: typeof result.records, key: string) => {
+    const found = records.find((record) => record.key === key)!
+    return [found.label, found.state, found.made_by?.pk]
+  }
+  const expected: [string, unknown[]][] = [
+    [`category:draft:${id(950)}`, ['Thin film', 'exists', '61']],
+    [`parameter_template:draft:${id(951)}`, ['Tolerance', 'exists', '62']],
+    [`category_parameter:draft:${id(952)}`, ['Tolerance in Thin film', 'exists', '63']],
+    [`company:manufacturer:draft:${id(953)}`, ['GCT (new)', 'new', '64']],
+    [`company:manufacturer:draft:${id(954)}`, ['Unused Co (new)', 'new', undefined]],
+    [`parameter:${partB}:draft:${id(951)}`, ['Tolerance: 1%', 'exists', '66']],
+  ]
+  for (const [key, record] of expected) {
+    assert.deepEqual(read(result.records, key), record, key)
+  }
+  const part = result.records.find((record) => record.key === `part:${partB}`)!
+  assert.deepEqual([part.state, part.made_by?.pk], ['exists', '65'])
+  // The Part was made, but not its manufacturer part.
+  assert.strictEqual(
+    result.records.find((record) => record.key === `manufacturer_part:${partB}`)?.state,
+    'new',
+  )
+  const newParts = (records: typeof result) =>
+    records.counts.find((count) => count.type === 'part')!.new
+  assert.strictEqual(newParts(projectRecords(input)) - newParts(result), 1)
+
+  const stock = (records: typeof result.records) =>
+    records.find((record) => record.key === `stock_item:${lot.id}`)?.state
+  assert.deepEqual([stock(projectRecords(input).records), stock(result.records)], ['new', 'exists'])
+})
+
+test('without Processing, any edit of a made Part says it no longer matches', () => {
+  const made = specB as unknown as CapturePartSpecDto
+  const changedBy = (description: string | undefined, withoutAgents: boolean) => {
+    const edited = {
+      ...capture,
+      parts: capture.parts.map((part) =>
+        part.id === partB
+          ? { ...part, choice: { mode: 'create', spec: { ...made, description } } }
+          : part,
+      ),
+    } as unknown as CaptureSnapshotDto
+    const { records } = projectRecords({
+      settings: DEFAULT_DECISION_SETTINGS,
+      capture: edited,
+      processing: undefined,
+      withoutAgents,
+      lotGroups: null,
+      madeRecords: [
+        {
+          kind: 'part',
+          subject_id: partB,
+          approved: made,
+          round: { round_number: '1', run_id: id(980), outcome: 'made', pk: '65' },
+        },
+      ],
+    })
+    return records.find((record) => record.key === `part:${partB}`)?.made_by?.changed_since
+  }
+  assert.isTrue(changedBy('Counted again', true))
+  assert.isUndefined(changedBy(made.description, true))
+  // Processing that couldn't be read may hold the description a plan would use.
+  assert.isUndefined(changedBy('Counted again', false))
 })

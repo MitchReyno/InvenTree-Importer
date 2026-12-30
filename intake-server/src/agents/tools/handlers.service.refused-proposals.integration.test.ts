@@ -16,8 +16,8 @@ describe('refused proposals', () => {
     const lead = await running(batch.fixture, batch.leadAttempt)
     const lot = await batch.lot('led 0603 red')
     const snapshot = await snapshotOf(batch.fixture, batch.batchId)
-    const observation = snapshot.evidence_observations!.find(
-      (item) => item.id === lot.evidence_observation_ids![0],
+    const observation = snapshot.evidence_observations.find(
+      (item) => item.id === lot.evidence_observation_ids[0],
     )!
     // The lead's own turn fetched this photo and was handed it, so the session may cite it.
     const versionId = observation.evidence_version_id

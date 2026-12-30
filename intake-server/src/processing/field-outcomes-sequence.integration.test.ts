@@ -251,10 +251,10 @@ async function run(batch: Batch, events: Event[], trace: string[]) {
   /** What a publish for the lot relies on, from the lead's last read. */
   const reliance = (index: number) => {
     const lot = lotOf(read, index)
-    const observation = read.evidence_observations?.find(
-      (item) => item.id === lot.evidence_observation_ids?.[0],
+    const observation = read.evidence_observations.find(
+      (item) => item.id === lot.evidence_observation_ids[0],
     )
-    if (!observation || lot.observation_set_version === undefined) {
+    if (!observation || lot.observation_set_version === null) {
       return undefined
     }
     const reading = { kind: 'evidence_observation', evidence_observation_id: observation.id }
@@ -444,7 +444,7 @@ async function run(batch: Batch, events: Event[], trace: string[]) {
               tags: [],
             },
           },
-          { field_basis: { lot_id: lot.id, basis } },
+          { field_basis: { lot_id: lot.id, basis, manufacturer_name: null } },
         )
         const code = (sent.value as { code?: string }).code
         trace.push(`  ${sent.status} ${code ?? ''}`)

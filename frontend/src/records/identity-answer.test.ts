@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { identityAnswerEdits, identityAnswerKind } from './identity-answer'
-import { IDENTITY_IDS, identityBatch, identityRef } from '#/test/identity-batch'
+import { IDENTITY_IDS, identityBatch, identityId, identityRef } from '#/test/identity-batch'
 
 const ids = () => {
   let n = 0
@@ -36,6 +36,7 @@ describe('identityAnswerEdits', () => {
         ids(),
       ),
     ).toEqual({
+      manufacturerName: 'lite-on',
       edits: [
         {
           kind: 'start_part',
@@ -90,6 +91,7 @@ describe('identityAnswerEdits', () => {
         ids(),
       ),
     ).toEqual({
+      manufacturerName: 'Lite-On',
       edits: [
         {
           kind: 'part',
@@ -106,6 +108,7 @@ describe('identityAnswerEdits', () => {
     expect(
       identityAnswerEdits(batch, IDENTITY_IDS.lot, { mpn: 'X1', manufacturer: 'Lite-On' }, ids()),
     ).toEqual({
+      manufacturerName: 'Lite-On',
       edits: [
         {
           kind: 'record',
@@ -139,6 +142,7 @@ describe('identityAnswerEdits', () => {
     )
     const maker = { draft_id: '0b6f9a52-4e1d-4c1a-9f65-000000000d00', kind: 'manufacturer' }
     expect(planned).toEqual({
+      manufacturerName: 'Kingbright',
       edits: [
         {
           kind: 'catalogue_draft',
@@ -154,6 +158,25 @@ describe('identityAnswerEdits', () => {
     })
   })
 
+  it('never picks between manufacturers whose names differ only in case', () => {
+    const batch = identityBatch({ mode: 'create', spec: spec(null) })
+    const known = batch.observations.find(({ model }) => model === 'company')!
+    const other = { ...known, id: IDENTITY_IDS.lot, pk: '62', label: 'LITE-ON' }
+    const answer = { mpn: 'X1', manufacturer: 'LITE-ON' }
+    for (const observations of [
+      [known, other],
+      [other, known],
+    ]) {
+      const held = { ...batch, observations }
+      expect(identityAnswerEdits(held, IDENTITY_IDS.lot, answer, ids())).toEqual({
+        problem: expect.stringMatching(/Lite-On \(#61\).*LITE-ON|LITE-ON \(#62\).*Lite-On/),
+      })
+      expect(
+        identityAnswerEdits(held, IDENTITY_IDS.lot, { ...answer, manufacturerPk: '61' }, ids()),
+      ).toMatchObject({ manufacturerName: null, edits: [{ operation: { company: lite } }] })
+    }
+  })
+
   it('asks for what is missing instead of sending a partial identity', () => {
     const batch = identityBatch()
     expect(
@@ -165,7 +188,7 @@ describe('identityAnswerEdits', () => {
   })
 
   it('takes no identity edit for a lot mapped to an existing Part', () => {
-    const batch = identityBatch({ mode: 'existing' } as never)
+    const batch = identityBatch({ mode: 'set', value: identityRef(identityId(904), 'part', '7') })
     expect(identityAnswerKind(batch, IDENTITY_IDS.lot)).toBeUndefined()
   })
 })

@@ -27,6 +27,7 @@ import {
   type EffectsPlan,
   type RecordPrior,
 } from './effects-plan.ts'
+import { orderStepKey, type PurchaseOrderPlan } from './purchase-order-plan.ts'
 
 export function indexedSupportedOperations(plan: EffectsPlan) {
   return [
@@ -196,12 +197,13 @@ export async function requirePriorRecord(
 }
 
 /**
- * Every reused location and supplier is still its original run's usable confirmed output. A reused
- * catalogue record is read in InvenTree before each create that names it instead.
+ * Every location and supplier all of a plan's lines reuse is still its original run's usable
+ * confirmed output. One only Parts name, a supplier or a catalogue record, is read in InvenTree
+ * before each create that names it instead.
  */
 export async function reusedRecordsUsable(client: Pool | PoolClient, plan: EffectsPlan) {
   for (const binding of referenceBindings(plan)) {
-    if (!binding.prior) {
+    if (!binding.prior || ('onlyForParts' in binding && binding.onlyForParts)) {
       continue
     }
     try {
@@ -245,11 +247,20 @@ function referenceBindings(plan: EffectsPlan) {
   ]
 }
 
+const orderBinding = ({ draftId, specDigest, prior }: PurchaseOrderPlan) => ({
+  draftId,
+  specDigest,
+  prior,
+  kind: 'purchase_order' as const,
+  key: orderStepKey(draftId, 'create_order'),
+})
+
 /** Every record an earlier or this run of the source makes from a draft, one identity each. */
 function recordBindings(plan: EffectsPlan) {
   return [
     ...referenceBindings(plan),
     ...(plan.catalogue ?? []).map((binding) => ({ ...binding, key: catalogueCreateKey(binding) })),
+    ...(plan.purchaseOrder ? [orderBinding(plan.purchaseOrder)] : []),
   ]
 }
 

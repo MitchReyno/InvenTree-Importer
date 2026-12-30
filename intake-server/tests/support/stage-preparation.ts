@@ -49,6 +49,7 @@ export async function stageFixture(
   const fixture = await manualFixture({
     media: true,
     match: true,
+    orders: true,
     wrapMatchReader,
     [deployment]: true,
   })

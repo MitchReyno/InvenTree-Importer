@@ -550,6 +550,8 @@ A lot whose stock batch or packaging InvenTree would refuse as HTML SHALL be blo
 
 Preparation SHALL plan each confirmed catalogue draft that a selected lot uses, each created before anything that names it: parents before children, categories and templates before their links, and all of them before Parts and manufacturer parts. A draft that InvenTree would refuse as a duplicate of an existing record SHALL be blocked with `catalogue_record_exists`, offering that record. A list that is refused or not read in full SHALL NOT count as absence.
 
+An issue about a draft SHALL name a lot whose new Part is still to be made from it, or whose changes to an existing Part name it. It SHALL name a lot whose Part an earlier round made only when no other selected lot uses the draft. An issue about text InvenTree would refuse SHALL instead name every selected lot that uses the draft.
+
 #### Scenario: Two-level category for a new Part
 
 - **GIVEN** lot A's new Part in draft category "EPROM" under draft "Memory" under existing "Integrated Circuits"
@@ -606,6 +608,47 @@ Preparation SHALL plan each confirmed catalogue draft that a selected lot uses, 
 - **WHEN** lot B, which also uses that draft, is prepared
 - **THEN** it is blocked with `prior_record_spec_changed`, naming the draft.
 
+#### Scenario: Draft shared with a Part already made
+
+- **GIVEN** lot A's confirmed run created its Part and "Memory", and the draft is then renamed "RAM"
+- **WHEN** another lot of that Part is prepared with lot B, whose new Part also uses the draft
+- **THEN** the issue names lot B.
+
+### Requirement: New supplier InvenTree already has
+
+A new supplier that InvenTree would refuse, because it already has a company of that name with a blank email, SHALL be blocked at preparation with `catalogue_record_exists`, whatever that company's roles. This SHALL hold whether the batch's settings, a new Part or a supplier part for an existing Part names the supplier. The issue SHALL name the company, and SHALL say to mark it as a supplier when it isn't one. When only Parts name the supplier, the issue SHALL name a lot that needs it. The names SHALL be compared as InvenTree stores them. A list that is refused or not read in full SHALL block with `inventory_read_unavailable`.
+
+#### Scenario: Supplier name held by a manufacturer
+
+- **GIVEN** a batch whose settings add the new supplier "Rockby", and InvenTree has a manufacturer-only company "Rockby" with no email
+- **WHEN** a lot is prepared
+- **THEN** it is blocked with `catalogue_record_exists`, saying to mark "Rockby" as a supplier and use it instead.
+
+#### Scenario: Supplier only a Part names
+
+- **GIVEN** a new supplier that only lot A's new Part names, and InvenTree already has that supplier
+- **WHEN** lot A is prepared
+- **THEN** the issue names lot A.
+
+#### Scenario: Company of that name with an email
+
+- **GIVEN** a new supplier "Rockby", and InvenTree's only company "Rockby" has an email, or a null one
+- **WHEN** a lot is prepared
+- **THEN** the supplier is planned, because InvenTree accepts it.
+
+#### Scenario: Supplier an earlier round made
+
+- **GIVEN** a confirmed run created the new supplier "Rockby"
+- **WHEN** a later lot that uses it is prepared
+- **THEN** it uses that company, and no name is looked for.
+
+#### Scenario: Supplier made while another lot is prepared
+
+- **GIVEN** lots A and B both use the new supplier "Rockby", and lot A is prepared
+- **WHEN** lot A is approved and its run creates the supplier after lot B's preparation looked for the name, and before that preparation is stored
+- **THEN** lot B's preparation plans the supplier as new and can still be read, and its approval is refused with `stale_preparation`
+- **AND** preparing lot B again uses the company the run created.
+
 ### Requirement: Catalogue text is planned as InvenTree stores it
 
 A drafted name, unit or choice SHALL be planned as InvenTree 1.5.0 stores it, with its spaces trimmed and control characters removed. A draft whose text InvenTree would refuse as HTML, or that cleaning leaves empty or with repeated choices, SHALL block its lots with `catalogue_draft_refused`, naming the draft and the reason.
@@ -616,11 +659,86 @@ A drafted name, unit or choice SHALL be planned as InvenTree 1.5.0 stores it, wi
 - **WHEN** a lot that uses it is reviewed
 - **THEN** the lot is blocked with `catalogue_draft_refused`, naming the draft and saying its name would be read as HTML.
 
+### Requirement: Part, location and supplier text is planned as InvenTree stores it
+
+A new Part's name, description, parameter values, MPN and SKU, and the name and description of a new location or supplier, SHALL be planned as InvenTree stores them, with their spaces trimmed and control characters removed. Text that InvenTree would refuse as HTML, or that cleaning leaves empty where InvenTree needs some, SHALL block preparation: with `part_text_unsupported` naming the lot and the field for a new Part, and with `batch_record_text_unsupported` naming the record and the field for the batch's new location or supplier. A Part an earlier round made SHALL NOT be blocked by its text, because nothing of it is sent again.
+
+#### Scenario: Invisible character in a name
+
+- **GIVEN** a new Part named "NE555" followed by a no-break space
+- **WHEN** its lot is prepared and applied
+- **THEN** the plan and the request hold "NE555", so InvenTree's answer matches what was sent.
+
+#### Scenario: Part name read as HTML
+
+- **GIVEN** a new Part named `If<Imax`
+- **WHEN** its lot is prepared
+- **THEN** it is blocked with `part_text_unsupported`, naming the lot and the Part's name, and nothing is planned.
+
+### Requirement: Parameter values their templates would refuse
+
+A new Part's parameter value SHALL block its lots with `catalogue_value_refused`, naming the value and the template, when the template would refuse or replace it: a value outside its choices, a value with no number where it has units, or a word a checkbox doesn't take. A template InvenTree already has SHALL be judged as preparation's own read shows it, and one whose rules that read doesn't give SHALL count as unread. On a `/5` deployment, a changed or filled value on an existing Part that holds no number where its template has units SHALL be blocked with `parameter_value_refused`.
+A value that holds a number is left to InvenTree, because only InvenTree knows which units it converts.
+
 #### Scenario: Value outside a drafted template's choices
 
 - **GIVEN** a template draft "Grade" with the choices "Commercial" and "Military", and a Part whose Grade is "Mil"
 - **WHEN** a lot of that Part is prepared
 - **THEN** the lot is blocked with `catalogue_value_refused`, naming the value and the draft.
+
+#### Scenario: Value outside an existing template's choices
+
+- **GIVEN** a new Part whose value for InvenTree's template "Range" is "Military", and "Range" takes only "Commercial" and "Industrial"
+- **WHEN** a lot of that Part is prepared
+- **THEN** the lot is blocked with `catalogue_value_refused`, naming the value and "Range".
+
+#### Scenario: Value with no number for a template with units
+
+- **GIVEN** a new Part whose "Forward voltage", measured in V, is "typical"
+- **WHEN** a lot of that Part is prepared
+- **THEN** the lot is blocked with `catalogue_value_refused`, saying the value has no number.
+
+### Requirement: Parameter values checked against InvenTree's lists
+
+A new Part's value SHALL also block its lots with `catalogue_value_refused` when its template takes values from a selection list that has entries in use and the value isn't one of them, in the same case, or when the template takes each value once and another record has it, or another new Part of the same preparation is given it. The issue SHALL name the value, the template and, for a repeated value, the Part that has it. A selection list SHALL replace the template's own choices, and one with no entry in use SHALL take any value.
+
+Repeated values SHALL be compared as InvenTree compares them: text in any case, a value of a template with units as a number, and a checkbox's word with the `True` or `False` InvenTree stored for the other. Existing Parts' values SHALL be compared by InvenTree, which converts units. Those of other records, and of two new Parts, SHALL be compared as numbers only when the unit is written the same way; InvenTree settles the rest when the value is sent. A template that takes each value once among Parts SHALL ignore other records.
+
+A list that is refused or not read in full SHALL block with `inventory_read_unavailable`, saying to prepare again. When there are more values to compare than preparation reads, the issue SHALL instead say what to change, because preparing again would find the same. These reads SHALL be kept with the preparation, and reopening it SHALL refuse it when one it kept is altered or unanswered, or a later one is there without it.
+
+#### Scenario: Value outside a selection list
+
+- **GIVEN** InvenTree's template "Range" takes its values from a list whose only entry in use is "Commercial", and a new Part's value for it is "Industrial"
+- **WHEN** a lot of that Part is prepared
+- **THEN** the lot is blocked with `catalogue_value_refused`, naming the value and "Range".
+
+#### Scenario: Selection list with nothing in use
+
+- **GIVEN** a template whose selection list has no entry in use
+- **WHEN** a new Part with any value for it is prepared
+- **THEN** the value is planned, because InvenTree takes it.
+
+#### Scenario: Value another Part has in other units
+
+- **GIVEN** a template in ohms that takes each value once, Part 29 whose value is "1 kΩ", and a new Part whose value is "1000"
+- **WHEN** a lot of the new Part is prepared
+- **THEN** the lot is blocked with `catalogue_value_refused`, naming Part 29.
+
+#### Scenario: Two rounds given one value
+
+- **GIVEN** lots A and B, whose new Parts have the same value for a template that takes each value once, and a preparation of lot B
+- **WHEN** lot A's round is applied, and then lot B's preparation is approved and applied
+- **THEN** InvenTree refuses lot B's value, and that step's result says it was refused and names the field.
+
+### Requirement: A new Part gives each parameter once
+
+A new Part that names one parameter template twice, once by its draft and once as the record an earlier round made of that draft, SHALL be blocked at preparation with `part_parameter_repeated`, naming the lot and both parameters. A Part an earlier round made SHALL NOT be blocked by it, because its parameters aren't sent again.
+
+#### Scenario: Template given by its draft and as the record made of it
+
+- **GIVEN** an earlier round created the template "Grade" from its draft, and lot B's new Part has a value for the draft and another for InvenTree's "Grade"
+- **WHEN** lot B is prepared
+- **THEN** it is blocked with `part_parameter_repeated`, naming "Grade", and nothing is planned.
 
 ### Requirement: Existing-Part changes expect the value Review showed
 

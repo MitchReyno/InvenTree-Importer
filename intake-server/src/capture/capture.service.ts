@@ -1,6 +1,7 @@
 import { clock } from '#/time/clock.ts'
 import { selectStreamHead } from '#/db/stream.repository.ts'
 import { randomUUID } from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
 import type { Pool, PoolClient } from 'pg'
 import {
   deleteEditPublication,
@@ -16,7 +17,6 @@ import {
   selectSource,
   setBatchRevision,
   setBatchTitle,
-  updateBatchTitle,
   updateBatchTitleAndArchive,
 } from './batch.repository.ts'
 import { insertStream } from '#/db/stream.repository.ts'
@@ -28,7 +28,6 @@ import {
   insertLot,
   selectContributionKey,
   selectLinkedLots,
-  selectLotOrigin,
   selectLots,
   setBatchLotPart,
   setLotPart,
@@ -39,7 +38,8 @@ import {
   selectObservations,
   selectReferencedObservation,
 } from './observations.repository.ts'
-import { canReadExecutorRuns, canReadMatches } from './privileges.repository.ts'
+import { canReadMatches } from './privileges.repository.ts'
+import { readsExecutorRuns } from './reads.service.ts'
 import {
   insertFillConfirmation,
   insertSelection as insertSelectionRow,
@@ -58,7 +58,10 @@ import {
 import {
   RecordEditError,
   applyRecordChange,
+  editedManufacturer,
   isDraftReference,
+  manufacturersNamed,
+  partSpecSupplierDraftId,
   pkOf,
   referenceKey,
   validate,
@@ -71,15 +74,16 @@ import {
   type CaptureLotContextDto,
   type CaptureLotStockDto,
   type CaptureListQueryDto,
+  type CaptureSettingsIntentDto,
   type CaptureSnapshotDto,
   type CaptureObservationDto,
   type CaptureCreationNoticeDto,
-  captureIntentFromLegacy,
+  emptySettingsIntent,
 } from '@invimport/contracts'
 import { requireCurrentTargetContext } from './target-context.service.ts'
 import type { CreationDefaults } from './batch-defaults.service.ts'
 import { canonical, canonicalRecord } from '@invimport/contracts/json'
-import { fail, type CaptureBinding } from './model.ts'
+import { ManufacturerAmbiguousError, fail, type CaptureBinding } from './model.ts'
 import { transaction } from '#/db/database.ts'
 import type { AnsweredFields } from '#/processing/value-notices.ts'
 import { validatePartSpec, PartSpecError } from './part-spec.ts'
@@ -203,7 +207,7 @@ async function snapshot(
   const value = (subject: string | null, field: string, fallback: Selection) =>
     selections.find((s) => s.subject_id === subject && s.field === field)?.value ?? fallback
 
-  // A Part assignment is omitted unless set or cleared, so existing Part bytes are unchanged.
+  // A Part location is present only when set or cleared; Processing leaves it out of its inputs.
   const partLocation = (location: Selection) =>
     location.mode === 'set' || location.mode === 'clear' ? { location } : {}
 
@@ -221,21 +225,18 @@ async function snapshot(
   const catalogueDrafts = await readCatalogueDrafts(client, id)
   const groupLocations = await readGroupLocations(client, id)
   const evidence = await readEvidenceObservations(client, id)
-  const stock = stockDetailsFrom(selections)
   const result = {
     ...summary(b),
-    ...(context.length ? { context } : {}),
-    // Optional additive fields are omitted when absent so legacy snapshot bytes are unchanged.
-    ...(settingsIntent ? { settings_intent: settingsIntent } : {}),
-    ...(settingNotes.length ? { setting_notes: settingNotes } : {}),
-    ...(referenceDrafts.length ? { reference_drafts: referenceDrafts } : {}),
-    ...(catalogueDrafts.length ? { catalogue_drafts: catalogueDrafts } : {}),
-    ...(b.creation_notices?.length ? { creation_notices: b.creation_notices } : {}),
-    ...(groupLocations.length ? { group_locations: groupLocations } : {}),
+    context,
+    settings_intent: settingsIntent ?? null,
+    setting_notes: settingNotes,
+    reference_drafts: referenceDrafts,
+    catalogue_drafts: catalogueDrafts,
+    creation_notices: b.creation_notices ?? [],
+    group_locations: groupLocations,
     actor_id: b.actor_id,
     target_context_id: b.target_context_id,
     defaults: {
-      quantity: value(null, 'quantity', unset),
       location: value(null, 'location', unset),
     },
     parts: subjects
@@ -262,24 +263,22 @@ async function snapshot(
         observation_set_version,
         ...lot
       } = l
-      const members = evidence.activeByLot.get(l.id) ?? []
-      // Lot-forming fields are omitted for operator lots so legacy snapshot bytes are unchanged.
+      // Absence means something for the optional fields: no exclusion, and no estimate to clear.
       const forming = {
-        ...(origin === 'agent' && agent_session_id
-          ? { origin: 'agent' as const, agent_session_id }
-          : {}),
-        ...(operator_edited && origin === 'agent' ? { operator_edited: true as const } : {}),
-        ...(reexamine ? { reexamine: true as const } : {}),
+        origin,
+        agent_session_id,
+        operator_edited: operator_edited && origin === 'agent',
+        reexamine,
         ...(excluded_reason && excluded_at
           ? { excluded: { reason: excluded_reason, at: excluded_at.toISOString() } }
           : {}),
-        ...(formed_at ? { formed_at: formed_at.toISOString() } : {}),
+        // A trigger sets it on every insert.
+        formed_at: formed_at!.toISOString(),
         ...(estimated_quantity ? { estimated_quantity } : {}),
         ...(quantity_basis ? { quantity_basis } : {}),
-        ...(members.length ? { evidence_observation_ids: members } : {}),
-        ...(observation_set_version > 0n
-          ? { observation_set_version: observation_set_version.toString() }
-          : {}),
+        evidence_observation_ids: evidence.activeByLot.get(l.id) ?? [],
+        observation_set_version:
+          observation_set_version > 0n ? observation_set_version.toString() : null,
       }
       return {
         ...lot,
@@ -288,13 +287,12 @@ async function snapshot(
         revision: s.revision,
         quantity: value(l.id, 'quantity', inherit),
         location: value(l.id, 'location', inherit),
-        // Active lots omit the field so their snapshot bytes are unchanged.
-        ...(retiredLots.has(l.id) ? { retired: true as const } : {}),
+        retired: retiredLots.has(l.id),
       }
     }),
     notes: notes.map((n) => ({ ...n, created_at: n.created_at.toISOString(), producer: 'human' })),
-    ...(stock ? { stock } : {}),
-    ...(evidence.observations.length ? { evidence_observations: evidence.observations } : {}),
+    stock: stockDetailsFrom(selections),
+    evidence_observations: evidence.observations,
     observations,
     cursor: { stream_id: b.stream_id, sequence: cursor },
   }
@@ -400,9 +398,6 @@ async function insertSelection(
   if (value === undefined) {
     return
   }
-  if (subjectId === null && value.mode === 'inherit') {
-    fail('default_cannot_inherit')
-  }
   if (value.mode === 'create') {
     if (field !== 'choice') {
       fail('invalid_part_creation')
@@ -422,6 +417,7 @@ async function insertSelection(
         b.target_context_id,
         observations,
         await readCatalogueDrafts(c, b.id),
+        { reference_drafts: await readReferenceDrafts(c, b.id) },
       )
     } catch (error) {
       if (error instanceof PartSpecError) {
@@ -601,14 +597,6 @@ async function applyLockedCaptureEdit(
     editedSubject = change.lot_id
   } else if (change.kind === 'note') {
     editedSubject = change.subject_id
-  } else if (change.kind === 'settings') {
-    if (change.note_subject_id !== undefined && change.note === undefined) {
-      fail('note_text_required', 400)
-    }
-    editedSubject = change.note_subject_id ?? null
-    if (editedSubject !== null) {
-      subject(editedSubject)
-    }
   }
   if (editedSubject !== null && retired.has(editedSubject)) {
     fail('lot_retired', 409)
@@ -622,12 +610,12 @@ async function applyLockedCaptureEdit(
 
   const nextRevision = (BigInt(b.revision) + 1n).toString()
 
-  const select = (subjectId: string | null, field: SelectionField, value: Selection | undefined) =>
+  const select = (subjectId: string, field: SelectionField, value: Selection | undefined) =>
     insertSelection(c, b, subjectId, field, value, nextRevision)
 
   const owner = { batchId: id, actorId: b.actor_id }
 
-  const retainContext = (subjectId: string | null, value: CaptureLotContextDto) =>
+  const retainContext = (subjectId: string, value: CaptureLotContextDto) =>
     retainCaptureContext(
       c,
       {
@@ -641,29 +629,9 @@ async function applyLockedCaptureEdit(
       value,
     )
 
-  const intentRetained = (await readSettingsIntent(c, id)) !== undefined
-  const legacyLocationWrite =
-    (change.kind === 'settings' || change.kind === 'defaults') && change.location !== undefined
-  const legacyContextWrite = change.kind === 'settings' && change.context !== undefined
-  if (intentRetained && (legacyLocationWrite || legacyContextWrite)) {
-    // Legacy clients cannot see intent; their batch-level writes would silently diverge from it.
-    fail('settings_intent_superseded', 409)
-  }
-
   switch (change.kind) {
     case 'batch_settings':
       await applyBatchSettings(c, b, change, nextRevision)
-      break
-    case 'settings':
-      await updateBatchTitle(c, id, change.title ?? null)
-      await select(null, 'quantity', change.quantity)
-      await select(null, 'location', change.location)
-      if (change.context !== undefined) {
-        await retainContext(null, change.context)
-      }
-      if (change.note !== undefined) {
-        await note(c, b, change.note_subject_id ?? null, change.note)
-      }
       break
     case 'batch':
       await updateBatchTitleAndArchive(c, id, {
@@ -775,10 +743,7 @@ async function applyLockedCaptureEdit(
       // A run may be importing the lot, or have imported it, so it can no longer be excluded.
       if (change.reason !== null) {
         const [lot] = await selectContributionKey(c, change.lot_id)
-        // A deployment that cannot read the executor's history has no executor, so no approvals.
-        const privilege = await canReadExecutorRuns(c)
-        const executor = privilege.rows[0]?.executor === true
-        if (executor) {
+        if (await readsExecutorRuns(c)) {
           // Loaded on use: execution depends on capture, so capture must not import it eagerly.
           const { stockSourceHistory } = await import('#/execution/source.service.ts')
           const history = await stockSourceHistory(
@@ -806,13 +771,6 @@ async function applyLockedCaptureEdit(
     case 'group_location':
       await applyGroupLocation(c, b, change.group_id, change.location, nextRevision)
       break
-    case 'defaults':
-      await select(null, 'quantity', change.quantity)
-      await select(null, 'location', change.location)
-      if (change.stock !== undefined) {
-        await applyStockDefaults(c, owner, change.stock, nextRevision, { complete: false })
-      }
-      break
     case 'note':
       if (change.subject_id !== null) {
         subject(change.subject_id)
@@ -838,7 +796,7 @@ async function applyLockedCaptureEdit(
         // A quantity equal to the counts was taken from them, so it follows them; any other
         // quantity is the operator's own and stays.
         const after = await currentLotItemCount(c, id, lotId)
-        const quantity = await effectiveLotQuantity(c, id, lotId)
+        const quantity = await lotQuantity(c, id, lotId)
         if (after && after !== before) {
           if (quantity.mode === 'set' && Number(quantity.value) === before) {
             const [from, to] = [String(before), String(after)]
@@ -857,7 +815,6 @@ async function applyLockedCaptureEdit(
   }
   const stockChanged =
     (change.kind === 'lot' && change.stock !== undefined) ||
-    (change.kind === 'defaults' && change.stock !== undefined) ||
     (change.kind === 'batch_settings' && change.stock_defaults !== undefined)
   if (stockChanged) {
     await requireStockCurrency(c, id, retired)
@@ -895,28 +852,10 @@ async function quantityFollowedCount(
   })
 }
 
-/**
- * The quantity a lot would be imported with: its own, or the batch default it inherits. An agent
- * lot's quantity is only ever its own, because the operator must accept its estimate explicitly.
- */
-async function effectiveLotQuantity(c: PoolClient, batchId: string, lotId: string) {
-  const own = await quantitySelection(c, batchId, lotId, inherit)
-  if (own.mode !== 'inherit') {
-    return own
-  }
-  const lots = await selectLotOrigin(c, lotId)
-  return lots[0]?.origin === 'operator' ? await quantitySelection(c, batchId, null, unset) : own
-}
-
-/** A lot's or the batch's latest quantity selection, or what an absent one means. */
-async function quantitySelection(
-  c: PoolClient,
-  batchId: string,
-  subjectId: string | null,
-  absent: Selection,
-): Promise<Selection> {
-  const rows = await selectLatestSelection(c, batchId, subjectId, 'quantity')
-  return (rows[0]?.value as Selection | undefined) ?? absent
+/** The quantity given on a lot; `inherit` when none was. */
+async function lotQuantity(c: PoolClient, batchId: string, lotId: string): Promise<Selection> {
+  const rows = await selectLatestSelection(c, batchId, lotId, 'quantity')
+  return (rows[0]?.value as Selection | undefined) ?? inherit
 }
 
 type RecordChange = Extract<CaptureEditDto['change'], { kind: 'record' }>
@@ -964,6 +903,20 @@ async function applyRecordEdit(
 
 type CatalogueDraftEdit = Extract<CaptureEditDto['change'], { kind: 'catalogue_draft' }>
 
+/** What names the batch's drafts: its new Parts' specs, and the company parts chosen for others. */
+async function draftUses(c: PoolClient, batchId: string, current: CaptureSnapshotDto) {
+  const specs = current.parts.flatMap((part) =>
+    part.choice.mode === 'create' ? [part.choice.spec] : [],
+  )
+  const retired = new Set((await selectRetiredLotIds(c, batchId)).map((row) => row.lot_id))
+  const lotIds = current.lots.flatMap((lot) => (retired.has(lot.id) ? [] : [lot.id]))
+  const chosen = await companyPartChoices(c, batchId, snapshotTargets(current, lotIds))
+  const companyPartDraftIds = chosen.flatMap(({ choice }) =>
+    isDraftReference(choice.company) ? [choice.company.draft_id] : [],
+  )
+  return { specs, companyPartDraftIds }
+}
+
 /** A draft change, and for a create the record edit that puts the new draft to use. */
 async function applyCatalogueDraftEdit(
   c: PoolClient,
@@ -976,23 +929,14 @@ async function applyCatalogueDraftEdit(
     { actorId: b.actor_id, targetId: b.target_id, targetContextId: b.target_context_id },
     b.id,
   )
-  const specs = current.parts.flatMap((part) =>
-    part.choice.mode === 'create' ? [part.choice.spec] : [],
-  )
-  const retired = new Set((await selectRetiredLotIds(c, b.id)).map((row) => row.lot_id))
-  const lotIds = current.lots.flatMap((lot) => (retired.has(lot.id) ? [] : [lot.id]))
-  const chosen = await companyPartChoices(c, b.id, snapshotTargets(current, lotIds))
   await applyCatalogueDraftChange(
     c,
     { batchId: b.id, actorId: b.actor_id, targetContextId: b.target_context_id },
     change,
     {
       observations: current.observations,
-      specs,
-      companyPartDraftIds: chosen.flatMap(({ choice }) =>
-        isDraftReference(choice.company) ? [choice.company.draft_id] : [],
-      ),
-      supplierNames: (current.reference_drafts ?? []).flatMap((draft) =>
+      ...(await draftUses(c, b.id, current)),
+      supplierNames: current.reference_drafts.flatMap((draft) =>
         draft.kind === 'company' ? [draft.value.name] : [],
       ),
     },
@@ -1032,16 +976,20 @@ async function applyBatchSettings(
       { batchId: b.id, actorId: b.actor_id },
       change.stock_defaults,
       nextRevision,
-      { complete: true },
     )
   }
 
-  const batchContext = current.context?.find((record) => record.subject_id === null)
+  const batchContext = current.context.find((record) => record.subject_id === null)
+  const { specs, companyPartDraftIds } = await draftUses(c, b.id, current)
+  const namedByParts = new Set([
+    ...specs.flatMap((spec) => partSpecSupplierDraftId(spec) ?? []),
+    ...companyPartDraftIds,
+  ])
   await applyBatchSettingsIntent(
     c,
     { batchId: b.id, ...binding },
     change,
-    batchContext,
+    { batchContext, namedByParts },
     nextRevision,
   )
 }
@@ -1084,7 +1032,7 @@ async function observeDefault(
  * Batch settings pickers use, so the observations, selection, intent and context all agree.
  */
 async function applyCreationDefaults(c: PoolClient, b: Batch, defaults: CreationDefaults) {
-  const base = captureIntentFromLegacy(undefined)
+  const base = emptySettingsIntent()
   const location = defaults.location
     ? {
         mode: 'set' as const,
@@ -1530,7 +1478,9 @@ function identifyingChoice(choice: CaptureSnapshotDto['parts'][number]['choice']
     manufacturer: manufacturer
       ? [pkOf(manufacturer.company) ?? referenceKey(manufacturer.company), manufacturer.mpn]
       : null,
-    supplier: supplier ? [supplier.company.pk, supplier.sku] : null,
+    supplier: supplier
+      ? [pkOf(supplier.company) ?? referenceKey(supplier.company), supplier.sku]
+      : null,
     name: manufacturer || supplier ? null : name,
   }
 }
@@ -1703,6 +1653,26 @@ function lotCorrections(
 const changedValues = (changes: ReturnType<typeof lotCorrections>) =>
   changes.some((change) => change.field === 'quantity') ? (['quantity'] as const) : []
 
+/** What InvenTree showed of the order a settings save stops using. */
+export interface LeftOrder {
+  pk: string
+  /** Cancelled or deleted there, so nothing more can go on it. */
+  ended: boolean
+}
+
+/** Review's rules for the settings a purchase order is made with. */
+export interface OrderSettingsHook {
+  /** Reads the order the save would stop using, before anything is locked. Null when none was read. */
+  before(batchId: string, settings: CaptureSettingsIntentDto): Promise<LeftOrder | null>
+  /** Refuses a save the batch's order rules out. */
+  allow(
+    client: PoolClient,
+    before: CaptureSnapshotDto,
+    settings: CaptureSettingsIntentDto,
+    left: LeftOrder | null,
+  ): Promise<void>
+}
+
 /** Work another module does inside an operator's edit, before it publishes. */
 export interface CaptureHooks {
   afterEdit(
@@ -1725,6 +1695,95 @@ export interface CaptureHooks {
     capture: CaptureSnapshotDto,
     fieldBasis: FieldBasisDto,
   ): Promise<void>
+  /** Left out until a purchase order can be asked for, which refuses a save that asks for one. */
+  orderSettings?: OrderSettingsHook
+}
+
+/**
+ * The company an identity answer's name means, worked out again under the lock: a page can hold
+ * the batch without a company read since, as a read doesn't raise its revision.
+ */
+function checkNamedManufacturer(
+  capture: CaptureSnapshotDto,
+  { manufacturer_name: name }: FieldBasisDto,
+  change: CaptureEditDto['change'],
+) {
+  if (name === null) {
+    return
+  }
+  const named = manufacturersNamed(capture, name)
+  if (named.length > 1) {
+    throw new ManufacturerAmbiguousError(named.map(({ pk, label }) => ({ pk, name: label })))
+  }
+  const given = editedManufacturer(change)
+  const pk = given && !isDraftReference(given) ? given.pk : undefined
+  if (pk !== named[0]?.pk) {
+    // The page plans the answer again on the batch as it is now.
+    fail('revision_conflict', 412)
+  }
+}
+
+/** What an observation's command key binds: the record asked for. */
+const recordOf = ({ model, pk }: CaptureObservationDto) => ({ model, pk })
+
+/** What a read says of its record. */
+const readFacts = ({ label, mapping, path, structural }: CaptureObservationDto) => ({
+  label,
+  mapping: mapping ?? null,
+  path: path ?? null,
+  structural: structural ?? null,
+})
+
+/** The batch's latest observation of the same record, when it was read as it is now. */
+function heldAsRead(held: readonly CaptureObservationDto[], read: CaptureObservationDto) {
+  const last = held.findLast(
+    ({ model, pk, target_context_id }) =>
+      model === read.model && pk === read.pk && target_context_id === read.target_context_id,
+  )
+
+  return last && isDeepStrictEqual(readFacts(last), readFacts(read)) ? last : undefined
+}
+
+/** Saves the observations under the batch's lock, all of them or none, each under its own event. */
+async function saveObservations(
+  c: PoolClient,
+  config: Binding,
+  id: string,
+  capacity: number,
+  choose: () => Promise<readonly CaptureObservationDto[]>,
+) {
+  const b = await batch(c, config, id, true)
+  if (b.archived) {
+    fail('batch_archived', 409)
+  }
+  const observations = await choose()
+  const count = await countObservations(c, id)
+  if (
+    observations.length > 0 &&
+    BigInt(count[0].count) + BigInt(observations.length) > BigInt(capacity)
+  ) {
+    fail('capture_capacity', 409)
+  }
+  for (const observation of observations) {
+    await insertObservation(c, {
+      id: observation.id,
+      batchId: id,
+      targetId: b.target_id,
+      targetContextId: b.target_context_id,
+      model: observation.model,
+      pk: observation.pk,
+      label: observation.label,
+      observedAt: observation.observed_at,
+      mapping: observation.mapping ?? null,
+      path: observation.path ?? null,
+      structural: observation.structural ?? null,
+    })
+    await appendEvent(c, b.stream_id, 'capture_observation', {
+      batch_id: id,
+      observation_id: observation.id,
+    })
+  }
+  await snapshot(c, config, id) // Enforce the same retained-response budget before publication.
 }
 
 export function captureService(pool: Pool, config: Binding, hooks?: CaptureHooks) {
@@ -1759,6 +1818,7 @@ export function captureService(pool: Pool, config: Binding, hooks?: CaptureHooks
         fail('field_answers_unavailable', 409)
       }
       await hooks.checkFieldBasis(c, locked.snapshot, input.field_basis)
+      checkNamedManufacturer(locked.snapshot, input.field_basis, input.change)
     }
     const applied = await locked.apply(input)
     await tellValues(c, config, locked.snapshot, applied, answered)
@@ -1856,9 +1916,19 @@ export function captureService(pool: Pool, config: Binding, hooks?: CaptureHooks
       })
     },
     async edit(id: string, key: string, input: CaptureEditDto) {
+      const { change } = input
+      const settings = change.kind === 'batch_settings' ? change.intent : null
+      const left = settings && ((await hooks?.orderSettings?.before(id, settings)) ?? null)
       return command('capture_edit', id, key, input, async (c) => {
         const locked = await lockCaptureForEdit(c, config, id, input.expected_revision)
-        return applyEdit(c, id, key, locked, input, input.field_basis ? IDENTITY_FIELDS : [])
+        if (settings && hooks?.orderSettings) {
+          await hooks.orderSettings.allow(c, locked.snapshot, settings, left)
+        } else if (settings?.purchase_order) {
+          fail('purchase_order_unavailable', 409)
+        }
+        // A manufacturer drafted ahead of the answer carries its basis but answers nothing yet.
+        const answers = input.field_basis && editedManufacturer(change)
+        return applyEdit(c, id, key, locked, input, answers ? IDENTITY_FIELDS : [])
       })
     },
     /** A field question's answer, sent as the capture edit Review's Confirm sends for it. */
@@ -1873,48 +1943,36 @@ export function captureService(pool: Pool, config: Binding, hooks?: CaptureHooks
         return applyEdit(c, id, key, locked, edit, [input.field])
       })
     },
-    async observe(
+    /** Saves an operator's read of a record, whether or not the batch holds it already. */
+    async observe(id: string, key: string, observation: CaptureObservationDto) {
+      // Network read already completed outside this transaction. Key binds requested model/PK.
+      return command('capture_observe', id, key, recordOf(observation), async (c) => {
+        await saveObservations(c, config, id, OBSERVATION_CAPACITY, async () => [observation])
+        return observation
+      })
+    },
+    /**
+     * Saves those of a session's reads the batch doesn't already hold as they are, all or none, and
+     * resolves each as the batch holds it. Chosen under the batch's lock, so a record read
+     * meanwhile is neither saved twice nor counted against `capacity`. The key binds what was read,
+     * so a repeat that finds a record changed is refused, not answered with the earlier read.
+     */
+    async observeMissing(
       id: string,
       key: string,
-      observation: CaptureObservationDto,
-      capacity = OBSERVATION_CAPACITY,
+      observations: readonly [CaptureObservationDto, ...CaptureObservationDto[]],
+      capacity: number,
     ) {
-      // Network read already completed outside this transaction. Key binds requested model/PK.
-      return command(
-        'capture_observe',
-        id,
-        key,
-        { model: observation.model, pk: observation.pk },
-        async (c) => {
-          const b = await batch(c, config, id, true)
-          if (b.archived) {
-            fail('batch_archived', 409)
-          }
-          const count = await countObservations(c, id)
-          if (BigInt(count[0].count) >= BigInt(capacity)) {
-            fail('capture_capacity', 409)
-          }
-          await insertObservation(c, {
-            id: observation.id,
-            batchId: id,
-            targetId: b.target_id,
-            targetContextId: b.target_context_id,
-            model: observation.model,
-            pk: observation.pk,
-            label: observation.label,
-            observedAt: observation.observed_at,
-            mapping: observation.mapping ?? null,
-            path: observation.path ?? null,
-            structural: observation.structural ?? null,
-          })
-          await appendEvent(c, b.stream_id, 'capture_observation', {
-            batch_id: id,
-            observation_id: observation.id,
-          })
-          await snapshot(c, config, id) // Enforce the same retained-response budget before publication.
-          return observation
-        },
-      )
+      const reads = observations.map((read) => ({ ...recordOf(read), ...readFacts(read) }))
+      return command('capture_observe', id, key, reads, async (c) => {
+        let resolved = [...observations]
+        await saveObservations(c, config, id, capacity, async () => {
+          const held = await observationsInTransaction(c, config, id)
+          resolved = observations.map((read) => heldAsRead(held, read) ?? read)
+          return observations.filter((read) => resolved.includes(read))
+        })
+        return resolved
+      })
     },
   }
 }

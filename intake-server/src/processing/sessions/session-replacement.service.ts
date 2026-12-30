@@ -170,14 +170,19 @@ export async function replaceSession(
         const inputRow = inputs.rows[0] ?? fail('processing_input_missing', 409)
         // The lot's identity now, with the amendments merged since, and the mode the attempt
         // works in now: one a `match` item gave it replaces the sealed one.
-        const restart = await restartIdentity(client, job.subject_id, pinnedProposals(inputRow))
-        const pinned = restart.pins
         const effective = await effectiveMatch(
           client,
           prior.current_attempt_id,
           sealedMatch(inputRow),
           job.subject_id ?? undefined,
         )
+        const restart = await restartIdentity(
+          client,
+          job.subject_id,
+          pinnedProposals(inputRow),
+          effective?.identity_revision,
+        )
+        const pinned = restart.pins
         const match =
           effective && restart.identityRevision
             ? { ...effective, identity_revision: restart.identityRevision }

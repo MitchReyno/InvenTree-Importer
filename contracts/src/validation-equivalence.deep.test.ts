@@ -55,10 +55,7 @@ test('validate and validationIssues behave exactly as validators compiled from t
     rewrittenAjv.addSchema(schema)
   }
   const fixture = JSON.parse(
-    readFileSync(
-      new URL('../tests/fixtures/legacy-capture-snapshot.json', import.meta.url),
-      'utf8',
-    ),
+    readFileSync(new URL('../tests/fixtures/capture-snapshot.json', import.meta.url), 'utf8'),
   ) as Json
 
   let compared = 0

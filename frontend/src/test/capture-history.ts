@@ -1,3 +1,4 @@
+import { EMPTY_CAPTURE, OPERATOR_LOT } from '@invimport/contracts/testing'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
 
 type Lot = CaptureSnapshotDto['lots'][number]
@@ -79,6 +80,7 @@ export function captureFrom(
   const bump = (value: string) => String(Number(value) + 1)
 
   const batch: CaptureSnapshotDto = {
+    ...EMPTY_CAPTURE,
     id: origin.id,
     source_id: origin.source_id,
     title: create.title,
@@ -87,7 +89,7 @@ export function captureFrom(
     updated_at: stepAt(origin, 0),
     actor_id: origin.actor_id,
     target_context_id: origin.target_context_id,
-    defaults: { quantity: { mode: 'unset' }, location: { mode: 'unset' } },
+    defaults: { location: { mode: 'unset' } },
     parts: [],
     lots: [],
     notes: [note(0, null, create.note)],
@@ -125,6 +127,7 @@ export function captureFrom(
       batch.lots = [
         ...batch.lots,
         {
+          ...OPERATOR_LOT,
           id: step.id,
           label: step.label,
           revision: '1',

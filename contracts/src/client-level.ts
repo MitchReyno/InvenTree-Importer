@@ -5,9 +5,16 @@
  * of the same live protocol can't send a write the server reads differently. Level 5 sends the value
  * each record edit was made from, which the server requires; level 6 sends a message to the session
  * it names alone, or to that session's Start fresh replacement; level 7 starts Research and Images
- * alone.
+ * alone; level 8 reads a Capture write's reply with every snapshot field present; level 9 names one of
+ * the batch's new suppliers as a Part's; level 10 keeps a batch's purchase order settings, and says
+ * whether a round finishes the order; level 11 sends the manufacturer name an identity answer gave; level 12
+ * no longer sends or reads a batch's default quantity.
+ *
+ * `contracts/tests/fixtures/client-write-levels.json` records each level with a digest of what
+ * writes accept and answer. A new level needs an entry there, and the test beside this file fails
+ * when that contract changes without one.
  */
-export const CLIENT_LEVEL = 7
+export const CLIENT_LEVEL = 12
 export const CLIENT_LEVEL_HEADER = 'x-intake-client-level'
 /**
  * The read contract a browser build speaks, sent with every request. An older build validates
@@ -34,9 +41,12 @@ export const CLIENT_LEVEL_HEADER = 'x-intake-client-level'
  * level 17 reads what Research's InvenTree searches established about a new category's name,
  * and where a brief's categories sit;
  * level 18 reads the lot values a proposal used, and those a Research session's brief gave it;
- * level 19 reads that a Part a match question offers takes no manufacturer or supplier Parts.
+ * level 19 reads that a Part a match question offers takes no manufacturer or supplier Parts;
+ * level 20 reads which round made a batch's new record, and its number in InvenTree;
+ * level 21 reads which of a batch's new suppliers a record is;
+ * level 22 reads a batch's purchase order settings, and the order a preparation plans.
  */
-export const READ_LEVEL = 19
+export const READ_LEVEL = 22
 export const READ_LEVEL_HEADER = 'x-intake-read-level'
 /**
  * The database history a response came from, or `none` without a database. A browser sends back

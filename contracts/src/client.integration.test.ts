@@ -1,3 +1,4 @@
+import { EMPTY_CAPTURE } from './testing/index.ts'
 import { assert, expect, test, vi } from 'vitest'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
@@ -14,6 +15,7 @@ import type { CaptureSnapshot } from '../generated/api.d.ts'
 const id = '10000000-0000-4000-8000-000000000001'
 const key = '20000000-0000-4000-8000-000000000002'
 const snapshot: CaptureSnapshot = {
+  ...EMPTY_CAPTURE,
   id,
   source_id: '30000000-0000-4000-8000-000000000003',
   title: 'Synthetic exact packet',
@@ -22,10 +24,7 @@ const snapshot: CaptureSnapshot = {
   updated_at: '2026-11-01T13:00:00Z',
   actor_id: '40000000-0000-4000-8000-000000000004',
   target_context_id: '50000000-0000-4000-8000-000000000005',
-  defaults: {
-    quantity: { mode: 'set', value: '9999999999999.999999' },
-    location: { mode: 'clear' },
-  },
+  defaults: { location: { mode: 'clear' } },
   parts: [],
   lots: [],
   observations: [],
@@ -61,7 +60,8 @@ test('typed client keeps encoded root paths, exact scalars and the URL/init inje
   const change = {
     expected_revision: '9007199254740993',
     change: {
-      kind: 'defaults' as const,
+      kind: 'lot' as const,
+      id,
       quantity: { mode: 'set' as const, value: '9999999999999.999999' },
       location: { mode: 'inherit' as const },
     },
@@ -94,7 +94,7 @@ test('response validation rejects private fields, scalar coercion, malformed and
   for (const invalid of [
     { ...snapshot, private_key: 'must-not-cross-boundary' },
     { ...snapshot, revision: 9007199254740992 },
-    { ...snapshot, defaults: { ...snapshot.defaults, quantity: { mode: 'set', value: '1e3' } } },
+    { ...snapshot, defaults: { location: { mode: 'later' } } },
   ]) {
     const client = captureClient('http://127.0.0.1:4310', 'csrf-fixture', async () => json(invalid))
     await expect(client.read(id)).rejects.toThrow(/invalid_contract/)

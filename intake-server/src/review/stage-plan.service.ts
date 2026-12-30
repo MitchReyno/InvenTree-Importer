@@ -35,7 +35,7 @@ import { evidenceVersion } from './media/media-plan.ts'
 import { currentDatasheet, researchDatasheet } from '#/processing/research-datasheet.service.ts'
 import { quotedLabel } from './issue.ts'
 import { issue, type ManualMaterial } from './model.ts'
-import type { CatalogueBinding } from '#/execution/effects/catalogue-plan.ts'
+import type { DraftBinding } from '#/execution/effects/catalogue-plan.ts'
 import type { ExistingPartChange } from '#/execution/effects/existing-part-changes.ts'
 import type { ManufacturerDatasheet } from '#/execution/effects/manufacturer-datasheets.ts'
 import { manufacturerDatasheetScope, newPartMakers } from './datasheet-placement.ts'
@@ -51,6 +51,8 @@ import {
   type LotChanges,
 } from './existing-part-scope.ts'
 import type { ManualConfig } from './authority.service.ts'
+import type { OrderRequest } from './purchase-order/order-facts.ts'
+import { orderedFrom } from './purchase-order/order-request.ts'
 import { NOTHING_MADE, type Made, type MadeByLot } from './earlier-rounds.service.ts'
 
 /**
@@ -210,9 +212,11 @@ export interface StageOptions {
   /** Whether datasheets go on new Parts and manufacturer parts as such, as `/5` does. */
   placesDatasheets?: boolean
   /** The drafts the lots need, with any an earlier run made. */
-  catalogue?: readonly CatalogueBinding[]
+  drafts?: readonly DraftBinding[]
   /** What earlier rounds of each lot made of its changes to an existing Part. */
   madeBefore?: (lotId: string) => MadeByLot
+  /** What the batch asks of a purchase order. */
+  order?: OrderRequest
 }
 
 function changesUnavailable(material: Pick<ManualMaterial, 'partChanges'>, why: string) {
@@ -248,8 +252,9 @@ export async function stageScope(
     confirmedFills = noConfirmedFills,
     changesExistingParts = false,
     placesDatasheets = false,
-    catalogue = [],
+    drafts = [],
     madeBefore = () => NOTHING_MADE,
+    order,
   }: StageOptions = {},
 ): Promise<StageScope> {
   const newParts = placesDatasheets ? newPartMakers(material, parts) : []
@@ -621,11 +626,12 @@ export async function stageScope(
               changes,
               facts: lots.get(lotId)?.changes,
               made: madeBefore(lotId),
+              ...(order ? { orderedFrom: orderedFrom(order, lotId) } : {}),
             },
           ]
         : []
     })
-    const scope = existingPartScope(changed, parameters, catalogue, nameOf)
+    const scope = existingPartScope(changed, parameters, drafts, nameOf)
     existingPartChanges = scope.changes
     makers = [...makers, ...(placesDatasheets ? scope.makers : [])]
     issues.push(...scope.issues)

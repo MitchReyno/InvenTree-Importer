@@ -261,7 +261,7 @@ describe('taking a proposal as a draft', () => {
     const { drafts, then } = created(change)
     expect(drafts[0].value).toEqual({ name: 'Thin film', parent: ref(901) })
     const moved = applyRecordChange(snapshotAfter(drafts), then).specs.get(partId)!
-    checkPartSpecDrafts(moved, drafts)
+    checkPartSpecDrafts(moved, drafts, { reference_drafts: [] })
     expect(moved.category).toEqual({ draft_id: id(61), kind: 'category' })
     expect(moved.parameters.map((item) => item.value)).toEqual(['10 kΩ'])
   })
@@ -326,7 +326,7 @@ describe('taking a proposal as a draft', () => {
     expect(parameter.then).toMatchObject({ operation: { template: { draft_id: id(51) } } })
     // Every create it sends passes the server's whole-set check.
     checkCatalogueDrafts(
-      [...batch.catalogue_drafts!, ...parameter.drafts],
+      [...batch.catalogue_drafts, ...parameter.drafts],
       context,
       observations as never,
     )

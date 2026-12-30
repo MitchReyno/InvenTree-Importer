@@ -457,8 +457,8 @@ function lotEntry(resolved: Resolved, item: OutboxOf<'lot'>): Built {
         ? {
             id: lot.id,
             label: oneLine(lot.label, LABEL_MAX_CHARACTERS),
-            retired: lot.retired === true,
-            operator_edited: lot.operator_edited === true,
+            retired: lot.retired,
+            operator_edited: lot.operator_edited,
             observations,
             selected_quantity: lot.quantity,
             estimate,
@@ -577,7 +577,7 @@ function citedObservations(resolved: Resolved, proposal: StageProposalDto) {
       source.kind === 'evidence_observation' ? [source.evidence_observation_id] : [],
     ),
   )
-  return (resolved.context.capture.evidence_observations ?? [])
+  return resolved.context.capture.evidence_observations
     .filter((observation) => cited.has(observation.id))
     .map(({ id, revision, region, readings }) => ({ id, revision, region, readings }))
 }

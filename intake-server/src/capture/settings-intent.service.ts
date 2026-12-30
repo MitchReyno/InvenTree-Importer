@@ -1,8 +1,9 @@
 import type { PoolClient } from 'pg'
 import {
-  captureIntentFromLegacy,
+  batchContextFromIntent,
   companyDraftKey,
-  nextLegacyContext,
+  MAX_REFERENCE_DRAFTS,
+  emptySettingsIntent,
   validate,
   type CaptureBatchSettingsChangeDto,
   type CaptureContextRecordDto,
@@ -189,11 +190,15 @@ async function retainDraft(
   })
 }
 
-/** Writes new, changed and retired draft versions; unchanged drafts keep their version. */
+/**
+ * Writes new, changed and retired draft versions; unchanged drafts keep their version. The settings
+ * send only the drafts they use themselves, so one a Part still names (`namedByParts`) is kept.
+ */
 async function applyDrafts(
   client: PoolClient,
   owner: SettingsOwner,
   requested: CaptureBatchSettingsChangeDto['drafts'],
+  namedByParts: ReadonlySet<string>,
   version: string,
 ) {
   const heads = new Map((await readDraftHeads(client, owner.batchId)).map((h) => [h.draft_id, h]))
@@ -203,6 +208,12 @@ async function applyDrafts(
       fail('duplicate_reference_draft')
     }
     requestedById.set(draft.draft_id, draft)
+  }
+  const kept = [...heads.values()].filter(
+    (head) => !head.retired && !requestedById.has(head.draft_id) && namedByParts.has(head.draft_id),
+  )
+  if (requested.length + kept.length > MAX_REFERENCE_DRAFTS) {
+    fail('capture_capacity', 409)
   }
 
   for (const draft of requested) {
@@ -223,7 +234,7 @@ async function applyDrafts(
   }
 
   for (const head of heads.values()) {
-    if (!head.retired && !requestedById.has(head.draft_id)) {
+    if (!head.retired && !requestedById.has(head.draft_id) && !kept.includes(head)) {
       const retiring = { draft_id: head.draft_id, kind: head.kind, value: head.value }
       await retainDraft(client, owner, retiring as CaptureReferenceDraftDto, version, true)
     }
@@ -318,12 +329,11 @@ async function applyIntent(
     })
   }
 
-  // Consumers of legacy context (Processing, Review fingerprints, lot inheritance) stay current;
-  // fields whose intent did not change keep their retained legacy mode.
-  const previous = current?.value ?? captureIntentFromLegacy(batchContext?.value)
-  const nextContext = nextLegacyContext(batchContext?.value, previous, change.intent)
-  if (nextContext && (!batchContext || canonical(batchContext.value) !== canonical(nextContext))) {
-    await retainCaptureContext(client, owner, null, version, nextContext)
+  // A batch with no context reads as the empty intent's, so only a change from that is kept.
+  const kept = batchContext?.value ?? batchContextFromIntent(emptySettingsIntent())
+  const next = batchContextFromIntent(change.intent)
+  if (canonical(kept) !== canonical(next)) {
+    await retainCaptureContext(client, owner, null, version, next)
   }
 }
 
@@ -335,10 +345,13 @@ export async function applyBatchSettingsIntent(
   client: PoolClient,
   owner: SettingsOwner,
   change: CaptureBatchSettingsChangeDto,
-  batchContext: CaptureContextRecordDto | undefined,
+  {
+    batchContext,
+    namedByParts,
+  }: { batchContext: CaptureContextRecordDto | undefined; namedByParts: ReadonlySet<string> },
   version: string,
 ) {
-  const drafts = await applyDrafts(client, owner, change.drafts, version)
+  const drafts = await applyDrafts(client, owner, change.drafts, namedByParts, version)
   await validateIntentReferences(client, owner, change, drafts)
   await applyIntent(client, owner, change, batchContext, version)
   await applyNotes(client, owner, change.notes, version)

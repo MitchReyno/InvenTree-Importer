@@ -796,6 +796,98 @@ New row for the design's "Deferred spec deltas", for PR-Z:
 | ---------------------------------------------------------------------------- | ------ | ---------------- |
 | `processing-agent-sessions` "Host sessions run under the host stage profile" | None   | `native-agent/2` |
 
+## PR-I derivation (task 9.1)
+
+Made each field required in the contract, regenerated the clients and followed the type errors. Then searched for each field read by presence (`in`, `undefined`, `null`, `??`, `?.`, and a list used as true or false), and looked for fixtures cast to the snapshot type, which the compiler cannot check. The first list missed two (rounds 1 and 2).
+
+| Field                                                                                                                              | Outcome                                                                                           |
+| ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `context`, `setting_notes`, `reference_drafts`, `catalogue_drafts`, `creation_notices`, `group_locations`, `evidence_observations` | Always a list. No production reader told an empty list from a missing one                         |
+| `stock`                                                                                                                            | Always written, empty when nothing is set. `stockDetailsFrom` no longer returns nothing           |
+| `settings_intent`                                                                                                                  | `null` until batch settings are saved. `effectiveSettingsIntent` still reads the context then     |
+| A lot's `retired`, `operator_edited`, `reexamine`                                                                                  | Booleans                                                                                          |
+| A lot's `origin`, `agent_session_id`                                                                                               | `operator` with `null`, or `agent` with its session. The table's own check ties the two           |
+| A lot's `evidence_observation_ids`, `observation_set_version`                                                                      | A list, and `null` before the first observation joins. The brief already showed them so           |
+| A lot's `formed_at`                                                                                                                | Always written. A trigger sets it on every insert; only lots from before migration `0027` lack it |
+| Part `location`; a lot's `excluded`, `estimated_quantity`, `quantity_basis`; an observation's `mapping`, `path`, `structural`      | Stay optional: absence means something (D2), or the read did not learn it                         |
+
+- **What it changes in stored data.** A sealed Processing input and a lot's review both hold the whole lot, so inputs sealed before this fail their contract when read, and lot reviews and dismissals made before this go stale. No migration refuses them (D6): batches from before this need `pnpm dev:wipe-batches --write --yes`.
+
+- **Client level.** The capture writes answer with the snapshot, so the write level moves to 8 (D9). A tab left open across the upgrade shows failed reads until it reloads.
+
+- **Review vectors.** The expected digests were computed by a script outside this code, which first reproduced all 14 earlier values. The Part's four are unchanged; the lots' and the selections' moved.
+
+- **Size.** An untouched operator lot grows by 163 bytes, and an empty batch by 203. The snapshot's limit is unchanged, so a batch within that much of 240 KiB is now refused as `capture_capacity`.
+
+- **RED.** An empty batch's read carries every field; an untouched operator lot, an untouched agent lot and an excluded one stay distinct; the contract refuses a snapshot without any one of the nine batch fields.
+
+- **Test helpers.** `EMPTY_CAPTURE`, `OPERATOR_LOT` and `AGENT_LOT` (`contracts/src/testing`) hold what an empty batch and an untouched lot of each origin carry, so fixtures name only what they set.
+
+- **Before round 1.** Tried: the notice of defaults a batch could not copy, with an empty list (it hides itself); the browser's stored batch view, which leaves the settings, drafts and session IDs out and still validates; a lot's value-change comparison, which reads both sides from one shape; the lead's brief, whose fields are the same as before; a lot whose observations were all removed (an empty list, which one test had read as true); a retried command from before the upgrade, which the write level refuses first.
+
+- **Runner image.** The guest checks a lot's manifest against the schema in its own image, so an older image refuses new lots. Managed `pnpm dev` rebuilds it; another installation must rebuild its own.
+
+- **Round 1** (Opus 5.6, `acf9c7075`): no fault in code. One blocking finding: two comments or guides still said a field is left out when empty, and the new README rule missed the observation fields. Fixed. Also taken: the size figures, the runner image note, leftover fallbacks and `undefined` parameters, a test title and fixture name that said "legacy", and full agent-lot fixtures that named no session, which now use `AGENT_LOT`. Not taken: pinning the exact field set in the migration `0014` test, which the strict contract and the empty-batch test cover. Test overrides that set only `origin: 'agent'` stay (Pre-existing; no test depends on the session).
+
+- **Before round 2.** Rerunning every contracts file that builds a snapshot found one support fixture still in the old shape (`tests/support/lot-fields.ts`), missed because it casts a variable, not an object. Fixed, and searched for other casts of that form. Checked each caller of the functions that no longer accept `undefined`.
+
+- **Round 2** (Opus 5.6, `741940282`): one blocking finding, a second fixture in the old shape: the Processing proof page's batch (`ProcessingProof.tsx`), whose six failing tests no local run had covered. Fixed.
+
+- **Before round 3.** Listed every shared fixture, support and proof file that names the snapshot type or a contribution key. Each one that builds a snapshot now starts from the shared constants or a fixture that does; the rest build other shapes or database rows. Ran the 6 proof and 70 intake unit files that use them.
+
+- **Round 3** (Opus 5.6, `c9d850bd3`): nothing found.
+
+- **Before round 4.** Merged `main`'s shared test helpers (#1560). Six test files conflicted; each takes its helper names and keeps this change's required fields. Compared test titles on both sides and searched the added lines for hand-built snapshots. Ran the 39 integration files around the overlap.
+
+- **Round 4** (Opus 5.6, `fed9dc6b0`): nothing blocking. Some tests still put `!` or `?.` on `stock`, `context` and `evidence_observation_ids`, which changes nothing; left for the next change to those files.
+
+- **First full CI run** (`9951ed673`): every functional and end-to-end test passed. Two test files failed, both written for the old shape: a hand-built batch in `stage-plan.datasheet.test.ts` and an active lot expected to have no `retired` in `operator-media-retirement.integration.test.ts`. Fixed in the tests.
+
+- **Before round 5.** Searched for every other check that one of these fields is `undefined`. Three sequence tests skipped a lot with no `observation_set_version` that way; they now check for `null`. Merged `main` (#1559, #1563, #1576, #1577): one test file conflicted, and it keeps `main`'s cases on this change's fixture. Ran the 19 test files the merge brings or these fixes touch, and the three sequence tests.
+
+- **Round 5** (Opus 5.6): nothing blocking. Its leftovers in tests (`!`, `?.` and `?? []` on required fields, and lots whose origin and session disagree) are tidied in PR-J. Merged as `6aea289fa`.
+
+## PR-J derivation (task 10.1)
+
+Each field the two kinds write, and what writes it now:
+
+| Field                                | `settings` | `defaults` | Current writer                                  |
+| ------------------------------------ | ---------- | ---------- | ----------------------------------------------- |
+| Title                                | Yes        | No         | `batch`, `batch_settings`                       |
+| A note on the batch, a Part or a lot | Yes        | No         | `note`                                          |
+| Default location                     | Yes        | Yes        | `batch_settings`                                |
+| Batch supplier, purchase date, tags  | Yes        | No         | `batch_settings`, through its intent            |
+| Stock defaults                       | No         | Yes        | `batch_settings`                                |
+| Default quantity                     | Yes        | Yes        | None: the app stopped setting it in `de5273baa` |
+
+- **The default quantity goes** (Mitch, 2026-12-30), rather than keeping a kind for it. Its readers were the lot field model and record projection, the value-in-force reader, Review's facts, the same-item recount, and the labels in Review, Capture and the session brief. A lot's `inherit` quantity now means nobody gave one, and the editors' choice for it reads "Not given" instead of "Use batch default".
+
+- **What else that leaves dead.** The mapping from context to intent and the merge that kept a field's earlier mode (only the old kinds wrote context without intent), `complete: false` for stock defaults, the title-only and lot-origin queries, the `default_cannot_inherit`, `note_text_required` and `settings_intent_superseded` refusals, the `defaults` branches of two Capture fields, and approval's "accept or replace the estimate" refusal, which only a set default could reach. `default_cannot_inherit` had no other cause: the settings contract has no such mode for a default.
+
+- **What it changes in stored data.** A sealed Processing input holds the default quantity, so inputs sealed before this fail their contract when read: batches from before this need `pnpm dev:wipe-batches --write --yes`. No migration refuses them (D6). Every Processing input's digest changes, because it seals the defaults whole; a Review digest does not, for a batch that never had a default quantity.
+
+- **Client level.** The edit no longer accepts the two kinds and its answer has no default quantity, so the write level moves. A tab left open across the upgrade shows failed reads until it reloads.
+
+- **RED.** The contract refuses both kinds and a snapshot with a default quantity; the HTTP route answers 400 to both kinds and changes nothing; an operator's lot with no quantity has none to place or accept.
+
+- **Test helpers.** `settingsSave` (`contracts/src/testing`) builds the complete save Batch settings sends from a snapshot, so a test names only what it changes.
+
+- **Tests removed.** Two that upgraded a batch from before migrations `0012` and `0014` (old-row tests), and one that kept context modes only the old kinds could write.
+
+- **Before round 1.** Searched every TypeScript file for `defaults` holding a quantity, both kinds and the removed names, then every reader of an `inherit` quantity. That found what the compiler could not: three tests that spread a default quantity into a cast snapshot, and the unreachable approval refusal above. Tried a first settings save with nothing set (no context row), the same intent with its keys reordered (none either), a same-item mark on a lot with no quantity (it stays not given), an AI lot and an operator's lot with none (approval asks for both), and both kinds over HTTP. Merged `main` for #1614 and #1617, which took write level 11, so this is 12.
+
+- **Round 1** (`4ca27f65e`, Opus 5.6): three blocking findings, all introduced here and fixed. A records projection test still expected the removed default, because that file was not run after its fixture changed. The session brief said a lot's quantity came "from the batch". This section said no digest changes. Also fixed: a missing design table row, a test name and two leftover "legacy" words. Left: "Not given" and "Not selected" now sit together in the quantity menus. They differ only for an AI lot, where "Not given" offers Examine's estimate; the wording is a product choice.
+
+- **Before round 2.** Searched every source file and guide for "from the batch", "batch quantity" and "batch default": the rest are about location, stock details, supplier, date or tags. Compared the changed test files with the run logs and ran each one that had no run since its last edit.
+
+- **Round 2** (`61f474d99`): nothing blocking. One correction to the PR body's list of what had not run.
+
+- **CI on `0234e4853`** failed one functional test. The shared manual fixture now sets its location with a real settings save, so its batch has a settings intent, and the test expected none after a refused save. It now compares the intent before and after. Searched every test that uses the fixture for the same assumption and found no other. It also failed the five unit files of the qualification script, which now sends a full settings save: the simulated app they run against never returned a batch's title. It does now, as the real app does. Those files were not edited, so the earlier check of changed test files missed them.
+
+- **Round 3** (`502660e72`, the two test fixes): nothing blocking. Its one point, typing the simulated batch's title and citing the server code, is done.
+
+- **Before round 4.** Merged `main` for #1587 and #1607. No conflict, and neither uses a removed kind, name or the default quantity. #1587 drops Research's stale amendments from a lot's identity, which no quantity change makes stale, and reads no batch default. The write contract is unchanged, so level 12 stands. Ran every non-functional test file the merge brings in.
+
 ## Open items
 
 - [#1447](https://github.com/MitchReyno/InvenTree-Importer/issues/1447) (Introduced): Records reads four catalogue fields that nothing fills. Which of them typed outputs should carry is a product choice, so this change leaves them.

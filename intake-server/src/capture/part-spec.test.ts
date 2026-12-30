@@ -4,7 +4,7 @@ import type {
   CapturePartSpecDto,
 } from '@invimport/contracts'
 import { assert, describe, test } from 'vitest'
-import { PartSpecError, partSpecReferences, validatePartSpec } from './part-spec.ts'
+import { PartSpecError, partSpecReferences, usableForParts, validatePartSpec } from './part-spec.ts'
 
 const CONTEXT = 'context'
 
@@ -53,11 +53,14 @@ function refusal(
   changes: Partial<CapturePartSpecDto> = {},
   replaced: CaptureObservationDto[] = [],
   drafts: CaptureCatalogueDraftRecordDto[] = [],
+  suppliers: string[] = [],
 ) {
   const ids = new Set(replaced.map((item) => item.id))
   const used = [...observations.filter((item) => !ids.has(item.id)), ...replaced]
   try {
-    validatePartSpec({ ...spec, ...changes }, CONTEXT, used, drafts)
+    validatePartSpec({ ...spec, ...changes }, CONTEXT, used, drafts, {
+      reference_drafts: suppliers.map((draft_id) => ({ draft_id, kind: 'company' }) as never),
+    })
     return null
   } catch (error) {
     assert.instanceOf(error, PartSpecError)
@@ -66,6 +69,15 @@ function refusal(
 }
 
 describe('part-spec', () => {
+  test('a Part can use a template that is enabled, and for Parts or any model', () => {
+    const usable = (enabled: boolean, model_type: string | null) =>
+      usableForParts({ enabled, model_type })
+    assert.isTrue(usable(true, null))
+    assert.isTrue(usable(true, 'part.part'))
+    assert.isFalse(usable(true, 'build.build'))
+    assert.isFalse(usable(false, null))
+  })
+
   test('a spec whose every reference was observed in its role is valid', () => {
     assert.isNull(refusal())
     assert.deepEqual(
@@ -142,6 +154,12 @@ describe('part-spec', () => {
     } as unknown as CapturePartSpecDto['supplier']
     assert.strictEqual(refusal({ supplier: both }), 'company_role_incompatible')
     assert.isNull(refusal({ supplier: both }, [company('4', true, true)]))
+  })
+
+  test('a new supplier needs only to be one the batch still has', () => {
+    const supplier = { company: { draft_id: 'new', kind: 'company' as const }, sku: 'S' }
+    assert.isNull(refusal({ supplier }, [], [], ['new']))
+    assert.strictEqual(refusal({ supplier }, [], [], ['other']), 'supplier_draft_missing')
   })
 
   test('a draft reference that names no active draft is refused, not looked up', () => {

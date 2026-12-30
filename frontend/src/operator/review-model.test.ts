@@ -20,6 +20,7 @@ import {
   questionedLotIds,
   releasedLots,
   queueGroup,
+  quantityProvenance,
   REVIEW_FILTERS,
 } from './review-model'
 
@@ -257,5 +258,17 @@ describe('a link to what holds a lot', () => {
   it('names nothing for any other link', () => {
     expect(settleFromHash('#batch/review/lots/lot?filter=blocking')).toBeNull()
     expect(settleFromHash('#batch/review/lots/lot?settle=else')).toBeNull()
+  })
+})
+
+describe('where a lot’s quantity came from', () => {
+  it.each([
+    [{ mode: 'inherit' }, 'unset'],
+    [{ mode: 'unset' }, 'unset'],
+    [{ mode: 'set', value: '5' }, 'human'],
+    [{ mode: 'clear' }, 'cleared'],
+    [{ mode: 'unknown' }, 'unknown'],
+  ] as const)('reads %o as %s', (quantity, provenance) => {
+    expect(quantityProvenance(quantity)).toBe(provenance)
   })
 })

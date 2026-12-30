@@ -105,7 +105,9 @@ Pass 3's facts about the target are present, absent or unknown, and a plan depen
 Approval refuses a lot without a passed validation, or under its Match lock with an open question, pending identity work, a newer search or a changed revision.
 Every issue about an earlier approval names its run only when the operator may read it (`review/run-access.service.ts`).
 Each validation binds its ordered read intents and results, and the preparation seals the full set of lot validations. Reopening the preparation or approving it verifies the seal.
-A lot with no remote reads binds an empty journal. A `/5` preparation journals its [catalogue draft checks](src/execution/effects.md#effects-plan-5-catalogue-creates) in the same tables (`subject_kind`), and reopening it requires exactly the reads its new drafts need. A first approval requiring Match validation must be prepared again if it predates migration `0061`.
+A lot with no remote reads binds an empty journal. A preparation journals its [catalogue draft and new supplier checks](src/execution/effects.md#effects-plan-5-catalogue-creates) in the same tables (`subject_kind`), and reopening it requires exactly the reads its new records need. A first approval requiring Match validation must be prepared again if it predates migration `0061`.
+
+A batch that asks for a [purchase order](src/review/purchase-order/README.md) has it planned by the same preparation, from the same read budget and journal. Approval plans it again from the kept reading, not a new one.
 
 New approval, executor reservation/run, command/outbox, semantic idempotency and event commit together. Exact replay recalls the original approval/run even after later draft edits or fake stock deletion.
 Changed payload/actor conflicts. New approval checks cumulative source history; unresolved/unknown work blocks later rounds, and an approved contribution can be approved again only when its run is over and never made it ([claims](src/execution/claims.md)).
@@ -143,7 +145,7 @@ Unresolved warnings block review, preparation and approval. Blocking issues cann
 Bulk edits, restructures (split, merge with explicit same-contribution confirmation, move between Part proposals) and instructions lock the batch, check the expected revision and commit one capture revision.
 Restructures refuse lots a round still has, and a split or merge also refuses one the operator said wasn't made (`lot_said_not_made`). With `preview: true` the server applies the command inside a savepoint, reports the exact impact and rolls back; previews keep no idempotency record and return no new IDs.
 
-Retired lots stay in `CaptureSnapshot.lots` so Processing and media history remain readable; the snapshot marks them with an optional server-projected `retired: true`, which active lots omit so their bytes are unchanged.
+Retired lots stay in `CaptureSnapshot.lots` so Processing and media history remain readable; every lot in the snapshot carries `retired`, `true` once it is split or merged.
 Capture edits, notes, media links and attachment selections refuse them with `lot_retired`, and selection for review or preparation treats them as blocking.
 Processing refuses new starts with `subject_retired` and treats their existing work as stale, as described in the [Processing boundary](src/processing/ARCHITECTURE.md#retired-subjects).
 

@@ -10,7 +10,8 @@ import {
 import { brokenBases, notCurrent } from './identity-basis.service.ts'
 import { supersedeJobAttempts } from './jobs/job-queue.service.ts'
 import { correctedIdentity, correctionStands } from './match/correction.service.ts'
-import { lockMatch, requestSearch } from './match/state.service.ts'
+import { workRestsOn } from './match/stage-work.service.ts'
+import { decodeIdentity, lockMatch, requestSearch } from './match/state.service.ts'
 import { searchKeysOf } from './match/identity.service.ts'
 import { SUCCESSOR_STAGES } from './supersede.service.ts'
 import { lockLotObservationSet, lotRetirement } from '#/capture/reads.service.ts'
@@ -30,7 +31,11 @@ import {
   selectFreshJobProposals,
   selectStableLotIdentity,
 } from './attempts/attempt-currentness.repository.ts'
-import { selectProposalAttemptId, selectProposalKinds } from './proposals.repository.ts'
+import {
+  selectProposalAttemptId,
+  selectProposalKinds,
+  selectProposalValueBytes,
+} from './proposals.repository.ts'
 
 export { SUCCESSOR_STAGES } from './supersede.service.ts'
 
@@ -73,7 +78,8 @@ async function markStale(
  * The Examine lead session published an identity for a lot. Caller holds the capture lock and the
  * lot's subject head. When the identity relies on the lot's current observation set it is stable:
  * it requests a Match search and its successors' earlier work stops; Match queues them once the
- * search settles. An identity relying on an older set is stale at once.
+ * search settles. Work resting only on an operator's correction that still stands goes on. An
+ * identity relying on an older set is stale at once.
  */
 export async function onLeadIdentity(
   client: PoolClient,
@@ -127,6 +133,27 @@ export async function onLeadIdentity(
   const dependents = new Map<string, string[]>()
   await cascadeAll(client, retired, 'source_superseded', revisedBy, dependents)
 
+  // An operator's correction stands over Examine's republished identity while the draft keeps
+  // the identifiers they confirmed, or the lot is on an existing Part.
+  const lot = snapshot.lots.find((item) => item.id === lotId)
+  const row = await lockMatch(client, lotId)
+  const corrected =
+    lot && row && (await correctionStands(client, snapshot, lot, row))
+      ? await correctedIdentity(client, snapshot, lot, row)
+      : undefined
+
+  if (row && corrected?.unrevised) {
+    // The lot is still what the operator said, so work resting on that alone goes on. The search
+    // starts what is pinned to a dropped amendment again (`finishedIn`).
+    const standing = decodeIdentity(row)
+    for (const stage of unended.keys()) {
+      if (await workRestsOn(client, snapshot.id, lotId, stage, standing)) {
+        released.delete(stage)
+        unended.delete(stage)
+      }
+    }
+  }
+
   for (const stage of SUCCESSOR_STAGES) {
     const releasedJob = released.get(stage)
     if (releasedJob) {
@@ -170,12 +197,7 @@ export async function onLeadIdentity(
       revisedBy,
     )
   }
-  // An operator's correction stands over Examine's republished identity while the draft keeps
-  // the identifiers they confirmed.
-  const lot = snapshot.lots.find((item) => item.id === lotId)
-  const row = await lockMatch(client, lotId)
-  if (lot && row && correctionStands(snapshot, lot, row)) {
-    const corrected = await correctedIdentity(client, snapshot, lot, row)
+  if (corrected) {
     await requestSearch(client, {
       batchId: snapshot.id,
       lotId,
@@ -347,6 +369,28 @@ async function firstTurnStartedNothing(
 export async function stableIdentityOf(client: PoolClient, batchId: string, lotId: string) {
   const rows = await selectStableLotIdentity(client, batchId, lotId)
   return rows.rows.map((row) => row.id)
+}
+
+/**
+ * The lot's stable identity, when its value is these bytes and it is current. A stale amendment
+ * merged into it doesn't count: Match drops that one alone and tells the sessions, while storing
+ * the identity again would drop every amendment.
+ */
+export async function identicalIdentity(
+  client: PoolClient,
+  batchId: string,
+  lotId: string,
+  valueBytes: Buffer,
+) {
+  const [stable] = await stableIdentityOf(client, batchId, lotId)
+  if (!stable) {
+    return undefined
+  }
+  const [stored] = (await selectProposalValueBytes(client, stable)).rows
+  if (!stored?.value_bytes.equals(valueBytes)) {
+    return undefined
+  }
+  return (await pinnedIdentityCurrent(client, [stable])) ? stable : undefined
 }
 
 /**

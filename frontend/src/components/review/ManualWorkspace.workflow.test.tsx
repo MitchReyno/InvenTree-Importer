@@ -1,3 +1,4 @@
+import { EMPTY_CAPTURE, OPERATOR_LOT } from '@invimport/contracts/testing'
 import { focusManager, onlineManager } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import { ServerStateProvider } from '#/components/query/ServerStateProvider'
@@ -48,6 +49,7 @@ const approvalId = 'c0000000-0000-4000-8000-000000000003'
 const observedPart = 'd0000000-0000-4000-8000-000000000004'
 const observedLocation = 'e0000000-0000-4000-8000-000000000005'
 const batch: CaptureSnapshotDto = {
+  ...EMPTY_CAPTURE,
   id: batchId,
   source_id: source,
   title: 'Distinct physical packets',
@@ -56,7 +58,7 @@ const batch: CaptureSnapshotDto = {
   updated_at: '2026-11-01T12:00:00Z',
   actor_id: actor,
   target_context_id: context,
-  defaults: { quantity: { mode: 'unknown' }, location: { mode: 'clear' } },
+  defaults: { location: { mode: 'clear' } },
   parts: [
     {
       id: partId,
@@ -75,6 +77,7 @@ const batch: CaptureSnapshotDto = {
   ],
   lots: [
     {
+      ...OPERATOR_LOT,
       id: a,
       label: 'Packet A',
       revision: '3',
@@ -92,6 +95,7 @@ const batch: CaptureSnapshotDto = {
       },
     },
     {
+      ...OPERATOR_LOT,
       id: b,
       label: 'Packet B',
       revision: '4',

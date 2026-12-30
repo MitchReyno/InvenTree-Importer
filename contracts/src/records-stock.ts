@@ -87,7 +87,7 @@ function currentOutput<T>(
 
 /** The lot's own context tags, else the batch's; context only proposes stock tags. */
 function contextTags(capture: CaptureSnapshotDto, lotId: string) {
-  const own = capture.context?.find((record) => record.subject_id === lotId)?.value.tags
+  const own = capture.context.find((record) => record.subject_id === lotId)?.value.tags
   if (own?.mode === 'set') {
     return [...own.value]
   }
@@ -140,20 +140,13 @@ export function decided<T>(
 }
 
 /**
- * The operator's quantity for a lot: its own (a quantity left unset counts as given, cleared),
- * or for a lot they made, a batch default it inherits. Undefined when not given.
+ * The operator's quantity for a lot. One left unset counts as given, cleared; undefined when not
+ * given.
  */
 export function heldQuantity(
-  capture: CaptureSnapshotDto,
-  lot: CaptureSnapshotDto['lots'][number],
+  lot: Pick<CaptureSnapshotDto['lots'][number], 'quantity'>,
 ): ReturnType<typeof heldSelection> {
-  if (lot.quantity.mode === 'unset') {
-    return { cleared: true }
-  }
-  if (lot.quantity.mode !== 'inherit') {
-    return heldSelection(lot.quantity, undefined)
-  }
-  return lot.origin === 'agent' ? undefined : heldSelection(capture.defaults.quantity, undefined)
+  return lot.quantity.mode === 'unset' ? { cleared: true } : heldSelection(lot.quantity, undefined)
 }
 
 const same = (value: string) => value

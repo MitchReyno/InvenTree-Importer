@@ -1,15 +1,19 @@
 import {
   isDraftReference,
   referenceKey,
+  supplierDraft,
+  supplierDrafts,
   type CapturePartSpecDto,
   type CaptureSnapshotDto,
 } from '@invimport/contracts'
 import { companiesFor, referenceTo } from './model'
 
-export type CompanyReference = NonNullable<CapturePartSpecDto['manufacturer']>['company']
+export type CompanyReference = NonNullable<
+  CapturePartSpecDto['manufacturer'] | CapturePartSpecDto['supplier']
+>['company']
 export type CompanyChoice = { value: string; label: string; company: CompanyReference }
 
-/** A picker value: an observation ID, or `draft:<id>` for a manufacturer this batch drafted. */
+/** A picker value: an observation ID, or `draft:<id>` for a company this batch drafted. */
 export function companyChoiceValue(company: CompanyReference | null) {
   if (company === null) {
     return ''
@@ -17,38 +21,58 @@ export function companyChoiceValue(company: CompanyReference | null) {
   return isDraftReference(company) ? `draft:${company.draft_id}` : company.observation_id
 }
 
-/** The companies a Part can name in a role: those the batch has read, then drafted manufacturers. */
+/** The batch's new companies for a role. */
+function draftedCompanies(
+  batch: CaptureSnapshotDto,
+  role: 'manufacturer' | 'supplier',
+): { name: string; company: CompanyReference }[] {
+  if (role === 'manufacturer') {
+    return batch.catalogue_drafts.flatMap((item) =>
+      item.kind === 'manufacturer'
+        ? [{ name: item.value.name, company: { draft_id: item.draft_id, kind: item.kind } }]
+        : [],
+    )
+  }
+  return supplierDrafts(batch).map(({ draft_id, kind, value }) => ({
+    name: value.name,
+    company: { draft_id, kind },
+  }))
+}
+
+/**
+ * The companies a Part can name in a role: those the batch has read, then its new ones, which are
+ * drafted manufacturers or suppliers.
+ */
 export function companyChoices(
   batch: CaptureSnapshotDto,
   role: 'manufacturer' | 'supplier',
 ): CompanyChoice[] {
-  const drafts =
-    role === 'manufacturer'
-      ? (batch.catalogue_drafts ?? []).filter((item) => item.kind === 'manufacturer')
-      : []
   return [
     ...companiesFor(batch, role).map((item) => ({
       value: item.id,
       label: item.label,
       company: referenceTo(item),
     })),
-    ...drafts.map((item) => ({
-      value: `draft:${item.draft_id}`,
-      label: `${(item.value as { name: string }).name} (new)`,
-      company: { draft_id: item.draft_id, kind: 'manufacturer' as const },
+    ...draftedCompanies(batch, role).map(({ name, company }) => ({
+      value: companyChoiceValue(company),
+      label: `${name} (new)`,
+      company,
     })),
   ]
 }
 
 /** How the companies of a Part's own parts name it: a drafted one has only its name to go by. */
 export function companyIdentity(
-  batch: Pick<CaptureSnapshotDto, 'catalogue_drafts'>,
+  batch: Pick<CaptureSnapshotDto, 'catalogue_drafts' | 'reference_drafts'>,
   company: CompanyReference,
 ): { pk: string } | { name: string | null } {
   if (!isDraftReference(company)) {
     return { pk: company.pk }
   }
-  const draft = batch.catalogue_drafts?.find((item) => item.draft_id === company.draft_id)
+  if (company.kind === 'company') {
+    return { name: supplierDraft(batch, company.draft_id)?.value.name ?? null }
+  }
+  const draft = batch.catalogue_drafts.find((item) => item.draft_id === company.draft_id)
   return { name: draft?.kind === 'manufacturer' ? draft.value.name : null }
 }
 

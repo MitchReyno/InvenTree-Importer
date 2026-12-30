@@ -316,4 +316,33 @@ describe('read-level', () => {
       entries,
     })
   })
+
+  test('a build before level 20 reads a record a round made without its round', () => {
+    const record = { key: 'part:1', state: 'exists' }
+    const value = { records: [{ ...record, made_by: { round_number: '1', outcome: 'made' } }] }
+    assert.strictEqual(forReadLevel(at(String(READ_LEVEL)), value), value)
+    assert.deepEqual(forReadLevel(at('19'), value) as unknown, { records: [record] })
+  })
+
+  test('a build before level 21 reads a new supplier without its draft', () => {
+    const record = { key: 'company:supplier:draft:1', state: 'new' }
+    const value = { records: [{ ...record, supplier_draft: { draft_id: '1' } }] }
+    assert.strictEqual(forReadLevel(at(String(READ_LEVEL)), value), value)
+    assert.deepEqual(forReadLevel(at('20'), value) as unknown, { records: [record] })
+  })
+
+  test('a build before level 22 reads nothing of a purchase order', () => {
+    const issue = { code: 'order_exists', message: 'It has one.' }
+    const value = {
+      settings_intent: { value: { purchase_order: { enabled: true } } },
+      preparation: { order_plan: { number: 'SO-1' } },
+      issues: [{ ...issue, existing_order: { pk: '12', label: 'PO-0012' } }],
+    }
+    assert.strictEqual(forReadLevel(at(String(READ_LEVEL)), value), value)
+    assert.deepEqual(forReadLevel(at('21'), value) as unknown, {
+      settings_intent: { value: {} },
+      preparation: {},
+      issues: [issue],
+    })
+  })
 })

@@ -1,10 +1,12 @@
 import type { PoolClient } from 'pg'
 import type { MatchBindingDto, MatchIdentityDto, MatchKeyDto } from '@invimport/contracts'
 import { canonicalRecord } from '@invimport/contracts/json'
-import { testId } from '@invimport/contracts/testing'
+import { examineIdentity, testId } from '@invimport/contracts/testing'
 import { fakePool } from '@invimport/test-kit/fake-pool'
 import { assert, describe, expect, test } from 'vitest'
+import { sha256 } from '#/digest.ts'
 import { LOT, matchRow, PROPOSAL, UNBOUND } from '#test/support/match-results.ts'
+import { identityContent } from './identity.service.ts'
 import {
   currentBinding,
   decodeIdentity,
@@ -35,6 +37,46 @@ const request: MatchRequest = {
 }
 const bytes = (value: unknown) => Buffer.from(JSON.stringify(value))
 
+const named = (mpn: string, summary = 'Read the marking.') =>
+  examineIdentity({
+    subject_id: LOT,
+    summary,
+    candidates: [
+      {
+        mpn,
+        manufacturer: 'Texas Instruments',
+        confidence: 'high',
+        sources: examineIdentity().candidates[0]!.sources,
+      },
+    ],
+  })
+const LM358 = named('LM358')
+const LM324 = named('LM324')
+const SAME = testId('b', 4)
+const OTHER = testId('b', 5)
+const NOTE = testId('b', 3)
+const PROPOSALS = new Map<unknown, unknown>([
+  [PROPOSAL, LM358],
+  [SAME, named('LM358', 'Read it again.')],
+  [OTHER, LM324],
+  [
+    NOTE,
+    {
+      schema_version: 'research/1',
+      subject_id: LOT,
+      summary: 'Found the datasheet.',
+      sources: [LM358.sources[0]],
+      relies_on: { fields: ['identity'], sources: [LM358.sources[0]] },
+      match_notes: [
+        { kind: 'alias', text: 'Another number', key: { kind: 'sku', value: '296-1395-5-ND' } },
+      ],
+    },
+  ],
+])
+/** The digest a request stores of what an identity on this proposal alone says. */
+const says = (base: typeof LM358) =>
+  sha256(Buffer.from(identityContent(examine, { base, amendments: [], notes: [] }, [])))
+
 describe('state.service', () => {
   test('one key set has one digest, whatever order it was built in', () => {
     const reordered = { manufacturer: 'Texas Instruments', mpn: 'LM358', kind: 'mpn' as const }
@@ -43,14 +85,14 @@ describe('state.service', () => {
     assert.isFalse(keysDigest([strong, weak]).equals(keysDigest([strong])))
   })
 
-  test('an identity revision moves with what the lot is, not with notes that only add keys', () => {
-    const row = matchRow(examine, { identityRevision: 4n })
+  test('an identity revision moves with what the identity says, and once for a row that never said', () => {
+    const says = Buffer.alloc(32, 1)
+    const row = matchRow(examine, { identityRevision: 4n, identityContentDigest: says })
 
-    assert.strictEqual(nextIdentityRevision(undefined, examine), 1n)
-    assert.strictEqual(nextIdentityRevision(row, examine), 4n)
-    assert.strictEqual(nextIdentityRevision(row, { ...examine, notes: [AMENDMENT] }), 4n)
-    assert.strictEqual(nextIdentityRevision(row, { ...examine, amendments: [AMENDMENT] }), 5n)
-    assert.strictEqual(nextIdentityRevision(row, { kind: 'operator', revision: '1' }), 5n)
+    assert.strictEqual(nextIdentityRevision(undefined, says), 1n)
+    assert.strictEqual(nextIdentityRevision(row, Buffer.alloc(32, 1)), 4n)
+    assert.strictEqual(nextIdentityRevision(row, Buffer.alloc(32, 2)), 5n)
+    assert.strictEqual(nextIdentityRevision({ ...row, identityContentDigest: null }, says), 5n)
   })
 
   test('a search is pending until its own generation settles', () => {
@@ -65,11 +107,13 @@ describe('state.service', () => {
       { ...request, schema_version: 'bench-intake-match-request/2' },
       { ...request, reason: 'other' },
       { ...request, keys: {} },
+      { ...request, core_keys: {} },
       { ...request, generation: 2 },
     ]) {
       assert.throws(() => decodeRequest(bytes(value)), 'match_request_corrupt')
     }
     assert.throws(() => decodeRequest(bytes({ ...request, keys: [{ kind: 'x' }] })))
+    assert.throws(() => decodeRequest(bytes({ ...request, core_keys: [{ kind: 'x' }] })))
     assert.throws(() => decodeRequest(bytes({ ...request, identity: {} })))
     assert.deepEqual(decodeIdentity(matchRow(examine)), examine)
     assert.throws(() => decodeIdentity(matchRow(examine, { identityBytes: bytes({}) })))
@@ -149,17 +193,27 @@ describe('state.service', () => {
      * (`match.repository.ts`), and `insertSearch` (`searches.repository.ts`) keeps the request.
      */
     function match(row: ReturnType<typeof matchRow> | undefined, binding = UNBOUND) {
-      const stored: { identity?: unknown; revision?: unknown; search?: readonly unknown[] } = {}
+      const stored: {
+        identity?: unknown
+        revision?: unknown
+        digest?: unknown
+        search?: readonly unknown[]
+      } = {}
       const { pool } = fakePool([
         {
           match: /^select .* from "processing_match" .* for update$/,
           reply: () => (row ? [Object.values(row)] : []),
         },
         { match: 'SELECT public.processing_match_binding($1)', reply: () => [{ binding }] },
+        // `selectProposalValueBytes`
+        {
+          match: 'SELECT value_bytes FROM public.processing_proposal WHERE id=$1',
+          reply: ([id]) => [{ value_bytes: bytes(PROPOSALS.get(id)) }],
+        },
         {
           match: 'INSERT INTO public.processing_match',
-          reply: ([, , identity, revision]) => {
-            Object.assign(stored, { identity: String(identity), revision })
+          reply: ([, , identity, revision, digest]) => {
+            Object.assign(stored, { identity: String(identity), revision, digest })
             return [{ generation: row ? String(row.searchGeneration + 1n) : '1' }]
           },
         },
@@ -173,7 +227,7 @@ describe('state.service', () => {
       ])
       return { client: pool as unknown as PoolClient, stored }
     }
-    const noted: MatchIdentityDto = { ...examine, notes: [AMENDMENT] }
+    const noted: MatchIdentityDto = { ...examine, notes: [NOTE] }
     const input = {
       batchId: testId('c', 2),
       lotId: LOT,
@@ -182,14 +236,18 @@ describe('state.service', () => {
       coreKeys: [strong],
       reason: 'note' as const,
     }
+    /** The lot's row once a request has stored this identity for it. */
+    const known = (identity: MatchIdentityDto = examine) =>
+      matchRow(identity, { identityContentDigest: says(LM358) })
 
     test("keeps its notes' keys while the identity and binding they came under stand", async () => {
-      const { client, stored } = match(matchRow(examine))
+      const { client, stored } = match(known())
       const { request: made, generation, identityRevision } = await requestSearch(client, input)
 
       assert.deepEqual([made.identity, made.keys], [noted, [strong, weak]])
       assert.deepEqual([generation, identityRevision], ['2', 1n])
       assert.strictEqual(stored.identity, canonicalRecord(noted))
+      assert.deepEqual(stored.digest, says(LM358))
       // The outcome it may keep is pinned to the identity's own keys.
       assert.isTrue(
         stored.search!.some(
@@ -199,13 +257,48 @@ describe('state.service', () => {
     })
 
     test('drops them once the lot is something else or bound elsewhere', async () => {
-      const moved = match(matchRow(examine), { ...UNBOUND, part_pk: '144' })
-      const renamed = match(matchRow({ kind: 'examine', proposal_id: testId('b', 9) }))
+      const moved = match(known(), { ...UNBOUND, part_pk: '144' })
+      const renamed = match(matchRow(examine, { identityContentDigest: says(LM324) }))
 
       for (const { client } of [moved, renamed]) {
         const { request: made } = await requestSearch(client, input)
         assert.deepEqual([made.identity, made.keys], [examine, [strong]])
       }
+    })
+
+    describe('for a new identity', () => {
+      const request = (proposal_id: string) => ({
+        ...input,
+        identity: { kind: 'examine' as const, proposal_id },
+        keys: [strong],
+        reason: 'examine' as const,
+      })
+
+      test('that says the same keeps the revision, and the notes the lot had with their keys', async () => {
+        const { client } = match(known(noted))
+        const { request: made, identityRevision } = await requestSearch(client, request(SAME))
+
+        assert.strictEqual(identityRevision, 1n)
+        assert.deepEqual(made.identity, { ...request(SAME).identity, notes: [NOTE] })
+        assert.deepEqual(made.keys, [strong, { kind: 'sku', sku: '296-1395-5-ND' }])
+      })
+
+      test('that says something else advances it and drops them', async () => {
+        const { client, stored } = match(known(noted))
+        const { request: made, identityRevision } = await requestSearch(client, request(OTHER))
+
+        assert.strictEqual(identityRevision, 2n)
+        assert.deepEqual([made.identity, made.keys], [request(OTHER).identity, [strong]])
+        assert.deepEqual(stored.digest, says(LM324))
+      })
+
+      test('drops them when the lot is bound elsewhere, though it says the same', async () => {
+        const { client } = match(known(noted), { ...UNBOUND, part_pk: '144' })
+        const { request: made, identityRevision } = await requestSearch(client, request(SAME))
+
+        assert.strictEqual(identityRevision, 1n)
+        assert.deepEqual([made.identity, made.keys], [request(SAME).identity, [strong]])
+      })
     })
 
     test('must say which keys are the identity’s own when it carries notes', async () => {

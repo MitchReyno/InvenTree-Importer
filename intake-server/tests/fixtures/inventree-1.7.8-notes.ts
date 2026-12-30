@@ -11,7 +11,7 @@ import {
   type Turn,
 } from './inventree-1.5.0-shared.ts'
 
-// The notes `/5` puts on a stock item, as the recorded 1.7.8 server stored them.
+// The notes `/5` puts on a stock item or a purchase order, as the recorded 1.7.8 server stored them.
 
 const CREATED = recordedIn178('note_create')
 const READ = recordedIn178('note_read')
@@ -40,12 +40,18 @@ export async function initializeNotes(pool: Pool) {
        title text NOT NULL,
        content text NOT NULL,
        is_primary boolean NOT NULL
-     )`,
+     );
+     ALTER TABLE fake_note ADD COLUMN IF NOT EXISTS model text NOT NULL DEFAULT 'stockitem';`,
   )
 }
 
+/** The records a note goes on, as each is sent and as a reply names it (`note_create_on_order.json`). */
+const MODELS = { stockitem: CREATED.model_type, purchaseorder: 'order.purchaseorder' } as const
+type NoteModel = keyof typeof MODELS
+
 interface NoteRow {
   pk: string
+  model: NoteModel
   item: string
   title: string
   content: string
@@ -64,14 +70,15 @@ function fields(row: NoteRow) {
 }
 
 /**
- * A note on a stock item. InvenTree doesn't look the item up, so one that isn't there gets a note
- * too (`note_create_item_missing.json`). An item's first note is its primary one
+ * A note on a stock item or an order. InvenTree doesn't look the record up, so one that isn't there
+ * gets a note too (`note_create_item_missing.json`). A record's first note is its primary one
  * (`note_create.json`, `note_create_same_title.json`). `reject_stock_note` refuses it.
  */
 export async function createNote({ client, body, fault }: Turn): Promise<Answer> {
   const { model_type: model, model_id: id, title, content } = body
   const item = relatedPk(id)
-  const sent = Object.keys(body).length === 4 && model === 'stockitem' && item !== null
+  const known = typeof model === 'string' && Object.hasOwn(MODELS, model)
+  const sent = Object.keys(body).length === 4 && known && item !== null
   if (!sent || typeof title !== 'string' || !/^[^\s<>&](.*\S)?$/u.test(title)) {
     return unmodelledAnswer('note_create')
   }
@@ -83,27 +90,37 @@ export async function createNote({ client, body, fault }: Turn): Promise<Answer>
   if (typeof content !== 'string' || !keptAsSent(content)) {
     return unmodelledAnswer('note_content')
   }
-  if (fault === 'reject_stock_note') {
+  if (fault === 'reject_stock_note' && model === 'stockitem') {
     return { status: 400, body: CONTENT_REFUSED }
   }
   const stored = await client.query<NoteRow>(
-    `INSERT INTO fake_note (item, title, content, is_primary)
-     SELECT $1, $2, $3, NOT EXISTS (SELECT 1 FROM fake_note WHERE item = $1)
+    `INSERT INTO fake_note (model, item, title, content, is_primary)
+     SELECT $4, $1, $2, $3,
+            NOT EXISTS (SELECT 1 FROM fake_note WHERE model = $4 AND item = $1)
      RETURNING *`,
-    [item, title, content],
+    [item, title, content, model],
   )
-  return { status: 201, body: { ...CREATED, ...fields(stored.rows[0]!) }, stored: 'stock_note' }
+  const row = stored.rows[0]!
+  return {
+    status: 201,
+    body: { ...CREATED, ...fields(row), model_type: MODELS[row.model] },
+    stored: model === 'stockitem' ? 'stock_note' : 'order_note',
+  }
 }
 
 /** `note_read.json`; a deleted one gets the 404 of `note_read_without_view_role.json`. */
 export async function noteDetail({ client, pk }: Turn): Promise<Answer> {
   const row = (await client.query<NoteRow>('SELECT * FROM fake_note WHERE pk = $1', [pk])).rows[0]
-  return row ? { status: 200, body: { ...READ, ...fields(row) } } : notFoundAnswer('Note')
+  return row
+    ? { status: 200, body: { ...READ, ...fields(row), model_type: MODELS[row.model] } }
+    : notFoundAnswer('Note')
 }
 
-/** Each note as InvenTree would list it, oldest first. */
-export async function storedNotes(client: Client): Promise<Json[]> {
-  const rows = await client.query<NoteRow>('SELECT * FROM fake_note ORDER BY pk')
+/** Each note on one kind of record, as InvenTree would list it, oldest first. */
+export async function storedNotes(client: Client, model: NoteModel): Promise<Json[]> {
+  const rows = await client.query<NoteRow>('SELECT * FROM fake_note WHERE model = $1 ORDER BY pk', [
+    model,
+  ])
   return rows.rows.map(fields)
 }
 
@@ -122,7 +139,10 @@ export async function deleteItemNotes(client: Pick<Client, 'query'>, items: stri
     "SELECT to_regclass('fake_note') IS NOT NULL AS held",
   )
   if (table.rows[0]!.held) {
-    await client.query('DELETE FROM fake_note WHERE item = ANY($1::bigint[])', [items])
+    await client.query('DELETE FROM fake_note WHERE model = $2 AND item = ANY($1::bigint[])', [
+      items,
+      'stockitem',
+    ])
   }
 }
 

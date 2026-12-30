@@ -1,0 +1,431 @@
+{
+  "source": "Recorded from the local InvenTree 1.7.8 (API 570, image sha256:01d8279b07bf) on 2026-12-29 UTC for bi-005-purchase-order-support task 1, with automatic completion off unless said otherwise. No origin or token appears. Look one order up by its tag, by the tag in capitals and by the tag less two characters; then by its supplier and number, the number in lower case, part of it, and one not there.",
+  "name": "sequence_order_lookup",
+  "steps": [
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/order/po/?tag_name=bench-order-7692c3ad3540bb803c020b3a&limit=25&offset=0",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "count": 1,
+          "next": null,
+          "previous": null,
+          "results": [
+            {
+              "pk": 61,
+              "created_by": {
+                "pk": 3,
+                "username": "intake-writer",
+                "first_name": "",
+                "last_name": "",
+                "email": "intake-writer@localhost"
+              },
+              "creation_date": "2026-11-30",
+              "issue_date": null,
+              "start_date": null,
+              "target_date": null,
+              "description": "Bench Intake: Order recording",
+              "line_items": 0,
+              "completed_lines": 0,
+              "link": "",
+              "project_code": null,
+              "reference": "PO-0001",
+              "responsible": null,
+              "contact": null,
+              "address": null,
+              "status": 10,
+              "status_text": "Pending",
+              "status_custom_key": null,
+              "barcode_hash": "",
+              "overdue": false,
+              "address_detail": null,
+              "contact_detail": null,
+              "project_code_detail": null,
+              "project_code_label": null,
+              "responsible_detail": null,
+              "complete_date": null,
+              "supplier": 20,
+              "supplier_reference": "OR-1001",
+              "supplier_name": "Order recording supplier",
+              "total_price": 0.0,
+              "order_currency": "AUD",
+              "destination": null,
+              "receiving_company": null,
+              "delivery_address": null,
+              "delivery_address_detail": null,
+              "updated_at": "2026-12-29 12:41"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/order/po/?tag_name=BENCH-ORDER-7692C3AD3540BB803C020B3A&limit=25&offset=0",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "count": 1,
+          "next": null,
+          "previous": null,
+          "results": [
+            {
+              "pk": 61,
+              "created_by": {
+                "pk": 3,
+                "username": "intake-writer",
+                "first_name": "",
+                "last_name": "",
+                "email": "intake-writer@localhost"
+              },
+              "creation_date": "2026-11-30",
+              "issue_date": null,
+              "start_date": null,
+              "target_date": null,
+              "description": "Bench Intake: Order recording",
+              "line_items": 0,
+              "completed_lines": 0,
+              "link": "",
+              "project_code": null,
+              "reference": "PO-0001",
+              "responsible": null,
+              "contact": null,
+              "address": null,
+              "status": 10,
+              "status_text": "Pending",
+              "status_custom_key": null,
+              "barcode_hash": "",
+              "overdue": false,
+              "address_detail": null,
+              "contact_detail": null,
+              "project_code_detail": null,
+              "project_code_label": null,
+              "responsible_detail": null,
+              "complete_date": null,
+              "supplier": 20,
+              "supplier_reference": "OR-1001",
+              "supplier_name": "Order recording supplier",
+              "total_price": 0.0,
+              "order_currency": "AUD",
+              "destination": null,
+              "receiving_company": null,
+              "delivery_address": null,
+              "delivery_address_detail": null,
+              "updated_at": "2026-12-29 12:41"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/order/po/?tag_name=bench-order-7692c3ad3540bb803c020b&limit=25&offset=0",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "count": 0,
+          "next": null,
+          "previous": null,
+          "results": []
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/order/po/?supplier=20&search=OR-1001&limit=25&offset=0",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "count": 1,
+          "next": null,
+          "previous": null,
+          "results": [
+            {
+              "pk": 61,
+              "created_by": {
+                "pk": 3,
+                "username": "intake-writer",
+                "first_name": "",
+                "last_name": "",
+                "email": "intake-writer@localhost"
+              },
+              "creation_date": "2026-11-30",
+              "issue_date": null,
+              "start_date": null,
+              "target_date": null,
+              "description": "Bench Intake: Order recording",
+              "line_items": 0,
+              "completed_lines": 0,
+              "link": "",
+              "project_code": null,
+              "reference": "PO-0001",
+              "responsible": null,
+              "contact": null,
+              "address": null,
+              "status": 10,
+              "status_text": "Pending",
+              "status_custom_key": null,
+              "barcode_hash": "",
+              "overdue": false,
+              "address_detail": null,
+              "contact_detail": null,
+              "project_code_detail": null,
+              "project_code_label": null,
+              "responsible_detail": null,
+              "complete_date": null,
+              "supplier": 20,
+              "supplier_reference": "OR-1001",
+              "supplier_name": "Order recording supplier",
+              "total_price": 0.0,
+              "order_currency": "AUD",
+              "destination": null,
+              "receiving_company": null,
+              "delivery_address": null,
+              "delivery_address_detail": null,
+              "updated_at": "2026-12-29 12:41"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/order/po/?supplier=20&search=or-1001&limit=25&offset=0",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "count": 1,
+          "next": null,
+          "previous": null,
+          "results": [
+            {
+              "pk": 61,
+              "created_by": {
+                "pk": 3,
+                "username": "intake-writer",
+                "first_name": "",
+                "last_name": "",
+                "email": "intake-writer@localhost"
+              },
+              "creation_date": "2026-11-30",
+              "issue_date": null,
+              "start_date": null,
+              "target_date": null,
+              "description": "Bench Intake: Order recording",
+              "line_items": 0,
+              "completed_lines": 0,
+              "link": "",
+              "project_code": null,
+              "reference": "PO-0001",
+              "responsible": null,
+              "contact": null,
+              "address": null,
+              "status": 10,
+              "status_text": "Pending",
+              "status_custom_key": null,
+              "barcode_hash": "",
+              "overdue": false,
+              "address_detail": null,
+              "contact_detail": null,
+              "project_code_detail": null,
+              "project_code_label": null,
+              "responsible_detail": null,
+              "complete_date": null,
+              "supplier": 20,
+              "supplier_reference": "OR-1001",
+              "supplier_name": "Order recording supplier",
+              "total_price": 0.0,
+              "order_currency": "AUD",
+              "destination": null,
+              "receiving_company": null,
+              "delivery_address": null,
+              "delivery_address_detail": null,
+              "updated_at": "2026-12-29 12:41"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/order/po/?supplier=20&search=1001&limit=25&offset=0",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "count": 3,
+          "next": null,
+          "previous": null,
+          "results": [
+            {
+              "pk": 65,
+              "created_by": {
+                "pk": 3,
+                "username": "intake-writer",
+                "first_name": "",
+                "last_name": "",
+                "email": "intake-writer@localhost"
+              },
+              "creation_date": "2026-12-29",
+              "issue_date": null,
+              "start_date": null,
+              "target_date": null,
+              "description": "",
+              "line_items": 0,
+              "completed_lines": 0,
+              "link": "",
+              "project_code": null,
+              "reference": "PO-0005",
+              "responsible": null,
+              "contact": null,
+              "address": null,
+              "status": 10,
+              "status_text": "Pending",
+              "status_custom_key": null,
+              "barcode_hash": "",
+              "overdue": false,
+              "address_detail": null,
+              "contact_detail": null,
+              "project_code_detail": null,
+              "project_code_label": null,
+              "responsible_detail": null,
+              "complete_date": null,
+              "supplier": 20,
+              "supplier_reference": "A<1001>",
+              "supplier_name": "Order recording supplier",
+              "total_price": 0.0,
+              "order_currency": null,
+              "destination": null,
+              "receiving_company": null,
+              "delivery_address": null,
+              "delivery_address_detail": null,
+              "updated_at": "2026-12-29 12:41"
+            },
+            {
+              "pk": 64,
+              "created_by": {
+                "pk": 3,
+                "username": "intake-writer",
+                "first_name": "",
+                "last_name": "",
+                "email": "intake-writer@localhost"
+              },
+              "creation_date": "2026-12-29",
+              "issue_date": null,
+              "start_date": null,
+              "target_date": null,
+              "description": "",
+              "line_items": 0,
+              "completed_lines": 0,
+              "link": "",
+              "project_code": null,
+              "reference": "PO-0004",
+              "responsible": null,
+              "contact": null,
+              "address": null,
+              "status": 10,
+              "status_text": "Pending",
+              "status_custom_key": null,
+              "barcode_hash": "",
+              "overdue": false,
+              "address_detail": null,
+              "contact_detail": null,
+              "project_code_detail": null,
+              "project_code_label": null,
+              "responsible_detail": null,
+              "complete_date": null,
+              "supplier": 20,
+              "supplier_reference": "A <1001",
+              "supplier_name": "Order recording supplier",
+              "total_price": 0.0,
+              "order_currency": null,
+              "destination": null,
+              "receiving_company": null,
+              "delivery_address": null,
+              "delivery_address_detail": null,
+              "updated_at": "2026-12-29 12:41"
+            },
+            {
+              "pk": 61,
+              "created_by": {
+                "pk": 3,
+                "username": "intake-writer",
+                "first_name": "",
+                "last_name": "",
+                "email": "intake-writer@localhost"
+              },
+              "creation_date": "2026-11-30",
+              "issue_date": null,
+              "start_date": null,
+              "target_date": null,
+              "description": "Bench Intake: Order recording",
+              "line_items": 0,
+              "completed_lines": 0,
+              "link": "",
+              "project_code": null,
+              "reference": "PO-0001",
+              "responsible": null,
+              "contact": null,
+              "address": null,
+              "status": 10,
+              "status_text": "Pending",
+              "status_custom_key": null,
+              "barcode_hash": "",
+              "overdue": false,
+              "address_detail": null,
+              "contact_detail": null,
+              "project_code_detail": null,
+              "project_code_label": null,
+              "responsible_detail": null,
+              "complete_date": null,
+              "supplier": 20,
+              "supplier_reference": "OR-1001",
+              "supplier_name": "Order recording supplier",
+              "total_price": 0.0,
+              "order_currency": "AUD",
+              "destination": null,
+              "receiving_company": null,
+              "delivery_address": null,
+              "delivery_address_detail": null,
+              "updated_at": "2026-12-29 12:41"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/order/po/?supplier=20&search=OR-9999&limit=25&offset=0",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "count": 0,
+          "next": null,
+          "previous": null,
+          "results": []
+        }
+      }
+    }
+  ]
+}

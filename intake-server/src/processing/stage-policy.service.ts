@@ -6,7 +6,7 @@ import { selectBatchInput, selectLeadInput } from './attempts/attempts.repositor
 
 /**
  * Each stage pack's digest by profile, as migrations `0039`, `0044`, `0086`, `0090`, `0096`,
- * `0103`, `0109`, `0110` and `0112` store them. An input seals its stage's, and the claim checks the stored
+ * `0103`, `0109`, `0110`, `0112`, `0116` and `0118` store them. An input seals its stage's, and the claim checks the stored
  * pack against it.
  */
 export const stagePacks: Record<SessionProfileId, Record<BriefStageDto, string>> = {
@@ -17,19 +17,19 @@ export const stagePacks: Record<SessionProfileId, Record<BriefStageDto, string>>
   },
   'shared-vm-agent/4': {
     examine: 'd5eb73860d4f151506fcc7b54cfedb46a5ee35e30afb780a5ae376cb76485b22',
-    research: '50467cf1967da6a672aa05d4b10e7afee1ad21d2d810cc41bb13e399baed3658',
+    research: '857bed3083e5f5e2db2096d07778068263989f72ca12b5bf1d4b66fd7d130a26',
     images: '1cbd11ca783a72bcf739244a4ac7ed6f7f67be961bfe773db6b7f74e945ea893',
   },
   'native-agent/3': {
     examine: 'ee633c15fbf97e22eacad1b042547d400908ce7e744f9f4e67d1c55808963458',
-    research: 'ead993e337b6d31134a1df4568514ccc82f0e3f2918f7034142bad7e28cea72b',
+    research: 'eb2ea1ed09c04c3bac1e8fed064f6561ad34e451ca8ddb387a3930d6640f6ed7',
     images: '1cbd11ca783a72bcf739244a4ac7ed6f7f67be961bfe773db6b7f74e945ea893',
   },
 }
 
 /**
  * Each stage guide's digest by profile: the SHA-256 of the canonical ordered list of its sections'
- * names, titles and text digests. The guide table (migrations `0044`, `0079`, `0086` and `0109`) holds only each
+ * names, titles and text digests. The guide table (migrations `0044`, `0079`, `0086`, `0109`, `0116` and `0118`) holds only each
  * section's own digest; this is what pins the whole guide. `read_guide` serves a
  * guide only while its stored sections still give this digest, so a section added, removed or
  * reordered after the profile was sealed is refused, not served.
@@ -42,12 +42,12 @@ export const stageGuides: Record<SessionProfileId, Record<BriefStageDto, string>
   },
   'shared-vm-agent/4': {
     examine: 'eb4cfb51c5954111e9fb865f789e00b4d375f834ce85785bedf385ee584cc957',
-    research: '691cb467fe6ac552737841a9727e615c053dc05ad2251394b3427ccb2e161626',
+    research: '3f7655584fc15388b587d92034557b006db5883f140e338f08668a46716792df',
     images: 'b41231f10a0f1b358d27f26746a46ce6aab0ee37a466c0ce8e82ced8446d6031',
   },
   'native-agent/3': {
     examine: 'eb4cfb51c5954111e9fb865f789e00b4d375f834ce85785bedf385ee584cc957',
-    research: 'b9cf753bbfb405bbbef58c063822b4da16d9a09ed9949eeea535811bfb0ed94b',
+    research: 'f7295a63298e954182bb2ff0c1d5395ec02b6cdb76836eb063fa5b5ebc914d6c',
     images: 'b41231f10a0f1b358d27f26746a46ce6aab0ee37a466c0ce8e82ced8446d6031',
   },
 }

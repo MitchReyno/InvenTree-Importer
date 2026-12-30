@@ -104,6 +104,22 @@ export function outcomeRow(outcome: MatchOutcomeDto): Row {
   }
 }
 
+/** What `fakeLotWork`'s lots start from. */
+export interface FakeLotWorkOptions {
+  /** The identities, and the Match state, every lot's input was sealed with. */
+  pins?: readonly string[]
+  sealed?: SealedMatchDto
+  /** How many turns the group's session has run. */
+  turns?: string
+  /** The proposals the group's lots published themselves. */
+  own?: readonly string[]
+  /** Rows, and statements answered first, that a test needs besides. */
+  tables?: Tables
+  routes?: readonly Route[]
+  fallback?: readonly Route[]
+  written?: Schema['written']
+}
+
 /**
  * The lot group with what queueing its lots again reads: their inputs, what they finished and
  * the batch's instructions, of which there are none.
@@ -118,20 +134,7 @@ export function fakeLotWork({
   // No photo group in a batch without media
   fallback = [{ match: 'from "media_group', reply: () => [] }],
   written,
-}: {
-  /** The identities, and the Match state, every lot's input was sealed with. */
-  pins?: readonly string[]
-  sealed?: SealedMatchDto
-  /** How many turns the group's session has run. */
-  turns?: string
-  /** The proposals the group's lots published themselves. */
-  own?: readonly string[]
-  /** Rows, and statements answered first, that a test needs besides. */
-  tables?: Tables
-  routes?: readonly Route[]
-  fallback?: readonly Route[]
-  written?: Schema['written']
-} = {}) {
+}: FakeLotWorkOptions = {}) {
   /** The lots whose output this attempt published is still in force. */
   const finished = new Set<unknown>()
   /** The jobs whose previous group failed too, with no Start fresh since. */
@@ -170,6 +173,22 @@ export function fakeLotWork({
       {
         match: "convert_from(p.value_bytes,'UTF8')::jsonb->>'subject_id'=$2::text",
         reply: ([, lot]) => (finished.has(lot) ? [{}] : []),
+      },
+      // `selectLotInputPins`
+      {
+        match: "'pinned_proposal_ids') AS id",
+        reply: ([attempt, lot]) => {
+          const work = LOTS.find((item) => item.lot === lot)!
+          const [member] = fake.find('processing_attempt_lot', {
+            attempt_id: attempt,
+            job_id: work.job,
+          })
+          const [input] = fake.find('processing_input', { id: member?.input_id })
+          const { pinned_proposal_ids: ids } = JSON.parse(String(input!.manifest_bytes)) as {
+            pinned_proposal_ids: string[]
+          }
+          return ids.map((id) => ({ id }))
+        },
       },
       // `selectPreviousMembershipFailed`
       {

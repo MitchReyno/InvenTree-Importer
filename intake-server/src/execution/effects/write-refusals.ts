@@ -33,6 +33,12 @@ const REFUSAL_SAYS = {
   datasheet_fill: 'may_be_kept',
   stock_attachment: 'may_be_kept',
   manufacturer_datasheet: 'may_be_kept',
+  create_order: 'nothing_stored',
+  order_note: 'nothing_stored',
+  // InvenTree saves the line, then the order, in two steps.
+  create_order_line: 'may_be_kept',
+  issue_order: 'nothing_stored',
+  complete_order: 'nothing_stored',
 } as const satisfies Record<EffectKind | 'create_stock', 'nothing_stored' | 'may_be_kept'>
 
 /** One write of an effect as the journal keeps it. */

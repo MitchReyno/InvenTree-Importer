@@ -24,11 +24,25 @@ Images and attachments are chosen as evidence in Capture, not listed in Records;
 
 Each type SHALL show counts of new, existing and to-decide records. Each record SHALL show its New, Update, Exists or Choose state, existing against proposed values, a source chip per value, and the lots that use it.
 
+A new record that an import round made SHALL show Exists and count as existing, with that round and the record's number in InvenTree. A record a round may have made, or that its round has found deleted since, SHALL stay New and say so. One changed in the batch after its round made it SHALL say so, with the name it was made with, and that a round needing it can’t be prepared until the two match. One the operator kept as InvenTree has it, after its round couldn’t confirm it, SHALL say that it differs from what is shown.
+
 #### Scenario: New company with a likely match
 
 - **GIVEN** a retained proposal giving a Part's manufacturer as new “GCT”, with a likely match in the existing company “Global Connector Technology”
 - **WHEN** Companies is opened
 - **THEN** GCT shows “Needs a decision” with options to use the existing company (with the reason), pick another, or create GCT as a new manufacturer, and each choice states what changes.
+
+#### Scenario: A round made a new Part
+
+- **GIVEN** a batch whose first round made a new category and a new Part in it, and another new Part no round has made
+- **WHEN** Records opens
+- **THEN** the category and the first Part show Exists, with round 1 and their InvenTree numbers, and the other Part shows New.
+
+#### Scenario: A made record is renamed in the batch
+
+- **GIVEN** a new category “Memory” that round 1 made
+- **WHEN** the operator renames its draft to “RAM”
+- **THEN** its record says round 1 made it as “Memory”, and that a round needing it can’t be prepared until the batch matches it.
 
 #### Scenario: Stock item shows its details
 
@@ -437,3 +451,49 @@ A change, fill or added part of an existing Part that a round planned SHALL say 
 - **GIVEN** round 2 set Tolerance to `1%`, and someone has since put back `5%`
 - **WHEN** the Part record opens
 - **THEN** it says InvenTree now has `5%`, and confirming `1%` again needs no other change first.
+
+### Requirement: Match fills a maker only by its name, and only when no catalogue proposal gives one
+
+Records SHALL fill a Part's manufacturer from its lots' merged identities only when all of these hold:
+
+- no current `research/1` proposal about the Part or its lots gives one, existing or new;
+- the identity that gives the Part's MPN names one;
+- the makers those identities name agree with each other, and with exactly one manufacturer the batch has read.
+
+Names agree when they are the same, or one only adds trade or legal endings. Otherwise Match SHALL fill none.
+
+#### Scenario: Another maker with the same first word
+
+- **GIVEN** a lot whose merged identity names "National Semiconductor", in a batch that has read only "National Instruments"
+- **WHEN** Records proposes values for its Part
+- **THEN** no manufacturer is filled in
+
+#### Scenario: Research read a close match and proposed a new maker
+
+- **GIVEN** a batch in which Research read "National Semiconductor Corporation", then proposed "National Semiconductor" as new because it couldn't tell whether they are the same
+- **WHEN** the operator confirms every proposed value
+- **THEN** the Part gets no manufacturer until the operator chooses one
+
+#### Scenario: Research chose a company that isn't a manufacturer
+
+- **GIVEN** Research citing "Rockby Electronics", which InvenTree has as a supplier only, in a batch that also holds a manufacturer named "Rockby"
+- **WHEN** Records proposes values for the Part
+- **THEN** "Rockby" is not filled in
+
+#### Scenario: Two lots of one Part
+
+- **GIVEN** a Part with two lots, where Research gives no manufacturer for one and a new manufacturer for the other
+- **WHEN** Records proposes values for the Part
+- **THEN** no manufacturer is filled in, whichever lot comes first
+
+#### Scenario: Two outputs for one lot
+
+- **GIVEN** a lot for which Research published twice, once with no manufacturer and once with a new one
+- **WHEN** Records proposes values for its Part
+- **THEN** no manufacturer is filled in, whichever output is read first
+
+#### Scenario: Two lots whose makers differ
+
+- **GIVEN** a Part with two lots, whose merged identities name two manufacturers the batch has read, and no `research/1` that gives one
+- **WHEN** Records proposes values for the Part
+- **THEN** no manufacturer is filled in, whichever lot comes first

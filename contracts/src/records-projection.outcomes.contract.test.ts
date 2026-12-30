@@ -7,6 +7,7 @@ import {
   type AgentDecisionSettingsDto,
   type BatchRecordDto,
   type CaptureSnapshotDto,
+  type LotPartRounds,
   type ProcessingSnapshotDto,
 } from './index.ts'
 import {
@@ -42,6 +43,8 @@ function stockRecord(
   identity: object = examineIdentity({}),
   matchShape: Parameters<typeof match>[0] = {},
   jobs: object[] = [],
+  approved?: boolean,
+  claimed: LotPartRounds['claimed_by'] = null,
 ): BatchRecordDto {
   const read: ProcessingSnapshotDto = processing([
     examineJob(proposal(600, identity), proposal(640, facts)),
@@ -53,6 +56,9 @@ function stockRecord(
     lotGroups: null,
     match: match(matchShape),
     settings,
+    ...(approved === undefined
+      ? {}
+      : { lotRounds: [{ lot_id: lot, approved, claimed_by: claimed, steps: [] }] }),
   })
   validate('BatchRecords', result)
   const record = result.records.find((item) => item.key === `stock_item:${lot}`)
@@ -119,6 +125,31 @@ describe('a /7 lot’s quantity', () => {
     )
     assert.deepEqual(held.asked, [{ field: 'quantity', line: 'holds_approval' }])
     assert.deepInclude(proposedOf(held, 'quantity'), { used: 'held' })
+  })
+
+  test('an approved lot asks for nothing, held or not, and asks again once no round has it', () => {
+    const low = examineFacts(quantity('low', { question: material }))
+    const read = (settings: AgentDecisionSettingsDto, approved: boolean) =>
+      stockRecord(low, settings, onPart(), examineIdentity({}), {}, [], approved)
+    for (const settings of [PROVISIONAL, HOLDING]) {
+      const approved = read(settings, true)
+      assert.isUndefined(approved.asked)
+      assert.isNull(approved.decision)
+      assert.strictEqual(approved.state, 'new')
+
+      const released = read(settings, false)
+      assert.isDefined(released.asked)
+      assert.isNotNull(released.decision)
+    }
+  })
+
+  test('a lot its round added shows Exists, though a field was left undecided', () => {
+    const low = examineFacts(quantity('low', { question: material }))
+    const made = { round_number: '1', run_id: id(980), outcome: 'made', live: true } as const
+    const added = stockRecord(low, HOLDING, onPart(), examineIdentity({}), {}, [], true, made)
+    assert.strictEqual(added.state, 'exists')
+    assert.isNull(added.decision)
+    assert.isUndefined(added.asked)
   })
 
   test('an undetermined quantity is held when it matters and blank when it doesn’t', () => {

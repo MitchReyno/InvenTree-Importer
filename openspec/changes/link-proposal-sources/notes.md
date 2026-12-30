@@ -23,7 +23,7 @@ PR-A records what each proposal rests on, in `processing_proposal_link`. Nothing
 - **An empty list of links** can't happen: the contract requires at least one relied-on source, and none of those is a web page.
 - **Statement size:** an insert has at most five parameters a row, and PostgreSQL takes 65,535. The contract caps relied-on sources at 200 and markings at 100. The shortest cited source is about 145 bytes and the tool server takes 1 MiB a call, so at most about 7,500 rows and 38,000 parameters.
 - **Wipe:** the plan `pnpm dev:wipe-batches` makes for a migrated database includes the table, with no conflict.
-- **Migration number:** #1565 merged first with `0112`, so this one became `0113`.
+- **Migration number:** #1565 merged first with `0112`, so this one became `0113`, and later `0120`.
 
 ### Round 1, at `2291430d`
 
@@ -47,3 +47,7 @@ A fresh reviewer found nothing blocking and confirmed the fixes from round 1. Tw
 ### Round 3, at `25ce6293`
 
 A fresh reviewer read only what the merge changed and found nothing blocking. The impact check above was missing, and is added.
+
+### Before merging
+
+`main` moved on while the owner decided about the wipe, and took `0113` to `0119`. The migration is now `0120`, the first number no open pull request claims. The output formats a proposal can have didn't change, and `main` added no insert of a proposal.

@@ -22,7 +22,7 @@ export interface MatchTables {
   unseededCategories: number
   /** Where a behaviour keeps the catalogue records a test deleted, if it does. */
   deletedCatalogue?: string
-  /** A parameter's `template_detail`, by a behaviour that keeps its templates. */
+  /** The `template_detail` of a parameter or category link, by a behaviour that keeps its templates. */
   templateDetail?: (client: Client, template: string) => Promise<Json | null>
 }
 
@@ -289,6 +289,9 @@ export async function matchRows(
         ...('manufacturer_part' in row
           ? { manufacturer_part: row.manufacturer_part && Number(row.manufacturer_part) }
           : {}),
+        ...('pack_quantity' in row
+          ? { pack_quantity_native: Number(row.pack_quantity), packaging: row.packaging }
+          : {}),
         ...(company ? { supplier_detail: supplier } : {}),
         ...detail(row),
       }
@@ -334,12 +337,19 @@ export async function matchRows(
       upload_date: (row.upload_date as Date).toISOString().slice(0, 10),
     }))
   }
-  return rows.map((row) => ({
-    pk: Number(row.pk),
-    category: Number(row.category),
-    template: Number(row.template),
-    default_value: row.default_value,
-  }))
+  return Promise.all(
+    rows.map(async (row) => {
+      const detail = await tables.templateDetail?.(client, String(row.template))
+      return {
+        pk: Number(row.pk),
+        category: Number(row.category),
+        template: Number(row.template),
+        // `category_parameter_list.json`: a link is listed with its template.
+        ...(detail ? { template_detail: detail } : {}),
+        default_value: row.default_value,
+      }
+    }),
+  )
 }
 
 /** Parameters and Part attachments the effects created, listed beside the seeded rows. */

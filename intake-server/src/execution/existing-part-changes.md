@@ -11,7 +11,7 @@
 A `/5` plan's `existingPartChanges` holds what its lots change on Parts InvenTree already has (`effects/existing-part-changes.ts`). There are three kinds, all admitted as `existing_part_change`:
 
 - `parameter_change` gives a parameter that has a value a new one. It expects the row and the exact value the operator was shown.
-- `add_manufacturer_part` and `add_supplier_part` expect the Part to have none of that company. A manufacturer may be a draft, and a supplier part may name a manufacturer part the same run adds.
+- `add_manufacturer_part` and `add_supplier_part` expect the Part to have none of that company. The company may be a draft of that role, and a supplier part may name a manufacturer part the same run adds.
 
 Each change is planned once, however many lots ask for it, and needs a stock line on the Part. They run after the creates and gaps fills, and before stock.
 

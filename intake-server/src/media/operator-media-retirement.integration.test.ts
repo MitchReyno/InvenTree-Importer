@@ -69,7 +69,7 @@ describe('operator-media-retirement', () => {
       const retired = captureValue(await capture.read(batch.id))
       assert.strictEqual(retired.lots.find((lot) => lot.id === lotId)?.retired, true)
       const active = retired.lots.filter((lot) => lot.id !== lotId)
-      assert.ok(active.every((lot) => lot.retired === undefined))
+      assert.ok(active.every((lot) => lot.retired === false))
 
       const mediaRevision = (await media.snapshot(batch.id)).revision
       const config = { ...operatorConfig, apiKey: 'fake-only' }

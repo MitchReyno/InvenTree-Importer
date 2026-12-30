@@ -26,6 +26,8 @@ import { captureSchemas } from './capture.ts'
 import { recordSchemas } from './records.ts'
 import { catalogueSchemas } from './catalogue.ts'
 import { manualSchemas } from './manual.ts'
+import { purchaseOrderSchemas } from './purchase-order.ts'
+export * from './purchase-order.ts'
 import { preparationTreeSchemas } from './preparation-tree.ts'
 export * from './preparation-tree.ts'
 import { mediaSchemas } from './media.ts'
@@ -67,6 +69,7 @@ export * from './live.ts'
 export * from './client-level.ts'
 export * from './scalars.ts'
 export * from './capture.ts'
+export * from './capture-manufacturers.ts'
 export * from './category-check.ts'
 export * from './records.ts'
 export * from './records-projection.ts'
@@ -87,6 +90,7 @@ export * from './manual.ts'
 export * from './run-outcome.ts'
 export * from './provenance-file-facts.ts'
 export * from './round-promises.ts'
+export * from './output-patch.ts'
 export * from './processing.ts'
 export * from './questions.ts'
 export * from './value-evidence.ts'
@@ -111,10 +115,12 @@ export {
 export { examinePickEntry, proposalsBySubject, type FillConfirmation } from './records-proposed.ts'
 export type { ChangeConfirmation, CompanyPartConfirmation } from './records-part-changes.ts'
 export type { LotPartRounds, PartRound } from './records-rounds.ts'
+export { templateOf, type MadeRecord } from './records-made.ts'
 export * from './field-basis.ts'
 export * from './value-in-force.ts'
 export * from './value-notice-words.ts'
 export * from './identifiers.ts'
+export * from './stored-text.ts'
 export * from './inventree-versions.ts'
 export * from './media.ts'
 export * from './operator-review.ts'
@@ -227,6 +233,13 @@ export const ErrorDto = object({
   step_id: Type.Optional(QuestionStepId),
   /** `field_question_changed` only: the lot's field questions as they are now. */
   questions: Type.Optional(FieldQuestionChanged.properties.questions),
+  /** `manufacturer_ambiguous` only: the companies the name could be. */
+  companies: Type.Optional(
+    Type.Array(object({ pk: PositivePk, name: Type.String({ minLength: 1, maxLength: 256 }) }), {
+      minItems: 2,
+      maxItems: 100,
+    }),
+  ),
   /** `stock_field_changed` only: the stock fields saved since the edit's base was read. */
   fields: Type.Optional(
     Type.Array(Type.String({ pattern: '^[a-z_]{1,32}$' }), { minItems: 1, maxItems: 7 }),
@@ -256,6 +269,7 @@ export const schemas = {
   ...attentionSchemas,
   ...effectsSchemas,
   ...manualSchemas,
+  ...purchaseOrderSchemas,
   ...preparationTreeSchemas,
   ...processingSchemas,
   ...operatorReviewSchemas,

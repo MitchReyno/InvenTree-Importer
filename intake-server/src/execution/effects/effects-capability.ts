@@ -142,6 +142,8 @@ export type CapabilityKind =
   | 'manufacturer_datasheet'
   /** A provenance file on a Part, company part, stock item or company the round wrote to. */
   | 'record_file'
+  /** A purchase order, its lines, note and files, its actions, and stock that names it. */
+  | 'purchase_order'
 
 export type WritableProfileKind = 'owned-disposable' | 'designated-inventree'
 
@@ -180,6 +182,7 @@ const FIFTH_KINDS: readonly CapabilityKind[] = [
   'existing_part_change',
   'manufacturer_datasheet',
   'record_file',
+  'purchase_order',
 ]
 
 /**

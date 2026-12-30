@@ -32,6 +32,7 @@ import { notCurrent, recordIdentityBasis } from '#/processing/identity-basis.ser
 import {
   builtOn,
   earlierIdentities,
+  identicalIdentity,
   lotRetired,
   onLeadIdentity,
   pinnedIdentityCurrent,
@@ -80,7 +81,7 @@ import {
 import { readBriefPage, requireEstimateEvidenceRead } from './brief-read.service.ts'
 import { readGuide } from './stage-reads.service.ts'
 import { readVocabularyTool } from './vocabulary-tool.service.ts'
-import { checkNewCategory } from '#/agents/category-lookup/ask.service.ts'
+import { checkNewCategory } from '#/agents/catalogue-lookup/ask.service.ts'
 import { unsupportedSourceKind } from './source-kinds.ts'
 import { appendSessionOutbox, lastStatusAt } from './outbox.service.ts'
 import { readSessionInbox, sessionInboxItem } from './inbox.service.ts'
@@ -1481,7 +1482,8 @@ export function sessionTools(context: SessionToolContext) {
   /**
    * Checks and stores a proposal under the call's capture lock: its lot, its delivered and current
    * sources, then the message, row and outbox item, and what a lead's identity stops and has Match
-   * search. Returns its ID and the stream to publish the change on.
+   * search. Returns its ID and the stream to publish the change on. A lead's identity that repeats
+   * the lot's current one is not stored: `unchanged`, with that one's ID.
    */
   const publish = async (
     client: PoolClient,
@@ -1502,6 +1504,7 @@ export function sessionTools(context: SessionToolContext) {
     }
     await refuseMisplacedValues(client, proposal)
     await requireDeliveredSources(client, principal, proposal)
+    // TODO(#1608): a category or company reference isn't checked against the batch's observations.
     // A lot session publishes nothing for a lot Review retired.
     if (principal.subjectId !== null && (await lotRetired(client, principal.subjectId))) {
       refuse('stale', 'Your lot was retired in Review; there is nothing more to publish for it.')
@@ -1553,6 +1556,21 @@ export function sessionTools(context: SessionToolContext) {
     // Replacing the lot's earlier facts record is the writer's, as the estimate is.
     if (!onWriter && proposal.schema_version === 'examine-facts/1') {
       refuse('tool_not_allowed', 'This worker cannot publish the lot’s facts.')
+    }
+    if (
+      principal.subjectId === null &&
+      proposal.schema_version === 'examine-identity/2' &&
+      reliedObservationSet(proposal) !== null
+    ) {
+      const current = await identicalIdentity(
+        client,
+        principal.batchId,
+        proposal.subject_id,
+        sealed(proposal).bytes,
+      )
+      if (current) {
+        return { id: current, streamId: capture.streamId, unchanged: true as const }
+      }
     }
     const material = await requireMaterialFigures(client, principal, proposal)
     const envelope = await sealSessionEnvelope(client, principal, 'proposal', proposal)
@@ -1639,7 +1657,7 @@ export function sessionTools(context: SessionToolContext) {
     if (estimate && !(await proposalStale(client, id))) {
       await recordLotEstimate(client, writer(principal), proposal.subject_id, estimate)
     }
-    return { id, streamId }
+    return { id, streamId, unchanged: undefined }
   }
 
   return {
@@ -1873,7 +1891,16 @@ export function sessionTools(context: SessionToolContext) {
         },
         async (client, principal, capture, onWriter) => {
           const proposal = publishedProposal(principal, args, await currentMatch(client, principal))
-          const { id, streamId } = await publish(client, principal, capture!, onWriter, proposal)
+          const { id, streamId, unchanged } = await publish(
+            client,
+            principal,
+            capture!,
+            onWriter,
+            proposal,
+          )
+          if (unchanged) {
+            return ok(client, principal, { id, unchanged })
+          }
           await appendEvent(client, streamId, 'processing_changed', { batch_id: principal.batchId })
           return ok(client, principal, { id })
         },

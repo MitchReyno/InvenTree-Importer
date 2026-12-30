@@ -449,7 +449,10 @@ export function researchBriefEntries(): BriefEntryDto[] {
     subject_id: H.lot,
     summary: 'ATmega328P-AU',
     sources: [citedPhoto],
-    relies_on: { fields: ['identity' as const], sources: [citedPhoto] },
+    relies_on: {
+      fields: ['identity' as const],
+      sources: [citedPhoto, { kind: 'observation_set' as const, lot_id: H.lot, version: '1' }],
+    },
     markings: [{ observation_id: H.observation, text: ['ATMEGA328P 2348'] }],
     candidates: [
       {
@@ -465,7 +468,7 @@ export function researchBriefEntries(): BriefEntryDto[] {
       kind: 'batch',
       batch_id: H.batch,
       title: 'Spill',
-      defaults: { quantity: { mode: 'unknown' }, location: { mode: 'clear' } },
+      defaults: { location: { mode: 'clear' } },
       web: { public_pages: true, prefer_datasheets: true },
     },
     {
@@ -532,7 +535,12 @@ export function researchBriefEntries(): BriefEntryDto[] {
       sha256: 'c'.repeat(64),
       media_type: 'image/jpeg',
       label: 'MCU close-up',
-      regions: [{ observation_id: H.observation, page: 1, region: REGION, lot_id: H.lot }],
+      regions: [H.observation, H.observation2].map((observation_id) => ({
+        observation_id,
+        page: 1,
+        region: REGION,
+        lot_id: H.lot,
+      })),
     },
     {
       kind: 'identity',

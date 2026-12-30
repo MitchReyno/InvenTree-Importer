@@ -1,3 +1,4 @@
+import { EMPTY_CAPTURE } from '@invimport/contracts/testing'
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { expect, test, vi } from 'vitest'
 import type {
@@ -191,6 +192,7 @@ test('Processing Overview shows Recent activity while the jobs snapshot is still
   const snapshotDeferred = deferred<ProcessingSnapshotDto>()
   const activityDeferred = deferred<BatchActivityDto>()
   const batch: CaptureSnapshotDto = {
+    ...EMPTY_CAPTURE,
     id: batchOneId,
     source_id: '20000000-0000-4000-8000-000000000001',
     actor_id: '30000000-0000-4000-8000-000000000003',
@@ -199,7 +201,7 @@ test('Processing Overview shows Recent activity while the jobs snapshot is still
     revision: '1',
     updated_at: '2026-11-06T08:00:00Z',
     archived: false,
-    defaults: { quantity: { mode: 'unknown' }, location: { mode: 'unset' } },
+    defaults: { location: { mode: 'unset' } },
     lots: [],
     parts: [],
     notes: [],

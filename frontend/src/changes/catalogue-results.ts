@@ -106,7 +106,7 @@ export function written(effect: Effect, effects: Effects, batch: CaptureSnapshot
     const company = inputName(kind, effect, effects, batch)
     return company && `${kind === 'supplier' ? inputs.SKU : inputs.MPN} · ${company}`
   }
-  if (kind === 'create_part') {
+  if (kind === 'create_part' || kind === 'create_company') {
     return inputs.name
   }
   if (isPartChange(effect)) {

@@ -75,7 +75,7 @@ function Reading({ observation, evidence }: { observation: Observation; evidence
  * suggestions for it. Accepting or dismissing a suggestion is the operator's own edit.
  */
 export function LotObservations({ batch, lot, edit, disabled }: Props) {
-  const observations = batch.evidence_observations ?? []
+  const observations = batch.evidence_observations
   const members = observations.filter((observation) => observation.lot_id === lot.id)
   const suggested = observations.filter((observation) =>
     observation.suggested_lot_ids.includes(lot.id),

@@ -1,3 +1,4 @@
+import { settingsSave } from '@invimport/contracts/testing'
 import { manualSignIn } from './manual-sign-in.ts'
 import { WEB_CONNECTION_LIMIT } from '#/dev/connection-limit.ts'
 import { registerLive } from '#/live/routes.ts'
@@ -69,6 +70,8 @@ import { captureRead } from '#/capture/read.ts'
 import type { TargetProfile } from '#/inventory/transport.ts'
 import { inventoryTransport } from '#/inventory/transport.ts'
 import { matchReader, type MatchReader } from '#/inventory/match-reads.ts'
+import { orderReader } from '#/inventory/order-reads.ts'
+import { orderSettings } from '#/review/purchase-order/order-settings.service.ts'
 import { matchCaptureHooks } from '#/processing/match/match.service.ts'
 import { insertDeploymentDesignation } from '#/execution/deployments.service.ts'
 import { transaction } from '#/db/database.ts'
@@ -164,6 +167,8 @@ export async function manualFixture(
     sessions?: boolean
     /** Wraps the Match reader preparation's validation uses, such as to act between its reads. */
     wrapMatchReader?: (reader: MatchReader) => MatchReader
+    /** Lets a batch ask for a purchase order, which the app doesn't offer yet. */
+    orders?: boolean
     retainedRoot?: string
     /**
      * The earlier deployment as one retained from before migration 0065: provisioned at
@@ -390,6 +395,11 @@ export async function manualFixture(
     read: (operation) => transport.read(targetBinding, operation),
     targetContextId: identity.context,
   })
+  const orderReads = orderReader({
+    matchList: (operation, timeoutMs) => transport.matchList(targetBinding, operation, timeoutMs),
+    read: (operation) => transport.read(targetBinding, operation),
+    readOrders: (operation, timeoutMs) => transport.readOrders(targetBinding, operation, timeoutMs),
+  })
   const signIn = options.signIn ? await manualSignIn(config, api.pool) : undefined
   own?.(async () => signIn?.issuer.close())
   /** Every route the app registered, for tests that walk them. */
@@ -408,14 +418,10 @@ export async function manualFixture(
     })
     served?.register(app)
     registerLive(app, api.pool, config, historyId)
-    registerCapture(
-      app,
-      api.pool,
-      config,
-      read,
-      undefined,
-      options.match ? matchCaptureHooks(config as never) : undefined,
-    )
+    registerCapture(app, api.pool, config, read, undefined, {
+      ...(options.match ? matchCaptureHooks(config as never) : { afterEdit: async () => {} }),
+      ...(options.orders ? { orderSettings: orderSettings(api.pool, config, orderReads) } : {}),
+    })
     registerManual(
       app,
       api.pool,
@@ -435,7 +441,7 @@ export async function manualFixture(
       },
       // TODO(#1455): no real server lacks a profile. Without one, preparation has no Match step.
       (options.match ? config : { ...config, channelSecret: '', profileId: undefined }) as never,
-      { reader: (options.wrapMatchReader ?? ((value) => value))(matchReads) },
+      { reader: (options.wrapMatchReader ?? ((value) => value))(matchReads), orders: orderReads },
       served?.gate.requireFreshAccess,
     )
     if (store) {
@@ -603,7 +609,7 @@ export async function manualFixture(
         }
       }
       await edit({ kind: 'part', id: partId, choice: await observe('part', '29') })
-      await edit({ kind: 'defaults', location: await observe('location', '43') })
+      await edit(settingsSave(batch, { default_location: await observe('location', '43') }))
       await edit({ kind: 'lot', id: a.id, quantity: { mode: 'set', value: '17' } })
       await edit({
         kind: 'lot',

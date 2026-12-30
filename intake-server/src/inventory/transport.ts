@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
-import { MEDIA_SOURCE_MAX_BYTES } from '@invimport/contracts/media'
-import { Digest, Id, PositivePk } from '@invimport/contracts'
+import { INVENTREE_UPLOAD_LIMIT_BYTES, MEDIA_SOURCE_MAX_BYTES } from '@invimport/contracts/media'
+import { Digest, Id, PositivePk, validParameterFillValue } from '@invimport/contracts'
 import { request as httpRequest } from 'node:http'
 import { request as httpsRequest } from 'node:https'
 import { Readable } from 'node:stream'
@@ -10,13 +10,20 @@ import {
   type CapabilityKind,
   type GatedCapability,
 } from '#/execution/effects/effects-capability.ts'
-import {
-  MAX_RECORD_FILE_BYTES,
-  RECORD_FILE_MODELS,
-  type RecordFileModel,
-} from '#/execution/record-files/model.ts'
+import { MAX_RECORD_FILE_BYTES, RECORD_FILE_MODELS } from '#/execution/record-files/model.ts'
 import { STOCK_DETAIL_FIELDS } from '#/execution/effects/stock-line-details.ts'
 import { STOCK_NOTE_TITLE } from './note-html.ts'
+import {
+  isOrderCreate,
+  ORDER_STOCK_FIELDS,
+  orderReadPath,
+  requireLinkedStock,
+  requireOrderCreate,
+  requireReceive,
+  type OrderCreateKind,
+  type OrderRead,
+  type ReadChecks,
+} from './order-requests.ts'
 import { approvedTagNamesValid } from './tags.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
 import { timeoutSignal } from '#/time/clock.ts'
@@ -167,13 +174,17 @@ interface NewestStockRead {
   offset: number
 }
 
+/** The records whose files the app lists: those it files provenance on, and purchase orders. */
+const ATTACHMENT_LIST_MODELS = [...RECORD_FILE_MODELS, 'purchaseorder'] as const
+type AttachmentListModel = (typeof ATTACHMENT_LIST_MODELS)[number]
+
 /**
  * A record's attachments, newest first. InvenTree filters by model and orders by the day of upload
  * (1.7.8's API schema, and common/api.py:754-807 in 1.5.0), so a file sent today is among the first
  * unless a hundred others were too.
  */
-export function newestAttachmentsPath(model: RecordFileModel, pk: string) {
-  if (!RECORD_FILE_MODELS.includes(model) || !isPk(pk)) {
+export function newestAttachmentsPath(model: AttachmentListModel, pk: string) {
+  if (!ATTACHMENT_LIST_MODELS.includes(model) || !isPk(pk)) {
     throw new Error('list_operation_refused')
   }
   const query = new URLSearchParams({
@@ -218,6 +229,12 @@ export type MatchListOperation =
   | ({ kind: 'search_parameter_templates'; search: string } & MatchPage)
   /** Companies whatever their roles, since a name and email are unique across them. */
   | ({ kind: 'list_companies'; name?: string; search?: string } & MatchPage)
+  /** The entries in use of the selection list a template takes its values from. */
+  | ({ kind: 'list_selection_entries'; selection_list: string; value?: string } & MatchPage)
+  /** A template's values on any record, found by InvenTree's text search. */
+  | ({ kind: 'search_template_values'; template: string; search?: string } & MatchPage)
+  /** The Parts whose value for a template equals this one, as InvenTree converts and compares it. */
+  | ({ kind: 'list_parts_by_value'; template: string; value: string } & MatchPage)
 export type MatchListKind = MatchListOperation['kind']
 /**
  * The pinned API offers no ordering for category mappings, so they are read in one response of
@@ -228,13 +245,15 @@ export const CATEGORY_PARAMETERS_MAX = 100
 export const NSN_TAG_PATTERN = /^nsn:[0-9]{4}-[0-9]{2}-[0-9]{3}-[0-9]{4}$/
 const MAX_PK = 9223372036854775807n
 
-type MatchValue = 'pk' | 'text' | 'nsn_tag'
+type MatchValue = 'pk' | 'text' | 'nsn_tag' | 'parameter_value'
 type MatchQueryEntry =
   | { fixed: string; value: string }
   | { param: string; property: string; value: MatchValue; required: boolean }
 
 interface MatchListShape {
   path: string
+  /** The property whose PK stands for `:pk` in the path and in the parameters' names. */
+  keyed?: string
   /** Paged kinds take the caller's limit and offset; the others send one fixed bound. */
   paged: boolean
   /** At least one optional filter must be present, so no kind can list a whole table. */
@@ -377,6 +396,30 @@ const MATCH_LISTS: Record<MatchListKind, MatchListShape> = {
       fixed('ordering', 'name'),
     ],
   },
+  list_selection_entries: {
+    path: '/api/selection/:pk/entry/',
+    keyed: 'selection_list',
+    paged: true,
+    needsFilter: false,
+    query: [fixed('active', 'true'), filter('value', 'value', 'parameter_value')],
+  },
+  search_template_values: {
+    path: '/api/parameter/',
+    paged: true,
+    needsFilter: false,
+    query: [
+      filter('template', 'template', 'pk', true),
+      filter('search', 'search', 'text'),
+      fixed('ordering', 'data'),
+    ],
+  },
+  list_parts_by_value: {
+    path: '/api/part/',
+    keyed: 'template',
+    paged: true,
+    needsFilter: false,
+    query: [filter('value', 'parameter_:pk', 'parameter_value', true), fixed('ordering', 'name')],
+  },
 }
 
 function isPk(value: unknown): value is string {
@@ -410,6 +453,8 @@ function validPage(operation: Record<string, unknown>) {
   )
 }
 
+const READ_CHECKS: ReadChecks = { isPk, isSearchText, validPage }
+
 function validMatchValue(kind: MatchValue, value: unknown) {
   if (kind === 'pk') {
     return isPk(value)
@@ -417,7 +462,7 @@ function validMatchValue(kind: MatchValue, value: unknown) {
   if (kind === 'nsn_tag') {
     return typeof value === 'string' && NSN_TAG_PATTERN.test(value)
   }
-  return isSearchText(value)
+  return kind === 'parameter_value' ? validParameterFillValue(value) : isSearchText(value)
 }
 
 function refuseMatchList(): never {
@@ -441,6 +486,16 @@ export function matchListPath(operation: MatchListOperation, timeoutMs = LIST_MA
   }
   const shape = MATCH_LISTS[fields.kind as MatchListKind]
   const allowed = new Set(['kind'])
+  const key = shape.keyed === undefined ? '' : fields[shape.keyed]
+  if (shape.keyed !== undefined) {
+    allowed.add(shape.keyed)
+    if (!isPk(key)) {
+      refuseMatchList()
+    }
+  }
+
+  const named = (text: string) => text.replace(':pk', key as string)
+
   if (shape.paged) {
     allowed.add('limit')
     allowed.add('offset')
@@ -469,7 +524,7 @@ export function matchListPath(operation: MatchListOperation, timeoutMs = LIST_MA
     if (!validMatchValue(entry.value, value)) {
       refuseMatchList()
     }
-    query.set(entry.param, value as string)
+    query.set(named(entry.param), value as string)
     filters += 1
   }
   if (shape.needsFilter && filters === 0) {
@@ -477,7 +532,7 @@ export function matchListPath(operation: MatchListOperation, timeoutMs = LIST_MA
   }
   query.set('limit', String(shape.paged ? fields.limit : CATEGORY_PARAMETERS_MAX))
   query.set('offset', String(shape.paged ? fields.offset : 0))
-  return `${shape.path}?${query.toString()}`
+  return `${named(shape.path)}?${query.toString()}`
 }
 
 const READ_PATHS = {
@@ -803,11 +858,26 @@ export function inventoryTransport(
 
   /** A stock create names only fields the capability admits; its tags are never among them. */
   function requireAdmittedStock(bytes: string) {
-    const fields = Object.keys(JSON.parse(bytes) as object)
+    const body = JSON.parse(bytes) as Record<string, unknown>
+    const fields = Object.keys(body)
+    const ordered = effectsAllowed(profile, profile.effectsCapability, 'purchase_order')
     const detailed = effectsAllowed(profile, profile.effectsCapability, 'stock_details')
-    const admitted: readonly string[] = [...STOCK_FIELDS, ...(detailed ? STOCK_DETAIL_FIELDS : [])]
+    const admitted: readonly string[] = [
+      ...STOCK_FIELDS,
+      ...(detailed ? STOCK_DETAIL_FIELDS : []),
+      ...(ordered ? ORDER_STOCK_FIELDS : []),
+    ]
     if (!fields.every((field) => admitted.includes(field))) {
       throw new Error('stock_create_fields_refused')
+    }
+    requireLinkedStock(body, READ_CHECKS)
+  }
+
+  function requireOrders(binding: TargetBinding) {
+    assertBinding(binding)
+    requireWritableTarget()
+    if (!effectsAllowed(profile, profile.effectsCapability, 'purchase_order')) {
+      throw new Error('effects_capability_refused')
     }
   }
 
@@ -895,10 +965,22 @@ export function inventoryTransport(
       const path = newestStockPath(input)
       return request(path, 'GET', undefined, {}, LIST_MAX_TIMEOUT_MS)
     },
-    async listNewestAttachments(binding: TargetBinding, model: RecordFileModel, pk: string) {
+    async listNewestAttachments(binding: TargetBinding, model: AttachmentListModel, pk: string) {
       assertBinding(binding)
       const path = newestAttachmentsPath(model, pk)
       return request(path, 'GET', undefined, {}, LIST_MAX_TIMEOUT_MS)
+    },
+    /** An order, its lines, or a setting it depends on; under the same timeout rule as `list`. */
+    async readOrders(
+      binding: TargetBinding,
+      operation: OrderRead,
+      timeoutMs = LIST_MAX_TIMEOUT_MS,
+    ) {
+      assertBinding(binding)
+      if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > LIST_MAX_TIMEOUT_MS) {
+        throw new Error('order_read_refused')
+      }
+      return request(orderReadPath(operation, READ_CHECKS), 'GET', undefined, {}, timeoutMs)
     },
     async sendStock(binding: TargetBinding, retainedRequestBytes: string) {
       assertBinding(binding)
@@ -1044,6 +1126,44 @@ export function inventoryTransport(
         'content-type': contentType,
       })
     },
+    /** Issues or completes one order. Nothing may be named, so lines outstanding are never accepted. */
+    async sendOrderAction(
+      binding: TargetBinding,
+      action: 'issue' | 'complete',
+      orderPk: string,
+      retainedRequestBytes: string,
+    ) {
+      requireOrders(binding)
+      if (
+        !['issue', 'complete'].includes(action) ||
+        !isPk(orderPk) ||
+        retainedRequestBytes !== '{}'
+      ) {
+        throw new Error('order_send_refused')
+      }
+      return request(`/api/order/po/${orderPk}/${action}/`, 'POST', retainedRequestBytes)
+    },
+    /** Receives one line of an order under the run's own key. */
+    async sendReceive(binding: KeyedBinding, orderPk: string, retainedRequestBytes: string) {
+      requireOrders(binding)
+      if (!isPk(orderPk)) {
+        throw new Error('order_send_refused')
+      }
+      requireReceive(retainedRequestBytes, READ_CHECKS, (value) =>
+        ownKey(value, binding.originalSourceKey),
+      )
+      return request(`/api/order/po/${orderPk}/receive/`, 'POST', retainedRequestBytes)
+    },
+    /** A file on an order: one multipart create, within InvenTree's own upload limit. */
+    async sendOrderFile(binding: TargetBinding, body: Buffer, contentType: string) {
+      requireOrders(binding)
+      if (body.length > INVENTREE_UPLOAD_LIMIT_BYTES + 8192 || !MULTIPART.test(contentType)) {
+        throw new Error('order_file_send_refused')
+      }
+      return request('/api/attachment/', 'POST', new Uint8Array(body), {
+        'content-type': contentType,
+      })
+    },
     async sendCompanyWithImage(binding: TargetBinding, body: Buffer, contentType: string) {
       assertBinding(binding)
       requireWritableTarget()
@@ -1141,6 +1261,9 @@ export function inventoryTransport(
       }
       if (kind === 'stock_note') {
         requireStockNote(retainedRequestBytes)
+      }
+      if (isOrderCreate(kind)) {
+        requireOrderCreate(kind, retainedRequestBytes, READ_CHECKS)
       }
       return request(
         inventoryPath(
@@ -1286,6 +1409,7 @@ export type SupportedMutationKind =
   | 'create_company'
   | CatalogueMutationKind
   | ExistingPartMutationKind
+  | OrderCreateKind
   | 'part_image'
   | 'datasheet_fill'
   | 'parameter_fill'
@@ -1317,9 +1441,15 @@ function gateOf(kind: SupportedMutationKind): CapabilityKind {
   if (CATALOGUE_KINDS.includes(kind)) {
     return 'catalogue_create'
   }
+  if (isOrderCreate(kind)) {
+    return 'purchase_order'
+  }
   return EXISTING_PART_KINDS.includes(kind)
     ? 'existing_part_change'
-    : (kind as Exclude<SupportedMutationKind, CatalogueMutationKind | ExistingPartMutationKind>)
+    : (kind as Exclude<
+        SupportedMutationKind,
+        CatalogueMutationKind | ExistingPartMutationKind | OrderCreateKind
+      >)
 }
 
 /** A note goes on one stock item, with the one title, and names nothing else. */
@@ -1376,6 +1506,9 @@ const SUPPORTED_PATHS = {
   part_attachment: 'attachment',
   create_stock: 'stock',
   stock_note: 'note',
+  create_order: 'order/po',
+  create_order_line: 'order/po-line',
+  order_note: 'note',
 } as const satisfies Partial<Record<SupportedMutationKind, string>>
 
 /** Only metadata-bound same-origin local media is supported; signed/custom storage URLs fail closed. */

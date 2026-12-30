@@ -154,6 +154,8 @@ const REJECTION_MESSAGES: Record<string, string> = {
     'This draft is a different kind of record now. Reload, then try again.',
   catalogue_draft_duplicate:
     'Another draft in this batch already names this record, and InvenTree would refuse a second one. Use that draft instead.',
+  supplier_draft_missing:
+    'That supplier is no longer one of this batch’s new ones. Reload, then choose again.',
   catalogue_draft_reference_invalid:
     'A draft this names was retired or is the wrong kind of record. Reload, then choose again.',
   company_draft_name_taken:

@@ -7,6 +7,7 @@ import {
   type ResearchIdentityV1Dto,
   type ResearchV1Dto,
 } from '@invimport/contracts'
+import { canonicalRecord } from '@invimport/contracts/json'
 import { examineIdentity, testId } from '@invimport/contracts/testing'
 import { fakePool } from '@invimport/test-kit/fake-pool'
 import { assert, describe, expect, test } from 'vitest'
@@ -15,6 +16,7 @@ import {
   amendedFields,
   amendmentKind,
   identifiedLabel,
+  identityContent,
   identityFull,
   identityKeys,
   mergeIdentity,
@@ -193,6 +195,142 @@ describe('identity.service', () => {
     assert.isUndefined(identifiedLabel([]))
   })
 
+  describe('what an identity says', () => {
+    const examine: MatchIdentityDto = { kind: 'examine', proposal_id: PROPOSAL }
+    const operator: MatchIdentityDto = { kind: 'operator', revision: '1' }
+    const says = (base: ExamineIdentityV2Dto, ...amendments: ResearchIdentityV1Dto[]) =>
+      identityContent(examine, proposals(base, ...amendments), [])
+    const confirms = (...keys: MatchKeyDto[]) =>
+      identityContent(operator, proposals(undefined), keys)
+    const maker = { name: 'Texas Instruments', method: 'text' as const, ...evidenced() }
+    const gate = examined([{ mpn: '74HC00' }, { mpn: '74HC00N' }], { maker })
+    const mpn: MatchKeyDto = {
+      kind: 'mpn',
+      mpn: '74HC00',
+      manufacturer: 'Texas Instruments',
+      manufacturer_pk: '7',
+    }
+
+    function evidenced(confidence: 'high' | 'low' = 'high') {
+      return { confidence, sources: references }
+    }
+
+    test('is its values and aliases, sorted, with nothing about where they came from', () => {
+      const noted = examined([{ mpn: '74HC00N' }, { mpn: '74HC00' }], {
+        maker,
+        match_notes: [
+          {
+            kind: 'alias',
+            text: 'Printed on the bag.',
+            key: { kind: 'sku', value: '296-1563-5-ND' },
+          },
+        ],
+      })
+      assert.strictEqual(
+        says(noted),
+        canonicalRecord({
+          fields: [
+            canonicalRecord({ field: 'alias', value: '296-1563-5-ND', kind: 'sku' }),
+            canonicalRecord({ field: 'manufacturer', value: 'Texas Instruments' }),
+            canonicalRecord({ field: 'mpn', value: '74HC00' }),
+            canonicalRecord({ field: 'mpn', value: '74HC00N' }),
+          ],
+          undetermined: [],
+        }),
+      )
+    })
+
+    test('stays the same for other evidence, another order, or an amendment adding nothing', () => {
+      const reordered = examined([{ mpn: '74HC00N' }, { mpn: '74HC00' }], { maker })
+      const surer = {
+        ...gate,
+        summary: 'Read again.',
+        maker: { ...maker, ...evidenced('low') },
+        candidates: gate.candidates.map((item) => ({ ...item, confidence: 'low' as const })),
+      }
+      const nsn = { ...gate, nsn: { value: '5962-01-234-5678', ...evidenced() } }
+
+      for (const same of [reordered, surer, nsn]) {
+        assert.strictEqual(says(same), says(gate))
+      }
+      const one = examined([{ mpn: '74HC00' }], { maker })
+      assert.strictEqual(
+        says(one, amendment({ mpn: '74HC00', manufacturer: 'Texas Instruments' })),
+        says(one),
+      )
+    })
+
+    test('changes with any value, candidate or alias', () => {
+      const others = [
+        examined([{ mpn: '74HCT00' }, { mpn: '74HC00N' }], { maker }),
+        examined([{ mpn: '74HC00' }], { maker }),
+        examined([{ mpn: '74HC00' }, { mpn: '74HC00N' }]),
+        examined([{ mpn: '74HC00' }, { mpn: '74HC00N', manufacturer: 'Nexperia' }], { maker }),
+      ]
+      for (const other of others) {
+        assert.notStrictEqual(says(other), says(gate))
+      }
+      const alias = {
+        kind: 'cross_reference' as const,
+        value: 'SN7400',
+        confidence: 'high' as const,
+        sources,
+      }
+      assert.notStrictEqual(says(gate, amendment({ aliases: [alias] })), says(gate))
+    })
+
+    test('counts every merged field, not only those a Match read carries', () => {
+      const amendments = (last: string) =>
+        [0, 1, 2, 3, 4].map((group) =>
+          amendment({
+            aliases: Array.from({ length: 16 }, (_, index) => ({
+              kind: 'cross_reference' as const,
+              value: group === 4 && index === 15 ? last : `X${group}-${index}`,
+              confidence: 'high' as const,
+              sources,
+            })),
+          }),
+        )
+      const base = examined([{ mpn: '74HC00' }])
+
+      assert.lengthOf(mergeIdentity(proposals(base, ...amendments('A')), PROPOSAL), 64)
+      assert.notStrictEqual(says(base, ...amendments('A')), says(base, ...amendments('B')))
+    })
+
+    test('says which field could not be determined, until an amendment gives it', () => {
+      const unread = examined([{ mpn: '74HC00' }], {
+        undetermined: { manufacturer: { why: 'The logo is worn.' } },
+      })
+      const plain = examined([{ mpn: '74HC00' }])
+      const named = amendment({ manufacturer: 'Texas Instruments' })
+
+      assert.notStrictEqual(says(unread), says(plain))
+      assert.strictEqual(says(unread, named), says(plain, named))
+    })
+
+    test('is the same from the operator as from Examine, their SKU counting as an alias', () => {
+      const one = examined([{ mpn: '74HC00' }], { maker })
+      const sku: MatchKeyDto = { kind: 'sku', sku: '296-1563-5-ND', supplier: 'DigiKey' }
+
+      assert.strictEqual(confirms(mpn), says(one))
+      assert.notStrictEqual(confirms(mpn, sku), says(one))
+      assert.strictEqual(confirms(mpn, sku), confirms(mpn, { ...sku, supplier: 'Mouser' }))
+      assert.notStrictEqual(confirms(mpn, sku), confirms(mpn, { ...sku, sku: '296-1564-5-ND' }))
+      assert.notStrictEqual(confirms({ ...mpn, mpn: '74HCT00' }), confirms(mpn))
+      const aliased = examined([{ mpn: '74HC00' }], {
+        maker,
+        match_notes: [
+          {
+            kind: 'alias',
+            text: 'Printed on the bag.',
+            key: { kind: 'sku', value: '296-1563-5-ND' },
+          },
+        ],
+      })
+      assert.strictEqual(confirms(mpn, sku), says(aliased))
+    })
+  })
+
   test('the label names the part, its maker and two of its other numbers', () => {
     const alias = (value: string) => ({
       field: 'alias' as const,
@@ -235,9 +373,10 @@ describe('identity.service', () => {
           manufacturer: 'B',
           resolution: 'unresolved',
           cross_references: [{ mpn: 'C', relation: 'similar', confidence: 'high', sources }],
+          match_notes: [{ kind: 'alias', text: 'Cross-reference' }],
         }),
       ),
-      ['mpn', 'manufacturer', 'cross_references', 'resolution'],
+      ['mpn', 'manufacturer', 'cross_references', 'resolution', 'match_notes'],
     )
   })
 

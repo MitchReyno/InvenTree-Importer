@@ -64,12 +64,21 @@ describe('a catalogue create’s heading', () => {
       'Add the parameter to the category: Supply voltage in EPROM',
     )
     expect(titleOf(PART_KEY)).toBe('Create one shared Part: 27C256 EPROM')
+    const { effect: maker } = resultOf(KEYS.maker)
+    const label = 'Create new supplier company'
+    const supplier = {
+      ...maker,
+      kind: 'create_company' as const,
+      label,
+      inputs: { name: 'Rockby' },
+    }
+    expect(effectTitle(supplier, [supplier], catalogueBatch)).toBe(`${label}: Rockby`)
   })
 
   it('names what was sent after the draft is renamed', () => {
     const renamed = {
       ...catalogueBatch,
-      catalogue_drafts: catalogueBatch.catalogue_drafts!.map((draft) =>
+      catalogue_drafts: catalogueBatch.catalogue_drafts.map((draft) =>
         draft.draft_id === DRAFTS.grade
           ? { ...draft, value: { ...draft.value, name: 'Temperature grade' } }
           : draft,

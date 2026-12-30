@@ -1,31 +1,234 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { assert, test, describe } from 'vitest'
+import { assert, test, describe, type TestContext } from 'vitest'
 import { examineIdentity } from '@invimport/contracts/testing'
 import { formedBatch, photoWithNote, settleClear } from '#test/support/lot-pipeline.ts'
 import { transaction } from '#/db/database.ts'
 import { triggerExamine } from './examine-trigger.service.ts'
 import { onLeadIdentity } from './stable-identity.service.ts'
 import { lockCaptureForInputSettlement } from '#/capture/capture.service.ts'
+import { lotGroupOf } from './lot-groups.service.ts'
+import { leaveGroup } from './lot-work.service.ts'
 import { decodeSessionInput } from './session-input.ts'
+import { replaceSession } from './sessions/session-replacement.service.ts'
+import { startFreshEligibility } from './start-fresh-eligibility.service.ts'
 import { queueSessionResume, runSessionTurn } from '#/agents/session/session-runner.service.ts'
-import { tools, result } from '#test/support/stage-outputs.ts'
-import { running } from '#test/support/stage-sessions.ts'
+import { staleReason } from '#test/support/relied-values.ts'
+import { researchOutput, result, tools } from '#test/support/stage-outputs.ts'
+import { running, inputOf } from '#test/support/stage-sessions.ts'
 
 useSystemClock()
 
 describe('a stable identity and its successors', () => {
-  /** The lead publishes the lot's current identity again, through its own tool. */
-  async function republish(batch: Awaited<ReturnType<typeof formedBatch>>, lotId: string) {
-    const [identity] = await batch.identities(lotId)
+  /**
+   * The lead publishes the lot's current identity again, through its own tool: with these changes,
+   * or read again with the same content.
+   */
+  async function republish(
+    batch: Awaited<ReturnType<typeof formedBatch>>,
+    lotId: string,
+    change: object = { summary: 'Read again.' },
+    says: { unchanged?: true } = {},
+  ) {
+    const identity = (await batch.identities(lotId)).at(-1)!
     const stored = await batch.fixture.db.pool.query<{ value: Record<string, unknown> }>(
       "SELECT convert_from(value_bytes,'UTF8')::jsonb AS value FROM processing_proposal WHERE id=$1",
       [identity.id],
     )
     const lead = await running(batch.fixture, batch.leadAttempt)
-    const published = await result(tools(batch).propose(lead, { proposal: stored.rows[0].value }))
+    const published = await result(
+      tools(batch).propose(lead, { proposal: { ...stored.rows[0].value, ...change } }),
+    )
     assert.strictEqual(published.ok, true, JSON.stringify(published))
+    assert.strictEqual(published.unchanged, says.unchanged)
     return String(published.id)
   }
+
+  /** The lot's identity revision, its Match outcome's, and how many searches it has asked for. */
+  async function standing(batch: Awaited<ReturnType<typeof formedBatch>>, lotId: string) {
+    const rows = await batch.fixture.db.pool.query<{
+      identity: string
+      outcome: string
+      searches: string
+    }>(
+      `SELECT identity_revision::text AS identity, outcome_revision::text AS outcome,
+         search_generation::text AS searches
+       FROM processing_match WHERE lot_id=$1`,
+      [lotId],
+    )
+    return rows.rows[0]
+  }
+
+  /** A batch whose LED lot the lead has since named as a 74HC00, its search settled. */
+  async function named(t: TestContext) {
+    const batch = await formedBatch(t)
+    const led = await batch.lot('led 0603 red')
+    const [observation] = led.evidence_observation_ids
+    const sources = [{ kind: 'evidence_observation', evidence_observation_id: observation }]
+    const naming = (mpn: string, confidence = 'medium') => ({
+      candidates: [{ mpn, manufacturer: 'Texas Instruments', confidence, sources }],
+    })
+    const nsn = { nsn: { value: '5962-01-234-5678', confidence: 'high', sources } }
+    const identity = await republish(batch, led.id, naming('74HC00'))
+    await settleClear(batch.fixture)
+    return { batch, lotId: led.id, identity, naming, nsn, before: await standing(batch, led.id) }
+  }
+
+  test('an identity published again unchanged stores nothing, searches nothing and tells no one', async (t) => {
+    const { batch, lotId, identity, naming, before } = await named(t)
+    const rows = async () =>
+      (
+        await batch.fixture.db.pool.query<{ stored: string; told: string; messages: string }>(
+          `SELECT (SELECT count(*) FROM processing_proposal)::text AS stored,
+             (SELECT count(*) FROM agent_session_inbox)::text AS told,
+             (SELECT count(*) FROM processing_message)::text AS messages`,
+        )
+      ).rows[0]
+    const stored = await rows()
+    const successors = await batch.successors(lotId)
+
+    assert.strictEqual(await republish(batch, lotId, {}, { unchanged: true }), identity)
+
+    assert.deepEqual(await rows(), stored)
+    assert.deepEqual(await standing(batch, lotId), before)
+    assert.deepEqual(await batch.successors(lotId), successors)
+    // Another part is stored, and is a new revision.
+    assert.notStrictEqual(await republish(batch, lotId, naming('74HCT00')), identity)
+    await settleClear(batch.fixture)
+    assert.strictEqual(
+      (await standing(batch, lotId)).identity,
+      String(BigInt(before.identity) + 1n),
+    )
+  })
+
+  test('an identity saying the same with other evidence keeps its revision and outcome, and its stages start again from it', async (t) => {
+    const { batch, lotId, identity, naming, before } = await named(t)
+    const research = (await batch.successors(lotId)).find((row) => row.stage === 'research')!
+    const { manifest } = await inputOf(batch.fixture, research.attempt_id)
+    // Research finished on the identity this one replaces.
+    const token = await running(batch.fixture, research.attempt_id)
+    const found = await result(
+      tools(batch).propose(token, { proposal: researchOutput(lotId, manifest, {}) }),
+    )
+    assert.strictEqual(found.ok, true, JSON.stringify(found))
+    await batch.fixture.db.pool.query("UPDATE processing_attempt SET state='ready' WHERE id=$1", [
+      research.attempt_id,
+    ])
+    await batch.fixture.db.pool.query("UPDATE processing_job SET state='ready' WHERE id=$1", [
+      research.job_id,
+    ])
+
+    const next = await republish(batch, lotId, naming('74HC00', 'high'))
+    await settleClear(batch.fixture)
+
+    const after = await standing(batch, lotId)
+    assert.deepEqual([after.identity, after.outcome], [before.identity, before.outcome])
+    assert.notStrictEqual(after.searches, before.searches)
+    assert.strictEqual(await staleReason(batch, identity), 'source_superseded')
+    assert.strictEqual(await staleReason(batch, String(found.id)), 'source_superseded')
+    for (const row of await batch.successors(lotId)) {
+      assert.strictEqual(row.attempt_state, 'queued', row.stage)
+      assert.deepEqual(batch.pinned(row), [next], row.stage)
+    }
+  })
+
+  test('a stale identity replaced by one saying the same keeps the revision and the outcome', async (t) => {
+    const { batch, lotId, identity, before } = await named(t)
+    await batch.fixture.db.pool.query(
+      "INSERT INTO processing_proposal_stale(proposal_id,reason) VALUES ($1,'operator_correction')",
+      [identity],
+    )
+    // The very same value: it is stored, since the one it repeats is no longer current.
+    const next = await republish(batch, lotId, {})
+    await settleClear(batch.fixture)
+
+    assert.notStrictEqual(next, identity)
+    const after = await standing(batch, lotId)
+    assert.deepEqual([after.identity, after.outcome], [before.identity, before.outcome])
+  })
+
+  test('a stage stopped because its identity went stale starts again from one saying the same', async (t) => {
+    const { batch, lotId, identity, before } = await named(t)
+    await batch.fixture.db.pool.query(
+      "INSERT INTO processing_proposal_stale(proposal_id,reason) VALUES ($1,'operator_correction')",
+      [identity],
+    )
+    for (const row of await batch.successors(lotId)) {
+      const turn = await runSessionTurn(batch.deps, row.attempt_id, new AbortController().signal)
+      assert.strictEqual(turn, 'cancelled', row.stage)
+    }
+    const next = await republish(batch, lotId, {})
+    await settleClear(batch.fixture)
+
+    assert.strictEqual((await standing(batch, lotId)).outcome, before.outcome)
+    for (const row of await batch.successors(lotId)) {
+      assert.strictEqual(row.attempt_state, 'queued', `${row.stage} ${row.job_state}`)
+      assert.deepEqual(batch.pinned(row), [next], row.stage)
+    }
+  })
+
+  for (const state of ['failed', 'cancelled'] as const) {
+    test(`Start fresh on a ${state} stage takes the identity that replaced its own and says the same`, async (t) => {
+      const { batch, lotId, naming } = await named(t)
+      const { fixture, batchId } = batch
+      const prior = (await batch.successors(lotId)).find((row) => row.stage === 'research')!
+      // As a failed group's settlement, or the operator's cancel, ends the lot's work.
+      await transaction(fixture.db.pool, async (client) => {
+        const group = await lotGroupOf(client, prior.attempt_id)
+        assert.ok(group)
+        await leaveGroup(client, group, prior.job_id, state, state)
+      })
+      const next = await republish(batch, lotId, naming('74HC00', 'high'))
+      await settleClear(fixture)
+
+      const eligible = await transaction(fixture.api.pool, async (client) => {
+        await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
+        return startFreshEligibility(client, fixture.config, [prior.job_id])
+      })
+      assert.deepEqual(eligible.get(prior.job_id), { allowed: true })
+      const rows = await fixture.db.pool.query<{ revision: string }>(
+        'SELECT revision::text FROM processing_job WHERE id=$1',
+        [prior.job_id],
+      )
+      await replaceSession(fixture.api.pool, fixture.config, batchId, prior.job_id, 'fresh', {
+        expected_capture_revision: (await batch.read()).revision,
+        expected_revision: rows.rows[0].revision,
+        attempt_id: prior.attempt_id,
+      })
+      const fresh = (await batch.successors(lotId)).find((row) => row.stage === 'research')!
+      assert.notStrictEqual(fresh.attempt_id, prior.attempt_id)
+      assert.deepEqual(batch.pinned(fresh), [next])
+    })
+  }
+
+  test('a new NSN alone keeps the revision, and Match decides the lot again', async (t) => {
+    const { batch, lotId, nsn, before } = await named(t)
+    await republish(batch, lotId, nsn)
+    await settleClear(batch.fixture)
+
+    const after = await standing(batch, lotId)
+    assert.strictEqual(after.identity, before.identity)
+    assert.strictEqual(after.outcome, String(BigInt(before.outcome) + 1n))
+  })
+
+  test('another candidate advances the revision, and the same ones in another order keep it', async (t) => {
+    const { batch, lotId, naming, before } = await named(t)
+    const both = [naming('74HC00'), naming('74HCT00')].flatMap((one) => one.candidates)
+    await republish(batch, lotId, { candidates: both })
+    const added = String(BigInt(before.identity) + 1n)
+    assert.strictEqual((await standing(batch, lotId)).identity, added)
+    await republish(batch, lotId, { candidates: both.toReversed() })
+    assert.strictEqual((await standing(batch, lotId)).identity, added)
+  })
+
+  test('an identity changed and changed back advances twice', async (t) => {
+    const { batch, lotId, naming, before } = await named(t)
+    await republish(batch, lotId, naming('74HCT00'))
+    await republish(batch, lotId, naming('74HC00'))
+    assert.strictEqual(
+      (await standing(batch, lotId)).identity,
+      String(BigInt(before.identity) + 2n),
+    )
+  })
 
   test('Match queues a lot’s Research and Images, pinned to its stable identity', async (t) => {
     const { lot, successors, identities, pinned } = await formedBatch(t)

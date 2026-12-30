@@ -251,10 +251,17 @@ describe('the Match sweep', () => {
       "SELECT convert_from(value_bytes,'UTF8')::jsonb AS value FROM processing_proposal WHERE id=$1",
       [identity.id],
     )
-    // Examine republishes the identity on the worker's writer role: only the request commits.
+    const [observation] = crystal.evidence_observation_ids
+    const sources = [{ kind: 'evidence_observation', evidence_observation_id: observation }]
+    // Examine names the lot's maker on the worker's writer role: only the request commits.
     await withClients(async (open) => {
       const lead = await open(batch.deps.toolUrl, await running(fixture, batch.leadAttempt))
-      const published = await call(lead, 'propose', { proposal: value.rows[0].value })
+      const published = await call(lead, 'propose', {
+        proposal: {
+          ...value.rows[0].value,
+          maker: { name: 'Epson', method: 'text', confidence: 'high', sources },
+        },
+      })
       assert.strictEqual(published.ok, true, JSON.stringify(published))
     })
     const pending = await fixture.db.pool.query(

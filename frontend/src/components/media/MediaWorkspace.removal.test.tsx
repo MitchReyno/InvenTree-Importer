@@ -1,3 +1,4 @@
+import { EMPTY_CAPTURE, OPERATOR_LOT } from '@invimport/contracts/testing'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { picker, pickerText } from '#/test/picker'
@@ -22,6 +23,7 @@ const thumbnail = '90000000-0000-4000-8000-000000000009'
 
 function lot(id: string, label: string) {
   return {
+    ...OPERATOR_LOT,
     id,
     label,
     revision: '1',
@@ -33,6 +35,7 @@ function lot(id: string, label: string) {
 }
 
 const batch = {
+  ...EMPTY_CAPTURE,
   id: '10000000-0000-4000-8000-000000000001',
   source_id: '20000000-0000-4000-8000-000000000002',
   actor_id: fixtureScope.actorId,
@@ -41,7 +44,7 @@ const batch = {
   revision: '1',
   archived: false,
   updated_at: '2026-11-03T00:00:00Z',
-  defaults: { quantity: { mode: 'unknown' }, location: { mode: 'unset' } },
+  defaults: { location: { mode: 'unset' } },
   lots: [lot(lotA, 'Packet A'), lot(lotB, 'Loose reel')],
   parts: [{ id: partX, label: '1N4148', revision: '1', choice: { mode: 'unset' } }],
   notes: [],

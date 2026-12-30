@@ -1,3 +1,4 @@
+import { SUPPLIER, suppliedPlan } from '#test/support/new-supplier.ts'
 import { assert, test, describe } from 'vitest'
 import {
   validate,
@@ -384,6 +385,30 @@ describe('preparation-tree', () => {
     )
     assert.strictEqual(nodes?.find((node) => node.key === `company:new:${id(31)}`)?.detail, null)
     assert.strictEqual(nodes?.find((node) => node.kind === 'stock_item')?.detail, null)
+  })
+
+  test('a new supplier a Part names is shown once as new, and as existing once made', () => {
+    const suppliers = (fields?: Parameters<typeof suppliedPlan>[0]) => {
+      const { plan, keys } = suppliedPlan(fields)
+      const [created, other] = plan.operations.map(({ operationKey }) => operationKey)
+      const effects = [
+        stockEffect(created!, { part_id: null, part_operation_key: keys.createPart }),
+        stockEffect(other!, { part_id: '144' }),
+      ]
+      const nodes = preparationTree(plan, preview(effects), label)!
+      assert.isTrue(accountsForPlan(plan, nodes))
+      assert.isTrue(nodes.some((node) => node.label.includes('SKU-1 · Rockby')))
+      return nodes
+        .filter((node) => node.label === 'Rockby')
+        .map(({ key, kind, state, detail }) => [key, kind, state, detail])
+    }
+    assert.deepEqual(suppliers(), [
+      [`company:new:${SUPPLIER.draftId}`, 'company', 'new', 'Surplus parts'],
+    ])
+    const prior = { runId: id(60), intentId: id(61), pk: '91' }
+    assert.deepEqual(suppliers({ onlyForParts: true, prior }), [
+      ['company:91', 'company', 'exists', null],
+    ])
   })
 
   test('a location and company made by an earlier run appear once, by their pk', () => {

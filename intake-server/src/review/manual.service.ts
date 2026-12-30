@@ -1,7 +1,7 @@
 import type { ManualAttachmentRead } from './part-attachments.service.ts'
 import type { Pool, PoolClient } from 'pg'
 import {
-  partSpecDraftIds,
+  mappedPartSpec,
   validate,
   type ManualPreviewDto,
   type ManualWorkspaceDto,
@@ -59,8 +59,7 @@ async function draftNames(
 ): Promise<TreeNames> {
   const named =
     isEffectsPlan(plan) &&
-    (plan.existingPartChanges?.length ||
-      plan.parts.some(({ spec }) => partSpecDraftIds(spec).length))
+    (plan.existingPartChanges?.length || plan.parts.some(({ spec }) => !mappedPartSpec(spec)))
   if (!named) {
     return {}
   }
@@ -69,7 +68,8 @@ async function draftNames(
     record: (model, pk) =>
       snapshot.observations.findLast((item) => item.model === model && item.pk === pk)?.label,
     draft: (draftId) => {
-      const value = snapshot.catalogue_drafts?.find((item) => item.draft_id === draftId)?.value
+      const drafts = [...snapshot.catalogue_drafts, ...snapshot.reference_drafts]
+      const value = drafts.find((item) => item.draft_id === draftId)?.value
       return value && 'name' in value ? value.name : undefined
     },
   }

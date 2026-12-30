@@ -7,7 +7,7 @@ export const AUTO_TAGS_REQUESTED = 'Shared part tags: Auto requested'
 
 /** Human field selections remain context, never approved inventory effects. */
 export function captureContextRecords(snapshot: CaptureSnapshotDto, subjectId: string | null) {
-  return (snapshot.context ?? []).filter(
+  return snapshot.context.filter(
     (record) => record.subject_id === null || record.subject_id === subjectId,
   )
 }

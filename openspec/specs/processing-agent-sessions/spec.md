@@ -2257,6 +2257,28 @@ On a lot whose Part has a spec, MPN and manufacturer questions SHALL be answered
 - **WHEN** the operator chooses 1N4148WS in the question
 - **THEN** Review's identity confirmation opens prefilled with 1N4148WS and its manufacturer, and nothing changes until the operator confirms
 
+### Requirement: An identity answer never picks between like-named manufacturers
+
+An identity answer SHALL carry the manufacturer name the operator gave, or say they chose the company itself. Under the batch's lock, the server SHALL find the companies the batch has read with that name in any case. With several, it SHALL refuse the answer and name each, and the form SHALL offer them. With one, an answer that doesn't give it SHALL be refused as made on an older batch, as SHALL one giving a company when none has the name.
+
+#### Scenario: Another session reads a like-named company
+
+- **GIVEN** an open answer naming "Lite-On", which one company the page knows of has
+- **WHEN** a session reads another company, "LITE-ON", into the batch and the operator confirms
+- **THEN** nothing is saved, the refusal names both companies with their IDs, and the form keeps the answer and asks which one it is
+
+#### Scenario: The operator chooses one
+
+- **GIVEN** that refused answer
+- **WHEN** the operator chooses "LITE-ON" and confirms
+- **THEN** the lot's Part has that company as its manufacturer
+
+#### Scenario: A company read since the page loaded the batch
+
+- **GIVEN** an answer naming a manufacturer the page's batch lacks
+- **WHEN** a session has read that company, and no other of its name, before the operator confirms
+- **THEN** the answer is planned again on the current batch and uses that company, not a new one
+
 ### Requirement: A stale field answer is refused
 
 An answer to a field question, including an identity answer through Review's confirmation, SHALL echo the `basis` of the question it was shown, and SHALL be refused, with the current question shown, if the basis worked out now differs or the field is no longer asked. A typed quantity SHALL be accepted when Review's quantity edit would accept it, decimals included, and refused as invalid otherwise.
@@ -2504,6 +2526,50 @@ Every surface that says how a session continues SHALL render only the continuati
 - **WHEN** a lot's page or drawer is shown
 - **THEN** its message box says only that the session isn't reading this lot's messages, and its advice says no lot can take a message until Match clears one, naming no lot to send from
 
+### Requirement: A brief database failure doesn't end a turn or stop the worker
+
+A host inbox read, or a step of the session worker's loop that doesn't handle its own failures, that fails with a database timeout, a lost connection or a conflict SHALL be tried again at its next poll or pass, and SHALL count as failed only once such failures have come five in a row over at least a minute. Any other failure SHALL count at once. A failed step SHALL NOT hold up the pass's other steps. A read tried again SHALL neither lose an item nor give one twice, also when the connection was lost after its commit. Losing the supervisor lock SHALL stop the worker at once. A worker that fails once it is ready SHALL stop with `session_agent_failed`, unless the failure has a code of its own, and never with `session_agent_startup_refused`.
+
+#### Scenario: One slow inbox read
+
+- **GIVEN** a running turn whose inbox read runs past the database's statement timeout
+- **WHEN** the next poll reads the inbox
+- **THEN** the turn is still running, and is given any item waiting there
+
+#### Scenario: A commit whose answer is lost
+
+- **GIVEN** a running turn whose inbox read commits and then loses its connection before the answer comes
+- **WHEN** the next poll reads the inbox
+- **THEN** that read's item is still waiting, and the turn is given it once, in its place by the usual order, unless it was acknowledged, withdrawn or held meanwhile
+
+#### Scenario: A worker step times out
+
+- **GIVEN** a session worker with turns running
+- **WHEN** a step of its loop can't get a database connection in time
+- **THEN** the worker keeps its turns running and tries the step again on its next pass
+
+#### Scenario: Failures last
+
+- **GIVEN** a dispatch or wake step of the worker's loop that has timed out on every pass, at least four times and for over a minute
+- **WHEN** it times out again
+- **THEN** the worker stops with `session_agent_failed`
+
+### Requirement: A cancelled turn stops even when the database can't be read
+
+A running turn SHALL stop once its attempt is read as no longer running. A state read that fails with a database timeout, a lost connection or a conflict, or that has no answer within 10 seconds, SHALL be tried again, and SHALL stop the turn only once such failures have come five in a row over at least a minute. Any other failure SHALL stop the turn at once. A cancelled turn SHALL be told to stop within 91 seconds of its cancel, and from the cancel on SHALL have no inbox item read for it, publish nothing and acknowledge nothing. An item already read when the cancel commits MAY still reach the CLI, and stays unacknowledged. A turn stopped because its state couldn't be read SHALL log the error and settle as a cancelled one would, and where that is as `agent_cancelled`, the failure SHALL have a cause. A turn that completes anyway, an unconfirmed worker, a deadline and a worker stop SHALL settle as before.
+
+#### Scenario: One slow state read
+
+- **GIVEN** a running turn whose state read runs past the database's statement timeout
+- **WHEN** the next read finds the attempt running
+- **THEN** the turn is still running
+
+#### Scenario: Cancelled while the state can't be read
+
+- **GIVEN** a running turn whose state reads all time out
+- **WHEN** the operator cancels it, and its next inbox read or tool call reaches the database
+- **THEN** it is given nothing, its tool call is refused, and it settles as cancelled
+
 ### Requirement: A delivery failure doesn't replace an earlier result
 
 A turn's failure SHALL be the first recorded by the provider's output, the CLI process or the delivery. A failed host inbox read SHALL NOT count after a success. For Claude, a success SHALL NOT end the checks on later output and exit, and a refused write SHALL be `agent_delivery_failed` unless it waits for the CLI's exit, also when it is refused after delivery has stopped. Codex SHALL keep its teardown after a success. Cancellation, deadlines and worker stops SHALL settle as before.
@@ -2734,9 +2800,9 @@ A turn whose VM worker is gone SHALL count only when a named cause other than a 
 - **WHEN** its attempt is cancelled and the turn then crashes
 - **THEN** the session settles as `cancelled`
 
-### Requirement: Research looks categories up in InvenTree
+### Requirement: Research looks the catalogue up in InvenTree
 
-`read_vocabulary` with kind `category` and a search SHALL also search the configured InvenTree's categories, and return each match's ID, name and path, whether it holds only subcategories, and its citable reference when the batch already holds it. With a category's ID, it SHALL read that category into the batch, unless the batch holds it, and return its entry with the reference to cite.
+`read_vocabulary` with a search and the kind category, company or parameter template SHALL also search the configured InvenTree for that kind. With a kind and a record's ID, it SHALL read that record from InvenTree and return its entry with the reference to cite, saving it unless the batch holds it as InvenTree has it now. When InvenTree can't be read or no lookups are left, it SHALL give no reference, and say how to list what the batch holds.
 
 #### Scenario: An existing category in a new batch
 
@@ -2744,11 +2810,47 @@ A turn whose VM worker is gone SHALL count only when a named cause other than a 
 - **WHEN** Research searches categories for "diode", asks for that category by its ID and proposes it
 - **THEN** the search returns it with its path and no reference, the second call returns a reference, and the proposal is accepted as an existing category
 
+#### Scenario: A template linked to the chosen category
+
+- **GIVEN** InvenTree linking the template "Terminal Count" to the category "Memory"
+- **WHEN** Research lists the links of "Memory" and asks for that one by ID
+- **THEN** the template and its link are both read into the batch, and a parameter that cites both is accepted
+
+#### Scenario: A template not linked to the category
+
+- **GIVEN** InvenTree holding the template "Access Time", which "Memory" doesn't link
+- **WHEN** Research searches templates for "access" and asks for it by ID
+- **THEN** its reference is returned, and a proposal whose parameter cites it without a link is accepted
+
+#### Scenario: A template linked to a category above
+
+- **GIVEN** InvenTree linking "Mounting Type" to "Semiconductors", the category above "Memory"
+- **WHEN** Research lists the links of "Memory"
+- **THEN** the link is listed as inherited, with no link reference to cite
+
+#### Scenario: A template no Part can use
+
+- **GIVEN** InvenTree has the template "Access Mode" disabled
+- **WHEN** Research searches for it and asks for it by ID
+- **THEN** the search says it can't be used, the read is refused, and nothing is read into the batch
+
+#### Scenario: An unusable template already in the batch
+
+- **GIVEN** a disabled template that the operator read into the batch
+- **WHEN** Research reads its brief or searches for it
+- **THEN** no citable reference to it is given, and the search says it can't be used
+
+#### Scenario: A category InvenTree no longer has
+
+- **GIVEN** a category the batch holds, deleted from InvenTree since
+- **WHEN** Research lists its links
+- **THEN** the answer says InvenTree has no such category, and lists no other category's links
+
 #### Scenario: Asked for twice
 
 - **GIVEN** a category the batch already holds from the current InvenTree
 - **WHEN** Research asks for it by ID
-- **THEN** the held entry is returned with no InvenTree read and no second observation
+- **THEN** the held entry is returned, with no second observation
 
 #### Scenario: A category that holds only subcategories
 
@@ -2768,9 +2870,9 @@ A turn whose VM worker is gone SHALL count only when a named cause other than a 
 - **WHEN** it calls `read_vocabulary`
 - **THEN** it is refused as today, and no lookup is made
 
-### Requirement: Category lookups are read-only and bounded
+### Requirement: Catalogue lookups are read-only and bounded
 
-A lookup SHALL go through the intake server, never from an agent to InvenTree, and SHALL only read. It SHALL be bounded in results and time, and each session attempt in number of lookups. Research SHALL leave room for the operator within the batch's observation limit. No database transaction or lock SHALL be held while a lookup waits.
+A lookup SHALL go through the intake server, never from an agent to InvenTree, and SHALL only read. It SHALL be bounded in results and time, and each session attempt in number of lookups of all kinds together. Research SHALL leave room for the operator within the batch's observation limit, and SHALL stop adding templates and links before it stops adding categories and companies. No database transaction or lock SHALL be held while a lookup waits.
 
 #### Scenario: Too many matches
 
@@ -2784,15 +2886,21 @@ A lookup SHALL go through the intake server, never from an agent to InvenTree, a
 - **WHEN** Research asks for a category the batch doesn't hold
 - **THEN** the call is refused as capacity reached, says what to do instead, and the operator can still read a record into the batch
 
+#### Scenario: Many parameters
+
+- **GIVEN** a batch in which Research has read as many templates and links as it may
+- **WHEN** it asks for another link, then for a company the batch doesn't hold
+- **THEN** the link is refused as capacity reached, and the company is read
+
 #### Scenario: Too many lookups
 
 - **GIVEN** a session attempt that has made its allowed lookups
 - **WHEN** it searches again
-- **THEN** no InvenTree read is made, the batch's own categories are returned, and the result says InvenTree wasn't searched
+- **THEN** no InvenTree read is made, the batch's own records are returned, and the result says InvenTree wasn't searched
 
-### Requirement: Research searches before proposing a new category
+### Requirement: Research searches before proposing a new record
 
-Research's instructions SHALL say to search InvenTree for a category, under the name it would give a new one, before proposing it as new.
+Research's instructions SHALL say to search InvenTree for a category, company or parameter template before proposing it as new. For a company that may be the same as one InvenTree has, they SHALL say to leave the choice to the operator.
 
 #### Scenario: Instructions of each profile
 
@@ -2802,13 +2910,31 @@ Research's instructions SHALL say to search InvenTree for a category, under the 
 
 ### Requirement: Research carries on without InvenTree
 
-When InvenTree can't be reached, doesn't answer in time or gives an unusable answer, a category search SHALL return the batch's own categories and say InvenTree wasn't searched. The session SHALL NOT wait for InvenTree to return. A proposal for a new category SHALL be accepted whether or not InvenTree was searched.
+When InvenTree can't be reached, doesn't answer in time or gives an unusable answer, a search SHALL return the batch's own records of that kind and say InvenTree wasn't searched, and a read by ID SHALL say it isn't known whether InvenTree has it. Neither SHALL say that InvenTree has no such record. The session SHALL NOT wait for InvenTree to return. A proposal for a new record SHALL be accepted whether or not InvenTree was searched.
 
 #### Scenario: InvenTree unreachable
 
 - **GIVEN** InvenTree is unreachable
 - **WHEN** Research searches for "diode" and then proposes "Diodes" as a new category
 - **THEN** the search answers within its bound, saying InvenTree wasn't searched, and the proposal is accepted
+
+#### Scenario: Another session reads the record meanwhile
+
+- **GIVEN** a read by ID that InvenTree doesn't answer in time, while another session reads the same company into the batch
+- **WHEN** the first read ends
+- **THEN** its answer says it isn't known whether InvenTree has the company, and how to list the companies the batch holds
+
+#### Scenario: A match that can't be read
+
+- **GIVEN** a search that listed a company, in a session that then can't read it into the batch
+- **WHEN** the read fails, the batch is full or the session has no lookups left
+- **THEN** the refusal says to name the listed company in the proposal's reason
+
+#### Scenario: Something else answers for InvenTree
+
+- **GIVEN** a proxy that answers a company's address with its own 404 page
+- **WHEN** Research asks for that company by ID
+- **THEN** the answer says it isn't known whether InvenTree has the company
 
 #### Scenario: The answer comes too late
 
@@ -2928,7 +3054,7 @@ An `override` notice SHALL be sent once for each session, lot, field and pair of
 
 ### Requirement: Override and value notices wait for a quiet period before waking a session
 
-An idle session SHALL be woken by `override` and `value` notices, which include every part of them and the stale outputs they name, only once the newest of them on any lot it holds was written a minute ago, or the oldest five minutes ago. A turn ending with only such notices pending SHALL NOT queue the session sooner. Any other pending item SHALL wake it as before and deliver them with it. A running session SHALL receive them during its turn, and its tool results SHALL count them as pending.
+An idle session SHALL be woken by `override` and `value` notices, which include every part of them and the stale outputs they name, only once the newest of them on any lot it holds was written a minute ago, or the oldest five minutes ago. A turn ending with only such notices pending SHALL NOT queue the session sooner. Any other pending item SHALL wake it as before and deliver them with it, except an item the lead gets as context only, such as a dropped amendment, which SHALL wait for its next turn. A running session SHALL receive them during its turn, and its tool results SHALL count them as pending.
 
 #### Scenario: Several edits in Review
 
@@ -2980,7 +3106,13 @@ An idle session SHALL be woken by `override` and `value` notices, which include 
 
 ### Requirement: A steered item is acknowledged only once the agent could see it
 
-An inbox item steered into a running turn SHALL count as acknowledged only once the agent could see it: the provider showed it to the model in that turn, or a later tool call or `read_inbox` in that turn followed it. An item the provider accepted but never showed SHALL stay pending and be given again.
+An inbox item steered into a running turn SHALL count as acknowledged only once the agent could see it: the provider showed it to the model in that turn, or a later tool call or `read_inbox` in that turn followed it. An item the provider accepted but never showed SHALL stay pending and be given again. A finished turn SHALL acknowledge each inbox only up to its first item that doesn't count, passing over any the session acknowledged itself. That item and those after it SHALL stay pending and be given again.
+
+#### Scenario: A refused item before an accepted one
+
+- **GIVEN** a running turn whose provider refused one steered item, then accepted a later one from the same inbox
+- **WHEN** the turn finishes without the session having read the inbox itself
+- **THEN** neither is acknowledged, and the next turn is given both, in order
 
 #### Scenario: An override steered mid-turn
 
@@ -3087,3 +3219,73 @@ A `/7` Research brief SHALL give, for each of its lots, the quantity, packaging,
 - **GIVEN** Examine's facts citing lot A's observation set, which held an observation on photo P
 - **WHEN** the operator removes P
 - **THEN** the brief gives none of the values, facts and identity read from that set until Examine publishes them again
+
+### Requirement: Sessions that may propose the next identity are told of a dropped amendment
+
+When a stale amendment no longer counts towards a lot's identity, the lot's Research session and the batch's Examine lead SHALL each be told once, naming the amendment, the fields it gave and why it went stale. The item SHALL NOT wake the lead by itself; the lead gets it in its next turn. When the identity the amendment was merged into is itself replaced before Match has dropped it, by a new one from Examine or a correction by the operator, no drop is told.
+
+#### Scenario: The operator answers a question an amendment relied on
+
+- **GIVEN** a lot whose Research amendment gave the MPN 1N4148W-7-F, and an idle Examine lead
+- **WHEN** the operator answers a question that the amendment relied on and Examine's work didn't, which makes the amendment stale
+- **THEN** Research is woken and told that the MPN was dropped and why, and its brief gives 1N4148W-7-F as context only
+- **AND** the lead stays idle, and is told the same in its next turn.
+
+### Requirement: Briefs list dropped amendments as context only
+
+The briefs of the lot's Research and of the Examine lead SHALL list a dropped amendment with what it said, marked as context only, including for a Research session that starts after the drop, and after the identity it was merged into is replaced. A proposal citing it SHALL be refused.
+
+#### Scenario: Citing a dropped amendment
+
+- **GIVEN** a Research session whose brief lists a dropped amendment
+- **WHEN** it publishes a new amendment that cites the dropped one
+- **THEN** the new one is refused as stale.
+
+#### Scenario: The lot has no Research session at the drop
+
+- **GIVEN** a lot whose Research finished and whose session is over, and whose amendment gave the MPN 1N4148W-7-F
+- **WHEN** the amendment is dropped, and Match later starts the lot's Research again, for the same identity or a new one
+- **THEN** no session is started for the drop alone
+- **AND** the new session's brief lists the amendment with 1N4148W-7-F and why it went stale, and its inbox still has the unread notice, before it can publish.
+
+### Requirement: What a dropped amendment said is given only while its evidence is there
+
+When evidence that a dropped amendment, or an output it relies on, rests on has been deleted, before or after the drop, the brief SHALL name its fields and why it went stale without what it said. The same SHALL apply when the server can't fully check whether such evidence was deleted. Either way the brief SHALL say that what it said was left out, and which of the two is the reason.
+
+#### Scenario: Evidence deleted
+
+- **GIVEN** a lot whose Research amendment gave the MPN 1N4148W-7-F and its manufacturer from a photo
+- **WHEN** the operator deletes the photo
+- **THEN** both are told that the MPN and manufacturer were dropped because their evidence was deleted, and neither the item nor the brief's dropped amendment gives 1N4148W-7-F.
+
+### Requirement: A lookup cites a record only as InvenTree has it now
+
+A search or listing that InvenTree answered, and a read by ID, SHALL give the reference of a record the batch holds only when that read agrees with what InvenTree says of the record now. This SHALL cover the results and the batch's own list beside them, which leaves out any record InvenTree didn't list. A search InvenTree didn't answer lists the batch's records as last read.
+
+#### Scenario: A record its old name no longer finds
+
+- **GIVEN** a batch holding the template "Access Time", since renamed "Latency" or deleted in InvenTree
+- **WHEN** Research searches for "access time"
+- **THEN** InvenTree lists nothing and no reference to the earlier read is given
+
+#### Scenario: A record changed since the batch read it
+
+- **GIVEN** a batch holding the template "Access Time", disabled or renamed in InvenTree since
+- **WHEN** Research searches for it
+- **THEN** the match shows how it is now, no reference to the earlier read is given, and asking for it by ID reads it again or refuses it
+
+### Requirement: A catalogue search lists its matches
+
+A catalogue search SHALL return each match's ID and name, and its citable reference when the batch already holds it. A category SHALL also have its path and whether it holds only subcategories, a template its units and whether a Part can't use it, and a company whether it isn't set up as a manufacturer. The search SHALL list the matches within its limit and never choose between them.
+
+#### Scenario: A maker under a fuller name
+
+- **GIVEN** a new batch, and InvenTree holding "National Semiconductor" and "National Instruments"
+- **WHEN** Research searches companies for "National Semiconductor Corporation"
+- **THEN** both are listed, neither is marked as the match, and nothing is read into the batch until Research asks for one by ID
+
+#### Scenario: A company that isn't a manufacturer
+
+- **GIVEN** InvenTree holding "Rockby Electronics" as a supplier only
+- **WHEN** Research searches companies for "rockby"
+- **THEN** it is listed as not set up as a manufacturer

@@ -1,11 +1,26 @@
 import { act, cleanup, fireEvent } from '@testing-library/react'
 import { executedTuples, runs } from '@invimport/test-kit'
 import { afterEach, expect, test } from 'vitest'
-import type { BatchRecordDto, CaptureSnapshotDto, FieldQuestionDto } from '@invimport/contracts'
+import {
+  editedManufacturer,
+  isDraftReference,
+  manufacturersNamed,
+  type BatchRecordDto,
+  type CaptureSnapshotDto,
+  type CatalogueDraftDto,
+  type FieldQuestionDto,
+} from '@invimport/contracts'
+import { nextCapture } from '@invimport/contracts/testing'
 import type { CaptureEdit, Replan } from '#/capture/types'
 import { forgetSent } from '#/records/sent-answers'
 import { deferred } from '#/test/deferred'
-import { IDENTITY_IDS, identityBatch, identityId, identityRef } from '#/test/identity-batch'
+import {
+  IDENTITY_IDS,
+  identityBatch,
+  identityId,
+  identityRef,
+  identitySpec,
+} from '#/test/identity-batch'
 import { render } from '#/test/render'
 import { ExamineView } from './ExamineView'
 
@@ -15,17 +30,23 @@ import { ExamineView } from './ExamineView'
  *
  * 1. Until an answer is saved or discarded, its form is on screen with what was typed.
  * 2. Leaving the page is guarded for exactly that long.
+ * 3. A manufacturer whose name several companies have is saved only as the one the operator chose.
  *
  * What the batch around it does here is what `Batch.tsx` does: a save that is accepted reloads
  * Processing, before or after the form hears of it; a refused one does not; and Processing is
  * never reloaded for news from elsewhere while something is unsaved (`retrySavedValues`). The
  * server refuses an identity whose question closed or changed since (`checkFieldBasis`, called in
- * intake-server `capture.service.ts`), so only a save it could accept is accepted here. Agents'
- * publishes move the batch's revision on while the page keeps the one it opened with; the server
- * refuses a save naming an older one (`lockCaptureForEdit`), and `Batch.tsx` has it planned again.
+ * intake-server `capture.service.ts`), and one whose manufacturer isn't the only one its name could
+ * be (`checkNamedManufacturer`, there too), so only a save it could accept is accepted here. A
+ * company a session reads joins the server's batch with an event and no new revision (`observe`,
+ * there too), and `Batch.tsx` takes what was read since once an answer needs a choice
+ * (`takeObservations`). Agents' publishes move the batch's revision on while the page keeps the one
+ * it opened with; the server refuses a save naming an older one (`lockCaptureForEdit`), and
+ * `Batch.tsx` has it planned again.
  */
 
 const lotId = IDENTITY_IDS.lot
+type Part = CaptureSnapshotDto['parts'][number]
 const AGENT = { mpn: 'LTST-C191KRKT', maker: 'Lite-On' }
 
 const generator = (seed: number) => {
@@ -46,6 +67,7 @@ function sixLots(): CaptureSnapshotDto {
     ...batch.lots[0],
     id: identityId(400 + index),
     label: `Lot ${index}`,
+    contribution_key: identityId(450 + index),
   }))
   const lots = [...others, batch.lots[0]].map((lot, index) => ({
     ...lot,
@@ -54,6 +76,11 @@ function sixLots(): CaptureSnapshotDto {
   const evidence_observations = lots.map((lot, index) => ({
     id: identityId(500 + index),
     evidence_version_id: identityId(600),
+    supersedes_observation_id: null,
+    origin: 'agent',
+    agent_session_id: lot.agent_session_id,
+    operator_edited: false,
+    revision: '1',
     page: 1,
     region: {
       kind: 'pixels',
@@ -70,7 +97,7 @@ function sixLots(): CaptureSnapshotDto {
     lot_id: lot.id,
     suggested_lot_ids: [],
   }))
-  return { ...batch, lots, evidence_observations } as unknown as CaptureSnapshotDto
+  return identityBatch(undefined, { lots, evidence_observations })
 }
 
 const FIELDS = ['mpn', 'manufacturer'] as const
@@ -128,14 +155,40 @@ const button = (name: string | RegExp) =>
 const typed = (name: string) =>
   shown<HTMLInputElement>('label input', (item) => item.closest('label')!.textContent === name)
 
+const whichMaker = () =>
+  shown<HTMLInputElement>('input[role=combobox]', (item) =>
+    [...(item.labels ?? [])].some((label) => label.textContent === 'Which manufacturer'),
+  )
+
 const canPress = (name: string | RegExp) => button(name)?.disabled === false
+
+const sentMpn = (change: Parameters<CaptureEdit>[0]) =>
+  change.kind === 'start_part' ? change.spec?.manufacturer?.mpn : undefined
+
+/** The batch once `start_part` has started the lot's Part with the identity. */
+const withIdentity = (batch: CaptureSnapshotDto, manufacturer: object) =>
+  nextCapture(batch, { events: 1, batch: 1, lots: { [lotId]: 1 } }, (read) => {
+    const choice = { mode: 'create', spec: identitySpec(manufacturer) } as Part['choice']
+    return {
+      ...read,
+      parts: [{ id: IDENTITY_IDS.part, label: 'Red LED', revision: '1', choice }],
+      lots: read.lots.map((lot) =>
+        lot.id === lotId
+          ? { ...lot, part_subject_id: IDENTITY_IDS.part, operator_edited: true }
+          : lot,
+      ),
+    }
+  })
 
 const LIKELY = new Set([
   'type an MPN',
   'type a manufacturer',
+  'choose a manufacturer',
+  'a session reads a company',
   'send',
   'plan it again',
   'accept',
+  'name the companies',
   'refuse',
   'load current values',
 ])
@@ -155,6 +208,7 @@ async function run(seed: number, steps: number) {
   let out: {
     change: Parameters<CaptureEdit>[0]
     basis?: string
+    name?: string | null
     revision: string
     replan: Replan
     reply: ReturnType<typeof reply>
@@ -162,6 +216,9 @@ async function run(seed: number, steps: number) {
   // What the operator has given and neither saved nor discarded.
   let answer: typeof AGENT | null = null
   let accepted = 0
+  // The company chosen for the name typed, when several have it.
+  let chosen: string | null = null
+  let choices = 0
   // Sent and refused, so it outlives the form, and may load current values to try again.
   let refused = false
 
@@ -170,13 +227,12 @@ async function run(seed: number, steps: number) {
   }
 
   const checked = (change: Parameters<CaptureEdit>[0], basis?: { lot_id: string }) => {
-    if (change.kind === 'start_part') {
-      expect(change.spec?.manufacturer?.mpn, 'the MPN sent').toBe(answer!.mpn)
-      expect(basis?.lot_id, 'the lot answered').toBe(lotId)
+    if (editedManufacturer(change)) {
+      expect(sentMpn(change), 'the MPN sent').toBe(answer!.mpn)
     } else {
       expect(change.kind).toBe('catalogue_draft')
-      expect(basis, 'a draft answers nothing').toBeUndefined()
     }
+    expect(basis?.lot_id, 'the lot answered').toBe(lotId)
     return change
   }
 
@@ -185,6 +241,7 @@ async function run(seed: number, steps: number) {
     out = {
       change: checked(change, basis),
       basis: basis?.basis,
+      name: basis?.manufacturer_name,
       revision: revision ?? batch.revision,
       replan: replan!,
       reply: reply(),
@@ -192,12 +249,19 @@ async function run(seed: number, steps: number) {
     return out.reply.promise
   }
 
-  const movedOn = (drafts: readonly object[]) =>
-    ({
-      ...server,
-      revision: String(Number(server.revision) + 1),
-      catalogue_drafts: [...(server.catalogue_drafts ?? []), ...drafts],
-    }) as CaptureSnapshotDto
+  const movedOn = (drafts: readonly CatalogueDraftDto[]) =>
+    nextCapture(server, { events: 1, batch: 1 }, (read) => ({
+      ...read,
+      catalogue_drafts: [
+        ...read.catalogue_drafts,
+        ...drafts.map((draft) => ({
+          ...draft,
+          version: read.revision,
+          actor_id: read.actor_id,
+          created_at: '2026-12-01T00:00:00.000Z',
+        })),
+      ],
+    }))
 
   const view = () => (
     <ExamineView
@@ -219,7 +283,25 @@ async function run(seed: number, steps: number) {
   }
 
   const differs = () =>
-    answer !== null && (answer.mpn !== AGENT.mpn || answer.maker !== AGENT.maker)
+    answer !== null && (answer.mpn !== AGENT.mpn || answer.maker !== AGENT.maker || chosen !== null)
+
+  /** What the server makes of the manufacturer sent, by the name it was found from. */
+  // The question is checked first, and one that moved on is refused whatever the name means.
+  const stillAsked = () => asking.fields.length > 0 && out!.basis === asking.basis.repeat(64)
+
+  const makerVerdict = () => {
+    const { change, name } = out!
+    if (typeof name !== 'string') {
+      return 'taken'
+    }
+    const named = manufacturersNamed(server, name)
+    if (named.length > 1) {
+      return 'ambiguous'
+    }
+    const given = editedManufacturer(change)
+    const pk = given && !isDraftReference(given) ? given.pk : undefined
+    return pk === named[0]?.pk ? 'taken' : 'moved on'
+  }
 
   const events: Record<string, { can: () => boolean; act: () => void | Promise<void> }> = {
     'show the rest': {
@@ -234,6 +316,7 @@ async function run(seed: number, steps: number) {
         }
         fireEvent.click(button('Check and answer')!)
         answer = { ...AGENT }
+        chosen = null
       },
     },
     'type an MPN': {
@@ -246,8 +329,19 @@ async function run(seed: number, steps: number) {
     'type a manufacturer': {
       can: () => typed('Manufacturer')?.disabled === false,
       act: () => {
-        answer = { ...answer!, maker: pick([AGENT.maker, 'Kingbright', 'Osram']) }
-        fireEvent.change(typed('Manufacturer')!, { target: { value: answer.maker } })
+        const maker = pick([AGENT.maker, 'Kingbright', 'Osram'])
+        chosen = maker === answer!.maker ? chosen : null
+        answer = { ...answer!, maker }
+        fireEvent.change(typed('Manufacturer')!, { target: { value: maker } })
+      },
+    },
+    'choose a manufacturer': {
+      can: () => whichMaker()?.disabled === false,
+      act: () => {
+        chosen = pick(manufacturersNamed(batch, answer!.maker)).pk
+        choices += 1
+        fireEvent.keyDown(whichMaker()!, { key: 'ArrowDown' })
+        fireEvent.click(shown('[role=option]', (item) => item.textContent.includes(`#${chosen})`))!)
       },
     },
     check: {
@@ -258,25 +352,33 @@ async function run(seed: number, steps: number) {
       can: () => canPress('Confirm identity'),
       act: async () => {
         await act(async () => void fireEvent.click(button('Confirm identity')!))
-        expect(out, 'Confirm sends').not.toBeNull()
+        const asks = manufacturersNamed(batch, answer!.maker).length > 1 && chosen === null
+        expect(out === null, 'Confirm asks which company first').toBe(asks)
       },
     },
     accept: {
       can: () =>
         out !== null &&
         out.revision === server.revision &&
-        (out.basis === undefined ||
-          (asking.fields.length > 0 && out.basis === asking.basis.repeat(64))),
+        stillAsked() &&
+        makerVerdict() === 'taken',
       act: async () => {
         const { change, reply: sent } = out!
         out = null
         const drafts =
           change.kind === 'catalogue_draft' && change.op === 'create' ? change.drafts : []
-        server = movedOn(drafts)
+        const given = editedManufacturer(change)
+        server = given
+          ? withIdentity(server, { company: given, mpn: sentMpn(change)! })
+          : movedOn(drafts)
         batch = server
-        if (!drafts.length) {
+        if (given) {
+          const pks = manufacturersNamed(server, answer!.maker).map(({ pk }) => pk)
+          const pk = isDraftReference(given) ? undefined : given.pk
+          expect(pk, 'the company saved').toBe(pks.length > 1 ? chosen : pks[0])
           // The identity is set, which answers its question.
           answer = null
+          chosen = null
           accepted += 1
           asking = { fields: [], basis: 'z' }
         }
@@ -288,6 +390,22 @@ async function run(seed: number, steps: number) {
         if (!reloadsFirst) {
           reload()
         }
+      },
+    },
+    'name the companies': {
+      can: () =>
+        out !== null &&
+        out.revision === server.revision &&
+        stillAsked() &&
+        makerVerdict() === 'ambiguous',
+      act: async () => {
+        const { reply: sent } = out!
+        out = null
+        batch = { ...batch, observations: server.observations }
+        rerender(view())
+        await act(async () => sent.resolve(false))
+        refused = true
+        expect(whichMaker(), 'the companies to choose from').toBeDefined()
       },
     },
     refuse: {
@@ -302,27 +420,61 @@ async function run(seed: number, steps: number) {
     'an agent publishes': {
       can: () => random() < 0.3,
       act: () => {
-        const known = (server.catalogue_drafts ?? []).length > 0
+        const known = server.catalogue_drafts.length > 0
         const kind = 'manufacturer' as const
         const draft = { draft_id: identityId(700), kind, value: { name: 'Kingbright' } }
         // It may even have drafted the manufacturer the operator is giving.
         server = movedOn(known || random() < 0.7 ? [] : [draft])
       },
     },
-    'plan it again': {
-      can: () => out !== null && out.revision !== server.revision,
+    'a session reads a company': {
+      // Most tellingly while a save is out, before the server checks it.
+      can: () => out !== null || random() < 0.3,
       act: () => {
-        const next = out!.replan(server)!
+        const company = server.observations.find(({ model }) => model === 'company')!
+        const [pk, label] = pick([
+          ['62', 'LITE-ON'],
+          ['63', 'Kingbright'],
+        ])
+        const read = { ...company, id: identityId(800 + Number(pk)), pk, label }
+        if (!server.observations.some(({ id }) => id === read.id)) {
+          server = nextCapture(server, { events: 1 }, (held) => ({
+            ...held,
+            observations: [...held.observations, read],
+          }))
+        }
+      },
+    },
+    'plan it again': {
+      can: () =>
+        out !== null &&
+        (out.revision !== server.revision || (stillAsked() && makerVerdict() === 'moved on')),
+      act: async () => {
+        const next = out!.replan(server)
+        if ('problem' in next) {
+          // Several companies have the name now, which only the operator can settle.
+          expect(manufacturersNamed(server, answer!.maker).length).toBeGreaterThan(1)
+          const { reply: sent } = out!
+          out = null
+          batch = { ...batch, observations: server.observations }
+          rerender(view())
+          await act(async () => sent.resolve(false))
+          refused = true
+          expect(whichMaker(), 'the companies to choose from').toBeDefined()
+          return
+        }
         out = {
           ...out!,
           change: checked(next.change, next.field_basis),
           basis: next.field_basis?.basis,
+          name: next.field_basis?.manufacturer_name,
           revision: server.revision,
         }
       },
     },
     'change the questions': {
-      can: () => true,
+      // A Part with a manufacturer has its identity from the operator, which is never asked again.
+      can: () => server.parts.length === 0,
       act: () => {
         const fields = pick([FIELDS, FIELDS, ['mpn'], ['manufacturer'], []] as const)
         asking = { fields, basis: pick(['a', 'b', 'c']) }
@@ -350,6 +502,7 @@ async function run(seed: number, steps: number) {
       act: () => {
         fireEvent.click(button('Discard my answer')!)
         answer = null
+        chosen = null
       },
     },
     'discard from the batch': {
@@ -360,6 +513,7 @@ async function run(seed: number, steps: number) {
         batch = server
         reload()
         answer = null
+        chosen = null
       },
     },
   }
@@ -383,7 +537,7 @@ async function run(seed: number, steps: number) {
         expect(typed('MPN'), 'no form left over').toBeUndefined()
       }
     }
-    return accepted
+    return { accepted, choices }
   } catch (error) {
     throw new Error(`seed ${seed}: ${log.join(', ')}`, { cause: error })
   } finally {
@@ -398,13 +552,16 @@ test('random sequences of edits, saves, refusals, changed questions and reloads 
   const seeds = runs('frontend/identity-answer')
   const executed = executedTuples('frontend/identity-answer', 'default')
   let accepted = 0
+  let chosen = 0
   try {
     for (let seed = 1; seed <= seeds; seed += 1) {
-      const saved = await run(seed, 40)
+      const { accepted: saved, choices } = await run(seed, 40)
       accepted += saved
+      chosen += choices
       executed.add(seed, saved)
     }
     expect(accepted, 'answers saved').toBeGreaterThan(0)
+    expect(chosen, 'companies chosen').toBeGreaterThan(0)
   } finally {
     executed.report()
   }

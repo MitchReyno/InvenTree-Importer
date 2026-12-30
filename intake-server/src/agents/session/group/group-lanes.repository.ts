@@ -83,6 +83,13 @@ export function selectWithdrawnOnly(client: PoolClient, lineageId: string, reade
   )
 }
 
+export function selectGroupLaneCursor(client: PoolClient, groupId: string) {
+  return client.query<{ acked_seq: string }>(
+    'SELECT acked_seq::text FROM public.processing_group_control_cursor WHERE lineage_id=$1',
+    [groupId],
+  )
+}
+
 export function upsertGroupLaneCursor(client: PoolClient, groupId: string, ackedSeq: string) {
   return client.query(
     `INSERT INTO public.processing_group_control_cursor(lineage_id,acked_seq) VALUES($1,$2)

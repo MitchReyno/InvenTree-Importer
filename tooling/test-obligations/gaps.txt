@@ -145,7 +145,6 @@ intake-server/src/processing/brief/brief-pages.repository.ts integration-test
 intake-server/src/processing/delivery.service.ts integration-test
 intake-server/src/processing/examine-trigger.service.ts integration-test
 intake-server/src/processing/images-review.service.ts integration-test
-intake-server/src/processing/jobs/jobs.repository.ts integration-test
 intake-server/src/processing/jobs/jobs.service.ts integration-test
 intake-server/src/processing/lanes.repository.ts integration-test
 intake-server/src/processing/lot-groups.repository.ts integration-test
@@ -156,7 +155,6 @@ intake-server/src/processing/match/local-reads.repository.ts integration-test
 intake-server/src/processing/match/outcomes.repository.ts integration-test
 intake-server/src/processing/match/questions.repository.ts integration-test
 intake-server/src/processing/match/routes.ts integration-test
-intake-server/src/processing/match/searches.repository.ts integration-test
 intake-server/src/processing/match/stage-work.repository.ts integration-test
 intake-server/src/processing/match/ui-events-channel.ts integration-test
 intake-server/src/processing/messages.repository.ts integration-test
@@ -164,7 +162,6 @@ intake-server/src/processing/processing.service.ts integration-test
 intake-server/src/processing/proposal-staleness.repository.ts integration-test
 intake-server/src/processing/questions/answers.repository.ts integration-test
 intake-server/src/processing/questions/question-details.repository.ts integration-test
-intake-server/src/processing/sessions/session-answers.service.ts integration-test
 intake-server/src/processing/stage-config.repository.ts integration-test
 intake-server/src/records/fills.repository.ts integration-test
 intake-server/src/review/events.service.ts integration-test

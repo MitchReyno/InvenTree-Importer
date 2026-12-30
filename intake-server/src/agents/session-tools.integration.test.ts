@@ -1,8 +1,10 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, expect, test, describe } from 'vitest'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { Client } from '@modelcontextprotocol/client'
 import {
+  contractAjv,
   HISTORY_HEADER,
   type AgentSessionListDto,
   type SessionHistoryDto,
@@ -40,6 +42,12 @@ describe('session-tools', () => {
       pending_inbox: number
       items?: { id: string; seq: string; kind: string }[]
     }
+  }
+
+  /** A validator of a frozen inbox schema, as the oldest tab a receipt is replayed to has it. */
+  function frozenInboxValidator(name: 'inbox-replay-request' | 'inbox-receipt-response') {
+    const file = new URL(`../../../contracts/tests/fixtures/${name}.json`, import.meta.url)
+    return contractAjv().compile(JSON.parse(readFileSync(file, 'utf8')) as object)
   }
 
   async function counts(fixture: Fixture, attemptId: string, jobId: string) {
@@ -560,6 +568,13 @@ describe('session-tools', () => {
       )
       assert.deepEqual(resent.value, sent.value)
       const chatPath = `/batches/${capture.batch.id}/processing/${a.job}/inbox`
+      const pinned = {
+        idempotency_key: randomUUID(),
+        text: 'And the lead spacing.',
+        attempt_id: a.attempt,
+      }
+      const sentPinned = await fixture.http(chatPath, pinned)
+      assert.strictEqual(sentPinned.status, 200, JSON.stringify(sentPinned.value))
       const countInbox = async () =>
         (
           await fixture.db.pool.query<{ count: string }>(
@@ -582,10 +597,35 @@ describe('session-tools', () => {
         { [HISTORY_HEADER]: undefined },
         { ...clientLevel, [HISTORY_HEADER]: undefined },
       ]
+      const oldTabSends = frozenInboxValidator('inbox-replay-request')
+      const oldTabReads = frozenInboxValidator('inbox-receipt-response')
+      const committed = [
+        { body: chat, receipt: sent.value },
+        { body: pinned, receipt: sentPinned.value },
+      ]
+      const { attempt_id: _attempt, ...unpinned } = pinned
+      const uncommitted = [
+        unpinned,
+        { ...pinned, attempt_id: randomUUID() },
+        { ...pinned, idempotency_key: randomUUID() },
+        { ...pinned, text: 'Changed text.' },
+      ]
+      for (const oldLevel of [...withoutHistoryLevels, ...outdatedLevels]) {
+        for (const { body, receipt } of committed) {
+          assert.isTrue(oldTabSends(body), JSON.stringify(oldTabSends.errors))
+          const replayed = await fixture.http(chatPath, body, undefined, oldLevel)
+          assert.strictEqual(replayed.status, 200, JSON.stringify(replayed.value))
+          assert.deepEqual(replayed.value, receipt)
+          assert.isTrue(oldTabReads(replayed.value), JSON.stringify(oldTabReads.errors))
+        }
+        // A message that differs in its session, key or text alone is not the one committed.
+        for (const body of uncommitted) {
+          const refused = await fixture.http(chatPath, body, undefined, oldLevel)
+          assert.strictEqual(refused.status, 409)
+          assert.strictEqual((refused.value as { code: string }).code, 'update_required')
+        }
+      }
       for (const oldLevel of withoutHistoryLevels) {
-        const replayed = await fixture.http(chatPath, chat, undefined, oldLevel)
-        assert.strictEqual(replayed.status, 200, JSON.stringify(replayed.value))
-        assert.deepEqual(replayed.value, sent.value)
         const freshOld = await fixture.http(
           chatPath,
           { idempotency_key: randomUUID(), text: 'Sent without history header.' },
@@ -651,7 +691,7 @@ describe('session-tools', () => {
       assert.strictEqual(wrongOutdated.status, 409)
       assert.strictEqual((wrongOutdated.value as { code: string }).code, 'update_required')
       assert.strictEqual(await countInbox(), inboxBefore)
-      assert.strictEqual(await countInbox(), '2')
+      assert.strictEqual(await countInbox(), '3')
       assert.strictEqual(await countEvents(), eventsBefore)
     })
   })

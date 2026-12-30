@@ -1,16 +1,4 @@
-/**
- * Text as InvenTree 1.5.0 stores it (`CleanMixin.clean_string`, InvenTree/mixins.py): trimmed,
- * without control characters or direction marks. Only notes keep line breaks. A tab becomes
- * spaces, as the server would join the words around it. A no-break space becomes a plain one, and
- * lines lose their trailing spaces, which Markdown reads as a tag: the server refuses both.
- */
-export function storedText(text: string, multiline = false) {
-  const cleaned = text
-    .replaceAll('\t', multiline ? '    ' : ' ')
-    .replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e]/gu, '')
-    .replaceAll('\u00a0', ' ')
-  return (multiline ? cleaned.replace(/(?<! ) +\n/g, '\n') : cleaned.replaceAll('\n', '')).trim()
-}
+export { storedText } from '@invimport/contracts'
 
 /** The entities HTML reads without a semicolon, wherever they start: `series&parallel` holds `&para`. */
 const BARE_ENTITIES = `
@@ -29,7 +17,7 @@ const BARE_ENTITIES = `
 const BARE_ENTITY = new RegExp(`&(${BARE_ENTITIES.join('|')})`)
 
 /**
- * Whether InvenTree 1.5.0 would take the text for HTML and refuse it (`strip_html_tags`,
+ * Whether InvenTree 1.7.8 would take the text for HTML and refuse it (`strip_html_tags`,
  * InvenTree/helpers.py): `<` straight before a letter, `/`, `!` or `?`, or an entity. Any
  * `&name;` counts, known or not.
  */

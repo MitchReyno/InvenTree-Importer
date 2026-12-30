@@ -196,7 +196,7 @@ export function BulkEditPanel({
             <Select {...register('quantityMode')}>
               <option value="keep">Keep each lot's value</option>
               <option value="set">Set exact quantity</option>
-              <option value="inherit">Use batch default</option>
+              <option value="inherit">Not given</option>
               <option value="unknown">Explicitly unknown</option>
               <option value="clear">Explicitly cleared</option>
               <option value="unset">Not selected</option>

@@ -1,3 +1,4 @@
+import { EMPTY_CAPTURE } from '@invimport/contracts/testing'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { assert, describe, test } from 'vitest'
 import {
@@ -29,7 +30,8 @@ function record(id: string, subjectId: string | null, tags: unknown = { mode: 'u
   }
 }
 
-const snapshot = (fields: object) => ({ id: BATCH, ...fields }) as unknown as CaptureSnapshotDto
+const snapshot = (fields: object) =>
+  ({ ...EMPTY_CAPTURE, id: BATCH, ...fields }) as unknown as CaptureSnapshotDto
 
 describe('context-input', () => {
   test("a subject's context is its own and the batch's, never another subject's", () => {

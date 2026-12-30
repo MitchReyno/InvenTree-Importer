@@ -45,14 +45,15 @@ import { selectionRevoked } from '#/execution/cancellation.service.ts'
 import { usesLocationDraft } from './model.ts'
 import { partSpecReferences } from '#/capture/part-spec.ts'
 import type { CaptureObservationDto, InventoryMappingDto } from '@invimport/contracts'
-import { catalogueFor, partCategoryPk } from './catalogue-bindings.service.ts'
+import { draftsOfParts, partCategoryPk } from './catalogue-bindings.service.ts'
 import {
   catalogueDetailReads,
   madeCatalogueReads,
+  type MadeBinding,
   madeReceipt,
   requireCatalogueReads,
 } from './catalogue-reads.service.ts'
-import type { CatalogueBinding } from '#/execution/effects/catalogue-plan.ts'
+import { requireParameterValueReads } from './parameter-value-reads.service.ts'
 import { decodeExecutablePlan } from '#/execution/media-plan.ts'
 import { requirePreparationMedia } from './media/media-preparation.service.ts'
 import { evidencePreview } from './media/media-preview.ts'
@@ -307,12 +308,14 @@ export async function retainedPreparation(
       label: string
       mapping?: InventoryMappingDto
       partIdentity?: { category_id: string; tags?: string[] }
-      made?: CatalogueBinding
+      made?: MadeBinding
     }
   >()
   const catalogue = isEffectsPlan(plan) ? (plan.catalogue ?? []) : []
   // The lot's own validation reads a manufacturer only a change names.
-  const partDrafts = isEffectsPlan(plan) ? catalogueFor(catalogue, plan.parts) : []
+  const partDrafts = isEffectsPlan(plan)
+    ? draftsOfParts(catalogue, plan.companies ?? [], plan.parts)
+    : []
   for (const read of madeCatalogueReads(partDrafts)) {
     expectedReads.set(`${read.model}:${read.pk}`, { ...read, outcome: 'found', label: '' })
   }
@@ -435,6 +438,12 @@ export async function retainedPreparation(
       client,
       { batchId: row.batch_id, commandId: row.prepare_command_id },
       catalogue,
+      plan.companies ?? [],
+    )
+    await requireParameterValueReads(
+      client,
+      { batchId: row.batch_id, commandId: row.prepare_command_id },
+      plan.parts,
     )
   }
   if (

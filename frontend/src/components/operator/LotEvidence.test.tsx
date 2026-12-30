@@ -1,3 +1,4 @@
+import { OPERATOR_LOT, EMPTY_CAPTURE } from '@invimport/contracts/testing'
 import { screen } from '@testing-library/react'
 import { expect, test, vi } from 'vitest'
 import type { CaptureSnapshotDto, ProcessingSnapshotDto } from '@invimport/contracts'
@@ -7,6 +8,7 @@ import { batchCommands } from '#/test/batch-commands'
 import { BatchCommandsProvider } from '#/context'
 
 const lot = {
+  ...OPERATOR_LOT,
   id: '30000000-0000-4000-8000-000000000003',
   label: 'Opened reel',
   revision: '1',
@@ -16,13 +18,14 @@ const lot = {
   location: { mode: 'inherit' as const },
 }
 const batch = {
+  ...EMPTY_CAPTURE,
   id: '10000000-0000-4000-8000-000000000001',
   revision: '7',
   lots: [lot],
   parts: [],
   notes: [],
   observations: [],
-  defaults: { quantity: { mode: 'unset' }, location: { mode: 'unset' } },
+  defaults: { location: { mode: 'unset' } },
 } as unknown as CaptureSnapshotDto
 const source = {
   kind: 'note',

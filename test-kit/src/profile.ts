@@ -5,7 +5,8 @@ export type Profile = (typeof PROFILES)[number]
 
 /**
  * Each harness's count in the `ci` profile: what it ran before profiles existed, or more where a
- * new case needs seeds that reach it. Pinned, not derived, so CI keeps today's corpus. The name is
+ * new case needs seeds that reach it, or fewer where broken rules were still caught well within it.
+ * Pinned, not derived, so CI keeps today's corpus. The name is
  * `<package>/<harness>`; the unit is the count the harness scales (seeds, steps or cases), and
  * everything else about a run is fixed.
  */
@@ -25,21 +26,27 @@ export const CI_COUNTS = {
   'intake/raw-output-storage': 1,
   'intake/raw-output-connection': 3,
   'intake/match-sweep-schedule': 400,
+  'intake/match-identity': 160,
   'intake/facts-identity': 4,
   'intake/field-outcomes': 4,
   'intake/value-notices': 4,
   'intake/check-list-sequence': 12,
-  'intake/category-lookup': 6,
+  'intake/catalogue-lookup': 6,
   'intake/sign-in-refresh': 60,
   'intake/access-checks': 60,
   'intake/claude-turns': 400,
   'intake/dispatch-wait': 10,
+  'intake/brief-database-failures': 100,
+  'intake/brief-inbox-reads': 30,
+  'intake/attempt-watch': 60,
   'intake/lot-claim': 4,
   'intake/chat-handover': 6,
   'intake/examine-lead-evidence': 4,
   'intake/header-questions': 2,
   'intake/record-files-pass': 8,
   'intake/released-rounds': 2,
+  'intake/stale-amendments': 4,
+  'intake/dropped-finished-work': 4,
   'test-kit/cleanup-scope': 300,
   'contracts/sources-summary': 300,
   'contracts/confirmed-origins': 200,

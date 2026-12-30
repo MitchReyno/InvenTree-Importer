@@ -22,7 +22,12 @@ import { dateCodeFigures, packetLabelFigures, wornSuffixFigures } from './questi
 import { sessionList, sessionRow, withDisplay } from '#/test/agent-sessions'
 import { heyyySessions } from '#/components/agents/fixtures/heyyy'
 import { modelCatalog } from '#/test/model-catalog'
-import { continuationFor } from '@invimport/contracts/testing'
+import {
+  AGENT_LOT,
+  continuationFor,
+  EMPTY_CAPTURE,
+  OPERATOR_LOT,
+} from '@invimport/contracts/testing'
 import { ProcessingWorkspace } from '#/components/processing/ProcessingWorkspace'
 import { Main, PageContent } from '#/components/AppLayout'
 import { useInstructionDelivery } from '#/processing/instruction-delivery'
@@ -142,6 +147,7 @@ const examinedProposals = [
 const names = ['10 kΩ resistor 0603 — packet A', 'ATmega328P microcontroller', 'LM358 op-amp tube']
 
 const batch = {
+  ...EMPTY_CAPTURE,
   id: batchId,
   source_id: '20000000-0000-4000-8000-000000000002',
   actor_id: scope.actorId,
@@ -150,18 +156,18 @@ const batch = {
   revision: '7',
   archived: false,
   updated_at: '2026-11-06T09:00:00Z',
-  defaults: { quantity: { mode: 'unknown' }, location: { mode: 'unset' } },
+  defaults: { location: { mode: 'unset' } },
   parts: [],
   lots: names.map((label, index) => ({
     id: lot(index + 1),
     label,
     ...(examined && index === 0
       ? {
-          origin: 'agent',
+          ...AGENT_LOT,
           evidence_observation_ids: [labelReading, countReading],
           observation_set_version: '1',
         }
-      : {}),
+      : OPERATOR_LOT),
     revision: '1',
     contribution_key: id(80 + index),
     part_subject_id: null,

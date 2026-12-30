@@ -33,8 +33,8 @@ interface Row {
   value: unknown
 }
 
-/** The batch's stock details from its latest selections; undefined when it has none. */
-export function stockDetailsFrom(rows: readonly Row[]): CaptureStockDetailsDto | undefined {
+/** The batch's stock details from its latest selections. */
+export function stockDetailsFrom(rows: readonly Row[]): CaptureStockDetailsDto {
   const defaults: Record<string, unknown> = {}
   const lots = new Map<string, Record<string, unknown>>()
   for (const row of rows) {
@@ -49,9 +49,6 @@ export function stockDetailsFrom(rows: readonly Row[]): CaptureStockDetailsDto |
     const lot = lots.get(row.subject_id) ?? { lot_id: row.subject_id }
     lot[field] = row.value
     lots.set(row.subject_id, lot)
-  }
-  if (!Object.keys(defaults).length && !lots.size) {
-    return undefined
   }
   return {
     defaults,
@@ -140,7 +137,7 @@ export async function retainLotStock(
  * The approximate mark isn't carried, since the new lots' counts are typed by the operator.
  */
 export function carriedStock(
-  details: CaptureStockDetailsDto | undefined,
+  details: CaptureStockDetailsDto,
   sourceIds: readonly string[],
 ): CaptureLotStockDto {
   const sources = sourceIds.map((lotId) => lotStockSelections(details, lotId))
@@ -161,18 +158,16 @@ export function carriedStock(
 
 /**
  * Retains stock defaults, checked against the batch's as they stand: each default it changes must
- * still hold its base, and an unchanged one writes nothing. With `complete`, as Batch settings
- * send them, an omitted default is unset.
+ * still hold its base, and an unchanged one writes nothing. An omitted default is unset.
  */
 export async function applyStockDefaults(
   c: PoolClient,
   owner: Owner,
   edit: CaptureStockDefaultsEditDto,
   version: string,
-  { complete }: { complete: boolean },
 ) {
   const current = stockDefaults(await readStockDetails(c, owner.batchId))
-  const write = planned(() => planStockDefaultsEdit(current, edit, { complete }))
+  const write = planned(() => planStockDefaultsEdit(current, edit))
   await insert(c, owner, null, write, version)
 }
 

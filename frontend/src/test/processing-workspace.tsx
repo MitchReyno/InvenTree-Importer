@@ -1,5 +1,6 @@
 // Fixtures and mounts shared by the ProcessingWorkspace component tests.
 
+import { EMPTY_CAPTURE, OPERATOR_LOT } from '@invimport/contracts/testing'
 import { render } from '@testing-library/react'
 import { vi } from 'vitest'
 import { validate, type CaptureSnapshotDto, type ProcessingSnapshotDto } from '@invimport/contracts'
@@ -31,6 +32,7 @@ export const scope: ServerScope = {
   targetContextId: '80000000-0000-4000-8000-000000000008',
 }
 export const batch: CaptureSnapshotDto = {
+  ...EMPTY_CAPTURE,
   id: batchId,
   source_id: '90000000-0000-4000-8000-000000000009',
   title: 'Packet questions',
@@ -39,12 +41,13 @@ export const batch: CaptureSnapshotDto = {
   updated_at: '2026-11-02T00:00:00Z',
   actor_id: scope.actorId,
   target_context_id: scope.targetContextId,
-  defaults: { quantity: { mode: 'unknown' }, location: { mode: 'clear' } },
+  defaults: { location: { mode: 'clear' } },
   parts: [],
   notes: [],
   observations: [],
   lots: [
     {
+      ...OPERATOR_LOT,
       id: subjectId,
       label: 'Packet A',
       revision: '3',

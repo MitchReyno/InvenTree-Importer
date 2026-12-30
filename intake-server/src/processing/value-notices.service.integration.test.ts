@@ -1,3 +1,4 @@
+import { settingsSave } from '@invimport/contracts/testing'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { randomUUID } from 'node:crypto'
 import { assert, describe, test, type TestContext } from 'vitest'
@@ -42,7 +43,7 @@ async function counted(t: TestContext, values: Record<string, unknown> = COUNTED
   const set = (quantity: object) =>
     edit(batch.fixture, batch.batchId, { kind: 'lot', id: lotId, quantity })
   const setStock = async (stock: Record<string, unknown>) => {
-    const held = (await snapshotOf(batch.fixture, batch.batchId)).stock?.lots.find(
+    const held = (await snapshotOf(batch.fixture, batch.batchId)).stock.lots.find(
       (item) => item.lot_id === lotId,
     ) as Record<string, unknown> | undefined
     const base = Object.fromEntries(
@@ -160,15 +161,9 @@ describe('value notices for the facts Examine gave', () => {
 
   test('a batch default the lot inherits overrides its packaging', async (t) => {
     const { batch, told } = await counted(t)
-    await edit(batch.fixture, batch.batchId, {
-      kind: 'defaults',
-      quantity: { mode: 'unset' },
-      location: { mode: 'unset' },
-      stock: {
-        packaging: { mode: 'set', value: { kind: 'tube' } },
-        base: { packaging: { mode: 'unset' } },
-      },
-    })
+    const tube = { mode: 'set' as const, value: { kind: 'tube' } }
+    const read = await snapshotOf(batch.fixture, batch.batchId)
+    await edit(batch.fixture, batch.batchId, settingsSave(read, { stock: { packaging: tube } }))
     assert.deepEqual(await told(), [['packaging: bag, opened -> tube (edit)']])
   })
 
@@ -221,12 +216,12 @@ describe('value notices for the facts Examine gave', () => {
     const crystal = await batch.lot('16 mhz crystal')
     await edit(fixture, batchId, {
       kind: 'observation_move',
-      observation_id: crystal.evidence_observation_ids![0],
+      observation_id: crystal.evidence_observation_ids[0],
       lot_id: lotId,
     })
-    const [first, second] = [led.lot, crystal].map((lot) => lot.evidence_observation_ids![0])
+    const [first, second] = [led.lot, crystal].map((lot) => lot.evidence_observation_ids[0])
     for (const id of [first, second]) {
-      const observation = (await snapshotOf(fixture, batchId)).evidence_observations!.find(
+      const observation = (await snapshotOf(fixture, batchId)).evidence_observations.find(
         (item) => item.id === id,
       )!
       await edit(fixture, batchId, {
@@ -260,8 +255,8 @@ describe('value notices for the facts Examine gave', () => {
   test('facts an observation’s count made stale still say what the lead gave', async (t) => {
     const { batch, led, set, told } = await counted(t)
     const snapshot = await snapshotOf(batch.fixture, batch.batchId)
-    const observation = snapshot.evidence_observations!.find(
-      (item) => item.id === led.lot.evidence_observation_ids![0],
+    const observation = snapshot.evidence_observations.find(
+      (item) => item.id === led.lot.evidence_observation_ids[0],
     )!
     await edit(batch.fixture, batch.batchId, {
       kind: 'observation',
@@ -424,7 +419,7 @@ describe('value notices at the other writers', () => {
       },
     )
     const merged = await ledLot(batch, 'Merged')
-    const held = (await snapshotOf(fixture, batchId)).stock!.lots
+    const held = (await snapshotOf(fixture, batchId)).stock.lots
     assert.deepEqual(held.find((item) => item.lot_id === merged.lot.id)?.packaging, {
       mode: 'unknown',
     })
@@ -497,7 +492,7 @@ describe('value notices for the identity Examine gave', () => {
       tools(batch).propose_lot(again, {
         base_revision: (await snapshotOf(fixture, batchId)).revision,
         lot_id: led.lot.id,
-        observation_ids: led.lot.evidence_observation_ids!,
+        observation_ids: led.lot.evidence_observation_ids,
         part: { part_subject_id: part },
       }),
     )

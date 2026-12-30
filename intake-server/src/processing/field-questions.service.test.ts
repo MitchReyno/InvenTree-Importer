@@ -5,6 +5,7 @@ import type {
   QuestionFigureDto,
 } from '@invimport/contracts'
 import {
+  AGENT_LOT,
   TEST_IDS,
   testId,
   captureLot,
@@ -17,6 +18,12 @@ import {
 import { MAX_FIELD_QUESTIONS_BYTES, SESSION_RESULT_BUDGET_BYTES } from './limits.ts'
 import { RESULT_PROJECTION_BYTES, sealed } from './model.ts'
 import { batchFieldQuestions, questionsOf } from './field-questions.service.ts'
+import { fakePool } from '@invimport/test-kit/fake-pool'
+import type { PoolClient } from 'pg'
+import { useSystemClock } from '#test/support/clocks.ts'
+import { newRecordsRun } from '#test/support/effects-run.ts'
+import { caseNamed } from '#test/support/inventree-recordings.ts'
+import { FAKE_BINDING } from '#test/support/fake-media-batch.ts'
 
 const SETTINGS: AgentDecisionSettingsDto = {
   low_confidence: 'provisional',
@@ -28,7 +35,7 @@ const photo = { kind: 'media_version' as const, version_id: TEST_IDS.version }
 function lowBatch(lot: object = {}, figures?: QuestionFigureDto[], record?: object) {
   const capture = captureSnapshot({
     revision: '2',
-    lots: [captureLot({ origin: 'agent', revision: '2', estimated_quantity: '50', ...lot })],
+    lots: [captureLot({ ...AGENT_LOT, revision: '2', estimated_quantity: '50', ...lot })],
   })
   const facts = examineFacts({
     quantity: {
@@ -64,6 +71,8 @@ function lowBatch(lot: object = {}, figures?: QuestionFigureDto[], record?: obje
   } as unknown as BatchMatchDto
   return { capture, processing, match }
 }
+
+useSystemClock()
 
 describe('field questions service', () => {
   test('each active lot’s asked fields have a question; a retired lot has none', () => {
@@ -179,5 +188,52 @@ describe('field questions service', () => {
     const { capture, processing } = lowBatch()
     const unused = {} as never
     assert.deepEqual(await batchFieldQuestions(unused, unused, capture, processing, undefined), [])
+  })
+
+  test('a lot asks nothing while a round has it, and asks again when that round ends without adding it', async () => {
+    const run = await newRecordsRun(
+      { version: 5, makes: 'stock' },
+      ([method, kind]) =>
+        method === 'sendSupported' && kind === 'create_stock'
+          ? caseNamed('stock_create_currency_unsupported').response
+          : undefined,
+      { routes: [{ match: 'processing_proposal_figure', reply: () => [] }] },
+    )
+    const { capture, processing, match } = lowBatch({
+      contribution_key: run.plan.operations[0]!.contributionKey,
+    })
+    const binding = { ...FAKE_BINDING, targetId: run.plan.targetId }
+    const asked = async () => {
+      const client = run.client as unknown as PoolClient
+      const read = await batchFieldQuestions(client, binding, capture, processing, match, SETTINGS)
+      return read.map((question) => question.field)
+    }
+
+    assert.deepEqual(await asked(), [])
+    await run.apply()
+    run.tables.executor_guard![0]!.active_run = null
+    assert.deepEqual(await asked(), ['quantity'])
+  })
+
+  test('only a batch that asks looks for its lots’ approvals, and an unapproved lot still asks', async () => {
+    const asksIn = async (lot: object) => {
+      const { capture, processing, match } = lowBatch(lot)
+      const { pool, queries } = fakePool([{ match: '', reply: () => [] }])
+      const asked = await batchFieldQuestions(
+        pool,
+        FAKE_BINDING,
+        capture,
+        processing,
+        match,
+        SETTINGS,
+      )
+      return {
+        asked: asked.map((question) => question.field),
+        looked: queries.some(({ text }) => text.includes('executor_operation')),
+      }
+    }
+
+    assert.deepEqual(await asksIn({}), { asked: ['quantity'], looked: true })
+    assert.deepEqual(await asksIn({ retired: true }), { asked: [], looked: false })
   })
 })

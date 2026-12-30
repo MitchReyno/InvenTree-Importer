@@ -5,6 +5,7 @@ import { request as httpRequest } from 'node:http'
 import { companyMultipart } from '#/execution/company-wire.ts'
 import type { MediaPlanEvidence } from '#/execution/media-plan.ts'
 import { matchListPath, type MatchListOperation } from '#/inventory/transport.ts'
+import { without } from '#test/fixtures/inventree-1.5.0-shared.ts'
 import { isolatedDatabase } from '#test/support/database.ts'
 import { inventoryFake } from '#test/fixtures/inventory-fake.ts'
 import { FRONT_DOOR, LOST_REPLIES } from '#test/fixtures/inventree-1.5.0-fifth-fake.ts'
@@ -54,7 +55,10 @@ describe('inventree-1.5.0-fifth-fake', () => {
   const BRIEF_PART_FIELDS = ['pk', 'name', 'IPN', 'description', 'image', 'active']
   const PARAMETER_FIELDS = ['pk', 'template', 'model_type', 'model_id', 'data', 'template_detail']
   const MANUFACTURER_PART_FIELDS = ['pk', 'part', 'MPN', 'manufacturer']
-  const SUPPLIER_PART_FIELDS = ['pk', 'part', 'SKU', 'supplier', 'manufacturer_part']
+  const SUPPLIER_PART_FIELDS = [
+    ...['pk', 'part', 'SKU', 'supplier', 'manufacturer_part'],
+    ...['pack_quantity_native', 'packaging'],
+  ]
   const LISTED_ATTACHMENT_FIELDS = [
     'pk',
     'model_type',
@@ -183,12 +187,6 @@ describe('inventree-1.5.0-fifth-fake', () => {
 
   function only(value: unknown, fields: string[]): Json {
     return Object.fromEntries(fields.map((name) => [name, (value as Json)[name]]))
-  }
-
-  function without(value: unknown, keys: string[]): Json {
-    return Object.fromEntries(
-      Object.entries(value as Json).filter(([name]) => !keys.includes(name)),
-    )
   }
 
   /** `within` is the record a `<field>_detail` describes, whose own `pk` that field names. */
@@ -385,10 +383,16 @@ describe('inventree-1.5.0-fifth-fake', () => {
     const read = await send('GET', `/api/part/category/parameters/${linked[1]}/`)
     assert.deepEqual(read, { status: 200, body: withPks(link, linked) })
     const listed = await send('GET', '/api/part/category/parameters/?category=3122&limit=100')
-    assert.deepEqual((listed.body as { results: Json[] }).results, [
-      { pk: linked[1], category: 3122, template: pks[2], default_value: '' },
-    ])
     const template = await send('GET', `/api/parameter/template/${pks[2]}/`)
+    assert.deepEqual((listed.body as { results: Json[] }).results, [
+      {
+        pk: linked[1],
+        category: 3122,
+        template: pks[2],
+        template_detail: template.body,
+        default_value: '',
+      },
+    ])
     assert.deepEqual(
       template.body,
       withPks(caseNamed('template_create_units').response.body, pks) as Json,
@@ -767,6 +771,71 @@ describe('inventree-1.5.0-fifth-fake', () => {
     assert.deepEqual(await send('POST', '/api/company/part/', seller), refusal('supplier', '3181'))
     await fake.setCompanyRoles('3181', { manufacturer: true, supplier: true })
     assert.strictEqual((await send('POST', '/api/company/part/', seller)).status, 201)
+  })
+
+  test('a selection list replaces the choices, and a value taken once is refused again', async () => {
+    // `get_choices`, `Parameter.clean` and `validate_uniqueness` (common/models.py): read from
+    // 1.7.8's source, not recorded.
+    await fake.seedCatalogue({
+      templates: [
+        { pk: 3185, name: 'Listed grade', choices: 'Industrial', selectionlist: 31 },
+        { pk: 3186, name: 'Taken once', unique: 1 },
+        { pk: 3187, name: 'Ohms once', units: 'ohm', unique: 1 },
+      ],
+      selectionEntries: [
+        { pk: 311, list: 31, value: 'Commercial' },
+        { pk: 312, list: 31, value: 'Military', active: false },
+      ],
+    })
+    const row = { model_type: 'part', model_id: 3188 }
+    await fake.seedMatch({
+      parts: [
+        { pk: 3188, name: 'Has them' },
+        { pk: 3189, name: 'Wants them' },
+        { pk: 3196, name: 'Has a sharp s' },
+      ],
+      parameters: [
+        { pk: 3193, template: 3186, data: 'AB-1', ...row },
+        { pk: 3194, template: 3187, data: '1 kΩ', ...row },
+        { pk: 3195, template: 3186, data: 'Straße', model_type: 'part', model_id: 3196 },
+      ],
+    })
+    const page = 'limit=100&offset=0'
+    const pks = async (path: string) =>
+      ((await send('GET', `${path}&${page}`)).body as { results: Json[] }).results.map(
+        ({ pk }) => pk,
+      )
+    const listed = await send('GET', `/api/selection/31/entry/?active=true&${page}`)
+    assert.deepEqual(
+      (listed.body as { results: Json[] }).results.map(({ value }) => value),
+      ['Commercial'],
+    )
+    const add = (template: string, data: string) =>
+      send('POST', '/api/parameter/', { model_type: 'part', model_id: '3189', template, data })
+    const taken = { status: 400, body: { data: ['Parameter value must be unique'] } }
+    const choice = { status: 400, body: { data: ['Invalid choice for parameter value'] } }
+    for (const value of ['Industrial', 'Military', 'commercial']) {
+      assert.deepEqual(await add('3185', value), choice, value)
+    }
+    assert.deepEqual(await add('3186', 'ab-1'), taken)
+    assert.deepEqual(await add('3186', 'STRAßE'), taken)
+    assert.deepEqual(await add('3187', '1000'), taken)
+    for (const value of ['1000.000001', '1e3', '0.1e1 kΩ']) {
+      assert.deepEqual(await add('3187', value), taken, value)
+    }
+    assert.deepEqual(
+      await pks(`/api/part/?parameter_3187=1000&ordering=name`),
+      await pks(`/api/part/?parameter_3186=AB-1&ordering=name`),
+    )
+    assert.deepEqual(await pks(`/api/part/?parameter_3186=ab-1&ordering=name`), [])
+    assert.deepEqual(await pks(`/api/parameter/?template=3186&search=ab&ordering=data`), [3193])
+    for (const [template, value] of [
+      ['3185', 'Commercial'],
+      ['3186', 'STRASSE'],
+      ['3187', '1001'],
+    ] as const) {
+      assert.strictEqual((await add(template, value)).status, 201, value)
+    }
   })
 
   test('a Part that isn’t purchaseable refuses its company parts, listed or created', async () => {
@@ -1235,6 +1304,33 @@ describe('inventree-1.5.0-fifth-fake', () => {
       ],
     })
     const item = await createItem()
+    const orders = '/api/order/po/'
+    const orderLines = '/api/order/po-line/'
+    const newOrder = async (tag: string) => {
+      const made = await send('POST', orders, { supplier: 3710, tags: [tag] })
+      return (made.body as Json).pk as number
+    }
+    const [open, placed, moving, noted] = [
+      await newOrder('open'),
+      await newOrder('placed'),
+      await newOrder('moving'),
+      await newOrder('noted'),
+    ]
+    const flags = { merge_items: false, auto_pricing: false }
+    const line = { part: 3709, quantity: 1, reference: 'lost', ...flags }
+    const kept = (await send('POST', orderLines, { order: placed, ...line })).body as Json
+    await send('POST', `${orders}${placed}/issue/`, {})
+    const receipt = (quantity: number) => ({
+      items: [{ line_item: kept.pk, quantity, location: 43, barcode: 'bi1:lost-receipt' }],
+    })
+    const statusOf = async (order: number) =>
+      ((await send('GET', `${orders}${order}/`)).body as Json).status
+    const orderNote = (title: string) => ({
+      model_type: 'purchaseorder',
+      model_id: noted,
+      title,
+      content: '<p>lost</p>',
+    })
     const count = async (path: string) => ((await send('GET', path)).body as Json).count
     const create = (path: string, list: string, body: Json, refused: Json, refusal: number) => ({
       write: () => send('POST', path, body),
@@ -1333,6 +1429,51 @@ describe('inventree-1.5.0-fifth-fake', () => {
         refused: () => send('POST', '/api/note/', { ...noteOn(item), title: 'x'.repeat(101) }),
         refusal: 400,
       },
+      order_create_lost: create(
+        orders,
+        `${orders}?tag_name=lost-order`,
+        { supplier: 3710, tags: ['lost-order'] },
+        { supplier: 3708, tags: ['lost-order'] },
+        400,
+      ),
+      order_line_create_lost: create(
+        orderLines,
+        `${orderLines}?order=${open}`,
+        { order: open, ...line },
+        { order: open, ...line, quantity: 0 },
+        400,
+      ),
+      order_issue_lost: {
+        write: () => send('POST', `${orders}${moving}/issue/`, {}),
+        stored: () => statusOf(moving),
+        held: 20,
+        refused: () => send('POST', `${orders}${placed}/issue/`, {}),
+        refusal: 400,
+      },
+      order_receive_lost: {
+        write: () => send('POST', `${orders}${placed}/receive/`, receipt(1)),
+        stored: async () =>
+          ((await send('GET', `${orderLines}?order=${placed}&limit=1`)).body as { results: Json[] })
+            .results[0]!.received,
+        held: 1,
+        refused: () => send('POST', `${orders}${placed}/receive/`, receipt(0)),
+        refusal: 400,
+      },
+      // After the issue above, which leaves this order placed.
+      order_complete_lost: {
+        write: () => send('POST', `${orders}${moving}/complete/`, {}),
+        stored: () => statusOf(moving),
+        held: 30,
+        refused: () => send('POST', `${orders}${open}/complete/`, {}),
+        refusal: 400,
+      },
+      order_note_lost: {
+        write: () => send('POST', '/api/note/', orderNote('Order notes')),
+        stored: async () => (await fake.notes('purchaseorder')).map((note) => note.model_id),
+        held: [noted],
+        refused: () => send('POST', '/api/note/', orderNote('x'.repeat(101))),
+        refusal: 400,
+      },
       stock_tags_lost: {
         write: () => send('PATCH', `/api/stock/${item}/?tags=true`, { tags: ['lost-tag'] }),
         stored: () => tagsOf(item),
@@ -1376,6 +1517,7 @@ describe('inventree-1.5.0-fifth-fake', () => {
       attachment_drop_manufacturerpart: attachment('manufacturerpart', 3707),
       attachment_drop_supplierpart: attachment('supplierpart', 3709),
       attachment_drop_company: attachment('company', 3710),
+      attachment_drop_purchaseorder: attachment('purchaseorder', noted),
     }
   }
 
@@ -1900,7 +2042,19 @@ describe('inventree-1.5.0-fifth-fake', () => {
       await send('POST', '/api/stock/location/', place('Miscounted a')),
       await send('POST', '/api/stock/location/', place('Miscounted b')),
     ]
-    const cases: Record<string, number> = {
+    const order = { supplier: 4506, supplier_reference: 'Miscounted' }
+    const made = both(() => send('POST', '/api/order/po/', order), 0)
+    const orders = [await made[0]!, await made[1]!].map(({ body }) => Number((body as Json).pk))
+    const line = { order: orders[0], part: 4514, quantity: 1, reference: 'x' }
+    const flags = { merge_items: false, auto_pricing: false }
+    const [firstLine] = [
+      await send('POST', '/api/order/po-line/', { ...line, ...flags }),
+      await send('POST', '/api/order/po-line/', { ...line, ...flags }),
+    ]
+    /** Each list's first PK, or both where the later one is listed first. */
+    const cases: Record<string, number | [number, number]> = {
+      '/api/order/po/?supplier=4506&search=Miscounted': [Math.max(...orders), Math.min(...orders)],
+      [`/api/order/po-line/?order=${orders[0]}`]: Number((firstLine.body as Json).pk),
       '/api/stock/location/?ordering=name&search=Miscounted': Number((placed.body as Json).pk),
       '/api/company/?is_supplier=true&ordering=name&search=Miscounted': 4506,
       '/api/part/?ordering=name&search=Miscounted': 4510,
@@ -1922,14 +2076,16 @@ describe('inventree-1.5.0-fifth-fake', () => {
       // A detail read takes a query too, `?tags=true`.
       assert.ok(tested || row.path.source.includes('[1-9]'), String(row.path))
     }
-    for (const [path, first] of Object.entries(cases)) {
+    for (const [path, listedFirst] of Object.entries(cases)) {
+      const [first, second] =
+        typeof listedFirst === 'number' ? [listedFirst, listedFirst + 1] : listedFirst
       const listed = async (fault: string, limit = 100) => {
         await fake.fault(fault)
         const page = (await send('GET', `${path}&limit=${limit}`)).body as Json
         const pks = (page.results as Json[]).map((row) => row.pk)
         return { count: page.count, more: page.next !== null, pks }
       }
-      const rows = { count: 2, more: false, pks: [first, first + 1] }
+      const rows = { count: 2, more: false, pks: [first, second] }
       assert.deepEqual(await listed('none'), rows, path)
       assert.deepEqual(await listed('list_count_ahead'), { ...rows, count: 3 }, path)
       assert.deepEqual(await listed('list_count_ahead', 2), { ...rows, count: 3, more: true }, path)
@@ -2122,8 +2278,8 @@ describe('inventree-1.5.0-fifth-fake', () => {
     const listed = async (query: string) =>
       ((await send('GET', `${query}&limit=100&offset=0`)).body as { results: Json[] }).results
 
-    // `part_read.json`: a Part read by PK also says whether it is locked and purchaseable.
-    const detail = { locked: false, purchaseable: true }
+    // `part_read.json`: a Part read by PK also says whether it is locked, purchaseable and virtual.
+    const detail = { locked: false, purchaseable: true, virtual: false }
     const part = await create(
       '/api/part/?tags=true',
       {
@@ -2182,6 +2338,8 @@ describe('inventree-1.5.0-fifth-fake', () => {
     assert.deepEqual(await send('PATCH', parameter.path, { data: '1%' }), filled)
     assert.deepEqual(await send('GET', parameter.path), filled)
 
+    // `supplier_part_create.json`: every reply also gives its pack.
+    const unpacked = { pack_quantity_native: 1, packaging: null }
     const maker = await create(
       '/api/company/part/manufacturer/',
       { part: String(part.pk), manufacturer: '4003', MPN: 'REPLAYED-M' },
@@ -2197,13 +2355,25 @@ describe('inventree-1.5.0-fifth-fake', () => {
         manufacturer_part: String(maker.pk),
       },
       SUPPLIER_PART_FIELDS,
-      { part: part.pk, supplier: 4004, SKU: 'REPLAYED-S', manufacturer_part: maker.pk },
+      {
+        part: part.pk,
+        supplier: 4004,
+        SKU: 'REPLAYED-S',
+        manufacturer_part: maker.pk,
+        ...unpacked,
+      },
     )
     await create(
       '/api/company/part/',
       { part: String(part.pk), supplier: '4004', SKU: 'REPLAYED-ALONE' },
       SUPPLIER_PART_FIELDS,
-      { part: part.pk, supplier: 4004, SKU: 'REPLAYED-ALONE', manufacturer_part: null },
+      {
+        part: part.pk,
+        supplier: 4004,
+        SKU: 'REPLAYED-ALONE',
+        manufacturer_part: null,
+        ...unpacked,
+      },
     )
     // `location_create.json`, in a location of the recorded name.
     const locations = '/api/stock/location/'
@@ -2738,6 +2908,9 @@ describe('inventree-1.5.0-fifth-fake', () => {
       get('/api/parameter/template/1/'),
       json('POST', '/api/parameter/template/'),
       get(`/api/parameter/?model_type=part&model_id=1&ordering=template&${page}`),
+      get(`/api/parameter/?template=1&search=x&ordering=data&${page}`, ['search']),
+      get(`/api/part/?parameter_1=x&ordering=name&${page}`),
+      get(`/api/selection/1/entry/?active=true&value=x&${page}`, ['value']),
       get('/api/parameter/1/'),
       json('POST', '/api/parameter/'),
       json('PATCH', '/api/parameter/1/'),
@@ -2772,13 +2945,25 @@ describe('inventree-1.5.0-fifth-fake', () => {
       ...['', 'link/', 'unlink/'].map((path) => json('POST', `/api/barcode/${path}`)),
       get('/api/note/1/'),
       json('POST', '/api/note/'),
+      get(`/api/order/po/?tag_name=x&${page}`),
+      get(`/api/order/po/?supplier=1&search=x&${page}`),
+      get('/api/order/po/1/'),
+      json('POST', '/api/order/po/'),
+      ...['issue', 'complete', 'receive'].map((action) =>
+        json('POST', `/api/order/po/1/${action}/`),
+      ),
+      get(`/api/order/po-line/?order=1&${page}`),
+      get('/api/order/po-line/1/'),
+      json('POST', '/api/order/po-line/'),
+      get('/api/settings/global/PURCHASEORDER_AUTO_COMPLETE/'),
       get(`/api/attachment/?model_type=part&${attached}&${page}`),
       get(`/api/attachment/?model_type=manufacturerpart&${attached}&${page}`),
       get(`/api/attachment/?model_type=stockitem&${attached}&${page}`, ['ordering']),
-      ...['part', 'manufacturerpart', 'supplierpart', 'stockitem', 'company'].map((model) =>
-        get(`/api/attachment/?model_type=${model}&model_id=1&ordering=-upload_date&${page}`, [
-          ...(model === 'stockitem' ? ['ordering'] : []),
-        ]),
+      ...['part', 'manufacturerpart', 'supplierpart', 'stockitem', 'company', 'purchaseorder'].map(
+        (model) =>
+          get(`/api/attachment/?model_type=${model}&model_id=1&ordering=-upload_date&${page}`, [
+            ...(model === 'stockitem' ? ['ordering'] : []),
+          ]),
       ),
       get('/api/attachment/1/'),
       { method: 'POST', path: '/api/attachment/', optional: [], ...attachment },
@@ -2808,10 +2993,10 @@ describe('inventree-1.5.0-fifth-fake', () => {
     if (name === 'offset') {
       return ['-1', '10001', 'x', '']
     }
-    if (/^(parent|category|manufacturer|supplier|part|model_id)$/.test(name)) {
+    if (/^(parent|category|manufacturer|supplier|part|model_id|order|template)$/.test(name)) {
       return ['0', '-1', 'x', '1,2', '9223372036854775808', '']
     }
-    const free = ['name', 'search', 'MPN', 'SKU', 'batch', 'tags__name'].includes(name)
+    const free = /^(name|search|MPN|SKU|batch|tags__name|tag_name|value|parameter_1)$/.test(name)
     if (value.endsWith('upload_date')) {
       // Either direction is read.
       return ['date', `${value}x`, '']
@@ -2909,7 +3094,8 @@ describe('inventree-1.5.0-fifth-fake', () => {
         `SELECT (SELECT count(*) FROM fake_part) + (SELECT count(*) FROM fake_supported)
               + (SELECT count(*) FROM fake_record) + (SELECT count(*) FROM fake_company)
               + (SELECT count(*) FROM fake_stock) + (SELECT count(*) FROM fake_part_attachment)
-              + (SELECT count(*) FROM fake_part_image) AS n`,
+              + (SELECT count(*) FROM fake_part_image) + (SELECT count(*) FROM fake_order)
+              + (SELECT count(*) FROM fake_order_line) AS n`,
       )
       return Number(counted.rows[0].n)
     }
@@ -2941,6 +3127,7 @@ describe('inventree-1.5.0-fifth-fake', () => {
   test('the front door takes every list the app’s Match reads build', async () => {
     const page = { limit: 100, offset: 100 }
     await fake.seedMatch({ categories: [{ pk: 4401, name: 'Listed under' }] })
+    await fake.seedCatalogue({ templates: [{ pk: 4402, name: 'Listed by value' }] })
     const operations: MatchListOperation[] = [
       { kind: 'search_parts', search: 'x', ...page },
       { kind: 'list_manufacturer_parts', mpn: 'x', ...page },
@@ -2955,6 +3142,9 @@ describe('inventree-1.5.0-fifth-fake', () => {
       { kind: 'search_parameter_templates', search: 'x', ...page },
       { kind: 'list_companies', name: 'x', ...page },
       { kind: 'list_companies', search: 'x', ...page },
+      { kind: 'list_selection_entries', selection_list: '7', value: 'x', ...page },
+      { kind: 'search_template_values', template: '4402', search: 'x', ...page },
+      { kind: 'list_parts_by_value', template: '4402', value: 'x', ...page },
     ]
     for (const operation of operations) {
       const reply = await send('GET', matchListPath(operation))

@@ -24,8 +24,6 @@ export interface NamedObservation {
 /** A catalogue draft a selected Part needs, with its text as InvenTree will store it. */
 export interface MaterialCatalogueDraft {
   record: CatalogueRecord
-  /** The selected lots whose Parts use it, directly or through another draft. */
-  lotIds: string[]
   names: NamedObservation[]
 }
 
@@ -44,10 +42,14 @@ export function shortened(text: string, most = 60) {
   return letters.length > most ? `${letters.slice(0, most - 1).join('')}…` : text
 }
 
-/** `the new category “Memory”`. */
-export function draftName(record: CatalogueRecord) {
-  const shown = 'name' in record.spec ? shortened(record.spec.name) : ''
-  return `the new ${KIND_NAMES[record.kind]}${shown ? ` “${shown}”` : ''}`
+/** What to use in place of a draft. Typing a supplier's name again finds the same draft. */
+export const insteadOf = ({ kind }: { draftId: string; kind?: CatalogueDraftKind }) =>
+  kind ? 'draft a new one' : 'choose another supplier'
+
+/** `the new category “Memory”`. A draft with no kind is a supplier. */
+export function draftName(record: { kind?: CatalogueDraftKind; spec: object }) {
+  const shown = 'name' in record.spec ? shortened(String(record.spec.name)) : ''
+  return `the new ${record.kind ? KIND_NAMES[record.kind] : 'supplier'}${shown ? ` “${shown}”` : ''}`
 }
 
 /** An issue about one draft, which the interface links to it. */
@@ -62,7 +64,8 @@ export function draftIssue(
   return { ...issue(code, message, lotId), catalogue: { draft_id: draftId, kind, existing } }
 }
 
-function plannedRecord({ draft_id: draftId, kind, value }: Draft): CatalogueRecord {
+/** A draft as a plan holds it. */
+export function plannedRecord({ draft_id: draftId, kind, value }: Draft): CatalogueRecord {
   switch (kind) {
     case 'category':
       return {
@@ -179,36 +182,6 @@ function refusal({ kind, spec }: CatalogueRecord): string | null {
     return 'a checkbox can’t have units or choices'
   }
   return null
-}
-
-/** Each value InvenTree would refuse because its new parameter has other choices. */
-// TODO(#1380): a value that doesn't fit its units, or an existing template's choices, isn't caught.
-export function refusedValueIssues(
-  { parameters }: Pick<CapturePartSpecDto, 'parameters'>,
-  records: readonly CatalogueRecord[],
-  lotId: string,
-): ManualIssueDto[] {
-  return parameters.flatMap(({ template, value }) => {
-    const record =
-      isDraftReference(template) && records.find((item) => item.draftId === template.draft_id)
-    // `Parameter.clean`, common/models.py: the comparison is exact.
-    if (
-      !record ||
-      record.kind !== 'parameter_template' ||
-      !record.spec.choices.length ||
-      record.spec.choices.includes(storedText(value))
-    ) {
-      return []
-    }
-    return [
-      draftIssue(
-        'catalogue_value_refused',
-        `InvenTree would refuse “${shortened(value)}”: it isn’t one of the choices of ${draftName(record)}. Change the value or the draft.`,
-        record,
-        lotId,
-      ),
-    ]
-  })
 }
 
 export function refusedDraftIssue(record: CatalogueRecord, lotId: string) {

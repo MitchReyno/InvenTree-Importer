@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { type TestContext } from 'vitest'
 import type { EffectKind } from '#/execution/effects/effects-plan.ts'
+import type { OrderStepKind } from '#/execution/effects/purchase-order-plan.ts'
 import { PART_144 } from './existing-part-batch.ts'
 import { confirmImages, crops, seedOriginal } from './stage-images.ts'
 import { decided, res0144, selectDatasheet, settle, stageFixture } from './stage-preparation.ts'
@@ -11,7 +12,8 @@ import type { ManualFixture } from './manual.ts'
 export const VERSIONS = ['stage', 'fourth', 'fifth'] as const
 export type Version = (typeof VERSIONS)[number]
 
-export type PlannedKind = EffectKind | 'create_stock'
+/** An order's own steps aren't here: neither batch asks for one. */
+export type PlannedKind = Exclude<EffectKind, OrderStepKind> | 'create_stock'
 
 /** The first version whose plan of each batch has the kind; a new kind doesn't compile without one. */
 const SINCE: Record<

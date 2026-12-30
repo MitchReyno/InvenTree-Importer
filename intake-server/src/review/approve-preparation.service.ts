@@ -11,7 +11,21 @@ import { selectedPartTransfers } from './part-attachments.service.ts'
 import { namingBasis, preparationBasis } from './record-basis.service.ts'
 import type { RecordBasis } from '#/execution/record-files/basis.ts'
 import type { EffectsPlan } from '#/execution/effects/effects-plan.ts'
-import { knownPartBindings, knownRecordBindings, supportedPlan } from './effects-plan.service.ts'
+import type { EffectsDeployment } from '#/execution/effects/effects-source.service.ts'
+import { planDrafts } from '#/execution/effects/catalogue-plan.ts'
+import {
+  knownCompanies,
+  knownPartBindings,
+  knownRecordBindings,
+  plannedOperations,
+  supportedPlan,
+} from './effects-plan.service.ts'
+import { planOrder } from './purchase-order/order-planner.ts'
+import {
+  askedRound,
+  keptOrderReading,
+  sameRound,
+} from './purchase-order/order-preparation.service.ts'
 import { approvedCatalogueBindings } from './catalogue-bindings.service.ts'
 import { randomUUID } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
@@ -197,6 +211,22 @@ export async function approvePreparation(
         const catalogue = isEffectsBinding(binding)
           ? await approvedCatalogueBindings(client, capture.source, material, parts, claims)
           : []
+        const { companies } = await knownCompanies(client, capture.source, material, parts, claims)
+        const order = await askedRound(client, claims, {
+          source: capture.source,
+          snapshot: capture.snapshot,
+          material,
+          parts,
+          companies,
+          capability: binding.capability,
+        })
+        if (order?.issues.length) {
+          fail(order.issues[0]!.code, 409)
+        }
+        const prepared = await keptOrderReading(client, preparation.row.prepare_command_id)
+        if (!sameRound(order, prepared)) {
+          fail('stale_preparation', 409)
+        }
         const stage = await stageScope(
           client,
           config,
@@ -209,7 +239,7 @@ export async function approvePreparation(
             confirmedFills: match.confirmedFills,
             changesExistingParts: existingPartChangesAdmitted(binding.capability),
             placesDatasheets: datasheetPlacementAdmitted(binding.capability),
-            catalogue,
+            drafts: planDrafts({ catalogue, companies }),
             madeBefore: await madeByEarlierRounds(
               client,
               config.targetId,
@@ -217,6 +247,7 @@ export async function approvePreparation(
               material,
               claims,
             ),
+            order: order?.request,
           },
         )
         const datasheets = datasheetSubjects(
@@ -242,26 +273,46 @@ export async function approvePreparation(
           fail(selected.issue.code, 409)
         }
         const { recordFiles } = preparation.plan as Partial<EffectsPlan>
+
+        const planAgain = async (effectsBinding: EffectsDeployment) => {
+          const records = {
+            ...(await knownRecordBindings(client, capture.source, material, parts, claims)),
+            catalogue,
+          }
+          const { capability } = effectsBinding
+          const ordered =
+            order && prepared
+              ? planOrder({
+                  ...prepared,
+                  otherLots: order.otherLots,
+                  operations: plannedOperations(capability, material, parts, records),
+                  parts,
+                  changes: stage.existingPartChanges,
+                  companies: records.companies,
+                })
+              : undefined
+          if (ordered?.issues.length) {
+            fail(ordered.issues[0]!.code, 409)
+          }
+          const again = supportedPlan(
+            effectsBinding,
+            capture.sourceId,
+            capture.originalSourceKey,
+            material,
+            parts,
+            selected.transfers.filter(
+              (transfer) => !datasheets.has(transfer.partSubjectId) || transfer.prior,
+            ),
+            records,
+            stage,
+            ordered,
+          )
+          return namingBasis(again, recordFiles?.basisDigest ?? '')
+        }
+
         const currentPlan = encodeExecutablePlan(
           isEffectsBinding(binding)
-            ? namingBasis(
-                supportedPlan(
-                  binding,
-                  capture.sourceId,
-                  capture.originalSourceKey,
-                  material,
-                  parts,
-                  selected.transfers.filter(
-                    (transfer) => !datasheets.has(transfer.partSubjectId) || transfer.prior,
-                  ),
-                  {
-                    ...(await knownRecordBindings(client, capture.source, material, claims)),
-                    catalogue,
-                  },
-                  stage,
-                ),
-                recordFiles?.basisDigest ?? '',
-              )
+            ? await planAgain(binding)
             : preparedPlan(binding, capture.sourceId, capture.originalSourceKey, material),
         )
         if (!currentPlan.bytes.equals(preparation.row.plan_bytes)) {

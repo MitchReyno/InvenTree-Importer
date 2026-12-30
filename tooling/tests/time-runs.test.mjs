@@ -57,7 +57,8 @@ test('the command writes every time and fails when a run fails', (t) => {
   const passing = join(directory, 'passing.json')
   const ok = spawnSync(process.execPath, [SCRIPT, passing, `a=${NODE} -e ""`], { stdio: 'ignore' })
   assert.equal(ok.status, 0)
-  assert.deepEqual(Object.keys(JSON.parse(readFileSync(passing, 'utf8'))), ['a'])
+  const passed = JSON.parse(readFileSync(passing, 'utf8'))
+  assert.deepEqual([Object.keys(passed.elapsed), passed.failed], [['a'], []])
 
   const failing = join(directory, 'failing.json')
   const bad = spawnSync(
@@ -67,7 +68,8 @@ test('the command writes every time and fails when a run fails', (t) => {
   )
   assert.equal(bad.status, 1)
   assert.match(bad.stderr, /time-runs: b failed/)
-  assert.deepEqual(Object.keys(JSON.parse(readFileSync(failing, 'utf8'))), ['a', 'b'])
+  const written = JSON.parse(readFileSync(failing, 'utf8'))
+  assert.deepEqual([Object.keys(written.elapsed), written.failed], [['a', 'b'], ['b']])
 
   const usage = spawnSync(process.execPath, [SCRIPT, failing], { encoding: 'utf8' })
   assert.equal(usage.status, 2)

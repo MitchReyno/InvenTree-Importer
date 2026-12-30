@@ -234,7 +234,7 @@ async function bindTarget(
     return false
   }
   const lot = snapshot.lots.find((candidate) => candidate.id === lotId)
-  if (!lot || lot.retired === true) {
+  if (!lot || lot.retired) {
     return fail('subject_retired', 409)
   }
   const decision = planned.effect.decision
@@ -348,9 +348,7 @@ async function applyAnswers(
     fail('invalid_match_answer', 422)
   }
   // Refused before any write when a question can't be answered now; checked again under lock.
-  const retired = new Set(
-    peek.snapshot.lots.filter((lot) => lot.retired === true).map((lot) => lot.id),
-  )
+  const retired = new Set(peek.snapshot.lots.filter((lot) => lot.retired).map((lot) => lot.id))
   for (const item of planned) {
     await requireAnswerable(
       client,

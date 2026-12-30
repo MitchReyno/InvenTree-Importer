@@ -1,5 +1,6 @@
 // Fixtures and mounts shared by the OperatorReview component tests.
 
+import { EMPTY_CAPTURE, OPERATOR_LOT } from '@invimport/contracts/testing'
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, vi } from 'vitest'
@@ -43,6 +44,7 @@ export const warningDigest = 'c'.repeat(64)
 
 export function lot(id: string, label: string, key: string, part: string | null) {
   return {
+    ...OPERATOR_LOT,
     id,
     label,
     revision: '2',
@@ -54,6 +56,7 @@ export function lot(id: string, label: string, key: string, part: string | null)
 }
 
 export const batch: CaptureSnapshotDto = {
+  ...EMPTY_CAPTURE,
   id: batchId,
   source_id: source,
   title: 'Operator review fixture',
@@ -62,7 +65,7 @@ export const batch: CaptureSnapshotDto = {
   updated_at: '2026-11-02T12:00:00Z',
   actor_id: actor,
   target_context_id: context,
-  defaults: { quantity: { mode: 'unset' }, location: { mode: 'clear' } },
+  defaults: { location: { mode: 'clear' } },
   parts: [
     {
       id: partId,

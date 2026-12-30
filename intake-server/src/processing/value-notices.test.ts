@@ -347,6 +347,6 @@ describe('value-notices', () => {
     const quantity = { mode: 'set' as const, value: '11' }
     assert.deepEqual(lots({ lots: [{ ...lot, quantity }] }), [LOT])
     assert.deepEqual(lots({ lots: [{ ...lot, quantity, retired: true }] }), [])
-    assert.deepEqual(lots({ defaults: { ...before.defaults, quantity } }), [LOT])
+    assert.deepEqual(lots({ defaults: { location: { mode: 'clear' } } }), [LOT])
   })
 })

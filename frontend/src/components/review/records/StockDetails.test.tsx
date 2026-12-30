@@ -1,3 +1,4 @@
+import { EMPTY_CAPTURE, OPERATOR_LOT } from '@invimport/contracts/testing'
 import { act, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
@@ -15,15 +16,17 @@ const INHERIT = { mode: 'inherit' }
 
 function batchWith(stock?: object) {
   return {
+    ...EMPTY_CAPTURE,
     id: id(1),
     title: 'Bench drawer',
     revision: '9',
     archived: false,
     target_context_id: context,
-    defaults: { quantity: { mode: 'unset' }, location: { mode: 'unset' } },
+    defaults: { location: { mode: 'unset' } },
     parts: [],
     lots: [
       {
+        ...OPERATOR_LOT,
         id: lotId,
         label: 'Tube of 68000s',
         revision: '1',

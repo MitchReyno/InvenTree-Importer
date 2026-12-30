@@ -37,6 +37,16 @@ import {
   tagItem,
 } from './inventree-1.5.0-stock-details.ts'
 import { deleteNote, editNote, storedNotes } from './inventree-1.7.8-notes.ts'
+import {
+  changeOrder,
+  deleteOrder,
+  makeVirtual,
+  packSupplierPart,
+  setOrderSetting,
+  storedOrders,
+  type FakeOrderSetting,
+  type OrderAction,
+} from './inventree-1.7.8-orders.ts'
 import { attachmentFakeRequest, initializeAttachmentFake } from './attachment-fake.ts'
 import {
   FakeBadRequest,
@@ -322,8 +332,38 @@ export async function inventoryFake(
       return change(() => itemTags(pool, pk))
     },
     /** The notes the `/5` behaviour holds, read without a request. */
-    async notes() {
-      return change(() => storedNotes(pool))
+    async notes(model: 'stockitem' | 'purchaseorder' = 'stockitem') {
+      return change(() => storedNotes(pool, model))
+    },
+
+    /** The purchase orders the `/5` behaviour holds, with their lines, read without a request. */
+    async orders() {
+      return change(() => storedOrders(pool))
+    },
+
+    /** Moves an order between statuses, as someone doing so in InvenTree would. */
+    async changeOrder(pk: string, action: OrderAction) {
+      await change(() => changeOrder(pool, pk, action))
+    },
+
+    /** Deletes an order, as someone doing so in InvenTree would. */
+    async deleteOrder(pk: string) {
+      await change(() => deleteOrder(pool, pk))
+    },
+
+    /** Changes one of the global settings an order reads. */
+    async setOrderSetting(key: FakeOrderSetting, value: boolean | string) {
+      await change(() => setOrderSetting(pool, key, value))
+    },
+
+    /** Says how many pieces a supplier part's pack holds, and how it is packed. */
+    async packSupplierPart(pk: string, pack: number, packaging: string | null = null) {
+      await change(() => packSupplierPart(pool, pk, pack, packaging))
+    },
+
+    /** Marks a Part virtual, so receiving it makes no stock. */
+    async makeVirtual(part: string) {
+      await change(() => makeVirtual(pool, part))
     },
 
     /** Changes a note's text, as someone doing so in InvenTree would. */
@@ -487,6 +527,8 @@ const SEED_LIMITS: Record<keyof MatchFakeRecords | keyof CatalogueRecords, numbe
   categories: FIRST_PKS.catalogue,
   categoryParameters: FIRST_PKS.catalogue,
   templates: FIRST_PKS.catalogue,
+  // No create makes one.
+  selectionEntries: Infinity,
   companies: FIRST_PKS.record,
 }
 
