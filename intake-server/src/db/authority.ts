@@ -8,16 +8,14 @@ import {
 import { insertEvent, updateStreamHead } from './stream.repository.ts'
 import type { EventKind } from '#/live/topics.ts'
 import { sha256, verifyBytes } from '#/digest.ts'
-import { IntakeError } from '#/errors/intake-error.ts'
+import { Refusal } from '#/errors/refusal.ts'
 
 export { sha256, verifyBytes } from '#/digest.ts'
 
 /** A reused command key cannot authorize a different semantic payload. */
-export class CommandPayloadConflict extends IntakeError {
-  readonly code = 'payload_conflict'
-
+export class CommandPayloadConflict extends Refusal {
   constructor() {
-    super('payload_conflict')
+    super(409, 'payload_conflict')
     this.name = 'CommandPayloadConflict'
   }
 }

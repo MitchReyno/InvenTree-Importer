@@ -108,6 +108,14 @@ Write records through `log`, the process's logger in `src/events/log.ts`. It is 
 - **A process that wants `rawOutputEvents` written calls `rawOutputEvents.enable()` at start.** The events are off until then and one emitted earlier is dropped. A process that wants them discarded does not call `enable()`.
 - **A test that reads records captures them.** `captureLogs(t)` from `tests/support/logs.ts` returns what the process's logger wrote during the test; `failOnWarnings(t)` fails the test on a `warn` or `error` record.
 
+## Refusals
+
+A refusal is a request the app understood and declined. Throw a `Refusal` (`src/errors/refusal.ts`) with its status and code. `fail` in `capture/model.ts` and `processing/model.ts` throws that module's own kind; Review uses Capture's.
+
+- **Every route answers a refusal the same way**, whichever module threw it. A route module's error handler is `answerRefusals` (`src/api/errors.ts`), which it gives only its wording and what the page should do next. `src/api/errors.policy.test.ts` checks that each module has one handler and builds it this way; review checks what a wrapper around it does.
+- **Put what the answer carries beside the code in `details`**, not in the handler. `ErrorDto` publishes each detail.
+- **Compare `error.code`, never `error.message`.** Any other error is left to the root handler: a request Fastify rejects keeps its 4xx, and anything else is a logged 500.
+
 ## Read queries and formatted code
 
 Separate awaited query results from selection/projection when combining them obscures behavior. Use descriptive row/operation names across substantial scopes.

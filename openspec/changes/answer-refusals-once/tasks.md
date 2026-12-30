@@ -47,19 +47,19 @@ Branch names follow the repository convention, or the branch a hosted session is
 
 - Risks and decisions: code that compares `error.message` with one of the five codes. Search for each before typing it.
 
-- [ ] 1.1 List the handlers, the classes and every reader of the five codes again on current `main`.
+- [x] 1.1 List the handlers, the classes and every reader of the five codes again on current `main`.
 
-- [ ] 1.2 Add the characterization tests, and run them on the old code.
+- [x] 1.2 Add the characterization tests, and run them on the old code.
 
-- [ ] 1.3 RED: add the case of a refusal on another module's route.
+- [x] 1.3 RED: add the case of a refusal on another module's route.
 
-- [ ] 1.4 GREEN: add `Refusal` and `answerRefusals`, and move the classes and handlers.
+- [x] 1.4 GREEN: add `Refusal` and `answerRefusals`, and move the classes and handlers.
 
-- [ ] 1.5 Type the five `execution/` refusals, and reduce `safeCodes` to the damaged-data codes.
+- [x] 1.5 Type the five `execution/` refusals, and reduce `safeCodes` to the damaged-data codes.
 
-- [ ] 1.6 Add the policy test for `setErrorHandler`, and describe the rule in `intake-server/CODE_GUIDELINES.md` and `ARCHITECTURE.md`.
+- [x] 1.6 Add the policy test for `setErrorHandler`, and describe the rule in `intake-server/CODE_GUIDELINES.md` and `ARCHITECTURE.md`.
 
-- [ ] 1.7 Run the owning checks.
+- [x] 1.7 Run the owning checks.
 
 ## 2. Log damaged data, and refuse this attempt
 

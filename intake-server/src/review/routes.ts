@@ -1,5 +1,5 @@
 import { IntakeError } from '#/errors/intake-error.ts'
-import { routeIdContext, wrapForeign } from '#/errors/foreign.ts'
+import { routeIdContext } from '#/errors/foreign.ts'
 import { readPreparationIssues } from './preparation/preparation-issues.service.ts'
 import type { ManualAttachmentRead } from './part-attachments.service.ts'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
@@ -13,7 +13,7 @@ import {
 } from '@invimport/contracts'
 import { pathId, commandKey } from '#/api/request.ts'
 import { bootstrap } from '#/config.ts'
-import { CaptureError, fail } from '#/capture/model.ts'
+import { fail } from '#/capture/model.ts'
 import type { CaptureRead } from '#/capture/routes.ts'
 import type { ApprovalInput } from './approve-preparation.service.ts'
 import type { ManualConfig } from './authority.service.ts'
@@ -28,15 +28,15 @@ import {
 } from '#/processing/field-question-memory.ts'
 import { unreadableBatches, type UnreadableBatches } from '#/processing/unreadable-batches.ts'
 import { registerOperatorReview } from '#/operator-review/routes.ts'
+import { answerRefusals } from '#/api/errors.ts'
+import { Refusal } from '#/errors/refusal.ts'
 
-const safeCodes = new Set([
-  'payload_conflict',
-  'source_reserved',
-  'source_history_unsettled',
-  'original_contribution_already_approved',
-  'create_not_recoverable',
+/**
+ * Damaged stored data, thrown as plain errors whose message is the code.
+ * TODO(#1214): answer these as damaged data, and log them.
+ */
+const DAMAGED_CODES = new Set([
   'retained_bytes_corrupt',
-  'deployment_binding_mismatch',
   'original_source_authority_missing',
   'run_authority_missing',
   'command_authority_mismatch',
@@ -46,6 +46,16 @@ const safeCodes = new Set([
 class ReviewFailed extends IntakeError {
   readonly code = 'review_failed'
 }
+
+const answerRefusal = answerRefusals({
+  message: (code) =>
+    code === 'revision_conflict'
+      ? 'Saved state changed. Refresh before submitting this command.'
+      : 'This manual command could not be accepted; inspect current review or original-run results.',
+  recovery: (code) => (code === 'revision_conflict' ? 'refresh' : 'review'),
+  wrap: (cause, request) =>
+    new ReviewFailed('review_failed', { cause, context: routeIdContext(request) }),
+})
 
 export function registerManual(
   app: FastifyInstance,
@@ -87,23 +97,9 @@ export function registerManual(
       }
     })
     scope.setErrorHandler((error, request, reply) => {
-      const known = error instanceof CaptureError
-      const code = error instanceof Error ? error.message : ''
-      if (!known && !safeCodes.has(code)) {
-        throw wrapForeign(
-          error,
-          (cause) => new ReviewFailed('review_failed', { cause, context: routeIdContext(request) }),
-        )
-      }
-      reply.code(known ? error.statusCode : 409).send({
-        code: known ? error.code : code,
-        message:
-          code === 'revision_conflict'
-            ? 'Saved state changed. Refresh before submitting this command.'
-            : 'This manual command could not be accepted; inspect current review or original-run results.',
-        recovery: code === 'revision_conflict' ? 'refresh' : 'review',
-        correlation_id: request.id,
-      })
+      const damaged = error instanceof Error && DAMAGED_CODES.has(error.message)
+      const refused = damaged && !(error instanceof Refusal)
+      answerRefusal(refused ? new Refusal(409, error.message) : error, request, reply)
     })
     scope.get<{ Querystring: CaptureListQueryDto }>(
       '/api/v1/inbox',

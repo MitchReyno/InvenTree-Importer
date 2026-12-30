@@ -12,9 +12,9 @@ import {
   isAutomationIntentNote,
 } from '#/capture/context-input.ts'
 import { sha256, verifyBytes } from '#/db/authority.ts'
-import { IntakeError } from '#/errors/intake-error.ts'
 import { decodeMediaInputs } from '#/media/inputs.service.ts'
 import { MAX_PROCESSING_INPUT_BYTES } from './limits.ts'
+import { Refusal } from '#/errors/refusal.ts'
 
 /** A generous upper bound for the read-model fields around one proposal or question. */
 export const RESULT_PROJECTION_BYTES = 512
@@ -147,14 +147,14 @@ export const stageOrder = ['research', 'images'] as const
 
 export type Stage = (typeof stageOrder)[number]
 
-export class ProcessingError extends IntakeError {
+export class ProcessingError extends Refusal {
   constructor(
-    public readonly code: string,
-    public readonly statusCode = 409,
+    code: string,
+    statusCode = 409,
     /** The question step an `invalid_answer` is about, when it is about one. */
     public readonly stepId?: string,
   ) {
-    super(code)
+    super(statusCode, code, { details: { step_id: stepId } })
   }
 }
 

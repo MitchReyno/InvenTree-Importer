@@ -94,6 +94,7 @@ No state is added. These answers change:
 | ----------------------------------------------------------------------------- | ----------------------------------------------------------- | --------------------------------- |
 | One module's refusal raised on another's route                                | Its status with code `invalid_request`, not logged          | Its own status and code           |
 | `payload_conflict` on a route that doesn't know its class                     | 500, logged                                                 | 409 `payload_conflict`            |
+| `deployment_binding_mismatch` outside Review                                  | 500, logged                                                 | 409 with its code, not logged     |
 | A command whose work meets damaged data                                       | 409 with a code of its own, not logged; 500 for some checks | 409 `stored_data_damaged`, logged |
 | A command that meets it before its work, or in the receipt of an earlier send | The same                                                    | 500, logged                       |
 | A preparation's later steps and its replay                                    | The same                                                    | 500, logged                       |

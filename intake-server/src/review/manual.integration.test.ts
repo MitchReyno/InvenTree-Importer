@@ -5,6 +5,7 @@ import { captureLogs } from '#test/support/logs.ts'
 import { randomUUID } from 'node:crypto'
 import type { ManualPreviewDto, ManualRunDto } from '@invimport/contracts'
 import { canonical } from '@invimport/contracts/json'
+import { transaction } from '#/db/database.ts'
 import { manualFixture } from '#test/support/manual.ts'
 import { executeManualDispatch } from './runner/runner.service.ts'
 import { approval } from '#test/support/batch-routes.ts'
@@ -57,6 +58,34 @@ describe('manual', () => {
       const replay = await fixture.http(path, firstScope, key)
       assert.strictEqual(replay.status, 409, JSON.stringify(replay.value))
       assert.strictEqual(replay.value.code, 'retained_preparation_corrupt')
+    } finally {
+      await fixture.dispose()
+    }
+  })
+
+  test('a run approved for another deployment is refused by name, and not as a server error', async (t) => {
+    const fixture = await manualFixture()
+    try {
+      const { batch, a } = await fixture.seedCapture()
+      const preview = await reviewedPreparation(fixture, batch.id, batch.revision, a.id)
+      const approved = await fixture.http(
+        `/preparations/${preview.id}/approvals`,
+        approval(preview),
+      )
+      assert.strictEqual(approved.status, 200, JSON.stringify(approved.value))
+      // Its own guards refuse this change, so the refusal can only be reached past them.
+      await transaction(fixture.db.pool, async (client) => {
+        await client.query('SET LOCAL session_replication_role = replica')
+        await client.query("UPDATE executor_deployment SET continuity='another'")
+      })
+
+      const logs = captureLogs(t)
+      const read = await fixture.http(`/runs/${approved.value.run_id}`)
+      assert.deepEqual(
+        [read.status, read.value.code, read.value.recovery],
+        [409, 'deployment_binding_mismatch', 'review'],
+      )
+      assert.notExists(logs.records.find((record) => record.event === 'request_failed'))
     } finally {
       await fixture.dispose()
     }

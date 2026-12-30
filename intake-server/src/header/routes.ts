@@ -5,7 +5,7 @@ import {
   type HeaderWorkDto,
   type HeaderWorkQueryDto,
 } from '@invimport/contracts'
-import { readModelError } from '#/api/errors.ts'
+import { answerRefusals } from '#/api/errors.ts'
 import { bootstrap, type DevConfig } from '#/config.ts'
 import { connectionStatus, type ConnectionStatusReader } from './connection.ts'
 import { fail } from '#/capture/model.ts'
@@ -37,10 +37,10 @@ export function registerHeader(
   const unconfigured = connectionStatus(config, undefined)
   app.register(async (scope) => {
     scope.setErrorHandler(
-      readModelError(
-        'Header observation is unavailable.',
-        (cause) => new HeaderReadFailed('header_read_failed', { cause }),
-      ),
+      answerRefusals({
+        message: () => 'Header observation is unavailable.',
+        wrap: (cause) => new HeaderReadFailed('header_read_failed', { cause }),
+      }),
     )
     scope.get(
       '/api/v1/connection-status',

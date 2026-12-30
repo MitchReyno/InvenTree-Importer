@@ -1,0 +1,200 @@
+import { testId } from '@invimport/contracts/testing'
+import { testCleanup } from '@invimport/test-kit'
+import { fakePool } from '@invimport/test-kit/fake-pool'
+import { assert, describe, test } from 'vitest'
+import { InvalidAgentPage } from '#/agents/agent-page.service.ts'
+import { CaptureError, CompanyAmbiguousError, FieldQuestionChangedError } from '#/capture/model.ts'
+import { CommandPayloadConflict } from '#/db/authority.ts'
+import { ProcessingError } from '#/processing/model.ts'
+import { registrations } from '#test/support/all-routes.ts'
+import { useSystemClock } from '#test/support/clocks.ts'
+import { loggedServer } from '#test/support/web-logging.ts'
+
+useSystemClock()
+
+const BATCH = testId('b', 1)
+
+const REFUSALS = {
+  capture: new CaptureError(409, 'revision_conflict'),
+  captureFields: new CaptureError(409, 'stock_field_changed', ['quantity']),
+  questions: new FieldQuestionChangedError([]),
+  companies: new CompanyAmbiguousError([
+    { pk: '1', name: 'Acme' },
+    { pk: '2', name: 'Acme' },
+  ]),
+  unavailable: new CaptureError(503, 'target_unavailable'),
+  processing: new ProcessingError('stale_attempt'),
+  processingStep: new ProcessingError('invalid_answer', 422, 'step'),
+  agentPage: new InvalidAgentPage([]),
+  reusedKey: new CommandPayloadConflict(),
+}
+
+type Wording = { message: string; recovery: string }
+
+/** One route of each module that has an error handler, and how that module words a refusal. */
+const ROUTES: Record<string, { url: string; command?: true; answers: (code: string) => Wording }> =
+  {
+    agents: {
+      url: '/api/v1/agent-settings',
+      answers: (code) => ({
+        message: 'Agent request could not be accepted.',
+        recovery: code === 'revision_conflict' ? 'refresh' : 'none',
+      }),
+    },
+    attention: {
+      url: `/api/v1/batches/${BATCH}/attention`,
+      answers: () => ({ message: 'Batch attention is unavailable.', recovery: 'none' }),
+    },
+    capture: {
+      url: `/api/v1/batches/${BATCH}`,
+      answers: (code) =>
+        code === 'revision_conflict'
+          ? {
+              message: 'Another client saved first. Your unsaved input has not been applied.',
+              recovery: 'refresh',
+            }
+          : { message: 'Capture request could not be accepted.', recovery: 'none' },
+    },
+    header: {
+      url: '/api/v1/connection-status',
+      answers: () => ({ message: 'Header observation is unavailable.', recovery: 'none' }),
+    },
+    inventoryCredential: {
+      url: '/api/v1/inventory-credential',
+      command: true,
+      answers: () => ({ message: 'The read token could not be changed.', recovery: 'none' }),
+    },
+    media: {
+      url: `/api/v1/batches/${BATCH}/media`,
+      answers: (code) => ({
+        message: 'The evidence request could not be accepted.',
+        recovery: code === 'revision_conflict' ? 'refresh' : 'none',
+      }),
+    },
+    operatorReview: {
+      url: `/api/v1/batches/${BATCH}/operator-review`,
+      answers: (code) => {
+        if (code === 'payload_conflict') {
+          return {
+            message: 'This request key was already used for a different command.',
+            recovery: 'none',
+          }
+        }
+        return code === 'revision_conflict'
+          ? {
+              message: 'Another client saved first. Your unsaved input has not been applied.',
+              recovery: 'refresh',
+            }
+          : {
+              message:
+                'This review command could not be accepted; inspect the current review state.',
+              recovery: 'review',
+            }
+      },
+    },
+    processing: {
+      url: '/api/v1/processing-activity',
+      answers: (code) => ({
+        message: 'Processing request could not be accepted.',
+        recovery: ['revision_conflict', 'stale_attempt'].includes(code) ? 'refresh' : 'none',
+      }),
+    },
+    records: {
+      url: `/api/v1/batches/${BATCH}/records`,
+      answers: () => ({ message: 'Batch records are unavailable.', recovery: 'none' }),
+    },
+    review: {
+      url: '/api/v1/activity',
+      answers: (code) =>
+        code === 'revision_conflict'
+          ? {
+              message: 'Saved state changed. Refresh before submitting this command.',
+              recovery: 'refresh',
+            }
+          : {
+              message:
+                'This manual command could not be accepted; inspect current review or original-run results.',
+              recovery: 'review',
+            },
+    },
+  }
+
+/** What each refusal adds to its body. */
+const DETAILS: Partial<Record<keyof typeof REFUSALS, object>> = {
+  captureFields: { fields: ['quantity'] },
+  questions: { questions: [] },
+  companies: {
+    companies: [
+      { pk: '1', name: 'Acme' },
+      { pk: '2', name: 'Acme' },
+    ],
+  },
+  processingStep: { step_id: 'step' },
+  agentPage: { problems: [] },
+}
+
+const STATUS: Partial<Record<keyof typeof REFUSALS, number>> = {
+  unavailable: 503,
+  processingStep: 422,
+  agentPage: 422,
+}
+
+/** The assembled app, where whatever a request asks for first fails with `failure`. */
+function failingServer(failure: Error) {
+  const refuse = () => {
+    throw failure
+  }
+  const { pool } = fakePool([{ match: /^/, reply: refuse }])
+  return loggedServer((app, _log, config) => {
+    for (const register of Object.values(registrations(app, { config, pool, read: refuse }))) {
+      register()
+    }
+  })
+}
+
+type FailingServer = Awaited<ReturnType<typeof failingServer>>
+
+const send = (server: FailingServer, { url, command }: { url: string; command?: true }) => {
+  const { 'content-type': _type, ...headers } = server.commandHeaders
+  return server.send(command ? { path: url, method: 'DELETE', headers } : { path: url })
+}
+
+const failures = (server: FailingServer) =>
+  server.log.records.filter((record) => record.event === 'request_failed')
+
+describe('refusals', () => {
+  for (const [name, refusal] of Object.entries(REFUSALS)) {
+    test(`${name} is answered with its own status, code and details on every module route`, async (t) => {
+      const server = await failingServer(refusal)
+      testCleanup(t).after(() => server.app.close())
+      const kind = name as keyof typeof REFUSALS
+      const answered: Record<string, unknown> = {}
+      const expected: Record<string, unknown> = {}
+      for (const [module, route] of Object.entries(ROUTES)) {
+        const response = await send(server, route)
+        const { correlation_id, ...body } = response.json()
+        assert.isString(correlation_id)
+        answered[module] = { status: response.status, ...body }
+        expected[module] = {
+          status: STATUS[kind] ?? 409,
+          code: refusal.code,
+          ...route.answers(refusal.code),
+          ...DETAILS[kind],
+        }
+      }
+      assert.deepEqual(answered, expected)
+      assert.deepEqual(failures(server), [])
+    })
+  }
+
+  test('any other failure is a logged server error on every module route', async (t) => {
+    const server = await failingServer(new Error('disk'))
+    testCleanup(t).after(() => server.app.close())
+    for (const [module, route] of Object.entries(ROUTES)) {
+      const response = await send(server, route)
+      assert.strictEqual(response.status, 500, module)
+      assert.strictEqual(response.json().code, 'internal_error', module)
+    }
+    assert.lengthOf(failures(server), Object.keys(ROUTES).length)
+  })
+})
