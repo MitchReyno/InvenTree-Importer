@@ -102,7 +102,7 @@ Each photo or document SHALL offer Delete from its actions menu, and a multi-sel
 
 - **GIVEN** a delete request whose media revision is stale, or a replay of an acknowledged delete
 - **WHEN** it reaches the server
-- **THEN** the stale request is refused with nothing removed, and the replay returns the original result without a second removal
+- **THEN** the stale request is refused with nothing removed, and the replay removes nothing more and returns the batch's media as it is by then
 
 ### Requirement: Restore deleted evidence
 
@@ -193,3 +193,29 @@ Dropped and pasted files SHALL be typed by the existing upload validator: JPEG a
 - **GIVEN** a drop of two JPEGs and a ZIP file
 - **WHEN** it reaches the panel
 - **THEN** the JPEGs upload, and the ZIP shows "Not added" with the reason.
+
+### Requirement: Media edits have no size limit of their own
+
+A media edit SHALL be saved however large the batch's media snapshot is, so an edit that brings a Part or lot back under a limit is never refused for the batch's size. A replay of a saved edit SHALL change nothing and SHALL return the batch's media as it is by then, and the same request key with a different edit SHALL be refused.
+
+#### Scenario: Shorten a note in a batch full of long notes
+
+- **GIVEN** a batch whose photos' notes take its media snapshot past 256 KiB
+- **WHEN** the operator shortens one of the notes
+- **THEN** the note is saved
+
+#### Scenario: Retry an edit after another was saved
+
+- **GIVEN** a saved edit whose answer was lost, and a later edit to the same batch
+- **WHEN** the first request is sent again unchanged
+- **THEN** nothing is saved again, and the answer shows both edits
+
+### Requirement: A file selection stays at its own edit's revision
+
+A selection of files kept on screen across a retried delete or restore SHALL stay at the revision that edit made, so it never takes in a change made by someone else.
+
+#### Scenario: Delete a selection made before another change
+
+- **GIVEN** two selected files, one of them deleted by a request whose answer was lost, and a change made elsewhere since
+- **WHEN** the operator retries the delete and then deletes the rest of the selection
+- **THEN** the second delete waits until the operator reloads the selection
