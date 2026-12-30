@@ -73,9 +73,6 @@ Guest OS packages are resolved during the build, so rebuilding the Dockerfiles c
 Keep the previous image pair and its manifest, with the launcher checkout that matches them, until the replacement has completed a turn.
 The runner's launch commands change with it, so an image-only rollback would leave bundle launchers on a runner without bundles.
 For a rollback, drain active sessions, stop the coordinator and then the relays, verify the previous pair, and check out the matching launchers.
-Rolling back across credential versions (`bi-040-save-agent-settings-together`) first needs `bridge/credential-rollback.sh VM GUEST_DIRECTORY IMAGE`, run from this release's checkout with this release's image.
-It closes and drains the turn keeper and removes both credential management containers. It converts only once Docker confirms both gone; a Docker listing that still fails after its retries, or a container still listed, stops it with admission closed.
-It then rebuilds `claude-store` and `codex-state/account`, threads included, from the guest defaults, which the older image reads.
 Reprovision the provider services from that checkout (`personal-claude.sh` and `personal-codex.sh`, which replace their containers), then restart with those two references and the same pairing, session and credential directories.
 The API and the agent worker refuse, when they start, a database whose migrations differ from their own, so an older one can't start on a database a newer build migrated; rolling back across a migration, such as `0040`, needs the database backup taken before it.
 The check runs only at start: it does not stop a process that is already running.

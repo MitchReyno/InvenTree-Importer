@@ -4,7 +4,6 @@
     "src/agents/shared-vm/catalog-main.ts",
     "src/agents/shared-vm/credential-main.ts",
     "src/agents/shared-vm/guest-main.ts",
-    "src/agents/shared-vm/rollback-main.ts",
     "src/agents/shared-vm/tool-worker.ts",
     "src/dev/fake-main.ts",
     "src/dev/media-main.ts",

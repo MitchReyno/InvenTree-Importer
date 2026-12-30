@@ -490,7 +490,7 @@
         {
           "file": "src/agents/settings.repository.ts",
           "function": "updateSettings",
-          "fingerprint": "c63b719c369074f5",
+          "fingerprint": "a590f0169ab9ec2e",
           "count": 1
         },
         {

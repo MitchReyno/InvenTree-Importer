@@ -55,8 +55,8 @@ If you enabled the setting after a code was shown, choose **Cancel sign-in** and
 Closing the dialog earlier makes one final check, releases a sign-in that check finds completed, and cancels a login still pending.
 **Sign out**, on the card, is applied by Save too. [Codex app-server authentication](https://developers.openai.com/codex/app-server#authentication)
 
-First install the browser policy and guest memory, as [native tools](dispatch.md#shared-vm-sessions-with-native-tools) describes. Then start a dedicated Codex subscription relay alongside any other relays. The guest’s persistent `codex-versions` directory holds sign-ins, including one in progress, and saved keys. `codex-threads` holds session data. `codex-state` holds a sign-in left by an older release or rebuilt by a rollback.
-Keep all three private and exclude them from backups. The subscription container receives a provider-specific HTTPS proxy that accepts `auth.openai.com` and `chatgpt.com` on port 443.
+First install the browser policy and guest memory, as [native tools](dispatch.md#shared-vm-sessions-with-native-tools) describes. Then start a dedicated Codex subscription relay alongside any other relays. The guest’s persistent `codex-versions` directory holds sign-ins, including one in progress, and saved keys. `codex-threads` holds session data.
+Keep both private and exclude them from backups. The subscription container receives a provider-specific HTTPS proxy that accepts `auth.openai.com` and `chatgpt.com` on port 443.
 
 ```sh
 INTAKE_VM_CODEX_SUBSCRIPTION=1 \

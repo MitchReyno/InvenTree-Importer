@@ -123,19 +123,6 @@ describe('settings.service', () => {
       assert.lengthOf(find('agent_provider_settings', {}), 2)
     })
 
-    test('the columns from before two providers follow the default provider', async () => {
-      const { save, settings } = await world()
-      const legacy = () => {
-        const { authentication, model, provider } = settings()
-        return { authentication, model, provider }
-      }
-
-      await save(singleProvider({ expected_revision: '0', selection: CODEX }))
-      assert.deepEqual(legacy(), { ...CODEX })
-      await save(saveOver(1))
-      assert.deepEqual(legacy(), { ...CLAUDE })
-    })
-
     test('a save over a revision that has moved on applies nothing', async () => {
       const { find, save, settings } = await world()
       await save(saveOver(0))

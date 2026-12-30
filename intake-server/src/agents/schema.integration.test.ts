@@ -345,7 +345,7 @@ describe('the session tables', () => {
       const capture = await fixture.seedCapture()
       const lead = await leadSession(fixture, capture.batch.id)
       await fixture.db.pool.query(
-        "INSERT INTO agent_settings(actor_id,target_id,target_context_id,revision,provider,authentication,model) VALUES($1,$2,$3,1,'claude','subscription','claude-sonnet-5-5')",
+        'INSERT INTO agent_settings(actor_id,target_id,target_context_id,revision) VALUES($1,$2,$3,1)',
         [fixture.identity.actor, fixture.identity.target, fixture.identity.context],
       )
       const settings = await fixture.db.pool.query<{ session_concurrency: number }>(

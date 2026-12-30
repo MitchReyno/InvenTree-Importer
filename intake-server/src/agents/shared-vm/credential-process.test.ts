@@ -1,15 +1,15 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { testCleanup, type TestHooks } from '@invimport/test-kit'
 import { assert, describe, expect, test, vi } from 'vitest'
-import { mkdir, mkdtemp, readFile, rm, stat } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { tmpdir } from 'node:os'
 import { once } from 'node:events'
 import { connect as connectNet, Server } from 'node:net'
 import { freePort } from '@invimport/test-kit/io'
 import { pairedCertificates } from '#test/support/vm-pairing.ts'
 import { startCredentialProcess } from './credentials/credential-process.ts'
-import { credentialStore, readClaudeToken } from './credentials/claude-credential.ts'
 import { VersionStore } from './credentials/credential-versions.ts'
 import type { RetireClient } from './credentials/credential-command.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
@@ -34,11 +34,8 @@ describe('shared-vm-credential-process', () => {
 
   function paths(root: string, pairDirectory = join(root, 'bench-guest')) {
     return {
-      claudeStore: join(root, 'store'),
       claudeVersions: join(root, 'claude-versions'),
       codexVersions: join(root, 'codex-versions'),
-      codexThreads: join(root, 'codex-threads'),
-      codexState: join(root, 'codex'),
       pairDirectory,
       statusSocket: join(root, 's', 's.sock'),
       commandSocket: join(root, 'c', 'c.sock'),
@@ -89,7 +86,6 @@ describe('shared-vm-credential-process', () => {
       const root = await scratch(t)
       await pairedCertificates(root)
       // The container mounts the store directory; the process creates the store in it.
-      await mkdir(join(root, 'store'))
       const where = paths(root)
       const { targets } = await listened(t, () =>
         startCredentialProcess(provider, where, async () => undefined, idleKeeper, startedAt),
@@ -110,7 +106,6 @@ describe('shared-vm-credential-process', () => {
   test('a fresh Claude credential process answers a paired status read from the store it creates', async (t) => {
     const root = await scratch(t)
     await pairedCertificates(root)
-    await mkdir(join(root, 'store'))
     const port = await freePort()
     const bridge = await startSessionBridge(join(root, 'bench-coordinator'), port)
     testCleanup(t).after(() => bridge.close())
@@ -127,7 +122,6 @@ describe('shared-vm-credential-process', () => {
 
   test('a credential process without its pairing listens nowhere', async (t) => {
     const root = await scratch(t)
-    await mkdir(join(root, 'store'))
     const { targets, servers } = await listened(t, () =>
       startCredentialProcess(
         'claude',
@@ -142,20 +136,32 @@ describe('shared-vm-credential-process', () => {
     await expect(stat(join(root, 's', 'ready'))).rejects.toThrow()
   })
 
-  test("a Claude credential process imports today's stored token as the default before it serves", async (t) => {
+  test('a store from an older image is left alone: nothing is imported, and no sign-in is listed', async (t) => {
     const root = await scratch(t)
     await pairedCertificates(root)
-    await mkdir(join(root, 'store'))
-    const legacy = credentialStore(join(root, 'store'))
-    legacy.change(legacy.status().revision, 'sk-ant-oat01-process-import-sentinel')
-    legacy.close()
     const where = paths(root)
-    await listened(t, () =>
-      startCredentialProcess('claude', where, async () => undefined, idleKeeper, startedAt),
-    )
-    const versions = await new VersionStore(join(where.claudeVersions, 'token')).list()
-    assert.strictEqual(versions.versions.length, 1)
-    assert.strictEqual(versions.default, versions.versions[0]!.version_id)
-    assert.strictEqual(readClaudeToken(join(root, 'store')), undefined)
+    // Where the guest directory still holds the older image's stores, beside the versioned ones.
+    const token = join(root, 'claude-store', 'claude.sqlite')
+    await mkdir(join(root, 'claude-store'))
+    const older = new DatabaseSync(token)
+    older.exec(`CREATE TABLE credential (id INTEGER PRIMARY KEY, revision TEXT NOT NULL, token TEXT);
+      INSERT INTO credential VALUES (1, 'r', 'sk-ant-oat01-older-store-sentinel')`)
+    older.close()
+    const home = join(root, 'codex-state', 'account')
+    await mkdir(home, { recursive: true })
+    await writeFile(join(home, 'auth.json'), '{"signed":"older"}')
+    const before = await readFile(token)
+
+    for (const provider of ['claude', 'codex'] as const) {
+      await listened(t, () =>
+        startCredentialProcess(provider, where, async () => undefined, idleKeeper, startedAt),
+      )
+    }
+
+    for (const kind of [join(where.claudeVersions, 'token'), join(where.codexVersions, 'signin')]) {
+      assert.deepInclude(await new VersionStore(kind).list(), { default: null, versions: [] })
+    }
+    assert.deepEqual(await readFile(token), before)
+    assert.strictEqual(await readFile(join(home, 'auth.json'), 'utf8'), '{"signed":"older"}')
   })
 })

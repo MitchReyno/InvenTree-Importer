@@ -888,6 +888,28 @@ Each field the two kinds write, and what writes it now:
 
 - **Before round 4.** Merged `main` for #1587 and #1607. No conflict, and neither uses a removed kind, name or the default quantity. #1587 drops Research's stale amendments from a lot's identity, which no quantity change makes stale, and reads no batch default. The write contract is unchanged, so level 12 stands. Ran every non-functional test file the merge brings in.
 
+## PR-D derivation (task 4.1)
+
+BI-040 is archived with its task 11.1 done, and #1138 is merged, so both prerequisites hold.
+
+- **Goes from the guest.** The import of the older Claude store and Codex home, the conversion back to them, its script and bundle entry, the older Claude store's reader, and the parts of the version store only they used: the rolled-back flag and its marker file, the recorded import, the content hash and the lookup by it.
+
+- **Goes from the VM setup.** Management no longer mounts `claude-store`, `codex-state` or `codex-threads`, and the first two directories are no longer made. The turn keeper still mounts the thread store for turns. A container's mounts are part of what `pnpm vm:setup` compares, so the management containers are replaced once. Setup still waits for each to serve before it admits turns.
+
+- **Goes from settings.** The three columns a build from before two providers read, their update grant and the code that filled them, with migration `0120`.
+
+- **A version recorded as `imported` stays readable.** Both decoders keep the value, as does the CHECK in migration `0077`. It is how a sign-in moved from an older image is stored now, so dropping it would hide the version and sign its operator out. The same store files hold `rolled_back` and `content_hash`, which are ignored. A test opens one.
+
+- **A recorded import is refused.** It means an earlier image stopped part-way through its import, which this one can't finish. It gets the typed error a recorded `sign_out` already gets, not a silent fresh start.
+
+- **Older directories are left alone.** Nothing deletes `claude-store` or `codex-state` from a guest. The import that ran until now had moved each live credential out of them.
+
+- **RED.** Both credential processes start beside an older token store and an older Codex home: neither provider lists a version, and both stores are unchanged. It failed on the old code, which imported the token.
+
+- **Issues it fixes.** #644, #645, #646 and #648 all need the rollback conversion or the import after one, and neither exists now.
+
+- **Before round 1.** Searched for every removed name, store path, mount and settings column across code, scripts, tests and guides. That found a unit test of the settings columns and the ownership record of the settings update. Tried a store with an imported default, a recorded import, a login recorded before a restart, a login whose home has no `auth.json` (now a test). Checked that nothing else reads the thread store through the management container: its app-server only signs in, and its homes hold their own thread directories.
+
 ## Open items
 
 - [#1447](https://github.com/MitchReyno/InvenTree-Importer/issues/1447) (Introduced): Records reads four catalogue fields that nothing fills. Which of them typed outputs should carry is a product choice, so this change leaves them.
