@@ -3,7 +3,11 @@ import { assert, describe, test } from 'vitest'
 import { sha256 } from '#/digest.ts'
 import { responseObject } from '#/execution/response.ts'
 import { PART, partEffect, partEffectsFixture } from '#test/support/part-effects.ts'
-import { selectMissingReplies } from './supported-journal.repository.ts'
+import {
+  selectMissingReplies,
+  selectSourceMissingReplies,
+  selectSourceReads,
+} from './supported-journal.repository.ts'
 
 useSystemClock()
 
@@ -46,6 +50,26 @@ describe('supported-journal.repository', () => {
         const read = await missing(later.runId)
         assert.deepEqual(read, [`get_tagged_part ${PART}`], 'a read, and nothing of the first run')
         assert.deepEqual(await missing(runId), checked)
+
+        const { pool } = f.fixture.db
+        const { rows } = await pool.query('SELECT target_id, original_key FROM executor_run')
+        const source = { targetId: rows[0].target_id, originalKey: rows[0].original_key }
+        const ofSource = await selectSourceMissingReplies(pool, source)
+        const named = (reply: { requestBytes: Buffer }) => {
+          const { kind, pk } = responseObject(reply.requestBytes)
+          return `${kind} ${pk}`
+        }
+        assert.sameMembers(ofSource.map(named), [...checked, ...read])
+        assert.strictEqual(named(ofSource.at(-1)!), read[0], 'the later run’s is last')
+        const reads = await selectSourceReads(pool, source, [PART])
+        assert.isNotEmpty(reads)
+        assert.isTrue(reads.every((reply) => named(reply).endsWith(` ${PART}`)))
+        // Every read that found the Part came before the first that found it deleted.
+        assert.isBelow(reads.at(-1)!.sequence, ofSource[0]!.sequence!)
+        assert.deepEqual(sha256(reads[0]!.requestBytes), reads[0]!.requestDigest)
+        const other = { ...source, originalKey: runId }
+        assert.isEmpty(await selectSourceReads(pool, other, [PART]))
+        assert.isEmpty(await selectSourceMissingReplies(pool, other))
       } finally {
         await f.dispose()
       }

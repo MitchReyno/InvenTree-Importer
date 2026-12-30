@@ -226,6 +226,46 @@ const SEQUENCED = [
   'executor_record_file_intent',
 ]
 
+/**
+ * A read of one record that a run's journal kept, after everything these tables hold so far. A run
+ * they don't have yet is another of the first run's source.
+ */
+export function journalRead(
+  tables: Tables,
+  runId: string,
+  request: { kind: string; pk: string },
+  reply: { status: number; body: unknown },
+) {
+  const intents = tables.executor_supported_intent!
+  const runs = tables.executor_run!
+  if (!runs.some((row) => row.id === runId)) {
+    runs.push({ ...runs[0], id: runId })
+  }
+  const id = testId('6', intents.length + 1)
+  const requestBytes = Buffer.from(canonical(request))
+  const responseBytes = Buffer.from(JSON.stringify(reply.body))
+  intents.push({
+    id,
+    run_id: runId,
+    operation_key: tables.executor_supported_operation![0]!.operation_key,
+    recovery_id: null,
+    kind: 'read',
+    attempt: 1,
+    request_bytes: requestBytes,
+    request_digest: sha256(requestBytes),
+    created_at: '2026-01-01T00:03:00.000Z',
+    sequence: Math.max(0, ...intents.map((row) => Number(row.sequence))) + 1,
+  })
+  tables.executor_supported_result!.push({
+    intent_id: id,
+    outcome: 'response',
+    status: reply.status,
+    response_bytes: responseBytes,
+    response_digest: sha256(responseBytes),
+    response_size: BigInt(responseBytes.length),
+  })
+}
+
 /** Every create of the deployment whose outcome is `wanted`, joining a journal's rows onto its deployment, for the raw SQL the table store does not run. */
 function creates(
   tables: Tables,
@@ -509,6 +549,32 @@ export function fakeExecutor({
     {
       match: 'JOIN public.manual_list_read_intent i',
       reply: () => heldStock.map(preparationRead),
+    },
+    // `selectSourceReads`
+    {
+      match: "AND i.kind IN ('read','verify') AND r.status=200",
+      reply: ([targetId, originalKey, pks]) =>
+        tables.executor_supported_intent!.flatMap((intent) => {
+          const run = find('executor_run', 'id', intent.run_id)[0]
+          const [result] = find('executor_supported_result', 'intent_id', intent.id)
+          const { pk } = JSON.parse(String(intent.request_bytes)) as { pk?: string }
+          return run?.target_id === targetId &&
+            run?.original_key === originalKey &&
+            intent.kind !== 'create' &&
+            result?.status === 200 &&
+            (pks as unknown[]).includes(pk)
+            ? [
+                {
+                  requestBytes: intent.request_bytes,
+                  requestDigest: intent.request_digest,
+                  status: result.status,
+                  responseBytes: result.response_bytes,
+                  responseDigest: result.response_digest,
+                  sequence: String(intent.sequence),
+                },
+              ]
+            : []
+        }),
     },
     // `selectTakenRecords`: the records other effects of the given kinds have on the target.
     {

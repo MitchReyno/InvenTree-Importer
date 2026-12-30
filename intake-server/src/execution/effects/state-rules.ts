@@ -338,6 +338,34 @@ function withDependants(
   return reached
 }
 
+/** Whether what an effect was written to is among these deleted records. */
+function onDeletedRecord(
+  plan: EffectsPlan,
+  states: readonly SupportedState[],
+  state: SupportedState,
+  deleted: DeletedRecords,
+) {
+  // TODO(#1458): a stock photo or tags row doesn't follow its item to the item's Part.
+  // TODO(#1459): a datasheet's row doesn't follow its manufacturer part to the manufacturer.
+  return (
+    deleted.has(writtenTo(plan, state, states)) || deleted.has(ownerOfTarget(plan, state, states))
+  )
+}
+
+/** A step with its deletion marks as another set of deleted records gives them. */
+export function withDeletions(
+  plan: EffectsPlan,
+  states: readonly SupportedState[],
+  state: SupportedState,
+  deleted: DeletedRecords,
+): SupportedState {
+  return {
+    ...state,
+    recordDeleted: deleted.has(createdRecord(state)),
+    parentDeleted: onDeletedRecord(plan, states, state, deleted),
+  }
+}
+
 /**
  * Marks each effect never sent that needs a record proven deleted, or a create so marked, since
  * that record will never be made. A confirmed effect whose Part or stock item is proven deleted is
@@ -351,9 +379,7 @@ export function withDeletedTargets(
   const marked = states.map((state) => {
     const parent = writtenTo(plan, state, states)
     if (state.certainty === 'confirmed') {
-      // TODO(#1458): a stock photo or tags row doesn't follow its item to the item's Part.
-      // TODO(#1459): a datasheet's row doesn't follow its manufacturer part to the manufacturer.
-      const parentDeleted = deleted.has(parent) || deleted.has(ownerOfTarget(plan, state, states))
+      const parentDeleted = onDeletedRecord(plan, states, state, deleted)
       return parentDeleted ? { ...state, parentDeleted } : state
     }
     const needs = [parent, alsoNamed(plan, state, states), ...catalogueNeeds(plan, state, states)]

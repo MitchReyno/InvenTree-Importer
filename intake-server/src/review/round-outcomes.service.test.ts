@@ -13,7 +13,8 @@ import {
   parameterChange,
   supplierPartAddition,
 } from '#test/support/existing-part-changes.ts'
-import { RUN } from '#test/support/fake-executor.ts'
+import { journalRead, RUN } from '#test/support/fake-executor.ts'
+import { deletedReply } from '#test/support/fake-inventory.ts'
 import { caseNamed } from '#test/support/inventree-recordings.ts'
 import { PAGES } from '#test/support/manufacturer-datasheets.ts'
 import { newRecordsPlan } from '#test/support/new-records-plan.ts'
@@ -98,21 +99,40 @@ async function refusedRound(options?: Parameters<typeof batchRoutes>[0]) {
 }
 
 describe('round-outcomes.service', () => {
-  test('stock goes when its Part is deleted, and its lot stays claimed', async () => {
+  test('stock goes once any round finds its Part deleted, and its lot stays claimed', async () => {
     const run = await newRecordsRun({ version: 5, makes: 'stock' }, undefined, {
       routes: batchRoutes(),
     })
     await run.apply()
     const client = run.client as unknown as PoolClient
     const key = run.plan.operations[0]!.contributionKey
-    const chains = await claimsReader(client).lots(run.plan.targetId, [key])
-    const { state } = chains.get(key)!.last
-    const said = async () => (await lotRounds(client, reader, chains)).get(key)
-    assert.deepInclude(await said(), { outcome: 'made', live: true })
+    const { part } = run.plan.operations[0]!
+    const lots = [{ id: run.plan.operations[0]!.operationKey, contribution_key: key }]
+    const config = { ...reader, targetId: run.plan.targetId }
+    /** What the lot's own page says, then what Records says of its stock. */
+    const said = async () => {
+      const chains = await claimsReader(client).lots(run.plan.targetId, [key])
+      const [ofBatch] = await batchLotRounds(client, config, BATCH, lots)
+      return [(await lotRounds(client, reader, chains)).get(key), ofBatch!.claimed_by]
+    }
+    const both = async (expected: object) => {
+      const [own, records] = await said()
+      assert.deepInclude(own, expected)
+      assert.deepEqual(own, records)
+    }
+    await both({ outcome: 'made', live: true })
 
-    // As `withDeletedTargets` marks it once InvenTree has said the Part is deleted.
-    state!.parentDeleted = true
-    assert.deepInclude(await said(), { outcome: 'gone', live: true })
+    const read = { kind: 'get_part', pk: part! }
+    journalRead(run.tables, RUN.runId, read, deletedReply('create_part'))
+    await both({ outcome: 'gone', live: true })
+    journalRead(run.tables, RUN.runId, read, { status: 200, body: { pk: Number(part) } })
+    await both({ outcome: 'made', live: true })
+
+    // A later round of the source asks for the item itself.
+    const [item] = (await run.state(run.plan.operations[0]!.operationKey)).remotePks
+    const stock = { kind: 'get_stock', pk: item! }
+    journalRead(run.tables, LATER_RUN.runId, stock, deletedReply('create_stock'))
+    await both({ outcome: 'gone', live: true, stock_item: item })
   })
 
   test('a refused lot gives its round and reason, and can go again until a round takes it', async () => {

@@ -24,7 +24,7 @@ Images and attachments are chosen as evidence in Capture, not listed in Records;
 
 Each type SHALL show counts of new, existing and to-decide records. Each record SHALL show its New, Update, Exists or Choose state, existing against proposed values, a source chip per value, and the lots that use it.
 
-A new record that an import round made SHALL show Exists and count as existing, with that round and the record's number in InvenTree. A record a round may have made, or that its round has found deleted since, SHALL stay New and say so. One changed in the batch after its round made it SHALL say so, with the name it was made with, and that a round needing it can’t be prepared until the two match. One the operator kept as InvenTree has it, after its round couldn’t confirm it, SHALL say that it differs from what is shown.
+A new record that an import round made SHALL show Exists and count as existing, with that round and the record's number in InvenTree. A record a round may have made, or that any round of the batch last found deleted, itself or with the Part it is for, SHALL stay New and say so. A stock item SHALL say it with its lot's last round, as Lots does, and not a second time as a new record. One changed in the batch after its round made it SHALL say so, with the name it was made with, and that a round needing it can’t be prepared until the two match. One the operator kept as InvenTree has it, after its round couldn’t confirm it, SHALL say that it differs from what is shown.
 
 #### Scenario: New company with a likely match
 
@@ -37,6 +37,18 @@ A new record that an import round made SHALL show Exists and count as existing, 
 - **GIVEN** a batch whose first round made a new category and a new Part in it, and another new Part no round has made
 - **WHEN** Records opens
 - **THEN** the category and the first Part show Exists, with round 1 and their InvenTree numbers, and the other Part shows New.
+
+#### Scenario: A later round finds a made Part deleted
+
+- **GIVEN** a Part and lot A's stock item that round 1 made, and a round 2 for lot B on the same Part
+- **WHEN** round 2 finds the Part deleted in InvenTree
+- **THEN** the Part, what round 1 made with it and lot A's stock item show New and say they were deleted, and lot A says the same in Lots.
+
+#### Scenario: A deleted record is back
+
+- **GIVEN** a Part that round 2 found deleted
+- **WHEN** a later round of the batch reads it from InvenTree again
+- **THEN** it shows Exists again, because the last look decides.
 
 #### Scenario: A made record is renamed in the batch
 

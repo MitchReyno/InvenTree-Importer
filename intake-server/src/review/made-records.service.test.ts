@@ -1,10 +1,11 @@
 import { testId } from '@invimport/contracts/testing'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { assert, describe, test } from 'vitest'
-import { claimsReader } from '#/execution/claims.service.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
-import { RUN } from '#test/support/fake-executor.ts'
-import { kinds, newRecordsBatch } from '#test/support/made-records.ts'
+import { LATER_RUN } from '#test/support/effects-run.ts'
+import { journalRead, RUN } from '#test/support/fake-executor.ts'
+import { deletedReply } from '#test/support/fake-inventory.ts'
+import { newRecordsBatch } from '#test/support/made-records.ts'
 
 useSystemClock()
 
@@ -101,23 +102,46 @@ describe('made-records.service', () => {
     assert.deepEqual(await round(supplied({}, false)), made)
   })
 
-  test('what was made with a Part goes when the Part is deleted', async () => {
-    const { batch, client, read } = await appliedRecords()
-    const claims = claimsReader(client)
-    /** The claims once InvenTree has said the Part is deleted (`withDeletedTargets`). */
-    const parts: typeof claims.parts = async (...args) => {
-      const chains = await claims.parts(...args)
-      for (const { live } of chains.values()) {
-        live!.states = live!.states.map((state) => ({
-          ...state,
-          recordDeleted: state.kind === 'create_part',
-          parentDeleted: state.kind !== 'create_part' && state.certainty === 'confirmed',
-        }))
-      }
-      return chains
-    }
-    const made = (await read(batch(), { ...claims, parts })).filter(({ kind }) => kind !== 'draft')
-    assert.sameMembers(kinds(made), ['part', 'manufacturer_part', 'supplier_part', 'parameter'])
-    assert.isTrue(made.every(({ round }) => round.outcome === 'gone'))
+  test('what a round made goes once a later round finds it deleted, and is back if it is found again', async () => {
+    const run = await applyAll()
+    const { keys, read, states, tables } = run
+    const made = await states()
+    const pkOf = (key: string) => made.find((state) => state.operationKey === key)!.remotePks[0]!
+    const ask = (kind: string, pk: string) => ({ kind, pk })
+    const part = ask('get_tagged_part', pkOf(keys.createPart))
+    const shelf = ask('get_location', pkOf(keys.createLocation))
+    const outcomes = async () =>
+      Object.fromEntries((await read()).map(({ kind, round }) => [kind, round.outcome]))
+    const all = (outcome: 'made' | 'gone') => ({
+      part: outcome,
+      manufacturer_part: outcome,
+      supplier_part: outcome,
+      parameter: outcome,
+    })
+    assert.deepEqual(await outcomes(), { ...all('made'), draft: 'made' })
+
+    // InvenTree deletes what a Part has with it, and says so only of the Part.
+    journalRead(tables, LATER_RUN.runId, part, deletedReply('create_part'))
+    assert.deepEqual(await outcomes(), { ...all('gone'), draft: 'made' })
+    journalRead(tables, LATER_RUN.runId, shelf, deletedReply('create_location'))
+    assert.deepEqual(await outcomes(), { ...all('gone'), draft: 'gone' })
+
+    // As when a backup is restored. Another record's answer says nothing of this one.
+    journalRead(tables, LATER_RUN.runId, part, { status: 200, body: { pk: 1 } })
+    assert.deepEqual(await outcomes(), { ...all('gone'), draft: 'gone' })
+    journalRead(tables, LATER_RUN.runId, part, { status: 200, body: { pk: Number(part.pk) } })
+    assert.deepEqual(await outcomes(), { ...all('made'), draft: 'gone' })
+    journalRead(tables, LATER_RUN.runId, part, deletedReply('create_part'))
+    assert.deepEqual(await outcomes(), { ...all('gone'), draft: 'gone' })
+  })
+
+  test('another source’s runs say nothing of these', async () => {
+    const run = await applyAll()
+    const runs = run.tables.executor_run!
+    runs.push({ ...runs[0], id: LATER_RUN.runId, original_key: testId('9', 9) })
+    const [pk] = (await run.state(run.keys.createPart)).remotePks
+    const part = { kind: 'get_part', pk: pk! }
+    journalRead(run.tables, LATER_RUN.runId, part, deletedReply('create_part'))
+    assert.isTrue((await run.read()).every(({ round }) => round.outcome === 'made'))
   })
 })
