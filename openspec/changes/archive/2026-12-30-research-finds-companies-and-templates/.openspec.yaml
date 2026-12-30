@@ -5,7 +5,7 @@ x-planning:
   type: Fix
   priority: Medium
   size: M
-  decision: In progress
+  decision: Done
   prerequisites: []
   conditions: None.
   intent: Research sees only the companies, parameter templates and category links
