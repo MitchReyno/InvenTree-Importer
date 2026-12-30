@@ -1,7 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { expect, test, vi } from 'vitest'
-import type { MediaSnapshotDto } from '@invimport/contracts'
+import { validate, type MediaSnapshotDto } from '@invimport/contracts'
 import { ServerStateProvider } from '#/components/query/ServerStateProvider'
 import { fixtureScope } from '#/test/render'
 import { IntakeRequestError } from '@invimport/contracts/client'
@@ -26,7 +26,7 @@ function file(id: string, label: string): MediaSnapshotDto['evidence'][number] {
         id: id.replace('0000', '1111'),
         evidence_id: id,
         kind: 'original',
-        digest: `sha256:${'0'.repeat(64)}`,
+        digest: '0'.repeat(64),
         byte_size: '100',
         media_type: 'image/jpeg',
         state: 'queued',
@@ -72,6 +72,11 @@ function withoutFront(revision: string): MediaSnapshotDto {
     ],
   }
 }
+
+test('the snapshots these tests answer with are ones the contract accepts', () => {
+  expect(() => validate('MediaSnapshot', snapshot('4'))).not.toThrow()
+  expect(() => validate('MediaSnapshot', withoutFront('5'))).not.toThrow()
+})
 
 function client(): MediaClient {
   return {

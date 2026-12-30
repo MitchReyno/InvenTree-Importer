@@ -406,6 +406,11 @@ describe('operator-review.service', () => {
     }
     const dismissed = await world.service.dismiss(BATCH, 'dismiss', dismissal)
     assert.strictEqual(dismissed.revision, '3')
+    // The fake has no size check of its own, so what each command retained is compared whole.
+    assert.deepEqual(
+      world.tables.idempotency_record!.map((row) => JSON.parse(String(row.response_bytes))),
+      [{ revision: '2' }, { revision: '3' }],
+    )
     // A replay changes nothing, and is answered with the review as it is by then.
     assert.deepEqual(await world.service.instruct(BATCH, 'instruct', instruction), dismissed)
     assert.deepEqual(await world.service.dismiss(BATCH, 'dismiss', dismissal), dismissed)

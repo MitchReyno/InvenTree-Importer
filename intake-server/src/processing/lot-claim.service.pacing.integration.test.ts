@@ -160,7 +160,7 @@ describe('lot claim pacing', () => {
     for (const job of jobs) {
       groups.push(await groupedPhotos(fixture, batchId, job.subject_id, { count: 3, text }))
     }
-    // Four 24 kB notes a lot, each group's instruction last: a media edit can't return this much.
+    // Four 24 kB notes a lot, so the three lots' notes are more than one session takes.
     for (const groupId of groups) {
       await instruct(fixture, batchId, groupId, text)
     }

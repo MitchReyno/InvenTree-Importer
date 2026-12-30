@@ -45,7 +45,7 @@ const batch: CaptureSnapshotDto = {
   parts: [],
   notes: [],
   observations: [],
-  cursor: { stream_id: '50000000-0000-4000-8000-000000000005', sequence: '0' },
+  cursor: { stream_id: '50000000-0000-4000-8000-000000000005', sequence: '1' },
 }
 const review: OperatorReviewDto = {
   batch_id: batch.id,
@@ -128,8 +128,8 @@ function Host({
               ...review,
               revision: now,
               instructions: [instruction(text, revision)],
-              // Each save since the batch's first revision published one event.
-              cursor: { ...batch.cursor, sequence: (BigInt(now) - 1n).toString() },
+              // Creating the batch and each save since published one event.
+              cursor: { ...batch.cursor, sequence: now },
             }),
           reject,
         }),

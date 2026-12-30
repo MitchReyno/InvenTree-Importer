@@ -51,6 +51,8 @@ None.
   - A tab opened before the deploy still takes a retried save's answer for what that save made. The client level is now 16, so the server refuses its writes until it reloads. The digest is the same, since only the meaning changed (search: `git grep "CLIENT_LEVEL ="`).
   - Also fixed: two test fixtures that left out the event cursor and a file's original.
 
+- **2026-12-30T20:30+11:00, review round 6 (`a2d5c73bd`):** nothing met the bar. Five smaller findings, all Introduced, are fixed: two fixtures (a digest's form and the creation event), the 99-lot case, which didn't look at what was retained, two test comments about the removed limit, and the proposal's "no contract change". The media fixtures are now checked against the contract.
+
 ## Open items
 
 - [#1672](https://github.com/MitchReyno/InvenTree-Importer/issues/1672) (Low, Pre-existing): one lot over the media limit stops Start, and the work its answers queue, for every lot sent with it. Both callers reserved the lots' media together before this change.

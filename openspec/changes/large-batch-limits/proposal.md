@@ -43,7 +43,7 @@ None.
 
 ## Impact and dependencies
 
-Intake server (media, review, operator review), and the frontend's evidence selection, settings queue and problem links. No migration and no contract change.
+Intake server (media, review, operator review), and the frontend's evidence selection, settings queue and problem links. No migration. No request or answer changes shape, but a retried write's answer changes meaning, so the client level moves to 16 and a tab opened before the change must reload before it can save.
 
 ## Open decisions and assumptions
 
