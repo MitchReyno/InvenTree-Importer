@@ -24,10 +24,10 @@ A selection of files SHALL hold only files in the batch, and SHALL be sent at th
 
 ### Requirement: Undo of a move never overwrites a later change
 
-After a saved move of files that came from one place, a toast SHALL offer Undo. Undo SHALL be refused as a conflict when the batch has changed since the move, and the files SHALL then stay selected. Undo of a move SHALL NOT be offered while files are selected.
+After a saved move of files that came from one place, a toast SHALL offer Undo. Undo SHALL be refused, moving nothing, when the batch's media has been edited or added to since the move. The page SHALL then say so and keep the files selected. If the files are already back, Undo SHALL do nothing. Undo of a move SHALL NOT be offered while files are selected.
 
 #### Scenario: The file was moved again elsewhere
 
 - **GIVEN** a file the operator moved from one group to another, and that someone else has moved to a third since
 - **WHEN** the operator chooses Undo
-- **THEN** the file stays in the third group, and the page says that the evidence changed
+- **THEN** the file stays in the third group, and the page says that files in the batch changed after the move, so it wasn't undone

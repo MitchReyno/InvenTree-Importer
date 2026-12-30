@@ -133,7 +133,7 @@ function mediaServer() {
       const request = requests.get(key) ?? { body, base }
       requests.set(key, request)
       if (request.body !== body) {
-        problems.push('a retry changed its request')
+        problems.push('a request key was used for another edit')
       }
       const lost = loss
       loss = 'none'
@@ -151,6 +151,14 @@ function mediaServer() {
           }
           throw new IntakeRequestError(412, 'revision_conflict')
         }
+        // A move or remove needs every file present (`requirePresentEvidence` in `edit.service.ts`).
+        const ids = 'evidence_ids' in input.change ? input.change.evidence_ids : []
+
+        if (ids.some((id) => !files.has(id) || removed.has(id))) {
+          problems.push(`sent for a file the batch does not have: ${body}`)
+          throw new IntakeRequestError(404, 'not_found')
+        }
+
         if (changed) {
           problems.push(`acted over another change: ${body}`)
         }
@@ -186,7 +194,7 @@ function mediaServer() {
       )
       foreign.push(revision)
     },
-    /** An upload adds a file and moves the batch on (`uploadMedia` in `media.service.ts`). */
+    /** An upload adds a file and moves the batch on (`retainOriginal` in `media.service.ts`). */
     upload() {
       const id = FILES[files.size]
       if (id) {
@@ -359,7 +367,16 @@ test('a selection or Undo acts only on the batch as the operator last saw it', a
       } else if (next.kind === 'read') {
         await now().refresh()
       } else if (next.kind === 'retry') {
-        await now().retry()
+        const { calls } = vi.mocked(server.client.edit).mock
+        const before = calls.length
+        const answered = now().retry()
+        expect(calls).toHaveLength(pending ? before + 1 : before)
+
+        if (pending) {
+          expect(calls.at(-1), 'a retry sends its own request again').toEqual(calls.at(-2))
+        }
+
+        await answered
       } else if (next.kind === 'discard') {
         if (pending) {
           server.disown(lastKey())
@@ -424,9 +441,11 @@ test('a selection or Undo acts only on the batch as the operator last saw it', a
         const id = server.upload()
         const current = await now().refresh()
         now().accept(current)
-        // The upload queue joins a new file to its group unless a selection is held.
+        // The upload queue joins a new file to its group, unless a selection is held or someone has
+        // already placed or deleted the file (`uploads` in `MediaWorkspace.tsx`).
         const to = [null, ...GROUPS][next.group]!
-        if (id && to && !now().drafts.isDirty('selection')) {
+        const waiting = current.evidence.some((item) => item.id === id && item.group_id === null)
+        if (id && waiting && to && !now().drafts.isDirty('selection')) {
           picked = [id]
           seen = BigInt(current.revision)
           choice += 1

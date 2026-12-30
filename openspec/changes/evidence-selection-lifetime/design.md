@@ -39,9 +39,15 @@ Trade-off: if the operator changes the selection while a reload runs, the reload
 
 ### DL-4. Undo is sent at the revision its move made
 
-The toast keeps `revisionAfter` of the revision the move was sent at. Any change since, someone else's or the operator's own, makes the server refuse Undo as a conflict. The files then stay selected, as they do after any refused move, so the operator can reload and move them.
+The toast keeps `revisionAfter` of the revision the move was sent at. Any change since to the batch's media, someone else's or the operator's own, makes the server refuse Undo as a conflict. The page says so without naming who made it, and the files stay selected, as they do after any refused move, so the operator can reload and move them.
 
 Rejected: sending Undo at the revision on screen if the files are still where the move put them. It survives an unrelated change, but it overwrites someone who moved a file away and back on purpose.
+
+Only saved media edits, uploads and fetched datasheets change this revision (`advanceMediaRevision` in `intake-server/src/media/batches.service.ts`). Agents publishing, decoding, lot edits and batch settings don't.
+
+If the files are already back where Undo would put them, nothing is sent.
+
+Rejected for this change: refusing only when one of the moved files was itself moved or deleted, or its old group is gone. The server would have to compare each file's latest move with the revision this one made, which needs a new contract field and a request that skips the usual revision check. [#1689](https://github.com/MitchReyno/InvenTree-Importer/issues/1689) tracks it.
 
 Undo of a move isn't offered while files are selected, because it would replace that selection.
 
@@ -71,4 +77,4 @@ None. A tab opened before the deploy behaves as it did.
 
 ## Risks and open decisions
 
-- Undo is refused after any other saved change in the few seconds the toast shows, the operator's own included.
+- Undo is refused after any other saved media change in the few seconds the toast shows, the operator's own included: [#1689](https://github.com/MitchReyno/InvenTree-Importer/issues/1689).

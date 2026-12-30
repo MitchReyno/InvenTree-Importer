@@ -1094,8 +1094,27 @@ test('Undo is sent at the revision its move made, so it is refused after a later
 
   await waitFor(() => expect(client.edit).toHaveBeenCalledTimes(2))
   expect(vi.mocked(client.edit).mock.calls[1][1]).toMatchObject({ expected_revision: '2' })
-  expect(await screen.findByRole('checkbox', { name: 'Select Front label' })).toBeChecked()
-  expect(screen.getByRole('alert')).toBeVisible()
+  expect(await screen.findByText(/^Files in this batch changed after the move/)).toBeVisible()
+  expect(screen.getAllByRole('alert')).toHaveLength(1)
+  expect(screen.getByRole('checkbox', { name: 'Select Front label' })).toBeChecked()
+  expect(screen.getByRole('region', { name: /Packet B · 1/ })).toBeVisible()
+})
+
+test('an Undo whose answer was lost says why when its retry is refused', async () => {
+  const user = userEvent.setup()
+  const client = mediaClient()
+  vi.mocked(client.snapshot).mockResolvedValueOnce(initial).mockResolvedValue(frontInB('2'))
+  vi.mocked(client.edit)
+    .mockResolvedValueOnce(frontInB('2'))
+    .mockRejectedValueOnce(new Error('lost'))
+    .mockRejectedValueOnce(new IntakeRequestError(412, 'revision_conflict'))
+  renderMoves(client)
+  await moveFrontToB(user)
+  await user.click(await screen.findByRole('button', { name: 'Undo' }))
+  await user.click(await screen.findByRole('button', { name: 'Retry exact media request' }))
+
+  expect(await screen.findByText(/^Files in this batch changed after the move/)).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Retry exact media request' })).toBeNull()
 })
 
 test('Undo of a move waits while files are selected, so it cannot replace them', async () => {
