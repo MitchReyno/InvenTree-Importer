@@ -914,6 +914,8 @@ BI-040 is archived with its task 11.1 done, and #1138 is merged, so both prerequ
 
 - **Before round 2.** Searched the guides for the other refusals and for rollback steps that name credentials: only the two fixed. The only code change is a comment.
 
+- **Round 2** (`3b6684dd0`): nothing blocking. #1656 and its TODO gave the wrong reason: a replaced import stays the guest's default, because a page save never moves it. Both corrected.
+
 ## Open items
 
 - [#1656](https://github.com/MitchReyno/InvenTree-Importer/issues/1656) (Pre-existing): a sign-in imported from an older image can't be deleted once it is replaced.
