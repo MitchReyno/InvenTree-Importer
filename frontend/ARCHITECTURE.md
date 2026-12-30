@@ -37,7 +37,7 @@ Loopback reads attempt even when browser connectivity reports offline. Existing 
 Scope replacement cancels and clears the previous private cache and drops that scope's waiting snapshot writes; the next scope deletes its stored snapshots (below).
 `useServerScope()` and `serverQueryKey(scope, ...resourceIds)` provide the shared seam for additional readers.
 
-Cache data is an observation, never edit or command authority. Capture retains its accepted loaded snapshot until a confirmed save or explicit reload.
+Cache data is an observation, never edit or command authority. `Batch` keeps an accepted snapshot, which every edit names. It takes a newer one only with nothing unsaved and no command unanswered, and never on Changes. Processing shows the newest over a draft without remounting, so a form there must follow new values while untouched.
 React Hook Form drafts, dirty navigation, pinned preparation identity, review selection, last preview and payload-bound delivery intents remain outside the cache.
 Repeated reads cannot reset them. A cached manual preview stays disabled until the mounted observer verifies a read; failed or paused reads retain history while disabling freshness-sensitive commands.
 Confirmed commands and subsequent failed status reads have separate outcomes.

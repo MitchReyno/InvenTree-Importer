@@ -17,6 +17,7 @@ export {
   useRetainedPollInterval,
   useUpdateHealth,
 } from './LiveUpdatesContext'
+export { CommandTrackContext, useTrackCommand, type TrackCommand } from './CommandTrackContext'
 export { ReloadContext, SavingContext, useRecordReload, useRecordSaving } from './RecordSaveContext'
 export { ServerScopeContext, useServerScope } from './ServerScopeContext'
 export { RefreshReports, RefreshSignalContext, useReportRefreshing } from './RefreshSignalContext'

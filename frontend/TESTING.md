@@ -76,6 +76,7 @@ Use fake timers. An [exception](../tooling/test-budgets/allow.json) requires an 
   It checks a subscription as the live route does, in its order (one frame, the protocol, the contract, the token, unique streams), and records the one it accepted as `subscription`.
   A socket belongs to the server that took its upgrade, so a restart retires it, and an upgrade to anything but the page's own `/api/v1/live` is refused, as a missing route is.
 - Build contract fixtures with `@invimport/contracts/testing` ([root guide](../TESTING.md#contract-shaped-fixtures)). A session's continuation comes from `continuationFor`; `src/test/continuation.ts` keeps only the hand-set lot-group case, `ALL_HELD`.
+- `src/test/live-batch.tsx` opens the batch page under the real live channel, on a server that keeps moving. The test holds each reply and lands or fails it in any order. Each server rule cites the intake-server code it follows.
 - `src/test/render.tsx` renders a component inside the app's providers with a fixture server scope (`fixtureScope`, `fixtureHistory`).
 - `src/test/credential-vm.ts` is the one model of the agent VM's unsaved credentials as the intake server keeps them: holds with their hour and their limit of four per kind, command receipts, the worker's one command a provider, the guest's one device login, which a new start replaces, and what a page save adopts, all or none.
   Each rule cites the intake-server code it follows, and `credential-vm.test.ts` pins them. Every fake that answers the hold routes or a save's credential changes uses it: the two dialog sequence tests (through `holdRouteReply`), the page sequence test and `agentSettingsServer` when given the model, and the Settings fixture page.
@@ -85,7 +86,7 @@ Use fake timers. An [exception](../tooling/test-budgets/allow.json) requires an 
 - `src/test/pan-zoom-library.tsx` stands in for `react-zoom-pan-pinch` (`vi.mock`), each behaviour citing the library's source; a test drives its frames and gestures.
   Tests of the order of events between `PanZoomStage` and the library use the real library instead, in `media/pan-zoom-controller.library.test.tsx`, with the layout sizes stubbed and fake timers, including `Date`, driving its frames.
 - The other modules in `src/test/` hold fixture data for one area each: agent settings, sessions, the model catalogue, capture history and so on.
-- The seeded sequence tests (the write gate, the ChatGPT sign-in dialog, the credential check dialog, media upload, retained commands, record edits, changes to an existing Part and the Settings › Agents page) take their seed or step counts from [`@invimport/test-kit`](../test-kit/README.md)'s run profile. Outside CI the profile is `quick`: about a tenth of CI's counts, at least 5 but never more than CI's. Set `TEST_PROFILE=ci` to run CI's counts.
+- The seeded sequence tests (the write gate, the ChatGPT sign-in dialog, the credential check dialog, media upload, retained commands, record edits, changes to an existing Part, the batch page's read order and the Settings › Agents page) take their seed or step counts from [`@invimport/test-kit`](../test-kit/README.md)'s run profile. Outside CI the profile is `quick`: about a tenth of CI's counts, at least 5 but never more than CI's. Set `TEST_PROFILE=ci` to run CI's counts.
 
 ## Rules
 

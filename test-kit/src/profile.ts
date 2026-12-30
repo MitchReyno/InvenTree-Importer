@@ -58,6 +58,7 @@ export const CI_COUNTS = {
   'frontend/media-upload': 160,
   'frontend/retained-command': 10,
   'frontend/agents-page': 300,
+  'frontend/batch-order': 40,
   'frontend/identity-answer': 10,
   'frontend/refused-actions': 40,
   'frontend/record-edits': 60,

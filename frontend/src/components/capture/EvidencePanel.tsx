@@ -161,11 +161,13 @@ export function EvidencePanel({
         label="Retained source identity"
         rows={[
           { label: 'Original source', value: batch.source_id },
-          ...batch.lots.map((l) => ({
-            label: `${l.label} contribution`,
-            value: l.contribution_key,
-            key: l.id,
-          })),
+          ...batch.lots
+            .filter((l) => !l.retired)
+            .map((l) => ({
+              label: `${l.label} contribution`,
+              value: l.contribution_key,
+              key: l.id,
+            })),
         ]}
       />
     </EvidenceArea>

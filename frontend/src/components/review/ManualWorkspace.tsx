@@ -44,7 +44,9 @@ import {
   useServerScope,
   useRetainedPollInterval,
   useBatchCommands,
+  useTrackCommand,
 } from '#/context'
+import { isNewer } from '#/capture/batch-standing'
 import type { DirtyReport } from '#/navigation/unsaved-changes'
 import { freshReads, readReplacingCancels } from '#/queries/fresh-reads'
 import { useMountSignal } from '#/lifecycle/useMountSignal'
@@ -62,6 +64,8 @@ interface Props {
   operatorReview?: OperatorReviewDto
   /** The operator review for this revision is still being read: a wait, not an unavailable review. */
   operatorReviewPending?: boolean
+  /** The batch moved on and the page keeps what it shows; false while it is catching up. */
+  changeHeldBack?: boolean
   onDirtyChange?: DirtyReport
   /** Drawn from restored snapshots before Capture's read lands; nothing can be changed. */
   displayOnly?: boolean
@@ -141,6 +145,7 @@ export function ManualWorkspace({
   navigate,
   operatorReview,
   operatorReviewPending = false,
+  changeHeldBack = true,
   onDirtyChange,
   displayOnly = false,
 }: Props) {
@@ -171,6 +176,7 @@ export function ManualWorkspace({
   const restoredWorkspace = useRestoredSnapshot('review-workspace', batch.id)
   const workspaceKey = serverQueryKey(scope, 'manual', batch.id)
   const mountSignal = useMountSignal()
+  const track = useTrackCommand()
   const workspaceFresh = useFreshRead({
     queryKey: workspaceKey,
     queryFn: () => client.workspace(batch.id),
@@ -277,9 +283,16 @@ export function ManualWorkspace({
     navigate('approve', value.id)
   }
 
+  const changedElsewhere =
+    changeHeldBack && !displayOnly && isNewer(workspace?.revision, batch.revision)
   const stale = workspace ? workspace.revision !== batch.revision : true
 
-  async function perform(label: string, work: () => Promise<void>) {
+  /** Tracked until the list is read, so the page isn't remounted before it shows what was made. */
+  function perform(label: string, work: () => Promise<void>) {
+    return track(() => performTracked(label, work))
+  }
+
+  async function performTracked(label: string, work: () => Promise<void>) {
     setIssueGroups(null)
     setBlocked(null)
     setBusy(label)
@@ -349,7 +362,7 @@ export function ManualWorkspace({
       throw new Error('processing_fresh_read_required')
     }
     try {
-      await processing!.answer(batch.id, questionId, input, key)
+      await track(() => processing!.answer(batch.id, questionId, input, key))
     } catch (failure) {
       if (confirmedAnswerRefusal(failure)?.kind === 'stale') {
         // The form says why from this read.
@@ -594,7 +607,7 @@ export function ManualWorkspace({
           read={client.issuePage}
         />
       )}
-      {stale && workspace && lastRead !== undefined && !displayOnly && (
+      {changedElsewhere && lastRead !== undefined && (
         <Banner tone="warn">
           Saved capture changed in another client. Your review display has not silently changed.
           <br />

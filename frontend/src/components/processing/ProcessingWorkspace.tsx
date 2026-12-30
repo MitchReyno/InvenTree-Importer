@@ -99,7 +99,7 @@ import { startFreshReason } from '#/processing/start-fresh'
 import { useDirtySources } from '#/operator/useDirtySources'
 import { questionedLotIds } from '#/operator/review-model'
 import type { InstructionDelivery } from '#/processing/instruction-delivery'
-import { useApiClients, useServerScope, useRetainedPollInterval } from '#/context'
+import { useApiClients, useServerScope, useRetainedPollInterval, useTrackCommand } from '#/context'
 import type { CaptureEdit } from '#/capture/types'
 import { rawOutputReader } from '#/agents/raw-output'
 
@@ -141,6 +141,8 @@ interface Props {
   /** Batch's store, so "Saved. Showing the last status…" outlives the remount after an answer. */
   savedStatus?: SavedStatusStore
   batch: CaptureSnapshotDto
+  /** The batch a draft was made on, which its save names; `batch` can be newer. */
+  draftBatch?: CaptureSnapshotDto
   client: ProcessingClient
   view: ProcessingView
   questionId?: string
@@ -184,6 +186,7 @@ type CommandRefusal = {
 
 export function ProcessingWorkspace({
   batch,
+  draftBatch = batch,
   client,
   view,
   questionId: routeQuestionId,
@@ -388,6 +391,7 @@ export function ProcessingWorkspace({
   const savedUnreadShown =
     savedUnread !== null && freshReads(queryClient).lastReadOrder(queryKey) === savedUnread.lastRead
   const mountSignal = useMountSignal()
+  const track = useTrackCommand()
   const [selected, setSelected] = useState<string[]>([])
   const startSubmission = useRef<{ fingerprint: string; key: string; unanswered: boolean } | null>(
     null,
@@ -483,7 +487,7 @@ export function ProcessingWorkspace({
     let commandFailure: unknown = null
     let refusedWhy: string | undefined
     try {
-      await work()
+      await track(work)
     } catch (failure) {
       commandFailed = true
       commandFailure = failure
@@ -597,7 +601,7 @@ export function ProcessingWorkspace({
   async function saveInstructions(text: string, revision: string, key: string) {
     setSaving('instructions')
     try {
-      await instructions?.instruct?.(text, revision, key)
+      await track(async () => instructions?.instruct?.(text, revision, key))
     } finally {
       setSaving(null)
     }
@@ -607,7 +611,7 @@ export function ProcessingWorkspace({
     const input: ProcessingStartDto = {
       schema_version: 'bench-intake-processing/1',
       expected_capture_revision: batch.revision,
-      subject_ids: selected,
+      subject_ids: startable,
       stages: ['research', 'images'],
     }
     const fingerprint = JSON.stringify(input)
@@ -698,6 +702,8 @@ export function ProcessingWorkspace({
 
   const liveLots = batch.lots.filter((lot) => !retiredLotIds.has(lot.id))
   const activeLotIds = new Set(liveLots.map((lot) => lot.id))
+  // A lot can be retired while Processing stays open.
+  const startable = selected.filter((id) => activeLotIds.has(id))
 
   const lotLabel = (id: string) => subjects.get(id) ?? 'The lot'
 
@@ -1177,7 +1183,7 @@ export function ProcessingWorkspace({
     />
   )
   const tooMany =
-    selected.length > MAX_START_SUBJECTS
+    startable.length > MAX_START_SUBJECTS
       ? `Choose at most ${MAX_START_SUBJECTS} lots at a time.`
       : undefined
   const queue = snapshot && (
@@ -1209,7 +1215,7 @@ export function ProcessingWorkspace({
         <Button
           disabled={
             !waitReason &&
-            (runnerDisabled || !selected.length || snapshot.capture_revision !== batch.revision)
+            (runnerDisabled || !startable.length || snapshot.capture_revision !== batch.revision)
           }
           reasonDisplay="quiet"
           disabledReason={waitReason ?? tooMany}
@@ -1418,7 +1424,7 @@ export function ProcessingWorkspace({
                     instructions={
                       <InstructionField
                         text={instructions ? instructions.text : ''}
-                        revision={batch.revision}
+                        revision={draftBatch.revision}
                         instruct={fenced || !instructions?.instruct ? undefined : saveInstructions}
                         delivery={instructions?.delivery}
                         deliver={
@@ -1500,7 +1506,7 @@ export function ProcessingWorkspace({
                         )}
                         {view === 'examine' && (
                           <ExamineView
-                            batch={batch}
+                            batch={draftBatch}
                             lead={jobs.find(
                               (job) => job.stage === 'examine' && job.subject_id === null,
                             )}

@@ -391,9 +391,9 @@ test('an automatic retry that works while a draft is unsaved clears the notice a
   await waitFor(() =>
     expect(screen.queryByText(/Couldn’t load the latest values/)).not.toBeInTheDocument(),
   )
-  // Read but not adopted: the draft stays at the revision it was made on.
+  // The newer batch shows; the draft stays, at the revision it was made on.
   expect(screen.getByLabelText('Quantity')).toHaveValue('4')
-  expect(screen.getByRole('heading', { name: 'Packet questions' })).toBeInTheDocument()
+  expect(screen.getByRole('heading', { name: 'Packet questions, answered' })).toBeInTheDocument()
   expect(cache.getQueryData(serverQueryKey(fixtureScope, 'capture', batchId))).toEqual(answered)
 })
 

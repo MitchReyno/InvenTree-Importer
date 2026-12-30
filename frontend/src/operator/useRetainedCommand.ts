@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { useTrackCommand } from '#/context'
 import { isBoundaryBlock, WritesBlocked } from '#/lifecycle/write-gate'
 import {
   classifyFailure,
@@ -39,6 +40,7 @@ export interface RetainedCommand<I, R> {
 export function useRetainedCommand<I, R>(
   send: (input: I, key: string) => Promise<R>,
 ): RetainedCommand<I, R> {
+  const track = useTrackCommand()
   const intent = useRef<Intent<I> | null>(null)
   const [busy, setBusy] = useState(false)
   const [failure, showFailure] = useState<CommandFailure | null>(null)
@@ -53,7 +55,7 @@ export function useRetainedCommand<I, R>(
     setBusy(true)
     setFailure(null)
     try {
-      const result = await send(current.input, current.key)
+      const result = await track(() => send(current.input, current.key))
       intent.current = null
       return result
     } catch (error) {

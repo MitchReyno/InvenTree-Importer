@@ -9,7 +9,7 @@ import type {
   MatchQuestionDto,
 } from '@invimport/contracts'
 import { Banner, Button, onField, PageStack, Pill, ReadState } from '#/components/ui'
-import { useRetainedPollInterval, useServerScope } from '#/context'
+import { useRetainedPollInterval, useServerScope, useTrackCommand } from '#/context'
 import { batchHref } from '#/navigation/batch-route'
 import {
   BATCH_ADD_STOCK_OPTION,
@@ -64,6 +64,7 @@ export function ProcessingMatch({
 }: Props) {
   const scope = useServerScope()
   const queryClient = useQueryClient()
+  const track = useTrackCommand()
   const pollInterval = useRetainedPollInterval()
   // Under the batch's Processing key, so the live hints and polls that refresh Processing refresh it.
   const fresh = useFreshRead({
@@ -169,7 +170,7 @@ export function ProcessingMatch({
     setBusy(target)
     setError('')
     try {
-      await work(send.key)
+      await track(() => work(send.key))
       sends.current.delete(intent)
     } catch (failure) {
       setError(matchCommandFailure(failure, send.unanswered))
@@ -227,7 +228,7 @@ export function ProcessingMatch({
   async function answer(id: string, input: MatchAnswerDto, key: string) {
     setBusy({ kind: 'answer' })
     try {
-      const receipt = await client.answerMatch!(batch.id, id, input, key)
+      const receipt = await track(() => client.answerMatch!(batch.id, id, input, key))
       setAnsweredHere((previous) => new Set([...previous, id]))
       await afterAnswer(receipt.capture_revision)
     } catch (failure) {

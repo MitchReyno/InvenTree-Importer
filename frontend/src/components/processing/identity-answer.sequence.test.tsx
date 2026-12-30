@@ -40,8 +40,8 @@ import { ExamineView } from './ExamineView'
  * be (`checkNamedCompany`, there too), so only a save it could accept is accepted here. A
  * company a session reads joins the server's batch with an event and no new revision (`observe`,
  * there too), and `Batch.tsx` takes what was read since once an answer needs a choice
- * (`takeObservations`). Agents' publishes move the batch's revision on while the page keeps the one
- * it opened with; the server refuses a save naming an older one (`lockCaptureForEdit`), and
+ * (`takeObservations`). Agents' publishes move the batch's revision on while a draft keeps the one
+ * it was made on; the server refuses a save naming an older one (`lockCaptureForEdit`), and
  * `Batch.tsx` has it planned again.
  */
 

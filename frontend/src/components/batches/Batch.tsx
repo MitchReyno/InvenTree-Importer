@@ -35,11 +35,14 @@ import type {
   CaptureEditDto,
   FieldAnswerDto,
   CaptureSnapshotDto,
+  ManualWorkspaceDto,
   CaptureObservationDto,
   MediaSnapshotDto,
 } from '@invimport/contracts'
 import type { Client } from '#/capture/client'
 import type { Replan, SettingsPorts } from '#/capture/types'
+import { batchStanding, isNewer, newestOf } from '#/capture/batch-standing'
+import { useCommandsInFlight } from '#/capture/useCommandsInFlight'
 import { useApplicationAvailable } from '#/capture/useApplicationAvailable'
 import { captureCommandRefusal } from '#/capture/command-refusal'
 import { CaptureWorkspace } from '#/components/capture/CaptureWorkspace'
@@ -68,6 +71,7 @@ import {
   useUpdateHealth,
   useWriteGate,
   BatchCommandsProvider,
+  CommandTrackContext,
   ReloadContext,
 } from '#/context'
 import { RecordsStage } from '#/components/review/records/RecordsStage'
@@ -97,6 +101,8 @@ const NO_CHANGES: readonly UnsavedChange[] = []
 interface AcceptedBatch {
   batch: CaptureSnapshotDto
   shownAt: number
+  /** The revision last loaded or saved here, which remounts Processing; a followed one doesn't. */
+  loaded: string
 }
 
 /** The screen each Review and Changes route mounts until their redesigns replace them. */
@@ -255,26 +261,27 @@ export function Batch({
     captureQuery.isSuccess &&
     !captureQuery.isFetching
   ) {
-    setAccepted({ batch: captureQuery.data, shownAt: captureQuery.dataUpdatedAt })
+    setAccepted({
+      batch: captureQuery.data,
+      shownAt: captureQuery.dataUpdatedAt,
+      loaded: captureQuery.data.revision,
+    })
   }
 
   useSnapshotWriter('batch', id, batch ?? undefined)
 
+  // A save's answer can land after a read that already shows a later change; keep the newest.
   function acceptSavedBatch(value: CaptureSnapshotDto) {
-    queryClient.setQueryData(queryKey, value)
-    setAccepted({ batch: value, shownAt: Date.now() })
-  }
-
-  // Autosave acknowledgements and reconnection reads may resolve out of order; keep the newest.
-  function acceptNewerBatch(value: CaptureSnapshotDto) {
     const shownAt = Date.now()
-    setAccepted((current) => {
-      if (current && BigInt(current.batch.revision) > BigInt(value.revision)) {
-        return current
-      }
+    const cached = queryClient.getQueryData<CaptureSnapshotDto>(queryKey)
+    if (!isNewer(cached?.revision, value.revision)) {
       queryClient.setQueryData(queryKey, value)
-      return { batch: value, shownAt }
-    })
+    }
+    setAccepted((current) =>
+      current && isNewer(current.batch.revision, value.revision)
+        ? { ...current, loaded: value.revision }
+        : { batch: value, shownAt, loaded: value.revision },
+    )
   }
 
   // Archive stays disabled while any screen holds an unsaved draft; the notice names its changes.
@@ -290,14 +297,6 @@ export function Batch({
       onDirtyChange(dirty)
     },
     [onDirtyChange],
-  )
-  const captureDirty = useRef(false)
-  const reportCaptureDirty = useCallback<DirtyReport>(
-    (dirty, changes) => {
-      captureDirty.current = dirty
-      reportDirty(dirty, changes)
-    },
-    [reportDirty],
   )
 
   // Former Capture subject links now open the same subject in Review.
@@ -324,27 +323,55 @@ export function Batch({
     }
   }, [batch, id, legacySubject])
 
-  // Capture follows newer saved values only while it holds no local edits.
-  // Lots the Examine lead session forms appear live on Capture and Review. A screen holding an
-  // unsaved draft keeps its revision; Review then offers the explicit reload instead.
-  const reviewing = batchRoute?.tab === 'review'
+  const manualRead = useCachedData<ManualWorkspaceDto>(serverQueryKey(scope, 'manual', id), {
+    lastKnown: true,
+  })
+  const commands = useCommandsInFlight(
+    newestOf(captureQuery.data?.revision, operatorQuery.data?.revision, manualRead?.revision),
+  )
+  const [captureAskedFor, setCaptureAskedFor] = useState<string>()
+  // Newer saved values, such as the lots Examine forms, are accepted while nothing is unsaved and
+  // no command is unanswered. A draft keeps the revision it was made on. Changes keeps what is
+  // being approved and, like a draft in Review, offers an explicit reload.
+  const standing = batchStanding({
+    accepted: batch?.revision,
+    capture: captureQuery.data?.revision,
+    review: operatorQuery.data?.revision,
+    workspace: manualRead?.revision,
+    captureReading: captureQuery.isFetching,
+    captureFailed:
+      captureQuery.isError ||
+      captureQuery.fetchStatus === 'paused' ||
+      registry.unavailableSinceRead(queryKey),
+    captureAskedFor,
+    reviewReading: operatorQuery.isFetching,
+    follows: batchRoute?.tab !== 'changes',
+    showsNewest: processingSelected,
+    unsaved: draftDirty,
+    sentAt: commands.sentAt,
+  })
+  // What is on screen; edits still name `batch`, the accepted one.
+  const shownBatch = (standing.shows && captureQuery.data) || batch
   useEffect(() => {
     const latest = captureQuery.data
-    const clean =
-      (stage === 'capture' && !processingSelected && !captureDirty.current) ||
-      (reviewing && !draftDirty)
-    if (clean && batch && latest && BigInt(latest.revision) > BigInt(batch.revision)) {
-      setAccepted({ batch: latest, shownAt: captureQuery.dataUpdatedAt })
+    if (standing.adopts && latest && !dirtyNow.current) {
+      setAccepted(
+        (current) => current && { ...current, batch: latest, shownAt: captureQuery.dataUpdatedAt },
+      )
     }
-  }, [
-    batch,
-    captureQuery.data,
-    captureQuery.dataUpdatedAt,
-    processingSelected,
-    stage,
-    reviewing,
-    draftDirty,
-  ])
+  }, [standing.adopts, captureQuery.data, captureQuery.dataUpdatedAt])
+  // Capture isn't polled while live updates are down, so another read can be the first to see a
+  // change. Capture is read once more for each revision seen that way.
+  const readFor = batch ? standing.readFor : undefined
+  useEffect(() => {
+    if (readFor !== undefined) {
+      setCaptureAskedFor(readFor)
+      void queryClient.refetchQueries(
+        { queryKey: serverQueryKey(scope, 'capture', id), exact: true },
+        { cancelRefetch: false },
+      )
+    }
+  }, [readFor, queryClient, scope, id])
 
   async function edit(
     change: CaptureEditDto['change'],
@@ -361,15 +388,19 @@ export function Batch({
       change,
       ...(fieldBasis ? { field_basis: fieldBasis } : {}),
     }
-    return commit(
-      'edit',
-      request,
-      (sent, key) => client.edit(id, sent, key),
-      replan &&
-        ((latest) => {
-          const planned = replan(latest)
-          return 'problem' in planned ? planned : { expected_revision: latest.revision, ...planned }
-        }),
+    return commands.track(() =>
+      commit(
+        'edit',
+        request,
+        (sent, key) => client.edit(id, sent, key),
+        replan &&
+          ((latest) => {
+            const planned = replan(latest)
+            return 'problem' in planned
+              ? planned
+              : { expected_revision: latest.revision, ...planned }
+          }),
+      ),
     )
   }
 
@@ -384,11 +415,13 @@ export function Batch({
       return false
     }
     const request = { ...answer, expected_capture_revision: batch.revision }
-    return commit(
-      'answer',
-      request,
-      (sent, key) => client.answerField(id, sent, key),
-      (latest) => ({ ...request, expected_capture_revision: latest.revision }),
+    return commands.track(() =>
+      commit(
+        'answer',
+        request,
+        (sent, key) => client.answerField(id, sent, key),
+        (latest) => ({ ...request, expected_capture_revision: latest.revision }),
+      ),
     )
   }
 
@@ -537,7 +570,7 @@ export function Batch({
       const body = targetContextId
         ? { model, pk, target_context_id: targetContextId }
         : { model, pk }
-      const observed = await client.observe(id, body, crypto.randomUUID())
+      const observed = await commands.track(() => client.observe(id, body, crypto.randomUUID()))
       setAccepted((current) =>
         current
           ? {
@@ -624,7 +657,8 @@ export function Batch({
       const value = await readSavedValues(mountSignal(), { joinRunning: true })
       // Drafts keep their pinned revision; their saves meet the usual conflict checks. Values at
       // the revision shown change nothing, so the workspaces aren't remounted for them.
-      if (!dirtyNow.current && value.revision !== shownRevision.current) {
+      const free = !dirtyNow.current && !commands.inFlightNow()
+      if (free && value.revision !== shownRevision.current) {
         adoptSavedValues(value)
       }
     } catch {
@@ -659,38 +693,43 @@ export function Batch({
     operatorQuery.isFetchedAfterMount &&
     operatorQuery.isSuccess &&
     operatorQuery.fetchStatus !== 'paused' &&
-    operatorQuery.data?.revision === batch.revision
+    operatorQuery.data?.revision === shownBatch?.revision
       ? operatorQuery.data
       : undefined
   const acceptedOperatorReview = useAcceptedOperatorReview(currentOperatorReview)
   // Keep draft owners mounted, but fence new commands when the latest projection is unavailable.
   const operatorReview =
     currentOperatorReview ??
-    (acceptedOperatorReview?.revision === batch?.revision ? acceptedOperatorReview : undefined)
+    (acceptedOperatorReview?.revision === shownBatch?.revision ? acceptedOperatorReview : undefined)
   const operatorUnavailable =
     operator !== undefined &&
     (!currentOperatorReview || operatorQuery.isError || operatorQuery.fetchStatus === 'paused')
-  // A review not yet read at this revision, with its read under way, is a wait: commands stay
-  // fenced, quietly, and only a failed or settled-but-different read says it is unavailable.
+  // A review at another revision is a wait while the page is still catching up: commands stay
+  // fenced, quietly, and only a failed read or a change held back says it is unavailable. An
+  // earlier review never stays: each change sends a hint to read it, and a lost channel polls it.
   const operatorReviewPending =
     operatorUnavailable &&
     !operatorQuery.isError &&
     operatorQuery.fetchStatus !== 'paused' &&
-    (operatorQuery.isFetching || !operatorQuery.isFetchedAfterMount)
+    !(standing.heldBack && isNewer(operatorQuery.data?.revision, batch?.revision))
   // Retirement comes from both the operator projection and capture history.
   const retired = useMemo(
-    () => retiredLotIds(operatorReview, batch ?? undefined),
-    [operatorReview, batch],
+    () => retiredLotIds(operatorReview, shownBatch ?? undefined),
+    [operatorReview, shownBatch],
   )
-  const activeBatch = useMemo(
+  // Capture keeps the retired lots, marked, to tell a photo of one from a photo of none.
+  const captureBatch = useMemo(
     () =>
       batch && retired.size
-        ? { ...batch, lots: batch.lots.filter((lot) => !retired.has(lot.id)) }
+        ? {
+            ...batch,
+            lots: batch.lots.map((lot) => (retired.has(lot.id) ? { ...lot, retired: true } : lot)),
+          }
         : batch,
     [batch, retired],
   )
 
-  const attentionQuery = useBatchAttention(attention, id, batch?.revision)
+  const attentionQuery = useBatchAttention(attention, id, shownBatch?.revision)
   // A refresh that failed keeps the old data; it is withheld, so nothing old reads as current.
   const attentionUnavailable = attentionQuery.isError || attentionQuery.fetchStatus === 'paused'
   const attentionCurrent = attentionUnavailable ? undefined : attentionQuery.data
@@ -699,7 +738,7 @@ export function Batch({
   const attentionForRevision =
     !attentionQuery.isPlaceholderData &&
     attentionCurrent?.batch_id === id &&
-    attentionCurrent.revision === batch?.revision
+    attentionCurrent.revision === shownBatch?.revision
       ? attentionCurrent
       : undefined
   // Capture, the Map, Lots and Images own the media read and its polling on untruncated channels.
@@ -721,10 +760,10 @@ export function Batch({
   // While lineage is unknown, inherited files would read as unused, as the Map also holds.
   const unusedFiles = useMemo(
     () =>
-      batch && mediaCurrent && !(operatorUnavailable && retired.size > 0)
-        ? unusedEvidenceCount(batch, mediaCurrent.evidence, retired, predecessors)
+      shownBatch && mediaCurrent && !(operatorUnavailable && retired.size > 0)
+        ? unusedEvidenceCount(shownBatch, mediaCurrent.evidence, retired, predecessors)
         : undefined,
-    [batch, mediaCurrent, retired, predecessors, operatorUnavailable],
+    [shownBatch, mediaCurrent, retired, predecessors, operatorUnavailable],
   )
   const readUnavailable =
     captureQuery.isError ||
@@ -744,12 +783,15 @@ export function Batch({
 
   const settingsPorts: SettingsPorts = {
     connected: applicationAvailable,
-    save: (change, revision, key) => client.edit(id, { expected_revision: revision, change }, key),
-    accept: acceptNewerBatch,
+    save: (change, revision, key) =>
+      commands.track(() => client.edit(id, { expected_revision: revision, change }, key)),
+    accept: acceptSavedBatch,
     read: () => client.read(id),
     instruct: operator
       ? (text, revision, key) =>
-          operator.instruct(id, { expected_revision: revision, group_id: null, text }, key)
+          commands.track(() =>
+            operator.instruct(id, { expected_revision: revision, group_id: null, text }, key),
+          )
       : undefined,
     uploadLogo: media
       ? (file, label, revision, key) => media.upload(id, revision, label, file, key)
@@ -761,12 +803,15 @@ export function Batch({
   let showingRestored = false
   if (redirectTo) {
     content = null
-  } else if (batch && processingSelected && batchRoute?.tab === 'processing') {
+  } else if (batch && shownBatch && processingSelected && batchRoute?.tab === 'processing') {
     content = (
       <ReloadContext.Provider value={reloadSavedValues}>
         <ProcessingStage
-          key={`${batch.id}:${batch.revision}:${reset}`}
-          batch={batch}
+          // Not keyed by the revision on screen: a remount for a newer one would drop an open
+          // drawer and the key of a command still to be retried.
+          key={`${batch.id}:${accepted?.loaded}:${reset}`}
+          batch={shownBatch}
+          draftBatch={batch}
           client={processing}
           step={batchRoute.step}
           questionId={'questionId' in batchRoute ? batchRoute.questionId : undefined}
@@ -850,21 +895,22 @@ export function Batch({
         rememberedPreparationId={shownPreparation.current}
         operatorReview={currentOperatorReview}
         operatorReviewPending={operatorReviewPending}
+        changeHeldBack={standing.heldBack}
         onDirtyChange={reportDirty}
       />
     )
-  } else if (batch && activeBatch) {
+  } else if (batch && captureBatch) {
     content = (
       <CaptureWorkspace
         key={`${batch.id}:${reset}`}
-        batch={activeBatch}
+        batch={captureBatch}
         operatorReview={operatorReview}
         busy={
           readOrCommandBusy ||
           readUnavailable ||
           (acceptedOperatorReview !== undefined && operatorUnavailable)
         }
-        onDirtyChange={reportCaptureDirty}
+        onDirtyChange={reportDirty}
         settings={settingsPorts}
         photoId={batchRoute?.tab === 'capture' ? batchRoute.photoId : undefined}
         versionId={batchRoute?.tab === 'capture' ? batchRoute.versionId : undefined}
@@ -903,7 +949,7 @@ export function Batch({
   useReportRefreshing(showingRestored && captureQuery.isFetching)
   // After a reload the header shows the restored batch, fenced, until Capture's read lands.
   const headerBatch =
-    batch ?? (content && !visibleError && shownBeforeRead ? shownBeforeRead : null)
+    shownBatch ?? (content && !visibleError && shownBeforeRead ? shownBeforeRead : null)
   const restoredHeader = !batch && headerBatch !== null
 
   return (
@@ -993,7 +1039,9 @@ export function Batch({
           </div>
         )}
         <BatchCommandsProvider value={{ edit, answerField, observe, reload: reloadForStage }}>
-          {content}
+          <CommandTrackContext.Provider value={commands.track}>
+            {content}
+          </CommandTrackContext.Provider>
         </BatchCommandsProvider>
       </PageContent>
     </>

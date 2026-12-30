@@ -11,6 +11,8 @@ import type { SavedStatusStore } from '#/processing/saved-status'
 
 interface Props {
   batch: CaptureSnapshotDto
+  /** The batch a draft was made on, which its save names; `batch` can be newer. */
+  draftBatch?: CaptureSnapshotDto
   client: ProcessingClient
   step: ProcessingStep
   questionId?: string
@@ -46,6 +48,7 @@ interface Props {
 
 export function ProcessingStage({
   batch,
+  draftBatch,
   client,
   step,
   questionId,
@@ -73,6 +76,7 @@ export function ProcessingStage({
   return (
     <ProcessingWorkspace
       batch={batch}
+      draftBatch={draftBatch}
       client={client}
       view={step}
       questionId={questionId}
