@@ -477,10 +477,11 @@ export function Batch({
           // Without the latest batch there is nothing to send again, and still nothing was applied.
           const latest =
             rebased < REBASES ? await client.read(id).catch(() => undefined) : undefined
-          const next = latest && rebase(latest)
+          // Before planning, which counts on what it says being shown.
           if (accessHeld?.() === false) {
             throw new WritesBlocked('no_access')
           }
+          const next = latest && rebase(latest)
           if (!next || 'problem' in next) {
             setError(
               `The batch changed while this was being saved, so it was not applied. What you entered is kept. ${next?.problem ?? 'Check it and save again.'}`,
@@ -893,6 +894,7 @@ export function Batch({
         rememberedPreparationId={shownPreparation.current}
         operatorReview={currentOperatorReview}
         operatorReviewPending={operatorReviewPending}
+        operatorReviewFailed={operatorQuery.isError || operatorQuery.fetchStatus === 'paused'}
         onDirtyChange={reportDirty}
       />
     )

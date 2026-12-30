@@ -7,10 +7,13 @@ import {
   type OperatorReviewDto,
   type ProcessingSnapshotDto,
 } from '@invimport/contracts'
+import { canonicalRecord } from '@invimport/contracts/json'
 import { captureLot, nextCapture } from '@invimport/contracts/testing'
 import { IntakeRequestError } from '@invimport/contracts/client'
 import type { Client } from '#/capture/client'
 import { Batch } from '#/components/batches/Batch'
+import { WriteGateContext } from '#/context'
+import type { WriteGate } from '#/lifecycle/write-gate'
 import type { ProcessingClient } from '#/processing/types'
 import { createServerQueryClient } from '#/queries/client'
 import { serverQueryKey } from '#/queries/scope'
@@ -48,6 +51,7 @@ export function mountFollowed(
   tab = 'processing/overview',
   start: CaptureSnapshotDto = splitBatch,
   firstReview?: Promise<OperatorReviewDto>,
+  gate?: WriteGate,
 ) {
   history.replaceState(null, '', `#${batchId}/${tab}`)
   const cache = createServerQueryClient()
@@ -129,7 +133,9 @@ export function mountFollowed(
     return review
   }
 
-  // A key gives its first reply again, before the revision is checked (`command` there).
+  // A key gives its first reply again, before the revision is checked, and refuses another payload
+  // by its canonical form (`idempotent` in `intake-server/src/db/authority.ts`, whose conflict
+  // `intake-server/src/capture/routes.ts` answers as `payload_conflict`).
   const replies = new Map<string, { request: string; reply: CaptureSnapshotDto }>()
 
   /** Saves an edit made at the batch's revision; any other is refused with nothing applied. */
@@ -137,8 +143,8 @@ export function mountFollowed(
     validate('CaptureEdit', input)
     const known = replies.get(key)
     if (known) {
-      if (known.request !== JSON.stringify(input)) {
-        throw new IntakeRequestError(409, 'idempotency_conflict')
+      if (known.request !== canonicalRecord(input)) {
+        throw new IntakeRequestError(409, 'payload_conflict')
       }
       return known.reply
     }
@@ -146,7 +152,7 @@ export function mountFollowed(
       throw new IntakeRequestError(412, 'revision_conflict')
     }
     const reply = change((read) => applied(read, input.change))
-    replies.set(key, { request: JSON.stringify(input), reply })
+    replies.set(key, { request: canonicalRecord(input), reply })
     return reply
   }
 
@@ -170,13 +176,15 @@ export function mountFollowed(
   const manual = manualClient()
 
   const page = (route: string) => (
-    <Batch
-      id={batchId}
-      route={`${batchId}/${route}`}
-      client={client as unknown as Client}
-      manual={manual}
-      onDirtyChange={vi.fn()}
-    />
+    <WriteGateContext.Provider value={gate}>
+      <Batch
+        id={batchId}
+        route={`${batchId}/${route}`}
+        client={client as unknown as Client}
+        manual={manual}
+        onDirtyChange={vi.fn()}
+      />
+    </WriteGateContext.Provider>
   )
 
   const view = render(page(tab), {
@@ -260,6 +268,8 @@ function applied(read: CaptureSnapshotDto, change: CaptureEditDto['change']): Ca
               region: change.region,
               readings: change.readings ?? item.readings,
               operator_edited: true,
+              // The batch's new revision (`evidence-observations.service.ts`).
+              revision: String(BigInt(read.revision) + 1n),
             }
           : item,
       ),

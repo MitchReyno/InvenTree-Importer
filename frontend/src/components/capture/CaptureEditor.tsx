@@ -50,11 +50,11 @@ export function CaptureEditor({ batch, selected, frozen, dirty, onDirty, edit }:
   // The fieldset disables native inputs; the pickers take it as a prop.
   const locked = frozen || formState.isSubmitting
 
-  const replan = useReplan()
-  const [opened] = useState(() => captureEditorDefaults(batch, selected))
+  const replan = useReplan(formState.isDirty)
+  const [openedOn] = useState(batch)
 
   function saveChanges(values: CaptureEditorValues) {
-    const edited = editedFields(opened, values)
+    const edited = editedFields(openedOn, selected, values)
 
     const there = (latest: Snapshot) =>
       selected.startsWith('add_') ||
@@ -66,15 +66,9 @@ export function CaptureEditor({ batch, selected, frozen, dirty, onDirty, edit }:
       undefined,
       undefined,
       replan(
-        edited.replaced(opened),
-        (latest) =>
-          there(latest) ? edited.replaced(captureEditorDefaults(latest, selected)) : null,
-        (latest) =>
-          captureEditorChange(
-            latest,
-            selected,
-            edited.over(captureEditorDefaults(latest, selected)),
-          ),
+        edited.replaced(openedOn),
+        (latest) => (there(latest) ? edited.replaced(latest) : null),
+        (latest) => captureEditorChange(latest, selected, edited.over(latest)),
       ),
     )
   }

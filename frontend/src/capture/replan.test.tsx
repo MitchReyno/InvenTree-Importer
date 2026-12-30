@@ -8,7 +8,7 @@ const change: CaptureEditDto['change'] = { kind: 'batch', archived: false }
 
 /** Plans one edit over `over` against each newer reading in turn. */
 function plans() {
-  const { result } = renderHook(() => useReplan())
+  const { result } = renderHook(() => useReplan(true))
   return (over: Replaced, now: Replaced | null) =>
     result.current(
       over,
@@ -39,6 +39,25 @@ test('what was told about an earlier edit says nothing of the next', () => {
   expect(plan({ label: 'C' }, { label: 'B' })).toEqual(problem(/^The label changed/))
 })
 
+test('what was told ends with the draft, even when the next replaces the same value', () => {
+  const { result, rerender } = renderHook(({ dirty }) => useReplan(dirty), {
+    initialProps: { dirty: true },
+  })
+
+  const plan = () =>
+    result.current(
+      { label: 'A' },
+      () => ({ label: 'B' }),
+      () => change,
+    )(batch)
+
+  plan()
+  rerender({ dirty: false })
+  rerender({ dirty: true })
+  expect(plan()).toEqual(problem(/^The label changed/))
+  expect(plan()).toEqual({ change })
+})
+
 test('every changed value is named, and one that is gone says so', () => {
   const plan = plans()
   expect(plan({ label: 'A', quantity: '1' }, { label: 'B', quantity: '2' })).toEqual(
@@ -48,7 +67,7 @@ test('every changed value is named, and one that is gone says so', () => {
 })
 
 test('an edit naming a record the newer batch lacks says so', () => {
-  const { result } = renderHook(() => useReplan())
+  const { result } = renderHook(() => useReplan(true))
   const planned = result.current(
     {},
     () => ({}),

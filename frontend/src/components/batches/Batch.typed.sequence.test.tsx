@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, screen } from '@testing-library/react'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { executedTuples, fullCorpus, runs } from '@invimport/test-kit'
 import { afterEach, expect, test, vi } from 'vitest'
+import { createWriteGate } from '#/lifecycle/write-gate'
 import { mountFollowed, splitBatch } from '#/test/followed-batch'
 import { a, installOperatorReviewTest, workspace } from '#/test/operator-review'
 
@@ -22,7 +23,7 @@ const STEPS = 30
 const RUN_MS = 2000
 const OBSERVATION = 'a0000000-0000-4000-8000-000000000001'
 /** Drawn more often, as their faults need several of them in a row. */
-const OFTEN = ['type', 'save', 'capture', 'workspace', 'theirs']
+const OFTEN = ['type', 'save', 'capture', 'workspace', 'theirs', 'discard']
 
 installOperatorReviewTest()
 afterEach(() => sessionStorage.clear())
@@ -145,6 +146,7 @@ const EDITORS: Record<string, Editor> = {
       ...batch,
       evidence_observations: batch.evidence_observations.map((item) => ({
         ...item,
+        revision: String(BigInt(batch.revision) + 1n),
         readings: { markings: [`LM${500 + n}`] },
       })),
     }),
@@ -160,7 +162,8 @@ async function sequence(seed: number, seen: Record<string, number>) {
 
   const kind = pick(Object.keys(EDITORS))
   const editor = EDITORS[kind]
-  const page = mountFollowed(editor.tab, observed)
+  const gate = createWriteGate()
+  const page = mountFollowed(editor.tab, observed, undefined, gate)
   vi.mocked(page.manual.workspace).mockImplementation(async () => ({
     ...workspace,
     revision: page.saved().revision,
@@ -173,6 +176,7 @@ async function sequence(seed: number, seen: Record<string, number>) {
   let known: string[] = []
   let unconfirmed = false
   let quiet = false
+  let saving = false
   let lastRead = ''
   let landed = 0
   const trace: string[] = [kind]
@@ -196,6 +200,13 @@ async function sequence(seed: number, seen: Record<string, number>) {
   page.client.read.mockImplementation(async () => {
     const read = page.saved()
     lastRead = editor.value(read)
+    // Access lost and back while the save waits for this read.
+    if (saving && !quiet && random() < 0.2) {
+      trace.push('(access)')
+      gate.setAccess(false)
+      gate.setAccess(true)
+      seen.access = (seen.access ?? 0) + 1
+    }
     return read
   })
 
@@ -262,16 +273,20 @@ async function sequence(seed: number, seen: Record<string, number>) {
         return
       }
       const before = landed
+      saving = true
       fireEvent.click(save!)
       await settle()
       await settle()
+      saving = false
       if (screen.queryByText(/changed since you began editing/)) {
         known.push(lastRead)
         seen.told = (seen.told ?? 0) + 1
       }
       const retried = unconfirmed
       unconfirmed = screen.queryByText(/Save not confirmed/) !== null
-      const refused = screen.queryByText(/What you entered is kept|Another client saved/) !== null
+      const refused =
+        screen.queryByText(/What you entered is kept|Another client saved|Your input is kept/) !==
+        null
       // A save taken before its reply was lost is confirmed by its retry, which lands nothing new.
       if (!unconfirmed && !refused && (landed > before || retried)) {
         typed = null
@@ -336,8 +351,8 @@ test(
     }
     executed.report()
     if (fullCorpus()) {
-      // Nine events, three editors, and an operator told of someone else's change.
-      expect(Object.keys(seen)).toHaveLength(13)
+      // Nine events, three editors, access lost mid-save, and an operator told of someone's change.
+      expect(Object.keys(seen)).toHaveLength(14)
     }
   },
 )

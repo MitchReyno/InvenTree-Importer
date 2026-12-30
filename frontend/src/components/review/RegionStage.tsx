@@ -60,7 +60,7 @@ export function RegionStage({
   // A resize gesture measures from where the box stood when it began.
   const gestureStart = useRef<Box | null>(null)
   const [saving, setSaving] = useState(false)
-  const replan = useReplan()
+  const replan = useReplan(draft !== null)
   // Scoped to one preview, so another page still loads after a failure.
   const [failedPreview, setFailedPreview] = useState<string | null>(null)
   const target = useRef<HTMLDivElement>(null)

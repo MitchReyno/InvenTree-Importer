@@ -118,6 +118,8 @@ export function captureEditorChange(
   throw new Error('capture_subject_not_selected')
 }
 
+const PART_CHOICE = 'Part choice'
+
 /** The editor's fields by what a save replaces together: a Part's choice is saved whole. */
 const EDITED: [string, (keyof CaptureEditorValues)[]][] = [
   ['label', ['label']],
@@ -126,7 +128,7 @@ const EDITED: [string, (keyof CaptureEditorValues)[]][] = [
   ['location', ['location', 'partLocation']],
   ['details', ['captureContext']],
   [
-    'Part choice',
+    PART_CHOICE,
     [
       'partMode',
       'choice',
@@ -142,20 +144,30 @@ const EDITED: [string, (keyof CaptureEditorValues)[]][] = [
   ],
 ]
 
-/** The fields the operator changed from `opened`, with what they replace. */
-export function editedFields(opened: CaptureEditorValues, values: CaptureEditorValues) {
+/** The fields the operator changed since the editor opened on `opened`, with what they replace. */
+export function editedFields(opened: Snapshot, selected: string, values: CaptureEditorValues) {
   const of = (from: CaptureEditorValues, fields: (keyof CaptureEditorValues)[]) =>
     fields.map((field) => from[field])
 
+  const before = captureEditorDefaults(opened, selected)
   const edited = EDITED.filter(
-    ([, fields]) => JSON.stringify(of(values, fields)) !== JSON.stringify(of(opened, fields)),
+    ([, fields]) => JSON.stringify(of(values, fields)) !== JSON.stringify(of(before, fields)),
   )
+
+  function replaced(from: Snapshot): Record<string, unknown> {
+    const shown = captureEditorDefaults(from, selected)
+    const fields = Object.fromEntries(edited.map(([name, names]) => [name, of(shown, names)]))
+    // Leaving a new Part drops all of it, its description included, which the editor doesn't show.
+    return PART_CHOICE in fields && values.partMode !== 'create'
+      ? { ...fields, [PART_CHOICE]: from.parts.find((part) => part.id === selected)?.choice }
+      : fields
+  }
+
   return {
-    replaced: (from: CaptureEditorValues) =>
-      Object.fromEntries(edited.map(([name, fields]) => [name, of(from, fields)])),
+    replaced,
     /** `latest` with the operator's changes over it. */
-    over: (latest: CaptureEditorValues): CaptureEditorValues => ({
-      ...latest,
+    over: (latest: Snapshot): CaptureEditorValues => ({
+      ...captureEditorDefaults(latest, selected),
       ...Object.fromEntries(
         edited.flatMap(([, fields]) => fields.map((field) => [field, values[field]])),
       ),

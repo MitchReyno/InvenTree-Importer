@@ -27,7 +27,7 @@ export function ExcludeForm({
   const [reason, setReason] = useState('')
   const [saving, setSaving] = useState(false)
   const kept = reason.trim()
-  const replan = useReplan()
+  const replan = useReplan(reason !== '')
   useReportDirty(reason !== '', onDirtyChange)
 
   return (

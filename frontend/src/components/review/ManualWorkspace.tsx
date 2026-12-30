@@ -63,6 +63,8 @@ interface Props {
   operatorReview?: OperatorReviewDto
   /** The operator review for this revision is still being read: a wait, not an unavailable review. */
   operatorReviewPending?: boolean
+  /** Its latest read failed or can't be made. */
+  operatorReviewFailed?: boolean
   onDirtyChange?: DirtyReport
   /** Drawn from restored snapshots before Capture's read lands; nothing can be changed. */
   displayOnly?: boolean
@@ -142,6 +144,7 @@ export function ManualWorkspace({
   navigate,
   operatorReview,
   operatorReviewPending = false,
+  operatorReviewFailed = false,
   onDirtyChange,
   displayOnly = false,
 }: Props) {
@@ -491,6 +494,7 @@ export function ManualWorkspace({
         workspace={workspace}
         operatorReview={operatorReview}
         operatorReviewPending={operatorReviewPending}
+        operatorReviewFailed={operatorReviewFailed}
         media={mediaQuery.data}
         mediaUnavailable={mediaFresh.phase === 'failed'}
         mediaLoading={media !== undefined && mediaQuery.isPending}

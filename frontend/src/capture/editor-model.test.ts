@@ -79,20 +79,34 @@ describe('captureEditorChange', () => {
 describe('editedFields', () => {
   const opened = captureEditorDefaults(batch, partId)
 
+  const withPart = (part: Record<string, unknown>) =>
+    ({ ...batch, parts: [{ ...batch.parts[0], ...part }] }) as CaptureSnapshotDto
+
+  const described = withPart({
+    choice: { mode: 'create', spec: { ...spec, description: 'Theirs' } },
+  })
+
   it('puts only what the operator changed over the newer values', () => {
-    const edited = editedFields(opened, { ...opened, label: 'Mine' })
-    const latest = { ...opened, label: 'Theirs', partName: 'Metal film resistor' }
+    const edited = editedFields(batch, partId, { ...opened, label: 'Mine' })
+    const latest = withPart({
+      label: 'Theirs',
+      choice: { mode: 'create', spec: { ...spec, name: 'Metal film resistor' } },
+    })
 
     expect(edited.replaced(latest)).toEqual({ label: ['Theirs'] })
-    expect(edited.over(latest)).toEqual({ ...latest, label: 'Mine' })
+    expect(edited.over(latest)).toEqual({
+      ...opened,
+      label: 'Mine',
+      partName: 'Metal film resistor',
+    })
   })
 
   it('takes a Part’s choice whole, so a changed field never joins another kind of Part', () => {
-    const edited = editedFields(opened, { ...opened, sku: 'S-1' })
-    const latest = { ...opened, partMode: 'reuse' as const, partName: '' }
+    const edited = editedFields(batch, partId, { ...opened, sku: 'S-1' })
+    const latest = withPart({ choice: { mode: 'unset' } })
 
-    expect(Object.keys(edited.replaced(opened))).toEqual(['Part choice'])
-    expect(edited.replaced(latest)).not.toEqual(edited.replaced(opened))
+    expect(Object.keys(edited.replaced(batch))).toEqual(['Part choice'])
+    expect(edited.replaced(latest)).not.toEqual(edited.replaced(batch))
     expect(edited.over(latest)).toMatchObject({
       partMode: 'create',
       partName: 'Carbon film resistor',
@@ -100,11 +114,19 @@ describe('editedFields', () => {
     })
   })
 
+  it('counts a changed description only when the new Part, and so the description, is dropped', () => {
+    const kept = editedFields(batch, partId, { ...opened, sku: 'S-1' })
+    expect(kept.replaced(described)).toEqual(kept.replaced(batch))
+
+    const dropped = editedFields(batch, partId, { ...opened, partMode: 'reuse' })
+    expect(dropped.replaced(described)).not.toEqual(dropped.replaced(batch))
+  })
+
   it('keeps a new lot’s note, which replaces nothing', () => {
     const blank = captureEditorDefaults(batch, 'add_lot')
-    const edited = editedFields(blank, { ...blank, text: 'About 200' })
+    const edited = editedFields(batch, 'add_lot', { ...blank, text: 'About 200' })
 
-    expect(edited.replaced(blank)).toEqual({})
-    expect(edited.over(blank).text).toBe('About 200')
+    expect(edited.replaced(batch)).toEqual({})
+    expect(edited.over(batch).text).toBe('About 200')
   })
 })

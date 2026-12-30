@@ -35,7 +35,6 @@ export function ReadingEdit({
   const [markings, setMarkings] = useState<string[]>(readings.markings)
   const [text, setText] = useState(readings.text ?? '')
   const [saving, setSaving] = useState(false)
-  const replan = useReplan()
 
   // A confirmed save is the baseline until new readings arrive; the draft then compares with them.
   const over = JSON.stringify(readings)
@@ -77,6 +76,7 @@ export function ReadingEdit({
   }
 
   const dirty = differs(markings, text)
+  const replan = useReplan(dirty)
   useReportDirty(dirty, onDirty)
   // Readings passed in by the parent can make the draft clean or dirty with no event here.
   useEffect(() => {

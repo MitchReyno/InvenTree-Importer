@@ -1,5 +1,5 @@
 import { hashKey } from '@tanstack/react-query'
-import { useRef } from 'react'
+import { useEffect, useRef } from 'react'
 import type { CaptureEditDto } from '@invimport/contracts'
 import type { Replan, Snapshot } from './types'
 
@@ -17,10 +17,16 @@ export function activeObservation(batch: Snapshot, id: string) {
 
 /**
  * Plans an edit again on a newer batch while everything it replaces is as the operator saw it.
- * When something isn't, they are told what, and their next save replaces it.
+ * When something isn't, they are told what, and their next save replaces it. `dirty` is whether
+ * there is a draft: what one was told says nothing of the next.
  */
-export function useReplan() {
+export function useReplan(dirty: boolean) {
   const told = useRef<{ over: Replaced; now: Replaced } | null>(null)
+  useEffect(() => {
+    if (!dirty) {
+      told.current = null
+    }
+  }, [dirty])
 
   return (
       over: Replaced,
@@ -33,7 +39,7 @@ export function useReplan() {
       if (!now) {
         return { problem: GONE }
       }
-      // What was told about an earlier draft says nothing of this one.
+      // What was told of other fields says nothing of these.
       const known = told.current && same(told.current.over, over) ? told.current.now : over
       const moved = Object.keys(over).filter(
         (name) => !same(now[name], over[name]) && !same(now[name], known[name]),

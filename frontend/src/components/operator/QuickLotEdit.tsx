@@ -98,7 +98,7 @@ export function QuickLotEdit({ batch, lot, disabled, edit, onDirtyChange }: Prop
   const quantityMode = watch('quantityMode')
   const locations = batch.observations.filter((item) => item.model === 'location')
 
-  const replan = useReplan()
+  const replan = useReplan(isDirty)
 
   // A save in flight keeps its values: until it is answered nothing is offered to drop.
   const saving = useRef(false)

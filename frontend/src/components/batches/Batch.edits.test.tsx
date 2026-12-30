@@ -5,7 +5,7 @@ import type { CaptureEditDto } from '@invimport/contracts'
 import { IntakeRequestError } from '@invimport/contracts/client'
 import type { Client } from '#/capture/client'
 import { Batch } from '#/components/batches/Batch'
-import { WritesBlocked } from '#/lifecycle/write-gate'
+import { createWriteGate, WritesBlocked, type WriteGate } from '#/lifecycle/write-gate'
 import {
   a,
   batch,
@@ -132,9 +132,17 @@ test('an exclusion typed before another client saved is sent again on their batc
   expect(screen.queryByText(/Another client saved first/)).toBeNull()
 })
 
+const theirQuantity = (page: ReturnType<typeof mountFollowed>, value: string) =>
+  page.change((read) => ({
+    ...read,
+    lots: read.lots.map((lot) =>
+      lot.id === a ? { ...lot, quantity: { mode: 'set' as const, value } } : lot,
+    ),
+  }))
+
 /** Review on the first lot, whose list of lots follows the batch. */
-async function openLot() {
-  const page = mountFollowed(`review/lots/${a}`)
+async function openLot(gate?: WriteGate) {
+  const page = mountFollowed(`review/lots/${a}`, undefined, undefined, gate)
   vi.mocked(page.manual.workspace).mockImplementation(async () => ({
     ...workspace,
     revision: page.saved().revision,
@@ -148,6 +156,7 @@ async function openLot() {
 
   return {
     page,
+    user,
     quantity,
     save: () => user.click(screen.getByRole('button', { name: 'Save lot values' })),
   }
@@ -164,12 +173,7 @@ test('a quantity typed in Review is saved once another client has changed the ba
 
 test('a value typed over one changed since says so, and replaces it on the next save', async () => {
   const { page, quantity, save } = await openLot()
-  page.change((read) => ({
-    ...read,
-    lots: read.lots.map((lot) =>
-      lot.id === a ? { ...lot, quantity: { mode: 'set' as const, value: '25' } } : lot,
-    ),
-  }))
+  theirQuantity(page, '25')
   await page.readAgain('manual')
   await save()
   expect(await screen.findByText(/The quantity changed since you began editing/)).toBeVisible()
@@ -178,6 +182,51 @@ test('a value typed over one changed since says so, and replaces it on the next 
 
   await save()
   await waitFor(() => expect(page.saved().lots[0].quantity).toEqual({ mode: 'set', value: '40' }))
+})
+
+test('a value typed after discarding is told of a change again', async () => {
+  const { page, user, quantity, save } = await openLot()
+  theirQuantity(page, '25')
+  await save()
+  expect(await screen.findByText(/The quantity changed since you began editing/)).toBeVisible()
+
+  // The newer batch hasn't been read, so the editor still shows what it opened with.
+  await user.click(screen.getByRole('button', { name: 'Discard lot edits' }))
+  await user.clear(quantity)
+  await user.type(quantity, '50')
+  await save()
+  await waitFor(() => expect(page.client.edit).toHaveBeenCalledTimes(2))
+  expect(await screen.findByText(/The quantity changed since you began editing/)).toBeVisible()
+  expect(page.saved().lots[0].quantity).toEqual({ mode: 'set', value: '25' })
+})
+
+test('a change found while access was lost is told on the next save', async () => {
+  const gate = createWriteGate()
+  const { page, save } = await openLot(gate)
+  theirQuantity(page, '25')
+  page.client.read.mockImplementationOnce(async () => {
+    gate.setAccess(false)
+    gate.setAccess(true)
+    return page.saved()
+  })
+  await save()
+  expect(await screen.findByText(/can’t confirm your access/)).toBeVisible()
+
+  await save()
+  expect(await screen.findByText(/The quantity changed since you began editing/)).toBeVisible()
+  expect(page.saved().lots[0].quantity).toEqual({ mode: 'set', value: '25' })
+})
+
+test('Review stays locked when its operator review can’t be read, though the batch moved on', async () => {
+  const { page, quantity } = await openLot()
+  page.addLotUnread()
+  await page.readAgain('manual')
+  expect(quantity).toBeEnabled()
+  vi.mocked(page.operator.read).mockRejectedValueOnce(new IntakeRequestError(500, 'internal_error'))
+  await page.readAgain('operator-review')
+  await waitFor(() => expect(quantity).toBeDisabled())
+  await page.readAgain('operator-review')
+  await waitFor(() => expect(quantity).toBeEnabled())
 })
 
 test('a value typed for a lot split since is kept, and says the lot is gone', async () => {
