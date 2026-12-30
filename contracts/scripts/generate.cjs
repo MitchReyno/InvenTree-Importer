@@ -17,6 +17,7 @@ const {
   DATASHEET_SOCKET_MARGIN_MS,
   DATASHEET_CLIENT_MARGIN_MS,
 } = require('../src/index.ts')
+const { AskingFieldName } = require('../src/asking-fields.ts')
 
 const SETUP_TIMEOUT_MS = 5000
 const CAPTURE_TIMEOUT_MS = 10000
@@ -40,6 +41,51 @@ function schemaName(reference) {
   }
 
   return name
+}
+
+// What each path parameter takes, by its name. A route whose parameter differs declares it itself.
+const PATH_PARAMETER_SCHEMAS = {
+  ...Object.fromEntries(
+    [
+      'id',
+      'attemptId',
+      'batchId',
+      'failureId',
+      'flagId',
+      'jobId',
+      'lotId',
+      'proposalId',
+      'questionId',
+      'resourceId',
+    ].map((name) => [name, Id]),
+  ),
+  field: AskingFieldName,
+  index: { type: 'integer', minimum: 1, maximum: 5 },
+  model: schemas.CatalogueModel,
+  part_pk: PositivePk,
+  provider: schemas.ProviderCheckResult.properties.provider,
+  seq: Revision,
+  size: { type: 'string', enum: ['view', 'thumb'] },
+  // Any int64, 0 included: a turn outside `1..turn_count` is not found, not invalid.
+  turn: CursorSequence,
+}
+
+const pathParameter = (name, schema) => ({ name, in: 'path', required: true, schema })
+
+/** A path's parameters in its own order: the one the route declares, or the one its name means. */
+function pathParameters(path, declared = []) {
+  const names = [...path.matchAll(/\{([^}]+)\}/g)].map((match) => match[1])
+  const unused = declared.find((parameter) => !names.includes(parameter.name))
+  if (unused) {
+    throw new Error(`path_parameter_not_in_path:${path}:${unused.name}`)
+  }
+  return names.map((name) => {
+    const own = declared.find((parameter) => parameter.name === name)
+    if (!own && !Object.hasOwn(PATH_PARAMETER_SCHEMAS, name)) {
+      throw new Error(`unmapped_path_parameter:${path}:${name}`)
+    }
+    return own ?? pathParameter(name, PATH_PARAMETER_SCHEMAS[name])
+  })
 }
 
 function clientPolicies(paths) {
@@ -266,33 +312,18 @@ async function main() {
         post: post('BatchCreate', 'CaptureSnapshot', '201', CAPTURE_TIMEOUT_MS),
       },
       '/api/v1/batches/{id}': {
-        parameters: [
-          {
-            name: 'id',
-            in: 'path',
-            required: true,
-            schema: Id,
-          },
-        ],
         get: get('CaptureSnapshot', CAPTURE_TIMEOUT_MS),
       },
       '/api/v1/batches/{id}/edits': {
-        parameters: [{ name: 'id', in: 'path', required: true, schema: Id }],
         post: post('CaptureEdit', 'CaptureSnapshot', '200', CAPTURE_TIMEOUT_MS),
       },
       '/api/v1/batches/{id}/field-answers': {
-        parameters: [{ name: 'id', in: 'path', required: true, schema: Id }],
         post: post('FieldAnswer', 'CaptureSnapshot', '200', CAPTURE_TIMEOUT_MS),
       },
       '/api/v1/batches/{id}/observations': {
-        parameters: [{ name: 'id', in: 'path', required: true, schema: Id }],
         post: post('CaptureObserve', 'CaptureObservation', '201', CAPTURE_TIMEOUT_MS),
       },
       '/api/v1/batches/{id}/catalogue/{model}': {
-        parameters: [
-          { name: 'id', in: 'path', required: true, schema: Id },
-          { name: 'model', in: 'path', required: true, schema: schemas.CatalogueModel },
-        ],
         get: {
           ...get('CatalogueSearch', CAPTURE_TIMEOUT_MS),
           parameters: [
@@ -301,14 +332,9 @@ async function main() {
         },
       },
       '/api/v1/batches/{id}/catalogue/{model}/candidates': {
-        parameters: [
-          { name: 'id', in: 'path', required: true, schema: Id },
-          { name: 'model', in: 'path', required: true, schema: schemas.CatalogueModel },
-        ],
         get: get('CatalogueCandidates', CATALOGUE_SNAPSHOT_TIMEOUT_MS),
       },
       '/api/v1/catalogue/{model}': {
-        parameters: [{ name: 'model', in: 'path', required: true, schema: schemas.CatalogueModel }],
         get: {
           ...get('CatalogueSearch', CAPTURE_TIMEOUT_MS),
           parameters: [
@@ -317,7 +343,6 @@ async function main() {
         },
       },
       '/api/v1/catalogue/{model}/candidates': {
-        parameters: [{ name: 'model', in: 'path', required: true, schema: schemas.CatalogueModel }],
         get: get('CatalogueCandidates', CATALOGUE_SNAPSHOT_TIMEOUT_MS),
       },
       '/api/v1/batch-defaults': {
@@ -403,17 +428,7 @@ async function main() {
         },
       },
       '/api/v1/agents/providers/{provider}/check': {
-        post: {
-          ...post('ProviderCheck', 'ProviderCheckResult', '200', credentialTimeout('codex')),
-          parameters: [
-            {
-              name: 'provider',
-              in: 'path',
-              required: true,
-              schema: schemas.ProviderCheckResult.properties.provider,
-            },
-          ],
-        },
+        post: post('ProviderCheck', 'ProviderCheckResult', '200', credentialTimeout('codex')),
       },
       '/api/v1/agents/readiness': { get: get('AgentReadiness', CAPTURE_TIMEOUT_MS) },
       '/api/v1/agents/provider-status': {
@@ -514,6 +529,12 @@ async function main() {
               in: 'query',
               description: 'The cursor of the page read last; returns the next older page.',
               schema: schemas.SessionHistoryCursor,
+            },
+            {
+              name: 'attempt_id',
+              in: 'query',
+              description: 'Only this session of the job; all of its sessions without it.',
+              schema: schemas.SessionHistoryQuery.properties.attempt_id,
             },
           ],
         },
@@ -621,6 +642,7 @@ async function main() {
           ),
         },
       '/api/v1/batches/{batchId}/processing/images/{proposalId}/crops/{index}/{size}': {
+        parameters: [pathParameter('index', { type: 'integer', minimum: 1, maximum: 10 })],
         get: browserResource(
           'image/webp',
           "The app's rendering of an Images proposal's crop recipe (size view or thumb, index 1 to 10); use a browser resource URL.",
@@ -680,10 +702,6 @@ async function main() {
         ),
       },
       '/api/v1/batches/{id}/records/existing/parts/{part_pk}': {
-        parameters: [
-          { name: 'id', in: 'path', required: true, schema: Id },
-          { name: 'part_pk', in: 'path', required: true, schema: PositivePk },
-        ],
         get: get('ExistingPartHoldings', CATALOGUE_SNAPSHOT_TIMEOUT_MS),
       },
       '/api/v1/batches/{id}/issue-dispositions': {
@@ -695,22 +713,10 @@ async function main() {
     },
     components: { schemas: componentSchemas(schemas) },
   }
-  // Path parameters are IDs, except a question figure's position and size, and a raw output
-  // turn: any int64, 0 included, as a turn outside `1..turn_count` is not found, not invalid.
-  const PATH_PARAMETER_SCHEMAS = {
-    index: { type: 'integer', minimum: 1, maximum: 5 },
-    size: { type: 'string', enum: ['view', 'thumb'] },
-    turn: CursorSequence,
-  }
   for (const [path, item] of Object.entries(document.paths)) {
-    const names = [...path.matchAll(/\{([^}]+)\}/g)].map((match) => match[1])
-    if (names.length > 0) {
-      item.parameters = names.map((name) => ({
-        name,
-        in: 'path',
-        required: true,
-        schema: PATH_PARAMETER_SCHEMAS[name] ?? Id,
-      }))
+    const parameters = pathParameters(path, item.parameters)
+    if (parameters.length > 0) {
+      item.parameters = parameters
     }
   }
   const declarations = await generateOpenApiTypes(
@@ -736,7 +742,7 @@ export { operatorReviewClient } from '../src/client-operator-review.ts'
   }
   await writeArtifacts(files)
 }
-module.exports = { clientPolicies }
+module.exports = { clientPolicies, pathParameters }
 
 if (require.main === module) {
   main().catch((error) => {
