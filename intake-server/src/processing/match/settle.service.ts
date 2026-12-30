@@ -26,7 +26,7 @@ import {
   type MatchStanding,
 } from './outcome.ts'
 import { matchQuestion } from './questions.ts'
-import { questionAmendmentCurrent } from './modes.service.ts'
+import { staleOpening } from './amendment-currentness.service.ts'
 import { queuePlannedStages, reconcileOutcomeStages, stageSettings } from './queue.service.ts'
 import {
   requestKeysDigest,
@@ -128,7 +128,7 @@ export async function standingOf(
               sameBinding(question.binding, await currentBinding(client, row.lotId)),
             fromAmendment:
               (await requestReason(client, row.lotId, question.generation)) ===
-                'amendment_question' && (await questionAmendmentCurrent(client, question.id)),
+                'amendment_question' && !(await staleOpening(client, question.id)).length,
           },
         }
       : {}),

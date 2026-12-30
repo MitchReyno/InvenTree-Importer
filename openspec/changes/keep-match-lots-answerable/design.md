@@ -1,0 +1,59 @@
+# Design assessment
+
+## Context and grounding
+
+Several places in Match ask whether a lot's question still stands, and each asked about a different set of amendments. A lot is stuck when an answer is refused for a reason the sweep doesn't look for. The [notes](notes.md) list every such place.
+
+## Goals and constraints
+
+See the [proposal](proposal.md). An answer against stale evidence must still be refused, and a sweep must not search a lot again while nothing has changed.
+
+## Decisions and alternatives
+
+### DA-1. One rule for the amendments behind a lot
+
+`staleBehind` (`match/amendment-currentness.service.ts`) gives the stale amendments a lot stands on: those merged into its identity, and the one that opened its question. Answers are refused while there is one, Check again searches while there is one, and the sweep requests a search for the same lots, through the same rule in SQL (`AMENDMENTS_BEHIND`). So whatever refuses an answer also brings a new question.
+
+**Rejected:** closing the question in the transaction that marks the amendment stale. An amendment can stop being current with no such write, and those transactions don't hold the locks Match needs.
+
+### DA-2. The sweep acts on a question once
+
+A search that can't read InvenTree leaves the question open and the lot `unavailable`. The sweep counts a question only while the lot's state is `question`, so it doesn't search such a lot again. The operator is shown that InvenTree couldn't be read, and Check again searches. The same condition covers a question asked because a round had added the lot, which was searched again on every pass.
+
+### DA-3. The drop is told as before
+
+A search that leaves a question's stale amendment behind tells Research and the Examine lead through the existing notice, and the brief lists what it said. Without that its finding would disappear, since the session that gave it isn't told when it goes stale. The notice says Match no longer uses the amendment, for the identity or for a question.
+
+### DA-4. An operator's identifiers outlive an empty draft
+
+After a New Part decision, the lot's identifiers stay the ones Match holds for the operator's identity until its new draft first confirms an identifier. From then on the draft decides, so clearing it clears them.
+
+**Rejected:** copying the identifiers into the new draft. Capture would then hold facts the operator didn't enter for that Part.
+
+### DA-5. Only what the operator gave is theirs
+
+A lot whose identity is still Examine's when it loses its photos has no identifiers of the operator's in Match, so none of that search's keys become theirs. Task 2 settles what Match then does with the lot's decision, from a reproduction.
+
+## State, authority and failure behavior
+
+No stored field is added or changes meaning.
+
+- **Concurrency:** the sweep, answers and Check again each hold the lot's Match lock and work the rule out from a fresh read.
+- **Search in flight:** the sweep leaves the lot alone until that search settles, and the next pass acts.
+- **Base stale too:** there is nothing to search with, so the sessions are told and Examine's next identity replaces the question.
+
+## Verification strategy
+
+- Unit: the rule, and which drops are told.
+- PostgreSQL: each issue's reproduction, and both loops with InvenTree away.
+- Sequence: a seeded harness, `intake/answerable-questions`, runs random orders of amendments that agree or conflict, going stale before, during and after searches, with answers, Check again, Decide again, notes and Examine's next identity. An answer is accepted exactly when nothing behind the question is stale, and once drained no lot waits with nothing to move it on.
+
+Core flows touched: None. No flow in the register covers a stale amendment, and the paths it shares with matching keep their steps.
+
+## Migration, rollout and recovery
+
+None needed. A lot stuck today is released by the first sweep.
+
+## Risks and open decisions
+
+- A question replaced because its amendment went stale loses an earlier New Part decision, which is asked again, as Check again does today.

@@ -1124,7 +1124,7 @@
         {
           "file": "src/processing/match/match.repository.ts",
           "function": "STALE_AMENDMENT",
-          "fingerprint": "11f6b724af0f7749",
+          "fingerprint": "b3d3bf0cd73d4dbe",
           "count": 1
         }
       ]
@@ -1519,6 +1519,23 @@
       "producer": {
         "owner": "processing/match",
         "file": "src/processing/match/match.repository.ts",
+        "name": "AMENDMENTS_BEHIND",
+        "fingerprint": "375b096a7138e224"
+      },
+      "constants": [],
+      "consumers": [
+        {
+          "file": "src/processing/match/match.repository.ts",
+          "function": "STALE_AMENDMENT",
+          "fingerprint": "b3d3bf0cd73d4dbe",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "producer": {
+        "owner": "processing/match",
+        "file": "src/processing/match/match.repository.ts",
         "name": "movedOutcomeSql",
         "fingerprint": "0c5666b485c39c65"
       },
@@ -1526,14 +1543,14 @@
       "consumers": [
         {
           "file": "src/processing/match/match.repository.ts",
-          "function": "STALE_AMENDMENT",
-          "fingerprint": "11f6b724af0f7749",
+          "function": "selectReliesOnMovedOutcome",
+          "fingerprint": "705675bb607f70d5",
           "count": 1
         },
         {
           "file": "src/processing/match/match.repository.ts",
-          "function": "selectReliesOnMovedOutcome",
-          "fingerprint": "705675bb607f70d5",
+          "function": "STALE_AMENDMENT",
+          "fingerprint": "b3d3bf0cd73d4dbe",
           "count": 1
         }
       ]
@@ -1543,14 +1560,14 @@
         "owner": "processing/match",
         "file": "src/processing/match/match.repository.ts",
         "name": "STALE_AMENDMENT",
-        "fingerprint": "a36d3636868c8337"
+        "fingerprint": "21632e017cc6ae86"
       },
       "constants": [],
       "consumers": [
         {
           "file": "src/processing/match/match.repository.ts",
           "function": "driftedLots",
-          "fingerprint": "7e0c212490d7602d",
+          "fingerprint": "6f38ea6507acc61b",
           "count": 1
         }
       ]
@@ -3084,7 +3101,7 @@
     },
     {
       "file": "src/processing/match/match.repository.ts",
-      "fingerprint": "7e0c212490d7602d",
+      "fingerprint": "6f38ea6507acc61b",
       "count": 1,
       "access": "read",
       "tables": {

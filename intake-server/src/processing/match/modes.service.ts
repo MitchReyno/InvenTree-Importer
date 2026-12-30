@@ -29,11 +29,7 @@ import {
   updateModesContinued,
 } from './attempt-modes.repository.ts'
 import { selectOutcomeBasis } from './outcomes.repository.ts'
-import {
-  selectIdentityWorkPending,
-  selectMergedRevisions,
-  selectQuestionProposals,
-} from './identity-work.repository.ts'
+import { selectIdentityWorkPending, selectMergedRevisions } from './identity-work.repository.ts'
 import { selectReliesOnMovedOutcome } from './match.repository.ts'
 import { searchedIdentityCited } from './searches.repository.ts'
 
@@ -378,17 +374,6 @@ async function worksUnder(
 
 function rowIdentityCurrent(client: PoolClient, row: MatchRow) {
   return identityPartsCurrent(client, decodeIdentity(row))
-}
-
-/**
- * Whether the amendment that opened a question with no search is still current; true for a
- * question no amendment opened. A question resting on a stale amendment can't be answered, and a
- * search may replace it.
- */
-export async function questionAmendmentCurrent(client: PoolClient, questionId: string) {
-  const rows = await selectQuestionProposals(client, questionId)
-  const opening = rows.rows.map((row) => row.proposal_id)
-  return !opening.length || pinnedIdentityCurrent(client, opening)
 }
 
 /**

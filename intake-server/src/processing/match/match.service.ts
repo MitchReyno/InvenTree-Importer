@@ -1,5 +1,5 @@
 import type { Pool, PoolClient } from 'pg'
-import { staleAmendments } from './amendment-currentness.service.ts'
+import { staleBehind } from './amendment-currentness.service.ts'
 import { canonicalRecord, strictJson } from '@invimport/contracts/json'
 import {
   validate,
@@ -30,7 +30,6 @@ import {
 } from './correction.service.ts'
 import { contributionApprovals } from './local-reads.service.ts'
 import { keysOfIdentity, searchKeysOf } from './identity.service.ts'
-import { questionAmendmentCurrent } from './modes.service.ts'
 import { operatorKeys, operatorLot } from './keys.ts'
 import type { MatchResult } from './outcome.ts'
 import { driftQueryLooks, type DriftLook, type DriftMemory } from './drift-memory.ts'
@@ -154,8 +153,8 @@ async function identityNow(
 }
 
 /**
- * Whether the lot's open question is an amendment's, opened with no search, that still holds: its
- * amendment current, and the lot's identity and Capture binding as when it was asked.
+ * Whether the lot's open question is an amendment's, opened with no search, that still holds: every
+ * amendment behind it current, and the lot's identity and Capture binding as when it was asked.
  */
 async function openConflict(client: PoolClient, row: MatchRow) {
   if (!row.questionId) {
@@ -177,7 +176,8 @@ async function openConflict(client: PoolClient, row: MatchRow) {
   if (found.binding && !sameBinding(found.binding, binding)) {
     return false
   }
-  return questionAmendmentCurrent(client, row.questionId)
+  const { questionId } = row
+  return !(await staleBehind(client, { identity: decodeIdentity(row), questionId })).length
 }
 
 /**
@@ -209,7 +209,6 @@ export async function checkMatches(
           fail('match_not_searchable', 409)
         }
         // An amendment's question waits for its answer: Check again searches nothing.
-        // TODO(#1605): also refused while another amendment is stale and not dropped yet.
         if (row && (await openConflict(client, row))) {
           if (several) {
             continue
@@ -319,7 +318,8 @@ export type DriftScan = { searched: string[]; pageFilled: boolean }
  * Requests a search for each lot of this actor, target and context whose Capture binding is no
  * longer the one Match last searched or decided for, whatever path changed it: a relink, a draft's
  * identifiers, a Review move. Its stages wait at the gate until that search settles. So is each lot
- * whose identity has a stale amendment, without it (`withoutStaleAmendments`). A lot asked
+ * whose identity has a stale amendment, without it (`withoutStaleAmendments`), and each whose open
+ * question was asked for one. A lot asked
  * about as already approved is searched again once that round is over without adding it.
  *
  * With a memory, a lot already looked at is left out while its batch's stream head is unchanged,
@@ -387,8 +387,13 @@ async function requestBatchSearches(
       continue
     }
     const drifted = !sameBinding(await currentBinding(client, lotId), row.binding)
-    const stale = await staleAmendments(client, decodeIdentity(row).amendments)
-    if (!drifted && !stale.length && !(await contributionReleased(client, config, row))) {
+    // A question left open by a search that couldn't read InvenTree has had its search.
+    const asked = { ...row, questionId: row.state === 'question' ? row.questionId : null }
+    const stale = await staleBehind(client, {
+      identity: decodeIdentity(row),
+      questionId: asked.questionId,
+    })
+    if (!drifted && !stale.length && !(await contributionReleased(client, config, asked))) {
       continue
     }
     const now = await identityNow(client, capture.snapshot, lotId, row)

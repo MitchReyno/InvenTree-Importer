@@ -283,6 +283,17 @@ async function identifying(t: TestHooks) {
       )
       assert.strictEqual(published.ok, true, JSON.stringify(published))
     },
+    /** The lots a sweep of Match requests a search for. */
+    sweep: async () => (await requestDriftedSearches(fixture.api.pool, fixture.config)).searched,
+    /** Settles the requested searches, with `during` happening while each runs. */
+    settleRequested: (during: () => Promise<unknown>) => {
+      const search = matchSearch(fixture.api.pool, fixture.config, reader)
+      return settlePendingSearches(fixture.api.pool, fixture.config, async (request) => {
+        const found = await search(request)
+        await during()
+        return found
+      })
+    },
     /** Searches as `settle` does while InvenTree can't be reached. */
     settleOffline: async () => {
       const { api, config } = fixture
@@ -443,6 +454,23 @@ async function researchedTwice(t: TestHooks, { restarted = true, corrected = fal
     endTurn: () => end('finished'),
     fail: () => end('failed'),
   }
+}
+
+/** That lot with a merged amendment that no answer about Research's work stales. */
+async function steadied(t: TestHooks) {
+  const lot = await identifying(t)
+  const amendment = await lot.merge(await lot.amend({ fields: ['identity'] }), 'clear')
+  await lot.acknowledge()
+  return { ...lot, amendment }
+}
+
+/** That lot, asked about a second amendment that names a different Part and that such an answer stales. */
+async function conflicting(t: TestHooks) {
+  const lot = await steadied(t)
+  const stored = await lot.amend({}, { mpn: 'BC547B' })
+  assert.strictEqual(stored.ok, true, JSON.stringify(stored))
+  assert.deepEqual(await lot.applied(), ['question'])
+  return { ...lot, conflict: String(stored.id) }
 }
 
 /** The lot goes on with its note's key, and Research's next output is stored and current. */
@@ -905,6 +933,58 @@ describe('identity work beside stale outputs', () => {
     await lot.settle()
     assert.deepEqual(await openQuestions(lot), [])
     assert.strictEqual(await lot.gate('research'), 'allowed')
+  })
+
+  test('a question whose own amendment went stale is replaced by the next sweep, once', async (t) => {
+    const lot = await conflicting(t)
+    const { conflict, ...asked } = lot
+    const searches = await lot.searches()
+    await staleAmendments(lot)
+    const refused = await answerNewPart(asked)
+    assert.deepEqual([refused.status, refused.value.code], [409, 'match_waiting'])
+
+    assert.deepEqual(await lot.settle(), ['clear'])
+    assert.strictEqual(await lot.searches(), searches + 1n)
+    assert.deepEqual(await openQuestions(asked), [])
+    assert.deepEqual(await lot.settle(), [])
+    assert.strictEqual(await lot.gate('research'), 'allowed')
+    // Its finding left with the question, so Research hears of it and can give it again.
+    const told = await toldDropped(lot, lot.job.job_id)
+    assert.deepEqual(
+      told.map(({ key }) => key.split(':').at(-1)),
+      [conflict],
+    )
+    const brief = await droppedInBrief(asked, 'research')
+    assert.deepEqual(
+      brief.map((entry) => [entry.proposal_id, entry.proposal?.mpn]),
+      [[conflict, 'BC547B']],
+    )
+  })
+
+  test('a question whose own amendment went stale while InvenTree is away is searched once, then by Check again', async (t) => {
+    const lot = await conflicting(t)
+    await staleAmendments(lot)
+    assert.deepEqual(await lot.settleOffline(), ['unavailable'])
+    const searches = await lot.searches()
+    assert.deepEqual(await lot.settleOffline(), [])
+    assert.strictEqual(await lot.searches(), searches)
+    await checkAgain(lot, 'clear')
+    assert.deepEqual(await openQuestions(lot), [])
+  })
+
+  test('Check again searches while a merged amendment is stale beside another’s question', async (t) => {
+    const lot = await researched(t)
+    const other = await lot.amend({ fields: ['identity'] }, { mpn: 'BC547B' })
+    assert.strictEqual(other.ok, true, JSON.stringify(other))
+    assert.deepEqual(await lot.applied(), ['question'])
+    await staleAmendments(lot)
+    const checked = await lot.fixture.http(`/batches/${lot.batchId}/match/checks`, {
+      lot_ids: [lot.lotId],
+    })
+    assert.strictEqual(checked.status, 202, JSON.stringify(checked.value))
+    assert.notProperty(decodeIdentity(await lot.row()), 'amendments')
+    await lot.settle()
+    assert.deepEqual(await openQuestions(lot), [])
   })
 
   test('a stale amendment that had added nothing leaves at the same revision, by a new search', async (t) => {
@@ -1526,6 +1606,176 @@ describe('identity work beside stale outputs', () => {
             await lot.publishIdentity()
             await settled()
             assert.notProperty((await read()).identity, 'amendments')
+          }, t),
+      )
+    },
+  )
+
+  // Random orders of amendments that agree or conflict, going stale before, during and after
+  // searches, with InvenTree away at times. Whenever Match is asked, an answer is taken only while
+  // nothing behind the question is stale. Once it has drained, the lot has an answerable question,
+  // needs Check again because InvenTree was away, or waits for nothing.
+  test(
+    'in any order of events, a lot is never left with a question it can’t answer',
+    SEQUENCE_TIME,
+    async (t) => {
+      const event = fc.oneof(
+        // A question on its own is one half of the rule, so most orders reach one.
+        { arbitrary: fc.constantFrom('ask' as const, 'stale' as const), weight: 7 },
+        {
+          arbitrary: fc.constantFrom('away' as const, 'answer' as const, 'check' as const),
+          weight: 4,
+        },
+        {
+          arbitrary: fc.constantFrom(
+            ...(['amend', 'conflict', 'steadyConflict', 'note', 'apply'] as const),
+            ...(['sweep', 'settle', 'staleDuring', 'decide'] as const),
+          ),
+          weight: 5,
+        },
+      )
+      await check(
+        'intake/answerable-questions',
+        'one lot',
+        // Orders chance seldom gives, then rounds of any: each round ends with Match left to finish
+        // what it can by itself.
+        [
+          fc.constantFrom(
+            ['ask', 'stale'] as const,
+            ['ask', 'stale', 'away'] as const,
+            ['amend', 'apply', 'settle', 'steadyConflict', 'apply', 'stale', 'check'] as const,
+          ),
+          fc.array(fc.array(event, { minLength: 2, maxLength: 5 }), { minLength: 1, maxLength: 3 }),
+          fc.boolean(),
+        ],
+        (first, rounds, named) =>
+          cleanupScope(async (step) => {
+            // The first stale mark leaves this amendment, so a question can be all that is stale.
+            const lot = await steadied(step)
+            const { pool } = lot.fixture.db
+            /** The stale amendments merged into the lot's identity or behind its open question. */
+            const staleNow = async () => {
+              const row = await lot.row()
+              const { rows } = await pool.query<{ id: string }>(
+                `SELECT s.proposal_id AS id FROM processing_proposal_stale s
+                 WHERE s.proposal_id=ANY($1::uuid[]) OR s.proposal_id IN
+                   (SELECT proposal_id FROM processing_identity_work_settlement w
+                    JOIN processing_match_question q ON q.id=w.question_id
+                    WHERE q.id=$2 AND q.state='open')`,
+                [decodeIdentity(row).amendments ?? [], row.questionId],
+              )
+              return rows.map(({ id }) => id)
+            }
+            const pending = async () => {
+              const { searchGeneration, settledGeneration } = await lot.row()
+              return searchGeneration !== settledGeneration
+            }
+            /** Answers the open question, and checks it was taken exactly when it should be. */
+            const answered = async () => {
+              const [asked] = await openQuestions(lot)
+              if (!asked) {
+                return
+              }
+              const waits =
+                (await staleNow()).length > 0 ||
+                (await pending()) ||
+                (await lot.row()).state !== 'question'
+              const { status, value } = await answerNewPart(lot)
+              assert.strictEqual(status, waits ? 409 : 200, JSON.stringify(value))
+            }
+            const post = (path: string, body: object) =>
+              lot.fixture.http(`/batches/${lot.batchId}/match/${path}`, body)
+            const checked = () => post('checks', { lot_ids: [lot.lotId] })
+            const conflict = async () => {
+              await lot.acknowledge()
+              await lot.amend({}, { mpn: 'BC547B' })
+            }
+            const steps = {
+              // Refused while another is waiting, or before Research reads what changed.
+              amend: async () => {
+                await lot.acknowledge()
+                await lot.amend()
+              },
+              conflict,
+              ask: async () => {
+                await conflict()
+                await lot.applied()
+              },
+              // One no answer about Research's work can stale.
+              steadyConflict: async () => {
+                await lot.acknowledge()
+                await lot.amend({ fields: ['identity'] }, { mpn: 'BC547B' })
+              },
+              note: async () => {
+                await lot.acknowledge()
+                await lot.noted()
+              },
+              stale: () => staleAmendments(lot),
+              apply: () => lot.applied(),
+              settle: () => lot.settle(),
+              sweep: () => lot.sweep(),
+              staleDuring: async () => {
+                await checked()
+                await lot.settleRequested(() => staleAmendments(lot))
+              },
+              // The first settles a search already requested, and the second one of its own.
+              away: async () => {
+                await lot.settleOffline()
+                await lot.settleOffline()
+                assert.deepEqual(await lot.sweep(), [], 'searched again while InvenTree is away')
+              },
+              check: async () => {
+                const stale = (await staleNow()).length > 0
+                const { status, value } = await checked()
+                if (stale) {
+                  assert.strictEqual(status, 202, JSON.stringify(value))
+                }
+              },
+              answer: answered,
+              decide: () => post(`lots/${lot.lotId}/question`, {}),
+            }
+            const drained = async () => {
+              for (let pass = 0; pass < 3; pass += 1) {
+                await lot.applied()
+                await lot.settle()
+              }
+              assert.deepEqual(await lot.applied(), [], 'identity work is still waiting')
+              assert.deepEqual(await lot.sweep(), [], 'a settled lot was searched again')
+              assert.isFalse(await pending())
+              const { state } = await lot.row()
+              if (state !== 'unavailable') {
+                assert.deepEqual(await staleNow(), [], 'waits on something stale')
+              }
+            }
+            for (const events of [first, ...rounds]) {
+              for (const name of events) {
+                await steps[name]()
+                // Refused, so asking changes nothing.
+                if ((await staleNow()).length) {
+                  await answered()
+                }
+              }
+              await drained()
+            }
+            // Research can't amend what Examine names next, so it comes last.
+            if (named) {
+              await lot.publishIdentity()
+            }
+            await drained()
+            if ((await lot.row()).state === 'unavailable') {
+              const { status, value } = await checked()
+              assert.strictEqual(status, 202, JSON.stringify(value))
+              await drained()
+            }
+            assert.deepEqual(await staleNow(), [])
+            await answered()
+            await drained()
+            assert.deepEqual(await openQuestions(lot), [])
+            assert.strictEqual(await lot.gate('research'), 'allowed')
+            for (const lineage of [lot.job.job_id, lot.batch.leadJob]) {
+              const told = (await toldDropped(lot, lineage)).map(({ key }) => key.split(':').at(-1))
+              assert.strictEqual(new Set(told).size, told.length, 'told of one drop twice')
+            }
           }, t),
       )
     },

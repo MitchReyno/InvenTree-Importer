@@ -66,7 +66,8 @@ describe('stale-amendments.service', () => {
   })
 
   test('only a stale amendment left out on the same base was dropped', async () => {
-    const before = { ...examine, amendments: [STALE, MOVED, CURRENT] }
+    const identity = { ...examine, amendments: [STALE, MOVED, CURRENT] }
+    const before = { identity, questionId: null }
     assert.deepEqual(await droppedBy(client(), before, { ...examine, amendments: [MOVED] }), [
       STALE,
     ])
@@ -75,6 +76,21 @@ describe('stale-amendments.service', () => {
       await droppedBy(client(), before, { kind: 'examine', proposal_id: testId('b', 9) }),
       [],
     )
+  })
+
+  test('a stale amendment whose question a search on the same base replaces was dropped too', async () => {
+    const question = testId('8', 1)
+    const asked = (id: string) =>
+      client([
+        {
+          match: 'processing_identity_work_settlement WHERE question_id=$1',
+          reply: ([of]) => (of === question ? [{ proposal_id: id }] : []),
+        },
+      ])
+    const before = { identity: examine, questionId: question }
+    assert.deepEqual(await droppedBy(asked(STALE), before, examine), [STALE])
+    assert.deepEqual(await droppedBy(asked(CURRENT), before, examine), [])
+    assert.deepEqual(await droppedBy(asked(STALE), before, { kind: 'operator', revision: '1' }), [])
   })
 
   test('a brief lists a drop only Research was told of, under an earlier identity, with the reason told', async () => {

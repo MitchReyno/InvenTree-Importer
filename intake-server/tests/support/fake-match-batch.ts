@@ -256,6 +256,8 @@ export function fakeMatchBatch() {
         match: 'FROM public.processing_identity_work_settlement WHERE question_id=$1',
         reply: ([id]) => (state.opened.get(id) ?? []).map((proposal_id) => ({ proposal_id })),
       },
+      // `selectReliesOnMovedOutcome`: no amendment relies on another lot's outcome
+      { match: 'AS moved', reply: () => [{ moved: false }] },
       // `selectTargetContext` and `selectOutcomeSessions`: no session has started on a lot
       {
         match: /^select "current_context_id" from "target"/,

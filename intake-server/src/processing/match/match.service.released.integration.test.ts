@@ -2,8 +2,11 @@ import { assert, describe, test } from 'vitest'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { releasedBatch } from '#test/support/released-batch.ts'
 import { REFUSED_PRICE } from '#test/support/rounds.ts'
-import { settle } from '#test/support/stage-preparation.ts'
+import { processing, settle } from '#test/support/stage-preparation.ts'
 import { matchOf } from '#test/support/batch-routes.ts'
+import { requestDriftedSearches } from './match.service.ts'
+import { matchSearch } from './search.service.ts'
+import { settlePendingSearches } from './settle.service.ts'
 
 useSystemClock()
 
@@ -26,5 +29,36 @@ describe('match.service, after a round that never added a lot', () => {
     await apply(runId)
 
     assert.notStrictEqual(await question(), 'contribution')
+  })
+
+  test('with InvenTree away it is searched again once, and Check again asks it afresh', async (t) => {
+    const { fixture, batchId, a, price, prepared, approved, apply } = await releasedBatch(t)
+    const { pool } = fixture.api
+    const config = processing(fixture)
+    const check = async () => {
+      const checked = await fixture.http(`/batches/${batchId}/match/checks`, { lot_ids: [a] })
+      assert.strictEqual(checked.status, 202, JSON.stringify(checked.value))
+    }
+    const sweepOffline = async () => {
+      const { searched } = await requestDriftedSearches(pool, config)
+      await settlePendingSearches(pool, config, matchSearch(pool, config, undefined))
+      return searched
+    }
+    await price(REFUSED_PRICE)
+    const runId = await approved(await prepared())
+    await check()
+    await settle(fixture)
+    await apply(runId)
+
+    assert.deepEqual(await sweepOffline(), [a])
+    assert.deepEqual(await sweepOffline(), [])
+
+    await check()
+    await settle(fixture)
+    const { questions } = await matchOf(fixture, batchId)
+    assert.notInclude(
+      questions.filter(({ state }) => state === 'open').map(({ kind }) => kind),
+      'contribution',
+    )
   })
 })

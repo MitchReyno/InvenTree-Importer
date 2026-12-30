@@ -23,7 +23,8 @@ import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts
 import { fail } from '#/processing/model.ts'
 import { valueNotices } from '#/processing/value-notices.service.ts'
 import { commandScope } from '#/processing/scope.service.ts'
-import { identityPartsCurrent, questionAmendmentCurrent } from './modes.service.ts'
+import { staleBehind } from './amendment-currentness.service.ts'
+import { identityPartsCurrent } from './modes.service.ts'
 import { coveredOf, decisionModes } from './outcome.ts'
 import { MATCH_STEP_ID, questionOptions, type MatchOptionEffect } from './questions.ts'
 import type { processingMatchQuestions } from './schema.ts'
@@ -149,9 +150,9 @@ export async function answerRefusal(
   if (!(await questionPinned(client, row, question.generation, row.settledGeneration))) {
     return 'stale_question'
   }
-  // The amendment that opened the question went stale, or Capture rebound the lot since it was
-  // asked: a search asks afresh.
-  if (!(await questionAmendmentCurrent(client, question.id))) {
+  // An amendment behind the question went stale, or Capture rebound the lot since it was asked: a
+  // search asks afresh.
+  if ((await staleBehind(client, { identity, questionId: question.id })).length) {
     return 'match_waiting'
   }
   const askedUnder = question.binding
