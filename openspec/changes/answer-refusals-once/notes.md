@@ -100,7 +100,7 @@ Impact check before round 4:
 
 ### Review round 4, on `d96229b2`
 
-No wrong answer was found, after tracing every check inside a command's work by the kind of value it reads. The sentences above first said that no other input was checked there, which was wrong, and are corrected. The guide now covers limits on what a command builds.
+No wrong answer was found, after tracing the checks inside a command's work by the kind of value they read. The label texts in `operator-review` and some list limits in the session brief and input were not traced one by one. The sentences above first said that no other input was checked there, which was wrong, and are corrected. The guide now covers limits on what a command builds.
 
 ### Open items
 
