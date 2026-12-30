@@ -312,6 +312,8 @@ export function withSavedOrder(
 ): Pick<SettingsValues, 'intent' | 'drafts'> {
   const saved = settingsValues(batch)
   const draft = fields.supplier ? supplierDraft(saved) : undefined
+  // In its own place, since the queue takes another order of drafts for a change.
+  const known = drafts.some((entry) => entry.draft_id === draft?.draft_id)
   const { reference, purchase_date: date } = saved.intent.order
   return {
     intent: {
@@ -322,7 +324,9 @@ export function withSavedOrder(
         purchase_date: fields.purchase_date ? date : intent.order.purchase_date,
       },
     },
-    drafts: draft ? [...drafts.filter(({ draft_id: id }) => id !== draft.draft_id), draft] : drafts,
+    drafts: known
+      ? drafts.map((entry) => (entry.draft_id === draft?.draft_id ? draft : entry))
+      : [...drafts, ...(draft ? [draft] : [])],
   }
 }
 

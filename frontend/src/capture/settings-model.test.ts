@@ -170,7 +170,9 @@ describe('the order in a batch’s settings', () => {
     expect(changesOrder(now, had)).toBe(true)
     const all = { supplier: true, order_number: true, purchase_date: true }
     const back = { ...now, ...withSavedOrder(now, had, all) }
-    expect(back.drafts).toEqual([shelf, company])
+    expect(back.drafts).toEqual([company, shelf])
+    const gone = { ...now, drafts: [shelf] }
+    expect(withSavedOrder(gone, had, all).drafts).toEqual([shelf, company])
     expect(changesOrder(back, had)).toBe(false)
     expect(withSavedOrder(now, had, { ...all, supplier: false }).drafts).toEqual(now.drafts)
   })

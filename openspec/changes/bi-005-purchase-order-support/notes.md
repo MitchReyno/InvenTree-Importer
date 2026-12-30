@@ -283,3 +283,5 @@ My own pass read each page against the server's rules for the same setting, look
 - A comment had moved off its function, D10 still said the closing warning needs lots to remain, and the feature test's round left out three empty lists the server always sends.
 
 **My own pass after round 2.** Searched each reader of the supplier's draft and of `changedOrderFields`. Tried a rename with only spaces added, one of a draft's other fields, a form that holds another draft such as a location, a refusal of the rename, and a batch with an existing supplier or none. `main` had taken client level 14, so this PR takes 15.
+
+**PR-F, round 3** (`1b95f47f6`, the same reviewer). Nothing blocking, and one nit from the round 2 fix, fixed: the supplier's draft was put back at the end of the list, which the save queue took for a change. It goes back in its own place. The list's other readers find a draft by its ID.
