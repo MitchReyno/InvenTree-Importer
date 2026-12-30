@@ -389,9 +389,9 @@ export function ProcessingWorkspace({
     savedUnread !== null && freshReads(queryClient).lastReadOrder(queryKey) === savedUnread.lastRead
   const mountSignal = useMountSignal()
   const [selected, setSelected] = useState<string[]>([])
-  // A start that got no answer may have been taken, so it is repeated exactly as it was sent, and
-  // its lots stay chosen until it is answered.
-  const [unansweredStart, setUnansweredStart] = useState<{
+  // The start sent and not yet answered. With no answer it may have been taken, so it is repeated
+  // exactly as it was sent, and its lots stay chosen from the first send until it is answered.
+  const [sentStart, setSentStart] = useState<{
     input: ProcessingStartDto
     key: string
   } | null>(null)
@@ -607,8 +607,8 @@ export function ProcessingWorkspace({
   }
 
   function start() {
-    const unanswered = unansweredStart !== null
-    const { input, key } = unansweredStart ?? {
+    const unanswered = sentStart !== null
+    const { input, key } = sentStart ?? {
       input: {
         schema_version: 'bench-intake-processing/1',
         expected_capture_revision: batch.revision,
@@ -619,11 +619,14 @@ export function ProcessingWorkspace({
     }
 
     const send = async () => {
+      setSentStart({ input, key })
       try {
         await client.start(batch.id, input, key)
-        setUnansweredStart(null)
+        setSentStart(null)
       } catch (failure) {
-        setUnansweredStart(outcomeUnknown(failure, unanswered) ? { input, key } : null)
+        if (!outcomeUnknown(failure, unanswered)) {
+          setSentStart(null)
+        }
         throw failure
       }
     }
@@ -1197,7 +1200,7 @@ export function ProcessingWorkspace({
             <input
               type="checkbox"
               checked={selected.includes(subject.id)}
-              disabled={unansweredStart !== null}
+              disabled={sentStart !== null}
               onChange={() =>
                 setSelected((previous) =>
                   previous.includes(subject.id)
@@ -1215,7 +1218,7 @@ export function ProcessingWorkspace({
           disabled={
             !waitReason &&
             (runnerDisabled ||
-              (!startable.length && !unansweredStart) ||
+              (!startable.length && !sentStart) ||
               snapshot.capture_revision !== batch.revision)
           }
           reasonDisplay="quiet"

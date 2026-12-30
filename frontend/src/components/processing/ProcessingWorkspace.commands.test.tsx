@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest'
 import { setDebugMode } from '#/test/debug-mode'
+import { deferred } from '#/test/deferred'
 import { onlineManager, type QueryClient } from '@tanstack/react-query'
 import { cancelVerified, freshReads } from '#/queries/fresh-reads'
 import { validate, type ProcessingSnapshotDto } from '@invimport/contracts'
@@ -197,8 +198,9 @@ test('uncertain start keeps the original payload and key across query refreshes'
 test('a start with no answer is repeated as it was sent once the batch has moved on', async () => {
   const user = userEvent.setup()
   const client = clientFixture()
-  client.start.mockRejectedValueOnce(new Error('acknowledgement_lost'))
-  client.start.mockRejectedValueOnce(new IntakeRequestError(409, 'revision_conflict'))
+  const first = deferred<void>()
+  client.start.mockReturnValueOnce(first.promise)
+  client.start.mockRejectedValueOnce(new IntakeRequestError(412, 'revision_conflict'))
   const { cache, rerender } = mount(client)
   await screen.findByLabelText('Quantity')
   await user.click(screen.getByRole('checkbox', { name: 'Packet A' }))
@@ -206,8 +208,11 @@ test('a start with no answer is repeated as it was sent once the batch has moved
   await waitFor(() => expectAvailable(queue))
   await user.click(queue)
   await waitFor(() => expect(client.start).toHaveBeenCalledTimes(1))
-  // What it repeats stays chosen until it is answered.
-  await waitFor(() => expect(screen.getByRole('checkbox', { name: 'Packet A' })).toBeDisabled())
+  // What it sent stays chosen from then until it is answered.
+  const box = screen.getByRole('checkbox', { name: 'Packet A' })
+  expect(box).toBeDisabled()
+  await act(async () => first.reject(new Error('acknowledgement_lost')))
+  expect(box).toBeDisabled()
 
   client.read.mockResolvedValue({ ...snapshot, capture_revision: '9' })
   rerender(
@@ -231,7 +236,7 @@ test('a start with no answer is repeated as it was sent once the batch has moved
 
   // Refused, so it was never taken: the next press is a new start on the batch as it is.
   await waitFor(() => expectAvailable(queue))
-  expect(screen.getByRole('checkbox', { name: 'Packet A' })).toBeEnabled()
+  expect(box).toBeEnabled()
   await user.click(queue)
   await waitFor(() => expect(client.start).toHaveBeenCalledTimes(3))
   expect(client.start.mock.calls[2][1]).toMatchObject({ expected_capture_revision: '9' })

@@ -220,7 +220,7 @@ test('instructions saved over a changed batch are refused, and stay typed', asyn
   await user.type(field, 'Keep packets apart.')
   await page.agentAddsLot()
   vi.mocked(page.operator.instruct).mockRejectedValue(
-    new IntakeRequestError(409, 'revision_conflict'),
+    new IntakeRequestError(412, 'revision_conflict'),
   )
 
   await user.click(screen.getByRole('button', { name: 'Save instructions' }))
