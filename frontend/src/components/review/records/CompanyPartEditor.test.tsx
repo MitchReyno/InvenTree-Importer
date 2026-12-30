@@ -113,9 +113,7 @@ describe('CompanyPartEditor', () => {
 
     // The server refused it, and the page has the company read since.
     rerender(editor({ change, save, batch: yageoReadAgain({ pk: '950', label: 'YAGEO' }) }))
-    expect(
-      screen.getByText(/^This batch has read more than one manufacturer named Yageo/),
-    ).toBeVisible()
+    expect(screen.getByText(/^More than one manufacturer matches Yageo/)).toBeVisible()
     expect(screen.getByLabelText<HTMLInputElement>('MPN').value).toBe('RC0603')
     expect(add()).toBeDisabled()
     await pick('Manufacturer', 'Not chosen')

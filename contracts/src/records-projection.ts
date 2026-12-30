@@ -139,7 +139,7 @@ function likelyMatch(
           .join('') === name.toLowerCase(),
     ],
     [
-      'Its name contains the other',
+      'One name contains the other',
       (label) => {
         const other = words(label)
         return (

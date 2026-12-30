@@ -912,7 +912,7 @@ describe('RecordsStage', () => {
         likely: {
           reference: ref(910, 'company'),
           label: 'Vishay',
-          why: 'Its name contains the other',
+          why: 'One name contains the other',
         },
       },
     })
