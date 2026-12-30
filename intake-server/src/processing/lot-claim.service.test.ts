@@ -224,7 +224,7 @@ describe('lot-claim.service', () => {
 
   test('the oldest lot goes in every group, however many lots too large for one join after it', async (t) => {
     const longest = await longestAlone(t)
-    const { claim, groups, job, leave, state } = world(t, {
+    const { claim, find, groups, job, state } = world(t, {
       batch: {
         photos: [
           { n: 1, lots: [FIRST.lot] },
@@ -247,9 +247,15 @@ describe('lot-claim.service', () => {
       assert.include(served, oldest!.lot, `turn ${turn}`)
       // What was served is queued again at once, behind the rest.
       for (const { job: id } of LOTS.filter(({ lot }) => served!.includes(lot))) {
-        leave(id, 'released')
-        Object.assign(job(id)!, {
+        const queue = job(id)!
+        const { current_attempt_id: attempt_id } = queue
+        Object.assign(find('processing_attempt_lot', { attempt_id, job_id: id })[0]!, {
+          state: 'released',
+          ended_at: 'now',
+        })
+        Object.assign(queue, {
           state: 'unclaimed',
+          queue_generation: String(Number(queue.queue_generation) + 1),
           current_attempt_id: null,
           unclaimed_since: 'now',
         })
@@ -267,6 +273,11 @@ describe('lot-claim.service', () => {
       ],
     })
     const longest = await longestAlone(t)
+    const pair = [SECOND.lot, THIRD.lot]
+    const named = (groups: ProcessingInputV7Dto[][]) =>
+      groups.map((group) =>
+        group.map((input) => ('group' in input ? input.group?.lot_ids : undefined)),
+      )
 
     const exact = world(t, { cap: 3, batch: noted(longest) })
     exact.state.recent = true
@@ -275,6 +286,8 @@ describe('lot-claim.service', () => {
     assert.strictEqual(await exact.claim(), 2)
     assert.deepEqual(lots(exact.groups()), [[FIRST.lot], [SECOND.lot, THIRD.lot]])
     assert.deepEqual(exact.states(), ['queued', 'queued', 'queued'])
+    // Each input names the lots it ended up with, not those first tried.
+    assert.deepEqual(named(exact.groups()), [[[FIRST.lot]], [pair, pair]])
 
     // One more character and it fits no session: it fails, and the others go.
     const over = world(t, { batch: noted(longest + 1) })

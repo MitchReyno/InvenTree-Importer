@@ -29,6 +29,7 @@ import { seedPhoto } from '#test/support/sessions.ts'
 import { mediaEditor } from '#test/support/media-removal.ts'
 import { readSessionHistory } from '#/agents/tools/history.service.ts'
 import { MAX_PROCESSING_INPUT_BYTES } from './limits.ts'
+import { decodeSessionInput } from './session-input.ts'
 import type { LotClaimPacing } from './lot-claim.service.ts'
 import { replaceSession } from './sessions/session-replacement.service.ts'
 import { edit, processingOf } from '#test/support/batch-routes.ts'
@@ -287,13 +288,19 @@ describe('lot claim inputs', () => {
     const { fixture, batchId, linked, other } = batch
     const attemptOf = async (job: ResearchJob) =>
       (await batch.research()).find((row) => row.id === job.id)!.current_attempt_id
-    const inputSize = async () => {
-      const { rows } = await fixture.db.pool.query<{ size: number }>(
-        `SELECT length(i.manifest_bytes) AS size FROM processing_input i
+    const inputOf = async (job: ResearchJob) => {
+      const { rows } = await fixture.db.pool.query<{ bytes: Buffer; digest: Buffer }>(
+        `SELECT i.manifest_bytes AS bytes, i.manifest_digest AS digest FROM processing_input i
          JOIN processing_attempt_lot m ON m.input_id=i.id WHERE m.attempt_id=$1 AND m.job_id=$2`,
-        [await attemptOf(other), other.id],
+        [await attemptOf(job), job.id],
       )
-      return rows[0].size
+      return rows[0]
+    }
+    const inputSize = async () => (await inputOf(other)).bytes.length
+    const groupOf = async (job: ResearchJob) => {
+      const { bytes, digest } = await inputOf(job)
+      const input = decodeSessionInput(bytes, digest)
+      return 'group' in input ? input.group?.lot_ids : undefined
     }
     await seedNotedPhotos(fixture, batchId, other.subject_id, { count: 14, text: 'n'.repeat(8000) })
     const [last] = await seedNotedPhotos(fixture, batchId, other.subject_id, {
@@ -320,6 +327,13 @@ describe('lot claim inputs', () => {
     assert.ok(first)
     assert.strictEqual(second, first)
     assert.notStrictEqual(await attemptOf(other), first)
+    // Each input names the lots it ended up with, not those first tried.
+    const pair = linked.map((job) => job.subject_id)
+    assert.deepEqual(await Promise.all([...linked, other].map(groupOf)), [
+      pair,
+      pair,
+      [other.subject_id],
+    ])
     // Two more lot IDs would have been over.
     assert.isAbove(await inputSize(), MAX_PROCESSING_INPUT_BYTES - 2 * linked[0].subject_id.length)
   })
