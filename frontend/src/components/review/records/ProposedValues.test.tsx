@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import type { BatchRecordDto, CaptureSnapshotDto } from '@invimport/contracts'
 import { render } from '#/test/render'
+import { taggedCapture, taggedRecord } from '#/test/suggested-tags'
 import { ReloadContext } from '#/context'
 import { RecordDetail } from './RecordDetail'
 
@@ -408,47 +409,12 @@ describe('ProposedValues', () => {
     const user = userEvent.setup()
     const save = vi.fn(async () => true)
 
-    const tag = (value: string, tag_check: string) => ({
-      field: 'tag',
-      label: 'Tag',
-      value,
-      step: 'research',
-      proposal_id: id(720),
-      state: 'suggestion',
-      tag_check,
-      confirm: {
-        kind: 'record',
-        target: { kind: 'part', part_subject_id: id(11) },
-        operation: { op: 'set_tags', tags: ['Bench', value], base: ['Bench'] },
-      },
-    })
-
-    const tags = [tag('SMD', 'name_exists'), tag('Timing', 'checked')]
-    const record = {
-      ...proposedPart,
-      key: `part:${id(11)}`,
-      state: 'new',
-      decision: null,
-      proposed_values: tags,
-      confirm_all: undefined,
-    } as unknown as BatchRecordDto
-
-    const holding = (held: string[]) =>
-      ({
-        ...batch,
-        parts: [
-          {
-            id: id(11),
-            label: 'Crystal',
-            revision: '1',
-            choice: { mode: 'create', spec: { ...spec, tags: held } },
-          },
-        ],
-      }) as unknown as CaptureSnapshotDto
+    const record = taggedRecord(['Bench'], ['SMD', 'Timing'])
+    const [first] = record.proposed_values!.filter(({ field }) => field === 'tag')
 
     const detail = (held: string[]) => (
       <RecordDetail
-        batch={holding(held)}
+        batch={taggedCapture(held)}
         record={record}
         save={save}
         disabled={false}
@@ -463,11 +429,11 @@ describe('ProposedValues', () => {
     expect(smd).not.toHaveTextContent('Your value stays')
     expect(screen.getByRole('listitem', { name: 'Tag: Timing' })).toHaveTextContent('New tag')
     await user.click(within(smd).getByRole('button', { name: 'Add this tag' }))
-    expect(save).toHaveBeenLastCalledWith(tags[0].confirm)
+    expect(save).toHaveBeenLastCalledWith(first.confirm)
 
     await user.click(screen.getByRole('button', { name: 'Add all 2 tags' }))
     expect(save).toHaveBeenLastCalledWith({
-      ...tags[0].confirm,
+      ...first.confirm,
       operation: { op: 'set_tags', tags: ['Bench', 'SMD', 'Timing'], base: ['Bench'] },
     })
 

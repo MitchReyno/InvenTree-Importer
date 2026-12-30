@@ -670,7 +670,11 @@ describe('inventree-1.5.0-fifth-fake', () => {
     await fake.holdTag('LISTED two')
     const seller = { pk: 4590, name: 'Tagged seller', is_manufacturer: false, is_supplier: true }
     await fake.seedCatalogue({ companies: [seller] })
-    const ordered = await send('POST', '/api/order/po/', { supplier: 4590, tags: ['Procured'] })
+    await fake.holdTag('PROCURED one')
+    const ordered = await send('POST', '/api/order/po/', {
+      supplier: 4590,
+      tags: ['Procured', 'Procured ONE'],
+    })
     assert.strictEqual(ordered.status, 201)
     const list = async (query: string) => {
       const reply = await send('GET', `/api/tag/?${query}ordering=name&limit=1&offset=0`)
@@ -679,8 +683,10 @@ describe('inventree-1.5.0-fifth-fake', () => {
     }
     assert.deepEqual(await list('search=listed&'), [2, ['Listed one']])
     assert.deepEqual(await list('search=two+LISTED&'), [1, ['LISTED two']])
-    assert.deepEqual(await list('search=procured&'), [1, ['Procured']])
-    assert.isAtLeast((await list(''))[0] as number, 3)
+    // The order took the spelling already held, so that tag is listed once.
+    assert.deepEqual(await list('search=procured&'), [2, ['Procured']])
+    assert.deepEqual(await list('search=procured+one&'), [1, ['PROCURED one']])
+    assert.isAtLeast((await list(''))[0] as number, 4)
   })
 
   test('a stock or Part tag keeps the spelling another record holds', async () => {

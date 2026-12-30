@@ -1,7 +1,7 @@
 import type { ProcessingInputV7Dto } from '@invimport/contracts'
 import { testId } from '@invimport/contracts/testing'
 import { assert, describe, test } from 'vitest'
-import { automationIntentNotes } from '#/capture/context-input.ts'
+import { autoTagsNote } from '#test/support/auto-tags.ts'
 import { sessionPrincipal } from '#test/support/session-principals.ts'
 import {
   openingText,
@@ -20,15 +20,10 @@ describe('how a session opens', () => {
   /** Research's input for a batch with Auto tags on. */
   const tagging = () => {
     const input = manifest('research')
-    const [note] = automationIntentNotes({
-      id: input.batch_id,
-      settings_intent: {
-        value: { shared_tags: { manual: [], auto: true } },
-        actor_id: testId('c', 1),
-        created_at: '2026-12-01T00:00:00.000Z',
-      },
-    } as unknown as Parameters<typeof automationIntentNotes>[0])
-    return { ...input, notes: [...input.notes, note!] } as ProcessingInputV7Dto
+    return {
+      ...input,
+      notes: [...input.notes, autoTagsNote(input.batch_id)],
+    } as ProcessingInputV7Dto
   }
 
   const opening = (input: ProcessingInputV7Dto, pending = 0) =>

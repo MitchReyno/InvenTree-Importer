@@ -4,12 +4,13 @@ import {
   type ProcessingInputV7Dto,
   type StageModeDto,
   type TagLookupDto,
+  valueRef,
 } from '@invimport/contracts'
 import { testId } from '@invimport/contracts/testing'
 import { assert, describe, expect, test } from 'vitest'
-import { automationIntentNotes } from '#/capture/context-input.ts'
 import { sha256 } from '#/digest.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
+import { autoTagsNote } from '#test/support/auto-tags.ts'
 import { lotInput } from '#test/support/fake-lot-work.ts'
 import { mediaInputs, originalVersion } from '#test/support/media-inputs.ts'
 import type { SessionDriverContext } from './session-runner.service.ts'
@@ -174,15 +175,19 @@ describe('synthetic-turn', () => {
   })
 
   describe('Research', () => {
-    /** A brief whose quantity has this reference, for a lot nobody has given any fact of. */
-    const brief = (ref: string) => {
-      const values = ['quantity', 'packaging', 'date_code', 'condition'].map((field) => ({
-        field,
-        value: null,
-        from: null,
-        used: 'blank',
-        ref: (field === 'quantity' ? ref : 'f').repeat(64),
-      }))
+    const quantityRef = (quantity: string | null) => valueRef(LOT, 'quantity', quantity)
+
+    /** A brief of a lot with only a quantity, the operator's, or with none. */
+    const brief = (quantity: string | null) => {
+      const fields = ['quantity', 'packaging', 'date_code', 'condition'] as const
+      const values = fields.map((field) => {
+        const value = field === 'quantity' ? quantity : null
+        const given =
+          value === null
+            ? { from: null, used: 'blank' }
+            : { from: { kind: 'operator' }, used: 'accepted' }
+        return { field, value, ...given, ref: valueRef(LOT, field, value) }
+      })
       const entries = [{ kind: 'values', lot_id: LOT, values }]
       const page = { schema_version: 'bench-intake-brief-page/1', index: 1, entries }
       assert.isTrue(conforms('BriefPage', page))
@@ -191,15 +196,10 @@ describe('synthetic-turn', () => {
 
     test('suggests one tag when the batch asked for some, as InvenTree spells it', async () => {
       const input = manifest()
-      const [requested] = automationIntentNotes({
-        id: input.batch_id,
-        settings_intent: {
-          value: { shared_tags: { manual: [], auto: true } },
-          actor_id: LOT,
-          created_at: '2026-12-01T00:00:00.000Z',
-        },
-      } as unknown as Parameters<typeof automationIntentNotes>[0])
-      const asked = { ...input, notes: [...input.notes, requested!] } as typeof input
+      const asked = {
+        ...input,
+        notes: [...input.notes, autoTagsNote(input.batch_id)],
+      } as typeof input
       const suggested = async (tags: SyntheticResult, given = asked) => {
         const { call, proposal } = tools({ read_tags: () => tags })
         await turn(given, call)
@@ -222,9 +222,9 @@ describe('synthetic-turn', () => {
         ['stale', 'validation_failed'],
       ]) {
         const replies = [...errors.map((error) => ({ ok: false, error })), { ok: true }]
-        const refs = ['a', 'b']
+        const quantities = [null, '25']
         const { call, given } = tools({
-          read_lot: () => brief(refs.shift()!),
+          read_lot: () => brief(quantities.shift()!),
           read_tags: () => ({ ok: true, tags: known }),
           propose: () => replies.shift(),
         })
@@ -234,7 +234,7 @@ describe('synthetic-turn', () => {
         assert.property(proposals[0], 'tags')
         assert.notProperty(proposals[2], 'tags')
         assert.deepNestedInclude(proposals[2], {
-          'relies_on.values': [{ lot_id: LOT, field: 'quantity', ref: 'b'.repeat(64) }],
+          'relies_on.values': [{ lot_id: LOT, field: 'quantity', ref: quantityRef('25') }],
         })
         assert.property(proposals[2], 'category')
       }
@@ -275,37 +275,37 @@ describe('synthetic-turn', () => {
         ).relies_on
 
       test('is named by the reference its brief gives, and the new one once it has changed', async () => {
-        const first = tools({ read_lot: () => brief('a') })
+        const first = tools({ read_lot: () => brief(null) })
         await turn(manifest(), first.call)
         assert.deepInclude(named(first.proposal()), {
           fields: ['identity', 'quantity'],
-          values: [{ lot_id: LOT, field: 'quantity', ref: 'a'.repeat(64) }],
+          values: [{ lot_id: LOT, field: 'quantity', ref: quantityRef(null) }],
         })
 
         const told = { id: testId('7', 1), seq: '1', kind: 'revision', payload: { changes: [] } }
-        const later = tools({ read_lot: () => brief('b') }, [told])
+        const later = tools({ read_lot: () => brief('25') }, [told])
         await turn(manifest(), later.call, { resume: 'provider-1' })
-        assert.strictEqual(named(later.proposal()).values?.[0].ref, 'b'.repeat(64))
+        assert.strictEqual(named(later.proposal()).values?.[0].ref, quantityRef('25'))
       })
 
       test('that changed since the read is read again once', async () => {
-        const refs = ['a', 'b']
+        const quantities = [null, '25']
         const replies = [{ ok: false, error: 'stale' }, { ok: true }]
         const { call, given } = tools({
-          read_lot: () => brief(refs.shift()!),
+          read_lot: () => brief(quantities.shift()!),
           propose: () => replies.shift(),
         })
         await turn(manifest(), call)
         assert.deepEqual(
-          given('propose').map(({ proposal }) => named(proposal).values?.[0].ref[0]),
-          ['a', 'b'],
+          given('propose').map(({ proposal }) => named(proposal).values?.[0].ref),
+          [quantityRef(null), quantityRef('25')],
         )
       })
 
       test('is left out where the brief gives no values, and of an amendment', async () => {
         const without = tools()
         await turn(manifest(), without.call)
-        const identify = tools({ read_lot: () => brief('a') })
+        const identify = tools({ read_lot: () => brief(null) })
         await turn(manifest({ mode: 'identify' }), identify.call)
         for (const { proposal } of [without, identify]) {
           assert.deepEqual(named(proposal()).fields, ['identity'])

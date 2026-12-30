@@ -8,7 +8,6 @@ import {
 } from '@invimport/contracts'
 import { briefPages, sealBrief } from '#/processing/brief/brief-pages.service.ts'
 import { canonicalMedia } from '#/media/encoding.service.ts'
-import { automationIntentNotes } from '#/capture/context-input.ts'
 import { sha256 } from '#/db/authority.ts'
 import { processingSubjectScope } from '#/processing/model.ts'
 import { sealedMatchFor } from '#/processing/match-outcome.ts'
@@ -17,6 +16,7 @@ import {
   sessionLotInputManifest,
   stageInputManifest,
 } from '#/processing/session-input.ts'
+import { autoTagsNote } from '#test/support/auto-tags.ts'
 import { manualInputFixture } from '#test/support/processing-input.ts'
 import { foreignFieldRefusal, stageOutputRefusal, suggestedTagsRefusal } from './stage-outputs.ts'
 
@@ -174,15 +174,7 @@ describe('stage output refusal', () => {
 
   test('tags are refused unless Auto is on and was when the input was sealed, and one given twice', () => {
     const plain = researchInput()
-    const [requested] = automationIntentNotes({
-      ...capture,
-      settings_intent: {
-        value: { shared_tags: { manual: [], auto: true } },
-        actor_id: capture.notes[0].actor_id,
-        created_at: '2026-12-01T00:00:00.000Z',
-      },
-    } as unknown as Parameters<typeof automationIntentNotes>[0])
-    const asked = { ...plain, notes: [...plain.notes, requested!] }
+    const asked = { ...plain, notes: [...plain.notes, autoTagsNote(plain.batch_id)] }
     const tagged = (...names: string[]) =>
       proposal({
         schema_version: 'research/1',

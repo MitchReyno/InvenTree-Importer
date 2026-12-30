@@ -40,10 +40,12 @@ describe('what a session’s searches establish about a new category', () => {
 
   test('a tag is compared as InvenTree does, and a list of every tag covers any', () => {
     const every = (...names: string[]) => ({ ...answered('', names), query: null })
+    // A list of more than one page holds a whole page.
+    const page = Array.from({ length: 100 }, (_, n) => `Reel ${n}`)
     const checks = [
       tagCheck('10\u00b5F', [every('10\u03bcf')]),
       tagCheck('Timing', [every('Reel', 'SMD')]),
-      tagCheck('Timing', [{ ...every('Reel'), total: 140 }]),
+      tagCheck('Timing', [{ ...every(...page), total: 140 }]),
       tagCheck('ÉLAN vital', [answered('élan')]),
       tagCheck('Timing', []),
     ]

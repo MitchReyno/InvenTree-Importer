@@ -111,7 +111,7 @@ describe('listing InvenTree’s tags', () => {
   }
 
   test('one page is asked for, with the words or for every tag, and says how many there are', async () => {
-    const rows = [{ pk: '1', name: 'SMD' }]
+    const rows = Array.from({ length: 100 }, (_, n) => ({ pk: String(n + 1), name: `SMD ${n}` }))
     const { asked, tags } = listing(rows, 140)
     assert.deepEqual(await tags('smd'), { matches: rows, total: 140 })
     await tags(null)

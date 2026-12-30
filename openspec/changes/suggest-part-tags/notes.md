@@ -32,6 +32,8 @@ With Auto tags on, Research suggests tags for each new Part and the operator add
 
 - **2026-12-30T17:19+11:00, round 3 on f49062860 (Codex):** 0 blocking, 2 not, both about fixtures. Fixed: the retry test uses a full brief entry and checks that the newer quantity is named, and the fake's tag list holds orders' tags. A search of the fake's tables found no other with tags.
 
+- **2026-12-30T17:27+11:00, round 4 on eae85a4bb (Codex):** 0 blocking, 3 not, all fixtures, as round 3's were. Shared rule: a fixture is built by the contract builders or the real projection, or checked against its schema, and its parts agree with each other. Every fixture in the change's test files was checked against it, not only the three named. Changed: the frontend's tag tests read the real projection; the sealed Auto note comes from one helper over a whole Capture read; the synthetic brief's references are derived from its values; a partial tag list holds a full page; an order's tags take the spelling already held. Left: `read-level.test.ts`, whose cases are fragments because the filter reads any shape.
+
 ## Open items
 
 None.
