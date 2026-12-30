@@ -7,10 +7,11 @@ import { fc } from '@invimport/test-kit/sequence'
 import type { ProcessingQuestionDto, ProcessingSnapshotDto } from '@invimport/contracts'
 
 import { transaction } from '#/db/database.ts'
+import { identityPinCurrent } from '#/processing/match/modes.service.ts'
 import { supersedeJobAttempts } from '#/processing/supersede.service.ts'
 import { problem, resolve, sessionIssues, shownFlags, suggestion } from './lot-flags.ts'
-import { result, tools } from './stage-outputs.ts'
-import { running } from './stage-sessions.ts'
+import { acknowledgeInbox, result, tools } from './stage-outputs.ts'
+import { inputOf } from './stage-sessions.ts'
 import { snapshotOf } from './batch-routes.ts'
 import type { Batch } from './lot-pipeline.ts'
 
@@ -80,17 +81,31 @@ export function sessionResponses(batch: Batch, labels: readonly string[], lead: 
     return lotIds.map((id) => snapshot.lots.find((item) => item.id === id)!)
   }
 
+  /** Whether the session works under the lot's identity now; until then it can't ask or flag. */
+  const underIdentity = async (
+    { job_id: lineageId, attempt_id: attemptId }: { job_id: string; attempt_id: string },
+    lotId: string,
+  ) => {
+    const { manifest } = await inputOf(fixture, attemptId)
+    const sealed = 'match' in manifest ? manifest.match : undefined
+    return transaction(fixture.db.pool, (client) =>
+      identityPinCurrent(client, { lotId, attemptId, lineageId, sealed }),
+    )
+  }
+
   /** The session to respond as, or undefined while the lot has no Images session to run. */
   const responder = async (who: 'lead' | 'images', lotId: string) => {
     if (who === 'lead') {
-      return { token: lead(), lineage: batch.leadJob, attemptId: batch.leadAttempt }
+      const { leadJob: lineage, leadAttempt: attemptId } = batch
+      return { token: lead(), lineage, attemptId, behind: false }
     }
     const images = (await batch.successors(lotId)).find((row) => row.stage === 'images')
     return images && ['queued', 'running'].includes(images.attempt_state)
       ? {
-          token: await running(fixture, images.attempt_id),
+          token: await acknowledgeInbox(batch, images.attempt_id),
           lineage: images.job_id,
           attemptId: images.attempt_id,
+          behind: !(await underIdentity(images, lotId)),
         }
       : undefined
   }
@@ -128,6 +143,10 @@ export function sessionResponses(batch: Batch, labels: readonly string[], lead: 
     }
     const args = (step.blocks ? problem : suggestion)(lotId, step.text)
     const { ok, flag, error } = await result(session.flag(as.token, args))
+    if (as.behind) {
+      assert.strictEqual(error, 'stale')
+      return 'refused while its identity changes'
+    }
     assert.ok(ok && flag, `a flag was refused: ${error}`)
     const key = JSON.stringify([as.lineage, args])
     const kept = [...flags].find(([, item]) => item.key === key && item.state !== 'withdrawn')
@@ -184,6 +203,10 @@ export function sessionResponses(batch: Batch, labels: readonly string[], lead: 
         ...(step.fresh ? { conflict: `Conflict ${asks}` } : {}),
       }),
     )
+    if (as.behind) {
+      assert.strictEqual(asked.error, 'stale')
+      return 'refused while its identity changes'
+    }
     assert.ok(asked.ok && asked.id, JSON.stringify(asked))
     const matched = asked.existing_question?.question.state
     const kept = questions.get(asked.id)

@@ -26,6 +26,7 @@ export const SEALED: SealedMatchDto = {
   outcome: { revision: '1', basis: { kind: 'clear' } },
   mode: { stage: 'research', mode: 'full' },
   binding: UNBOUND,
+  identity_revision: '1',
 }
 
 /** A lot's Research input, built as `prepareSessionAttempt` builds one. */
@@ -111,8 +112,6 @@ export interface FakeLotWorkOptions {
   sealed?: SealedMatchDto
   /** How many turns the group's session has run. */
   turns?: string
-  /** The proposals the group's lots published themselves. */
-  own?: readonly string[]
   /** Rows, and statements answered first, that a test needs besides. */
   tables?: Tables
   routes?: readonly Route[]
@@ -128,7 +127,6 @@ export function fakeLotWork({
   pins = [],
   sealed: match = SEALED,
   turns = '1',
-  own = [],
   tables = {},
   routes = [],
   // No photo group in a batch without media
@@ -139,6 +137,8 @@ export function fakeLotWork({
   const finished = new Set<unknown>()
   /** The jobs whose previous group failed too, with no Start fresh since. */
   const failedBefore = new Set<unknown>()
+  /** Each lot's outputs its session must decide on. */
+  const undecided = new Map<unknown, readonly { id: string; kind: string; reason: string }[]>()
   /** What Capture binds a lot to now, where it is not what Match last saw. */
   const rebound = new Map<unknown, MatchBindingDto>()
   const bump = (row: Row, change: Row) =>
@@ -174,22 +174,6 @@ export function fakeLotWork({
         match: "convert_from(p.value_bytes,'UTF8')::jsonb->>'subject_id'=$2::text",
         reply: ([, lot]) => (finished.has(lot) ? [{}] : []),
       },
-      // `selectLotInputPins`
-      {
-        match: "'pinned_proposal_ids') AS id",
-        reply: ([attempt, lot]) => {
-          const work = LOTS.find((item) => item.lot === lot)!
-          const [member] = fake.find('processing_attempt_lot', {
-            attempt_id: attempt,
-            job_id: work.job,
-          })
-          const [input] = fake.find('processing_input', { id: member?.input_id })
-          const { pinned_proposal_ids: ids } = JSON.parse(String(input!.manifest_bytes)) as {
-            pinned_proposal_ids: string[]
-          }
-          return ids.map((id) => ({ id }))
-        },
-      },
       // `selectPreviousMembershipFailed`
       {
         match: 'm.joined_at = (SELECT max(x.joined_at)',
@@ -216,11 +200,48 @@ export function fakeLotWork({
             }
           }),
       },
-      // `countOwnProposals`
+      // `selectOpenLotQuestions` and `selectLineageFlags`: no session has asked or raised anything
+      { match: 'j.current_attempt_id=q.attempt_id', reply: () => [] },
       {
-        match: 'AS own',
-        reply: ([ids]) => [{ own: (ids as string[]).filter((id) => own.includes(id)).length }],
+        match: "FROM public.processing_lot_flag\n     WHERE job_id=$1 AND state='open'",
+        reply: () => [],
       },
+      // `selectHeldLots`, `selectOutputsToDecide` and `selectRevisionGeneration`
+      {
+        match: 'g.lineage_id AS group_lineage',
+        reply: ([batch, lot]) =>
+          fake.find('processing_attempt_lot', { state: 'active' }).flatMap((member) => {
+            const row = job(member.job_id)
+            const [group] = fake.find('processing_lot_group', { attempt_id: member.attempt_id })
+            const [input] = fake.find('processing_input', { id: member.input_id })
+            const asked = batch ? row?.batch_id === batch : row?.subject_id === lot
+            return row && group && input && asked
+              ? [
+                  {
+                    lot_id: row.subject_id,
+                    job_id: row.id,
+                    attempt_id: member.attempt_id,
+                    group_lineage: group.lineage_id,
+                    manifest_bytes: input.manifest_bytes,
+                    manifest_digest: input.manifest_digest,
+                    started: turns !== '0',
+                  },
+                ]
+              : []
+          }),
+      },
+      { match: 'WITH outputs AS (', reply: ([, lot]) => undecided.get(lot) ?? [] },
+      {
+        match: 'SELECT max(generation)::text AS generation FROM public.processing_match_outcome',
+        reply: ([lot_id, identity_revision]) => {
+          const settled = fake
+            .find('processing_match_outcome', { lot_id, identity_revision })
+            .map(({ generation }) => Number(generation))
+          return [{ generation: settled.length ? String(Math.max(...settled)) : null }]
+        },
+      },
+      // `selectMergedRevisions`: no lot's session amended its identity
+      { match: "AND s.outcome='merged'", reply: () => [] },
       // What `matchGate` asks of an identity with no amendments or doubts
       {
         match: 'FROM public.processing_identity_work w',
@@ -408,5 +429,5 @@ export function fakeLotWork({
       acknowledged_at: '2026-01-01 00:00:00+00',
     })
   }
-  return { ...fake, applied, config, fail, failedBefore, finished, job, rebound }
+  return { ...fake, applied, config, fail, failedBefore, finished, job, rebound, undecided }
 }

@@ -1519,7 +1519,8 @@ async function tellPartChoice(
       subjectId: lot.id,
       fields: ['identity'],
       reason: 'operator_correction',
-      message: "The operator chose a different Part for this lot's draft Part.",
+      message:
+        "The operator chose a different Part for this lot's draft Part. The lot is held while Match checks it, and you are then told what to decide.",
       key: `part-choice:${key}:${lot.id}`,
       changes: [
         {

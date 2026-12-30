@@ -18,7 +18,7 @@ import { reconcileOutcomeStages } from './queue.service.ts'
 useSystemClock()
 
 const [, { lot: LOT, job: JOB }] = LOTS as [(typeof LOTS)[0], (typeof LOTS)[0]]
-const [IDENTITY, OWN, OTHERS] = [EXAMINED, testId('7', 2), testId('7', 3)]
+const [IDENTITY, OTHERS] = [EXAMINED, testId('7', 3)]
 const BOUND: MatchBindingDto = { ...UNBOUND, part_pk: '144' }
 
 const outcome = (revision: bigint, basis: MatchOutcomeDto['basis'] = { kind: 'clear' }) =>
@@ -32,36 +32,33 @@ const outcome = (revision: bigint, basis: MatchOutcomeDto['basis'] = { kind: 'cl
   )
 const FIRST = outcome(1n)
 const SECOND = outcome(2n)
+/** What the session was sealed with, for a lot bound so. */
+const sealedFor = (binding: MatchBindingDto): SealedMatchDto => ({
+  ...sealedMatchFor(FIRST, 'research', binding),
+  identity_revision: '1',
+})
 
 /**
  * A lot whose Research a group is working on, sealed under the first outcome and one identity,
  * with no Images job yet.
  */
 async function world({
-  sealed = sealedMatchFor(FIRST, 'research', UNBOUND),
+  sealed = sealedFor(UNBOUND),
   turns = '1',
   attempt = 'running',
-  pins = [IDENTITY],
-  stale = [],
 }: {
   sealed?: SealedMatchDto
   turns?: string
   attempt?: string
-  pins?: string[]
-  /** The proposals no longer current. */
-  stale?: string[]
 } = {}) {
   const fake = fakeLotWork({
-    pins,
     sealed,
     turns,
-    own: [OWN],
     routes: [
-      // `selectFailingProposals`
+      // `selectRequestBytes`: no search is kept here, so what the identity said isn't known
       {
-        match: /\$1::uuid.*\$2::uuid\[\]/s,
-        reply: ([, ids]) =>
-          (ids as string[]).filter((id) => stale.includes(id)).map((id) => ({ root: id, id })),
+        match: 'SELECT request_bytes FROM public.processing_match_search',
+        reply: () => [],
       },
     ],
   })
@@ -70,7 +67,7 @@ async function world({
   /** What each stage the new outcome wants still needs, for an identity with `amendments`. */
   const settle = async (
     next: MatchOutcomeDto,
-    { amendments = [] as string[], base = IDENTITY, kept = false } = {},
+    { amendments = [] as string[], base = IDENTITY, kept = false, identityRevision = '1' } = {},
   ) => {
     const identity: MatchIdentityDto = {
       kind: 'examine',
@@ -79,7 +76,10 @@ async function world({
     }
     // Match stores the lot's identity before it settles the lot's stages.
     const { identity_bytes } = storedMatch(LOT, identity)
-    Object.assign(fake.find('processing_match', { lot_id: LOT })[0]!, { identity_bytes })
+    Object.assign(fake.find('processing_match', { lot_id: LOT })[0]!, {
+      identity_bytes,
+      identity_revision: identityRevision,
+    })
     const { existing, fresh } = await reconcileOutcomeStages(
       client,
       { id: BATCH, revision: '7' } as CaptureSnapshotDto,
@@ -119,36 +119,52 @@ describe('queue.service', () => {
     assert.strictEqual(state(), 'running')
   })
 
-  describe('work is queued afresh', () => {
-    test('when its session never ran a turn', async () => {
-      const { modes, settle } = await world({ turns: '0', attempt: 'queued' })
+  test('so is one that never ran a turn', async () => {
+    const { modes, settle } = await world({ turns: '0', attempt: 'queued' })
 
-      assert.deepEqual((await settle(SECOND)).existing, ['research'])
-      assert.deepEqual(modes(), [])
+    assert.deepEqual((await settle(SECOND)).existing, [])
+    assert.deepEqual(modes(), [[JOB, '2', SECOND.research]])
+  })
+
+  test('a session goes on whatever changed in the identity, and whoever changed it', async () => {
+    for (const change of [{ amendments: [OTHERS] }, { base: OTHERS }]) {
+      const { modes, settle } = await world()
+
+      const settled = await settle(FIRST, { ...change, identityRevision: '2' })
+
+      assert.deepEqual(settled.existing, [])
+      assert.deepEqual(modes(), [[JOB, '1', FIRST.research]])
+    }
+  })
+
+  test('the outputs to decide on come with the mode, once for each search', async () => {
+    const { settle, told, undecided } = await world()
+    undecided.set(LOT, [{ id: OTHERS, kind: 'research/1', reason: 'answer_received' }])
+
+    await settle(SECOND)
+    // The session has published another since, and the settlement is read again.
+    undecided.delete(LOT)
+    await settle(SECOND)
+
+    const [item, ...more] = told()
+    assert.deepEqual(more, [])
+    assert.deepInclude(item!.changes, {
+      kind: 'proposal',
+      proposal_id: OTHERS,
+      proposal_kind: 'research/1',
+      state: 'stale',
+      reason: 'answer_received',
     })
+    assert.include(item!.reason, 'publish a revised one')
+  })
 
+  describe('work is queued afresh', () => {
     test('when the lot was bound to another Part', async () => {
       const { modes, settle } = await world({
-        sealed: sealedMatchFor(FIRST, 'research', BOUND),
+        sealed: sealedFor(BOUND),
       })
 
       assert.deepEqual((await settle(SECOND)).existing, ['research'])
-      assert.deepEqual(modes(), [])
-    })
-
-    test('when the identity gained an amendment the session did not publish', async () => {
-      const { modes, settle } = await world()
-
-      assert.deepEqual((await settle(SECOND, { amendments: [OWN] })).existing, [])
-      assert.lengthOf(modes(), 1)
-      assert.deepEqual((await settle(SECOND, { amendments: [OTHERS] })).existing, ['research'])
-      assert.lengthOf(modes(), 1)
-    })
-
-    test('when Examine gave the lot another identity', async () => {
-      const { modes, settle } = await world()
-
-      assert.deepEqual((await settle(SECOND, { base: OTHERS })).existing, ['research'])
       assert.deepEqual(modes(), [])
     })
 
@@ -217,25 +233,6 @@ describe('queue.service', () => {
 
       assert.deepEqual((await settle(FIRST, { kept: true })).existing, [])
       assert.deepEqual(modes(), [])
-    })
-
-    test('a finished lot starts again once a stale amendment it began with has left', async () => {
-      for (const [stale, amendments, existing] of [
-        [[OTHERS], [], ['research']],
-        [[OTHERS], [OTHERS], []],
-        [[], [], []],
-      ] as const) {
-        const { finished, job, modes, settle } = await world({
-          pins: [IDENTITY, OTHERS],
-          stale: [...stale],
-        })
-        finished.add(LOT)
-        job(JOB)!.state = 'ready'
-
-        const settled = await settle(FIRST, { amendments: [...amendments], kept: true })
-        assert.deepEqual(settled.existing, [...existing])
-        assert.deepEqual(modes(), [])
-      }
     })
 
     test('a turn whose lot has finished already is told nothing', async () => {

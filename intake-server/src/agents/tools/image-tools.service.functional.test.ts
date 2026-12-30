@@ -127,6 +127,7 @@ describe('image-tools', () => {
     }
     const common = [
       'ask',
+      'close_question',
       'fetch_evidence',
       'flag',
       'propose',

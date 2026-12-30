@@ -58,6 +58,15 @@ async function gate(batch: Batch, lotId: string, stage: 'research' | 'images') {
   return transaction(batch.fixture.api.pool, (client) => matchGate(client, lotId, stage))
 }
 
+/** The lot's sessions, and whether each has started. */
+async function sessionsOf(batch: Batch, lotId: string) {
+  return (await batch.successors(lotId)).map((row) => [
+    row.stage,
+    row.attempt_id,
+    row.attempt_state,
+  ])
+}
+
 describe('match gate', () => {
   test('a Low identity holds Research and Images, not Match, while Low values hold; a newer identity releases them', async (t) => {
     const batch = await formedBatch(t)
@@ -73,6 +82,7 @@ describe('match gate', () => {
       ],
       questions: { ...material('mpn'), ...material('manufacturer') },
     }
+    const before = await sessionsOf(batch, led.lot.id)
     await lowValues(batch, 'holding')
     await identity(batch, led, low)
     await settleClear(batch.fixture)
@@ -82,8 +92,8 @@ describe('match gate', () => {
     for (const stage of ['research', 'images'] as const) {
       assert.deepEqual(await gate(batch, led.lot.id, stage), { allowed: false, reason: 'held' })
     }
-    // The claim holds on it: neither stage is claimed.
-    assert.deepEqual(await batch.successors(led.lot.id), [])
+    // It waits in the sessions it had, and gets no others.
+    assert.deepEqual(await sessionsOf(batch, led.lot.id), before)
 
     // Provisional Low values hold nothing: the gate reads the settings as they are.
     await lowValues(batch, 'provisional')
@@ -113,6 +123,7 @@ describe('match gate', () => {
   test('the operator’s answer releases a held lot', async (t) => {
     const batch = await formedBatch(t)
     const led = await ledLot(batch)
+    const before = await sessionsOf(batch, led.lot.id)
     await lowValues(batch, 'holding')
     await identity(batch, led, {
       candidates: [
@@ -126,7 +137,7 @@ describe('match gate', () => {
       questions: { ...material('mpn'), ...material('manufacturer') },
     })
     await settleClear(batch.fixture)
-    assert.deepEqual(await batch.successors(led.lot.id), [])
+    assert.deepEqual(await sessionsOf(batch, led.lot.id), before)
     // A read of both lots gives each its own answer.
     const crystal = await batch.lot('16 mhz crystal')
     await transaction(batch.fixture.api.pool, async (client) => {

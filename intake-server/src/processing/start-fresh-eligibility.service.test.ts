@@ -3,6 +3,8 @@ import { testId } from '@invimport/contracts/testing'
 import { assert, describe, test } from 'vitest'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { fakeLotClaim } from '#test/support/fake-lot-claim.ts'
+import { decisionModes, outcomeRecord } from './match/outcome.ts'
+import { partCandidate } from '#test/support/match-results.ts'
 import { BATCH, LOTS } from '#test/support/fake-lot-group.ts'
 import {
   replaceableSession,
@@ -110,6 +112,27 @@ describe('start-fresh-eligibility.service', () => {
 
     held.push(FIRST.job)
     assert.deepEqual(await eligibility(), ['session_reap_pending', 'match_waiting'])
+  })
+
+  test('a lot that stopped before reading a new outcome starts again under it, unless it skips the stage', async () => {
+    const { claim, conclude, eligibility, examine } = world()
+    examine(FIRST.lot, PROPOSAL)
+    await claim()
+    const decide = (revision: bigint, decision: 'new_part' | 'add_stock') =>
+      conclude(
+        outcomeRecord(
+          FIRST.lot,
+          revision,
+          { kind: 'decision', decision },
+          decisionModes(decision, partCandidate()),
+        ),
+      )
+
+    decide(2n, 'new_part')
+    assert.strictEqual((await eligibility())[0], 'allowed')
+
+    decide(3n, 'add_stock')
+    assert.strictEqual((await eligibility())[0], 'match_waiting')
   })
 
   test('work that failed before a session took it waits for the same things', async () => {

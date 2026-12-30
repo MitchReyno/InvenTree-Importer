@@ -1,7 +1,7 @@
 import { evidenceLabelRows } from '#/media/reads.service.ts'
 import type { PoolClient } from 'pg'
 import type { MatchLotDto } from '@invimport/contracts'
-import { amendedFields } from '#/processing/match/identity.service.ts'
+import { amendedFields, pinsOf } from '#/processing/match/identity.service.ts'
 import { readMatchLots } from '#/processing/match/read.service.ts'
 import {
   droppedAmendments,
@@ -79,7 +79,7 @@ export interface BriefScope {
   versions: readonly BriefVersion[]
   /** The group and evidence notes of the session's media manifest. */
   mediaContext: MediaInputContextDto
-  /** The identity proposals a Research session was pinned to. */
+  /** The identity proposals the session was sealed with. */
   pinnedProposalIds: readonly string[]
   web: { public_pages: boolean; prefer_datasheets: boolean }
   /** The operator's instructions for this step, as the session's input sealed them. */
@@ -316,9 +316,13 @@ export async function readBriefFacts(
     snapshot.id,
     scope.versions.map((version) => version.evidenceId),
   )
+  const matches = await readMatchLots(client, snapshot.id, scope.lotId)
+  // The identity as it is now, which may have changed since the session was sealed.
+  const lotIdentity = matches.find((match) => match.lot_id === scope.lotId)?.identity
+  const identityIds = lotIdentity ? pinsOf(lotIdentity).sort() : scope.pinnedProposalIds
   const identities =
     scope.stage === 'research'
-      ? await readBriefProposals(client, scope.pinnedProposalIds, identityProposal)
+      ? await readBriefProposals(client, identityIds, identityProposal)
       : []
   const factsId =
     scope.stage === 'research' && scope.lotId
@@ -329,7 +333,6 @@ export async function readBriefFacts(
     scope.stage === 'research' && scope.lotId
       ? await briefValues(client, config, snapshot, scope.lotId)
       : undefined
-  const matches = await readMatchLots(client, snapshot.id, scope.lotId)
   // Images proposes no identity.
   const dropped =
     scope.stage === 'images'

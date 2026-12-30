@@ -145,7 +145,6 @@ intake-server/src/processing/jobs/jobs.service.ts integration-test
 intake-server/src/processing/lanes.repository.ts integration-test
 intake-server/src/processing/lot-groups.repository.ts integration-test
 intake-server/src/processing/match/attempt-modes.repository.ts integration-test
-intake-server/src/processing/match/held.repository.ts integration-test
 intake-server/src/processing/match/identity-work.repository.ts integration-test
 intake-server/src/processing/match/local-reads.repository.ts integration-test
 intake-server/src/processing/match/outcomes.repository.ts integration-test

@@ -57,7 +57,7 @@ async function told(named: string, write: Partial<ValueWrite> = {}) {
         return rows
       },
     },
-    { match: "jsonb->'pinned_proposal_ids'", reply: () => [] },
+    { match: 'parts.ids && $2::text[]', reply: () => [] },
     {
       match: "->>'schema_version' AS kind",
       reply: ([ids]) => (ids as string[]).map((id) => ({ id, kind: 'research/1' })),

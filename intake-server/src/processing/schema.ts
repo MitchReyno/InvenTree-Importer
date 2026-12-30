@@ -165,6 +165,8 @@ export const processingQuestions = pgTable('processing_question', {
   askedAt: timestamp('asked_at', { withTimezone: true, precision: 3 }).defaultNow(),
   /** The asking session needs the answer before the lot is approved; `state` says if it blocks. */
   blocksApproval: boolean('blocks_approval').notNull().default(false),
+  /** The lot's identity revision when it was asked. */
+  identityRevision: bigint('identity_revision', { mode: 'bigint' }),
 })
 
 export const processingAnswers = pgTable('processing_answer', {

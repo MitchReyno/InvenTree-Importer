@@ -10,6 +10,7 @@ import { proposalCurrentnessFacts } from './read.service.ts'
 import { pinnedIdentityCurrent } from './stable-identity.service.ts'
 import {
   citations,
+  heldLots,
   researchOutput,
   result,
   revisions,
@@ -33,7 +34,7 @@ const COUNT_TO_LOT =
 const READING_TO_LEAD = 'The operator corrected an observation’s reading; look at its lot again.'
 
 const READING_TO_LOT =
-  'The operator corrected a reading this lot relies on; revise what relied on it.'
+  'The operator corrected a reading this lot relies on, so what relied on it is stale. If the lot’s identity rested on it, the lot is held, and you are told what to decide once it can run again.'
 
 /** The lot, its one observation and what a proposal citing it relies on, as Capture has them now. */
 async function lotNow(batch: Batch) {
@@ -232,8 +233,9 @@ describe('what a corrected observation changes', () => {
   ]
 
   for (const [what, correction] of CONTENT) {
-    test(`${what} corrected stales the identity, and its republish releases the lot`, async (t) => {
+    test(`${what} corrected stales the identity and holds the lot, which keeps its sessions`, async (t) => {
       const { batch, research, images, identity, facts, description, lotId } = await working(t)
+      const before = await memberships(batch, lotId)
       await correct(batch, correction)
 
       for (const id of [identity, facts, description]) {
@@ -245,19 +247,15 @@ describe('what a corrected observation changes', () => {
       assert.strictEqual(toLead.reason, READING_TO_LEAD)
       for (const job of [research, images]) {
         const told = await revisions(batch.fixture, job.jobId)
-        assert.strictEqual(told.length, 1)
         assert.deepEqual(told[0].fields, ['markings', 'identity'])
         assert.strictEqual(told[0].reason, READING_TO_LOT)
+        assert.strictEqual(told.length, 1)
+        assert.deepEqual(await heldLots(batch.fixture, job.attemptId), [lotId])
       }
-      assert.strictEqual(await claim(batch, images.attemptId), 'cancelled')
+      assert.strictEqual(await claim(batch, images.attemptId), 'queued')
 
       await publishIdentity(batch)
-      const after = await memberships(batch, lotId)
-      assert.strictEqual(
-        after.find((row) => row.attempt === research.attemptId)?.state,
-        'released',
-        JSON.stringify(after),
-      )
+      assert.deepEqual(await memberships(batch, lotId), before)
     })
   }
 

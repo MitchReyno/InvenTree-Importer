@@ -497,6 +497,7 @@ export function selectPendingGroups(
          LEFT JOIN public.processing_group_control_cursor cc ON cc.lineage_id=g.lineage_id
          WHERE x.seq > CASE WHEN x.session_lineage_id=g.lineage_id AND x.kind='revision'
            AND (x.payload->'changes' @> '[{"kind":"match_hold"}]'::jsonb
+             OR x.payload->'changes' @> '[{"kind":"identity_hold"}]'::jsonb
              OR x.payload->'changes' @> '[{"kind":"lot_left"}]'::jsonb)
            THEN COALESCE(cc.acked_seq,0) ELSE COALESCE(k.acked_seq,0) END
            AND NOT EXISTS (SELECT 1 FROM public.agent_session_inbox_withdrawal w WHERE w.item_id=x.id)
