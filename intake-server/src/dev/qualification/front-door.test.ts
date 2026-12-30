@@ -79,9 +79,13 @@ describe('front-door', () => {
   test('a second proxy reaches InvenTree while the relay has its address, and both go back', async () => {
     const did: string[] = []
     const run = async (...args: string[]) => {
-      did.push([args[0], args.at(-1)].join(' '))
+      const named = args.join(' ').replace(/(-proxy)-[0-9a-f]{8}/, '$1')
+      did.push([args[0], named.split(' ').at(-1)].join(' '))
+      if (args[0] === 'run') {
+        assert.include(named, '--name bench-qualification-proxy ')
+      }
       const replies = { ps: 'proxy1', inspect: 'caddy@sha256:a net\n', port: '127.0.0.1:54321\n' }
-      return { ...replies, run: 'second1\n' }[args[0]!] ?? ''
+      return replies[args[0] as keyof typeof replies] ?? ''
     }
     const reached: unknown[] = []
     const given = {
@@ -108,7 +112,7 @@ describe('front-door', () => {
       'close',
       'start proxy1',
       'ask undefined',
-      'stop second1',
+      'stop bench-qualification-proxy',
     ])
   })
 })

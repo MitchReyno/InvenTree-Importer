@@ -45,5 +45,7 @@ export async function seedMockCatalogue(pool: Pool) {
       await seed('fake_company', columns, [pk, name, is_manufacturer, is_supplier])
     }
     await seed('fake_match_part', ['pk', 'name', 'category'], [PART.pk, PART.name, '81'])
+    // As seeding the local InvenTree leaves it, so an order stays open between rounds.
+    await seed('fake_order_setting', ['key', 'value'], ['PURCHASEORDER_AUTO_COMPLETE', 'false'])
   })
 }

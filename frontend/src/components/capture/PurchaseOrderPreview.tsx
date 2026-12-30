@@ -16,7 +16,7 @@ const noop = () => undefined
 
 const CANNOT_ORDER =
   'This app isn’t set up to make purchase orders in InvenTree. The preview shows the order details kept with this batch.'
-const NOT_KNOWN = 'The app is still checking whether it can make purchase orders in InvenTree.'
+const NOT_KNOWN = 'The app doesn’t know yet whether it can make purchase orders in InvenTree.'
 
 /**
  * For an app that can't write purchase orders, such as a read-only one. It shows the order details

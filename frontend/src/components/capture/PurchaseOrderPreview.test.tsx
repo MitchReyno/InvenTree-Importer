@@ -28,7 +28,7 @@ test('the page doesn’t say that no order can be made before the server has ans
     <PurchaseOrderPreview order={order} orderNote={null} targetKnown={false} />,
   )
   const toggle = screen.getByRole('checkbox', { name: 'Create a purchase order in InvenTree' })
-  expect(toggle).toHaveAccessibleDescription(/still checking/)
+  expect(toggle).toHaveAccessibleDescription(/doesn’t know yet/)
   rerender(<PurchaseOrderPreview order={order} orderNote={null} targetKnown />)
   expect(toggle).toHaveAccessibleDescription(/isn’t set up to make purchase orders/)
 })

@@ -185,7 +185,7 @@ test('the panel has the simplified fields, no explicit save and the disabled PO 
   const po = within(panel).getByRole('checkbox', { name: 'Create a purchase order in InvenTree' })
   const tags = within(panel).getByRole('textbox', { name: 'Add a tag to every Part' })
   expect(po).toHaveAttribute('aria-disabled', 'true')
-  expect(po).toHaveAccessibleDescription(/still checking whether it can make purchase orders/)
+  expect(po).toHaveAccessibleDescription(/doesn’t know yet whether it can make purchase orders/)
   expect(supplier.compareDocumentPosition(po) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   expect(po.compareDocumentPosition(tags) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   expect(within(panel).getByRole('combobox', { name: 'Default location' })).toBeVisible()

@@ -34,6 +34,8 @@ export async function relay(
   }
 
   const answer = (reply: IncomingMessage, response: ServerResponse, write?: LostWrite) => {
+    // A reply cut short.
+    reply.once('error', () => response.destroy())
     if (!write) {
       response.writeHead(reply.statusCode!, reply.headers)
       reply.pipe(response)

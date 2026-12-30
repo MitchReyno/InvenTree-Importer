@@ -5,6 +5,7 @@ import {
   type CapturePurchaseOrderDto,
   type ManualPreviewDto,
   type ManualRunDto,
+  type MediaSnapshotDto,
 } from '@invimport/contracts'
 import { INVENTREE_UPLOAD_LIMIT, INVENTREE_UPLOAD_LIMIT_BYTES } from '@invimport/contracts/media'
 import { responsePk } from '#/execution/response.ts'
@@ -24,10 +25,11 @@ import {
   type RoundScope,
 } from './batch.ts'
 import { losingReplies, type FrontDoor } from './front-door.ts'
-import { record, rows, type InventreeUser } from './inventree-user.ts'
+import { digestOf, record, rows, type InventreeUser } from './inventree-user.ts'
 import { checkProvenance, checkRun, effectsOf, only, readEffect } from './read-back.ts'
 import type { LostWrite } from './relay.ts'
 import { plain, run, type RoundTools } from './rounds.ts'
+import { unzip } from './unzip.ts'
 
 const NOTE = 'Two bags & a tray'
 
@@ -94,6 +96,7 @@ const warned = ({ order_plan: plan }: ManualPreviewDto) => plan?.warnings.map(({
 const orderOf = (made: ManualRunDto) => made.round_order?.pk ?? 'none'
 
 /** InvenTree's own statuses of an order (`order/status_codes.py`, 1.7.8). */
+const PENDING = 10
 const PLACED = 20
 const COMPLETE = 30
 
@@ -171,7 +174,7 @@ export async function twoRounds(tools: RoundTools, part: string) {
     })),
   )
   await checkProvenance(report, users, made)
-  await checkArchive(tools, made)
+  await checkArchive(tools, made, 'attached')
 
   const { made: later } = await round(tools, batch, { lotIds: [second], finishesOrder: true })
   checkRun(report, later, [
@@ -194,31 +197,53 @@ export async function twoRounds(tools: RoundTools, part: string) {
   )
   report.check('both stock items name it', 2, done.stock.length)
   await checkProvenance(report, users, later, [{ model: 'purchaseorder', pk, earlier: 1 }])
+  await checkArchive(tools, later, 'held_already')
   return pk
 }
 
-/** The zip of the batch's photos that the round put on its order. */
-async function checkArchive({ report, users }: RoundTools, made: ManualRunDto) {
+/** The files a zip holds, by their digests, or why it can't be read. */
+function filesIn(zip: Buffer) {
+  try {
+    return unzip(zip)
+      .map(({ bytes }) => digestOf(bytes))
+      .sort()
+  } catch (error) {
+    return String(error)
+  }
+}
+
+/** The order holds one zip, of each photo the batch has, whichever of its rounds sent it. */
+async function checkArchive(
+  { app, report, users }: RoundTools,
+  made: ManualRunDto,
+  result: 'attached' | 'held_already',
+) {
   report.check(
-    'the app says the order’s archive is attached',
-    'attached',
+    'what the app says of the order’s archive',
+    result,
     made.record_files?.round_archive?.result,
   )
+  const { evidence } = await app.get<MediaSnapshotDto>(`/batches/${made.batch_id}/media`)
+  const photos = evidence
+    .flatMap(({ versions }) => versions)
+    .filter(({ kind }) => kind === 'original')
+    .map(({ digest }) => digest)
+    .sort()
   const attached = rows(
     await users.writer.get(newestAttachmentsPath('purchaseorder', orderOf(made))),
     'the order’s files',
   )
-  const paths = attached.map(({ attachment }) => String(attachment))
-  const zips = paths.filter((path) => path.endsWith('.zip'))
+  const zips = attached
+    .map(({ attachment }) => String(attachment))
+    .filter((path) => path.endsWith('.zip'))
   report.check('the order has one archive', 1, zips.length)
   for (const path of zips) {
     for (const [who, user] of Object.entries(users)) {
       const { status, bytes } = await user.get(path)
-      const zip = bytes.subarray(0, 2).toString('latin1') === 'PK'
       report.check(
-        `it downloads as a zip, as the ${who}`,
-        { status: 200, zip: true },
-        { status, zip },
+        `it holds the batch’s photos, as the ${who}`,
+        { status: 200, photos },
+        { status, photos: filesIn(bytes) },
       )
     }
   }
@@ -260,7 +285,14 @@ export async function missingNumbers(tools: RoundTools, part: string) {
   const without = await readOrder(users, part, orderOf(linked))
   report.check('“link” leaves the lot without a line', [], without.lines)
   report.check('its stock still names the order', 1, without.stock.length)
-  report.check('the round is complete', 'settled_complete', linked.state)
+  report.check('the order isn’t placed', PENDING, without.order.status)
+  checkRun(report, linked, [
+    'create_order',
+    'order_note',
+    'create_stock',
+    'link_stock_barcode',
+    'stock_attachment',
+  ])
 
   const placeholder = await orderedBatch(tools, part, {
     title: 'an order with a placeholder number',
@@ -269,7 +301,15 @@ export async function missingNumbers(tools: RoundTools, part: string) {
     missingSku: 'placeholder',
   })
   const numbered = (await round(tools, placeholder.batch, { finishesOrder: false })).made
-  report.check('the round is complete', 'settled_complete', numbered.state)
+  checkRun(report, numbered, [
+    'create_order',
+    'order_note',
+    'add_supplier_part',
+    'create_order_line',
+    'create_stock',
+    'link_stock_barcode',
+    'stock_attachment',
+  ])
   const [added] = effectsOf(numbered, 'add_supplier_part')
   const { SKU } = record(
     await users.writer.get(`/api/company/part/${added?.remote_pks[0]}/`),
@@ -280,6 +320,7 @@ export async function missingNumbers(tools: RoundTools, part: string) {
   const placed = await readOrder(users, part, orderOf(numbered))
   report.check('the lot has a line, with nothing received on it', [[1, 0]], received(placed.lines))
   report.check('its stock names the order', 1, placed.stock.length)
+  report.check('this order isn’t placed', PENDING, placed.order.status)
 }
 
 const AUTO_COMPLETE = '/api/settings/global/PURCHASEORDER_AUTO_COMPLETE/'
@@ -291,10 +332,12 @@ export async function completesItself(
   { admin, say }: { admin: InventreeUser; say: (line: string) => void },
 ) {
   const { records, report, users } = tools
-  const before = record(await admin.get(AUTO_COMPLETE), 200, 'the setting').value
-  say(
-    `  turning on “Auto Complete Purchase Orders” for this check; it was ${before ? 'on' : 'off'} before`,
-  )
+
+  const setting = async () => record(await admin.get(AUTO_COMPLETE), 200, 'the setting').value
+
+  const before = await setting()
+  const was = `it was ${before ? 'on' : 'off'} before`
+  say(`  turning on “Auto Complete Purchase Orders” for this check; ${was}`)
   try {
     record(await admin.send('PATCH', AUTO_COMPLETE, { value: true }), 200, 'turning it on')
     const { batch } = await orderedBatch(tools, part, {
@@ -317,8 +360,15 @@ export async function completesItself(
     const { order } = await readOrder(users, part, orderOf(made))
     report.check('InvenTree completed the order itself', COMPLETE, order.status)
   } finally {
-    const restored = await admin.send('PATCH', AUTO_COMPLETE, { value: before })
-    report.check('the setting is as it was', before, record(restored, 200, 'putting it back').value)
+    // Never throws, so what stopped the check is still what is reported.
+    const now = await admin
+      .send('PATCH', AUTO_COMPLETE, { value: before })
+      .then(setting)
+      .catch((error: unknown) => String(error))
+    if (now !== before) {
+      say(`  “Auto Complete Purchase Orders” may still be on; ${was}`)
+    }
+    report.check('the setting is as it was', before, now)
   }
 }
 

@@ -43,6 +43,20 @@ describe('orders', () => {
     assert.deepInclude(wrong(), ['failed', 'the order is placed and stays open'])
   })
 
+  test('a zip sent again, or without the photos, is a failure', async (t) => {
+    const holds = ['writer', 'reader'].map((who) => [
+      'failed',
+      `it holds the batch’s photos, as the ${who}`,
+    ])
+    const again = world(t, { archive: 'again' })
+    await twoRounds(again.tools, PART)
+    assert.deepEqual(again.wrong(), [['failed', 'the order has one archive']])
+
+    const empty = world(t, { archive: 'empty' })
+    await twoRounds(empty.tools, PART)
+    assert.deepEqual(empty.wrong(), [...holds, ...holds])
+  })
+
   test('the largest file is sent as a zip, and how long it took is noted', async (t) => {
     const { server, tools, report, wrong } = world(t)
     await largestFile(tools, '5')
@@ -79,6 +93,25 @@ describe('orders', () => {
       ).rejects.toThrow('stuck')
       assert.strictEqual(stops.server.settings.get(AUTO_COMPLETE), before)
     }
+  })
+
+  test('a setting that can’t be put back is said to be left, with what stopped the check', async (t) => {
+    const blocked = Array.from({ length: 100 }, () => ['stuck'])
+    const { admin, report, tools } = world(t, { blocked })
+    const said: string[] = []
+    let sent = 0
+    const refuses: typeof admin = {
+      ...admin,
+      async send(...request) {
+        sent += 1
+        return sent > 1 ? Promise.reject(new Error('no answer')) : admin.send(...request)
+      },
+    }
+    await expect(
+      completesItself(tools, PART, { admin: refuses, say: (line) => said.push(line) }),
+    ).rejects.toThrow('stuck')
+    assert.match(said.at(-1)!, /may still be on; it was off before/)
+    assert.strictEqual(report.findings().at(-1)!.outcome, 'failed')
   })
 
   const door = (

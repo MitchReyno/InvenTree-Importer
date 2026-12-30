@@ -24,6 +24,11 @@ describe('relay', () => {
         response.destroy()
         return
       }
+      if (request.url === '/api/stock/') {
+        response.writeHead(201, { 'content-length': '10' })
+        response.write('cut', () => response.destroy())
+        return
+      }
       response.writeHead(201, { 'x-kept': 'yes' })
       response.end(`${request.headers.authorization} ${body}`)
     })
@@ -71,5 +76,10 @@ describe('relay', () => {
     const { send, server } = await relayed(t)
     await expect(send('/api/note/', { method: 'POST' })).rejects.toThrow('fetch failed')
     assert.deepEqual(server.lost, [])
+  })
+
+  test('a reply cut short ends the app’s too', async (t) => {
+    const { send } = await relayed(t)
+    await expect(send('/api/stock/').then((reply) => reply.text())).rejects.toThrow()
   })
 })

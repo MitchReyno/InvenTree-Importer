@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -116,7 +117,7 @@ export async function behindStandIn(door: FrontDoor, work: (server: StandIn) => 
 const CADDYFILE = resolve(import.meta.dirname, '../../../../tooling/inventree-dev/proxy/Caddyfile')
 
 /** A second proxy of the stack's, on a port of its own, removed once it stops. */
-async function secondProxy(run: Docker, container: string) {
+async function startSecondProxy(run: Docker, container: string, name: string) {
   const [image, network] = (
     await run(
       'inspect',
@@ -127,10 +128,12 @@ async function secondProxy(run: Docker, container: string) {
   )
     .trim()
     .split(' ')
-  const started = await run(
+  await run(
     'run',
     '--detach',
     '--rm',
+    '--name',
+    name,
     '--network',
     network!,
     '--publish',
@@ -141,7 +144,6 @@ async function secondProxy(run: Docker, container: string) {
     'bench-inventree-dev-data:/var/www:ro',
     image!,
   )
-  return started.trim()
 }
 
 /**
@@ -155,8 +157,9 @@ export async function losingReplies(
 ) {
   const { run = docker, openRelay = relay, answering = answers, say } = door
   const container = await proxyContainer(run)
-  const second = await secondProxy(run, container)
-  say(`  started a second proxy for this check; docker stop ${second} removes it`)
+  const second = `bench-qualification-proxy-${randomUUID().slice(0, 8)}`
+  say(`  starting a second proxy for this check; docker stop ${second} removes it`)
+  await startSecondProxy(run, container, second)
   try {
     const [, port] = /:(\d+)\s*$/.exec(await run('port', second, '80'))!
     const origin = `http://127.0.0.1:${port}`

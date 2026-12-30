@@ -32,12 +32,12 @@ It exits 0 only when every check was made and passed. Tokens and passwords never
 
 ## What it does to the stack
 
-- It adds batches to the app, and to InvenTree companies, Parts, stock, a category and files. All are named `Qualification` and a code of that run, except stock, which is on those Parts. It also adds five purchase orders, whose supplier reference starts with `Q-` and that code. Nothing removes them.
+- It adds batches to the app, and to InvenTree companies, Parts, manufacturer and supplier parts, stock, a category and files. All are named or numbered with a code of that run, except stock, which is on those Parts. It also adds six purchase orders, whose supplier reference starts with `Q-` and that code. Five of them carry the app's own tag. Nothing removes any of this but what the next lines name.
 - It makes an InvenTree user and group to try missing permissions, then deletes both. A line says so if either may be left. If the program is killed then, delete the user and the group named `qualification-` and the run's code.
 - It deletes one manufacturer part and one supplier part it made.
 - It stops the stack's proxy container for the unsupported version, and listens on its port meanwhile. It starts the container again even when the check fails. If the program itself is killed then, run the `docker start` command it printed.
 - It does the same for the lost replies, and starts a second proxy container to reach InvenTree meanwhile. It removes that one afterwards. If someone else makes an order on the stack then, they can lose a reply too. If the program is killed then, run the `docker start` and `docker stop` commands it printed.
-- It turns on InvenTree's **Auto Complete Purchase Orders** for one check, then puts it back as it was. If the program is killed then, the line it printed says how it was.
+- It turns on InvenTree's **Auto Complete Purchase Orders** for one check, then puts it back as it was. An order someone else finishes receiving then completes too. A line says so if it may still be on. If the program is killed then, the line it printed says how it was.
 - It kills the runner's apply child once, while it sends provenance files.
 
 ## What it checks
@@ -50,8 +50,8 @@ It exits 0 only when every check was made and passed. Tokens and passwords never
 - **A new Part, then a change to it.** Every `/5` kind the writer may send is confirmed and read back, stock notes and provenance files included.
 - **An unsupported version.** An approved run waits, says why and sends nothing, then starts by itself once the server is right again.
 - **A crash while files are sent.** **Try again** completes them, and each record ends with one file. If the files were all sent before the crash, the check says it wasn't made. Run it again.
-- **Two rounds of one purchase order.** The first makes, places and receives, and leaves the order open. The second adds to the same order and completes it. The order gets its note, one provenance file from each round, and the zip of the batch's photos. InvenTree also takes a zip of its upload limit, and the time that took is noted.
-- **Lots with no supplier part number.** **Ask** stops the round, **link** adds stock that names the order without a line, and **placeholder** adds a supplier part and a line. These link their stock, and the other orders receive it.
+- **Two rounds of one purchase order.** The first makes, places and receives, and leaves the order open. The second adds to the same order and completes it. The order gets its note, one provenance file from each round, and one zip of the batch's photos, which the second round doesn't send again. InvenTree also takes a zip of its upload limit, and the time that took is noted.
+- **Lots with no supplier part number.** **Ask** stops the round, **link** adds stock that names the order without a line, and **placeholder** adds a supplier part and a line. These link their stock and don't place the order, and the other orders receive it.
 - **An order InvenTree completes by itself.** The app warns first, and the round is complete.
 - **A purchase order whose replies are lost.** InvenTree gets each write and answers, and the app loses the first answer. The app finds the order, line, receipt and statuses by itself. It asks which note was made, and the program names it and resumes the rest. Nothing is there twice.
 

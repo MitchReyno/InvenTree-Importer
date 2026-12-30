@@ -201,6 +201,7 @@ A recorded run against a real server is the only evidence for a real-server clai
 
 **Not qualified on 1.7:**
 
+- purchase orders;
 - filling an existing Part's gaps (`parameter_fill`, `datasheet_fill`, and its image);
 - a new supplier company or location, a company's logo, and a new Part's description;
 - creating a parameter template, which needs a staff writer;

@@ -1,5 +1,5 @@
-import { crc32 } from 'node:zlib'
 import { assert, describe, test } from 'vitest'
+import { unzip } from '#/dev/qualification/unzip.ts'
 import { sha256 } from '#/digest.ts'
 import { storedZip, storedZipSize } from './stored-zip.ts'
 
@@ -7,34 +7,6 @@ const FILES = [
   { name: '001 Größe.jpg', bytes: Buffer.from('first') },
   { name: '002 empty', bytes: Buffer.alloc(0) },
 ]
-
-/** Reads a zip as an unzip tool does: from its end, through its directory, to each file. */
-function unzip(zip: Buffer) {
-  const end = zip.length - 22
-  assert.strictEqual(zip.readUInt32LE(end), 0x06054b50)
-  let at = zip.readUInt32LE(end + 16)
-  assert.strictEqual(
-    at + zip.readUInt32LE(end + 12),
-    end,
-    'the directory ends where the end begins',
-  )
-  return Array.from({ length: zip.readUInt16LE(end + 10) }, () => {
-    assert.strictEqual(zip.readUInt32LE(at), 0x02014b50)
-    const local = zip.readUInt32LE(at + 42)
-    const nameEnd = at + 46 + zip.readUInt16LE(at + 28)
-    const name = zip.subarray(at + 46, nameEnd)
-    assert.strictEqual(zip.readUInt32LE(local), 0x04034b50)
-    // The two headers agree on everything they both hold.
-    assert.deepEqual(zip.subarray(local + 4, local + 30), zip.subarray(at + 6, at + 32))
-    assert.deepEqual(zip.subarray(local + 30, local + 30 + name.length), name)
-    const start = local + 30 + name.length
-    const bytes = zip.subarray(start, start + zip.readUInt32LE(at + 24))
-    assert.strictEqual(zip.readUInt32LE(at + 16), crc32(bytes))
-    const [flags, method, date] = [8, 10, 14].map((offset) => zip.readUInt16LE(at + offset))
-    at = nameEnd
-    return { name: name.toString('utf8'), bytes: Buffer.from(bytes), flags, method, date }
-  })
-}
 
 describe('stored-zip', () => {
   test('a zip holds each file whole, in order, uncompressed and dated the same day', () => {

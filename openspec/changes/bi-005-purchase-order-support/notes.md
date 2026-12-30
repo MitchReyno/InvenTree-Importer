@@ -117,8 +117,7 @@ Recorded on 2026-12-29 from the local InvenTree 1.7.8, on records made for it an
 
 ## Open items
 
-- **Pre-existing, #1603:** an issue about a new category, template or manufacturer can name a lot whose Part is already made. Found in PR-C's review, which fixed the same for suppliers.
-- **Introduced, #1378:** its case, a new supplier InvenTree already has, can now also be reached through a Part. Its own fix waits for PR-C.
+None. #1378 and #1603, listed here earlier, are fixed.
 
 ## Review rounds
 
@@ -411,3 +410,21 @@ My own pass read each page against the server's rules for the same setting, look
 - **A lost reply to the order's note** isn't found by the app itself, unlike every other write of an order. The operator names the note, and the rest is resumed one step at a time. The qualification does the same.
 - **A stack seeded before this change still completes orders by itself.** The two-round check now fails on that by name, and the qualification guide asks for the setting to be off.
 - **The lost-replies check stands in front of InvenTree for everyone,** so an order that someone else makes on the stack then can lose a reply too. The guide says so.
+
+**PR-H, review round 1 (`71c93c7be`, Claude Opus 5.6).** Two blocking findings, four minor ones and seven nits. Nothing blocking was found in turning orders on. All were introduced here except where it says, and all are fixed but the last.
+
+- **Blocking: the qualification's guide named five purchase orders, and a run adds six.** The sixth, from PR-E, tries files on an order. It now has a number of the run's too.
+- **Blocking: an order's zip sent twice, or without the photos, would have passed.** The check now reads each file of the zip and compares it with the photos, after both rounds.
+- **A setting that can't be put back** is now said to be left on, and no longer hides what stopped the check. It is read again instead of trusting the reply to the change.
+- **Orders that only link their stock** are now checked for every write and for not being placed.
+- **The second proxy has a name of its own,** printed before it starts.
+- **Purchase orders are listed as not qualified** until task 8.2 passes.
+- **Nits:** a reply cut short ends at once, the page says that the app doesn't know yet instead of that it is checking, the guide lists supplier parts and tags, a refusal no longer says "yet", and `pnpm dev`'s mock leaves orders open as the seeded InvenTree does. The last two were there before.
+- **Left:** a Capture service made without its checks takes any order settings. The only one in the app looks up catalogue records and saves nothing.
+
+**PR-H, own pass before round 2.** Searched for every use of `unzip`, every check in the qualification that named less than it claimed, and every place that starts, stops or changes something on the stack.
+
+- **The zip's photos are the batch's originals,** which the app's own media list marks, so crops can't stand in for them. Each order's batch has photos on every lot before its first round, so both rounds have one list.
+- **The largest zip is sent after both checks,** so it isn't counted as the app's.
+- **A second proxy that fails to start** leaves nothing to stop, and its name was printed in case it did start.
+- **Every other claim of the guide's new checks** has a check of its own: the order's note, barcode, lines, statuses, provenance files and the warning.

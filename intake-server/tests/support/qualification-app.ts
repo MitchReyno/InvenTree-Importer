@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { schemas, validate } from '@invimport/contracts'
 import { AppRefusal, type AppApi } from '#/dev/qualification/app-api.ts'
 import { sha256 } from '#/digest.ts'
+import { storedZip } from '#/execution/record-files/stored-zip.ts'
 import { heldOrder, orderPreparation, orderSteps } from './qualification-orders.ts'
 import type { QualificationInventree } from './qualification-inventree.ts'
 
@@ -53,6 +54,8 @@ export interface AppOptions {
   duplicate?: boolean
   /** Sends each photo as it was uploaded, not the crop of it that was confirmed. */
   uncropped?: boolean
+  /** A fault of the zip on an order: another for each round, or one without the batch’s photos. */
+  archive?: 'again' | 'empty'
   /** Requests naming a revision that find another edit landed since it was read, by path. */
   races?: { on: RegExp; times: number }
 }
@@ -135,11 +138,14 @@ export function qualificationApp(server: QualificationInventree, options: AppOpt
       versions: [
         {
           id: file.id,
+          kind: 'original',
           digest: file.digest,
           state: 'ready',
           pages: [{ page: 1, width: 640, height: 480 }],
         },
-        ...batch.crops.filter(({ of }) => of === file).map(({ id, digest }) => ({ id, digest })),
+        ...batch.crops
+          .filter(({ of }) => of === file)
+          .map(({ id, digest }) => ({ id, kind: 'derived', digest })),
       ],
     })),
     derivations: batch.crops.map(({ id, of }) => ({
@@ -339,9 +345,15 @@ export function qualificationApp(server: QualificationInventree, options: AppOpt
     }
     const { pk } = heldOrder(server, settings)!
     run.round_order = { pk: String(pk) }
-    if (makes) {
-      server.attach('purchaseorder', String(pk), 'import-archive.zip', Buffer.from('PK'))
-      run.record_files = { attached: 0, round_archive: { result: 'attached' } }
+    // A round whose zip another round attached sends none (`record-files-read.service.ts`).
+    if (makes || options.archive === 'again') {
+      const photos = options.archive === 'empty' ? [] : batch.media
+      const zip = storedZip(photos.map(({ id, bytes }) => ({ name: id, bytes })))
+      server.attach('purchaseorder', String(pk), 'import-archive.zip', zip)
+    }
+    run.record_files = {
+      attached: 0,
+      round_archive: { result: makes ? 'attached' : 'held_already' },
     }
     settleOrder(kept)
   }
