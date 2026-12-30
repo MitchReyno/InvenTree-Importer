@@ -22,6 +22,8 @@ import { a, b, batchId, installOperatorReviewTest } from '#/test/operator-review
 
 const HARNESS = 'frontend/processing-follows-batch'
 const STEPS = 40
+/** What one seed may take on a slow runner. */
+const RUN_MS = 2000
 /** Drawn more often, as their faults need several of them in a row. */
 const OFTEN = ['tick', 'start', 'answer', 'type', 'save', 'capture', 'review']
 
@@ -259,7 +261,7 @@ async function sequence(seed: number, seen: Record<string, number>) {
 
 test(
   'Processing keeps input and follows the batch in any order',
-  { timeout: 120_000 },
+  { timeout: runs(HARNESS) * RUN_MS + 60_000 },
   async () => {
     const executed = executedTuples(HARNESS, 'default')
     const seen: Record<string, number> = {}
