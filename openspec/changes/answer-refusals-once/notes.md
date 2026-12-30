@@ -17,9 +17,17 @@ On `ba5c8ef4` there are still ten route modules with seven handlers, and four cl
 ### Impact check before the first review
 
 - Every reader of the five codes, of the four classes and of `error.message` in `execution/`, `review/` and `workers/` was opened. Only the two named in the design compared a moved code, and both now compare `error.code`.
-- The browser treats `invalid_request` as saying nothing of an earlier send. The codes that now show through before a command's lookup are `invalid_id` and `idempotency_key_required`. A resend carries the same ID and key, so its first send was refused too.
+- The browser treats `invalid_request` as saying nothing of an earlier send. No code newly shows through before a command's lookup: `invalid_id` and `idempotency_key_required` were already known on every route that raises them.
 - No refusal's details hold more than its own route already published.
 - Operator Review's routes had no integration test of their own. They have one now, and the gap entry is gone.
+
+### Review round 1, on `44e42442`
+
+An independent reviewer found no wrong answer in the code, two blocking findings and five smaller ones. All are fixed.
+
+- **No test failed when the five `execution/` refusals went back to plain errors,** because tests matched the message. The unit tests now check the status and code. A policy test covers all nine throw sites, a Review route answers a real one, and the runner has a case for a source another run took.
+- **A changed answer was missing from the design's table.** `deployment_binding_mismatch` was a plain error, so routes outside Review answered it as a logged 500. It is now a 409 with its name, unlogged. That is intended: it says this deployment isn't the one the run was approved for, and database guards make it practically unreachable.
+- The guides said every other error is a logged 500, but a request that Fastify rejects keeps its 4xx. The policy test for handlers now also refuses a second handler in a module.
 
 ### Carried to task 2
 

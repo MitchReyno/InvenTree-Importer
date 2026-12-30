@@ -7,7 +7,7 @@ const SOURCE = join(import.meta.dirname, '..')
 const ROOT = 'api/server.ts'
 
 describe('refusal handlers', () => {
-  test('every route module answers refusals through `answerRefusals`', () => {
+  test('every route module has one handler, built with `answerRefusals`', () => {
     const handling = readdirSync(SOURCE, { withFileTypes: true, recursive: true })
       .filter((entry) => entry.isFile() && /(?<!\.test)\.ts$/.test(entry.name))
       .map((entry) => join(entry.parentPath, entry.name))
@@ -15,7 +15,10 @@ describe('refusal handlers', () => {
       .filter(({ file, text }) => file !== ROOT && text.includes('.setErrorHandler('))
 
     assert.isAtLeast(handling.length, 10)
-    const own = handling.filter(({ text }) => !text.includes('answerRefusals({'))
+    const own = handling.filter(
+      ({ text }) =>
+        !text.includes('answerRefusals({') || text.split('.setErrorHandler(').length > 2,
+    )
     assert.deepEqual(
       own.map(({ file }) => file),
       [],
