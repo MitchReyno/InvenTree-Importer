@@ -28,7 +28,6 @@ const withDraft: CaptureSnapshotDto = {
 }
 
 function show(shown: CaptureSnapshotDto = batch, disabled = false) {
-  const onDirty = vi.fn()
   const submit = vi.fn()
 
   function Form() {
@@ -43,7 +42,6 @@ function show(shown: CaptureSnapshotDto = batch, disabled = false) {
           register={register}
           disabled={disabled}
           observe={vi.fn()}
-          onDirty={onDirty}
         />
         <button type="submit">Save</button>
       </form>
@@ -52,7 +50,7 @@ function show(shown: CaptureSnapshotDto = batch, disabled = false) {
 
   render(<Form />)
 
-  return { onDirty, submit }
+  return { submit }
 }
 
 const press = (name: string) => userEvent.click(screen.getByRole('button', { name }))
@@ -74,10 +72,9 @@ test('only records of the right kind are offered, drafts among them', async () =
 })
 
 test('a drafted category is chosen by its draft', async () => {
-  const { submit, onDirty } = show(withDraft)
+  const { submit } = show(withDraft)
   await userEvent.type(screen.getByRole('textbox', { name: 'New Part name' }), 'NTC 10k')
   await pick('Existing category', /^Thermistors/)
-  expect(onDirty).toHaveBeenCalledOnce()
   await press('Save')
   expect(submit.mock.lastCall![0]).toMatchObject({
     partName: 'NTC 10k',
@@ -120,11 +117,10 @@ test('a Part needs a category, and says so', async () => {
 })
 
 test('a parameter is added with its template and mapping, or taken away', async () => {
-  const { submit, onDirty } = show()
+  const { submit } = show()
   await userEvent.type(screen.getByRole('textbox', { name: 'New Part name' }), 'R')
   await pick('Existing category', /^Resistors/)
   await press('Add mapped parameter')
-  expect(onDirty).toHaveBeenCalledTimes(2)
   await press('Save')
   expect(submit).not.toHaveBeenCalled()
   expect(screen.getByText('Choose an observed template.')).toBeVisible()
@@ -138,9 +134,7 @@ test('a parameter is added with its template and mapping, or taken away', async 
     { templateId: id(903), mappingId: id(905), value: 'Carbon' },
   ])
 
-  onDirty.mockClear()
   await press('Remove parameter')
-  expect(onDirty).toHaveBeenCalledOnce()
   await press('Save')
   expect(submit.mock.lastCall![0]).toMatchObject({ parameters: [] })
 })

@@ -73,7 +73,7 @@ export const observedBatch: CaptureSnapshotDto = {
       visible_count: null,
       lot_id: a,
       suggested_lot_ids: [],
-      agent_session_id: null,
+      agent_session_id: ATTEMPT,
       supersedes_observation_id: null,
     },
   ],
@@ -193,7 +193,10 @@ export function mountFollowed(
     if (input.expected_revision !== current.revision) {
       throw new IntakeRequestError(412, 'revision_conflict')
     }
-    const reply = change((read) => applied(read, input.change))
+    const reply = change(
+      (read) => applied(read, input.change),
+      input.change.kind === 'lot' ? input.change.id : undefined,
+    )
     replies.set(key, { request: canonicalRecord(input), reply })
     return reply
   }
@@ -271,11 +274,32 @@ export function mountFollowed(
   }
 }
 
-/** A corrected reading as `intake-server/src/capture/evidence-observations.service.ts` saves it. */
+/**
+ * A lot's values as `applyEdit` in `intake-server/src/capture/capture.service.ts` saves them, and a
+ * corrected reading as `evidence-observations.service.ts` beside it does.
+ */
 export function applied(
   read: CaptureSnapshotDto,
   change: CaptureEditDto['change'],
 ): CaptureSnapshotDto {
+  if (change.kind === 'lot' && !change.context && !change.stock) {
+    const { label, quantity, location, part_subject_id: part } = change
+    return {
+      ...read,
+      lots: read.lots.map((lot) =>
+        lot.id === change.id
+          ? {
+              ...lot,
+              operator_edited: lot.origin === 'agent',
+              label: label ?? lot.label,
+              quantity: quantity ?? lot.quantity,
+              location: location ?? lot.location,
+              part_subject_id: part === undefined ? lot.part_subject_id : part,
+            }
+          : lot,
+      ),
+    }
+  }
   if (change.kind === 'observation') {
     return {
       ...read,

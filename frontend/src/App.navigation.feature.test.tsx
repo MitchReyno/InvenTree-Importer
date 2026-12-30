@@ -191,7 +191,6 @@ test('capture form reports input dirty synchronously and preserves exact draft a
   const props = {
     selected: lotId,
     frozen: false,
-    dirty: true,
     onDirty,
     edit,
   }
@@ -216,14 +215,18 @@ test('capture form reports input dirty synchronously and preserves exact draft a
   await pickOption(user, 'Location selection', 'Explicitly clear')
   await user.click(screen.getByRole('button', { name: 'Save human changes' }))
   await waitFor(() =>
-    expect(edit).toHaveBeenCalledWith({
-      kind: 'lot',
-      id: lotId,
-      label: 'My retained draft',
-      part_subject_id: partId,
-      quantity: { mode: 'unknown' },
-      location: { mode: 'clear' },
-    }),
+    expect(edit).toHaveBeenCalledWith(
+      {
+        kind: 'lot',
+        id: lotId,
+        label: 'My retained draft',
+        quantity: { mode: 'unknown' },
+        location: { mode: 'clear' },
+      },
+      undefined,
+      undefined,
+      expect.any(Function),
+    ),
   )
 })
 

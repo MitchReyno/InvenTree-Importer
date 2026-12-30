@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import styled from 'styled-components'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { space } from '#/theme/generated/tokens'
@@ -6,17 +6,20 @@ import { Button } from '#/components/ui'
 import { Input, Label } from '#/forms'
 import { useReportDirty } from '#/navigation/useReportDirty'
 import type { CaptureEdit } from '#/capture/types'
+import { useFieldEdit } from '#/capture/useFieldEdit'
 
 type Lot = CaptureSnapshotDto['lots'][number]
 
 /** The reason form for leaving a lot out of the batch; a lot already out is included again. */
 export function ExcludeForm({
+  batch,
   lot,
   disabled,
   edit,
   onDone,
   onDirtyChange,
 }: {
+  batch: Pick<CaptureSnapshotDto, 'lots'>
   lot: Lot
   disabled: boolean
   edit: CaptureEdit
@@ -26,7 +29,20 @@ export function ExcludeForm({
   const [reason, setReason] = useState('')
   const [saving, setSaving] = useState(false)
   const kept = reason.trim()
-  useReportDirty(reason !== '', onDirtyChange)
+  const draft = useFieldEdit({
+    batch,
+    read(from) {
+      const now = from.lots.find((item) => item.id === lot.id && !item.retired)
+      return now ? { exclusion: now.excluded?.reason ?? null } : null
+    },
+    entered: { exclusion: kept || null },
+    change: () => ({ kind: 'lot_exclusion', lot_id: lot.id, reason: kept }),
+  })
+  const { unsaved } = draft
+  useReportDirty(unsaved, onDirtyChange)
+  useEffect(() => {
+    onDirtyChange(unsaved)
+  }, [unsaved, onDirtyChange])
 
   return (
     <Form
@@ -36,9 +52,7 @@ export function ExcludeForm({
         setSaving(true)
         try {
           // The batch edit resolves false when the save was refused or not confirmed.
-          if ((await edit({ kind: 'lot_exclusion', lot_id: lot.id, reason: kept })) !== false) {
-            setReason('')
-            onDirtyChange(false)
+          if ((await draft.save(edit)) !== false) {
             onDone()
           }
         } finally {
@@ -53,14 +67,12 @@ export function ExcludeForm({
           maxLength={500}
           disabled={disabled || saving}
           onChange={(event) => {
-            const next = event.target.value.replace(/[\r\n]/g, ' ')
-            setReason(next)
-            onDirtyChange(next !== '')
+            setReason(event.target.value.replace(/[\r\n]/g, ' '))
           }}
         />
       </Label>
       <span>
-        <Button type="submit" size="sm" variant="primary" disabled={disabled || saving || !kept}>
+        <Button type="submit" size="sm" variant="primary" disabled={disabled || saving || !unsaved}>
           Exclude this lot
         </Button>{' '}
         <Button size="sm" variant="ghost" disabled={saving} onClick={onDone}>

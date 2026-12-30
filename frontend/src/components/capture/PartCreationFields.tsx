@@ -20,7 +20,6 @@ interface Props {
   /** Set by the enclosing form, whose fieldset doesn't reach the pickers. */
   disabled: boolean
   observe: CaptureObserve
-  onDirty: () => void
 }
 
 /** The batch's observed records that `include` accepts, as picker choices. */
@@ -43,14 +42,7 @@ function drafted(batch: Snapshot, kind: string): PickerChoice[] {
     }))
 }
 
-export function PartCreationFields({
-  batch,
-  control,
-  register,
-  disabled,
-  observe,
-  onDirty,
-}: Props) {
+export function PartCreationFields({ batch, control, register, disabled, observe }: Props) {
   const parameters = useFieldArray({ control, name: 'parameters' })
   return (
     <Field>
@@ -76,10 +68,7 @@ export function PartCreationFields({
             required
             invalid={Boolean(fieldState.error)}
             inputRef={field.ref}
-            onChange={(value) => {
-              field.onChange(value)
-              onDirty()
-            }}
+            onChange={field.onChange}
           />
         )}
       />
@@ -105,10 +94,7 @@ export function PartCreationFields({
                 required
                 invalid={Boolean(fieldState.error)}
                 inputRef={field.ref}
-                onChange={(value) => {
-                  field.onChange(value)
-                  onDirty()
-                }}
+                onChange={field.onChange}
               />
             )}
           />
@@ -132,10 +118,7 @@ export function PartCreationFields({
                 required
                 invalid={Boolean(fieldState.error)}
                 inputRef={field.ref}
-                onChange={(value) => {
-                  field.onChange(value)
-                  onDirty()
-                }}
+                onChange={field.onChange}
               />
             )}
           />
@@ -143,23 +126,14 @@ export function PartCreationFields({
             Parameter value
             <Input required maxLength={256} {...register(`parameters.${index}.value`)} />
           </Label>
-          <Button
-            type="button"
-            onClick={() => {
-              parameters.remove(index)
-              onDirty()
-            }}
-          >
+          <Button type="button" onClick={() => parameters.remove(index)}>
             Remove parameter
           </Button>
         </Field>
       ))}
       <Button
         type="button"
-        onClick={() => {
-          parameters.append({ templateId: '', mappingId: '', value: '' })
-          onDirty()
-        }}
+        onClick={() => parameters.append({ templateId: '', mappingId: '', value: '' })}
       >
         Add mapped parameter
       </Button>
@@ -181,10 +155,7 @@ export function PartCreationFields({
             ]}
             value={field.value}
             disabled={disabled}
-            onChange={(value) => {
-              field.onChange(value)
-              onDirty()
-            }}
+            onChange={field.onChange}
           />
         )}
       />
@@ -213,10 +184,7 @@ export function PartCreationFields({
             ]}
             value={field.value}
             disabled={disabled}
-            onChange={(value) => {
-              field.onChange(value)
-              onDirty()
-            }}
+            onChange={field.onChange}
           />
         )}
       />

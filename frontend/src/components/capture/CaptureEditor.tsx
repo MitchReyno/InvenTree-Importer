@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { Small, Button, SegmentedControl } from '#/components/ui'
 import { ChoicePicker, Fieldset, Form, Input, Label, TextArea } from '#/forms'
 import { Controller, useForm } from 'react-hook-form'
@@ -5,6 +6,7 @@ import type { Snapshot } from '#/capture/types'
 import {
   captureEditorDefaults,
   captureEditorChange,
+  captureEditorFields,
   type CaptureEditorValues,
 } from '#/capture/editor-model'
 import { CaptureContextFields } from './CaptureContextFields'
@@ -14,13 +16,14 @@ import { QuantityField } from './QuantityField'
 import { AssignedLocationField } from './AssignedLocationField'
 import { ReferenceField } from './ReferenceField'
 import type { CaptureEdit } from '#/capture/types'
+import { useFieldEdit } from '#/capture/useFieldEdit'
+import { useReportDirty } from '#/navigation/useReportDirty'
 import { useBatchCommands } from '#/context'
 
 type EditorProps = {
   batch: Snapshot
   selected: string
   frozen: boolean
-  dirty: boolean
   onDirty: (value: boolean) => void
   edit: CaptureEdit
 }
@@ -30,7 +33,7 @@ const PART_ACTIONS = [
   { id: 'create', label: 'Create a Part' },
 ]
 
-export function CaptureEditor({ batch, selected, frozen, dirty, onDirty, edit }: EditorProps) {
+export function CaptureEditor({ batch, selected, frozen, onDirty, edit }: EditorProps) {
   const { observe } = useBatchCommands()
   const lot = batch.lots.find((l) => l.id === selected)
   const part = batch.parts.find((p) => p.id === selected)
@@ -47,12 +50,30 @@ export function CaptureEditor({ batch, selected, frozen, dirty, onDirty, edit }:
   // The fieldset disables native inputs; the pickers take it as a prop.
   const locked = frozen || formState.isSubmitting
 
-  function saveChanges(values: CaptureEditorValues) {
-    return edit(captureEditorChange(batch, selected, values))
-  }
+  const adding = selected.startsWith('add_')
+  const values = watch()
+  const draft = useFieldEdit({
+    batch,
+    read(from) {
+      const there =
+        adding ||
+        from.lots.some((item) => item.id === selected && !item.retired) ||
+        from.parts.some((item) => item.id === selected)
+      return there
+        ? captureEditorFields(from, selected, captureEditorDefaults(from, selected))
+        : null
+    },
+    entered: captureEditorFields(batch, selected, values),
+    change: (on, names) => captureEditorChange(on, selected, values, names),
+  })
+  const dirty = draft.unsaved
+  useReportDirty(dirty, onDirty)
+  useEffect(() => {
+    onDirty(dirty)
+  }, [dirty, onDirty])
 
   return (
-    <Form onChange={() => onDirty(true)} onSubmit={handleSubmit(saveChanges)}>
+    <Form onSubmit={handleSubmit(() => draft.save(edit))}>
       <Fieldset disabled={locked}>
         <Label>
           {labelCaption}
@@ -73,10 +94,7 @@ export function CaptureEditor({ batch, selected, frozen, dirty, onDirty, edit }:
                 ]}
                 value={field.value}
                 disabled={locked}
-                onChange={(value) => {
-                  field.onChange(value)
-                  onDirty(true)
-                }}
+                onChange={field.onChange}
               />
             )}
           />
@@ -101,10 +119,7 @@ export function CaptureEditor({ batch, selected, frozen, dirty, onDirty, edit }:
                   defaults={false}
                   batch={batch}
                   disabled={locked}
-                  onChange={(value) => {
-                    field.onChange(value)
-                    onDirty(true)
-                  }}
+                  onChange={field.onChange}
                   observe={observe}
                 />
               )}
@@ -123,10 +138,7 @@ export function CaptureEditor({ batch, selected, frozen, dirty, onDirty, edit }:
                   batch={batch}
                   disabled={locked}
                   observe={observe}
-                  onChange={(value) => {
-                    field.onChange(value)
-                    onDirty(true)
-                  }}
+                  onChange={field.onChange}
                 />
               )}
             />
@@ -143,10 +155,7 @@ export function CaptureEditor({ batch, selected, frozen, dirty, onDirty, edit }:
                 value={field.value.mode === 'unset' ? undefined : field.value}
                 batch={batch}
                 disabled={locked}
-                onChange={(value) => {
-                  field.onChange(value)
-                  onDirty(true)
-                }}
+                onChange={field.onChange}
               />
             )}
           />
@@ -163,13 +172,7 @@ export function CaptureEditor({ batch, selected, frozen, dirty, onDirty, edit }:
                   options={PART_ACTIONS}
                   value={field.value}
                   disabled={locked}
-                  onChange={(id) => {
-                    const next = id === 'create' ? 'create' : 'reuse'
-                    if (next !== field.value) {
-                      field.onChange(next)
-                      onDirty(true)
-                    }
-                  }}
+                  onChange={(id) => field.onChange(id === 'create' ? 'create' : 'reuse')}
                 />
               </Label>
             )}
@@ -182,7 +185,6 @@ export function CaptureEditor({ batch, selected, frozen, dirty, onDirty, edit }:
             register={register}
             disabled={locked}
             observe={observe}
-            onDirty={() => onDirty(true)}
           />
         )}
         {part && watch('partMode') === 'reuse' && (
@@ -197,10 +199,7 @@ export function CaptureEditor({ batch, selected, frozen, dirty, onDirty, edit }:
                 defaults
                 batch={batch}
                 disabled={locked}
-                onChange={(value) => {
-                  field.onChange(value)
-                  onDirty(true)
-                }}
+                onChange={field.onChange}
                 observe={observe}
               />
             )}
@@ -212,10 +211,10 @@ export function CaptureEditor({ batch, selected, frozen, dirty, onDirty, edit }:
             <TextArea maxLength={8192} {...register('text')} />
           </Label>
         )}
-        <Button type="submit" disabled={frozen || (!dirty && !selected.startsWith('add_'))}>
+        <Button type="submit" disabled={frozen || (!dirty && !adding)}>
           Save human changes
         </Button>
-        {!dirty && !frozen && !selected.startsWith('add_') && (
+        {!dirty && !frozen && !adding && (
           <Small>Saved values are unchanged. Edit a field to save a new revision.</Small>
         )}
       </Fieldset>

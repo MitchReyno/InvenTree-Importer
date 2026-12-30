@@ -63,6 +63,8 @@ interface Props {
   operatorReview?: OperatorReviewDto
   /** The operator review for this revision is still being read: a wait, not an unavailable review. */
   operatorReviewPending?: boolean
+  /** Its latest read failed or can't be made. */
+  operatorReviewFailed?: boolean
   onDirtyChange?: DirtyReport
   /** Drawn from restored snapshots before Capture's read lands; nothing can be changed. */
   displayOnly?: boolean
@@ -142,6 +144,7 @@ export function ManualWorkspace({
   navigate,
   operatorReview,
   operatorReviewPending = false,
+  operatorReviewFailed = false,
   onDirtyChange,
   displayOnly = false,
 }: Props) {
@@ -279,6 +282,7 @@ export function ManualWorkspace({
   }
 
   const stale = workspace ? workspace.revision !== batch.revision : true
+  const superseded = workspace !== undefined && BigInt(workspace.revision) > BigInt(batch.revision)
 
   async function perform(label: string, work: () => Promise<void>) {
     setIssueGroups(null)
@@ -490,6 +494,7 @@ export function ManualWorkspace({
         workspace={workspace}
         operatorReview={operatorReview}
         operatorReviewPending={operatorReviewPending}
+        operatorReviewFailed={operatorReviewFailed}
         media={mediaQuery.data}
         mediaUnavailable={mediaFresh.phase === 'failed'}
         mediaLoading={media !== undefined && mediaQuery.isPending}
@@ -502,6 +507,7 @@ export function ManualWorkspace({
         maxSelected={MAX_SELECTED_LOTS}
         busy={disabled}
         stale={stale}
+        superseded={superseded}
         toggle={toggle}
         review={review}
         reviewLots={reviewLots}

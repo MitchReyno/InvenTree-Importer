@@ -8,10 +8,12 @@ export type Replaced = Record<string, unknown>
 
 const GONE = 'What you edited is no longer in the batch. Discard your changes to see what is.'
 
-const same = (left: unknown, right: unknown) => hashKey([left ?? null]) === hashKey([right ?? null])
+/** Whether two values are saved the same, whatever order their keys are in. */
+export const same = (left: unknown, right: unknown) =>
+  hashKey([left ?? null]) === hashKey([right ?? null])
 
 /** An observation still in use: one replaced or removed takes no correction. */
-export function activeObservation(batch: Snapshot, id: string) {
+export function activeObservation(batch: Pick<Snapshot, 'evidence_observations'>, id: string) {
   return batch.evidence_observations.find((item) => item.id === id && item.status === 'active')
 }
 

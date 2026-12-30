@@ -41,7 +41,7 @@ const batch = {
 describe('captureEditorChange', () => {
   it('keeps a Part’s description, which the editor does not show, when it saves the spec', () => {
     const values = { ...captureEditorDefaults(batch, partId), label: 'Resistor, carbon' }
-    const change = captureEditorChange(batch, partId, values)
+    const change = captureEditorChange(batch, partId, values, ['label', 'choice'])
 
     expect(change).toMatchObject({
       kind: 'part',
@@ -67,11 +67,11 @@ describe('captureEditorChange', () => {
     } as unknown as CaptureSnapshotDto
     const values = captureEditorDefaults(supplied, partId)
 
-    expect(captureEditorChange(supplied, partId, values)).toMatchObject({
+    expect(captureEditorChange(supplied, partId, values, ['choice'])).toMatchObject({
       choice: { spec: { supplier: { company, sku: 'RB-1' } } },
     })
     expect(() =>
-      captureEditorChange({ ...supplied, reference_drafts: [] }, partId, values),
+      captureEditorChange({ ...supplied, reference_drafts: [] }, partId, values, ['choice']),
     ).toThrow(/was retired/)
   })
 })

@@ -15,6 +15,7 @@ function renderForm(edit = vi.fn(async () => true)) {
   const onDone = vi.fn()
   const view = render(
     <ExcludeForm
+      batch={{ lots: [lot] }}
       lot={lot}
       disabled={false}
       edit={edit}
@@ -44,7 +45,12 @@ test('a confirmed exclusion sends the trimmed reason, clears the draft and finis
   const user = userEvent.setup()
   await user.type(input, '  Damaged  ')
   await user.click(screen.getByRole('button', { name: 'Exclude this lot' }))
-  expect(edit).toHaveBeenCalledWith({ kind: 'lot_exclusion', lot_id: lot.id, reason: 'Damaged' })
+  expect(edit).toHaveBeenCalledWith(
+    { kind: 'lot_exclusion', lot_id: lot.id, reason: 'Damaged' },
+    undefined,
+    undefined,
+    expect.any(Function),
+  )
   expect(onDone).toHaveBeenCalledOnce()
   expect(onDirtyChange).toHaveBeenLastCalledWith(false)
 })
