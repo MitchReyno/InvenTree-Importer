@@ -1135,6 +1135,7 @@ export async function lockCaptureForEdit(
     fail('revision_conflict', 412)
   }
   const subjects = await lockCaptureSubjectHeads(client, batchId)
+  // TODO(#1663): a batch whose Capture can't be read can't be archived either.
   const initialSnapshot = await snapshot(client, config, batchId)
   let phase: 'locked' | 'applied' | 'published' = 'locked'
   const publicationId = randomUUID()
