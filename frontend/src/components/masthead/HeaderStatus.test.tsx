@@ -770,6 +770,22 @@ test('counts from a newer header read win over older attention counts, so a fini
   expect(document.querySelectorAll('[data-animated="true"]')).toHaveLength(0)
 })
 
+test('a newer read that couldn’t count the open batch shows no older counts', async () => {
+  const api = client()
+  vi.mocked(api.work).mockResolvedValue({ ...work(), work: [], work_truncated: true })
+  render(
+    <ServerStateProvider scope={fixtureScope} client={createServerQueryClient()}>
+      {/* The batch screen's attention read starts first, so it is the older read. */}
+      <BatchReads attention={attention} />
+      <HeaderStatus client={api} batchId={batchId} />
+    </ServerStateProvider>,
+  )
+
+  const trigger = await screen.findByRole('button', { name: 'Workflow activity' })
+  await waitFor(() => expect(trigger).toHaveAccessibleDescription(/^Status incomplete/))
+  expect(trigger).not.toHaveTextContent('Images')
+})
+
 test('a failed refresh keeps the last stages shown, still, beside the unavailable notice', async () => {
   const user = userEvent.setup()
   const api = client()

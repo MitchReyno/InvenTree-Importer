@@ -1,5 +1,5 @@
 import { DATASHEET_COMMENT } from '#/inventory/datasheet.ts'
-import { canonical } from '@invimport/contracts/json'
+import { canonical, DecodeError } from '@invimport/contracts/json'
 import { isEffectsPlan } from '#/execution/effects/effects-plan.ts'
 import type { Pool, PoolClient } from 'pg'
 import type { EffectsPlan } from '#/execution/effects/effects-plan.ts'
@@ -40,7 +40,7 @@ export async function priorTransferComment(
     return DATASHEET_COMMENT
   }
   if (operation?.kind !== 'part_attachment') {
-    throw new Error('part_transfer_history_invalid')
+    throw new DecodeError('part_transfer_history_invalid')
   }
   const original = await transferRunPlan(client, prior)
   const uploaded = original.partAttachments.find(
@@ -53,11 +53,11 @@ export async function priorTransferComment(
 async function transferRunPlan(client: Pool | PoolClient, row: { runId: string }) {
   const [approved] = await selectRunPlan(client, row.runId)
   if (!approved) {
-    throw new Error('part_transfer_history_missing')
+    throw new DecodeError('part_transfer_history_missing')
   }
   const original = decodeExecutablePlan(approved.bytes, approved.digest)
   if (!isEffectsPlan(original)) {
-    throw new Error('part_transfer_history_invalid')
+    throw new DecodeError('part_transfer_history_invalid')
   }
   return original
 }
@@ -144,7 +144,7 @@ function confirmedTransfer(
     original.targetId !== plan.targetId ||
     original.originalSourceKey !== plan.originalSourceKey
   ) {
-    throw new Error('part_transfer_history_invalid')
+    throw new DecodeError('part_transfer_history_invalid')
   }
   const retained = indexedTransfers(original).find(
     (item) => item.operationKey === row.operationKey,
@@ -158,7 +158,7 @@ function confirmedTransfer(
     retained.version.blobDigest !== transfer.version.blobDigest ||
     retained.artifactKey !== row.artifactKey
   ) {
-    throw new Error('part_transfer_history_invalid')
+    throw new DecodeError('part_transfer_history_invalid')
   }
   if (retained.destinationKey !== transfer.destinationKey) {
     const created = states.find((state) => state.operationKey === retained.partOperationKey)
@@ -210,7 +210,7 @@ export async function retainPartTransfers(
     }
     // Reservation holds the target row lock while checking and indexing this upload.
     if (await priorPartTransfer(client, plan, transfer, claims)) {
-      throw new Error('part_transfer_history_changed')
+      throw new DecodeError('part_transfer_history_changed')
     }
     const uploads = await claims.uploads(plan, transfer.version.blobDigest)
     const follows = uploads.get(
@@ -231,7 +231,7 @@ export async function requirePriorPartTransfer(
 ) {
   const prior = await priorPartTransfer(client, plan, transfer)
   if (!prior || canonical(prior) !== canonical(transfer.prior)) {
-    throw new Error('part_transfer_history_changed')
+    throw new DecodeError('part_transfer_history_changed')
   }
 }
 
@@ -253,7 +253,7 @@ export async function requirePartTransfers(
       row.operationKey !== operationKey ||
       row.artifactKey !== transfer.artifactKey
     ) {
-      throw new Error('part_transfer_authority_missing')
+      throw new DecodeError('part_transfer_authority_missing')
     }
   }
 }

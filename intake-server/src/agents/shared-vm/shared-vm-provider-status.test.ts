@@ -59,7 +59,6 @@ describe('shared-vm-provider-status', () => {
     const versionId = await store.create(async (home) => writeFile(join(home, 'auth.json'), '{}'), {
       checked: 'provider',
       modelCount: null,
-      contentHash: randomUUID(),
     })
     await store.setDefault(versionId)
     return versionId

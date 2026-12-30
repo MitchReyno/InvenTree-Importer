@@ -13,8 +13,10 @@ import { processingActivity, processingSnapshot } from './read.service.ts'
 import { prepareMediaTransaction } from '#/media/transaction.ts'
 import { fieldQuestionsRead } from './field-questions.service.ts'
 import { operatorFlags } from './flags/lot-flags.service.ts'
+import { unreadableBatches } from './unreadable-batches.ts'
 
 export function processingService(pool: Pool, config: ProcessingConfig, lockCapture: LockCapture) {
+  const unreadable = unreadableBatches()
   return {
     start: (batchId: string, key: string, input: ProcessingStartDto) =>
       startProcessing(pool, config, batchId, key, input),
@@ -54,7 +56,7 @@ export function processingService(pool: Pool, config: ProcessingConfig, lockCapt
     async activity() {
       return readTransaction(pool, async (client) => {
         await prepareMediaTransaction(client)
-        return processingActivity(client, config)
+        return processingActivity(client, config, unreadable)
       })
     },
   }

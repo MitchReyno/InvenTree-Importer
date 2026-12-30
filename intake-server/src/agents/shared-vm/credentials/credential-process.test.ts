@@ -28,18 +28,14 @@ describe('credential-process', () => {
       const root = await mkdtemp(join(tmpdir(), 'cp-'))
       testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
       const where = {
-        claudeStore: join(root, 'store'),
         claudeVersions: join(root, 'claude-versions'),
         codexVersions: join(root, 'codex-versions'),
-        codexThreads: join(root, 'codex-threads'),
-        codexState: join(root, 'codex'),
         pairDirectory: join(root, 'bench-guest'),
         statusSocket: join(root, 's', 's.sock'),
         commandSocket: join(root, 'c', 'c.sock'),
         catalogSocket: join(root, 'm', 'm.sock'),
         readyFile: join(root, 's', 'ready'),
       }
-      await mkdir(where.claudeStore)
       const directory =
         provider === 'codex'
           ? join(where.codexVersions, 'signin')
