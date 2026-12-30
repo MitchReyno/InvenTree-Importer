@@ -109,6 +109,20 @@ test('a path parameter that is not an ID is published as what its route takes', 
     '/api/v1/batches/{batchId}/processing/images/{proposalId}/crops/{index}/{size}',
   )
   assert.deepEqual(imageCrop.index, { type: 'integer', minimum: 1, maximum: 10 })
+  const fieldFigure = await publishedPathParameters(
+    '/api/v1/batches/{batchId}/processing/proposals/{proposalId}/figures/{field}/{index}/{size}',
+  )
+  assert.deepEqual(fieldFigure.field, {
+    anyOf: ['mpn', 'manufacturer', 'quantity', 'packaging', 'date_code', 'condition'].map(
+      (value) => ({ const: value, type: 'string' }),
+    ),
+  })
+  const holdings = await publishedPathParameters(
+    '/api/v1/batches/{id}/records/existing/parts/{part_pk}',
+  )
+  const pk = new RegExp((holdings.part_pk as { pattern: string }).pattern)
+  assert.match('9007199254740993', pk)
+  assert.notMatch('0', pk)
 })
 
 test('a path parameter the generator does not know is refused', () => {

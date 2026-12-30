@@ -43,15 +43,28 @@ const UNPUBLISHED: Readonly<Record<string, string>> = {
 }
 
 /**
- * Queries a handler parses itself, so its route declares no schema to compare: the names it reads.
- * A new one belongs in the route's own `querystring` schema instead.
+ * What a handler reads for itself, so its route declares no schema to compare: each name, with `?`
+ * when it may be left out. A new query belongs in the route's own `querystring` schema instead.
  */
 const HAND_PARSED_QUERIES: Readonly<Record<string, readonly string[]>> = {
-  'GET /api/v1/agent-sessions': Object.keys(schemas.AgentSessionQuery.properties),
-  'GET /api/v1/agent-sessions/{attemptId}/failures/{failureId}': ['job_id'],
-  'GET /api/v1/batches/{batchId}/media/observations/{resourceId}/crop': ['rev', 'size'],
-  'GET /api/v1/batches/{batchId}/media/previews/{resourceId}': ['size'],
+  'GET /api/v1/agent-sessions': Object.keys(schemas.AgentSessionQuery.properties).map(
+    (name) => `${name}?`,
+  ),
+  'GET /api/v1/agent-sessions/{attemptId}/failures/{failureId}': ['job_id?'],
+  'GET /api/v1/batches/{batchId}/media/observations/{resourceId}/crop': ['rev?', 'size?'],
+  'GET /api/v1/batches/{batchId}/media/previews/{resourceId}': ['size?'],
   'GET /api/v1/batches/{batchId}/media/removal-impact': ['evidence_ids'],
+}
+const HAND_PARSED_HEADERS: Readonly<Record<string, readonly string[]>> = {
+  'POST /api/v1/batches/{batchId}/media/originals': [
+    'x-intake-media-label',
+    'x-intake-media-revision',
+  ],
+}
+
+/** Bodies a route streams, so it declares no schema: the media type it takes. */
+const RAW_BODIES: Readonly<Record<string, string>> = {
+  'POST /api/v1/batches/{batchId}/media/originals': 'application/octet-stream',
 }
 
 /** What `main.ts` registers that adds no route. */
@@ -135,7 +148,14 @@ async function servedRoutes(): Promise<Map<string, RouteOptions>> {
   return routes
 }
 
-/** The document's operations, each with its path's parameters and its own. */
+/** An operation's parameters: its own, and each of its path's that it does not declare again. */
+function effectiveParameters(shared: Parameter[], own: Parameter[] = []): Parameter[] {
+  const replaced = (parameter: Parameter) =>
+    own.some(({ name, in: place }) => name === parameter.name && place === parameter.in)
+  return [...shared.filter((parameter) => !replaced(parameter)), ...own]
+}
+
+/** The document's operations, each with every parameter that applies to it. */
 async function publishedOperations(): Promise<
   Map<string, Operation & { parameters: Parameter[] }>
 > {
@@ -147,7 +167,7 @@ async function publishedOperations(): Promise<
         ([method, operation]) =>
           [
             `${method.toUpperCase()} ${path}`,
-            { ...operation, parameters: [...shared, ...(operation.parameters ?? [])] },
+            { ...operation, parameters: effectiveParameters(shared, operation.parameters) },
           ] as const,
       ),
     ),
@@ -156,14 +176,21 @@ async function publishedOperations(): Promise<
 
 const REFERENCE = '#/components/schemas/'
 
-/** The registered contract a published body names, as its own schema; undefined when it has none. */
-function publishedContract(content: Content | undefined): unknown {
-  const reference = content?.['application/json']?.schema.$ref
-  if (typeof reference !== 'string') {
-    return undefined
-  }
-  return schemas[reference.slice(REFERENCE.length) as keyof typeof schemas]
+/** Each media type a body is published in, with the registered contract it names, or null. */
+function publishedContent(content: Content = {}): [string, unknown][] {
+  return Object.entries(content).map(([mediaType, { schema }]) => {
+    const reference = schema.$ref
+    const contract =
+      typeof reference === 'string'
+        ? schemas[reference.slice(REFERENCE.length) as keyof typeof schemas]
+        : null
+    return [mediaType, contract]
+  })
 }
+
+/** What a route's declared body or response schema is as published content. */
+const declaredContent = (schema: unknown): [string, unknown][] =>
+  schema === undefined ? [] : [['application/json', schema]]
 
 const sameSchema = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right)
 
@@ -203,26 +230,35 @@ function differences(key: string, route: RouteOptions, operation: Operation): st
     }
   }
 
-  if (!schema.querystring) {
-    const names = parameters.filter(({ in: place }) => place === 'query').map(({ name }) => name)
-    if (!sameSchema(names.toSorted(), (HAND_PARSED_QUERIES[key] ?? []).toSorted())) {
-      found.push(`${key}: publishes the query ${names.join(', ') || '(none)'}, with no schema`)
+  for (const [place, read] of [
+    ['query', schema.querystring ? undefined : (HAND_PARSED_QUERIES[key] ?? [])],
+    ['header', HAND_PARSED_HEADERS[key] ?? []],
+  ] as const) {
+    const names = parameters
+      .filter((parameter) => parameter.in === place)
+      .map(({ name, required }) => (required ? name : `${name}?`))
+    if (read && !sameSchema(names.toSorted(), read.toSorted())) {
+      found.push(`${key}: publishes ${place} ${names.join(', ') || '(none)'}, but reads others`)
     }
   }
 
-  if (!sameSchema(schema.body, publishedContract(operation.requestBody?.content))) {
+  const rawBody = RAW_BODIES[key]
+  const body = rawBody ? [[rawBody, null]] : declaredContent(schema.body)
+  if (!sameSchema(body, publishedContent(operation.requestBody?.content))) {
     found.push(`${key}: takes another body`)
   }
 
-  if (!operation['x-intake-browser-resource']) {
-    const succeeds = (status: string) => status.startsWith('2')
-    const served = Object.entries(schema.response ?? {}).filter(([status]) => succeeds(status))
-    const published = Object.entries(operation.responses)
-      .filter(([status]) => succeeds(status))
-      .map(([status, { content }]) => [status, publishedContract(content)])
-    if (!sameSchema(served, published)) {
-      found.push(`${key}: answers with another status or body`)
-    }
+  const succeeds = ([status]: [string, unknown]) => status.startsWith('2')
+  const answers = Object.entries(schema.response ?? {})
+    .filter(succeeds)
+    .map(([status, response]) => [status, declaredContent(response)])
+  const published = Object.entries(operation.responses)
+    .filter(succeeds)
+    .map(([status, { content }]) => [status, publishedContent(content)])
+  // A browser resource sends bytes, so its route declares no response.
+  const expected = operation['x-intake-browser-resource'] ? [] : published
+  if (!sameSchema(answers, expected)) {
+    found.push(`${key}: answers with another status or body`)
   }
   return found
 }
