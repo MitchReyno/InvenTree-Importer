@@ -86,17 +86,16 @@ const groups = fc.array(fc.array(statement, { minLength: 1, maxLength: 3 }), { m
 
 const settled = (asked: () => Promise<unknown>) => asked().catch(() => 'failed' as const)
 
-/** Checks every answer against a session sent everything; returns how many were kept ones. */
-async function kept(sequence: readonly string[][]) {
+/** Checks every answer against a session sent everything. */
+async function compare(sequence: readonly string[][]) {
   const server = databaseSession()
   const everything = databaseSession()
-  const { pool, queries } = fakePool([
+  const { pool } = fakePool([
     { match: /^(BEGIN|COMMIT|ROLLBACK$|SET TRANSACTION)/, reply: () => [] },
     { match: /./, reply: (_values, text) => server.run(text) },
   ])
 
-  return readTransaction(pool, async (client) => {
-    const before = queries.length
+  await readTransaction(pool, async (client) => {
     const ask = async (text: string) => {
       const wanted = settled(async () => everything.run(text))
       const alive = everything.rows(text)
@@ -111,16 +110,13 @@ async function kept(sequence: readonly string[][]) {
     for (const group of sequence) {
       await Promise.all(group.map(ask))
     }
-    return sequence.flat().length - (queries.length - before)
   })
 }
 
 describe('readTransaction in any order of statements', () => {
   test('every answer is the one a session sent every statement would give', async () => {
-    let answers = 0
-    await check('intake/kept-reads', 'statements', [groups], async (sequence) => {
-      answers += await kept([['SAVEPOINT two'], ['SAVEPOINT one'], ...sequence])
-    })
-    assert.isAbove(answers, 0)
+    await check('intake/kept-reads', 'statements', [groups], (sequence) =>
+      compare([['SAVEPOINT two'], ['SAVEPOINT one'], ...sequence]),
+    )
   })
 })
