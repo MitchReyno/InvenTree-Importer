@@ -188,7 +188,7 @@ A stage's bar SHALL animate only while work is under way on that stage now: an a
 
 ### Requirement: The summary names what needs attention
 
-Inside a batch, the masthead's workflow summary SHALL name that batch's step that failed or waits for the operator, with a count, such as "Research failed · 1" or "Examine waiting for you · 2", failures first. When the work list is truncated, it SHALL name those steps without counts. It SHALL NOT claim that all work is done, and SHALL NOT use internal terms such as "Retained work".
+Inside a batch, the masthead's workflow summary SHALL name that batch's step that failed or waits for the operator, with a count, such as "Research failed · 1" or "Examine waiting for you · 2", failures first. A count taken from the work list SHALL be left out when the list is truncated. The open batch's own counts aren't, so those stay. It SHALL NOT claim that all work is done, and SHALL NOT use internal terms such as "Retained work".
 
 #### Scenario: A failed step
 
@@ -216,13 +216,19 @@ Inside a batch, the summary SHALL say the batch name with "no agents working" on
 
 - **GIVEN** a stale read, a failed read, or a fresh read whose work list is truncated with no failed or waiting step visible
 - **WHEN** the masthead summary renders
-- **THEN** it says "Updating…" for the stale read, "Status unavailable" for the failed one and "Status incomplete" for the truncated one, never "no agents working". A fresh truncated read that shows a failed or waiting step names it without a count instead.
+- **THEN** it says "Updating…" for the stale read, "Status unavailable" for the failed one and "Status incomplete" for the truncated one, never "no agents working". A fresh truncated read that shows a failed or waiting step names it instead.
 
 #### Scenario: A truncated work list
 
-- **GIVEN** the open batch with failed Research jobs, and a work list cut at its limit
+- **GIVEN** the open batch with failed Research jobs, its own counts not read, and a work list cut at its limit
 - **WHEN** the masthead summary renders
 - **THEN** it reads "Research failed" without a count, and doesn't say "no agents working".
+
+#### Scenario: A truncated work list beside the batch's own counts
+
+- **GIVEN** the open batch with one failed Research job in its own counts, and a work list cut at its limit
+- **WHEN** the masthead summary renders
+- **THEN** it reads "Research failed · 1".
 
 #### Scenario: A cancelled session still holding a lane
 
@@ -336,6 +342,22 @@ The Batches page's count of questions for a batch, and Continue's, SHALL cover e
 - **GIVEN** a batch whose every lot is approved and whose last round completed, with a field question left open
 - **WHEN** the Batches page is opened
 - **THEN** the batch says "Complete".
+
+### Requirement: The Batches page marks a batch it can't read
+
+A batch whose saved records can't be read SHALL stay on the Batches page, marked "Can't be read", with its title, last activity and link but no counts. It SHALL NOT keep the page from listing the others. A database error SHALL still fail the whole read.
+
+#### Scenario: One unreadable batch
+
+- **GIVEN** two batches, one with a stored record that no longer decodes
+- **WHEN** the Batches page is opened
+- **THEN** that batch says "Can't be read" and keeps its link, and the other shows its counts.
+
+#### Scenario: The database fails
+
+- **GIVEN** a database error while one batch is read
+- **WHEN** the Batches page is opened
+- **THEN** the page says its summaries could not be loaded, and marks no batch as unreadable.
 
 ### Requirement: Outside a batch the summary claims no idle state
 

@@ -10,11 +10,11 @@ import type { InboxBatch } from './batchState'
 const step = { jobs: 0, ready: 0, running: 0 }
 
 function show(
-  workflow?: Partial<InboxWorkflowDto>,
+  workflow?: Partial<InboxWorkflowDto> | null,
   row: Partial<InboxBatch> = {},
   pending = false,
 ) {
-  const full: InboxWorkflowDto | undefined = workflow && {
+  const full: InboxWorkflowDto | null | undefined = workflow && {
     lots: 2,
     ready: 0,
     needs_review: 2,
@@ -91,4 +91,12 @@ test('without counts the row says only when it changed', () => {
   expect(state).toBe('')
   expect(meta).not.toContain('lot')
   expect(document.getElementById(`${H.batch}-state`)!.childElementCount).toBe(0)
+})
+
+test('a batch that can’t be read says so, even while the list refreshes, and still opens', () => {
+  const { meta, state } = show(null, {}, true)
+  expect(state).toBe('×Can’t be read')
+  expect(meta).not.toContain('lot')
+  expect(screen.getByRole('img', { name: 'Preview unavailable' })).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'Bench bag' })).toBeInTheDocument()
 })

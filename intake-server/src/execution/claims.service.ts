@@ -1,5 +1,5 @@
 import type { Pool, PoolClient } from 'pg'
-import { canonical } from '@invimport/contracts/json'
+import { canonical, DecodeError } from '@invimport/contracts/json'
 import { decodeExecutablePlan, type ExecutablePlan } from './media-plan.ts'
 import { isEffectsPlan } from './effects/effects-plan.ts'
 import { supportedStates, type SupportedState } from './effects/effects-state.service.ts'
@@ -86,7 +86,7 @@ function inOrder<Row extends ClaimRow>(rows: readonly Row[]) {
     next = rows.find((row) => row.replacesRunId === runId)
   }
   if (ordered.length !== rows.length) {
-    throw new Error('claim_history_invalid')
+    throw new DecodeError('claim_history_invalid')
   }
   return ordered
 }
@@ -144,7 +144,7 @@ export function claimsReader(client: Pool | PoolClient) {
     }
     const state = run.states.find((item) => item.operationKey === row.operationKey)
     if (!state) {
-      throw new Error('claim_history_invalid')
+      throw new DecodeError('claim_history_invalid')
     }
     const released = neverMade(state)
     // A claim is followed only once released, and its run may since be recovering another step.
@@ -160,7 +160,7 @@ export function claimsReader(client: Pool | PoolClient) {
     }
     const last = claims.at(-1)!
     if (claims.some((claim) => claim.live && claim !== last)) {
-      throw new Error('claim_history_invalid')
+      throw new DecodeError('claim_history_invalid')
     }
     return { claims, live: last.live ? last : null, last }
   }

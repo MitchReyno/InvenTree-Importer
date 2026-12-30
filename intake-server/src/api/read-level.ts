@@ -141,7 +141,14 @@ const RULED_OUT_BY_DELETION = 15
 /** The read level that added a category's place to a brief's vocabulary, gated by holder as above. */
 const VOCABULARY_PATH_LEVEL = 17
 
+/**
+ * The read level that lists a batch whose saved records can't be read. An older build can't read one
+ * without its workflow, so it isn't told of it.
+ */
+const UNREADABLE_BATCH_LEVEL = 24
+
 const LATEST = Math.max(
+  UNREADABLE_BATCH_LEVEL,
   RELIED_VALUES_LEVEL,
   VOCABULARY_PATH_LEVEL,
   ...Object.values(FIELD_LEVEL),
@@ -208,6 +215,9 @@ function isPlain(value: object) {
 function readsItem(item: unknown, level: number) {
   if (item === null || typeof item !== 'object') {
     return true
+  }
+  if ('workflow' in item && item.workflow === null && level < UNREADABLE_BATCH_LEVEL) {
+    return false
   }
   const recipe = 'recipe' in item ? (item.recipe as { version?: unknown } | null) : null
   const version = recipe?.version
