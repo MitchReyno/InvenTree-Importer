@@ -1,6 +1,7 @@
 import type { Pool } from 'pg'
 import type { BatchAttentionDto } from '@invimport/contracts'
 import { readTransaction } from '#/db/read-transaction.ts'
+import { prepareMediaTransaction } from '#/media/transaction.ts'
 import { operatorReview } from '#/operator-review/projection.service.ts'
 import type { recordsReader } from '#/records/reader.service.ts'
 import { manualWorkspace } from '#/review/manual.service.ts'
@@ -19,6 +20,8 @@ export function attentionReader(
 ) {
   return (batchId: string): Promise<BatchAttentionDto> =>
     readTransaction(pool, async (client) => {
+      // Before the first read: later projections are given answers read under this search path.
+      await prepareMediaTransaction(client)
       const review = await operatorReview(client, manualConfig, batchId)
       const manual = await manualWorkspace(client, manualConfig, batchId)
       const { records, processing, fieldQuestions, flags, match, matchWork, stageWork } =
