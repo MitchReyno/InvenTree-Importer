@@ -2,6 +2,7 @@ import type { PoolClient } from 'pg'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import type { FieldQuestionMemory } from '#/processing/field-question-memory.ts'
 import { workOutFieldQuestions, type MatchedBatch } from '#/processing/open-questions.service.ts'
+import type { UnreadableBatches } from '#/processing/unreadable-batches.ts'
 
 /**
  * How many other batches one header read works questions out for only to learn whether they ask.
@@ -17,7 +18,7 @@ export interface DoubtfulBatch {
 
 /**
  * The first `wanted` of these batches with an open field question, and those this read had no
- * room to work out. A doubtful value may no longer be asked about, so only its count decides.
+ * room to work out or couldn't read. A doubtful value may no longer be asked about, so only its count decides.
  */
 export async function fieldQuestionBatches(
   client: PoolClient,
@@ -26,6 +27,7 @@ export async function fieldQuestionBatches(
   wanted: number,
   readBatch: (id: string) => Promise<MatchedBatch>,
   memory: FieldQuestionMemory,
+  unreadable: UnreadableBatches,
 ) {
   const asking: string[] = []
   const unchecked: string[] = []
@@ -38,8 +40,13 @@ export async function fieldQuestionBatches(
     let count = known?.count
     if ((!known || known.due) && checks < MAX_FIELD_QUESTION_CHECKS) {
       checks += 1
-      // TODO(#1461): a batch whose records can't be read fails the header for every batch.
-      count = await workOutFieldQuestions(client, config, await readBatch(id), memory)
+      count = await unreadable.readable(id, 'field questions', async () =>
+        workOutFieldQuestions(client, config, await readBatch(id), memory),
+      )
+      if (count === undefined) {
+        // Remembered, so that batches no read can work out don't use up every read's checks.
+        memory.record(id, head, undefined)
+      }
     }
     if (count === undefined) {
       unchecked.push(id)

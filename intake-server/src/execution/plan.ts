@@ -1,6 +1,6 @@
 import { Id, PositivePk, Quantity } from '@invimport/contracts'
 import { canonical, strictJson } from '@invimport/contracts/json'
-import { sha256, verifyBytes } from '#/db/authority.ts'
+import { decodeStored, sha256, verifyBytes } from '#/digest.ts'
 
 export const EXECUTOR_BUILD = 'bench-stock/1'
 export const CAPABILITY = 'owned-fake-stock/1'
@@ -72,6 +72,10 @@ export function stockBytes(operation: StockOperation): Buffer {
 }
 
 export function decodePlan(bytes: Buffer, digest: Buffer): StockPlan {
+  return decodeStored(() => stockPlan(bytes, digest))
+}
+
+function stockPlan(bytes: Buffer, digest: Buffer): StockPlan {
   verifyBytes(bytes, digest)
   const value = strictJson(new TextDecoder('utf-8', { fatal: true }).decode(bytes))
   record(value, [

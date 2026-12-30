@@ -1,5 +1,5 @@
 import { effectsCapable } from '#/execution/effects/effects-plan.ts'
-import { canonical } from '@invimport/contracts/json'
+import { canonical, DecodeError } from '@invimport/contracts/json'
 import { sha256 } from '#/db/authority.ts'
 import { canonicalMedia } from '#/media/encoding.service.ts'
 import type { MediaInputVersion, MediaInputs } from '#/media/inputs.service.ts'
@@ -21,10 +21,10 @@ export function evidenceVersion(
   const originalId = version.recipe?.source_version_id ?? version.versionId
   const original = versions.find((candidate) => candidate.versionId === originalId)
   if (!original || original.kind !== 'original') {
-    throw new Error('media_original_authority_missing')
+    throw new DecodeError('media_original_authority_missing')
   }
   if (!['image/jpeg', 'image/png', 'application/pdf'].includes(version.mediaType)) {
-    throw new Error('unsupported_media_evidence_type')
+    throw new DecodeError('unsupported_media_evidence_type')
   }
   return {
     versionId: version.versionId,
@@ -48,7 +48,7 @@ export function retainedEvidence(
     for (const version of inputs.versions) {
       const existing = allVersions.get(version.versionId)
       if (existing && canonicalMedia(existing) !== canonicalMedia(version)) {
-        throw new Error('conflicting_media_version_authority')
+        throw new DecodeError('conflicting_media_version_authority')
       }
       allVersions.set(version.versionId, version)
     }
