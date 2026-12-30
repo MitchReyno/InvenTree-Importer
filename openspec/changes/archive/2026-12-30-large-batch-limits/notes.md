@@ -55,6 +55,8 @@ None.
 
 - **2026-12-30T19:03+11:00, review round 7 (`227ac62e4`, the merged head):** nothing met the bar. Three findings about shared test fixtures are [#1683](https://github.com/MitchReyno/InvenTree-Importer/issues/1683).
 
+- **2026-12-30T19:40+11:00, archive review round 1 (`704ce3bf0`), Introduced:** two synced requirements said more than the code does. A selection moves on only with an edit sent at its own revision, and a retried edit shows a later one only if that one changed something else. Both are corrected here and in the main spec.
+
 ## Open items
 
 - [#1672](https://github.com/MitchReyno/InvenTree-Importer/issues/1672) (Low, Pre-existing): one lot over the media limit stops Start, and the work its answers queue, for every lot sent with it. Both callers reserved the lots' media together before this change.

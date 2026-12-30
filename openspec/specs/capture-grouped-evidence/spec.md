@@ -206,13 +206,13 @@ A media edit SHALL be saved however large the batch's media snapshot is, so an e
 
 #### Scenario: Retry an edit after another was saved
 
-- **GIVEN** a saved edit whose answer was lost, and a later edit to the same batch
+- **GIVEN** a saved edit whose answer was lost, and a later edit to another file of the batch
 - **WHEN** the first request is sent again unchanged
 - **THEN** nothing is saved again, and the answer shows both edits
 
 ### Requirement: A file selection stays at its own edit's revision
 
-A selection of files kept on screen across a retried delete or restore SHALL stay at the revision that edit made, so it never takes in a change made by someone else.
+A selection of files kept on screen across a retried delete or restore SHALL move to the revision that edit made only if the edit was sent at the selection's own revision, and SHALL otherwise keep its own, so it never takes in a change made by someone else.
 
 #### Scenario: Delete a selection made before another change
 
