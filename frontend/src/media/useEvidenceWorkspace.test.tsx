@@ -158,3 +158,112 @@ test('a selection never takes in a change made between a delete and its retry', 
   expect(result.current.selected).toEqual([back])
   expect(vi.mocked(media.edit).mock.calls[2][1]).toMatchObject({ expected_revision: '5' })
 })
+
+/** Holds the next media read open until the returned function answers it. */
+function heldRead(media: MediaClient) {
+  let answer: (value: MediaSnapshotDto) => void = () => undefined
+
+  vi.mocked(media.snapshot).mockReturnValueOnce(
+    new Promise<MediaSnapshotDto>((resolve) => (answer = resolve)),
+  )
+  return (value: MediaSnapshotDto) => answer(value)
+}
+
+test('files the batch no longer has leave the selection', async () => {
+  const media = client()
+  vi.mocked(media.edit).mockRejectedValueOnce(new Error('lost'))
+  const { evidence, ...rest } = withoutFront('6')
+  const empty: MediaSnapshotDto = {
+    ...rest,
+    evidence: [],
+    removed: [
+      ...rest.removed!,
+      {
+        ...rest.removed![0],
+        id: back,
+        label: 'Back marking',
+        removed_revision: '6',
+        position: 1,
+        removed_versions: evidence[0].versions.map(({ id, kind, media_type }) => ({
+          id,
+          kind,
+          media_type,
+        })),
+      },
+    ],
+  }
+  expect(() => validate('MediaSnapshot', empty)).not.toThrow()
+  vi.mocked(media.edit).mockResolvedValueOnce(empty)
+  const { result } = await mount(media)
+  act(() => result.current.select([front, back]))
+  await act(async () => {
+    await result.current.send({ kind: 'remove', evidence_ids: [front] })
+  })
+  vi.mocked(media.snapshot).mockResolvedValue(empty)
+  await act(async () => {
+    await result.current.retry()
+  })
+
+  expect(result.current.selected).toEqual([])
+  expect(result.current.selectedRevision()).toBeNull()
+})
+
+test('files selected while a saved move is read again stay selected', async () => {
+  const media = client()
+  const { result } = await mount(media)
+  act(() => result.current.select([front]))
+  const answer = heldRead(media)
+  let moved: Promise<unknown> = Promise.resolve()
+  await act(async () => {
+    moved = result.current.move([front], group)
+    await vi.waitFor(() => expect(media.snapshot).toHaveBeenCalledTimes(2))
+  })
+  expect(result.current.selected).toEqual([])
+  act(() => result.current.select([back]))
+  await act(async () => {
+    answer(snapshot('5'))
+    await moved
+  })
+
+  expect(result.current.selected).toEqual([back])
+  expect(result.current.selectedRevision()).toBe('5')
+})
+
+test('a reload does not count for files selected while it ran', async () => {
+  const media = client()
+  const { result } = await mount(media)
+  act(() => result.current.select([front]))
+  const answer = heldRead(media)
+  let reloaded: Promise<unknown> = Promise.resolve()
+  await act(async () => {
+    reloaded = result.current.reconcile()
+    await vi.waitFor(() => expect(media.snapshot).toHaveBeenCalledTimes(2))
+  })
+  act(() => result.current.select([back]))
+  await act(async () => {
+    answer(snapshot('6'))
+    await reloaded
+  })
+  expect(result.current.snapshot?.revision).toBe('6')
+  expect(result.current.selectedRevision()).toBe('4')
+
+  vi.mocked(media.snapshot).mockResolvedValue(snapshot('6'))
+  await act(async () => {
+    await result.current.reconcile()
+  })
+  expect(result.current.selectedRevision()).toBe('6')
+})
+
+test('moving a file that is not selected is sent at the revision on screen', async () => {
+  const media = client()
+  const { result } = await mount(media)
+  act(() => result.current.select([front], '3'))
+  await act(async () => {
+    await result.current.move([back], group)
+  })
+
+  expect(vi.mocked(media.edit).mock.calls[0][1]).toMatchObject({
+    expected_revision: '4',
+    change: { evidence_ids: [back] },
+  })
+})

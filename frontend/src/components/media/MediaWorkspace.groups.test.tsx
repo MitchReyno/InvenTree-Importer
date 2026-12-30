@@ -1068,6 +1068,49 @@ test('confirms a move with a toast whose Undo moves the files back', async () =>
   )
 })
 
+/** The batch once the front label is in Packet B. */
+function frontInB(revision: string): MediaSnapshotDto {
+  return {
+    ...initial,
+    revision,
+    evidence: initial.evidence.map((item) =>
+      item.id === front ? { ...item, group_id: groupB } : item,
+    ),
+  }
+}
+
+test('Undo is sent at the revision its move made, so it is refused after a later change', async () => {
+  const user = userEvent.setup()
+  const client = mediaClient()
+  vi.mocked(client.edit).mockImplementationOnce(async () => {
+    // Someone else changes the batch before the page reads it again.
+    vi.mocked(client.snapshot).mockResolvedValue(frontInB('3'))
+    return frontInB('2')
+  })
+  vi.mocked(client.edit).mockRejectedValueOnce(new IntakeRequestError(412, 'revision_conflict'))
+  renderMoves(client)
+  await moveFrontToB(user)
+  await user.click(await screen.findByRole('button', { name: 'Undo' }))
+
+  await waitFor(() => expect(client.edit).toHaveBeenCalledTimes(2))
+  expect(vi.mocked(client.edit).mock.calls[1][1]).toMatchObject({ expected_revision: '2' })
+  expect(await screen.findByRole('checkbox', { name: 'Select Front label' })).toBeChecked()
+  expect(screen.getByRole('alert')).toBeVisible()
+})
+
+test('Undo of a move waits while files are selected, so it cannot replace them', async () => {
+  const user = userEvent.setup()
+  const client = mediaClient()
+  vi.mocked(client.edit).mockResolvedValueOnce(frontInB('2'))
+  vi.mocked(client.snapshot).mockResolvedValueOnce(initial).mockResolvedValue(frontInB('2'))
+  renderMoves(client)
+  await moveFrontToB(user)
+  await screen.findByRole('button', { name: 'Undo' })
+  await user.click(screen.getByRole('checkbox', { name: 'Select Back marking' }))
+  expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
+  expect(screen.getByRole('checkbox', { name: 'Select Back marking' })).toBeChecked()
+})
+
 test('a move confirmed while a viewer is open keeps its Undo out of reach until the viewer closes', async () => {
   const user = userEvent.setup()
   const client = mediaClient()

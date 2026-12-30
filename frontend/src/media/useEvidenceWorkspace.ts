@@ -24,6 +24,20 @@ export type MediaCommandOutcome = 'saved' | 'unconfirmed' | 'not_sent'
 
 type MediaChange = MediaEditDto['change']
 
+/**
+ * The files selected and the revision the operator saw them at. `choice` is new each time the
+ * operator changes the files, so a reload that ends later can tell if it is still this one.
+ */
+interface Selection {
+  ids: string[]
+  revision: string
+  choice: symbol
+}
+
+function sameFiles(left: string[], right: string[]) {
+  return left.length === right.length && left.every((id) => right.includes(id))
+}
+
 export function useEvidenceWorkspace(
   batchId: string,
   client: MediaClient,
@@ -71,34 +85,57 @@ export function useEvidenceWorkspace(
   // The editor waiting on the retained request, closed once it is confirmed.
   const onRetainedConfirmed = useRef<(() => void) | null>(null)
   const [error, setError] = useState('')
+  // Written by `hold` alone: the selection for handlers, and its files for rendering.
+  const selection = useRef<Selection | null>(null)
   const [selected, setSelected] = useState<string[]>([])
-  const selectionRevision = useRef<string | null>(null)
-  // The request behind the retained intent, so its exact retry can update the selection as the
-  // first send would have.
-  const retainedInput = useRef<MediaEditDto | null>(null)
+  // Behind the retained intent, so its exact retry settles the selection as the first send would.
+  const retained = useRef<MediaEditDto | null>(null)
   const command = useRetainedCommand((input: MediaEditDto, requestKey: string) =>
     client.edit(batchId, input, requestKey),
   )
   const readFailed = mediaRead.phase === 'failed'
   const unavailable = readFailed || !query.isFetchedAfterMount || !verifiedOnce
   // The sources live in a ref, so whether any draft is dirty is what reruns the adoption below.
-  const { dirty: anyDraft, hasOtherSources } = drafts
+  const { dirty: anyDraft, forSource, hasOtherSources } = drafts
+
+  /** Selects those of the files that are in the batch, or nothing when none is. */
+  const hold = useCallback(
+    (next: Selection | null) => {
+      const present = new Set(accepted.current?.evidence.map((item) => item.id))
+      const ids = next?.ids.filter((id) => present.has(id)) ?? []
+      selection.current = next && ids.length ? { ...next, ids } : null
+      setSelected(ids)
+      forSource('selection')(ids.length > 0)
+    },
+    [forSource],
+  )
+
+  /** Shows a snapshot, unless a newer one is shown. Files it no longer has leave the selection. */
+  const adopt = useCallback(
+    (value: MediaSnapshotDto) => {
+      if (accepted.current && BigInt(value.revision) < BigInt(accepted.current.revision)) {
+        return false
+      }
+      accepted.current = value
+      setSnapshot(value)
+      if (selection.current) {
+        hold(selection.current)
+      }
+      return true
+    },
+    [hold],
+  )
 
   useEffect(() => {
-    const behindReceipt =
-      accepted.current &&
-      query.data &&
-      BigInt(query.data.revision) < BigInt(accepted.current.revision)
-    if (!unavailable && query.data && !behindReceipt && !hasOtherSources('crop')) {
-      accepted.current = query.data
-      setSnapshot(query.data)
+    if (!unavailable && query.data && !hasOtherSources('crop')) {
+      adopt(query.data)
     }
-  }, [query.data, unavailable, anyDraft, hasOtherSources])
+  }, [query.data, unavailable, anyDraft, hasOtherSources, adopt])
 
   function accept(value: MediaSnapshotDto) {
-    accepted.current = value
-    setSnapshot(value)
-    cache.setQueryData(key, value)
+    if (adopt(value)) {
+      cache.setQueryData(key, value)
+    }
   }
 
   /** Reads media again, waiting through a live update's cancel for the read that replaced it. */
@@ -107,37 +144,38 @@ export function useEvidenceWorkspace(
   }
 
   /**
-   * A remove or restore leaves the membership the operator selected as it was, apart from the
-   * files removed. When it was sent at the selection's own revision, the selection carries on at
-   * the one the change made; otherwise it keeps its revision, so it never takes in another change.
-   * The answer's own revision can be later: a retry is answered with the batch as it is by then.
+   * A confirmed move clears the selection, which is what it moved: nothing can be selected while it
+   * is sent or unconfirmed. After any other change the selection carries on at the revision that
+   * change made if it was sent at the selection's own, and otherwise keeps its own, so it never
+   * takes in another change. The answer's revision can be later: a retry is answered with the batch
+   * as it is by then.
    */
-  function rebaseSelection(input: MediaEditDto | null) {
-    const change = input?.change
-    if (change?.kind !== 'remove' && change?.kind !== 'restore') {
+  function settleSelection({ change, expected_revision: sentAt }: MediaEditDto) {
+    const held = selection.current
+    if (!held || change.kind === 'move_many') {
+      hold(null)
       return
     }
     const removed = change.kind === 'remove' ? change.evidence_ids : []
-    const kept = selected.filter((id) => !removed.includes(id))
-    setSelected(kept)
-    if (!kept.length) {
-      selectionRevision.current = null
-    } else if (input?.expected_revision === selectionRevision.current) {
-      selectionRevision.current = revisionAfter(input.expected_revision)
-    }
-    drafts.forSource('selection')(kept.length > 0)
+    hold({
+      ...held,
+      ids: held.ids.filter((id) => !removed.includes(id)),
+      revision: sentAt === held.revision ? revisionAfter(sentAt) : held.revision,
+    })
   }
 
   async function confirmed(value: MediaSnapshotDto | null, input: MediaEditDto | null) {
     drafts.forSource('command')(command.hasPendingIntent())
     if (!command.hasPendingIntent()) {
-      retainedInput.current = null
+      retained.current = null
     }
     if (!value) {
       return false
     }
     accept(value)
-    rebaseSelection(input)
+    if (input) {
+      settleSelection(input)
+    }
     const close = onRetainedConfirmed.current
     onRetainedConfirmed.current = null
     close?.()
@@ -176,7 +214,7 @@ export function useEvidenceWorkspace(
     setError('')
     drafts.forSource('command')(true)
     onRetainedConfirmed.current = onConfirmed ?? null
-    retainedInput.current = input
+    retained.current = input
     const saved = await confirmed(await command.submit(input), input)
     if (saved) {
       return 'saved'
@@ -193,21 +231,21 @@ export function useEvidenceWorkspace(
     return (await send(change, revision, onConfirmed, options)) === 'saved'
   }
 
+  /** The revision a command on these files acts on: the selection's if they are the selection. */
+  function revisionFor(ids: string[]) {
+    const held = selection.current
+    return held && sameFiles(held.ids, ids) ? held.revision : snapshot?.revision
+  }
+
   function select(ids: string[], revision = snapshot?.revision) {
-    if (!selected.length) {
-      selectionRevision.current = revision ?? null
-    }
-    setSelected(ids)
-    drafts.forSource('selection')(ids.length > 0)
-    if (!ids.length) {
-      selectionRevision.current = null
-    }
+    const at = selection.current?.revision ?? revision
+    hold(at ? { ids, revision: at, choice: Symbol('selection') } : null)
   }
 
   async function move(
     ids: string[],
     groupId: string | null,
-    revision = selectionRevision.current ?? snapshot?.revision,
+    revision = revisionFor(ids),
     options: MediaCommandOptions = {},
   ) {
     const current = accepted.current
@@ -215,22 +253,17 @@ export function useEvidenceWorkspace(
       setError('Select at most 200 evidence items for one atomic move.')
       return 'unconfirmed' as const
     }
-    if (!current || !ids.length) {
+    if (!current || !ids.length || !revision) {
       return 'unconfirmed' as const
     }
     if (ids.every((id) => current.evidence.find((item) => item.id === id)?.group_id === groupId)) {
       return 'unchanged' as const
     }
-    select(ids, revision ?? undefined)
-    const saved = await edit(
-      { kind: 'move_many', evidence_ids: ids, group_id: groupId },
-      revision ?? undefined,
-      undefined,
-      options,
-    )
-    if (saved) {
-      select([])
-    }
+    const held = selection.current
+    const choice = held && sameFiles(held.ids, ids) ? held.choice : Symbol('selection')
+    hold({ ids, revision, choice })
+    const change = { kind: 'move_many' as const, evidence_ids: ids, group_id: groupId }
+    const saved = await edit(change, revision, undefined, options)
     return saved ? ('saved' as const) : ('unconfirmed' as const)
   }
 
@@ -238,13 +271,14 @@ export function useEvidenceWorkspace(
     if (command.hasPendingIntent()) {
       return
     }
+    const reloading = selection.current?.choice
     try {
-      const value = await fresh()
-      accept(value)
-      const retained = selected.filter((id) => value.evidence.some((item) => item.id === id))
-      setSelected(retained)
-      selectionRevision.current = value.revision
-      drafts.forSource('selection')(retained.length > 0)
+      accept(await fresh())
+      const held = selection.current
+      // Files chosen while it ran were chosen before the operator saw what it read.
+      if (held && held.choice === reloading && accepted.current) {
+        hold({ ...held, revision: accepted.current.revision })
+      }
       setError('')
     } catch {
       setError('Could not reload current membership. Selection and revision are preserved.')
@@ -283,7 +317,8 @@ export function useEvidenceWorkspace(
     current: () => accepted.current,
     selected,
     /** The revision the selection was made on, which every command on it is sent against. */
-    selectedRevision: () => selectionRevision.current,
+    selectedRevision: () => selection.current?.revision ?? null,
+    revisionFor,
     select,
     move,
     reconcile,
@@ -291,19 +326,13 @@ export function useEvidenceWorkspace(
     refresh,
     accept,
     retry: async () => {
-      const input = retainedInput.current
-      const change = input?.change
-      const saved = await confirmed(await command.retry(), input)
-      // A retried move confirms the selection it moved; a remove or restore rebased it above.
-      if (saved && change?.kind !== 'remove' && change?.kind !== 'restore') {
-        select([])
-      }
-      return Boolean(saved)
+      const input = retained.current
+      return confirmed(await command.retry(), input)
     },
     discard: () => {
       if (!command.busy) {
         command.discard()
-        retainedInput.current = null
+        retained.current = null
         onRetainedConfirmed.current = null
         drafts.forSource('command')(false)
       }

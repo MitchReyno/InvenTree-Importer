@@ -15,6 +15,7 @@ import { ChoicePicker } from '#/forms'
 import { derivationText, unfinishedDerivations } from '#/media/page-extract'
 import type { MediaClient } from '#/media/types'
 import { useEvidenceWorkspace } from '#/media/useEvidenceWorkspace'
+import { revisionAfter } from '#/operator/revision-after'
 import { uploadProgress, useUploadQueue, type UploadItem } from '#/media/useUploadQueue'
 import { uploadRefusal } from '#/media/upload-gate'
 import { usePastedFiles } from '#/browser/usePastedFiles'
@@ -70,7 +71,14 @@ function plural(count: number, word: string) {
 
 /** What Undo on the confirmation toast sends back. */
 type ToastUndo =
-  { kind: 'move'; ids: string[]; groupId: string | null } | { kind: 'restore'; ids: string[] }
+  | {
+      kind: 'move'
+      ids: string[]
+      groupId: string | null
+      /** The one the move made, so Undo is refused if anything has changed since. */
+      revision: string
+    }
+  | { kind: 'restore'; ids: string[] }
 
 type Confirmation = {
   /** Each confirmed change gets its own toast, even when its message repeats. */
@@ -339,7 +347,6 @@ export function MediaWorkspace({
   const restoreReason = waitReason('Restore')
   const restoreDisabled = restoreReason !== null || command.busy
 
-  // TODO(#1678): files deleted elsewhere can stay selected, and Delete then does nothing.
   const selectedItems = (snapshot?.evidence ?? []).filter((item) =>
     state.selected.includes(item.id),
   )
@@ -390,7 +397,8 @@ export function MediaWorkspace({
       return null
     }
     if (snapshot && snapshot.revision !== pending.revision) {
-      return pending.selection ? SELECTION_CHANGED : EVIDENCE_CHANGED
+      // With nothing left selected there is no selection to reload.
+      return pending.selection && state.selected.length ? SELECTION_CHANGED : EVIDENCE_CHANGED
     }
     return waitReason('Delete')
   }
@@ -426,7 +434,7 @@ export function MediaWorkspace({
   async function undoFromToast(undo: ToastUndo) {
     setToast(null)
     if (undo.kind === 'move') {
-      await state.move(undo.ids, undo.groupId)
+      await state.move(undo.ids, undo.groupId, undo.revision)
       return
     }
     const saved = await restore(undo.ids)
@@ -451,12 +459,16 @@ export function MediaWorkspace({
       ? (snapshot?.groups.find((group) => group.id === groupId)?.label ?? 'a group')
       : 'Ungrouped'
     const [origin] = origins
+    const revision = state.revisionFor(ids)
     const confirmation: Confirmation = {
       id: crypto.randomUUID(),
       message: `Moved ${plural(ids.length, 'file')} to ${name}`,
-      undo: origins.size === 1 ? { kind: 'move', ids, groupId: origin ?? null } : undefined,
+      undo:
+        origins.size === 1 && revision
+          ? { kind: 'move', ids, groupId: origin ?? null, revision: revisionAfter(revision) }
+          : undefined,
     }
-    const result = await state.move(ids, groupId)
+    const result = await state.move(ids, groupId, revision)
     if (result === 'saved') {
       setToast(confirmation)
     } else if (result === 'unconfirmed' && command.hasPendingIntent()) {
@@ -776,7 +788,10 @@ export function MediaWorkspace({
           message={toast.message}
           action={
             // Undo waits for other drafts, as any move does, so it cannot discard them.
-            toast.undo && !(frozen || drafts.hasOtherSources('selection', 'drag'))
+            toast.undo &&
+            !(frozen || drafts.hasOtherSources('selection', 'drag')) &&
+            // A move takes the selection's place; a restore leaves it.
+            !(toast.undo.kind === 'move' && state.selected.length)
               ? { label: 'Undo', onClick: () => void undoFromToast(toast.undo!) }
               : undefined
           }

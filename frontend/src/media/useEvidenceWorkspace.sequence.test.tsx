@@ -1,0 +1,481 @@
+import { act, renderHook, waitFor } from '@testing-library/react'
+import type { ReactNode } from 'react'
+import { expect, test, vi } from 'vitest'
+import { validate, type MediaEditDto, type MediaSnapshotDto } from '@invimport/contracts'
+import { IntakeRequestError } from '@invimport/contracts/client'
+import { check, fc } from '@invimport/test-kit/sequence'
+import { ServerStateProvider } from '#/components/query/ServerStateProvider'
+import { revisionAfter } from '#/operator/revision-after'
+import { fixtureScope } from '#/test/render'
+import type { MediaClient } from './types'
+import { useEvidenceWorkspace } from './useEvidenceWorkspace'
+
+const batchId = '10000000-0000-4000-8000-000000000001'
+const GROUPS = [8, 9].map((n) => `80000000-0000-4000-8000-00000000000${n}`)
+// The first four are in the batch at the start; uploads add the others.
+const FILES = [1, 2, 3, 4, 5, 6].map((n) => `60000000-0000-4000-8000-00000000000${n}`)
+const STARTING = 4
+
+type Change = MediaEditDto['change']
+type Loss = 'none' | 'answer' | 'request'
+/** Where a command or read waits while something else happens. */
+type Gate = 'request' | 'answer' | 'read' | 'read-answer'
+
+function versions(id: string): MediaSnapshotDto['evidence'][number]['versions'] {
+  return [
+    {
+      id: id.replace('0000', '1111'),
+      evidence_id: id,
+      kind: 'original',
+      digest: '0'.repeat(64),
+      byte_size: '100',
+      media_type: 'image/jpeg',
+      state: 'queued',
+      decoder_build: null,
+      recipe: null,
+      pages: [],
+    },
+  ]
+}
+
+interface Request {
+  body: string
+  /** The revision the operator was acting on, by the test's own account. */
+  base: bigint
+  made?: bigint
+}
+
+/** The media routes, as `intake-server/src/media` runs them. */
+function mediaServer() {
+  let revision = 4n
+  const files = new Map<string, string | null>(FILES.slice(0, STARTING).map((id) => [id, null]))
+  const removed = new Map<string, bigint>()
+  const requests = new Map<string, Request>()
+  // Revisions made by anything the operator's screen hasn't confirmed as their own edit.
+  const foreign: bigint[] = []
+  const problems: string[] = []
+  let loss: Loss = 'none'
+  let base = 0n
+  let gate: { at: Gate; reached: boolean; open: Promise<void>; release: () => void } | null = null
+
+  /** Waits here once when the step asked for something to happen at this point. */
+  async function pass(at: Gate) {
+    if (gate?.at === at && !gate.reached) {
+      gate.reached = true
+      await gate.open
+    }
+  }
+
+  // `projectMediaSnapshot`: removed files leave the evidence and are listed apart.
+  function snapshot(): MediaSnapshotDto {
+    const all = [...files.keys()]
+    const gone = all.filter((id) => removed.has(id))
+    const value: MediaSnapshotDto = {
+      batch_id: batchId,
+      revision: revision.toString(),
+      groups: GROUPS.map((id, index) => ({ id, label: `Packet ${index}` })),
+      evidence: all
+        .filter((id) => !removed.has(id))
+        .map((id) => ({
+          id,
+          label: `Photo ${id.slice(-1)}`,
+          group_id: files.get(id)!,
+          linked_subject_ids: [],
+          versions: versions(id),
+        })),
+      ...(gone.length
+        ? {
+            removed: gone.map((id) => ({
+              id,
+              label: `Photo ${id.slice(-1)}`,
+              preview_id: null,
+              removed_revision: removed.get(id)!.toString(),
+              removed_at: '2026-11-04T00:00:00Z',
+              position: all.indexOf(id),
+              removed_versions: versions(id).map(({ id: version, kind, media_type }) => ({
+                id: version,
+                kind,
+                media_type,
+              })),
+            })),
+          }
+        : {}),
+      attachments: [],
+      derivations: [],
+    }
+    validate('MediaSnapshot', value)
+    return value
+  }
+
+  /** Each edit moves the batch on by one revision (`editMedia` in `edit.service.ts`). */
+  function apply(change: Change) {
+    revision += 1n
+    if (change.kind === 'remove') {
+      change.evidence_ids.forEach((id) => removed.set(id, revision))
+    } else if (change.kind === 'restore') {
+      change.evidence_ids.forEach((id) => removed.delete(id))
+    } else if (change.kind === 'move_many') {
+      change.evidence_ids.forEach((id) => files.set(id, change.group_id))
+    }
+  }
+
+  const client: MediaClient = {
+    snapshot: vi.fn(async () => {
+      await pass('read')
+      const value = snapshot()
+      await pass('read-answer')
+      return value
+    }),
+    removalImpact: vi.fn(),
+    upload: vi.fn(),
+    edit: vi.fn(async (_batch: string, input: MediaEditDto, key: string) => {
+      const body = JSON.stringify(input)
+      const request = requests.get(key) ?? { body, base }
+      requests.set(key, request)
+      if (request.body !== body) {
+        problems.push('a retry changed its request')
+      }
+      const lost = loss
+      loss = 'none'
+      await pass('request')
+      if (lost === 'request') {
+        throw new TypeError('network')
+      }
+      // A replay does no work and reads the batch as it is by then (`db/answered-by-read.ts`).
+      if (request.made === undefined) {
+        const changed = foreign.some((made) => made > request.base)
+        // `lockMediaBatch` refuses any revision but the current one.
+        if (input.expected_revision !== revision.toString()) {
+          if (!changed) {
+            problems.push(`refused with nothing changed: ${body}`)
+          }
+          throw new IntakeRequestError(412, 'revision_conflict')
+        }
+        if (changed) {
+          problems.push(`acted over another change: ${body}`)
+        }
+        apply(input.change)
+        request.made = revision
+      }
+      const value = snapshot()
+      await pass('answer')
+      if (lost === 'answer') {
+        throw new TypeError('network')
+      }
+      confirmed(key, input.change, request.made)
+      return value
+    }),
+  }
+
+  let confirmed: (key: string, change: Change, made: bigint) => void = () => undefined
+
+  return {
+    client,
+    problems,
+    onConfirmed: (run: typeof confirmed) => (confirmed = run),
+    /** An edit by someone else, when the server would take it. */
+    elsewhere(kind: 'remove' | 'restore' | 'move_many', file: number, group: number) {
+      const id = FILES[file]!
+      if (!files.has(id) || removed.has(id) !== (kind === 'restore')) {
+        return
+      }
+      apply(
+        kind === 'move_many'
+          ? { kind, evidence_ids: [id], group_id: [null, ...GROUPS][group]! }
+          : { kind, evidence_ids: [id] },
+      )
+      foreign.push(revision)
+    },
+    /** An upload adds a file and moves the batch on (`uploadMedia` in `media.service.ts`). */
+    upload() {
+      const id = FILES[files.size]
+      if (id) {
+        files.set(id, null)
+        revision += 1n
+        foreign.push(revision)
+      }
+      return id
+    },
+    /** The next command, the revision it acts on and what its first attempt loses. */
+    expect(on: bigint, next: Loss) {
+      base = on
+      loss = next
+    },
+    /** A discarded request that was applied is a change the operator never saw confirmed. */
+    disown(key: string) {
+      const made = requests.get(key)?.made
+      if (made !== undefined) {
+        foreign.push(made)
+      }
+    },
+    pauseAt(at: Gate) {
+      let release = () => {}
+
+      const open = new Promise<void>((resolve) => (release = resolve))
+      gate = { at, reached: false, open, release }
+    },
+    resume() {
+      gate?.release()
+      gate = null
+      loss = 'none'
+    },
+  }
+}
+
+const file = fc.nat({ max: FILES.length - 1 })
+const group = fc.nat({ max: GROUPS.length })
+const loss = fc.constantFrom<Loss>('none', 'none', 'answer', 'request')
+const select = fc.record({
+  kind: fc.constant('select' as const),
+  files: fc.subarray([0, 1, 2, 3, 4, 5]),
+})
+const elsewhere = fc.record({
+  kind: fc.constant('elsewhere' as const),
+  change: fc.constantFrom('remove' as const, 'restore' as const, 'move_many' as const),
+  file,
+  group,
+})
+const deleteOne = fc.record({ kind: fc.constant('delete-one' as const), file, loss })
+const plain = fc.record({
+  kind: fc.constantFrom('read' as const, 'reload' as const, 'reload' as const),
+})
+// While a command is being sent the operator can't act, though the page still polls.
+const during = fc.option(
+  fc.oneof(
+    fc.record({
+      at: fc.constantFrom<Gate>('request', 'answer'),
+      steps: fc.array(fc.oneof(elsewhere, fc.record({ kind: fc.constant('read' as const) })), {
+        minLength: 1,
+        maxLength: 2,
+      }),
+    }),
+    {
+      weight: 4,
+      arbitrary: fc.record({
+        at: fc.constantFrom<Gate>('read', 'read-answer'),
+        steps: fc.array(
+          fc.oneof(
+            { weight: 3, arbitrary: select },
+            { weight: 3, arbitrary: elsewhere },
+            deleteOne,
+            plain,
+          ),
+          { minLength: 1, maxLength: 2 },
+        ),
+      }),
+    },
+  ),
+  { nil: undefined, freq: 2 },
+)
+const step = fc.oneof(
+  select,
+  { weight: 2, arbitrary: deleteOne },
+  fc.record({ kind: fc.constant('delete-selected' as const), loss }),
+  { weight: 2, arbitrary: fc.record({ kind: fc.constant('move-selected' as const), group, loss }) },
+  fc.record({ kind: fc.constant('drag' as const), file, group, loss }),
+  { weight: 2, arbitrary: fc.record({ kind: fc.constant('undo' as const), loss }) },
+  { weight: 2, arbitrary: elsewhere },
+  { weight: 2, arbitrary: fc.record({ kind: fc.constant('retry' as const) }) },
+  fc.record({ kind: fc.constant('upload' as const), group }),
+  { weight: 2, arbitrary: plain },
+  fc.record({ kind: fc.constant('discard' as const) }),
+)
+type Step =
+  | (typeof step extends fc.Arbitrary<infer T> ? T : never)
+  | (typeof deleteOne extends fc.Arbitrary<infer T> ? T : never)
+// Each sequence starts with a selection and ends by acting on what is left of it.
+const events = fc
+  .tuple(select, fc.array(fc.record({ step, during }), { minLength: 3, maxLength: 10 }))
+  .map(([first, rest]) => [
+    { step: first, during: undefined },
+    ...rest,
+    { step: { kind: 'retry' as const }, during: undefined },
+    {
+      step: { kind: 'move-selected' as const, group: 1, loss: 'none' as const },
+      during: undefined,
+    },
+  ])
+
+function wrapper({ children }: { children: ReactNode }) {
+  return <ServerStateProvider scope={fixtureScope}>{children}</ServerStateProvider>
+}
+
+test('a selection or Undo acts only on the batch as the operator last saw it', async () => {
+  await check('frontend/evidence-selection', 'default', [events], async (steps) => {
+    const server = mediaServer()
+    const { result, unmount } = renderHook(
+      () => useEvidenceWorkspace(batchId, server.client, false, () => undefined),
+      { wrapper },
+    )
+    await waitFor(() => expect(result.current.snapshot?.revision).toBe('4'))
+
+    const now = () => result.current
+
+    // The operator's account: what they picked and still see, the revision they saw it on, and
+    // which choice it is.
+    let picked: string[] = []
+    let seen = 4n
+    let choice = 0
+    let shownAt = 4n
+    let undo: { ids: string[]; from: string | null; revision: string; made: bigint } | null = null
+    const moves = new Map<string, { choice: number; from: (string | null)[]; revision: string }>()
+    let sending: { choice: number; from: (string | null)[]; revision: string } | null = null
+
+    server.onConfirmed((key, change, made) => {
+      undo = null
+      if (change.kind === 'remove') {
+        picked = picked.filter((id) => !change.evidence_ids.includes(id))
+      } else if (change.kind === 'move_many') {
+        const move = moves.get(key) ?? sending!
+        picked = move.choice === choice ? [] : picked
+        if (new Set(move.from).size === 1) {
+          const { evidence_ids: ids } = change
+          undo = { ids, from: move.from[0]!, revision: revisionAfter(move.revision), made }
+        }
+      }
+    })
+
+    const lastKey = () => vi.mocked(server.client.edit).mock.lastCall![2]
+
+    const groupOf = (id: string) =>
+      now().snapshot!.evidence.find((item) => item.id === id)?.group_id
+
+    async function move(ids: string[], to: string | null, revision: string) {
+      const calls = vi.mocked(server.client.edit).mock.calls.length
+      sending = { choice, from: ids.map((id) => groupOf(id) ?? null), revision }
+      const mine = sending
+      const outcome = now().move(ids, to, revision)
+      if (vi.mocked(server.client.edit).mock.calls.length > calls) {
+        moves.set(lastKey(), mine)
+      }
+      await outcome
+    }
+
+    async function run(next: Step) {
+      const shown = now().snapshot!
+      const pending = now().command.hasPendingIntent()
+      if (next.kind === 'elsewhere') {
+        server.elsewhere(next.change, next.file, next.group)
+      } else if (next.kind === 'read') {
+        await now().refresh()
+      } else if (next.kind === 'retry') {
+        await now().retry()
+      } else if (next.kind === 'discard') {
+        if (pending) {
+          server.disown(lastKey())
+        }
+        now().discard()
+      } else if (pending) {
+        return
+      } else if (next.kind === 'reload' && picked.length) {
+        const reloading = choice
+        await now().reconcile()
+        if (choice === reloading) {
+          seen = BigInt(now().current()!.revision)
+        }
+      } else if (next.kind === 'select') {
+        const ids = next.files
+          .map((index) => FILES[index]!)
+          .filter((id) => shown.evidence.some((item) => item.id === id))
+        seen = picked.length ? seen : BigInt(shown.revision)
+        choice += 1
+        picked = ids
+        now().select(ids)
+      } else if (next.kind === 'delete-one') {
+        const id = FILES[next.file]!
+        if (shown.evidence.some((item) => item.id === id)) {
+          server.expect(BigInt(shown.revision), next.loss)
+          await now().send({ kind: 'remove', evidence_ids: [id] })
+        }
+      } else if (next.kind === 'delete-selected' && picked.length) {
+        server.expect(seen, next.loss)
+        const revision = now().selectedRevision()!
+        await now().send({ kind: 'remove', evidence_ids: now().selected }, revision)
+      } else if (next.kind === 'move-selected' && picked.length) {
+        server.expect(seen, next.loss)
+        const revision = now().revisionFor(now().selected)!
+        await move(now().selected, [null, ...GROUPS][next.group]!, revision)
+      } else if (next.kind === 'drag') {
+        // Dragging a selected file moves the selection; any other file is selected in its place.
+        const id = FILES[next.file]!
+        const to = [null, ...GROUPS][next.group]!
+        if (!shown.evidence.some((item) => item.id === id)) {
+          return
+        }
+        const ids = picked.includes(id) ? now().selected : [id]
+        if (!picked.includes(id) && groupOf(id) !== to) {
+          picked = ids
+          seen = BigInt(shown.revision)
+          choice += 1
+        }
+        server.expect(seen, next.loss)
+        await move(ids, to, now().revisionFor(ids)!)
+      } else if (next.kind === 'undo' && undo && !picked.length) {
+        const { ids, from, revision, made } = undo
+        undo = null
+        if (!ids.every((id) => groupOf(id) === from)) {
+          picked = ids
+          seen = made
+          choice += 1
+        }
+        server.expect(made, next.loss)
+        await move(ids, from, revision)
+      } else if (next.kind === 'upload') {
+        const id = server.upload()
+        const current = await now().refresh()
+        now().accept(current)
+        // The upload queue joins a new file to its group unless a selection is held.
+        const to = [null, ...GROUPS][next.group]!
+        if (id && to && !now().drafts.isDirty('selection')) {
+          picked = [id]
+          seen = BigInt(current.revision)
+          choice += 1
+          server.expect(seen, 'none')
+          await move([id], to, current.revision)
+        }
+      }
+    }
+
+    function checkState() {
+      const here = now()
+        .current()!
+        .evidence.map((item) => item.id)
+      picked = picked.filter((id) => here.includes(id))
+      expect(server.problems).toEqual([])
+      expect(BigInt(now().current()!.revision)).toBeGreaterThanOrEqual(shownAt)
+      shownAt = BigInt(now().current()!.revision)
+      expect([...now().selected].sort()).toEqual([...picked].sort())
+      expect(now().drafts.isDirty('selection')).toBe(picked.length > 0)
+      expect(now().selectedRevision() !== null).toBe(picked.length > 0)
+    }
+
+    try {
+      for (const { step: next, during: other } of steps) {
+        if (other) {
+          server.pauseAt(other.at)
+        }
+        let done: Promise<void> = Promise.resolve()
+        await act(async () => {
+          done = run(next)
+          // Long enough for every step before the gate, or the whole of an ungated one.
+          await new Promise((resolve) => setTimeout(resolve, 0))
+        })
+        const inner: Promise<void>[] = []
+        for (const step of other?.steps ?? []) {
+          checkState()
+          await act(async () => {
+            inner.push(run(step))
+            await Promise.resolve()
+          })
+        }
+        await act(async () => {
+          server.resume()
+          await Promise.all([done, ...inner])
+        })
+        checkState()
+      }
+    } finally {
+      unmount()
+    }
+  })
+})

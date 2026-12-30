@@ -1,0 +1,74 @@
+# Design assessment
+
+## Context and grounding
+
+One hook, `frontend/src/media/useEvidenceWorkspace.ts`, owns the selection. The server already refuses a command at an old revision, so the browser only has to send the right one. The difficulty is the order of events: a command and a read each take time, and the operator can act while a read runs.
+
+## Goals and constraints
+
+The rule, from [the proposal](proposal.md): each selection belongs to the read or command it started from, and nothing else may change its revision.
+
+## Decisions and alternatives
+
+### DL-1. A selection is one value that one function writes
+
+The files, their revision and the choice they come from are one value. `hold` alone writes it, keeps only files that are in the batch, and sets the draft mark. A choice is new each time the operator changes which files are selected, and each time a move starts on other files.
+
+Rejected: keeping the three in separate state, as today. Review rounds 1 to 3 of `large-batch-limits` each found a path that wrote one and not another.
+
+### DL-2. What may change it
+
+| Event                                                                    | Files                    | Revision                  |
+| ------------------------------------------------------------------------ | ------------------------ | ------------------------- |
+| The operator selects, with nothing selected                              | the chosen files         | the revision on screen    |
+| The operator changes a selection                                         | the chosen files         | kept                      |
+| A snapshot is shown                                                      | those still in the batch | kept                      |
+| Any change but a move is confirmed, sent at the selection's own revision | without removed files    | the one that command made |
+| The same, sent at another revision                                       | without removed files    | kept                      |
+| A move is confirmed                                                      | none                     | none                      |
+| A reload started on this choice finishes                                 | those still in the batch | the reload's              |
+| A reload started on another choice finishes                              | those still in the batch | kept                      |
+
+A selection is cleared when its move is confirmed, before the read that follows, so files chosen during that read are a new selection. Nothing can be selected while a move is being sent or is unconfirmed, so what a confirmed move clears is always what it moved.
+
+Trade-off: if the operator changes the selection while a reload runs, the reload doesn't count for it. A later command may then be refused, and the operator reloads again. The alternative is to act on files the operator chose before seeing the change.
+
+### DL-3. An older snapshot is never shown over a newer one
+
+`adopt` ignores a snapshot older than the accepted one. A reload can overlap a delete, and its answer must not take the page, and with it the selection, back.
+
+### DL-4. Undo is sent at the revision its move made
+
+The toast keeps `revisionAfter` of the revision the move was sent at. Any change since, someone else's or the operator's own, makes the server refuse Undo as a conflict. The files then stay selected, as they do after any refused move, so the operator can reload and move them.
+
+Rejected: sending Undo at the revision on screen if the files are still where the move put them. It survives an unrelated change, but it overwrites someone who moved a file away and back on purpose.
+
+Undo of a move isn't offered while files are selected, because it would replace that selection.
+
+## State, authority and failure behavior
+
+Nothing is persisted. The state lives while the workspace is open.
+
+| Field                 | Meaning                                             | Set by                  | Cleared by               | Read by                              | Invariant                                 |
+| --------------------- | --------------------------------------------------- | ----------------------- | ------------------------ | ------------------------------------ | ----------------------------------------- |
+| `selection`           | the files selected, their revision and their choice | `hold`                  | `hold` with no file left | every selection command, `reconcile` | every file is in the accepted snapshot    |
+| `retained`            | the request awaiting an answer                      | `send`                  | its answer, or Discard   | `confirmed`                          | it matches the retained command's payload |
+| toast `undo.revision` | the revision the move made                          | the move's confirmation | the toast closing        | Undo                                 | no later change is included               |
+
+A lost answer keeps the request, and an exact retry settles the selection as the first answer would have.
+
+## Verification strategy
+
+- `useEvidenceWorkspace.sequence.test.tsx`: random sequences from a fixed seed against a simulated server. Events are select, delete, move, drag, Undo, upload, read, reload, retry, discard and changes elsewhere, with lost requests and answers. A second event can land before the server handles a request, before its answer arrives, before a read and before the read's answer. The test keeps its own account of what the operator saw. It checks that no command lands over another change, that none is refused when nothing changed, and that a retry repeats its request.
+- `useEvidenceWorkspace.test.tsx`: one regression for each case above.
+- `MediaWorkspace.groups.test.tsx`: the toast's Undo sends the move's revision, and waits while files are selected.
+
+Core flows touched: None. The commands sent and their handling are unchanged.
+
+## Migration, rollout and recovery
+
+None. A tab opened before the deploy behaves as it did.
+
+## Risks and open decisions
+
+- Undo is refused after any other saved change in the few seconds the toast shows, the operator's own included.

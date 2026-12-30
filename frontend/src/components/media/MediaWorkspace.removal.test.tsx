@@ -89,6 +89,9 @@ const afterRemoval: MediaSnapshotDto = {
   ],
 }
 
+/** The batch once the deleted file is restored. */
+const restored: MediaSnapshotDto = { ...present, revision: '6' }
+
 function mediaClient(snapshot = present): MediaClient {
   return {
     snapshot: vi.fn(async () => snapshot),
@@ -187,7 +190,7 @@ test('the delete dialog names the lots, the lot left without evidence and the cl
 test('a confirmed delete sends remove, and Undo sends restore and focuses the file again', async () => {
   const user = userEvent.setup()
   const client = mediaClient()
-  vi.mocked(client.edit).mockResolvedValueOnce(afterRemoval).mockResolvedValueOnce(present)
+  vi.mocked(client.edit).mockResolvedValueOnce(afterRemoval).mockResolvedValueOnce(restored)
   vi.mocked(client.snapshot).mockResolvedValue(present)
   renderWorkspace(client)
   await chooseDelete(user, 'Front label')
@@ -204,7 +207,7 @@ test('a confirmed delete sends remove, and Undo sends restore and focuses the fi
   expect(screen.getByRole('region', { name: /Packet A/ })).toHaveFocus()
   expect(await screen.findByText('Deleted Front label')).toBeVisible()
 
-  vi.mocked(client.snapshot).mockResolvedValue(present)
+  vi.mocked(client.snapshot).mockResolvedValue(restored)
   await user.click(screen.getByRole('button', { name: 'Undo' }))
   await waitFor(() => expect(client.edit).toHaveBeenCalledTimes(2))
   expect(vi.mocked(client.edit).mock.calls[1][1]).toEqual({
@@ -220,7 +223,7 @@ test('a confirmed delete sends remove, and Undo sends restore and focuses the fi
 test('Deleted files lists each file with its thumbnail and label, and Restore sends restore', async () => {
   const user = userEvent.setup()
   const client = mediaClient(afterRemoval)
-  vi.mocked(client.edit).mockResolvedValueOnce(present)
+  vi.mocked(client.edit).mockResolvedValueOnce(restored)
   renderWorkspace(client)
   await user.click(await screen.findByText('Deleted files · 1'))
 
@@ -228,7 +231,7 @@ test('Deleted files lists each file with its thumbnail and label, and Restore se
   const image = list.querySelector('img')
   expect(image?.getAttribute('src')).toContain(`/media/previews/${thumbnail}?size=thumb`)
   expect(within(list).getByText('Front label')).toBeVisible()
-  vi.mocked(client.snapshot).mockResolvedValue(present)
+  vi.mocked(client.snapshot).mockResolvedValue(restored)
   await user.click(within(list).getByRole('button', { name: 'Restore Front label' }))
 
   await waitFor(() => expect(client.edit).toHaveBeenCalledOnce())
