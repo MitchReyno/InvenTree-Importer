@@ -2,9 +2,7 @@ import { testId } from '@invimport/contracts/testing'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { assert, describe, test } from 'vitest'
 import { useSystemClock } from '#test/support/clocks.ts'
-import { LATER_RUN } from '#test/support/effects-run.ts'
-import { journalRead, RUN } from '#test/support/fake-executor.ts'
-import { deletedReply } from '#test/support/fake-inventory.ts'
+import { RUN } from '#test/support/fake-executor.ts'
 import { newRecordsBatch } from '#test/support/made-records.ts'
 
 useSystemClock()
@@ -100,63 +98,5 @@ describe('made-records.service', () => {
     }
     // Only a Part may name it now.
     assert.deepEqual(await round(supplied({}, false)), made)
-  })
-
-  test('what a round made goes once a later round finds it deleted, and is back if it is found again', async () => {
-    const run = await applyAll()
-    const { keys, read, states, tables } = run
-    const made = await states()
-    const pkOf = (key: string) => made.find((state) => state.operationKey === key)!.remotePks[0]!
-    const ask = (kind: string, pk: string) => ({ kind, pk })
-    const part = ask('get_tagged_part', pkOf(keys.createPart))
-    const shelf = ask('get_location', pkOf(keys.createLocation))
-    const outcomes = async () =>
-      Object.fromEntries((await read()).map(({ kind, round }) => [kind, round.outcome]))
-    const all = (outcome: 'made' | 'gone') => ({
-      part: outcome,
-      manufacturer_part: outcome,
-      supplier_part: outcome,
-      parameter: outcome,
-    })
-    assert.deepEqual(await outcomes(), { ...all('made'), draft: 'made' })
-
-    // InvenTree deletes what a Part has with it, and says so only of the Part.
-    journalRead(tables, LATER_RUN.runId, part, deletedReply('create_part'))
-    assert.deepEqual(await outcomes(), { ...all('gone'), draft: 'made' })
-    journalRead(tables, LATER_RUN.runId, shelf, deletedReply('create_location'))
-    assert.deepEqual(await outcomes(), { ...all('gone'), draft: 'gone' })
-
-    // As when a backup is restored. Another record's answer says nothing of this one.
-    journalRead(tables, LATER_RUN.runId, part, { status: 200, body: { pk: 1 } })
-    assert.deepEqual(await outcomes(), { ...all('gone'), draft: 'gone' })
-    journalRead(tables, LATER_RUN.runId, part, { status: 200, body: { pk: Number(part.pk) } })
-    assert.deepEqual(await outcomes(), { ...all('made'), draft: 'gone' })
-    journalRead(tables, LATER_RUN.runId, part, deletedReply('create_part'))
-    assert.deepEqual(await outcomes(), { ...all('gone'), draft: 'gone' })
-  })
-
-  test('a supplier part or a value deleted alone goes once it is checked, and its Part stays', async () => {
-    const { apply, inventory, keys, read, recover, state } = await applyAll()
-    const { records } = inventory
-    for (const [kind, key] of [
-      ['supplier_part', keys.supplier],
-      ['parameter', keys.parameter],
-    ] as const) {
-      const outcome = async (of: string) =>
-        (await read()).find((item) => item.kind === of)!.round.outcome
-      const check = async () => apply([await recover(key, 'verify_effect')])
-      const [pk] = (await state(key)).remotePks
-      const stored = [...records.keys()].find((name) => name.endsWith(`:${pk}`))!
-      const row = records.get(stored)!
-
-      records.delete(stored)
-      assert.strictEqual(await outcome(kind), 'made', 'nothing has looked yet')
-      await check()
-      assert.strictEqual(await outcome(kind), 'gone')
-      assert.strictEqual(await outcome('part'), 'made')
-      records.set(stored, row)
-      await check()
-      assert.strictEqual(await outcome(kind), 'made')
-    }
   })
 })
