@@ -8,20 +8,26 @@ import { AutoValueField, CheckboxLabel, NotesField } from '#/forms'
 type Props = {
   order: CaptureSettingsIntentDto['order']
   orderNote: string | null
+  /** Whether the server has said where the app writes. */
+  targetKnown: boolean
 }
 
 const noop = () => undefined
 
+const CANNOT_ORDER =
+  'This app isn’t set up to make purchase orders in InvenTree. The preview shows the order details kept with this batch.'
+const NOT_KNOWN = 'The app is still checking whether it can make purchase orders in InvenTree.'
+
 /**
- * Purchase-order creation is unavailable. The preview shows the retained order context with
- * every control disabled; nothing here can save PO intent.
+ * For an app that can't write purchase orders, such as a read-only one. It shows the order details
+ * kept with the batch, with every control disabled, and saves nothing.
  */
-export function PurchaseOrderPreview({ order, orderNote }: Props) {
+export function PurchaseOrderPreview({ order, orderNote, targetKnown }: Props) {
   const id = useId()
   const [open, setOpen] = useState(false)
   return (
     <Unavailable>
-      <DisabledFeature explanation="Purchase-order creation is not yet available. No purchase-order request is saved or sent; the preview shows the order details kept with this batch.">
+      <DisabledFeature explanation={targetKnown ? CANNOT_ORDER : NOT_KNOWN}>
         {(disabled) => (
           <CheckboxLabel>
             <input type="checkbox" {...disabled} />

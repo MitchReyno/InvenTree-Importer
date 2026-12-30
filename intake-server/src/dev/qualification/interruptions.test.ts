@@ -58,7 +58,7 @@ describe('interruptions', () => {
     const world = qualificationWorld(t, { crashAfter: 3, duplicate: true })
     await crash(world, `703 ${RUNNER} ${program}`)
     assert.strictEqual(world.wrong().length, 1)
-    assert.match(world.wrong()[0]![1]!, /^one provenance file on stockitem/)
+    assert.match(world.wrong()[0]![1]!, /^one provenance file a round on stockitem/)
   })
 
   test('files that were all sent before the crash leave the check not made', async (t) => {

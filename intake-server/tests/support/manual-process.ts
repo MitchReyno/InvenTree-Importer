@@ -15,6 +15,7 @@ export async function manualProcess(
     media?: boolean
     effects?: boolean
     records?: boolean
+    fifth?: boolean
     /**
      * Runs `src/main.ts` itself. The default entry has no Match step, because a lot otherwise
      * needs a settled Match outcome and confirmed photos before it can be prepared.
@@ -126,7 +127,7 @@ export async function manualProcess(
           INTAKE_TARGET_ID: fixture.identity.target,
           INTAKE_TARGET_CONTEXT_ID: fixture.identity.context,
           INTAKE_CREDENTIAL_REF: 'owned_manual_fixture',
-          INTAKE_DEV_API_KEY: 'owned-fake-token',
+          INTAKE_DEV_API_KEY: fixture.config.apiKey,
           INTAKE_READ_ORIGIN: fixture.config.readOrigin,
           INTAKE_DEPLOYMENT_ID: fixture.runnerConfig.deploymentId,
           ...(fixture.runnerConfig.mediaBlobRoot

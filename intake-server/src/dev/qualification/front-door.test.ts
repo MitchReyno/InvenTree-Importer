@@ -2,7 +2,7 @@ import { assert, describe, expect, test } from 'vitest'
 import { inventreeSupported } from '@invimport/contracts'
 import { DESIGNATED_FIFTH_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
-import { behindStandIn, standIn } from './front-door.ts'
+import { behindStandIn, losingReplies, standIn } from './front-door.ts'
 
 useSystemClock()
 
@@ -74,5 +74,41 @@ describe('front-door', () => {
       assert.strictEqual(did.length, 1)
       assert.include(did[0], 'label=com.docker.compose.project=bench-inventree-dev')
     }
+  })
+
+  test('a second proxy reaches InvenTree while the relay has its address, and both go back', async () => {
+    const did: string[] = []
+    const run = async (...args: string[]) => {
+      did.push([args[0], args.at(-1)].join(' '))
+      const replies = { ps: 'proxy1', inspect: 'caddy@sha256:a net\n', port: '127.0.0.1:54321\n' }
+      return { ...replies, run: 'second1\n' }[args[0]!] ?? ''
+    }
+    const reached: unknown[] = []
+    const given = {
+      run,
+      openRelay: async (port: number, upstream: string) => {
+        reached.push([port, upstream])
+        return { port, lost: [], close: async () => void did.push('close') }
+      },
+      answering: async (origin?: string) => Boolean(did.push(`ask ${origin}`)),
+      say: () => undefined,
+    }
+    await expect(
+      losingReplies(given, [], async () => {
+        throw new Error('stopped')
+      }),
+    ).rejects.toThrow('stopped')
+    assert.deepEqual(reached, [[4320, 'http://127.0.0.1:54321']])
+    assert.deepEqual(did.slice(1), [
+      'inspect proxy1',
+      'run caddy@sha256:a',
+      'port 80',
+      'ask http://127.0.0.1:54321',
+      'stop proxy1',
+      'close',
+      'start proxy1',
+      'ask undefined',
+      'stop second1',
+    ])
   })
 })

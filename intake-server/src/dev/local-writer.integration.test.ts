@@ -146,7 +146,7 @@ describe('local-writer', () => {
           label: 'Local development InvenTree',
           writer: 'intake-writer',
           stockDetails: true,
-          purchaseOrders: false,
+          purchaseOrders: true,
         },
       )
 

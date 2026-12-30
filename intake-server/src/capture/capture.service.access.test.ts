@@ -21,6 +21,8 @@ vi.mock('#/processing/value-notices.service.ts', { spy: true })
 
 useSystemClock()
 
+const ANY_ORDER = { before: async () => null, allow: async () => {} }
+
 describe('capture.service', () => {
   test('an operator command needs a live batch, at the revision it saw, with room', async () => {
     const { client, config, tables } = capture()
@@ -355,6 +357,7 @@ describe('capture.service', () => {
         async afterEdit(_client, after, change) {
           seen.push(['applied', after.revision, change.kind, events().length])
         },
+        orderSettings: ANY_ORDER,
       })
 
       await edit({ kind: 'lot', id: FIRST, label: 'Reel' }, 'key', {
@@ -369,7 +372,11 @@ describe('capture.service', () => {
     })
 
     test('uses the one manufacturer its name means now, whatever the page had read', async () => {
-      const { edit, events, tables } = capture({ async checkFieldBasis() {}, async afterEdit() {} })
+      const { edit, events, tables } = capture({
+        async checkFieldBasis() {},
+        async afterEdit() {},
+        orderSettings: ANY_ORDER,
+      })
       const start = (manufacturer_name: string | null, company?: object) =>
         edit(
           {

@@ -1,0 +1,11 @@
+schema: bench-intake
+created: 2026-12-31
+x-planning:
+  type: Feature
+  priority: Unassessed
+  size: Unknown
+  decision: Idea
+  prerequisites:
+    - bi-005-purchase-order-support
+  intent: The app adds a batch's lots to a purchase order that InvenTree already
+    has, instead of only to one the batch made.

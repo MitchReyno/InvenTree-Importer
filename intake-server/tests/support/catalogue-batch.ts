@@ -39,7 +39,6 @@ export async function catalogueBatch(
     media: true,
     [version]: true,
     designated,
-    orders: true,
     wrapMatchReader,
   })
   testCleanup(t).after(() => fixture.dispose())

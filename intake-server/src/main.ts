@@ -54,6 +54,7 @@ import {
   stageEffectsDeployed,
   stockDetailsDeployed,
 } from './review/authority.service.ts'
+import { orderSettings } from './review/purchase-order/order-settings.service.ts'
 import { registerAttention } from './attention/routes.ts'
 import { attentionReader } from './attention/reader.service.ts'
 import { registerRecords } from './records/routes.ts'
@@ -274,9 +275,11 @@ async function main(configure: typeof processingConfig) {
           })
         : undefined
       registerCatalogueLookups(server, db.pool, config, lookups, clock)
+      const orders = targetReads && orderReader(targetReads)
       registerCapture(server, db.pool, config, read, catalogue, {
         ...matchCaptureHooks(processing),
         ...fieldQuestionHooks(processing),
+        orderSettings: orderSettings(db.pool, config, orders),
       })
       const runtime = {
         deploymentId: process.env.INTAKE_DEPLOYMENT_ID,
@@ -374,7 +377,7 @@ async function main(configure: typeof processingConfig) {
         read,
         targetReads?.attachments,
         processing,
-        { reader, orders: targetReads && orderReader(targetReads) },
+        { reader, orders },
         signIn?.gate.requireFreshAccess,
         fieldQuestions,
         unreadable,

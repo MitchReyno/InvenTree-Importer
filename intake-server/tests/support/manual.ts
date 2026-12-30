@@ -166,8 +166,6 @@ export async function manualFixture(
     sessions?: boolean
     /** Wraps the Match reader preparation's validation uses, such as to act between its reads. */
     wrapMatchReader?: (reader: MatchReader) => MatchReader
-    /** Lets a batch ask for a purchase order, which the app doesn't offer yet. */
-    orders?: boolean
     retainedRoot?: string
   } = {},
   /**
@@ -402,7 +400,7 @@ export async function manualFixture(
     registerLive(app, api.pool, config, historyId)
     registerCapture(app, api.pool, config, read, undefined, {
       ...(options.match ? matchCaptureHooks(config as never) : { afterEdit: async () => {} }),
-      ...(options.orders ? { orderSettings: orderSettings(api.pool, config, orderReads) } : {}),
+      orderSettings: orderSettings(api.pool, config, orderReads),
     })
     registerManual(
       app,

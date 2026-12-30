@@ -1044,7 +1044,7 @@ describe('designation', () => {
           label: 'Bench stock',
           writer: 'intake-writer',
           stockDetails: true,
-          purchaseOrders: false,
+          purchaseOrders: true,
         },
       )
       assert.deepEqual(
@@ -1054,7 +1054,7 @@ describe('designation', () => {
           label: 'Workshop InvenTree',
           writer: 'intake-writer',
           stockDetails: true,
-          purchaseOrders: false,
+          purchaseOrders: true,
         },
       )
       const none = {

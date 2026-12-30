@@ -71,7 +71,7 @@ describe('apply-target.service', () => {
     })
   })
 
-  test('only a fifth effects deployment adds stock with its details', async () => {
+  test('only a fifth effects deployment adds stock with its details, and purchase orders', async () => {
     const cases = [
       { kind: 'external' as const, target: TARGET, capability: 'inventree-effects/2' },
       { target: TARGET, capability: 'owned-fake-effects/5' },
@@ -79,6 +79,7 @@ describe('apply-target.service', () => {
     for (const row of cases) {
       const view = await applyTarget(deployments(row).pool, DEPLOYMENT, TARGET)
       assert.strictEqual(view.stockDetails, true, row.capability)
+      assert.strictEqual(view.purchaseOrders, true, row.capability)
     }
   })
 

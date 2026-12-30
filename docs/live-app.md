@@ -27,7 +27,9 @@ A **live app** is `pnpm dev` with writes to an external InvenTree turned on. App
 
 2. Create an API token for the reader and one for the writer.
 
-3. [Register the sign-in client](sign-in.md#set-up-inventree) with the redirect address `http://127.0.0.1:4330/api/v1/session/callback`.
+3. If batches will make purchase orders, turn off **Auto Complete Purchase Orders** in InvenTree's system settings, as a staff user. While it is on, InvenTree completes an order as soon as its last line is received, and later rounds of the batch can't add to it. The app warns before each such round.
+
+4. [Register the sign-in client](sign-in.md#set-up-inventree) with the redirect address `http://127.0.0.1:4330/api/v1/session/callback`.
 
 ## Set up Bench Intake
 

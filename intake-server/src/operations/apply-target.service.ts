@@ -1,7 +1,7 @@
 import type { Pool, PoolClient } from 'pg'
 import type { ApplyTargetDto } from '@invimport/contracts'
 import { loadDesignation } from '#/execution/designation.service.ts'
-import { stockDetailsAdmitted } from '#/execution/effects/effects-capability.ts'
+import { capabilityAdmits, stockDetailsAdmitted } from '#/execution/effects/effects-capability.ts'
 import { selectTargetDeployment } from '#/execution/deployments.service.ts'
 
 /** Where approvals write, as readiness and connection status report it. Holds no secret. */
@@ -16,9 +16,6 @@ export interface ApplyTargetView {
   /** A batch can ask for a purchase order. */
   purchaseOrders: boolean
 }
-
-/** Off until orders are qualified on a real server; Capture refuses the setting until then too. */
-const PURCHASE_ORDERS = false
 
 const NONE: ApplyTargetView = {
   writes: 'none',
@@ -51,7 +48,7 @@ export async function applyTarget(
       label: designation.label,
       writer: designation.writerUsername,
       stockDetails: stockDetailsAdmitted(designation.capability),
-      purchaseOrders: PURCHASE_ORDERS,
+      purchaseOrders: capabilityAdmits(designation.capability, 'purchase_order'),
     }
   }
   const [owned] = await selectTargetDeployment(client, deploymentId, targetId)
@@ -61,7 +58,7 @@ export async function applyTarget(
         label: null,
         writer: null,
         stockDetails: stockDetailsAdmitted(owned.capability),
-        purchaseOrders: PURCHASE_ORDERS,
+        purchaseOrders: capabilityAdmits(owned.capability, 'purchase_order'),
       }
     : NONE
 }

@@ -401,3 +401,13 @@ My own pass read each page against the server's rules for the same setting, look
 - **A stopped round, or one with an unknown result,** still counts as adding, because it can go on.
 - **A round that was given up** has no live claim, so its lot can be prepared again and still counts.
 - **The sentence "after that one is added"** in Changes is true before approval, while a round runs and after it.
+
+**PR-H, own pass before round 1.** Searched for every reader of `purchaseOrders`, every place that said orders were off, every caller of the settings hook, and every fixture deployment that can order.
+
+- **Batch settings said that the app can't make orders while it was still finding out,** on every server, until the first connection reading arrived. It now says that it is still checking. The older words were true either way, so this only matters now.
+- **A setting kept from a server that could order** is taken by one that can't. Preparation then stops with `order_unavailable`, and the page still lets it be turned off.
+- **The end-to-end server read InvenTree with the earlier fake's token.** It passed because that fake took any. It now uses the fixture's own.
+- **The fake answers for a Part no test seeded with only its ID and name.** The order's reads refuse that, as they should, so the end-to-end server seeds its Part.
+- **A lost reply to the order's note** isn't found by the app itself, unlike every other write of an order. The operator names the note, and the rest is resumed one step at a time. The qualification does the same.
+- **A stack seeded before this change still completes orders by itself.** The two-round check now fails on that by name, and the qualification guide asks for the setting to be off.
+- **The lost-replies check stands in front of InvenTree for everyone,** so an order that someone else makes on the stack then can lose a reply too. The guide says so.

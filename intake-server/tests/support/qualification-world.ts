@@ -46,6 +46,7 @@ export function qualificationWorld(
       location: '4',
       otherMaker: '5',
       otherSupplier: '6',
+      unknownSeller: '7',
     },
     stamp: 'abc',
   }

@@ -10,7 +10,7 @@
 
 ## Running it
 
-The local InvenTree must already be on 1.7.8 or a later 1.7, and seeded. This neither makes nor resets one. The app must be writing to it, with mock agents:
+The local InvenTree must already be on 1.7.8 or a later 1.7, and seeded. **Auto Complete Purchase Orders** must be off in its settings, as seeding leaves it. This neither makes nor resets a stack. The app must be writing to it, with mock agents:
 
 ```sh
 INTAKE_USE_LOCAL_INVENTREE=true INTAKE_INVENTREE_READ_ONLY=false \
@@ -32,10 +32,12 @@ It exits 0 only when every check was made and passed. Tokens and passwords never
 
 ## What it does to the stack
 
-- It adds batches to the app, and to InvenTree companies, Parts, stock, a category and files. All are named `Qualification` and a code of that run, except stock, which is on those Parts. Nothing removes them.
+- It adds batches to the app, and to InvenTree companies, Parts, stock, a category and files. All are named `Qualification` and a code of that run, except stock, which is on those Parts. It also adds five purchase orders, whose supplier reference starts with `Q-` and that code. Nothing removes them.
 - It makes an InvenTree user and group to try missing permissions, then deletes both. A line says so if either may be left. If the program is killed then, delete the user and the group named `qualification-` and the run's code.
 - It deletes one manufacturer part and one supplier part it made.
 - It stops the stack's proxy container for the unsupported version, and listens on its port meanwhile. It starts the container again even when the check fails. If the program itself is killed then, run the `docker start` command it printed.
+- It does the same for the lost replies, and starts a second proxy container to reach InvenTree meanwhile. It removes that one afterwards. If someone else makes an order on the stack then, they can lose a reply too. If the program is killed then, run the `docker start` and `docker stop` commands it printed.
+- It turns on InvenTree's **Auto Complete Purchase Orders** for one check, then puts it back as it was. If the program is killed then, the line it printed says how it was.
 - It kills the runner's apply child once, while it sends provenance files.
 
 ## What it checks
@@ -48,6 +50,10 @@ It exits 0 only when every check was made and passed. Tokens and passwords never
 - **A new Part, then a change to it.** Every `/5` kind the writer may send is confirmed and read back, stock notes and provenance files included.
 - **An unsupported version.** An approved run waits, says why and sends nothing, then starts by itself once the server is right again.
 - **A crash while files are sent.** **Try again** completes them, and each record ends with one file. If the files were all sent before the crash, the check says it wasn't made. Run it again.
+- **Two rounds of one purchase order.** The first makes, places and receives, and leaves the order open. The second adds to the same order and completes it. The order gets its note, one provenance file from each round, and the zip of the batch's photos. InvenTree also takes a zip of its upload limit, and the time that took is noted.
+- **Lots with no supplier part number.** **Ask** stops the round, **link** adds stock that names the order without a line, and **placeholder** adds a supplier part and a line. These link their stock, and the other orders receive it.
+- **An order InvenTree completes by itself.** The app warns first, and the round is complete.
+- **A purchase order whose replies are lost.** InvenTree gets each write and answers, and the app loses the first answer. The app finds the order, line, receipt and statuses by itself. It asks which note was made, and the program names it and resumes the rest. Nothing is there twice.
 
 An edit by Match or the media worker that lands between a read and a send is refused, and the program reads and sends again. It never does so for an approval or a run's command, so an edit just then fails the section. Run it again.
 
@@ -59,6 +65,7 @@ A failed check is a finding, not a fault in the run. Say what InvenTree did in t
 - A new location or supplier company, a company with a logo, a new Part's description and filling an existing Part's gaps, which the earlier effects versions also write.
 - A stock item's condition.
 - Creating a parameter template, which needs a staff writer.
-- A lost reply, and each recovery an operator can choose for one. The mock covers those.
+- A lost reply to anything but a purchase order's writes, and the recoveries an operator can choose besides naming a record and resuming. The mock covers those.
+- An order in more than one currency, or a supplier part sold in packs.
 - Cutting a datasheet to pages, and fetching one from the web.
 - A server other than the local stack.

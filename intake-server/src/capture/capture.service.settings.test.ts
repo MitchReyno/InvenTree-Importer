@@ -4,7 +4,6 @@ import { testId, settingsSave } from '@invimport/contracts/testing'
 import { assert, describe, expect, test } from 'vitest'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { STOCK_PLAN } from '#test/support/fake-executor.ts'
-import { orderSetting } from '#test/support/order-settings.ts'
 import { FIRST, SHELF, set, type Change, capture } from '#test/support/fake-capture.ts'
 import { BATCH } from '#test/support/fake-manual-run.ts'
 
@@ -45,12 +44,6 @@ describe('capture.service', () => {
     test('write no context while nothing in it was given', async () => {
       const after = await capture().edit(settings())
       assert.deepEqual(after.context, [])
-    })
-
-    test('ask for no purchase order while nothing can make one', async () => {
-      const { refusal } = capture()
-      const intent = { ...emptySettingsIntent(), purchase_order: orderSetting() }
-      assert.strictEqual(await refusal(settings({ intent })), 'purchase_order_unavailable')
     })
 
     test('hold every stock default', async () => {

@@ -207,7 +207,7 @@ It never reaches the API's environment, `app.json`, the logs or the browser. A d
 Approvals write real records to the instance, which other sessions may share; nothing in the app deletes them.
 
 Seeding first runs `invimport parameters --write` and `categories --write` with `--env-file /dev/null`, so the instance matches `backend/config/` and the root `.env` is never read. Both run as `admin`, since the first creates parameter templates; the fixtures below use the writer token.
-A dry-run check then fails seeding if anything is still pending. Finally it loads `tooling/inventree-dev/seed/fixtures.json` over REST: locations, companies, parts, manufacturer and supplier parts, and stock.
+A dry-run check then fails seeding if anything is still pending. It then turns off **Auto Complete Purchase Orders** as `admin`. Finally it loads `tooling/inventree-dev/seed/fixtures.json` over REST: locations, companies, parts, manufacturer and supplier parts, and stock.
 Each seeded record carries `metadata.bench_intake_seed`, so re-runs create nothing and records seeded under another key are left alone.
 An untagged record that matches a fixture's natural key (name, IPN, MPN, SKU, or part and location) is adopted and tagged, which recovers from a run interrupted between create and tag.
 

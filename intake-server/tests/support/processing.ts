@@ -16,6 +16,7 @@ import type { CaptureEditDto, CaptureSnapshotDto } from '@invimport/contracts'
 import { createServer } from '#/api/server.ts'
 import { readHistoryId } from '#/operations/history-identity.service.ts'
 import { registerCapture } from '#/capture/routes.ts'
+import { orderSettings } from '#/review/purchase-order/order-settings.service.ts'
 import { matchCaptureHooks } from '#/processing/match/match.service.ts'
 import { fieldQuestionHooks } from '#/processing/field-questions.service.ts'
 import { registerMatchSweep } from '#/processing/match/sweep.service.ts'
@@ -253,6 +254,7 @@ export async function processingFixture(options: ProcessingFixtureOptions = {}) 
       registerCapture(app, api.pool, config, undefined, undefined, {
         ...matchCaptureHooks(config),
         ...fieldQuestionHooks(config),
+        orderSettings: orderSettings(api.pool, config, undefined),
       })
       registerProcessing(app, api.pool, config, lockCaptureForEdit)
       if (web.matchSweep) {

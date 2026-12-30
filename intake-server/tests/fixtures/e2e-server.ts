@@ -6,6 +6,8 @@ import { createServer as createHttpServer, type Server } from 'node:http'
 import { createServer as createNetServer } from 'node:net'
 import { once } from 'node:events'
 import { setTimeout as delay } from 'node:timers/promises'
+import type { CaptureObservationDto } from '@invimport/contracts'
+import { settingsSave } from '@invimport/contracts/testing'
 import { settlesWithin } from '@invimport/test-kit/owned'
 import { transaction } from '#/db/database.ts'
 import { processMediaCommand } from '#/media/worker.service.ts'
@@ -155,7 +157,8 @@ async function start() {
     }
     const made = await manualProcess(
       appPort,
-      { media: true, separateGroup: true },
+      // As `pnpm dev`'s mock is, so a batch can ask for a purchase order.
+      { media: true, fifth: true, separateGroup: true },
       faulty,
       CHILD_GRACE_MS,
     )
@@ -167,6 +170,7 @@ async function start() {
   await holdFor('before-ready')
   const capture = await owner.acquire(() => fixture.seedCapture())
   await owner.acquire(() => flagProblem(fixture, capture))
+  const ordered = await owner.acquire(() => seedSupplied(fixture))
   await owner.acquire(() => fixture.startRunner())
   runner = fixture.runnerChild
   record({ child: runner?.pid })
@@ -176,8 +180,36 @@ async function start() {
     return installed
   })
   await owner.acquire(async () => startMediaConsumer(fixture, decoder))
-  seeds = { review_batch_id: capture.batch.id }
+  seeds = { review_batch_id: capture.batch.id, order_batch_id: ordered.batch.id }
   say(`ready at ${fixture.config.origin}`)
+}
+
+/** A batch bought from a supplier that sells its Part, with no purchase order asked for yet. */
+async function seedSupplied(fixture: Awaited<ReturnType<typeof manualProcess>>) {
+  const supplier = { pk: 72, name: 'Mouser', is_manufacturer: false, is_supplier: true }
+  await fixture.fake.seedCatalogue({ companies: [supplier] })
+  const part = { pk: 7101, part: 29, supplier: supplier.pk, supplier_name: supplier.name }
+  await fixture.fake.seedMatch({
+    categories: [{ pk: 90, name: 'Passives' }],
+    parts: [{ pk: 29, name: 'Existing Part 29', ipn: 'RES-0029', category: 90, image: null }],
+    supplierParts: [{ ...part, sku: 'M-29' }],
+  })
+  // As the development InvenTree is seeded, so an order stays open for the lots still to come.
+  await fixture.fake.setOrderSetting('PURCHASEORDER_AUTO_COMPLETE', false)
+  const capture = await fixture.seedCapture()
+  const { status, value } = await fixture.http(`/batches/${capture.batch.id}/observations`, {
+    model: 'company',
+    pk: String(supplier.pk),
+  })
+  if (status !== 201) {
+    throw new Error(`e2e_supplier_unread: ${JSON.stringify(value)}`)
+  }
+  const { id: observation_id, target_context_id, pk } = value as CaptureObservationDto
+  const reference = { observation_id, target_context_id, model: 'company' as const, pk }
+  const saved = settingsSave(capture.batch)
+  const bought = { absent: false, selection: { mode: 'existing' as const, reference } }
+  await capture.edit({ ...saved, intent: { ...saved.intent, supplier: bought } })
+  return capture
 }
 
 /**

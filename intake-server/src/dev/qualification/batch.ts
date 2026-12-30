@@ -1,12 +1,14 @@
 import type {
   CaptureEditDto,
   CaptureObservationDto,
+  CaptureSettingsIntentDto,
   CaptureSnapshotDto,
   ApprovalDto,
   ManualAcceptedDto,
   ManualIssueDto,
   ManualPreparationResultDto,
   ManualPreviewDto,
+  ManualRecoveryCommandDto,
   ManualRunCommandDto,
   ManualRunDto,
 } from '@invimport/contracts'
@@ -16,14 +18,24 @@ import { until } from './wait.ts'
 
 export type Observable = CaptureObservationDto['model']
 
+/** A reference to a record of InvenTree's, by what Capture last read of it. */
+export interface ObservedRecord<Model extends Observable> {
+  observation_id: string
+  target_context_id: string
+  model: Model
+  pk: string
+}
+
 /** One batch of the qualification's own, edited through the app's API. */
 export interface QualificationBatch {
   id: string
   partId: string
   lotIds: string[]
   edit(change: object): Promise<void>
+  /** Saves the batch's settings, keeping its title and place. */
+  settings(intent: CaptureSettingsIntentDto, orderNote?: string): Promise<void>
   /** A record of InvenTree's, as Capture's pickers hand it to an edit. */
-  observe(model: Observable, pk: string): Promise<{ model: string; pk: string }>
+  observe<Model extends Observable>(model: Model, pk: string): Promise<ObservedRecord<Model>>
 }
 
 /** A batch with one Part and `lots` counted lots of it, all at the location. */
@@ -47,7 +59,7 @@ export async function openBatch(
     )
   }
 
-  const observe = async (model: Observable, pk: string) => {
+  const observe = async <Model extends Observable>(model: Model, pk: string) => {
     const seen = await app.send<CaptureObservationDto>(`/batches/${batch.id}/observations`, {
       model,
       pk,
@@ -62,21 +74,35 @@ export async function openBatch(
 
   await edit({ kind: 'add_part', label: 'Part' })
   const partId = batch.parts[0]!.id
-  await edit({
-    kind: 'batch_settings',
-    title: batch.title,
-    default_location: { mode: 'set', value: await observe('location', location) },
-    intent: emptySettingsIntent(),
-    notes: { batch: null, order: null },
-    drafts: [],
-  })
+  const place = await observe('location', location)
+
+  const settings = (intent: CaptureSettingsIntentDto, orderNote: string | null = null) =>
+    edit({
+      kind: 'batch_settings',
+      title: batch.title,
+      default_location: { mode: 'set', value: place },
+      intent,
+      notes: { batch: null, order: orderNote },
+      drafts: [],
+    })
+
+  await settings(emptySettingsIntent())
+  // In the order they were added, which the batch doesn't list them in.
+  const lotIds: string[] = []
   for (let lot = 1; lot <= lots; lot += 1) {
     const label = `Packet ${lot}`
     await edit({ kind: 'add_lot', label, note: `${lot} counted.`, part_subject_id: partId })
     const { id } = batch.lots.find((each) => each.label === label)!
     await edit({ kind: 'lot', id, quantity: { mode: 'set', value: String(lot) } })
+    lotIds.push(id)
   }
-  return { id: batch.id, partId, lotIds: batch.lots.map(({ id }) => id), edit, observe }
+  return { id: batch.id, partId, lotIds, edit, settings, observe }
+}
+
+/** Which of a batch's lots a round adds, and whether it finishes the batch's order. */
+export interface RoundScope {
+  lotIds?: string[]
+  finishesOrder?: boolean
 }
 
 /**
@@ -88,6 +114,7 @@ async function prepare(
   batch: QualificationBatch,
   what: string,
   wanted: (result: ManualPreparationResultDto) => boolean,
+  { lotIds = batch.lotIds, finishesOrder }: RoundScope = {},
 ) {
   return until(
     what,
@@ -95,9 +122,12 @@ async function prepare(
       atRevision(
         () => app.get<CaptureSnapshotDto>(`/batches/${batch.id}`),
         async (revision) => {
-          const scope = { expected_batch_revision: revision, selected_lot_ids: batch.lotIds }
+          const scope = { expected_batch_revision: revision, selected_lot_ids: lotIds }
           await app.send(`/batches/${batch.id}/reviews`, scope)
-          return app.send<ManualPreparationResultDto>(`/batches/${batch.id}/preparations`, scope)
+          return app.send<ManualPreparationResultDto>(`/batches/${batch.id}/preparations`, {
+            ...scope,
+            ...(finishesOrder === undefined ? {} : { finishes_order: finishesOrder }),
+          })
         },
       ),
     wanted,
@@ -116,15 +146,24 @@ export async function blockedBy(app: AppApi, batch: QualificationBatch, code: st
   return (result as { issues: ManualIssueDto[] }).issues.map((issue) => issue.code)
 }
 
-/** Prepares and approves the batch's lots, and resolves with the run, not yet started. */
-export async function approve(app: AppApi, batch: QualificationBatch): Promise<string> {
+/** What the operator sees before approving a round of the batch. */
+export async function prepared(
+  app: AppApi,
+  batch: QualificationBatch,
+  scope?: RoundScope,
+): Promise<ManualPreviewDto> {
   const result = await prepare(
     app,
     batch,
     'the lots being ready to approve',
     (each) => each.status === 'prepared',
+    scope,
   )
-  const { preparation } = result as { preparation: ManualPreviewDto }
+  return (result as { preparation: ManualPreviewDto }).preparation
+}
+
+/** Approves what was shown, and resolves with the run, not yet started. */
+export async function approvePrepared(app: AppApi, preparation: ManualPreviewDto) {
   const approval: ApprovalDto = {
     preparation_id: preparation.id,
     expected_plan_sha256: preparation.plan_sha256,
@@ -139,6 +178,10 @@ export async function approve(app: AppApi, batch: QualificationBatch): Promise<s
   return run_id
 }
 
+/** Prepares and approves the batch's lots, and resolves with the run, not yet started. */
+export const approve = async (app: AppApi, batch: QualificationBatch) =>
+  approvePrepared(app, await prepared(app, batch))
+
 export const readRun = (app: AppApi, runId: string) => app.get<ManualRunDto>(`/runs/${runId}`)
 
 /** Sends one of the run's commands at the revision it has now. */
@@ -148,6 +191,44 @@ export async function command(app: AppApi, runId: string, action: 'start' | 'att
   await app.send(`/runs/${runId}/${action}`, at)
 }
 
+type Recovery = ManualRecoveryCommandDto extends infer Each
+  ? Each extends unknown
+    ? Omit<Each, 'expected_run_revision'>
+    : never
+  : never
+
+/** Sends one of the operator's recoveries, and resolves once the run has done it. */
+async function recover(app: AppApi, runId: string, recovery: Recovery) {
+  const { revision } = await readRun(app, runId)
+  const at = { expected_run_revision: revision, ...recovery } as ManualRecoveryCommandDto
+  await app.send(`/runs/${runId}/recover`, at)
+  return settled(app, runId)
+}
+
+/** Tells the app which record an unknown effect made. */
+export const nameRecord = (app: AppApi, runId: string, effectKey: string, pk: string) =>
+  recover(app, runId, {
+    effect_key: effectKey,
+    answer: { kind: 'name_record', remote_pk: pk },
+  })
+
+/** Resumes the steps a run left unsent, one after another as each lets the next be sent. */
+export async function resumeAll(app: AppApi, runId: string) {
+  let run = await settled(app, runId)
+  const seen = new Set<string>()
+  for (;;) {
+    const next = run.supported_effects?.find(
+      ({ operation_key: key, recovery_action: action }) =>
+        action === 'resume_effect' && !seen.has(key),
+    )
+    if (!next) {
+      return run
+    }
+    seen.add(next.operation_key)
+    run = await recover(app, runId, { effect_keys: [next.operation_key] })
+  }
+}
+
 const SETTLED = new Set(['settled_complete', 'settled_incomplete', 'recovery_required'])
 
 export const isSettled = (run: ManualRunDto) =>
@@ -155,8 +236,12 @@ export const isSettled = (run: ManualRunDto) =>
 
 export const filesEnded = (run: ManualRunDto) => run.record_files?.state === 'ended'
 
+/** The run once its writes are over, or wait for the operator. */
+export const settled = (app: AppApi, runId: string) =>
+  until('the run settling', () => readRun(app, runId), isSettled)
+
 /** The run once its writes are over and its provenance files too. */
 export async function finished(app: AppApi, runId: string): Promise<ManualRunDto> {
-  await until('the run settling', () => readRun(app, runId), isSettled)
+  await settled(app, runId)
   return until('its provenance files ending', () => readRun(app, runId), filesEnded)
 }
