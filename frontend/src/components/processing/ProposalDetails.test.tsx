@@ -1,6 +1,6 @@
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import type {
   ProcessingRelianceDto,
   SessionHistoryDetailsDto,
@@ -214,5 +214,48 @@ it('lists a Research record’s values, each with its level and the sources it c
   expect(within(popover).getByRole('link', { name: /LM337 datasheet/ })).toHaveAttribute(
     'href',
     'https://example.com/lm337.pdf',
+  )
+})
+
+it('says what a kept output was kept from, and leads to it while it is loaded', async () => {
+  const kept = {
+    ...details,
+    proposal: researchedPart,
+    kept_from: examineIds.facts,
+    kept_under: '4',
+    patched_fields: ['name'],
+  }
+  const showEntry = vi.fn()
+
+  const show = (shown: typeof details, loaded = true) =>
+    render(
+      <ProposalDetails
+        entry={{ ...entry, details: shown } as SessionHistoryEntryDto}
+        details={shown}
+        context={{
+          batchId: 'b',
+          jobId: 'j',
+          step: 'research',
+          showEntry,
+          outputEntry: (id) => (loaded && id === examineIds.facts ? 'outbox:a:2' : undefined),
+        }}
+      />,
+    )
+
+  const words =
+    'Kept from an earlier output after the lot’s identity changed (identity revision 4). Changed: name.'
+  const { container, unmount } = show(kept)
+  expect(container).toHaveTextContent(words)
+  await userEvent.click(screen.getByRole('button', { name: 'an earlier output' }))
+  expect(showEntry.mock.calls).toEqual([['outbox:a:2']])
+  unmount()
+
+  const older = show(kept, false)
+  expect(older.container).toHaveTextContent(words)
+  expect(screen.queryByRole('button', { name: 'an earlier output' })).toBeNull()
+  older.unmount()
+
+  expect(show({ ...details, proposal: researchedPart }).container).not.toHaveTextContent(
+    'Kept from',
   )
 })

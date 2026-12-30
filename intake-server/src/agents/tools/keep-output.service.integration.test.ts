@@ -21,6 +21,7 @@ import type { ManualConfig } from '#/review/authority.service.ts'
 import { materializeWithMedia } from '#/review/media/media-material.service.ts'
 import { transaction } from '#/db/database.ts'
 import { recordPhotoRelease } from './photo-release.service.ts'
+import { recordsReader } from '#/records/reader.service.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 
 useSystemClock()
@@ -180,6 +181,16 @@ describe('keeping an earlier output', () => {
     assert.deepEqual((await read(String(kept.id))).currentness, { state: 'current' })
     assert.notProperty(await read(String(kept.id)), 'patched_fields')
     assert.notProperty(await read(id), 'kept_from')
+
+    const { pool } = batch.fixture.db
+    const { config } = batch.fixture
+    const { records } = await recordsReader(pool, config, config, false)(batch.batchId)
+    const named = records.flatMap((item) => item.kept_outputs ?? [])
+    assert.isNotEmpty(named)
+    for (const output of named) {
+      assert.strictEqual(output.proposal_id, kept.id)
+      assert.deepInclude(output, { kept_from: id, step: 'research', job_id: research.jobId })
+    }
   })
 
   test('one that is current, or has a current whole copy, is returned and nothing is stored', async (t) => {

@@ -390,7 +390,7 @@ Core flows touched:
 - Each of those pull requests states that existing batches must be removed first and names them; on a development machine `pnpm dev:wipe-batches` removes them. Nothing is backfilled. PR-B adds `processing_match.identity_content_digest` (nullable, no backfill) and needs no cutover: a row written before it advances once at its next identity, which is what happens today, so existing batches stay, except the operator lots task 2 names.
 - The server and the frontend ship the contract additions together. A tab from before the deploy refuses a response with a field it doesn't know, so each PR that first returns one gives it the next read level (`READ_LEVEL` in `contracts/src/client-level.ts`, `intake-server/src/api/read-level.ts`), taking the next free number when it merges:
   - PR-C: `closure`, by name; a retained question's `identity_revision` and an answer's `identity`, by the object that holds them, since `MatchLot` has older fields of both names and requires `identity`; and `identity_hold`, `open_question` and `open_flag` as later values of `change_kinds`, which is optional, so an older tab gets that entry without its kinds.
-  - PR-D: `kept_from`, `kept_under` and `patched_fields`, by name.
+  - PR-D: `kept_from`, `kept_under` and `patched_fields`, and a record's `kept_outputs`, by name.
 - Rollback is reverting the pull requests and removing batches again.
 
 ## Risks and open decisions

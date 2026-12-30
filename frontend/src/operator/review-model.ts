@@ -197,6 +197,24 @@ export function openQuestionsByLot(
   return byLot
 }
 
+/** The questions about a lot or its Part that the session asking them closed, newest first. */
+export function closedBySession(
+  processing: ProcessingSnapshotDto | undefined,
+  lot: Pick<CaptureSnapshotDto['lots'][number], 'id' | 'part_subject_id'>,
+) {
+  return (processing?.jobs ?? [])
+    .flatMap((job) => job.questions)
+    .flatMap((question) =>
+      question.closure &&
+      question.subject_id &&
+      [lot.id, lot.part_subject_id].includes(question.subject_id)
+        ? [{ question, closedAt: Date.parse(question.closure.closed_at) }]
+        : [],
+    )
+    .sort((a, b) => b.closedAt - a.closedAt)
+    .map(({ question }) => question)
+}
+
 /**
  * Lots with something to answer: an asked field of their own, or an open Processing question on the
  * lot or its Part.

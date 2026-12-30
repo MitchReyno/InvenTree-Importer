@@ -33,7 +33,8 @@ import { READ_LEVEL_HEADER } from '@invimport/contracts'
  * run reads;
  * level 26 added the identity revision a question was asked under and how its session closed it to the
  * Processing read and the session history, and to the history what a session is told of an identity change;
- * level 27 added which output one was kept from, under which identity and what was patched, to both.
+ * level 27 added which output one was kept from, under which identity and what was patched, to both and
+ * to the records read.
  * Each name is unique to its field across every response, and the field is optional.
  */
 const FIELD_LEVEL: Readonly<Record<string, number>> = {
@@ -83,6 +84,7 @@ const FIELD_LEVEL: Readonly<Record<string, number>> = {
   round_order: 25,
   closure: 26,
   kept_from: 27,
+  kept_outputs: 27,
   kept_under: 27,
   patched_fields: 27,
   // TODO(#1336): a record's `identity`, `waits_on` and `blocks` have no level.

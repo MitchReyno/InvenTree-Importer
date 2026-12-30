@@ -106,6 +106,14 @@ describe('a record’s values by their outcome', () => {
     expect(screen.queryByText(/accept or replace/)).toBeNull()
   })
 
+  it('names the source of a value its session kept', () => {
+    const kept = { proposal_id: id(710), kept_from: id(700), step: 'research', job_id: id(300) }
+    show(lot({ kept_outputs: [kept] } as Partial<BatchRecordDto>))
+    expect(screen.getByRole('note')).toHaveTextContent(
+      'Research kept these values from its earlier output',
+    )
+  })
+
   it('shows an accepted quantity’s level and sources', () => {
     const field = estimate('accepted')
     const sources = {

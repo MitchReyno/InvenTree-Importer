@@ -5,6 +5,8 @@ import { Button, Link, Small } from '#/components/ui'
 import { batchHref } from '#/navigation/batch-route'
 import type { OpenQuestion } from '#/operator/review-model'
 import { useLinkFocus } from '#/operator/useLinkFocus'
+import { askedBeforeIdentity } from '#/processing/question-closure'
+import { useIdentityRevision } from '#/processing/useIdentityRevision'
 import { STEP_LABELS } from '#/records/model'
 import { space } from '#/theme/generated/tokens'
 import { clearOfFooter } from './line-strip'
@@ -43,20 +45,26 @@ export function AgentQuestion({
     onSpent: onFocused,
   })
 
+  const identity = useIdentityRevision(
+    batchId,
+    question?.question.identity_revision ? (question.question.subject_id ?? undefined) : undefined,
+  )
+
   if (!question) {
     return null
   }
 
+  const asked = question.question
   const agent = STEP_LABELS[question.step] ?? question.step
 
   return (
     <Block ref={block} tabIndex={-1}>
-      {question.question.blocks_approval ? (
+      {asked.blocks_approval ? (
         <>
           <QuestionLine
             line="holds_approval"
             field="This lot"
-            prompt={questionView(question.question).title}
+            prompt={questionView(asked).title}
             open
           />
           <Small>
@@ -67,6 +75,9 @@ export function AgentQuestion({
         </>
       ) : (
         <span>Processing has an open question about this lot.</span>
+      )}
+      {askedBeforeIdentity(asked, identity) && (
+        <Small>It was asked before the lot’s identity changed. You can still answer it.</Small>
       )}
       <Actions>
         {onAnswer && (

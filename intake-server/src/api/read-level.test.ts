@@ -130,6 +130,14 @@ describe('read-level', () => {
     })
   })
 
+  test('a level before kept outputs gets a record without the ones its values come from', () => {
+    const record = { key: 'part:1', kept_outputs: [{ proposal_id: 'k', kept_from: 'p' }] }
+    assert.deepEqual(forReadLevel(at('27'), { records: [record] }), { records: [record] })
+    assert.deepEqual(forReadLevel(at('26'), { records: [record] }) as unknown, {
+      records: [{ key: 'part:1' }],
+    })
+  })
+
   test('a level before the answers of an unknown effect gets none, nor their conflicts', () => {
     const sent = { certainty: 'none', remote_pks: ['42'] }
     const effects = [

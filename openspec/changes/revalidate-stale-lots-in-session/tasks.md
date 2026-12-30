@@ -265,11 +265,11 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: the wording follows the design system's existing source lines; no new layout.
 
-- [ ] 9.1 RED: add the component cases; run them failing.
+- [x] 9.1 RED: add the component cases; run them failing.
 
-- [ ] 9.2 GREEN: the display.
+- [x] 9.2 GREEN: the display.
 
-- [ ] 9.3 Verify the frontend gates and the impact analysis before commit.
+- [x] 9.3 Verify the frontend gates and the impact analysis before commit.
 
 ## 10. Packs teach `keep_output`
 
