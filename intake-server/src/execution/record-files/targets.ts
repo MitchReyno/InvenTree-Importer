@@ -1,3 +1,4 @@
+import { DecodeError } from '@invimport/contracts/json'
 import {
   CATALOGUE_CREATES,
   partDraftIds,
@@ -82,7 +83,7 @@ function target(pk: string | null, operationKey: string | null): CatalogueTarget
     return { pk }
   }
   if (operationKey === null) {
-    throw new Error('record_file_target_missing')
+    throw new DecodeError('record_file_target_missing')
   }
   return { operationKey }
 }
@@ -139,7 +140,7 @@ export function recordTarget(plan: EffectsPlan, step: PlanStep): RecordTarget | 
   const record =
     owner === 'its_part' ? partOf(plan, step) : (datasheetOf(plan, step)?.manufacturerPart ?? null)
   if (!record) {
-    throw new Error('record_file_target_missing')
+    throw new DecodeError('record_file_target_missing')
   }
   return { model, record }
 }

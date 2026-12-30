@@ -10,7 +10,7 @@ export function decodeMatchResult(bytes: Buffer, digest: Buffer): MatchResult {
       throw new DecodeError('match_result_corrupt')
     }
     const value = strictJson(bytes.toString('utf8')) as MatchResult | null
-    if (!value || !Array.isArray(value.candidates)) {
+    if (!value || !Array.isArray(value.candidates) || !Array.isArray(value.part_identities ?? [])) {
       throw new DecodeError('match_result_corrupt')
     }
     for (const candidate of value.candidates) {

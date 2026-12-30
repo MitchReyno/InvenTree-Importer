@@ -17,7 +17,13 @@ describe('stored-result', () => {
 
   test('findings that changed or hold no usable candidates can’t be read', () => {
     assert.throws(() => decode({ candidates: [] }, sha256('x')), DecodeError)
-    for (const value of [null, {}, { candidates: {} }, { candidates: [null] }]) {
+    for (const value of [
+      null,
+      {},
+      { candidates: {} },
+      { candidates: [], part_identities: {} },
+      { candidates: [null] },
+    ]) {
       assert.throws(() => decode(value), DecodeError)
     }
   })

@@ -1,3 +1,4 @@
+import { DecodeError } from '@invimport/contracts/json'
 import { activeMediaGroups, enrichMediaNotes } from './context.service.ts'
 import { prepareMediaTransaction } from './transaction.ts'
 import type { PoolClient } from 'pg'
@@ -69,7 +70,7 @@ async function approvalPins(client: PoolClient, batchId: string) {
   const approvedAt = new Map(approvals.rows.map((row) => [row.approval_id, row.approved_at]))
   // A pin is written in its approval's transaction, beside the run that names the approval.
   if (approvedAt.size !== new Set(pins.rows.map((row) => row.approval_id)).size) {
-    throw new Error('media_pin_without_run')
+    throw new DecodeError('media_pin_without_run')
   }
   const byEvidence = new Map<string, { approval_id: string; approved_at: string }>()
   // The earliest approval names the item; any one of them refuses the removal.
