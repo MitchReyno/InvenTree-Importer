@@ -352,13 +352,24 @@ describe('read-level', () => {
     assert.strictEqual(forReadLevel(at(String(READ_LEVEL)), value), value)
     assert.deepEqual(forReadLevel(at('22'), value) as unknown, { effects: [step] })
   })
-  test('a build before level 24 reads neither whether orders are available nor a round’s order', () => {
+
+  test('a build before level 24 isn’t told of a batch that can’t be read', () => {
+    const batch = { id: '1', workflow: { lots: 2 } }
+    const value = { batches: [batch, { id: '2', workflow: null }], truncated: false }
+    assert.strictEqual(forReadLevel(at(String(READ_LEVEL)), value), value)
+    assert.deepEqual(forReadLevel(at('23'), value) as unknown, {
+      batches: [batch],
+      truncated: false,
+    })
+  })
+
+  test('a build before level 25 reads neither whether orders are available nor a round’s order', () => {
     const value = {
       target: { writes: 'owned_test', purchase_orders: true },
       runs: [{ run_id: '1', round_order: { draft_id: '2', pk: null } }],
     }
     assert.strictEqual(forReadLevel(at(String(READ_LEVEL)), value), value)
-    assert.deepEqual(forReadLevel(at('23'), value) as unknown, {
+    assert.deepEqual(forReadLevel(at('24'), value) as unknown, {
       target: { writes: 'owned_test' },
       runs: [{ run_id: '1' }],
     })

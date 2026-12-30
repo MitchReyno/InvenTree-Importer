@@ -14,6 +14,9 @@ Earlier generic worker components remain tested contracts, not active provider r
 ## Generated clients and runtime policy
 
 OpenAPI is the source for generated paths, request/response types and operation validation/deadline policy. `openapi-typescript` generates `api.d.ts`; schema-name aliases preserve existing DTO imports.
+`scripts/generate.cjs` gives each path parameter the schema its name means, and refuses a name it does not know; a route whose parameter takes something else declares its own.
+`intake-server/src/api/server.published-routes.integration.test.ts` compares the document with the routes the server registers: their paths, the parameters they declare, and their bodies and success statuses.
+It cannot see what a handler reads for itself. It compares published headers, and queries a handler parses, by name and whether each is required, and the type of a path parameter only where the route declares `params`. It does not compare a browser resource's status and media type. Check those against the handler.
 `scripts/schema-references.cjs` writes each exact nested copy of a registered schema as a `$ref`, so register a widely used schema to keep it out of every place that nests it.
 A private generator workspace uses its declared-compatible TypeScript 5 peer while application compilers remain TypeScript 6.
 It is a development-only dependency, outside the browser runtime graph.

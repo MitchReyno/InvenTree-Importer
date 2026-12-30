@@ -48,9 +48,10 @@ export const CLIENT_LEVEL_HEADER = 'x-intake-client-level'
  * level 21 reads which of a batch's new suppliers a record is;
  * level 22 reads a batch's purchase order settings, and the order a preparation plans;
  * level 23 reads why a step of a purchase order, or stock on it, stopped;
- * level 24 reads whether a batch can ask for a purchase order, and what a round last read of its order.
+ * level 24 reads that the Batches page has a batch whose saved records can't be read;
+ * level 25 reads whether a batch can ask for a purchase order, and what a round last read of its order.
  */
-export const READ_LEVEL = 24
+export const READ_LEVEL = 25
 export const READ_LEVEL_HEADER = 'x-intake-read-level'
 /**
  * The database history a response came from, or `none` without a database. A browser sends back

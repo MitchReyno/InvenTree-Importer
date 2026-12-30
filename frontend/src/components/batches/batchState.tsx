@@ -4,8 +4,11 @@ import styled from 'styled-components'
 import { color, radius, space, typeVar } from '#/theme/generated/tokens'
 import { Pill } from '#/components/ui'
 
-/** A batch as the Batches list reads it, with its saved workflow counts when present. */
-export type InboxBatch = CaptureList['batches'][number] & { workflow?: InboxWorkflowDto }
+/**
+ * A batch as the Batches list reads it. Its saved workflow counts are absent until they are read,
+ * and null when its saved records can't be.
+ */
+export type InboxBatch = CaptureList['batches'][number] & { workflow?: InboxWorkflowDto | null }
 
 /** Rounds that stopped short; their lots are approved but not known to be in InvenTree. */
 const RECOVERY = new Set(['recovery_required', 'settled_incomplete'])
@@ -17,7 +20,10 @@ function addedComplete(workflow: InboxWorkflowDto) {
 }
 
 /** A batch's one-word state, from its saved workflow counts and its latest import round. */
-export function BatchState({ workflow }: { workflow?: InboxWorkflowDto }) {
+export function BatchState({ workflow }: Pick<InboxBatch, 'workflow'>) {
+  if (workflow === null) {
+    return <Pill status="failed">Can’t be read</Pill>
+  }
   if (!workflow) {
     return null
   }
@@ -107,7 +113,7 @@ export function evidenceLine(workflow: InboxWorkflowDto) {
 }
 
 /** How much of the batch is approved, as a thin bar; it turns green only once added complete. */
-export function AddedBar({ workflow }: { workflow?: InboxWorkflowDto }) {
+export function AddedBar({ workflow }: Pick<InboxBatch, 'workflow'>) {
   if (!workflow || workflow.lots === 0) {
     return null
   }

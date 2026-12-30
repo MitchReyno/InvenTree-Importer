@@ -29,7 +29,7 @@ import { READ_LEVEL_HEADER } from '@invimport/contracts'
  * level 20 added which round made a new record to the records read;
  * level 21 added which new supplier a record is to the records read;
  * level 22 added the purchase order settings to the Capture read, and the order to the preparation read;
- * level 24 added whether a batch can ask for an order to the connection read, and a round's order to the
+ * level 25 added whether a batch can ask for an order to the connection read, and a round's order to the
  * run reads.
  * Each name is unique to its field across every response, and the field is optional.
  */
@@ -76,8 +76,8 @@ const FIELD_LEVEL: Readonly<Record<string, number>> = {
   purchase_order: 22,
   order_plan: 22,
   existing_order: 22,
-  purchase_orders: 24,
-  round_order: 24,
+  purchase_orders: 25,
+  round_order: 25,
   // TODO(#1336): a record's `identity`, `waits_on` and `blocks` have no level.
 }
 
@@ -145,7 +145,14 @@ const RULED_OUT_BY_DELETION = 15
 /** The read level that added a category's place to a brief's vocabulary, gated by holder as above. */
 const VOCABULARY_PATH_LEVEL = 17
 
+/**
+ * The read level that lists a batch whose saved records can't be read. An older build can't read one
+ * without its workflow, so it isn't told of it.
+ */
+const UNREADABLE_BATCH_LEVEL = 24
+
 const LATEST = Math.max(
+  UNREADABLE_BATCH_LEVEL,
   RELIED_VALUES_LEVEL,
   VOCABULARY_PATH_LEVEL,
   ...Object.values(FIELD_LEVEL),
@@ -212,6 +219,9 @@ function isPlain(value: object) {
 function readsItem(item: unknown, level: number) {
   if (item === null || typeof item !== 'object') {
     return true
+  }
+  if ('workflow' in item && item.workflow === null && level < UNREADABLE_BATCH_LEVEL) {
+    return false
   }
   const recipe = 'recipe' in item ? (item.recipe as { version?: unknown } | null) : null
   const version = recipe?.version

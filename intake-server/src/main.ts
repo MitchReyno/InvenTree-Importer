@@ -377,6 +377,7 @@ async function main(configure: typeof processingConfig) {
         { reader, orders: targetReads && orderReader(targetReads) },
         signIn?.gate.requireFreshAccess,
         fieldQuestions,
+        unreadable,
       )
     }
     if (existsSync(FRONTEND_ASSETS)) {
