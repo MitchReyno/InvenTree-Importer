@@ -10257,6 +10257,7 @@ export interface components {
             expected_batch_revision: string;
             selected_lot_ids: string[];
             finishes_order?: boolean;
+            attaches_archive?: boolean;
         };
         ManualIssue: {
             code: string;
@@ -10317,6 +10318,16 @@ export interface components {
             tags?: string[];
             not_set?: ("batch" | "tags" | "packaging" | "condition" | "notes" | "price" | "approximate")[];
         };
+        ManualEvidenceArchive: {
+            chosen: boolean;
+            held_already: boolean;
+            byte_size: string;
+            file_count: string;
+            left_out: {
+                name: string;
+                byte_size: string;
+            }[];
+        };
         ManualPreview: {
             id: string;
             batch_id: string;
@@ -10345,6 +10356,7 @@ export interface components {
                 count: string;
             }[];
             order_plan?: components["schemas"]["ManualOrderPlan"];
+            evidence_archive?: components["schemas"]["ManualEvidenceArchive"];
             effects: components["schemas"]["ManualEffect"][];
         };
         ManualAttachment: {
@@ -10514,6 +10526,14 @@ export interface components {
                     pk: string;
                     reason: "not_sent" | "refused" | "not_allowed" | "not_known" | "changed" | "record_deleted";
                 }[];
+                round_archive?: {
+                    file_count: string;
+                    left_out: {
+                        name: string;
+                        byte_size: string;
+                    }[];
+                    result: "attached" | "held_already" | "not_sent" | "refused" | "not_allowed" | "not_known" | "changed" | "record_deleted";
+                };
                 can_attach: boolean;
                 can_stop: boolean;
             };
@@ -19170,6 +19190,7 @@ export type ManualPrepareScope = components['schemas']['ManualPrepareScope']
 export type ManualIssue = components['schemas']['ManualIssue']
 export type ManualEffect = components['schemas']['ManualEffect']
 export type ManualStockDetails = components['schemas']['ManualStockDetails']
+export type ManualEvidenceArchive = components['schemas']['ManualEvidenceArchive']
 export type ManualPreview = components['schemas']['ManualPreview']
 export type ManualAttachment = components['schemas']['ManualAttachment']
 export type ManualPartAttachment = components['schemas']['ManualPartAttachment']

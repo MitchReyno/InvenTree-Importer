@@ -61,6 +61,7 @@ export async function recordFilesRun(
     round: '1',
     approvedAt: '2026-12-02T00:00:00.000Z',
     basis: basis.bytes.toString('utf8'),
+    archive: null,
   }
   return {
     ...run,

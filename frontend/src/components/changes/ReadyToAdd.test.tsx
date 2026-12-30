@@ -219,9 +219,9 @@ describe('ReadyToAdd', () => {
     const { prepareLots } = setup({ shown: { ...preview(lots), order_plan } })
     const box = screen.getByRole('checkbox', { name: 'This finishes the order' })
     await user.click(box)
-    expect(prepareLots).toHaveBeenLastCalledWith(lots, false)
+    expect(prepareLots).toHaveBeenLastCalledWith(lots, { finishes_order: false })
     await user.click(screen.getByRole('checkbox', { name: 'Packet C' }))
-    expect(prepareLots).toHaveBeenLastCalledWith(lots.slice(0, 2), false)
+    expect(prepareLots).toHaveBeenLastCalledWith(lots.slice(0, 2), { finishes_order: false })
     // What is shown is no longer the lots ticked.
     expect(box).toHaveAttribute('aria-disabled', 'true')
   })
@@ -231,7 +231,38 @@ describe('ReadyToAdd', () => {
     const shown = { ...preview(lots), order_plan: openOrder(left) }
     const { prepareLots } = setup({ shown })
     await userEvent.click(screen.getByRole('checkbox', { name: 'Packet C' }))
-    expect(prepareLots).toHaveBeenLastCalledWith(lots.slice(0, 2), false)
+    expect(prepareLots).toHaveBeenLastCalledWith(lots.slice(0, 2), { finishes_order: false })
+  })
+
+  it('leaves the zip off the order as ticked, and keeps each tick when the other changes', async () => {
+    const evidence_archive = {
+      chosen: true,
+      held_already: false,
+      byte_size: '1000',
+      file_count: '2',
+      left_out: [],
+    }
+    const order_plan = openOrder({ offered: true, chosen: false, outstanding: [] })
+    const user = userEvent.setup()
+    const { prepareLots, props, rerender } = setup({
+      shown: { ...preview(lots), order_plan, evidence_archive },
+    })
+    const name = 'Attach the batch’s photos and documents to the order'
+    await user.click(screen.getByRole('checkbox', { name }))
+    const off = { finishes_order: false, attaches_archive: false }
+    expect(prepareLots).toHaveBeenLastCalledWith(lots, off)
+
+    const shown = {
+      ...preview(lots),
+      order_plan,
+      evidence_archive: { ...evidence_archive, chosen: false },
+    }
+    rerender(<ReadyToAdd {...props} preview={shown} />)
+    await user.click(screen.getByRole('checkbox', { name: 'This finishes the order' }))
+    expect(prepareLots).toHaveBeenLastCalledWith(lots, { ...off, finishes_order: true })
+    await user.click(screen.getByRole('checkbox', { name: 'Packet C' }))
+    expect(prepareLots).toHaveBeenLastCalledWith(lots.slice(0, 2), { attaches_archive: false })
+    expect(screen.getByRole('checkbox', { name })).toHaveAttribute('aria-disabled', 'true')
   })
 
   it('says that provenance files are attached, in one line and no row', async () => {
@@ -335,7 +366,7 @@ describe('ReadyToAdd', () => {
     expect(within(tree).getByRole('treeitem', { name: /Packet A · 10/ })).toHaveTextContent('New')
 
     await user.click(screen.getByRole('checkbox', { name: 'Packet A' }))
-    expect(prepareLots).toHaveBeenCalledWith([lots[1], lots[2]])
+    expect(prepareLots).toHaveBeenCalledWith([lots[1], lots[2]], {})
     // The lot list stays beside the tree, which shows the untick before the new preparation.
     expect(lotsPane).toBeVisible()
     const stock = within(tree).getByRole('treeitem', { name: /Packet A/ })
@@ -354,7 +385,7 @@ describe('ReadyToAdd', () => {
     )
 
     await user.click(screen.getByRole('checkbox', { name: 'Packet B' }))
-    expect(prepareLots).toHaveBeenCalledWith([lots[0], lots[2]])
+    expect(prepareLots).toHaveBeenCalledWith([lots[0], lots[2]], {})
 
     // While the new preparation is made, the shown one is no longer the operator's choice.
     rerender(<ReadyToAdd {...props} busy />)
@@ -384,7 +415,7 @@ describe('ReadyToAdd', () => {
     expect(screen.getByRole('checkbox', { name: 'Packet B' })).not.toBeChecked()
     expect(prepareLots).not.toHaveBeenCalled()
     await user.click(screen.getByRole('button', { name: 'Show what will change' }))
-    expect(prepareLots).toHaveBeenCalledWith([lots[0], lots[2]])
+    expect(prepareLots).toHaveBeenCalledWith([lots[0], lots[2]], {})
   })
 
   it('groups left-out lots by reason, with a count and a link to review them', () => {
@@ -429,14 +460,14 @@ describe('ReadyToAdd', () => {
     rerender(<ReadyToAdd {...props} workspace={changed} />)
     expect(screen.queryByRole('checkbox', { name: 'Packet C' })).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Show what will change' }))
-    expect(prepareLots).toHaveBeenCalledWith([lots[0]])
+    expect(prepareLots).toHaveBeenCalledWith([lots[0]], {})
   })
 
   it('the same lots can be prepared again when the shown preparation is no longer current', async () => {
     const user = userEvent.setup()
     const { prepareLots } = setup({ current: [] })
     await user.click(screen.getByRole('button', { name: 'Show what will change' }))
-    expect(prepareLots).toHaveBeenCalledWith(lots)
+    expect(prepareLots).toHaveBeenCalledWith(lots, {})
   })
 
   it('a stale preparation’s lot that changed since review is neither ticked nor prepared again', async () => {
@@ -478,7 +509,7 @@ describe('ReadyToAdd', () => {
       'Packet B',
     )
     await user.click(screen.getByRole('button', { name: 'Show what will change' }))
-    expect(prepareLots).toHaveBeenCalledWith([lots[0], lots[2]])
+    expect(prepareLots).toHaveBeenCalledWith([lots[0], lots[2]], {})
   })
 
   it('a preparation that is no longer current cannot be approved', () => {

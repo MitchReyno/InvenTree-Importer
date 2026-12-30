@@ -26,6 +26,7 @@ const object = <T extends TProperties>(properties: T) =>
   Type.Object(properties, { additionalProperties: false })
 
 const text = Type.String({ maxLength: 256 })
+const ArchiveBytes = Type.String({ pattern: '^[1-9][0-9]{0,8}$' })
 /** Ten stock lines with up to eight stock attachments each, under `bench-effects-plan/3`. */
 const MAX_STOCK_ATTACHMENTS = 80
 const MAX_SELECTED_LOTS = 10
@@ -36,6 +37,8 @@ export const ManualPrepareScope = object({
   ...ManualScope.properties,
   /** This finishes the order, as ticked. Left out, the server decides as the page first shows it. */
   finishes_order: Type.Optional(Type.Boolean()),
+  /** The order gets a zip of the batch's photos and documents. Left out, it does. */
+  attaches_archive: Type.Optional(Type.Boolean()),
 })
 const catalogueRecord = object({ pk: PositivePk, label: text })
 export const ManualIssue = object({
@@ -159,6 +162,29 @@ const writerWait = Type.Union(
     ] as const
   ).map((value) => Type.Literal(value)),
 )
+const fileReason = (
+  ['not_sent', 'refused', 'not_allowed', 'not_known', 'changed', 'record_deleted'] as const
+).map((value) => Type.Literal(value))
+/** A batch never holds more photos and documents than this, removed ones included. */
+const MAX_ARCHIVED_FILES = 200
+const archivedCounts = {
+  /** How many files it holds, as text: a preparation is kept as a canonical document. */
+  file_count: Type.String({ pattern: '^(0|[1-9][0-9]{0,2})$' }),
+  /** The largest files, left out to fit InvenTree's upload limit, by their names in the zip. */
+  left_out: Type.Array(
+    object({ name: Type.String({ minLength: 1, maxLength: 256 }), byte_size: ArchiveBytes }),
+    { maxItems: MAX_ARCHIVED_FILES },
+  ),
+}
+/** The zip of the batch's photos and documents that a preparation's order can get. */
+export const ManualEvidenceArchive = object({
+  /** The round attaches it, as chosen. */
+  chosen: Type.Boolean(),
+  /** The order's last confirmed archive holds the same files, so none is sent. */
+  held_already: Type.Boolean(),
+  byte_size: ArchiveBytes,
+  ...archivedCounts,
+})
 /** A round's provenance files: one for each record it wrote to, apart from its effects. */
 const recordFiles = object({
   /**
@@ -195,14 +221,18 @@ const recordFiles = object({
     object({
       model: recordFileModel,
       pk: PositivePk,
-      reason: Type.Union(
-        (
-          ['not_sent', 'refused', 'not_allowed', 'not_known', 'changed', 'record_deleted'] as const
-        ).map((value) => Type.Literal(value)),
-      ),
+      reason: Type.Union(fileReason),
     }),
     // Each file's record has a step of its own.
     { maxItems: MAX_SUPPORTED_EFFECTS },
+  ),
+  /** The order's archive, which the counts above leave out; absent while none is due. */
+  round_archive: Type.Optional(
+    object({
+      ...archivedCounts,
+      /** `held_already` when an earlier round's archive on the order has the same files. */
+      result: Type.Union([Type.Literal('attached'), Type.Literal('held_already'), ...fileReason]),
+    }),
   ),
   can_attach: Type.Boolean(),
   can_stop: Type.Boolean(),
@@ -242,6 +272,8 @@ export const ManualPreview = object({
     ),
   ),
   order_plan: Type.Optional(ManualOrderPlan),
+  /** Absent when the plan writes to no order, or the batch has no photos or documents. */
+  evidence_archive: Type.Optional(ManualEvidenceArchive),
   effects: Type.Array(ManualEffect, { minItems: 1, maxItems: 10 }),
 })
 const issueGroup = object({
@@ -414,6 +446,7 @@ export const manualSchemas = {
   ManualIssue,
   ManualEffect,
   ManualStockDetails,
+  ManualEvidenceArchive,
   ManualPreview,
   ManualAttachment,
   ManualPartAttachment,
@@ -437,6 +470,7 @@ export type EffectAnswerDto = Static<typeof EffectAnswer>
 export type ManualIssueDto = Static<typeof ManualIssue>
 export type ManualStockDetailsDto = Static<typeof ManualStockDetails>
 export type ManualEffectDto = Static<typeof ManualEffect>
+export type ManualEvidenceArchiveDto = Static<typeof ManualEvidenceArchive>
 export type ManualPreviewDto = Static<typeof ManualPreview>
 export type ManualPreparationResultDto = Static<typeof ManualPreparationResult>
 export type ManualRunDto = Static<typeof ManualRun>

@@ -8,8 +8,8 @@ import {
   selectPreparationApproval,
 } from './runs.repository.ts'
 import { selectedPartTransfers } from './part-attachments.service.ts'
-import { namingBasis, preparationBasis } from './record-basis.service.ts'
-import type { RecordBasis } from '#/execution/record-files/basis.ts'
+import { preparationArchive } from './evidence-archive.service.ts'
+import { namingFiles, preparationBasis } from './record-basis.service.ts'
 import type { EffectsPlan } from '#/execution/effects/effects-plan.ts'
 import type { EffectsDeployment } from '#/execution/effects/effects-source.service.ts'
 import { planDrafts } from '#/execution/effects/catalogue-plan.ts'
@@ -64,24 +64,21 @@ import {
 } from '#/execution/effects/effects-capability.ts'
 
 /**
- * Removed evidence can't be approved, whether the plan sends it or only its provenance files name
- * it. Checked before the plan is materialized again, which would otherwise report only a stale
- * preparation.
+ * Removed evidence can't be approved, whether the plan sends it, its provenance files name it or its
+ * order's archive holds it (`kept`). Checked before the plan is materialized again, which would
+ * otherwise report only a stale preparation.
  */
 export async function requirePresentPreparationEvidence(
   client: PoolClient,
   batchId: string,
   plan: ExecutablePlan,
-  basis: RecordBasis | null,
+  kept: readonly string[],
 ) {
   if (plan.version === 'bench-stock-plan/1') {
     return
   }
   await lockMediaRevision(client, batchId)
-  const cited = [
-    ...plan.evidence.map((version) => version.versionId),
-    ...(basis?.files ?? []).map((file) => file.version_id),
-  ]
+  const cited = [...plan.evidence.map((version) => version.versionId), ...kept]
   if ((await removedVersionIds(client, batchId, cited)).size) {
     fail('approval_evidence_removed', 409)
   }
@@ -173,7 +170,13 @@ export async function approvePreparation(
           fail('match_validation_required', 409)
         }
         const basis = await preparationBasis(client, preview.id, preparation.plan)
-        await requirePresentPreparationEvidence(client, preview.batch_id, preparation.plan, basis)
+        const archive = await preparationArchive(client, preview.id, preparation.plan)
+        await requirePresentPreparationEvidence(
+          client,
+          preview.batch_id,
+          preparation.plan,
+          [...(basis?.files ?? []), ...(archive?.files ?? [])].map((file) => file.version_id),
+        )
         const material = await materializeWithMedia(
           client,
           config,
@@ -307,7 +310,7 @@ export async function approvePreparation(
             stage,
             ordered,
           )
-          return namingBasis(again, recordFiles?.basisDigest ?? '')
+          return recordFiles ? namingFiles(again, recordFiles) : again
         }
 
         const currentPlan = encodeExecutablePlan(

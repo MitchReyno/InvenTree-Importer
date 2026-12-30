@@ -73,6 +73,7 @@ export async function recordFilesRound({
     dispatches: [dispatchRow(dispatch)],
     tables: {
       ...Object.fromEntries(kept),
+      manual_preparation_archive: [],
       manual_preparation_record_basis: [
         {
           preparation_id: RUN.preparationId,

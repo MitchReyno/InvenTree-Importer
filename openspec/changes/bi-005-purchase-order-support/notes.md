@@ -95,6 +95,16 @@ Recorded on 2026-12-29 from the local InvenTree 1.7.8, on records made for it an
 
 - **Batch settings shows an order that is on wherever the app writes**, so it can be turned off. The server takes that save only with the order settings hook, which reads whether the order ended. Without it, every save with an order is refused, and no batch can have one. PR-H passes the hook always, whatever the switch says.
 
+- **The archive's zip is written by the app itself**, so its bytes can't change with a package. D12 has the comparison. The plan's second archive, for a build that made other bytes, has no case left and is gone.
+
+- **An archive holds originals only.** Crops are cut from them, and go on the records.
+
+- **The plan names the archive's list whenever the operator wants one**, even when the order has it already. Only the check just before the send decides, since an earlier round's archive may still be on its way.
+
+- **A round that only links stock to an order that is already complete attaches nothing to it**, as for provenance files.
+
+- **`sendOrderFile` is removed.** Task 2 added it for the archive, which goes with the provenance files' own send.
+
 ## Open items
 
 - **Pre-existing, #1603:** an issue about a new category, template or manufacturer can name a lot whose Part is already made. Found in PR-C's review, which fixed the same for suppliers.
@@ -287,3 +297,11 @@ My own pass read each page against the server's rules for the same setting, look
 **PR-F, round 3** (`1b95f47f6`, the same reviewer). Nothing blocking, and one nit from the round 2 fix, fixed: the supplier's draft was put back at the end of the list, which the save queue took for a change. It goes back in its own place. The list's other readers find a draft by its ID.
 
 **Merging `main` after round 4.** It had taken read level 24, so this PR takes 25. It also shows a record as gone once any round, or the pass that attaches files, finds it deleted. An order's last read follows the same rule across rounds, but doesn't count that pass's read. Until it does, a round can show an order's status as it was just before the pass found it deleted, with the time of the older read. PR-G changes that pass, so task 7.4 does it. Nothing reaches it before PR-H.
+
+**PR-G, own pass before round 1.** Read every reader of a record's latest file, of the files due, and of the sender's result, and tried to break each part.
+
+- **Fixed:** no preparation with an archive could be kept, since the count of its files was a number and a kept preview holds only text. The test of the whole path found it.
+- **Tried, and held:** a zip one kilobyte under the limit, sent and read back; the same zip whose reply was lost, found by its own round and by the next one; an unreadable photo; an order deleted before the send; new evidence between two rounds; a photo removed after preparing; ticking each of the page's two boxes after the other, and another choice of lots after both.
+- **Sequence test:** ten seeds over two rounds of one order. A lost reply, a refusal, an unreadable photo, a stop and a crash land between any two requests. The order ends with one zip for each list.
+- **Siblings:** `outcomes_digest` means the list for an archive, and only `selectConfirmedArchive` reads it as that. `dueRecords` reads it for provenance files, which `fileKey` now keeps apart. The page's Stop and Try again count the archive too, and the line on provenance files doesn't.
+- **Accepted:** an archive deleted in InvenTree isn't sent again while the evidence stays the same. The guide says so.

@@ -2,7 +2,7 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, describe, expect, test } from 'vitest'
 import { canonical } from '@invimport/contracts/json'
 import { stockCreateWire } from '#/execution/effects/stock-line-details.ts'
-import { MAX_RECORD_FILE_BYTES } from '#/execution/record-files/model.ts'
+import { INVENTREE_UPLOAD_LIMIT_BYTES } from '@invimport/contracts/media'
 import { inventoryTransport, type TargetProfile } from './transport.ts'
 
 useSystemClock()
@@ -250,7 +250,7 @@ describe('transport-fifth', () => {
     assert.isEmpty(calls)
   })
 
-  test('a provenance file goes to the attachments from the fifth version, as a bounded form', async () => {
+  test('a round’s own file goes to the attachments from the fifth version, as a bounded form', async () => {
     const type = 'multipart/form-data; boundary=bench-0a'
     const body = Buffer.from('file')
     for (const capability of ['owned-fake-effects/5', 'inventree-effects/2'] as const) {
@@ -263,7 +263,7 @@ describe('transport-fifth', () => {
       /effects_capability_refused/,
     )
     const { calls, transport } = recording('owned-fake-effects/5')
-    const large = Buffer.alloc(MAX_RECORD_FILE_BYTES + 8193)
+    const large = Buffer.alloc(INVENTREE_UPLOAD_LIMIT_BYTES + 8193)
     for (const [bytes, contentType] of [
       [body, 'application/json'],
       [large, type],

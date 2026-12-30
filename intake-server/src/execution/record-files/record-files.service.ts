@@ -9,7 +9,7 @@ export interface JournalledFile extends StoredFile {
   lastTried: bigint | null
 }
 
-/** A run's provenance files in the order they were made, with what the journal says of each. */
+/** A run's files in the order they were made, with what the journal says of each. */
 export async function runFiles(
   client: Pool | PoolClient,
   runId: string,
@@ -28,12 +28,13 @@ export async function runFiles(
   })
 }
 
-export const fileRecord = (file: Pick<StoredFile, 'recordModel' | 'recordPk'>) =>
-  `${file.recordModel}:${file.recordPk}`
+/** What a file is of: an order has a provenance file and an archive, each with a latest one. */
+export const fileKey = (file: Pick<StoredFile, 'purpose' | 'recordModel' | 'recordPk'>) =>
+  `${file.purpose}:${file.recordModel}:${file.recordPk}`
 
-/** The latest file of each record, which is the only one sent. */
+/** The latest file of each record and purpose, which is the only one sent. */
 export function latestFiles(files: readonly JournalledFile[]) {
-  return [...new Map(files.map((file) => [fileRecord(file), file])).values()]
+  return [...new Map(files.map((file) => [fileKey(file), file])).values()]
 }
 
 /**

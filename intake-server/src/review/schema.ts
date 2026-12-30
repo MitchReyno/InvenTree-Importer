@@ -47,6 +47,13 @@ export const manualPreparationRecordBases = pgTable('manual_preparation_record_b
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 })
 
+export const manualPreparationArchives = pgTable('manual_preparation_archive', {
+  preparationId: uuid('preparation_id').primaryKey(),
+  listBytes: bytea('list_bytes').notNull(),
+  listDigest: bytea('list_digest').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+})
+
 /** What a preparation read for its purchase order, which approval plans from again. */
 export const manualOrderReadings = pgTable('manual_order_reading', {
   prepareCommandId: uuid('prepare_command_id').primaryKey(),

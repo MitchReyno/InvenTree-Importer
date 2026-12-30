@@ -1,21 +1,24 @@
 import { randomUUID } from 'node:crypto'
-import type { PoolClient } from 'pg'
+import type { Pool, PoolClient } from 'pg'
+import { executorTransaction as transaction } from '#/execution/transaction.ts'
 import type { EffectsPlan } from '#/execution/effects/effects-plan.ts'
 import { supportedStates, type SupportedState } from '#/execution/effects/effects-state.service.ts'
 import { selectSupportedCreateAttempts } from '#/execution/effects/supported-journal.repository.ts'
 import { selectNamedRecords } from '#/execution/effects/supported-recoveries.repository.ts'
 import type { RecordBasis } from './basis.ts'
-import { recordFileDocument, type RoundApproval } from './document.ts'
+import { sha256 } from '#/digest.ts'
+import { attachmentComment, recordFileDocument, type RoundApproval } from './document.ts'
+import { archiveName } from './evidence-archive.ts'
 import { outcomesDigest, statesByKey, writtenRecords, type StatesByKey } from './outcomes.ts'
-import { insertRecordFile } from './record-files.repository.ts'
+import { insertRecordFile, selectConfirmedArchive } from './record-files.repository.ts'
 import type { FileState } from './file-state.ts'
-import { fileRecord, latestFiles, runFiles, type JournalledFile } from './record-files.service.ts'
+import { fileKey, latestFiles, runFiles, type JournalledFile } from './record-files.service.ts'
 
 /** A record the round wrote to whose steps ended as no file of it says. */
 function dueRecords(plan: EffectsPlan, states: StatesByKey, files: readonly JournalledFile[]) {
   return writtenRecords(plan, states).flatMap((record) => {
-    const key = fileRecord({ recordModel: record.model, recordPk: record.pk })
-    const earlier = files.filter((file) => fileRecord(file) === key)
+    const key = fileKey({ purpose: 'provenance', recordModel: record.model, recordPk: record.pk })
+    const earlier = files.filter((file) => fileKey(file) === key)
     const digest = outcomesDigest(record, states)
     return earlier.at(-1)?.outcomesDigest.equals(digest) ? [] : [{ record, earlier, digest }]
   })
@@ -24,40 +27,109 @@ function dueRecords(plan: EffectsPlan, states: StatesByKey, files: readonly Jour
 const unsettled = (states: readonly SupportedState[]) =>
   states.some((state) => state.certainty === 'unknown')
 
-/** A record's latest file from a round, or the one it is still due. */
-export type RoundFile = Pick<JournalledFile, 'recordModel' | 'recordPk'> &
-  Pick<FileState, 'reason' | 'over'>
+/** Whether an order's last confirmed archive has this list, whichever round sent it. */
+export async function archiveHeld(
+  client: PoolClient,
+  targetId: string,
+  orderPk: string,
+  listDigest: Buffer,
+) {
+  const [confirmed] = await selectConfirmedArchive(client, targetId, orderPk)
+  return confirmed?.listDigest.equals(listDigest) ?? false
+}
+
+/** The archive a round's order is to have, from the round itself or an earlier one. */
+interface OrderArchive {
+  orderPk: string
+  listDigest: Buffer
+  /** The order's last confirmed archive has the same list, so the round sends none. */
+  heldAlready: boolean
+}
 
 /**
- * The files a round owes and has, one for each record. While a step's outcome is unknown the round
- * isn't settled and nothing more is due, so only those already made are listed.
+ * The archive of the order a settled round wrote to; null for a round with none, or that has made
+ * its one archive already.
+ */
+async function orderArchive(
+  client: PoolClient,
+  plan: EffectsPlan,
+  states: StatesByKey,
+  files: readonly JournalledFile[],
+): Promise<OrderArchive | null> {
+  const listed = plan.recordFiles?.archiveDigest
+  const order = writtenRecords(plan, states).find(({ model }) => model === 'purchaseorder')
+  if (!listed || !order || files.some(({ purpose }) => purpose === 'archive')) {
+    return null
+  }
+  const listDigest = Buffer.from(listed, 'hex')
+  const heldAlready = await archiveHeld(client, plan.targetId, order.pk, listDigest)
+  return { orderPk: order.pk, listDigest, heldAlready }
+}
+
+/** A record's latest file from a round, or the one it is still due. */
+export type RoundFile = Pick<JournalledFile, 'purpose' | 'recordModel' | 'recordPk'> &
+  Pick<FileState, 'reason' | 'over'>
+
+export interface RoundFiles {
+  settled: boolean
+  files: RoundFile[]
+  /** An earlier round's archive on the order has the same list, so this one sends none. */
+  archiveHeldAlready: boolean
+}
+
+/**
+ * The files a round owes and has, one for each record and purpose. While a step's outcome is
+ * unknown the round isn't settled and nothing more is due, so only those already made are listed.
  */
 export async function roundFiles(
   client: PoolClient,
   runId: string,
   plan: EffectsPlan,
   states: readonly SupportedState[],
-): Promise<{ settled: boolean; files: RoundFile[] }> {
+): Promise<RoundFiles> {
   const files = await runFiles(client, runId)
   const listed = new Map(
-    latestFiles(files).map(({ recordModel, recordPk, state }): [string, RoundFile] => {
+    latestFiles(files).map(({ purpose, recordModel, recordPk, state }): [string, RoundFile] => {
       const { reason, over } = state
-      return [fileRecord({ recordModel, recordPk }), { recordModel, recordPk, reason, over }]
+      const file = { purpose, recordModel, recordPk, reason, over }
+      return [fileKey(file), file]
     }),
   )
-  const settled = !unsettled(states)
-  if (settled) {
-    for (const { record } of dueRecords(plan, statesByKey(states), files)) {
-      const due = { recordModel: record.model, recordPk: record.pk }
-      listed.set(fileRecord(due), { ...due, reason: 'not_sent', over: false })
-    }
+  if (unsettled(states)) {
+    return { settled: false, files: [...listed.values()], archiveHeldAlready: false }
   }
-  return { settled, files: [...listed.values()] }
+  const settled = statesByKey(states)
+  const archive = await orderArchive(client, plan, settled, files)
+  const owed = [
+    ...dueRecords(plan, settled, files).map(({ record: { model, pk } }) => ({
+      purpose: 'provenance' as const,
+      recordModel: model,
+      recordPk: pk,
+    })),
+    ...(archive && !archive.heldAlready
+      ? [
+          {
+            purpose: 'archive' as const,
+            recordModel: 'purchaseorder' as const,
+            recordPk: archive.orderPk,
+          },
+        ]
+      : []),
+  ]
+  for (const file of owed) {
+    listed.set(fileKey(file), { ...file, reason: 'not_sent', over: false })
+  }
+  return {
+    settled: true,
+    files: [...listed.values()],
+    archiveHeldAlready: archive?.heldAlready ?? false,
+  }
 }
 
 /**
- * Keeps the bytes of every file the round is due, all of them before any is sent. Returns false,
- * keeping none, while a step's outcome is unknown: a file could then say what a later check denies.
+ * Keeps the bytes of every provenance file the round is due, all of them before any is sent. Returns
+ * false, keeping none, while a step's outcome is unknown: a file could then say what a later check
+ * denies.
  */
 export async function keepDueFiles(
   client: PoolClient,
@@ -106,6 +178,7 @@ export async function keepDueFiles(
       id: randomUUID(),
       runId,
       requestId,
+      purpose: 'provenance',
       recordModel: record.model,
       recordPk: record.pk,
       outcomesDigest: digest,
@@ -117,4 +190,51 @@ export async function keepDueFiles(
     })
   }
   return true
+}
+
+/**
+ * Keeps the archive a settled round owes its order, once `build` has made its zip. It is built only
+ * when it is owed. A `build` that gives null leaves it owed.
+ */
+export async function keepDueArchive(
+  pool: Pool,
+  plan: EffectsPlan,
+  { runId, requestId, batchName }: { runId: string; requestId: string; batchName: string },
+  build: () => Promise<Buffer | null>,
+): Promise<void> {
+  const owed = await transaction(pool, async (client) => {
+    const states = await supportedStates(client, runId, plan)
+    const archive = await orderArchive(
+      client,
+      plan,
+      statesByKey(states),
+      await runFiles(client, runId),
+    )
+    return archive?.heldAlready ? null : archive
+  })
+  const bytes = owed && (await build())
+  if (!owed || !bytes) {
+    return
+  }
+  const fileDigest = sha256(bytes)
+  await transaction(pool, (client) =>
+    insertRecordFile(client, {
+      id: randomUUID(),
+      runId,
+      requestId,
+      purpose: 'archive',
+      recordModel: 'purchaseorder',
+      recordPk: owed.orderPk,
+      outcomesDigest: owed.listDigest,
+      followsId: null,
+      name: archiveName(fileDigest),
+      comment: attachmentComment(
+        'Import evidence: ',
+        batchName,
+        ' - the photos and documents the import was made from',
+      ),
+      fileBytes: null,
+      fileDigest,
+    }),
+  )
 }

@@ -10,7 +10,7 @@ import {
   primaryKey,
 } from 'drizzle-orm/pg-core'
 import type { CatalogueDraftKind } from '@invimport/contracts'
-import type { RecordFileModel } from './record-files/model.ts'
+import type { RecordFileModel, RecordFilePurpose } from './record-files/model.ts'
 
 const bytea = customType<{ data: Buffer }>({ dataType: () => 'bytea' })
 
@@ -252,13 +252,16 @@ export const recordFiles = pgTable('executor_record_file', {
   sequence: bigint({ mode: 'bigint' }).generatedAlwaysAsIdentity().notNull(),
   runId: uuid('run_id').notNull(),
   requestId: uuid('request_id').notNull(),
+  purpose: text().$type<RecordFilePurpose>().notNull(),
   recordModel: text('record_model').$type<RecordFileModel>().notNull(),
   recordPk: text('record_pk').notNull(),
+  /** The steps on the record and how each ended, or an archive's list. */
   outcomesDigest: bytea('outcomes_digest').notNull(),
   followsId: uuid('follows_id'),
   name: text().notNull(),
   comment: text().notNull(),
-  fileBytes: bytea('file_bytes').notNull(),
+  /** Null for an archive, which is built again for each send. */
+  fileBytes: bytea('file_bytes'),
   fileDigest: bytea('file_digest').notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 })

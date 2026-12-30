@@ -10,11 +10,7 @@ import {
   type CapabilityKind,
   type GatedCapability,
 } from '#/execution/effects/effects-capability.ts'
-import {
-  MAX_RECORD_FILE_BYTES,
-  RECORD_FILE_MODELS,
-  type RecordFileModel,
-} from '#/execution/record-files/model.ts'
+import { RECORD_FILE_MODELS, type RecordFileModel } from '#/execution/record-files/model.ts'
 import { STOCK_DETAIL_FIELDS } from '#/execution/effects/stock-line-details.ts'
 import { STOCK_NOTE_TITLE } from './note-html.ts'
 import {
@@ -1110,14 +1106,14 @@ export function inventoryTransport(
         'content-type': contentType,
       })
     },
-    /** A provenance file: one multipart create naming its record's model. */
+    /** A provenance file or an order's archive: one multipart create naming its record's model. */
     async sendRecordFile(binding: TargetBinding, body: Buffer, contentType: string) {
       assertBinding(binding)
       requireWritableTarget()
       if (!effectsAllowed(profile, profile.effectsCapability, 'record_file')) {
         throw new Error('effects_capability_refused')
       }
-      if (body.length > MAX_RECORD_FILE_BYTES + 8192 || !MULTIPART.test(contentType)) {
+      if (body.length > INVENTREE_UPLOAD_LIMIT_BYTES + 8192 || !MULTIPART.test(contentType)) {
         throw new Error('record_file_send_refused')
       }
       return request('/api/attachment/', 'POST', new Uint8Array(body), {
@@ -1151,16 +1147,6 @@ export function inventoryTransport(
         ownKey(value, binding.originalSourceKey),
       )
       return request(`/api/order/po/${orderPk}/receive/`, 'POST', retainedRequestBytes)
-    },
-    /** A file on an order: one multipart create, within InvenTree's own upload limit. */
-    async sendOrderFile(binding: TargetBinding, body: Buffer, contentType: string) {
-      requireOrders(binding)
-      if (body.length > INVENTREE_UPLOAD_LIMIT_BYTES + 8192 || !MULTIPART.test(contentType)) {
-        throw new Error('order_file_send_refused')
-      }
-      return request('/api/attachment/', 'POST', new Uint8Array(body), {
-        'content-type': contentType,
-      })
     },
     async sendCompanyWithImage(binding: TargetBinding, body: Buffer, contentType: string) {
       assertBinding(binding)

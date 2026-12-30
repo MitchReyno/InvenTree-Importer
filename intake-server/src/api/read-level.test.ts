@@ -374,4 +374,16 @@ describe('read-level', () => {
       runs: [{ run_id: '1' }],
     })
   })
+
+  test('a build before level 26 reads nothing of the zip for a batch’s order', () => {
+    const value = {
+      preparation: { id: '1', evidence_archive: { chosen: true } },
+      runs: [{ run_id: '1', record_files: { total: 1, round_archive: { result: 'attached' } } }],
+    }
+    assert.strictEqual(forReadLevel(at(String(READ_LEVEL)), value), value)
+    assert.deepEqual(forReadLevel(at('25'), value) as unknown, {
+      preparation: { id: '1' },
+      runs: [{ run_id: '1', record_files: { total: 1 } }],
+    })
+  })
 })
