@@ -20,8 +20,8 @@ interface FakePublished {
   fields?: readonly ProcessingFieldDto[]
   /** An identity amendment, rather than Research's own output. */
   amends?: boolean
-  /** The earlier session that published it, rather than the one asked last. */
-  attempt?: string
+  /** Which earlier session published it, rather than the one asked last. */
+  session?: number
 }
 
 /**
@@ -57,16 +57,31 @@ export async function fakeProcessingRead({
     const [input] = fake.find('processing_input', { id: member?.input_id })
     return attempt && input && { attempt, input, member: member! }
   }
+  /** An earlier session of the job's, with its own command and an input of the same content. */
+  const earlier = (job: string, session: number) => {
+    const { attempt, input } = asked.get(job)!
+    const own: Row = { ...input, id: testId('4', 700 + session) }
+    if (!fake.find('processing_input', { id: own.id }).length) {
+      fake.tables.processing_input!.push(own)
+    }
+    return {
+      attempt: {
+        ...attempt,
+        id: testId('4', 900 + session),
+        command_id: testId('4', 800 + session),
+      },
+      input: own,
+    }
+  }
   /** What a message of the session's is kept as (`sealSessionEnvelope`). */
   const message = (
     n: number,
-    { attempt: earlier, lot }: FakePublished,
+    { session, lot }: FakePublished,
     kind: 'proposal' | 'question',
     payload: object,
   ) => {
     const id = jobOf(lot)
-    const { attempt: last, input } = asked.get(id)!
-    const attempt = { id: earlier ?? last.id, command_id: last.command_id }
+    const { attempt, input } = session === undefined ? asked.get(id)! : earlier(id, session)
     const envelope = sealed({
       schema_version: 'bench-intake-session/1',
       job_id: id,

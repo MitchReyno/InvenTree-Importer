@@ -1,3 +1,4 @@
+import { Type, type Static } from '@sinclair/typebox'
 import type { CaptureSnapshotDto } from '../capture.ts'
 import type {
   ExamineFactsV1Dto,
@@ -11,6 +12,11 @@ import { checked, checkedArgument, checkedPart } from './checked.ts'
 import { TEST_IDS } from './ids.ts'
 import { checkEvents, ProcessingStepInput, raised } from './steps.ts'
 
+const JobOptions = Type.Object(
+  { ended: Type.Optional(Type.Boolean()) },
+  { additionalProperties: false },
+)
+
 /**
  * A queued Research job for the default lot. The read always says whether it can be cancelled; a
  * queued current attempt of a live batch can (`canCancelProcessingAttempt`, `processing/state.service.ts`).
@@ -19,8 +25,9 @@ import { checkEvents, ProcessingStepInput, raised } from './steps.ts'
  */
 export function processingJob(
   overrides: Partial<ProcessingJobDto> = {},
-  { ended = false }: { ended?: boolean } = {},
+  options: Static<typeof JobOptions> = {},
 ): ProcessingJobDto {
+  const { ended = false } = checkedPart('ProcessingJob options', JobOptions, options)
   checkedArgument('ProcessingJob', overrides)
   const attempt =
     overrides.state === 'unclaimed' || ended

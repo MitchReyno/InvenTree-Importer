@@ -143,7 +143,7 @@ describe('read.service', () => {
     /** The first lot, let go of by its session, waiting or with its wait ended. */
     const letGo = async (
       state: string,
-      proposals: { id: string; amends?: boolean; attempt?: string }[] = [],
+      proposals: { id: string; amends?: boolean; session?: number }[] = [],
     ) => {
       const setup = await fakeProcessingRead({
         proposals: proposals.map((proposal) => ({ ...proposal, lot: FIRST.lot })),
@@ -174,7 +174,7 @@ describe('read.service', () => {
       const setup = await letGo(
         'unclaimed',
         // Each session publishes at most its own limit.
-        ids.map((id, n) => ({ id, attempt: testId('4', Math.floor(n / MAX_JOB_RESULTS) + 1) })),
+        ids.map((id, n) => ({ id, session: Math.floor(n / MAX_JOB_RESULTS) })),
       )
 
       const { proposals } = await jobOf(setup, FIRST)

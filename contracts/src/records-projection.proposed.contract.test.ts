@@ -554,8 +554,8 @@ test('an accepted MPN and manufacturer stay credited once the identity that gave
         },
       ],
     })
-  /** The Part's origins and proposed values, once Match has left out a stale identity. */
-  const read = (mpn: string, maker: string) => {
+  /** The Part's origins and proposed values, with a stale identity and any that replaced it. */
+  const read = (mpn: string, maker: string, now?: { mpn: string; maker: string }) => {
     const spec = {
       ...diodeSpec,
       manufacturer: { company: ref(909, 'company'), mpn: '1N4148W-7-F' },
@@ -565,9 +565,30 @@ test('an accepted MPN and manufacturer stay credited once the identity that gave
         [{ id: diodePart, label: 'Diode', revision: '2', choice: { mode: 'create', spec } }],
         [agentLot(lot, diodePart, 'Diode reel A')],
       ),
-      match: match([matchLot(lot, {})]),
+      // Match merges the identity in force, and gives none when that is stale.
+      match: match([
+        matchLot(
+          lot,
+          now
+            ? {
+                merged: [
+                  { field: 'mpn', value: now.mpn, stage: 'examine', proposal_id: id(712) },
+                  {
+                    field: 'manufacturer',
+                    value: now.maker,
+                    stage: 'examine',
+                    proposal_id: id(712),
+                  },
+                ],
+              }
+            : {},
+        ),
+      ]),
       processing: processing([
-        job(700, lot, 'examine', [proposal(711, identity(mpn, maker), 'stale')]),
+        job(700, lot, 'examine', [
+          ...(now ? [proposal(712, identity(now.mpn, now.maker))] : []),
+          proposal(711, identity(mpn, maker), 'stale'),
+        ]),
       ]),
     })
     const origins = ['mpn', 'company'].map((name) => {
@@ -585,7 +606,22 @@ test('an accepted MPN and manufacturer stay credited once the identity that gave
     [id(711), 'high'],
   ])
   assert.isEmpty(kept.offered)
+  // A later identity takes the credit for what it gives too, and offers what it changes.
+  const maker = 'Diodes Incorporated'
+  const corrected = read('1N4148W-7-F', maker, { mpn: 'BAV99', maker })
+  assert.deepEqual(corrected.origins, [
+    [id(711), 'high'],
+    [id(712), 'high'],
+  ])
+  assert.deepEqual(
+    corrected.offered.map(({ value, proposal_id: from }) => [value, from]),
+    [['BAV99', id(712)]],
+  )
   // The MPN is the lot's only with the maker its identity names.
+  assert.deepEqual(read('1N4148W-7-F', 'Vishay', { mpn: 'BAV99', maker }).origins, [
+    'operator',
+    [id(712), 'high'],
+  ])
   assert.deepEqual(read('1N4148W-7-F', 'Vishay').origins, ['operator', 'operator'])
   assert.deepEqual(read('BAV99', 'Diodes Incorporated').origins, ['operator', 'operator'])
 })

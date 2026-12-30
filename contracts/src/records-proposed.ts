@@ -966,8 +966,9 @@ function creditedName(input: PartInput, held: string): ConfirmedValue | undefine
 }
 
 /**
- * The Part's MPN and manufacturer as one lot's identities gave them, for a lot Match gives no
- * merged identity: it leaves out a stale one, whose values the operator may have accepted.
+ * The Part's MPN and manufacturer as one lot's identities gave them. Match gives only what its
+ * lot's identity says now, or nothing once that is stale, and the operator may have accepted an
+ * earlier one's values. Where Match does give one, its candidate credits the current output's.
  */
 function creditedIdentity(
   input: PartInput,
@@ -977,15 +978,13 @@ function creditedIdentity(
     return []
   }
   const { pk } = held.company
-  const isHeld = {
-    mpn: (value: string) => value === held.mpn,
-    manufacturer: (value: string) => {
-      const named = manufacturersNamed(input, value)
-      return named.length > 0 && named.every((company) => company.pk === pk)
-    },
+
+  const isHeldMaker = (name: string | undefined) => {
+    const named = name ? manufacturersNamed(input, name) : []
+    return named.length > 0 && named.every((company) => company.pk === pk)
   }
-  const merged = new Set(input.matchLots.flatMap((lot) => (lot.merged?.length ? [lot.lot_id] : [])))
-  for (const subject of input.subjects.filter((id) => !merged.has(id))) {
+
+  for (const subject of input.subjects) {
     const own = { ...input, subjects: [subject] }
     const retained = [
       ...retainedOutputs<ResearchIdentityV1Dto>(own, 'research-identity/1').map((output) => ({
@@ -1004,23 +1003,29 @@ function creditedIdentity(
       ...retained.filter(({ current }) => !current),
     ]
 
-    const given = (field: IdentityField): ConfirmedValue[] => {
-      for (const { id, step, named } of ordered) {
-        const value = named(field)
-        if (value && isHeld[field](value)) {
-          const shown = identityEvidence(input, id, field, value) ?? { entries: [] }
-          const compare = field === 'mpn' ? 'part_number' : 'company'
-          return [{ field, step, proposal_id: id, evidence: identitySaid(value, compare, shown) }]
-        }
+    // An MPN is the lot's only under the maker its output names, or another of the lot's when it
+    // names none.
+    const mpn = ordered.find(({ named }) => {
+      const maker = named('manufacturer')
+      return named('mpn') === held.mpn && (!maker || isHeldMaker(maker))
+    })
+    const maker = ordered.find(({ named }) => isHeldMaker(named('manufacturer')))
+    if (!mpn || !maker) {
+      continue
+    }
+    const merged = input.matchLots.some((lot) => lot.lot_id === subject && lot.merged?.length)
+
+    const credited = (field: IdentityField, { current, id, named, step }: typeof mpn) => {
+      if (merged && current) {
+        return []
       }
-      return []
+      const value = named(field)!
+      const shown = identityEvidence(input, id, field, value) ?? { entries: [] }
+      const compare = field === 'mpn' ? 'part_number' : 'company'
+      return [{ field, step, proposal_id: id, evidence: identitySaid(value, compare, shown) }]
     }
 
-    // An MPN is the lot's only under the maker the lot's identities name.
-    const pair = [...given('mpn'), ...given('manufacturer')]
-    if (pair.length === 2) {
-      return pair
-    }
+    return [...credited('mpn', mpn), ...credited('manufacturer', maker)]
   }
   return []
 }

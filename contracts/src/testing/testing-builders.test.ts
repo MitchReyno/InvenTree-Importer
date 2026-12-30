@@ -439,6 +439,10 @@ test('processingJob builds a job whose wait ended with no attempt, only in a sta
   assert.strictEqual(ended.can_cancel, false)
   assert.throws(() => processingJob({ state: 'running' }, { ended: true }), /running with no/)
   assert.throws(
+    () => processingJob({ state: 'failed' }, { ended: 'yes' } as never),
+    /ProcessingJob options refuses the built value: \/ended/,
+  )
+  assert.throws(
     () => processingJob({ state: 'failed', can_cancel: true }, { ended: true }),
     /can be cancelled/,
   )
