@@ -84,4 +84,7 @@ it('a company part is the same, another number, or none of that company', () => 
     'one without a number from Vishay',
     'CRCW-10K from Vishay',
   ])
+  expect(companyPartText({ ...maker, number: 'NO-SKU-1A2B3C4D' })).toBe(
+    'NO-SKU-1A2B3C4D (Placeholder) from Vishay',
+  )
 })

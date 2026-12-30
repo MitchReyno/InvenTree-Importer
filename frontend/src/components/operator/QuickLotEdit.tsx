@@ -161,7 +161,8 @@ export function QuickLotEdit({ batch, lot, disabled, edit, onDirtyChange }: Prop
 
   return (
     <Form onChange={reportValues} onSubmit={handleSubmit(save)} aria-label={`Edit ${lot.label}`}>
-      <Fieldset disabled={disabled}>
+      {/* Locked while it saves: the answer remounts Review, which would drop anything typed since. */}
+      <Fieldset disabled={disabled || isSubmitting}>
         <Label>
           Quantity
           <Select {...register('quantityMode')}>
@@ -207,7 +208,7 @@ export function QuickLotEdit({ batch, lot, disabled, edit, onDirtyChange }: Prop
                 })),
               ]}
               value={field.value}
-              disabled={disabled}
+              disabled={disabled || isSubmitting}
               onChange={(value) => {
                 field.onChange(value)
                 reportValues()

@@ -5,6 +5,7 @@ import type {
   HeldLine,
   HeldOrder,
   HeldSupplierPart,
+  OrderPartFlags,
   OrderReader,
   OrderSettings,
 } from '#/inventory/order-reads.ts'
@@ -194,16 +195,28 @@ async function settingsOf(reads: Reads): Promise<OrderSettings> {
   }
 }
 
-/** InvenTree refuses to list the supplier parts of a Part it doesn't buy, so its flags come first. */
-async function readPart(reads: Reads, pk: string, supplier: string | null): Promise<ReadPart> {
+interface PartReads {
+  part(pk: string): Promise<OrderPartFlags | null>
+  supplierParts(part: string, supplier: string): Promise<HeldSupplierPart[] | null>
+}
+
+/**
+ * A Part as an order needs it, or null when InvenTree didn't show it. InvenTree refuses to list the
+ * supplier parts of a Part it doesn't buy, so its flags come first.
+ */
+export async function readPart(
+  reads: PartReads,
+  pk: string,
+  supplier: string | null,
+): Promise<ReadPart | null> {
   const part = await reads.part(pk)
   if (!part) {
-    throw new OrderUnread()
+    return null
   }
   const { virtual, purchaseable } = part
   const supplierParts =
     supplier !== null && purchaseable ? await reads.supplierParts(pk, supplier) : []
-  return { virtual, purchaseable, supplierParts }
+  return supplierParts && { virtual, purchaseable, supplierParts }
 }
 
 async function readForOrder(
@@ -226,10 +239,13 @@ async function readForOrder(
       ? await reads.numbered(supplierPk, number)
       : []
   const pks = [...new Set(onOrder.flatMap(({ part }) => part ?? []))]
-  const parts = await eachOf(
-    pks,
-    async (pk) => [pk, await readPart(reads, pk, supplierPk)] as const,
-  )
+  const parts = await eachOf(pks, async (pk) => {
+    const read = await readPart(reads, pk, supplierPk)
+    if (!read) {
+      throw new OrderUnread()
+    }
+    return [pk, read] as const
+  })
   return { settings, current, sameNumber, parts: Object.fromEntries(parts) }
 }
 

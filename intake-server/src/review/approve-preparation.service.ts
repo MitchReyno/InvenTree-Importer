@@ -251,7 +251,7 @@ export async function approvePreparation(
               material,
               claims,
             ),
-            order: order?.request,
+            order: order ?? undefined,
           },
         )
         const datasheets = datasheetSubjects(

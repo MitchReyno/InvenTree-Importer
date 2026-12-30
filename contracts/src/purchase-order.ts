@@ -1,6 +1,7 @@
 import { Type, type Static, type TSchema } from '@sinclair/typebox'
 import { object } from './capture-primitives.ts'
 import { StockAmount, StockCurrency } from './capture-stock.ts'
+import { partNumber } from './identifiers.ts'
 import { Id, PositivePk } from './scalars.ts'
 
 /** InvenTree's own limit for `supplier_reference`. */
@@ -35,10 +36,13 @@ export function placeholderSku(identityDigest: string) {
   return `${PLACEHOLDER_PREFIX}${digits}`
 }
 
-/** Whether a supplier part's number is one the app made up, however someone retyped its case. */
+/** Whether a supplier part's number is one the app made up, compared as any part number is. */
 export function isPlaceholderSku(sku: string) {
-  return /^NO-SKU-[0-9A-F]{8}$/i.test(sku.trim())
+  return /^NO-SKU-[0-9A-F]{8}$/.test(partNumber(sku))
 }
+
+/** A supplier part's number as every page shows it, saying when it isn't the supplier's own. */
+export const shownSku = (sku: string) => (isPlaceholderSku(sku) ? `${sku} (Placeholder)` : sku)
 
 const text = Type.String({ minLength: 1, maxLength: 256 })
 

@@ -1,4 +1,4 @@
-import type { LotRoundDto, SupportedEffectResultDto } from '@invimport/contracts'
+import { shownSku, type LotRoundDto, type SupportedEffectResultDto } from '@invimport/contracts'
 import { PROMISES, type Place } from './promises'
 
 export type StepKind = SupportedEffectResultDto['kind']
@@ -171,8 +171,11 @@ const over = (why: string): ReasonWords => ({
   byHand: false,
 })
 
-function companyPartPresent({ existing_record: found }: Stopped) {
-  return `the Part already had ${found?.value || 'one'} from this company`
+const SUPPLIER_KINDS: ReadonlySet<StepKind> = new Set(['supplier', 'add_supplier_part'])
+
+function companyPartPresent({ kind, existing_record: found }: Stopped) {
+  const number = found?.value && SUPPLIER_KINDS.has(kind) ? shownSku(found.value) : found?.value
+  return `the Part already had ${number || 'one'} from this company`
 }
 
 function valueThen({ existing_record: found }: Stopped) {
@@ -181,8 +184,6 @@ function valueThen({ existing_record: found }: Stopped) {
   }
   return found?.value ? `InvenTree had ${found.value} by then` : 'the value had changed by then'
 }
-
-const SUPPLIER_KINDS: ReadonlySet<StepKind> = new Set(['supplier', 'add_supplier_part'])
 
 /** A row for every reason, so a new one doesn't compile without its words. */
 export type ReasonTable = Record<Conflict, ReasonWords>

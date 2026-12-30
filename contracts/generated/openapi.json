@@ -5682,6 +5682,56 @@
         }
       ]
     },
+    "/api/v1/batches/{id}/lots/{lot_id}/bought-as": {
+      "get": {
+        "x-intake-client": {
+          "timeoutMs": 20000,
+          "errorMode": "typed"
+        },
+        "responses": {
+          "200": {
+            "description": "LotBoughtAs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LotBoughtAs"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+            "type": "string"
+          }
+        },
+        {
+          "name": "lot_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+            "type": "string"
+          }
+        }
+      ]
+    },
     "/api/v1/batches/{id}/reviews": {
       "post": {
         "x-intake-client": {
@@ -14754,6 +14804,50 @@
                 "type": "object",
                 "required": [
                   "kind",
+                  "lot_id",
+                  "basis",
+                  "choice",
+                  "base"
+                ],
+                "properties": {
+                  "kind": {
+                    "const": "choose_bought_as",
+                    "type": "string"
+                  },
+                  "lot_id": {
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                    "type": "string"
+                  },
+                  "basis": {
+                    "$ref": "#/components/schemas/BoughtAsBasis"
+                  },
+                  "choice": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/BoughtAs"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "base": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/BoughtAs"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                }
+              },
+              {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "kind",
                   "evidence_version_id",
                   "region"
                 ],
@@ -21399,6 +21493,274 @@
             ]
           }
         }
+      },
+      "BoughtAs": {
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "pk"
+            ],
+            "properties": {
+              "pk": {
+                "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                "format": "int64",
+                "type": "string"
+              }
+            }
+          },
+          {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "number"
+            ],
+            "properties": {
+              "number": {
+                "minLength": 1,
+                "maxLength": 256,
+                "type": "string"
+              }
+            }
+          },
+          {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "no_number"
+            ],
+            "properties": {
+              "no_number": {
+                "const": true,
+                "type": "boolean"
+              }
+            }
+          }
+        ]
+      },
+      "BoughtAsBasis": {
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "part",
+          "supplier",
+          "numbers"
+        ],
+        "properties": {
+          "part": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "pk"
+                ],
+                "properties": {
+                  "pk": {
+                    "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                    "format": "int64",
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "part_subject_id"
+                ],
+                "properties": {
+                  "part_subject_id": {
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                    "type": "string"
+                  }
+                }
+              }
+            ]
+          },
+          "supplier": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "pk"
+                ],
+                "properties": {
+                  "pk": {
+                    "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                    "format": "int64",
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "draft_id"
+                ],
+                "properties": {
+                  "draft_id": {
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                    "type": "string"
+                  }
+                }
+              }
+            ]
+          },
+          "numbers": {
+            "maxItems": 40,
+            "type": "array",
+            "items": {
+              "minLength": 1,
+              "maxLength": 256,
+              "type": "string"
+            }
+          }
+        }
+      },
+      "LotBoughtAs": {
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "state"
+            ],
+            "properties": {
+              "state": {
+                "const": "not_ordered",
+                "type": "string"
+              }
+            }
+          },
+          {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "state"
+            ],
+            "properties": {
+              "state": {
+                "const": "unavailable",
+                "type": "string"
+              }
+            }
+          },
+          {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "state",
+              "supplier_name",
+              "basis",
+              "options",
+              "outcome",
+              "found",
+              "chosen"
+            ],
+            "properties": {
+              "state": {
+                "const": "read",
+                "type": "string"
+              },
+              "supplier_name": {
+                "minLength": 1,
+                "maxLength": 256,
+                "type": "string"
+              },
+              "basis": {
+                "$ref": "#/components/schemas/BoughtAsBasis"
+              },
+              "options": {
+                "maxItems": 101,
+                "type": "array",
+                "items": {
+                  "additionalProperties": false,
+                  "type": "object",
+                  "required": [
+                    "choice",
+                    "number",
+                    "pack_size",
+                    "placeholder",
+                    "from_other_lot"
+                  ],
+                  "properties": {
+                    "choice": {
+                      "$ref": "#/components/schemas/BoughtAs"
+                    },
+                    "number": {
+                      "minLength": 1,
+                      "maxLength": 256,
+                      "type": "string"
+                    },
+                    "pack_size": {
+                      "minLength": 1,
+                      "maxLength": 64,
+                      "type": "string"
+                    },
+                    "placeholder": {
+                      "type": "boolean"
+                    },
+                    "from_other_lot": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              },
+              "outcome": {
+                "anyOf": [
+                  {
+                    "const": "found",
+                    "type": "string"
+                  },
+                  {
+                    "const": "unclear",
+                    "type": "string"
+                  },
+                  {
+                    "const": "missing",
+                    "type": "string"
+                  },
+                  {
+                    "const": "none",
+                    "type": "string"
+                  },
+                  {
+                    "const": "gone",
+                    "type": "string"
+                  },
+                  {
+                    "const": "not_purchaseable",
+                    "type": "string"
+                  }
+                ]
+              },
+              "found": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/BoughtAs"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "chosen": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/BoughtAs"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        ]
       },
       "CatalogueModel": {
         "anyOf": [

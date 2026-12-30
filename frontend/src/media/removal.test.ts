@@ -72,6 +72,11 @@ describe('removal', () => {
       'Packet A · Part attachment',
     )
     expect(subjectLabel(batch, mediaId(9))).toBe('A lot not in this view')
+    const retired = {
+      ...batch,
+      lots: batch.lots.map((lot) => ({ ...lot, retired: true as const })),
+    }
+    expect(subjectLabel(retired, LOT)).toBe('A lot not in this view')
   })
 
   it('joins names as a sentence does, and numbers files over the deleted ones', () => {

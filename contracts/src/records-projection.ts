@@ -1,4 +1,5 @@
 import { targetAgrees } from './match-target.ts'
+import { shownSku } from './purchase-order.ts'
 import type { CaptureSnapshotDto } from './capture.ts'
 import { tagKey } from './capture-primitives.ts'
 import {
@@ -1445,7 +1446,7 @@ export function projectRecords({
         record({
           key: `supplier_part:${part.id}`,
           type: 'supplier_part',
-          label: clip(`${spec.supplier.sku} · ${spec.name}`),
+          label: clip(`${shownSku(spec.supplier.sku)} · ${spec.name}`),
           ...made.read({ kind: 'supplier_part', subject_id: part.id }, shownPart),
           target: { kind: 'supplier_part', part_subject_id: part.id },
           part_ids: [part.id],

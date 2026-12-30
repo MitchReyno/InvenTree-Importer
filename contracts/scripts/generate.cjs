@@ -61,6 +61,7 @@ const PATH_PARAMETER_SCHEMAS = {
   ),
   field: AskingFieldName,
   index: { type: 'integer', minimum: 1, maximum: 5 },
+  lot_id: Id,
   model: schemas.CatalogueModel,
   part_pk: PositivePk,
   provider: schemas.ProviderCheckResult.properties.provider,
@@ -671,6 +672,9 @@ async function main() {
       },
       '/api/v1/activity': { get: get('ManualActivity') },
       '/api/v1/batches/{id}/manual': { get: get('ManualWorkspace') },
+      '/api/v1/batches/{id}/lots/{lot_id}/bought-as': {
+        get: get('LotBoughtAs', CATALOGUE_SNAPSHOT_TIMEOUT_MS),
+      },
       '/api/v1/batches/{id}/reviews': { post: post('ManualScope', 'ManualReviewResult') },
       '/api/v1/batches/{id}/preparations': {
         post: post('ManualPrepareScope', 'ManualPreparationResult'),

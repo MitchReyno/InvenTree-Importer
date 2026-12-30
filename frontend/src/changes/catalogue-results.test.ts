@@ -28,6 +28,7 @@ import {
 } from '#/components/changes/fixtures/existing-part-round'
 import {
   awaitedRecord,
+  companyPartNumber,
   effectTitle,
   heldBack,
   partNeverMade,
@@ -256,6 +257,10 @@ describe('the heading of what is written to a Part', () => {
     expect(laterTitle(PARAMETER_KEY, { template: category, data: 'True' }, made)).toBe(
       'Create mapped parameter',
     )
+    expect(companyPartNumber({ inputs: { SKU: 'NO-SKU-1A2B3C4D' } })).toBe(
+      'NO-SKU-1A2B3C4D (Placeholder)',
+    )
+    expect(companyPartNumber({ inputs: { MPN: 'MPN-1' } })).toBe('MPN-1')
     expect(laterTitle(SUPPLIER_PART_KEY, { supplier: '99', SKU: 'DS-27C256' }, made)).toBe(
       'Create supplier relationship',
     )

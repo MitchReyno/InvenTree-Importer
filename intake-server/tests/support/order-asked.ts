@@ -2,6 +2,7 @@ import type { PoolClient } from 'pg'
 import type { CaptureSnapshotDto, ManualEffectDto } from '@invimport/contracts'
 import { testId } from '@invimport/contracts/testing'
 import { fakePool } from '@invimport/test-kit/fake-pool'
+import type { BoughtAsRow } from '#/capture/bought-as.repository.ts'
 import type { ClaimOutcome, ClaimsReader } from '#/execution/claims.service.ts'
 import { orderSpecDigest, orderStepKey } from '#/execution/effects/purchase-order-plan.ts'
 import { ORDER_BATCH_DRAFT, orderBatch, orderBatchLot } from './order-batch.ts'
@@ -51,9 +52,11 @@ export function askedScope(
   {
     added = [],
     capability = 'owned-fake-effects/5',
-  }: { added?: string[]; capability?: string } = {},
+    boughtAs = [],
+  }: { added?: string[]; capability?: string; boughtAs?: BoughtAsRow[] } = {},
 ) {
   const { pool, queries } = fakePool([
+    { match: 'FROM public.capture_bought_as', reply: () => boughtAs },
     { match: 'from "capture_', reply: () => [] },
     { match: 'from "processing_match"', reply: () => [] },
   ])
