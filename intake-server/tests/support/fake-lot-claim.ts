@@ -46,14 +46,20 @@ function found(result: MatchResult) {
 }
 
 /** A lot's search, its first unless told otherwise, which found nothing in the inventory. */
-function searchRow(lot: string, identity: { kind: string } = IDENTITY, generation = '1') {
+function searchRow(
+  lot: string,
+  identity: { kind: string } = IDENTITY,
+  generation = '1',
+  result: Partial<MatchResult> = {},
+) {
+  const sought = matchResult({ lot_id: lot, generation, ...result })
   const request = Buffer.from(
     canonicalRecord({
       schema_version: 'bench-intake-match-request/1',
       batch_id: BATCH,
       lot_id: lot,
       generation,
-      keys: matchResult().keys,
+      keys: sought.keys,
       identity,
       reason: identity.kind,
     }),
@@ -66,7 +72,7 @@ function searchRow(lot: string, identity: { kind: string } = IDENTITY, generatio
     request_digest: sha256(request),
     requested_at: '2026-01-01 00:00:00+00',
     settlement: 'settled',
-    ...found(matchResult({ lot_id: lot, generation })),
+    ...found(sought),
     settled_at: '2026-01-01 00:00:00+00',
     attempts: 1,
     keys_digest: KEYS,
@@ -539,11 +545,19 @@ export function fakeLotClaim({
     const [search] = work.find('processing_match_search', { lot_id: lot })
     Object.assign(search!, searchRow(lot, identity))
   }
-  /** Examine named the lot in this proposal with nothing to search for: Research identifies it. */
+  /**
+   * Examine gave the lot an MPN without its maker in this proposal, which `matchSearch` looks for
+   * locally only. Research identifies the lot first (`nextStep`).
+   */
   const identifying = (lot_id: string, proposal_id: string) => {
     examine(lot_id, proposal_id)
     const [search] = work.find('processing_match_search', { lot_id })
-    Object.assign(search!, found(matchResult({ lot_id, searched: 'local_only' })))
+    const identity = { kind: 'examine', proposal_id }
+    const local = searchRow(lot_id, identity, '1', {
+      searched: 'local_only',
+      keys: [{ kind: 'mpn', mpn: '1N4148' }],
+    })
+    Object.assign(search!, local)
     const outcome = outcomeRecord(lot_id, 1n, { kind: 'identify' }, IDENTIFY_MODES)
     Object.assign(work.find('processing_match_outcome', { lot_id })[0]!, outcomeRow(outcome))
     Object.assign(work.find('processing_match', { lot_id })[0]!, {

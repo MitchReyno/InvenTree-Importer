@@ -1012,8 +1012,8 @@ describe('a notice to a lot whose group finished it and then failed', () => {
         const done = state === 'ready' && membership === 'finished'
         await lot.identify(`KP-${named}`)
         needsStart = passedOver && !done && (await lot.now()).state !== 'ready'
-        // Match queues it whatever its size.
-        outgrew ||= inputs.large
+        // Match queues it whatever its size, but not a Done lot whose media can't be used.
+        outgrew ||= inputs.large && !(done && passedOver)
       },
       fresh: async () => {
         const { state, attempt } = await lot.now()

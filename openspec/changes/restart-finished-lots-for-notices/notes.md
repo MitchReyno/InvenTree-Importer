@@ -127,3 +127,8 @@
 - **Fixed (Introduced, tests only):** the claim input test's identifying lot had an operator's identity and a full search. The fake now gives it Examine's identity, a local search and Images waiting, as Match does.
 - **Fixed (Introduced, tests only):** the sequence decided whether a lot may wait for Start after a call that runs a pass itself. A lot that was Done before that call may no longer.
 - **Recorded (Pre-existing, out of scope):** a Done lot with no unread notice isn't queued for an outcome that came while its media couldn't be used. DA-5 now says so. It has the cause of [#1652](https://github.com/MitchReyno/InvenTree-Importer/issues/1652), which now names it.
+
+**Round 8 (`13c0715d1`):** clean, with two test points of the kinds round 7 found. Both now follow the rule and not the case.
+
+- **Fixed (Introduced, tests only):** the identifying lot's search kept the default's strong key and generation. Its request and result now come from one place, with the weak key Examine's identity gives.
+- **Fixed (Introduced, tests only):** a lot that was Done, and that Match can't queue for its media, is never excused in the sequence: not for its size (`outgrew`), nor to wait for Start (`needsStart`).
