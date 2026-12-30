@@ -221,7 +221,6 @@ test('capture form reports input dirty synchronously and preserves exact draft a
         kind: 'lot',
         id: lotId,
         label: 'My retained draft',
-        part_subject_id: partId,
         quantity: { mode: 'unknown' },
         location: { mode: 'clear' },
       },

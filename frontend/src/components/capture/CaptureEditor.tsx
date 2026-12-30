@@ -5,7 +5,6 @@ import { Controller, useForm } from 'react-hook-form'
 import type { Snapshot } from '#/capture/types'
 import {
   captureEditorDefaults,
-  captureEditorChange,
   editedFields,
   type CaptureEditorValues,
 } from '#/capture/editor-model'
@@ -62,13 +61,13 @@ export function CaptureEditor({ batch, selected, frozen, dirty, onDirty, edit }:
       latest.parts.some((item) => item.id === selected)
 
     return edit(
-      captureEditorChange(batch, selected, values),
+      edited.changeOn(batch),
       undefined,
       undefined,
       replan(
         edited.replaced(openedOn),
         (latest) => (there(latest) ? edited.replaced(latest) : null),
-        (latest) => captureEditorChange(latest, selected, edited.over(latest)),
+        edited.changeOn,
       ),
     )
   }

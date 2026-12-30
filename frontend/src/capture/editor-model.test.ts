@@ -86,7 +86,7 @@ describe('editedFields', () => {
     choice: { mode: 'create', spec: { ...spec, description: 'Theirs' } },
   })
 
-  it('puts only what the operator changed over the newer values', () => {
+  it('checks and saves only what the operator changed', () => {
     const edited = editedFields(batch, partId, { ...opened, label: 'Mine' })
     const latest = withPart({
       label: 'Theirs',
@@ -94,11 +94,7 @@ describe('editedFields', () => {
     })
 
     expect(edited.replaced(latest)).toEqual({ label: ['Theirs'] })
-    expect(edited.over(latest)).toEqual({
-      ...opened,
-      label: 'Mine',
-      partName: 'Metal film resistor',
-    })
+    expect(edited.changeOn(latest)).toEqual({ kind: 'part', id: partId, label: 'Mine' })
   })
 
   it('takes a Part’s choice whole, so a changed field never joins another kind of Part', () => {
@@ -107,10 +103,8 @@ describe('editedFields', () => {
 
     expect(Object.keys(edited.replaced(batch))).toEqual(['Part choice'])
     expect(edited.replaced(latest)).not.toEqual(edited.replaced(batch))
-    expect(edited.over(latest)).toMatchObject({
-      partMode: 'create',
-      partName: 'Carbon film resistor',
-      sku: 'S-1',
+    expect(edited.changeOn(latest)).toMatchObject({
+      choice: { mode: 'create', spec: { name: 'Carbon film resistor' } },
     })
   })
 
@@ -127,6 +121,6 @@ describe('editedFields', () => {
     const edited = editedFields(batch, 'add_lot', { ...blank, text: 'About 200' })
 
     expect(edited.replaced(batch)).toEqual({})
-    expect(edited.over(batch).text).toBe('About 200')
+    expect(edited.changeOn(batch)).toMatchObject({ kind: 'add_lot', note: 'About 200' })
   })
 })

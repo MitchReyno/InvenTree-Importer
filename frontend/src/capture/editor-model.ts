@@ -120,15 +120,19 @@ export function captureEditorChange(
 
 const PART_CHOICE = 'Part choice'
 
-/** The editor's fields by what a save replaces together: a Part's choice is saved whole. */
-const EDITED: [string, (keyof CaptureEditorValues)[]][] = [
-  ['label', ['label']],
-  ['shared Part', ['partId']],
-  ['quantity', ['quantity']],
-  ['location', ['location', 'partLocation']],
-  ['details', ['captureContext']],
+/**
+ * The editor's fields by what a save replaces together, and what a change calls each: a Part's
+ * choice is saved whole.
+ */
+const EDITED: [string, string, (keyof CaptureEditorValues)[]][] = [
+  ['label', 'label', ['label']],
+  ['shared Part', 'part_subject_id', ['partId']],
+  ['quantity', 'quantity', ['quantity']],
+  ['location', 'location', ['location', 'partLocation']],
+  ['details', 'context', ['captureContext']],
   [
     PART_CHOICE,
+    'choice',
     [
       'partMode',
       'choice',
@@ -151,29 +155,41 @@ export function editedFields(opened: Snapshot, selected: string, values: Capture
 
   const before = captureEditorDefaults(opened, selected)
   const edited = EDITED.filter(
-    ([, fields]) => JSON.stringify(of(values, fields)) !== JSON.stringify(of(before, fields)),
+    ([, , fields]) => JSON.stringify(of(values, fields)) !== JSON.stringify(of(before, fields)),
   )
 
   function replaced(from: Snapshot): Record<string, unknown> {
     const shown = captureEditorDefaults(from, selected)
-    const fields = Object.fromEntries(edited.map(([name, names]) => [name, of(shown, names)]))
+    const fields = Object.fromEntries(edited.map(([name, , names]) => [name, of(shown, names)]))
     // Leaving a new Part drops all of it, its description included, which the editor doesn't show.
     return PART_CHOICE in fields && values.partMode !== 'create'
       ? { ...fields, [PART_CHOICE]: from.parts.find((part) => part.id === selected)?.choice }
       : fields
   }
 
-  return {
-    replaced,
-    /** `latest` with the operator's changes over it. */
-    over: (latest: Snapshot): CaptureEditorValues => ({
+  /**
+   * The operator's changes over `latest`, and no other field: the server takes each one named as
+   * a correction, which agents' work on it doesn't outlive.
+   */
+  function changeOn(latest: Snapshot): CaptureEditDto['change'] {
+    const change = captureEditorChange(latest, selected, {
       ...captureEditorDefaults(latest, selected),
       ...Object.fromEntries(
-        edited.flatMap(([, fields]) => fields.map((field) => [field, values[field]])),
+        edited.flatMap(([, , fields]) => fields.map((field) => [field, values[field]])),
       ),
       text: values.text,
-    }),
+    })
+    // Saved untouched, everything shown is what the operator means.
+    if (!edited.length || (change.kind !== 'lot' && change.kind !== 'part')) {
+      return change
+    }
+    const named = ['kind', 'id', ...edited.map(([, name]) => name)]
+    return Object.fromEntries(
+      Object.entries(change).filter(([name]) => named.includes(name)),
+    ) as typeof change
   }
+
+  return { replaced, changeOn }
 }
 
 /** The editor has no description field; a description set in Records stays with the Part. */

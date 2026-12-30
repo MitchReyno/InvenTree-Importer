@@ -58,8 +58,13 @@ export function mountFollowed(
   let current = start
   let review: OperatorReviewDto = operatorReview
 
-  const change = (next: (read: CaptureSnapshotDto) => CaptureSnapshotDto) => {
-    current = nextCapture(current, { events: 1, batch: 1 }, next)
+  /** `lot` is one the change edits, whose own revision rises too (`capture/subjects.repository.ts`). */
+  const change = (next: (read: CaptureSnapshotDto) => CaptureSnapshotDto, lot?: string) => {
+    current = nextCapture(
+      current,
+      { events: 1, batch: 1, ...(lot ? { lots: { [lot]: 1 } } : {}) },
+      next,
+    )
     review = { ...review, revision: current.revision, cursor: current.cursor }
     return current
   }
@@ -151,7 +156,10 @@ export function mountFollowed(
     if (input.expected_revision !== current.revision) {
       throw new IntakeRequestError(412, 'revision_conflict')
     }
-    const reply = change((read) => applied(read, input.change))
+    const reply = change(
+      (read) => applied(read, input.change),
+      input.change.kind === 'lot' ? input.change.id : undefined,
+    )
     replies.set(key, { request: canonicalRecord(input), reply })
     return reply
   }
@@ -269,7 +277,7 @@ function applied(read: CaptureSnapshotDto, change: CaptureEditDto['change']): Ca
               readings: change.readings ?? item.readings,
               operator_edited: true,
               // The batch's new revision (`evidence-observations.service.ts`).
-              revision: String(BigInt(read.revision) + 1n),
+              revision: read.revision,
             }
           : item,
       ),

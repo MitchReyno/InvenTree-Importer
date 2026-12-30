@@ -146,7 +146,7 @@ const EDITORS: Record<string, Editor> = {
       ...batch,
       evidence_observations: batch.evidence_observations.map((item) => ({
         ...item,
-        revision: String(BigInt(batch.revision) + 1n),
+        revision: batch.revision,
         readings: { markings: [`LM${500 + n}`] },
       })),
     }),
@@ -184,8 +184,12 @@ async function sequence(seed: number, seen: Record<string, number>) {
 
   const others: Record<string, () => void> = {
     'another lot': () => void page.addLotUnread(),
-    theirs: () => void page.change((batch) => editor.theirs(batch, (count += 1))),
-    beside: () => void page.change((batch) => editor.beside(batch, (count += 1))),
+    theirs: () =>
+      void page.change(
+        (batch) => editor.theirs(batch, (count += 1)),
+        kind === 'reading' ? undefined : a,
+      ),
+    beside: () => void page.change((batch) => editor.beside(batch, (count += 1)), a),
   }
 
   /** Someone else's change landing between two of the save's own calls. */
@@ -216,6 +220,9 @@ async function sequence(seed: number, seen: Record<string, number>) {
     trace.push(how)
     if (how === 'never sent') {
       throw lost()
+    }
+    if (kind === 'label' && 'quantity' in input.change) {
+      faults.push('corrected a quantity nobody typed')
     }
     const before = page.saved()
     try {
@@ -345,11 +352,14 @@ test(
   async () => {
     const executed = executedTuples(HARNESS, 'default')
     const seen: Record<string, number> = {}
-    for (let seed = 1; seed <= runs(HARNESS); seed += 1) {
-      executed.add(seed, STEPS)
-      await sequence(seed, seen)
+    try {
+      for (let seed = 1; seed <= runs(HARNESS); seed += 1) {
+        executed.add(seed, STEPS)
+        await sequence(seed, seen)
+      }
+    } finally {
+      executed.report()
     }
-    executed.report()
     if (fullCorpus()) {
       // Nine events, three editors, access lost mid-save, and an operator told of someone's change.
       expect(Object.keys(seen)).toHaveLength(14)

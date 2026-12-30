@@ -102,7 +102,7 @@ export function ReadingEdit({
         setSaving(true)
         const { markings: saved, text: kept } = savedForm(markings, text)
 
-        // The region goes with the reading, so it is the one saved now, not the one shown.
+        // The region and the kind of source go with the reading, so they are the ones saved now.
         const correct = (from: Observation) => ({
           kind: 'observation' as const,
           observation_id: observation.id,
@@ -112,6 +112,7 @@ export function ReadingEdit({
           readings: {
             markings: saved,
             ...(kept ? { text: kept } : {}),
+            ...(from.readings.source_kind ? { source_kind: from.readings.source_kind } : {}),
           },
         })
 

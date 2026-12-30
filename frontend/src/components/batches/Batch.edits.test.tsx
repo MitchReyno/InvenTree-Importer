@@ -133,12 +133,15 @@ test('an exclusion typed before another client saved is sent again on their batc
 })
 
 const theirQuantity = (page: ReturnType<typeof mountFollowed>, value: string) =>
-  page.change((read) => ({
-    ...read,
-    lots: read.lots.map((lot) =>
-      lot.id === a ? { ...lot, quantity: { mode: 'set' as const, value } } : lot,
-    ),
-  }))
+  page.change(
+    (read) => ({
+      ...read,
+      lots: read.lots.map((lot) =>
+        lot.id === a ? { ...lot, quantity: { mode: 'set' as const, value } } : lot,
+      ),
+    }),
+    a,
+  )
 
 /** Review on the first lot, whose list of lots follows the batch. */
 async function openLot(gate?: WriteGate) {

@@ -52,6 +52,18 @@ const field = (name: RegExp) => screen.getByRole('textbox', { name })
 
 const button = (name: RegExp) => screen.queryByRole('button', { name })
 
+test('a correction keeps the kind of source, not the agent’s confidence', async () => {
+  const { save } = show({ markings: ['100R'], source_kind: 'handwriting', confidence: 'low' })
+  await userEvent.type(field(/^Marking 1 /), ' 1%')
+  await userEvent.click(button(/^Save readings/)!)
+  expect(save).toHaveBeenCalledWith(
+    expect.objectContaining({ readings: { markings: ['100R 1%'], source_kind: 'handwriting' } }),
+    undefined,
+    undefined,
+    expect.any(Function),
+  )
+})
+
 test('markings and text are saved trimmed, an emptied marking dropped', async () => {
   const { save, onDirty } = show()
   await userEvent.type(field(/^Marking 1 /), ' ')

@@ -36,14 +36,13 @@ const field = (name: string) => screen.getByRole('textbox', { name })
 
 const fields = (names: string[]) => names.filter((name) => screen.queryByLabelText(name) !== null)
 
-test('a lot is saved with its changes, and its unchanged context left out', async () => {
+test('a lot is saved with its changes, and what was left alone isn’t named', async () => {
   const { edit, onDirty } = show(a)
   await userEvent.clear(field('Lot label'))
   await userEvent.type(field('Lot label'), 'Packet A1')
   expect(onDirty).toHaveBeenCalledWith(true)
   await pickOption(userEvent.setup(), 'Shared Part proposal', 'Not linked yet')
   await userEvent.click(save())
-  const lot = batch.lots.find((item) => item.id === a)!
   expect(edit.mock.calls).toEqual([
     [
       {
@@ -51,8 +50,6 @@ test('a lot is saved with its changes, and its unchanged context left out', asyn
         id: a,
         label: 'Packet A1',
         part_subject_id: null,
-        quantity: lot.quantity,
-        location: lot.location,
       },
       undefined,
       undefined,

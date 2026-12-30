@@ -123,10 +123,7 @@ test('no-photo capture shows human provenance; the Review subject editor emits e
     {
       kind: 'lot',
       id: lotId,
-      label: 'Packet A',
-      part_subject_id: partId,
       quantity: { mode: 'set', value: '9999999999999.999999' },
-      location: { mode: 'inherit' },
     },
     undefined,
     undefined,
