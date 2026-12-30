@@ -274,7 +274,7 @@ export async function tagList(turn: Turn): Promise<Answer> {
 
 /**
  * How the server would spell a tag. `sequence_stock_tags_replace.json`: a tag another item holds
- * in another case keeps that spelling, compared in upper case (`inventreeTagKey`, contracts). Null when it is unrecorded: the other spelling is only on a
+ * in another case keeps that spelling, compared in upper case (`tagKey`, contracts). Null when it is unrecorded: the other spelling is only on a
  * Part, or was only on an item that no longer has it.
  */
 async function tagSpelling(client: Client, tag: string): Promise<string | null> {

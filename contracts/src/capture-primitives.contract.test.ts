@@ -5,12 +5,11 @@ import {
   calendarDate,
   captureTags,
   inheritable,
-  inventreeTagKey,
+  tagKey,
   label,
   object,
   repeatedTag,
   selection,
-  tagKey,
 } from './capture-primitives.ts'
 
 const accepts = (schema: TSchema, ...values: unknown[]) =>
@@ -71,24 +70,18 @@ describe('capture-primitives', () => {
     ])
   })
 
-  test('tags are the same whatever their case, in ASCII alone', () => {
-    assert.strictEqual(tagKey('SMD Reel'), tagKey('smd reel'))
-    assert.notStrictEqual(tagKey('Élan'), tagKey('élan'))
-    assert.strictEqual(tagKey('ÉLAN'), 'ÉLAN')
-  })
-
   test('InvenTree takes a tag as one in any case, comparing in upper case', () => {
-    assert.strictEqual(inventreeTagKey('ÉLAN'), inventreeTagKey('élan'))
-    assert.strictEqual(inventreeTagKey('10\u00b5F'), inventreeTagKey('10\u03bcF'))
-    assert.strictEqual(inventreeTagKey('\u1f80'), inventreeTagKey('\u1f88'))
-    assert.notStrictEqual(inventreeTagKey('reel'), inventreeTagKey('reels'))
+    assert.strictEqual(tagKey('ÉLAN'), tagKey('élan'))
+    assert.strictEqual(tagKey('10\u00b5F'), tagKey('10\u03bcF'))
+    assert.strictEqual(tagKey('\u1f80'), tagKey('\u1f88'))
+    assert.notStrictEqual(tagKey('reel'), tagKey('reels'))
     // Each pair is one only in lower case, or where a letter becomes two.
     for (const [one, other] of [
       ['10\u2126', '10\u03a9'],
       ['\u212a', 'K'],
       ['stra\u00dfe', 'STRASSE'],
     ] as const) {
-      assert.notStrictEqual(inventreeTagKey(one), inventreeTagKey(other), one)
+      assert.notStrictEqual(tagKey(one), tagKey(other), one)
     }
     assert.isUndefined(repeatedTag([]))
     assert.isUndefined(repeatedTag(['Reel', 'SMD']))

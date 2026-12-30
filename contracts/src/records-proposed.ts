@@ -3,7 +3,7 @@ import type { CaptureSnapshotDto } from './capture.ts'
 import type { InventoryPartSpecDto } from './effects.ts'
 import { CapturePartSpec, type CapturePartSpecDto } from './capture-catalogue.ts'
 import { effectiveSettingsIntent } from './capture-intent.ts'
-import { inventreeTagKey } from './capture-primitives.ts'
+import { tagKey } from './capture-primitives.ts'
 import type { CategoryCheckDto } from './category-check.ts'
 import type { BatchMatchDto, MatchLotDto, MergedIdentityFieldDto } from './match.ts'
 import type {
@@ -939,7 +939,7 @@ function tagValues(
     return []
   }
   const held = 'blocked' in own ? [] : own
-  const keys = new Set(held.map(inventreeTagKey))
+  const keys = new Set(held.map(tagKey))
   const blocked =
     'blocked' in own
       ? own.blocked
@@ -947,7 +947,7 @@ function tagValues(
         ? `A Part holds at most ${PART_TAGS_MAX} tags; remove one to add this.`
         : undefined
   return tags
-    .filter(({ name }) => !keys.has(inventreeTagKey(name)))
+    .filter(({ name }) => !keys.has(tagKey(name)))
     .map(({ name, proposal_id, evidence, check }) => ({
       field: 'tag',
       label: 'Tag',
@@ -973,9 +973,7 @@ function confirmedTags(
   tags: readonly SuggestedTag[],
   held: readonly string[],
 ): ConfirmedValue | undefined {
-  const used = held.map((own) =>
-    tags.find(({ name }) => inventreeTagKey(name) === inventreeTagKey(own)),
-  )
+  const used = held.map((own) => tags.find(({ name }) => tagKey(name) === tagKey(own)))
   const [first] = used
   return first && used.every((tag) => tag !== undefined)
     ? {

@@ -1,12 +1,7 @@
-import { inventreeTagKey } from '@invimport/contracts'
+import { tagKey } from '@invimport/contracts'
 
 const MAX_TAG_NAME_LENGTH = 100
 const MAX_APPROVED_TAGS = 32
-
-/** Native tag names are case-insensitive; only unambiguous ASCII aliases are normalized locally. */
-function asciiTagKey(value: string) {
-  return /^[\x20-\x7e]+$/.test(value) ? value.toLowerCase() : null
-}
 
 function validTagName(name: string) {
   // Counted by character, as Capture's limit and InvenTree's column are.
@@ -20,7 +15,7 @@ export function approvedTagNamesValid(names: readonly string[]) {
     if (!validTagName(name)) {
       return false
     }
-    const key = asciiTagKey(name) ?? name
+    const key = tagKey(name)
     if (keys.has(key)) {
       return false
     }
@@ -31,7 +26,7 @@ export function approvedTagNamesValid(names: readonly string[]) {
 
 /** Whether an item holds exactly these tags, in any order and case. */
 export function tagSetsMatch(planned: readonly string[], observed: readonly string[]) {
-  const keys = (tags: readonly string[]) => new Set(tags.map(inventreeTagKey))
+  const keys = (tags: readonly string[]) => new Set(tags.map(tagKey))
 
   const expected = keys(planned)
   const held = keys(observed)
@@ -51,6 +46,6 @@ export function approvedTagsPresent(
   if (!observedNamesValid) {
     return false
   }
-  const held = new Set(observed.map(inventreeTagKey))
-  return requested.every((name) => held.has(inventreeTagKey(name)))
+  const held = new Set(observed.map(tagKey))
+  return requested.every((name) => held.has(tagKey(name)))
 }

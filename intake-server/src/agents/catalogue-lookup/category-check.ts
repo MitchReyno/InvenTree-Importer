@@ -1,4 +1,4 @@
-import { inventreeTagKey, type CategoryCheckDto } from '@invimport/contracts'
+import { tagKey, type CategoryCheckDto } from '@invimport/contracts'
 
 /** A search InvenTree answered: `total` over the matches held means the answer was partial. */
 export interface AnsweredSearch {
@@ -50,4 +50,4 @@ export const categoryCheck = (name: string, searches: readonly AnsweredSearch[])
 
 /** What they establish about a tag it suggests, which InvenTree compares its own way. */
 export const tagCheck = (name: string, searches: readonly AnsweredSearch[]) =>
-  nameCheck(name, searches, inventreeTagKey)
+  nameCheck(name, searches, tagKey)

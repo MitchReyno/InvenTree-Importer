@@ -36,11 +36,15 @@ With Auto tags on, Research suggests tags for each new Part and the operator add
 
 - **2026-12-30T17:44+11:00, round 5 on ee36d758d (Codex):** 1 blocking, 3 not. Blocking: the tag comparison lowered its upper case, so the ohm sign and Greek omega counted as one tag. The rule came unchanged from `inventory/tags.ts`, so its fault is pre-existing there and introduced for suggestions; both now compare in upper case alone, one character for one as PostgreSQL does. Not blocking: the notes two fixtures cite carry their real digest, the synthetic brief is a whole tool reply, and a test names its type.
 
-- **Impact of round 5's fix:** every use of `inventreeTagKey` was listed: the publish check, the tag check, Records, the synthetic session and the inventory writer. Each compares keys only with keys, so none depended on a lower-case key.
+- **Impact of round 5's fix:** every use of `tagKey` was listed: the publish check, the tag check, Records, the synthetic session and the inventory writer. Each compares keys only with keys, so none depended on a lower-case key.
 
 - **2026-12-30T17:56+11:00, round 6 on ca5dae2dc (Codex):** 1 blocking, 3 not. Blocking, introduced: an older build lost every listed item whose `field` was `tag`, a parameter of that name in a preparation included. Tags are now taken out of `proposed_values` alone. Not blocking: letters whose capital is one character in PostgreSQL and several in JavaScript pair up; the synthetic brief is the real projection and its new replies are whole; the batch helper's options type is named.
 
 - **Impact of round 6's fix:** the level's other two rules were checked for the same fault. `tag_checks` is a contract field, and `tags` is dropped only from a `research/1` output.
+
+- **2026-12-30T18:08+11:00, round 7 on 714d03414 (Codex):** 1 blocking, 1 not. Blocking, a new way to reach a pre-existing fault: a suggested tag accepted first, then the batch's own tags added, could save `10μF` beside `10µF`. The code had two comparisons, one that folded ASCII names alone and InvenTree's. This is the third finding about comparing tags, after rounds 5 and 6, so the ASCII one is removed and `tagKey` is the only comparison. Not blocking: the synthetic retry's second brief comes from an edited Capture read.
+
+- **Impact of round 7's fix:** a search for `tagKey` and for tags compared by `toLowerCase` found every use: stock tags (merge, edit base, origin, candidates), a lot's NOS and NSN tags, the shared tags input and merge, the Part spec, plan and transport checks. All now take accented names and Greek letters as InvenTree does. The NOS check compares with fixed ASCII words and stays. No key is stored or hashed.
 
 ## Open items
 

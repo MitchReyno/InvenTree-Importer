@@ -50,12 +50,7 @@ import {
 } from './capture-intent.ts'
 
 export { CaptureRef }
-export {
-  inventreeTagKey,
-  repeatedTag,
-  tagKey,
-  CAPTURE_NOTE_MAX_CHARACTERS,
-} from './capture-primitives.ts'
+export { tagKey, repeatedTag, CAPTURE_NOTE_MAX_CHARACTERS } from './capture-primitives.ts'
 export * from './capture-location.ts'
 export * from './capture-stock.ts'
 export * from './capture-catalogue.ts'

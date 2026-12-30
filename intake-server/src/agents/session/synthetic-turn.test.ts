@@ -6,7 +6,7 @@ import {
   type TagLookupDto,
   valueRef,
 } from '@invimport/contracts'
-import { captureLot, captureSnapshot, testId } from '@invimport/contracts/testing'
+import { captureLot, captureSnapshot, nextCapture, testId } from '@invimport/contracts/testing'
 import { assert, describe, expect, test } from 'vitest'
 import { sha256 } from '#/digest.ts'
 import { briefDigest, briefPages } from '#/processing/brief/brief-pages.service.ts'
@@ -200,10 +200,20 @@ describe('synthetic-turn', () => {
             : { from: { kind: 'operator' }, used: 'accepted' }
         return { field, value, ...given, ref: valueRef(LOT, field, value) }
       })
-      const capture = captureSnapshot({
+      const before = captureSnapshot({
         revision: '7',
         lots: [captureLot({ id: LOT, revision: '2' })],
       })
+      const capture =
+        quantity === null
+          ? before
+          : nextCapture(before, { events: 1, batch: 1, lots: { [LOT]: 1 } }, (read) => ({
+              ...read,
+              lots: read.lots.map((lot) => ({
+                ...lot,
+                quantity: { mode: 'set', value: quantity },
+              })),
+            }))
       const whole = projectBrief(
         capture,
         {
@@ -276,7 +286,7 @@ describe('synthetic-turn', () => {
         ['validation_failed', 'stale'],
         ['stale', 'validation_failed'],
       ]) {
-        const replies = [...errors.map(refusal), answer({ ok: true })]
+        const replies = [...errors.map(refusal), answer({ ok: true, id: testId('9', 1) })]
         const quantities = [null, '25']
         const { call, given } = tools({
           read_lot: () => brief(quantities.shift()!),

@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import styled from 'styled-components'
+import { tagKey } from '@invimport/contracts'
 import { color, radius, size, space, typeVar } from '#/theme/generated/tokens'
 import { media } from '#/components/ui/media'
 import { Small } from '#/components/ui/primitives'
@@ -45,7 +46,7 @@ export function SharedTagsInput({ value, onChange, onPendingChange, disabled = f
     if (!tag) {
       return
     }
-    const existing = value.manual.find((item) => item.toLowerCase() === tag.toLowerCase())
+    const existing = value.manual.find((item) => tagKey(item) === tagKey(tag))
     if (existing) {
       setProblem(`“${existing}” is already a tag.`)
       return

@@ -5,7 +5,7 @@ import { decodeMediaInputs } from '#/media/input-manifest.ts'
 import type { SessionDriverContext } from './session-runner.service.ts'
 import type { SessionTurn } from './session-adapters.ts'
 import {
-  inventreeTagKey,
+  tagKey,
   type MatchOutcomeDto,
   type ProcessingInputV7Dto,
   type TagLookupDto,
@@ -223,8 +223,8 @@ async function suggestedTags(
     return {}
   }
   const known = read.tags?.state === 'searched' ? read.tags.names : []
-  const key = inventreeTagKey(SYNTHETIC_TAG)
-  const name = known.find((own) => inventreeTagKey(own) === key) ?? SYNTHETIC_TAG
+  const key = tagKey(SYNTHETIC_TAG)
+  const name = known.find((own) => tagKey(own) === key) ?? SYNTHETIC_TAG
   return { tags: [{ name, sources: [source], confidence: 'medium' }] }
 }
 
