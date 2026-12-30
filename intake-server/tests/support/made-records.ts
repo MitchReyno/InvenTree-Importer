@@ -52,4 +52,12 @@ export async function newRecordsBatch(records: NewRecords, instead?: Instead) {
   return { ...run, batch, client, location: location!, part: part!, read }
 }
 
+/** The same batch once its run has made every record, and what was said of it before. */
+export async function appliedRecordsBatch() {
+  const run = await newRecordsBatch({ makes: 'records', photographed: false })
+  const before = await run.read()
+  await run.apply()
+  return { ...run, before }
+}
+
 export const kinds = (made: readonly MadeRecord[]) => made.map(({ kind }) => kind)

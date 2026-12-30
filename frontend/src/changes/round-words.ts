@@ -455,7 +455,7 @@ export function lotRoundText(round: LotRoundDto, { closed = false } = {}): strin
         const why = whyNotMade(stockStep(round))
         return `${name} sent this lot and got no answer, and then ${why}. Its stock may be in InvenTree already. ${PROMISES.never_again('added')}`
       }
-      return `${name} added this lot, and its stock item was deleted in InvenTree. ${PROMISES.never_again('added')}`
+      return `${name} sent this lot to InvenTree, and its stock item has been deleted there since. ${PROMISES.never_again('added')}`
     case 'kept':
       return `You kept ${item} for this lot in ${later}.`
     case 'unknown':

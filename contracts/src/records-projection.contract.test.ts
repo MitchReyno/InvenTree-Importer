@@ -1073,6 +1073,40 @@ test('names keep their identity in any script, and an empty match is no match', 
   assert.strictEqual(likely('Murata'), 'Murata Manufacturing')
 })
 
+test('no likely match is offered when several companies fit the same rule', () => {
+  const company = (n: number, pk: string, label: string, manufacturer = true) =>
+    observation(n, 'company', pk, label, { kind: 'company', manufacturer, supplier: !manufacturer })
+  const likely = (...observations: ReturnType<typeof observation>[]) =>
+    of(
+      projectRecords({
+        settings: DEFAULT_DECISION_SETTINGS,
+        capture: { ...withGct, observations } as unknown as CaptureSnapshotDto,
+        processing: catalogueJob(partB, {
+          manufacturer: { company: proposedNew('Yageo', 'Label'), mpn: 'R-1', ...sourced },
+        }),
+        lotGroups: null,
+      }).records,
+      'company',
+    ).find((record) => record.proposed)?.proposed?.likely?.reference ?? null
+
+  assert.isNull(likely(company(921, '41', 'Yageo'), company(922, '42', 'YAGEO')))
+  assert.isNull(likely(company(921, '41', 'Yageo Europe'), company(922, '42', 'Yageo Taiwan')))
+  // A closer fit is still offered over a looser one.
+  const closest = likely(company(921, '41', 'Yageo Europe'), company(922, '42', 'Yageo'))
+  assert.strictEqual(closest?.pk, '42')
+  // One company read twice is one company, as it was read last.
+  const again = likely(company(921, '41', 'Yageo'), company(922, '41', 'Yageo'))
+  assert.strictEqual(again?.observation_id, id(922))
+  // A company renamed since it was first read still fits by its earlier name, but isn't offered by it.
+  const renamed = [company(921, '41', 'Yageo'), company(923, '41', 'Resistor Works')]
+  assert.isNull(likely(...renamed, company(922, '42', 'YAGEO')))
+  assert.isNull(likely(...renamed))
+  // Nor does its earlier name leave a looser fit looking like the only one.
+  assert.isNull(likely(...renamed, company(922, '42', 'Yageo Taiwan')))
+  // One that is no longer a manufacturer isn't offered as it was.
+  assert.isNull(likely(company(921, '41', 'Yageo'), company(923, '41', 'Yageo', false)))
+})
+
 test('a current proposal wins over a superseded one', () => {
   const result = projectRecords({
     settings: DEFAULT_DECISION_SETTINGS,
