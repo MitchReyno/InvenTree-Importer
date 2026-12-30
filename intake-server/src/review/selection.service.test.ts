@@ -1,5 +1,4 @@
 import { assert, describe, expect, test } from 'vitest'
-import { fenceTarget, STAGE_DEPLOYMENT } from '#test/support/fake-executor.ts'
 import { fakeManualBatch, LOTS, selection } from '#test/support/fake-manual-batch.ts'
 import { BATCH } from '#test/support/fake-manual-run.ts'
 import type { ManualConfig } from './authority.service.ts'
@@ -62,20 +61,10 @@ describe('selection.service', () => {
       assert.strictEqual(binding!.deploymentId, batch.plan.deploymentId)
     })
 
-    test('is refused without a deployment, or by one its target has not switched to', async () => {
+    test('is refused without a deployment', async () => {
       const none = fakeManualBatch()
       none.config.deploymentId = undefined
       assert.deepEqual(await codes(none), ['unsupported_capability'])
-
-      const early = fakeManualBatch()
-      fenceTarget(early.tables)
-      early.config.deploymentId = STAGE_DEPLOYMENT
-      assert.deepEqual(await codes(early), ['effects_cutover_pending'])
-
-      const switched = fakeManualBatch()
-      fenceTarget(switched.tables, { switched: true })
-      switched.config.deploymentId = STAGE_DEPLOYMENT
-      assert.deepEqual(await codes(switched), [])
     })
 
     test('is blocked by a stock detail its deployment cannot apply, naming the lot', async () => {

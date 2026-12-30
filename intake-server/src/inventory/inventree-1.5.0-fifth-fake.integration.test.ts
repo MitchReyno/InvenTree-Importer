@@ -83,7 +83,7 @@ describe('inventree-1.5.0-fifth-fake', () => {
   let fake: Awaited<ReturnType<typeof inventoryFake>>
 
   function fifthFake(pool: typeof db.pool) {
-    return inventoryFake(pool, 0, false, false, true, true, '127.0.0.1', 'inventree-1.5.0-fifth')
+    return inventoryFake(pool, 0, false, false, true, true, 'inventree-1.5.0-fifth')
   }
 
   beforeAll(async () => {
@@ -1578,16 +1578,7 @@ describe('inventree-1.5.0-fifth-fake', () => {
   test('faults: the earlier behaviours answer as without a fault only /5 has', async () => {
     for (const behaviour of ['owned-fake', 'inventree-1.5.0'] as const) {
       const other = await isolatedDatabase({ migrate: false })
-      const earlier = await inventoryFake(
-        other.pool,
-        0,
-        false,
-        false,
-        true,
-        true,
-        '127.0.0.1',
-        behaviour,
-      )
+      const earlier = await inventoryFake(other.pool, 0, false, false, true, true, behaviour)
       const faults = [
         ...Object.keys(LOST_REPLIES).filter((fault) => /_(lost|deferred)$/.test(fault)),
         'attachment_drop_part',
@@ -2237,16 +2228,7 @@ describe('inventree-1.5.0-fifth-fake', () => {
 
   test('the /4 behaviour still refuses every /5 request', async () => {
     const other = await isolatedDatabase({ migrate: false })
-    const fourth = await inventoryFake(
-      other.pool,
-      0,
-      false,
-      false,
-      true,
-      true,
-      '127.0.0.1',
-      'inventree-1.5.0',
-    )
+    const fourth = await inventoryFake(other.pool, 0, false, false, true, true, 'inventree-1.5.0')
     const headers = { authorization: `Token ${FAKE_WRITER_TOKEN}` }
     try {
       for (const [method, path, body] of [

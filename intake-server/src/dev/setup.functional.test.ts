@@ -148,7 +148,6 @@ describe('setup', () => {
       assert.strictEqual(profile.attachmentCapability, MEDIA_CAPABILITY)
       assert.strictEqual(profile.credential, FAKE_WRITER_TOKEN)
       assert.strictEqual(state.readKey, FAKE_READER_TOKEN)
-      assert.notProperty(state, 'verifyRunnerConfigPath')
       const activation = JSON.parse(
         await readFile(join(state.runnerConfig.gateRoot, 'activation.json'), 'utf8'),
       )

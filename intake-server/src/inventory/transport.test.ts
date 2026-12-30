@@ -96,7 +96,7 @@ describe('transport', () => {
         assert.deepEqual({ transportCalls, requests }, { transportCalls: 1, requests: 1 })
       })
     }
-    for (const hostname of ['localhost.', '[::ffff:127.0.0.1]', '127.0.0.2']) {
+    for (const hostname of ['localhost.', '[::1]', '[::ffff:127.0.0.1]', '127.0.0.2']) {
       test(`${hostname} does not become an allowed writable destination`, async () => {
         transportCalls = 0
         requests = 0

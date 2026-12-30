@@ -102,21 +102,3 @@ export function selectSelectedAttachmentRecoveries(pool: Pool, recoveryIds: read
       .where(inArray(executorAttachmentRecoveries.id, recoveryIds)),
   )
 }
-
-export function selectAttachmentRecoveryKinds(
-  pool: Pool,
-  runId: string,
-  recoveryIds: readonly string[],
-) {
-  return executeDatabaseQuery(
-    queryDatabase(pool)
-      .select({ kind: executorAttachmentRecoveries.kind })
-      .from(executorAttachmentRecoveries)
-      .where(
-        and(
-          eq(executorAttachmentRecoveries.runId, runId),
-          inArray(executorAttachmentRecoveries.id, [...recoveryIds]),
-        ),
-      ),
-  )
-}

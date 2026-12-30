@@ -922,6 +922,56 @@ BI-040 is archived with its task 11.1 done, and #1138 is merged, so both prerequ
 
 - **Merged `main`** for #1582 and #1618. #1582 took migration `0120`, so this one is `0121`. No conflict, and neither uses a removed column, path or function.
 
+## PR-K derivation (task 11.1)
+
+BI-042 is archived, so the prerequisite holds. Effects `/5` came after the plan and nothing in the cutover knows it.
+
+- **Goes.** The fence, switch, run retirement, bind and activation command, the packaged upgrade step, the read-only verification entry and the runner's `verifyOnly` mode, the `effects_cutover_pending` issue and the `earlier_build_fenced` refusal, and migration `0065`'s four cutover tables (migration `0122`).
+
+- **The activation command isn't the activation gate.** The command replaced one deployment's `activation.json` with another's. The gate (`ExternalGate`) reads that file before every request, and stays unchanged apart from the cutover check.
+
+- **Stays, in `target-claims`.** One gate directory per target, one target per origin and gate, and the rule that a rejected gate is never recorded. A first writer now always binds its gate. Only a deployment from before `0065` was made to wait for the bind.
+
+- **Read-only verification goes.** It ran only after a switch. A `/4` or `/5` run is checked by the ordinary child under both claims, and the runner still tells a check from a write to decide whether a queued dispatch may run.
+
+- **`[::1]` goes as an owned origin.** The runner and the transport accepted it only for deployments from before `0065`. The database has refused it for new ones since.
+
+- **Two deployments of one target.** The database still allows a `bench-effects/3` one beside another until PR-L. Nothing provisions a second one, and each needs its own activation in the target's one gate, so only one can write.
+
+- **Grants.** The claim table's grants no longer depend on the cutover table. RED: with the table dropped and the old condition kept, the apply login fails with `permission denied for table executor_target_claim`.
+
+- **Packaged grants.** The upgrade step also refreshed the Apply roles' grants. The release guide now says to refresh them as they were provisioned, as it does for every other role.
+
+- **No wipe.** The plan listed one. No batch, run or deployment refers to the dropped tables, and the development database holds none of the three.
+
+- **Issues it fixes.** #1250, #626, #679, #681, #682, #683 and #746. Each named only code that is gone.
+
+### Before round 1
+
+- **Readers.** Searched every dropped table, refusal code, script, Compose service and environment name in code, tests, tooling, docs and active plans. BI-033 plans changes to the upgrade step, so its notes now say the step is gone.
+
+- **Siblings.** The three recovery selections and the reservation each lost the same fence check. The other checks around them are unchanged, and in the same order.
+
+- **Order.** The gate still checks the deployment, the activation and every witness before it binds the claim directory.
+
+- **Tried to break it.** A rejected gate binds nothing, and the right gate still binds after it. A second gate for a target is refused, as is a second target on a listener, also when both insert at once. The runner and API logins can't insert a claim. An owned `[::1]` origin is refused by the runner's configuration, the transport and the database.
+
+- **Found and fixed.** Two exports nothing used any more.
+
+### Round 1
+
+On `726796ca`, by Claude Opus 5.6. One blocking and three non-blocking findings, all Introduced and all fixed.
+
+- **Blocking.** Two `inventory-target-protection` requirements still allowed writes to `[::1]`. The change's delta now modifies both. The first spec search looked for the cutover's names and missed them. Searching the main specs for `[::1]` finds no others.
+
+- **Non-blocking.** The single-writer scenario said a refused check sends nothing, but a designated target's version and identity are read before the claim. `dev/local-writer.ts` imported one module twice. The `speed-up-intake-test-tiers` plan named tests that this deletes.
+
+- **Left.** `designate.service.ts` treats any failure to read the given gate as a different gate. It is a comparison with the recorded gate and refuses either way, so it isn't #746.
+
+### Round 2
+
+On `ff800fa1`, by Claude Opus 5.6. Nothing blocking. One Introduced finding, fixed: the proposal's list of modified capabilities missed the new delta.
+
 ## Open items
 
 - [#1656](https://github.com/MitchReyno/InvenTree-Importer/issues/1656) (Pre-existing): a sign-in imported from an older image can't be deleted once it is replaced.
