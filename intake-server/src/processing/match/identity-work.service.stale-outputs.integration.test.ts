@@ -932,29 +932,22 @@ describe('identity work beside stale outputs', () => {
     }
   })
 
-  test('Research that finished starts again when an amendment it began with leaves at the same revision', async (t) => {
+  test('Research that finished stays finished when an amendment it began with leaves at the same revision', async (t) => {
     const lot = await researchedTwice(t)
     const finished = await lot.now()
     assert.includeMembers(finished.pins, [lot.amendment, lot.steady])
-    await lot.finish()
-    // A search that drops nothing leaves it finished.
+    const output = await lot.finish()
     await checkAgain(lot, 'keep')
-    assert.strictEqual((await lot.now()).attempt, finished.attempt)
 
     const before = await lot.row()
     await staleAmendments(lot)
     await lot.settle()
 
     assert.strictEqual((await lot.row()).identityRevision, before.identityRevision)
-    const again = await lot.now()
-    assert.notStrictEqual(again.attempt, finished.attempt)
-    assert.notInclude(again.pins, lot.amendment)
-    // What it finishes then counts, and no search or recovery starts it once more.
-    await lot.finish()
-    await lot.fail()
-    assert.deepInclude(await lot.recover(), { attempt: again.attempt, state: 'ready' })
-    await checkAgain(lot, 'keep')
-    assert.deepInclude(await lot.now(), { attempt: again.attempt, state: 'ready' })
+    assert.strictEqual((await lot.now()).attempt, finished.attempt)
+    assert.isNull(await lot.staleReason(String(output.id)))
+    // The session that began with it can still take a turn, and publish.
+    assert.strictEqual((await lot.finish()).ok, true)
   })
 
   describe('finished Research whose group then failed', () => {
@@ -967,7 +960,7 @@ describe('identity work beside stale outputs', () => {
     })
 
     for (const first of ['the drop', 'the recovery'] as const) {
-      test(`starts again once when ${first} comes first`, async (t) => {
+      test(`stays finished when an amendment it began with leaves and ${first} comes first`, async (t) => {
         const lot = await researchedTwice(t)
         const { attempt } = await lot.now()
         await lot.finish()
@@ -978,21 +971,9 @@ describe('identity work beside stale outputs', () => {
         await staleAmendments(lot)
         await lot.settle()
 
-        const again = await lot.recover()
-        assert.notStrictEqual(again.attempt, attempt)
-        assert.notInclude(again.pins, lot.amendment)
-
-        // Two failures in a row leave it Failed, the one before the drop's rerun counted.
-        await lot.fail()
-        let last = await lot.recover()
-        if (first === 'the recovery') {
-          assert.notStrictEqual(last.attempt, again.attempt)
-          await lot.fail()
-          last = await lot.recover()
-        }
-        assert.strictEqual(last.state, 'failed')
+        assert.deepInclude(await lot.recover(), { attempt, state: 'ready' })
         await checkAgain(lot, 'keep')
-        assert.deepEqual(await lot.recover(), last)
+        assert.deepInclude(await lot.recover(), { attempt, state: 'ready' })
       })
     }
 
@@ -1079,7 +1060,7 @@ describe('identity work beside stale outputs', () => {
     const when = dropping
       ? 'the search dropping an amendment runs'
       : 'an amendment waits to be dropped'
-    test(`Examine naming a lot the operator corrected while ${when} keeps the output of the session that ${session}, tells both sessions, and restarts only one that began with it`, async (t) => {
+    test(`Examine naming a lot the operator corrected while ${when} keeps the output of the session that ${session}, and tells both sessions, which go on`, async (t) => {
       const lot = await researchedTwice(t, { restarted, corrected: true })
       const output = await lot.finish()
       assert.strictEqual(output.ok, true, JSON.stringify(output))
@@ -1104,8 +1085,7 @@ describe('identity work beside stale outputs', () => {
           [lot.amendment],
         )
       }
-      assert.strictEqual(next.attempt === attempt, !restarted)
-      assert.notInclude(next.pins, lot.amendment)
+      assert.strictEqual(next.attempt, attempt)
     })
   }
 
@@ -1158,7 +1138,7 @@ describe('identity work beside stale outputs', () => {
 
       // Research gets a turn, whose inbox says the third wasn't applied.
       const next = await lot.recover()
-      assert.strictEqual(next.attempt === attempt, !restarted)
+      assert.strictEqual(next.attempt, attempt)
       await wake(lot.fixture)
       const inbox = () =>
         transaction(lot.fixture.db.pool, (client) =>
@@ -1552,10 +1532,10 @@ describe('identity work beside stale outputs', () => {
   )
 
   // Random orders of an amendment dropped at a kept revision with Research finishing, failing and
-  // being recovered. Nothing it finished with a dropped amendment counts, everything else it
-  // finished does, and it starts again at most once for each drop and each failure.
+  // being recovered. What it finished always counts, since the lot stays what it was, and it starts
+  // again at most once for each failure.
   test(
-    'in any order of drops, failures and reruns, Research ends on current amendments',
+    'in any order of drops, failures and reruns, Research keeps what it finished and can go on',
     SEQUENCE_TIME,
     async (t) => {
       // Rounds of most events once each, so that work often finishes before a drop and then fails.
@@ -1580,11 +1560,9 @@ describe('identity work beside stale outputs', () => {
                 )
               ).rows[0].count
             const started = await attempts()
-            let causes = 0
+            let failures = 0
             let examined = 0
             let output: string | undefined
-            const stale = async (pins: readonly string[]) =>
-              (await Promise.all(pins.map(lot.staleReason))).some((reason) => reason !== null)
             /** Whether the lot's session can take a turn: it hasn't failed or let the lot go. */
             const live = async () => {
               const held = await pool.query(
@@ -1596,14 +1574,11 @@ describe('identity work beside stale outputs', () => {
               return held.rowCount === 1
             }
             const steps = {
-              stale: async () => {
-                causes += 1
-                await staleAmendments(lot)
-              },
+              stale: () => staleAmendments(lot),
               settle: () => lot.settle(),
               fail: async () => {
                 if (await live()) {
-                  causes += 1
+                  failures += 1
                   await lot.fail()
                 }
               },
@@ -1644,16 +1619,16 @@ describe('identity work beside stale outputs', () => {
               const before = await lot.now()
               await steps[name]()
               const after = await lot.now()
-              if (before.state === 'ready' && !(await stale(before.pins))) {
+              if (before.state === 'ready') {
                 assert.strictEqual(after.attempt, before.attempt, `${name} repeated finished work`)
               }
               assert.strictEqual((await lot.row()).identityRevision, revision)
             }
             const last = await drain()
             if (last.state !== 'failed') {
-              assert.isFalse(await stale(last.pins), `${last.state} on a dropped amendment`)
+              assert.strictEqual(await lot.gate('research'), 'allowed', last.state)
             }
-            assert.isAtMost((await attempts()) - started, causes)
+            assert.isAtMost((await attempts()) - started, failures)
             // Nothing here changes what these rest on.
             for (const id of [lot.steady, ...(output ? [output] : [])]) {
               assert.isNull(await lot.staleReason(id), 'current work was lost')

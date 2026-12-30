@@ -14,7 +14,7 @@ import {
   releaseInboxItems,
 } from '#/agents/tools/inbox.service.ts'
 import { ToolRefusal } from '#/agents/tools/refusal.ts'
-import { continuationOwed, owedModes } from '#/processing/match/modes.service.ts'
+import { continuationOwed, identitySources, owedModes } from '#/processing/match/modes.service.ts'
 import type { LotGroup } from '#/processing/lot-groups.service.ts'
 import { brokenBases } from '#/processing/identity-basis.service.ts'
 import type { StageHolds } from '#/processing/field-questions.service.ts'
@@ -52,13 +52,12 @@ export interface PreparedGroupDelivery {
 export async function deliveryLineages(
   client: PoolClient,
   group: LotGroup,
-  started: boolean,
   work?: readonly MemberWork[],
   holds?: StageHolds,
 ) {
   const lineages = [group.lineageId]
   for (const member of work ?? (await memberWork(client, group.attemptId))) {
-    if (await memberRunnable(client, group.attemptId, member, { started, holds })) {
+    if (await memberRunnable(client, group.attemptId, member, { holds })) {
       lineages.push(member.jobId)
     }
   }
@@ -67,18 +66,17 @@ export async function deliveryLineages(
 
 /**
  * The group's pending items: every one for a session in a turn, and for a parked one only those
- * that may wake it now, or, with `waking` false, those that are still to. Value notices settle
- * across every lineage it reads, so edits to several of its lots wake it once.
+ * that may wake it now, or those `counting` says. Value notices settle across every lineage it
+ * reads, so edits to several of its lots wake it once.
  */
 export async function groupPendingInbox(
   client: PoolClient,
   group: LotGroup,
   activeTurn = false,
   prepared?: PreparedGroupDelivery,
-  waking = !activeTurn,
+  counting: 'pending' | 'waking' | 'settling' = activeTurn ? 'pending' : 'waking',
 ) {
-  const lineages =
-    prepared?.lineages ?? (await deliveryLineages(client, group, true, prepared?.work))
+  const lineages = prepared?.lineages ?? (await deliveryLineages(client, group, prepared?.work))
   // The group lineage alone cannot wake a parked conversation.
   if (lineages.length === 1 && !activeTurn) {
     return 0
@@ -90,7 +88,7 @@ export async function groupPendingInbox(
       await laneFilter(client, group, lane),
       lineages,
     )
-    pending += waking ? row.waking : row.pending
+    pending += row[counting]
   }
   return pending
 }
@@ -108,8 +106,11 @@ export async function groupNeedsWake(
     return true
   }
   const work = prepared?.work ?? (await memberWork(client, group.attemptId))
-  const pins = work.flatMap((member) => member.manifest.pinned_proposal_ids)
-  const broken = pins.length ? await brokenBases(client, pins) : []
+  const sources: string[] = []
+  for (const member of work) {
+    sources.push(...(await identitySources(client, member.lotId)))
+  }
+  const broken = sources.length ? await brokenBases(client, sources) : []
   if (!broken.length) {
     return false
   }
@@ -151,7 +152,7 @@ export async function noticesSettling(
   prepared?: PreparedGroupDelivery,
 ) {
   const pending = group
-    ? await groupPendingInbox(client, group, false, prepared, false)
+    ? await groupPendingInbox(client, group, false, prepared, 'settling')
     : await settlingSessionInbox(client, lineageId, attemptId)
   return pending > 0
 }
@@ -375,7 +376,7 @@ async function nextGroupItem(
   group: LotGroup,
   deliveries: TurnDeliveries,
 ): Promise<LaneItem | undefined> {
-  const lineages = await deliveryLineages(client, group, true)
+  const lineages = await deliveryLineages(client, group)
   for (const lane of deliveryLanes(lineages)) {
     const [row] = await nextItems(client, group, lane, 1, deliveries.lastGiven(lane))
     if (!row) {
@@ -454,9 +455,7 @@ export async function turnOwed(
     return continuationOwed(client, attemptId)
   }
   const work = prepared?.work ?? (await memberWork(client, attemptId))
-  const runnable = new Set(
-    prepared?.lineages ?? (await deliveryLineages(client, group, true, work)),
-  )
+  const runnable = new Set(prepared?.lineages ?? (await deliveryLineages(client, group, work)))
   const lots = work.filter((lot) => runnable.has(lot.jobId)).map((lot) => lot.lotId)
   return (await owedModes(client, attemptId, lots)).length > 0
 }

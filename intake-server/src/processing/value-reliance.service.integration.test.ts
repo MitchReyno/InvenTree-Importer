@@ -93,7 +93,7 @@ async function twoObservations(batch: Batch) {
   })
   await countOf(batch, first, 5)
   await countOf(batch, second, 5)
-  // The move releases the lot, so its Research starts again from a new identity.
+  // The move stales the lot's identity, so Research goes on under a new one.
   await publishIdentity(batch, await ledLot(batch), { mpn: 'LTST-C190KRKT' })
   await settleClear(batch.fixture)
   const mark = (same: string | null) =>

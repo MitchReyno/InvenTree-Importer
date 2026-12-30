@@ -7,7 +7,7 @@ import {
   type SessionRevisionV2Dto,
 } from '@invimport/contracts'
 import type { Batch, Fixture } from './lot-pipeline.ts'
-import { type StageToolResult } from './stage-sessions.ts'
+import { running, type StageToolResult } from './stage-sessions.ts'
 
 import { evidenceNotes } from '#/capture/context-input.ts'
 import { sha256 } from '#/db/authority.ts'
@@ -61,12 +61,43 @@ export async function stageJob(batch: Batch, label: string, stage: 'research' | 
   return { lot, jobId: row.job_id, attemptId: row.attempt_id }
 }
 
+/** The session reads and acknowledges its whole inbox; gives its capability. */
+export async function acknowledgeInbox(batch: Batch, attemptId: string) {
+  const session = tools(batch)
+  const token = await running(batch.fixture, attemptId)
+  const page = await result(session.read_inbox(token, { after_seq: '0' }))
+  const { read_token } = page as { read_token?: string }
+  if (read_token) {
+    await result(session.read_inbox(token, { after_seq: '0', read_token }))
+  }
+  return token
+}
+
 export async function revisions(fixture: Fixture, lineageId: string) {
   const rows = await fixture.db.pool.query<{ payload: SessionInboxItemDto['payload'] }>(
     "SELECT payload FROM agent_session_inbox WHERE session_lineage_id=$1 AND kind='revision' ORDER BY seq",
     [lineageId],
   )
   return rows.rows.map((row) => row.payload as SessionRevisionV2Dto)
+}
+
+/** The modes a lot job's session was given as `match` items, in order. */
+export async function givenModes(fixture: Fixture, jobId: string) {
+  return (await revisions(fixture, jobId))
+    .flatMap((item) => item.changes ?? [])
+    .flatMap((change) => (change.kind === 'match' && 'mode' in change ? [change.mode] : []))
+}
+
+/** The lots a session's group was told to stop work on, by their identity holds, in order. */
+export async function heldLots(fixture: Fixture, attemptId: string) {
+  const group = await fixture.db.pool.query<{ id: string }>(
+    'SELECT lineage_id AS id FROM processing_lot_group WHERE attempt_id=$1',
+    [attemptId],
+  )
+  const told = await revisions(fixture, group.rows[0]!.id)
+  return told
+    .flatMap((item) => item.changes ?? [])
+    .flatMap((change) => (change.kind === 'identity_hold' ? [change.lot_id] : []))
 }
 
 export function researchOutput(lotId: string, manifest: ProcessingInputV7Dto, values: object = {}) {
@@ -89,7 +120,7 @@ export type StaleCase = {
   change: () => Promise<void>
 }
 
-/** The identity is current until the change, which stales it with `reason` and cancels Research. */
+/** The identity is current until the change, which stales it with `reason` and makes Research wait. */
 export async function changeStales(
   { batch, identityId, researchAttempt, change }: StaleCase,
   reason: string,
@@ -105,6 +136,6 @@ export async function changeStales(
   assert.equal(await staleness(), reason)
   assert.equal(
     await runSessionTurn(batch.deps, researchAttempt, new AbortController().signal),
-    'cancelled',
+    'queued',
   )
 }

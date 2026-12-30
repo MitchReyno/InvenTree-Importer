@@ -7,7 +7,12 @@ import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts
 import { answeredQuestionFacts } from './answered-questions.service.ts'
 
 const [BATCH, JOB, LOT] = [testId('b', 1), testId('2', 1), testId('1', 1)]
-const [ANSWERED, OPEN, REPLACED] = [testId('5', 1), testId('5', 2), testId('5', 3)]
+const [ANSWERED, OPEN, REPLACED, CLOSED] = [1, 2, 3, 4].map((n) => testId('5', n)) as [
+  string,
+  string,
+  string,
+  string,
+]
 const ANSWER = testId('4', 1)
 const AT = new Date('2026-01-01T00:00:00.000Z')
 const config = {} as ProcessingConfig
@@ -27,7 +32,7 @@ const question = (id: string, state: 'open' | 'answered' | 'superseded') =>
     steps: [{ id: 'left', prompt: 'How many?', assumption: '380.', answer: { kind: 'number' } }],
   }) as ProcessingQuestionDto
 
-/** The facts of a lot's three questions, one of them answered with a count of 186. */
+/** The facts of a lot's four questions, one of them answered with a count of 186. */
 async function facts({ acked = '10' as string | null, history = true, delivered = true } = {}) {
   const bytes = Buffer.from(
     canonicalRecord({
@@ -52,6 +57,11 @@ async function facts({ acked = '10' as string | null, history = true, delivered 
       match: 'FROM public.processing_question_replacement',
       reply: () => [{ question_id: REPLACED, replaced_by: ANSWERED }],
     },
+    {
+      // `selectQuestionClosures`
+      match: 'FROM public.processing_question_closure',
+      reply: () => [{ question_id: CLOSED, reason: 'redundant', note: null, created_at: AT }],
+    },
     // `selectAnswerDeliveries`
     {
       match: 'FROM public.agent_session_inbox i',
@@ -67,6 +77,7 @@ async function facts({ acked = '10' as string | null, history = true, delivered 
     question(ANSWERED, 'answered'),
     question(OPEN, 'open'),
     question(REPLACED, 'superseded'),
+    question(CLOSED, 'superseded'),
   ]
   const jobs = [{ id: JOB, subject_id: LOT, questions }] as unknown as ProcessingJobDto[]
   const budgeted = await answeredQuestionFacts(await pool.connect(), config, BATCH, jobs)
@@ -88,21 +99,23 @@ describe('answered-questions.service', () => {
     assert.deepInclude(compact, { values_omitted: true })
   })
 
-  test('every question says whether its job has a history, and what replaced it', async () => {
+  test('every question says whether its job has a history, what replaced it and how its session closed it', async () => {
     const marks = async (history: boolean) =>
       (await facts({ history })).questions.map((found) => [
         found.session_history,
         found.replaced_by,
+        found.closure,
       ])
 
     assert.deepEqual(await marks(true), [
-      [true, undefined],
-      [true, undefined],
-      [true, ANSWERED],
+      [true, undefined, undefined],
+      [true, undefined, undefined],
+      [true, ANSWERED, undefined],
+      [true, undefined, { reason: 'redundant', note: null, closed_at: AT.toISOString() }],
     ])
     assert.deepEqual(
       (await marks(false)).map(([history]) => history),
-      [false, false, false],
+      [false, false, false, false],
     )
   })
 

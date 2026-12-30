@@ -31,6 +31,7 @@ import {
   dueNow,
 } from '#test/support/match-lots.ts'
 import { matchOf, openQuestion } from '#test/support/batch-routes.ts'
+import { givenModes } from '#test/support/stage-outputs.ts'
 import { MPN } from '#test/support/known-parts.ts'
 
 useSystemClock()
@@ -424,7 +425,7 @@ describe('settling a search', () => {
     )
   })
 
-  test('a chosen Part losing its photo changes queued Images work and preserves a peer cancellation', async (t) => {
+  test('a chosen Part losing its photo gives queued Images work its new mode and preserves a peer cancellation', async (t) => {
     const { fixture, reader } = await matchFixture(t, RES_0144)
     const { capture, a, b } = await operatorLots(fixture, null)
     const batchId = capture.batch.id
@@ -453,8 +454,11 @@ describe('settling a search', () => {
     const check = await fixture.http(`/batches/${batchId}/match/checks`, { lot_ids: [a.id, b.id] })
     assert.strictEqual(check.status, 202)
     await settleMatch(fixture, reader)
-    const [replacement] = await stageJobs(fixture, a.id)
-    assert.deepEqual(replacement.match?.mode, { stage: 'images', mode: 'stock', part_image: true })
+    const [still] = await stageJobs(fixture, a.id)
+    assert.strictEqual(still.attemptId, first.attemptId)
+    assert.deepEqual(await givenModes(fixture, first.jobId), [
+      { stage: 'images', mode: 'stock', part_image: true },
+    ])
     const cancelled = await fixture.db.pool.query('SELECT state FROM processing_job WHERE id=$1', [
       job_id,
     ])

@@ -51,3 +51,35 @@ A lot's identity revision SHALL advance only when what its identity says changes
 - **GIVEN** a lot at identity revision 3 giving MPN 74HC00
 - **WHEN** its identity changes to 74HCT00 and later back to 74HC00
 - **THEN** the lot moves to revision 4 and then 5, and outputs published under revision 3 stay not current
+
+## MODIFIED Requirements
+
+### Requirement: A lot waits until it is matched without its stale amendment
+
+From when a merged amendment goes stale until the lot has been matched again without it, the lot's Research and Images SHALL wait, its match question SHALL NOT be answered and validation SHALL refuse it. Research SHALL then be able to amend the identity again.
+
+#### Scenario: An amendment waiting to be applied
+
+- **GIVEN** a lot whose Research has published a second amendment that isn't applied yet
+- **WHEN** the first goes stale and is dropped
+- **THEN** the second is superseded, and Research can publish it again on the new identity.
+
+#### Scenario: An amendment waiting while what the identity says stays the same
+
+- **GIVEN** a lot with two merged amendments giving the same identifiers, and a third that isn't applied yet
+- **WHEN** the first goes stale and is dropped
+- **THEN** the third is still applied, because the identity it was built on says the same.
+
+#### Scenario: A waiting amendment reached before the drop
+
+- **GIVEN** that lot, with the first stale but not dropped yet
+- **WHEN** the server comes to apply the third
+- **THEN** the third is superseded, and Research is told in a turn that it wasn't applied, even when its work had finished
+- **AND** the first is still dropped, and Research can publish the third again.
+
+#### Scenario: Research that began with the dropped amendment had finished
+
+- **GIVEN** a lot with two merged amendments giving the same identifiers, whose Research began with both and has finished
+- **WHEN** the first goes stale and is dropped
+- **THEN** Research stays finished with its output, in the same session, and is told of the drop there
+- **AND** when its group had failed after it finished, its output still counts, whichever of the drop and the recovery comes first.

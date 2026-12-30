@@ -158,6 +158,7 @@ export function fakeQuestion({ about, asker }: { about: string | null; asker: st
           revision: '1',
           state: 'open',
           blocks_approval: false,
+          identity_revision: null,
           spec_bytes: spec.bytes,
           spec_digest: spec.digest,
           asked_at: AT,
@@ -243,7 +244,7 @@ export function fakeQuestion({ about, asker }: { about: string | null; asker: st
       },
       {
         // `selectLineagesPinningProposals`: that work's session was started from its lot's identity
-        match: "'pinned_proposal_ids') ?| $2::text[]",
+        match: 'parts.ids && $2::text[]',
         reply: ([, ids]) =>
           (ids as string[]).includes(OWN_IDENTITY)
             ? [{ lineage: state.owner, pinned: [OWN_IDENTITY] }]

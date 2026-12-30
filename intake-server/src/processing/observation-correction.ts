@@ -25,6 +25,9 @@ export function leavesIdentity(correction: ObservationCorrection) {
   return correction.reading === undefined && correction.region === undefined
 }
 
+const HELD =
+  'If the lot’s identity rested on it, the lot is held, and you are told what to decide once it can run again.'
+
 /** The fields and reason one session is told of a correction with. */
 export function correctionTold(told: {
   bySession: boolean
@@ -47,14 +50,13 @@ export function correctionTold(told: {
   if (told.bySession) {
     return {
       fields,
-      reason:
-        'Examine revised an observation’s reading; revise what relied on its earlier reading.',
+      reason: `Examine revised an observation’s reading, so what relied on its earlier reading is stale. ${HELD}`,
     }
   }
   return {
     fields,
     reason: told.toLead
       ? 'The operator corrected an observation’s reading; look at its lot again.'
-      : 'The operator corrected a reading this lot relies on; revise what relied on it.',
+      : `The operator corrected a reading this lot relies on, so what relied on it is stale. ${HELD}`,
   }
 }

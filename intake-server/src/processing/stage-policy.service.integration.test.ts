@@ -115,6 +115,11 @@ describe('the VM stage profile', () => {
       assert.match(pack, /high when .*, medium when .*, low when /)
       assert.notMatch(pack, /agreement|examine-identity\/1/)
     }
+    for (const pack of [researchPack, await packText(fixture, 'shared-vm-agent/4', 'images')]) {
+      assert.match(pack, /identity_hold says/)
+      assert.match(pack, /Acknowledge that item/)
+      assert.match(pack, /call close_question with a reason/)
+    }
     assert.match(researchPack, /A value may cite a page listed there/)
     // A new category is proposed only after a search of InvenTree, which may be unavailable.
     assert.match(researchPack, /search InvenTree before proposing a new one/)

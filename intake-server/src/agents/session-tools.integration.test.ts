@@ -140,6 +140,7 @@ describe('session-tools', () => {
       const tools = (await sessionA.listTools()).tools.map((tool) => tool.name).sort()
       assert.deepEqual(tools, [
         'ask',
+        'close_question',
         'fetch_evidence',
         'flag',
         'match_logo',

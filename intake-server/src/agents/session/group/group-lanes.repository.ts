@@ -26,6 +26,7 @@ function laneConditions(lane: LaneFilter) {
   const inbox = agentSessionInbox
   const controlItem = sql`(${inbox.kind}='revision' AND
     (coalesce(${inbox.payload}->'changes','[]'::jsonb) @> '[{"kind":"match_hold"}]'::jsonb
+     OR coalesce(${inbox.payload}->'changes','[]'::jsonb) @> '[{"kind":"identity_hold"}]'::jsonb
      OR coalesce(${inbox.payload}->'changes','[]'::jsonb) @> '[{"kind":"lot_left"}]'::jsonb))`
   const after = lane.controls
     ? sql`coalesce((SELECT acked_seq FROM public.processing_group_control_cursor WHERE lineage_id=${lane.groupId}),0)`

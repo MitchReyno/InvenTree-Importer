@@ -1,6 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, test, describe } from 'vitest'
-import { formedBatch, settleMatch } from '#test/support/lot-pipeline.ts'
+import { formedBatch } from '#test/support/lot-pipeline.ts'
 import { canonicalRecord } from '@invimport/contracts/json'
 import {
   stageInput,
@@ -15,6 +15,7 @@ import {
 import type { SessionBriefPageDto } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
 import { resolveSessionCapability } from './capability.service.ts'
+import { queueLotWork } from '#/processing/lot-work.service.ts'
 import { readBriefPage, retainBriefView } from './brief-read.service.ts'
 import { BRIEF_VIEWS_PER_ATTEMPT } from '#/processing/brief/brief-pages.service.ts'
 import { snapshotOf, edit } from '#test/support/batch-routes.ts'
@@ -98,34 +99,21 @@ describe('reading a sealed brief', () => {
       assert.deepEqual(again.brief!.entries, kept.brief!.entries)
       assert.ok(again.brief!.newer)
 
-      // The lead republishes the crystal's identity. Match queues its successors only once the
-      // search settles, so the identity stands; sealing them would pass capacity, so they stay
-      // unqueued, and Start says why.
+      // The crystal's Research is queued again, as after a relink. The claim can't seal an input past
+      // capacity, so the lot fails, alone.
       const crystal = await batch.lot('16 mhz crystal')
-      const [identity] = await batch.identities(crystal.id)
-      const value = await fixture.db.pool.query<{ value: Record<string, unknown> }>(
-        "SELECT convert_from(value_bytes,'UTF8')::jsonb AS value FROM processing_proposal WHERE id=$1",
-        [identity.id],
-      )
       const before = await batch.successors(crystal.id)
-      const lead = await open(batch.deps.toolUrl, await running(fixture, batch.leadAttempt))
-      const republished = await call(lead, 'propose', {
-        proposal: { ...value.rows[0].value, summary: 'Read again.' },
-      })
-      assert.strictEqual(republished.ok, true, JSON.stringify(republished))
-      await settleMatch(fixture)
-      // The earlier attempts are superseded; the requeued lots wait for a claim, which can't seal
-      // an input past capacity, so each fails alone.
-      const attempts = await fixture.db.pool.query<{ id: string; state: string }>(
-        'SELECT id, state FROM processing_attempt WHERE id = ANY($1::uuid[]) ORDER BY id',
-        [before.map((item) => item.attempt_id)],
-      )
-      assert.deepEqual(
-        attempts.rows.map((item) => item.state),
-        before.map(() => 'superseded'),
-      )
-      // Research's brief carries the long notes; its sealing fails, and only that lot's job fails.
       const research = before.find((item) => item.stage === 'research')!
+      await transaction(fixture.writer.pool, (client) =>
+        queueLotWork(
+          client,
+          fixture.config,
+          batchId,
+          { id: research.job_id, subject_id: crystal.id, stage: 'research' },
+          { requeue: true },
+        ),
+      )
+      await batch.successors(crystal.id)
       const jobs = await fixture.db.pool.query<{ state: string }>(
         'SELECT state FROM processing_job WHERE id=$1',
         [research.job_id],

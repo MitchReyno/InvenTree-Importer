@@ -31,8 +31,14 @@ export function insertQuestion(client: PoolClient, row: typeof processingQuestio
 }
 
 export function lockJobQuestion(client: PoolClient, questionId: string, principalJobId: string) {
-  return client.query<{ state: string; replaced: boolean; attempt_id: string }>(
-    `SELECT q.state, q.attempt_id, EXISTS (
+  return client.query<{
+    state: string
+    replaced: boolean
+    attempt_id: string
+    subject_id: string | null
+  }>(
+    `SELECT q.state, q.attempt_id, convert_from(q.spec_bytes,'UTF8')::jsonb->>'subject_id' AS subject_id,
+       EXISTS (
          SELECT 1 FROM public.processing_question_replacement r WHERE r.question_id=q.id
        ) AS replaced
        FROM public.processing_question q WHERE q.id=$1 AND q.job_id=$2 FOR UPDATE OF q`,

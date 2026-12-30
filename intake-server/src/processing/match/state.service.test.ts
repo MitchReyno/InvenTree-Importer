@@ -201,7 +201,7 @@ describe('state.service', () => {
       } = {}
       const { pool } = fakePool([
         {
-          match: /^select .* from "processing_match" .* for update$/,
+          match: /^select .* from "processing_match"/,
           reply: () => (row ? [Object.values(row)] : []),
         },
         { match: 'SELECT public.processing_match_binding($1)', reply: () => [{ binding }] },
@@ -217,6 +217,8 @@ describe('state.service', () => {
             return [{ generation: row ? String(row.searchGeneration + 1n) : '1' }]
           },
         },
+        // `selectHeldLots`: no session works on the lot
+        { match: 'g.lineage_id AS group_lineage', reply: () => [] },
         {
           match: /^insert into "processing_match_search"/,
           reply: (values) => {
