@@ -183,7 +183,7 @@ describe('media-removal', () => {
         [lotC.id],
       )
 
-      // A replay returns the first result without a second removal.
+      // A replay is answered with the batch as it is, without a second removal.
       const replay = await media.edit(
         { kind: 'remove', evidence_ids: [label.evidence] },
         { key, revision: before.revision },

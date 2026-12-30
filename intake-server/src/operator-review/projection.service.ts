@@ -5,9 +5,8 @@ import {
   type OperatorIssueDto,
   type OperatorReviewDto,
 } from '@invimport/contracts'
-import { canonicalRecord, DecodeError } from '@invimport/contracts/json'
+import { DecodeError } from '@invimport/contracts/json'
 import { captureInTransaction } from '#/capture/capture.service.ts'
-import { fail } from '#/capture/model.ts'
 import {
   latestInstructions,
   loadReviewContext,
@@ -19,8 +18,6 @@ import type { ManualConfig } from '#/review/authority.service.ts'
 import type { ManualMaterial } from '#/review/model.ts'
 import { lotRounds } from '#/review/round-outcomes.service.ts'
 import { batchDependencies, lotReviewState, retainedReviews } from './review-state.service.ts'
-
-const MAX_PROJECTION_BYTES = 245760
 
 export interface SourceHistory {
   /** An active or unsettled original run blocks further approval of this source. */
@@ -129,7 +126,10 @@ function retiredLots(snapshot: CaptureSnapshotDto, context: CaptureReviewContext
   })
 }
 
-/** Repeatable-read operator projection; callers own the transaction. */
+/**
+ * Repeatable-read operator projection; callers own the transaction. It is never refused for size:
+ * the contract bounds each list, and nothing retains the whole read.
+ */
 export async function operatorReview(
   client: PoolClient,
   config: ManualConfig,
@@ -184,9 +184,5 @@ export async function operatorReview(
     cursor: snapshot.cursor,
   }
   validate('OperatorReview', result)
-  // TODO(#1487): a batch with very many lots passes this, so its Review doesn't open.
-  if (Buffer.byteLength(canonicalRecord(result)) > MAX_PROJECTION_BYTES) {
-    fail('operator_review_capacity', 409)
-  }
   return result
 }
