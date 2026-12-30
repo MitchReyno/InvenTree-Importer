@@ -1,7 +1,9 @@
 import type { BatchRecordsDto } from '@invimport/contracts'
 import { assert, describe, expect, test } from 'vitest'
+import type { ErrorRecord } from '#/events/error-record.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
-import { ProcessingError } from '#/processing/model.ts'
+import { failDamaged, ProcessingError } from '#/processing/model.ts'
+import { verifyBytes } from '#/digest.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { captureLogs } from '#test/support/logs.ts'
 import { fakeManualBatch, LOTS } from '#test/support/fake-manual-batch.ts'
@@ -11,9 +13,9 @@ import { recordsReader, type RecordsReadOptions } from './reader.service.ts'
 
 useSystemClock()
 
-/** The operator's two lots, read as records; `broken` is what reading Processing throws. */
+/** The operator's two lots, read as records; `broken` fails the read of Processing. */
 function world(options: RecordsReadOptions = {}) {
-  const state = { broken: null as Error | null, executor: true }
+  const state = { broken: null as (() => unknown) | null, executor: true }
   const fake = fakeManualBatch({
     routes: [
       { match: "has_table_privilege('executor_run'", reply: () => [{ executor: state.executor }] },
@@ -31,7 +33,7 @@ function world(options: RecordsReadOptions = {}) {
         match: /^select .* from "processing_job" inner join "processing_lot_work"/,
         reply: () => {
           if (state.broken) {
-            throw state.broken
+            state.broken()
           }
           return []
         },
@@ -85,7 +87,9 @@ describe('reader.service', () => {
   test('Processing that cannot be read leaves the records, but not the attention read', async (t) => {
     const logs = captureLogs(t)
     const { pool, processing, queries, reader, state } = world()
-    state.broken = new ProcessingError('processing_capacity', 409)
+    state.broken = () => {
+      throw new ProcessingError('processing_capacity', 409)
+    }
 
     assert.deepEqual(stockLots(await reader()(BATCH)), LOTS)
     assert.deepEqual(stockLots(await reader()(BATCH)), LOTS)
@@ -108,8 +112,24 @@ describe('reader.service', () => {
       'one record for the run of failures, and one when it is over',
     )
 
-    state.broken = new Error('connection_lost')
+    state.broken = () => {
+      throw new Error('connection_lost')
+    }
     await expect(reader()(BATCH)).rejects.toThrow('connection_lost')
+  })
+
+  test('a Processing record that contradicts another is left out and logged; one that fails its digest fails the read', async (t) => {
+    const logs = captureLogs(t)
+    const { reader, state } = world()
+    state.broken = () => failDamaged('retained_proposal_binding_invalid')
+    assert.deepEqual(stockLots(await reader()(BATCH)), LOTS)
+    state.broken = null
+    await reader()(BATCH)
+    const [left] = logs.records.filter(({ event }) => event === 'records_part_left_out')
+    assert.strictEqual((left!.error as ErrorRecord).code, 'retained_proposal_binding_invalid')
+
+    state.broken = () => verifyBytes(Buffer.from('a'), Buffer.alloc(32))
+    await expect(reader()(BATCH)).rejects.toThrow('retained_bytes_corrupt')
   })
 
   test('the deployment’s abilities are asked for in the read’s own snapshot', async () => {

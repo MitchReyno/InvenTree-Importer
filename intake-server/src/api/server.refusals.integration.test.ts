@@ -190,26 +190,31 @@ describe('refusals', () => {
     })
   }
 
-  test('a command refused for damaged stored data is answered 409, and its fault is logged', async (t) => {
-    const fault = new CaptureError(409, 'retained_preparation_corrupt', undefined, {
-      damaged: true,
+  const fault = new CaptureError(409, 'retained_preparation_corrupt', undefined, { damaged: true })
+  const CAUSED = {
+    'a command refused for damaged stored data': new StoredDataRefusal(fault),
+    'a credential command that met it': new ProcessingError(
+      'credential_unavailable',
+      503,
+      undefined,
+      { cause: fault },
+    ),
+  }
+  for (const [name, refusal] of Object.entries(CAUSED)) {
+    test(`${name} keeps its own answer, and its fault is logged`, async (t) => {
+      const server = await failingServer(refusal)
+      testCleanup(t).after(() => server.app.close())
+      for (const [module, route] of Object.entries(ROUTES)) {
+        const response = await send(server, route)
+        const { code, correlation_id } = response.json()
+        assert.deepEqual([response.status, code], [refusal.statusCode, refusal.code], module)
+        const record = failures(server).at(-1)!
+        assert.strictEqual(record.request_id, correlation_id, module)
+        assert.strictEqual((record.error as ErrorRecord).cause!.code, fault.code, module)
+      }
+      assert.lengthOf(failures(server), Object.keys(ROUTES).length)
     })
-    const server = await failingServer(new StoredDataRefusal(fault))
-    testCleanup(t).after(() => server.app.close())
-    for (const [module, route] of Object.entries(ROUTES)) {
-      const response = await send(server, route)
-      const { code, correlation_id } = response.json()
-      assert.deepEqual([response.status, code], [409, 'stored_data_damaged'], module)
-      const record = failures(server).at(-1)!
-      assert.strictEqual(record.request_id, correlation_id, module)
-      assert.strictEqual(
-        (record.error as ErrorRecord).cause!.code,
-        'retained_preparation_corrupt',
-        module,
-      )
-    }
-    assert.lengthOf(failures(server), Object.keys(ROUTES).length)
-  })
+  }
 
   const FAILURES = {
     'a failure': new Error('disk'),

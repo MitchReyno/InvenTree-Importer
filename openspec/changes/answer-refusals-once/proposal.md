@@ -37,10 +37,10 @@ In scope: the server's refusal classes, its route error handlers, the log record
 
 Out of scope:
 
-- The browser's own lists. `DEFINITE_REFUSALS` went with [#1544](https://github.com/MitchReyno/InvenTree-Importer/pull/1544), and the rest stay under [#1214](https://github.com/MitchReyno/InvenTree-Importer/issues/1214).
+- The browser's own lists. `DEFINITE_REFUSALS` went with [#1544](https://github.com/MitchReyno/InvenTree-Importer/pull/1544), and what it left is tracked by [#1729](https://github.com/MitchReyno/InvenTree-Importer/issues/1729) and [#1730](https://github.com/MitchReyno/InvenTree-Importer/issues/1730).
 - The other plain `Error('code')` values in `execution/`, about 240. No route answers them as refusals today, so they are already logged as 500s. Only the ones Review recognises are typed.
 - Repairing damaged data, or finding it before a request does.
-- The credential commands. They act in the VM before they record anything, and `credentialReceipt` gives them answers of their own.
+- The credential commands. They act in the VM before they record anything, and `credentialReceipt` gives them answers of their own. Damage they meet is logged.
 - Commands that keep no receipt: operator chat, agent settings, batch defaults, and previews of bulk edits and restructures. Damaged data there answers 500, which is safe.
 
 ## Reuse and dependency assessment

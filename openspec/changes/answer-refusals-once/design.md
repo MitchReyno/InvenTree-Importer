@@ -66,9 +66,9 @@ An earlier click is another matter. Review makes a new key for each one, so an a
 | In a later step of a preparation, or its replay            | 500, logged                                           |
 | In a read, or a command that keeps no receipt              | 500, logged                                           |
 
-Three callers have already done something when they reach `idempotent`: the two credential commands that act in the VM, and the second call in a preparation's replay. They pass `afterEffect: true`, and their faults go through unchanged. `releaseCredential` hasn't, but `credentialReceipt` answers for all three credential commands, and gives any fault the 503 it gives now.
+One caller has already saved something when it reaches `idempotent`: the second call in a preparation's replay. It passes `afterEffect: true`, and its faults go through unchanged. Two credential commands have acted in the VM by then. They don't pass it, because `credentialReceipt` answers for every credential command, and gives any fault the 503 it gives now. It keeps the fault as the cause.
 
-`answerRefusals` hands a damaged-data fault to the root handler. That handler (`api/server.ts`) asks `isStoredDataFault` before it looks at the error's status, and answers 500 and logs it. Otherwise it would trust a marked error's 409 and log nothing. `answerRefusals` logs a `StoredDataRefusal` as `request_failed` itself. The code is fixed, because a `DecodeError` can carry any text. The log record keeps the original code, message and stack.
+`answerRefusals` hands a damaged-data fault to the root handler. That handler (`api/server.ts`) asks `isStoredDataFault` before it looks at the error's status, and answers 500 and logs it. Otherwise it would trust a marked error's 409 and log nothing. `answerRefusals` logs a refusal that a fault caused as `request_failed` itself: a `StoredDataRefusal`, or a credential command's 503. The code is fixed, because a `DecodeError` can carry any text. The log record keeps the original code, message and stack.
 
 Rejected:
 
@@ -108,7 +108,7 @@ Every other refusal keeps its status, code, message and recovery.
 
 - **Unit:** `Refusal`'s fields; `answerRefusals` for a refusal, a foreign error, a 4xx Fastify answers itself, a marked error and a logged `StoredDataRefusal`; `isStoredDataFault` for each kind, with `retained_evidence_required` as a control; the root handler for a marked error with a 4xx status; `idempotent` for a fault in the receipt, in the work, and in the work with `afterEffect`.
 - **Characterization, before any handler moves:** for each of the ten route modules, one refusal it knows, with its whole body. These pass on the old code and stay unchanged.
-- **Integration, through the assembled app on PostgreSQL:** damage a stored preparation and approve it. Damage the receipt of a saved command and resend it. Each time check the status, the code, what was written and the log. Raise a Processing refusal on a Capture route. Open Records for a batch with a damaged Processing record, which opens and logs it.
+- **Integration, through the assembled app on PostgreSQL:** damage a stored preparation and approve it. Damage the receipt of a saved command and resend it. Each time check the status, the code, what was written and the log. Raise a Processing refusal on a Capture route. Open Records for a batch with a Processing record that contradicts another: it opens and logs it.
 - **Frontend:** the message on Review and on Processing.
 - **Policy:** no route module calls `setErrorHandler` without `answerRefusals` (PR-A), and none reads `error.message` (PR-B, once `safeCodes` has gone).
 
@@ -116,7 +116,7 @@ Core flows touched:
 
 - `approval-prepare`: a damaged preparation is answered differently. PR-B extends `review/manual.integration.test.ts`.
 - `apply-cancel-recover`: starting or recovering a run whose plan is damaged. PR-B extends `review/manual.functional.test.ts` if the integration case can't reach it.
-- `request-logging`: one more cause of `request_failed`. PR-B extends `api/server.web-logging.integration.test.ts`.
+- `request-logging`: one more cause of `request_failed`. PR-B extends `api/server.refusals.integration.test.ts`, which checks the record on every module's route.
 
 `command-refusals` is a rule several flows share, so the archive lists it under `apply-cancel-recover`, whose tests exercise it.
 
@@ -126,6 +126,6 @@ No migration, and no stored shape changes. Each PR can be reverted alone, PR-B f
 
 ## Risks and open decisions
 
-- **A new caller that has already committed or acted when it reaches `idempotent`** would say "this attempt saved nothing" untruly unless it passes `afterEffect`. On 2026-12-30 there were 22 calls in 16 files, and the three named above are the only ones. Fetching a datasheet asks another server between two calls, which saves nothing. One call runs outside a request: the agents' catalogue lookup (`agents/catalogue-lookup/serve.service.ts`) reads InvenTree on a timer and saves what it read through Capture's command. It logs any failure but `capture_capacity` and settles the lookup as unavailable, as it does now. The comment on `idempotent` states the rule.
+- **A new caller that has already committed or acted when it reaches `idempotent`** would say "this attempt saved nothing" untruly unless it passes `afterEffect`. On 2026-12-30 there were 22 calls in 16 files, and the one named above and the credential commands are the only ones. Fetching a datasheet asks another server between two calls, which saves nothing. One call runs outside a request: the agents' catalogue lookup (`agents/catalogue-lookup/serve.service.ts`) reads InvenTree on a timer and saves what it read through Capture's command. It logs any failure but `capture_capacity` and settles the lookup as unavailable, as it does now. The comment on `idempotent` states the rule.
 - **`validate` also checks what the server is about to write or answer.** A failure there is our defect or a size limit, and would be called unreadable data. Nothing is saved and a retry can't help, so the answer is still useful, and the log names the check. Review found no operator action that reaches it. Rejected: leaving `validate` out of the predicate. Many stored values are validated directly, and a batch with one would stop being left out of wider reads.
 - **A read that answered 409 now answers 500.** PR-B checks how each page shows it.

@@ -165,20 +165,16 @@ export async function checkCredential(
       const models = listed ? await checkList(context.pool, answer.version_id) : null
       const hold = checkedHold(input, answer, models)
       return (await credentialReceipt(context.pool, deadline, 'acknowledged', (client) =>
-        idempotent(client, scope, semantic, () => keepHold(client, input, hold), {
-          afterEffect: true,
+        idempotent(client, scope, semantic, async () => {
+          // Another check can finish while the guest is working. Never evict its hold.
+          await checkCapacity(client, input)
+          await insertHold(client, hold, 'held')
+          return hold
         }),
       )) as CredentialHoldDto
     },
     deadline,
   )
-}
-
-async function keepHold(client: PoolClient, input: CredentialCheckDto, hold: CredentialHoldDto) {
-  // Another check can finish while the guest is working. Never evict its hold.
-  await checkCapacity(client, input)
-  await insertHold(client, hold, 'held')
-  return hold
 }
 
 export async function releaseCredential(

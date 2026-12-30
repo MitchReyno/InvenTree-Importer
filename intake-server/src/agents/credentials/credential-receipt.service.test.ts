@@ -1,4 +1,5 @@
 import type { Pool } from 'pg'
+import { DecodeError } from '@invimport/contracts/json'
 import { deferred } from '@invimport/test-kit'
 import { fakePool } from '@invimport/test-kit/fake-pool'
 import { assert, describe, expect, test } from 'vitest'
@@ -81,6 +82,15 @@ describe('credential-receipt.service', () => {
       await expect(credentialReceipt(pool, DEADLINE, phase, work)).rejects.toMatchObject(expected)
       assert.deepEqual(statements(), ['BEGIN'])
       assert.isOk(releases[0]!.discarded)
+    }
+  })
+
+  test('a damaged receipt keeps its fault as the cause, so the answer is logged', async (t) => {
+    const damaged = new DecodeError('retained_bytes_corrupt')
+    for (const phase of ['lookup', 'local', 'acknowledged'] as const) {
+      const { pool } = database(t)
+      const failed = credentialReceipt(pool, DEADLINE, phase, () => Promise.reject(damaged))
+      await expect(failed).rejects.toMatchObject({ statusCode: 503, cause: damaged })
     }
   })
 

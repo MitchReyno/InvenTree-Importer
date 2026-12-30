@@ -20,6 +20,12 @@ export function isStoredDataFault(error: unknown): boolean {
   return error instanceof DecodeError || (error instanceof IntakeError && error.damaged)
 }
 
+/** Whether an answer hides damaged stored data: a refusal, or any error, that a fault caused. */
+export function causedByStoredData(error: Error): boolean {
+  const { cause } = error
+  return isStoredDataFault(cause) || (cause instanceof Error && causedByStoredData(cause))
+}
+
 /**
  * What a command answers when its work meets damaged stored data. It speaks for this attempt only,
  * which saved nothing; `cause` is the fault, for the log.

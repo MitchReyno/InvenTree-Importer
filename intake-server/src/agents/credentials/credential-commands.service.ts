@@ -253,7 +253,7 @@ export async function mutateCredential<T>(
       const result = input.acknowledge(answer)
       // The first receipt for the key is the answer, should another process have stored one.
       return (await credentialReceipt(context.pool, deadline, 'acknowledged', (client) =>
-        idempotent(client, scope, input.semantic, async () => result, { afterEffect: true }),
+        idempotent(client, scope, input.semantic, async () => result),
       )) as T
     },
     deadline,

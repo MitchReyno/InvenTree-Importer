@@ -75,7 +75,7 @@ Branch names follow the repository convention, or the branch a hosted session is
 
 - TDD approach: RED with the resend whose receipt is damaged, which answers 409 today, and the first approval of a damaged plan, which isn't logged today.
 
-- Verification: as task 1, with `manual.integration.test.ts`, `server.web-logging.integration.test.ts` and the frontend's checks.
+- Verification: as task 1, with `manual.integration.test.ts`, `server.refusals.integration.test.ts` and the frontend's checks.
 
 - Risks and decisions: a caller that has already saved or done something ([design.md](design.md#risks-and-open-decisions)).
 

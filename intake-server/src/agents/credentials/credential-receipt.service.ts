@@ -67,7 +67,7 @@ export async function credentialReceipt<T>(
       throw new ProcessingError('payload_conflict', 409)
     }
     const code = phase === 'acknowledged' ? 'credential_outcome_unknown' : 'credential_unavailable'
-    throw new ProcessingError(code, 503)
+    throw new ProcessingError(code, 503, undefined, { cause: error })
   } finally {
     if (!client) {
       void opening?.then(

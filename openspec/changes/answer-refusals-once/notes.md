@@ -37,7 +37,7 @@ There are still 22 calls in 16 files, two of them wrappers (`captureService`'s `
 
 | Caller                                                                       | Before the call                                                                                               |
 | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| The credential commands that check and hold a key, and that finish a command | The VM has acted. `afterEffect`                                                                               |
+| The credential commands that check and hold a key, and that finish a command | The VM has acted. `credentialReceipt` answers any fault 503, as before                                        |
 | `releaseCredential`                                                          | Nothing. `credentialReceipt` answers any fault 503, as before                                                 |
 | The second call in a preparation's replay                                    | The preparation was saved. `afterEffect`                                                                      |
 | Approve, start, recover, attach files                                        | An access check, which saves nothing                                                                          |
@@ -52,15 +52,33 @@ There are still 22 calls in 16 files, two of them wrappers (`captureService`'s `
 - **Only Records logs what it absorbs.** The plan named three places. Match's `refused` never sees damage: `reserveProcessingMedia` raises refusals with no mark, and its `DecodeError`s pass through. `waitingInputBlocker` leaves a contradicting record to sealing, where the claim fails on the same check and logs it.
 - **Records logs a limit too,** such as `processing_capacity`, because it leaves the same part out.
 - **The predicate adds four codes to what leaves a batch out of wider reads:** `processing_input_page_corrupt`, `processing_input_page_missing`, `run_authority_missing` and `original_source_authority_missing`.
-- **Two more assertions changed than the design named.** A preparation's tree and the Review workspace answer 500 for a damaged preparation, and a sealed brief whose page is gone answers 500.
+- **Three more assertions changed than the design named.** A preparation's tree and the Review workspace answer 500 for a damaged preparation, and a sealed brief whose page is gone answers 500.
 - **An unknown run is still 404.** Its lookup comes before anything that needs its records.
 
 ### How the pages show a read that answers 500
 
-No page looks at a read's status except for a session that isn't found, so each shows what it showed for the 409.
+Each page shows what it showed for the 409, with two exceptions, both better for a fault:
+
+- `useUploadQueue` marks a file "not added" when the media read answers 4xx. A 500 pauses the queue instead.
+- `useBatchRecords` takes any 409 from the look for existing values as a changed revision, and reads Records again. A 500 is shown as a failure.
 
 ### Impact check before the first review
 
 - Every `catch` that looks for `ProcessingError`, `CaptureError` or `DecodeError` was opened. The mark keeps each class, so none changes. The agents' tools still pass a marked `CaptureError` to an agent as a refusal, as before.
 - A resend whose receipt is damaged, a start, a second approval with a new key and a read were tried on a real database with one damaged preparation. Only the attempts that saved nothing are refused.
 - `idempotent`'s callers were searched for one that catches a failure and still commits. There is none.
+
+### Review round 1, on `c5e84ff8`
+
+An independent reviewer reported two blocking findings and five smaller ones.
+
+- **Not a defect: a record later found gone.** The reviewer read `loadRun` as refusing a run whose reused record an inspection no longer finds. It checks only the record's identity, since #1649. A test now approves and applies such a run, loses the record and reads the run again.
+- **`Fixes #1214` would have dropped two known defects of the browser half.** They are pre-existing and now have issues of their own: #1729 and #1730.
+- **A credential command's damaged receipt never reached the log.** Its 503 now keeps the fault as its cause, and `answerRefusals` logs any refusal a fault caused. With that, `afterEffect` changed nothing for the credential commands, so they no longer pass it.
+- **The Records test used a limit, not damage.** There are now cases for a record that contradicts another, one of them on PostgreSQL. A record that fails its digest fails the whole read, as before, so the spec now names only the first kind. Leaving that out too was tried and undone: preparing a batch reads Records through the same helper, and would have gone on without the damaged part.
+- **Three rules had no test:** `afterEffect` in the preparation's replay, a start in sign-in mode with a damaged run, and a damage code thrown as an ordinary refusal. Each has one, and undoing the first and last fails it.
+- Three claims in these documents were wrong and are corrected.
+
+### Open items
+
+Pre-existing: #1729 and #1730.

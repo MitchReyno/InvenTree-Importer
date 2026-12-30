@@ -4,7 +4,12 @@ import { assert, describe, test } from 'vitest'
 import { CaptureError, failDamaged as captureDamaged } from '#/capture/model.ts'
 import { ProcessingError, failDamaged as processingDamaged } from '#/processing/model.ts'
 import { verifyBytes } from '#/digest.ts'
-import { isStoredDataFault, StoredDataDamaged, StoredDataRefusal } from './stored-data-fault.ts'
+import {
+  causedByStoredData,
+  isStoredDataFault,
+  StoredDataDamaged,
+  StoredDataRefusal,
+} from './stored-data-fault.ts'
 
 function thrownBy(run: () => unknown): unknown {
   try {
@@ -37,6 +42,17 @@ describe('stored-data-fault', () => {
       thrownBy(() => processingDamaged('retained_question_binding_invalid')),
       ProcessingError,
     )
+  })
+
+  test('a refusal says when a fault caused it, however many errors lie between', () => {
+    const refused = new StoredDataRefusal(new DecodeError('retained_bytes_corrupt'))
+    const after = (cause: unknown) =>
+      new ProcessingError('credential_unavailable', 503, undefined, { cause })
+
+    assert.isTrue(causedByStoredData(refused))
+    assert.isTrue(causedByStoredData(after(refused)))
+    assert.isFalse(causedByStoredData(after(new Error('connection_lost'))))
+    assert.isFalse(causedByStoredData(new ProcessingError('processing_capacity')))
   })
 
   test('a refusal, a limit and a failure are not faults', () => {

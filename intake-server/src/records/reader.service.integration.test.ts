@@ -1,4 +1,9 @@
 import { assert, describe, test } from 'vitest'
+import { canonicalRecord } from '@invimport/contracts/json'
+import { sha256 } from '#/digest.ts'
+import { transaction } from '#/db/database.ts'
+import type { ErrorRecord } from '#/events/error-record.ts'
+import { captureLogs } from '#test/support/logs.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
 import { estimate } from '#test/support/field-figures.ts'
@@ -60,6 +65,43 @@ describe('records reader', () => {
       held.questions.filter((question) => question.lot_id === led.lot.id).map((q) => q.field),
       ['quantity'],
     )
+  })
+
+  test('Records opens without what Processing would add when one of its records contradicts another', async (t) => {
+    const batch = await formedBatch(t)
+    const { fixture, batchId } = batch
+    const lead = await running(fixture, batch.leadAttempt)
+    const led = await ledLot(batch)
+    const published = await result(
+      tools(batch).propose(lead, facts(led, { quantity: estimate(led, '50', 'low') })),
+    )
+    assert.strictEqual(published.ok, true, JSON.stringify(published))
+    // Sound bytes that no longer say what the session's own message said.
+    await transaction(fixture.db.pool, async (client) => {
+      await client.query('SET LOCAL session_replication_role = replica')
+      const { rows } = await client.query<{ id: string; value_bytes: Buffer }>(
+        'SELECT id, value_bytes FROM processing_proposal ORDER BY id LIMIT 1',
+      )
+      const proposal = JSON.parse(rows[0]!.value_bytes.toString('utf8')) as object
+      const bytes = Buffer.from(canonicalRecord({ ...proposal, subject_id: randomUUID() }))
+      await client.query(
+        'UPDATE processing_proposal SET value_bytes=$2, value_digest=$3 WHERE id=$1',
+        [rows[0]!.id, bytes, sha256(bytes)],
+      )
+    })
+    const logs = captureLogs(t)
+
+    const read = await recordsReader(
+      fixture.api.pool,
+      fixture.config,
+      fixture.config,
+      false,
+    )(batchId)
+
+    assert.isTrue(read.records.some((record) => record.key === `stock_item:${led.lot.id}`))
+    const [left] = logs.records.filter(({ event }) => event === 'records_part_left_out')
+    assert.deepInclude(left, { batch_id: batchId, part: 'records_processing' })
+    assert.strictEqual((left!.error as ErrorRecord).code, 'retained_proposal_binding_invalid')
   })
 
   describe('a Part choice committed during the read', () => {

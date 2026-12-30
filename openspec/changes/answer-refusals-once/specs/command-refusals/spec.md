@@ -62,6 +62,6 @@ A read that finds stored data it can't trust SHALL answer 500 `internal_error`, 
 
 #### Scenario: Records without its Processing part
 
-- **GIVEN** a batch with one damaged Processing record
+- **GIVEN** a batch with one Processing record that contradicts another
 - **WHEN** the operator opens Records
 - **THEN** Records opens without what Processing would add, and the log names the fault
