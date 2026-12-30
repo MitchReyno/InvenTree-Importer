@@ -117,6 +117,7 @@ Deltas written now, for requirements no other active change holds:
 - `processing-coordination`: "Processing durable command dispatch" (PR-B), "Processing start command" (PR-G).
 - `processing-match`: "Approval checks the latest search", "Validation searches are preparation reads" (PR-G).
 - `approval-preparation`: "Confirmed images and gap fills become effects" (PR-G).
+- `inventory-target-protection`: "Target writes only to owned or designated targets" and "Target protected loopback grouping" (PR-K).
 
 Requirements another active change's delta holds are listed in the design with their order. PR-K and PR-O write three more deltas at their start (design, "Spec dispositions"). PR-Z resolves every deferred row before archiving; only BI-043's accepted lag may stay open.
 
@@ -128,7 +129,7 @@ Requirements another active change's delta holds are listed in the design with t
 
 - **Contracts:** a PR moves `CLIENT_LEVEL` when its regenerated contracts change BI-034's effective write-contract projection, `ErrorDto` included, or what a write means (design D9; BI-028 holds the requirement). By trial, PR-M moves it and PR-H does not; each other PR finds out in its derivation.
 
-- **Data:** PR-G to PR-M each need the development batches wiped (`pnpm dev:wipe-batches --write --yes`) when they land, and PR-B does when a batch references a retired profile or stage; PR-E to PR-G rely on BI-077's wipe. PR-K drops the cutover tables, PR-L deletes retired deployment rows but keeps target claims and origin bindings, and PR-O strips the Inventory model selection from the agent settings, which the wipe keeps. The wipe is a manual prerequisite: migrations refuse only the rows the design's D6 table lists.
+- **Data:** PR-G to PR-M, except PR-K, each need the development batches wiped (`pnpm dev:wipe-batches --write --yes`) when they land, and PR-B does when a batch references a retired profile or stage; PR-E to PR-G rely on BI-077's wipe. PR-K drops the cutover tables, PR-L deletes retired deployment rows but keeps target claims and origin bindings, and PR-O strips the Inventory model selection from the agent settings, which the wipe keeps. The wipe is a manual prerequisite: migrations refuse only the rows the design's D6 table lists.
 
 - **Known issues:** PR-G is the planned fix for #386, #411, #412, #1043 and #1165 and rechecks #393, #394, #410 and #506.
 

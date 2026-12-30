@@ -15,7 +15,6 @@ export async function manualProcess(
     media?: boolean
     effects?: boolean
     records?: boolean
-    retainedIpv6?: boolean
     /**
      * Runs `src/main.ts` itself. The default entry has no Match step, because a lot otherwise
      * needs a settled Match outcome and confirmed photos before it can be prepared.

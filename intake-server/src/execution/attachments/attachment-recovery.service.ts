@@ -1,4 +1,3 @@
-import { requireEarlierWriteOpen } from '#/execution/cutover-policy.service.ts'
 import { cancellationVersion } from '#/execution/cancellation.service.ts'
 import { randomUUID } from 'node:crypto'
 import type { PoolClient } from 'pg'
@@ -39,9 +38,6 @@ export async function selectAttachmentRecovery(
     throw new Error('attachment_destination_not_confirmed')
   }
   const kind = attachment.certainty === 'none' ? 'repair_attachment' : 'verify_attachment'
-  if (kind === 'repair_attachment') {
-    await requireEarlierWriteOpen(client, authority.plan)
-  }
   if (kind === 'repair_attachment' && state.state === 'recovery_required') {
     throw new Error('attachment_create_not_recoverable')
   }

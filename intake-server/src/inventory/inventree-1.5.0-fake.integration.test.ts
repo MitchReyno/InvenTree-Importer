@@ -57,7 +57,7 @@ describe('inventree-1.5.0-fake', () => {
 
   beforeAll(async () => {
     db = await isolatedDatabase({ migrate: false })
-    fake = await inventoryFake(db.pool, 0, false, false, true, true, '127.0.0.1', 'inventree-1.5.0')
+    fake = await inventoryFake(db.pool, 0, false, false, true, true, 'inventree-1.5.0')
   })
 
   afterAll(async () => {

@@ -116,7 +116,7 @@ describe('inventree-1.5.0-pickers', () => {
 
     beforeAll(async () => {
       db = await isolatedDatabase({ migrate: false })
-      fake = await inventoryFake(db.pool, 0, false, false, true, true, '127.0.0.1', behaviour)
+      fake = await inventoryFake(db.pool, 0, false, false, true, true, behaviour)
       const world = (name: string) =>
         [...(caseNamed(name).response.body as { results: Json[] }).results].sort(
           (left, right) => Number(left.pk) - Number(right.pk),

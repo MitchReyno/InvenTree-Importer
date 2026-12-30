@@ -105,8 +105,6 @@
         "executor_cancel",
         "executor_deployment",
         "executor_effect",
-        "executor_effects_cutover",
-        "executor_effects_switch",
         "executor_guard",
         "executor_intent",
         "executor_operation",
@@ -121,9 +119,7 @@
         "executor_record_identity",
         "executor_recovery",
         "executor_result",
-        "executor_retained_deployment",
         "executor_run",
-        "executor_run_retirement",
         "executor_source",
         "executor_supported_assessment",
         "executor_supported_conflict",
@@ -3269,24 +3265,6 @@
       },
       "constants": ["outbox"],
       "reason": "Asks in one read whether a deliverable dispatch of the runner's deployment waits, so files being sent give way to it."
-    },
-    {
-      "file": "src/review/dispatches.repository.ts",
-      "fingerprint": "73633b92fecd8cc7",
-      "count": 1,
-      "access": "lock",
-      "tables": { "executor_run": "execution", "manual_dispatch": "review" },
-      "locks": ["FOR SHARE OF d"],
-      "reason": "Shares every dispatch of a target's runs, so a dispatch moving to running and the deployment switch wait for each other."
-    },
-    {
-      "file": "src/review/dispatches.repository.ts",
-      "fingerprint": "b9ad1c6de1c423f3",
-      "count": 1,
-      "access": "read",
-      "tables": { "executor_run": "execution", "manual_dispatch": "review" },
-      "constants": ["executorRuns"],
-      "reason": "Reads each of a target's runs' latest dispatch, found through the run's target."
     },
     {
       "file": "src/review/preparation/preparation-issues.repository.ts",
