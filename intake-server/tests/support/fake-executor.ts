@@ -238,7 +238,7 @@ export function journalRead(
   reply: { status: number; body: unknown },
 ) {
   const intents = tables.executor_supported_intent!
-  const next = nextIntent(tables, 'executor_supported_intent', request)
+  const next = nextIntent(tables, request)
   const readsOf = (key: unknown) =>
     intents.filter(
       (row) => row.run_id === runId && row.operation_key === key && row.kind === 'read',
@@ -292,103 +292,16 @@ function stepsOf(tables: Tables, runId: string) {
   return steps.filter((row) => row.run_id === runId)
 }
 
-/**
- * One try at a record's provenance file that ended at the read of its record. A deleted record's
- * file is over (`record_deleted`); after any other answer the upload failed, so it is tried again.
- */
-export function journalFileRead(
-  tables: Tables,
-  runId: string,
-  { model, pk }: { model: string; pk: string },
-  reply: { status: number; body: unknown },
-) {
-  const files = tables.executor_record_file!
-  const over = reply.status === 404
-  const requestId = endedFileRequest(tables, runId, over ? 'done' : 'failed')
-  let file = files.find(
-    (row) => row.run_id === runId && row.record_model === model && row.record_pk === pk,
-  )
-  if (!file) {
-    file = recordFileRow(tables, requestId, runId, model, pk)
-    files.push(file)
-  }
-  const checks = tables.executor_record_file_check!
-  if (checks.some((row) => row.file_id === file.id)) {
-    throw new Error('record_file_over')
-  }
-  const intent = {
-    ...nextIntent(tables, 'executor_record_file_intent', { kind: 'read', model, pk }),
-    run_id: runId,
-    file_id: file.id,
-    kind: 'read',
-  }
-  tables.executor_record_file_intent!.push(intent)
-  tables.executor_record_file_result!.push(response(intent.id, reply))
-  if (over) {
-    const outcome = 'record_deleted'
-    checks.push({ intent_id: intent.id, file_id: file.id, outcome, remote_pk: null })
-  }
-}
-
-const FILES_AT = '2026-01-01T01:00:00.000Z'
-
-function endedFileRequest(tables: Tables, runId: string, endCode: 'done' | 'failed') {
-  const requests = tables.executor_record_file_request!
-  const sequence = requests.length + 1
-  const id = testId('9', sequence)
-  requests.push({
-    id,
-    sequence,
-    run_id: runId,
-    actor_id: null,
-    dispatch_sequence: 1n,
-    state: 'ended',
-    end_code: endCode,
-    stop_requested: false,
-    wait_code: null,
-    created_at: FILES_AT,
-    ended_at: FILES_AT,
-  })
-  return id
-}
-
-function recordFileRow(
-  tables: Tables,
-  requestId: string,
-  runId: string,
-  model: string,
-  pk: string,
-): Row {
-  const sequence = tables.executor_record_file!.length + 1
-  const bytes = Buffer.from('{}')
-  return {
-    id: testId('7', sequence),
-    sequence,
-    run_id: runId,
-    request_id: requestId,
-    record_model: model,
-    record_pk: pk,
-    outcomes_digest: sha256(bytes),
-    follows_id: null,
-    name: 'provenance-00000000-000000000000.json',
-    comment: 'Provenance',
-    file_bytes: bytes,
-    file_digest: sha256(bytes),
-    created_at: FILES_AT,
-  }
-}
-
-const JOURNALS = ['executor_supported_intent', 'executor_record_file_intent']
-
-function nextIntent(tables: Tables, table: string, request: object) {
-  const kept = JOURNALS.reduce((total, name) => total + tables[name]!.length, 0)
+function nextIntent(tables: Tables, request: object) {
+  const intents = tables.executor_supported_intent!
+  const sequence = Math.max(0, ...intents.map((row) => Number(row.sequence))) + 1
   const requestBytes = Buffer.from(canonical(request))
   return {
-    id: testId(table === JOURNALS[0] ? '6' : '8', kept + 1),
+    id: testId('6', intents.length + 1),
     request_bytes: requestBytes,
     request_digest: sha256(requestBytes),
-    created_at: new Date(Date.UTC(2026, 0, 1, 1) + kept * 1000).toISOString(),
-    sequence: Math.max(0, ...tables[table]!.map((row) => Number(row.sequence))) + 1,
+    created_at: new Date(Date.UTC(2026, 0, 1, 1) + sequence * 1000).toISOString(),
+    sequence,
   }
 }
 
@@ -404,36 +317,29 @@ function response(intentId: string, { status, body }: { status: number; body: un
   }
 }
 
-/** `selectSourceLooks`: both journals' reads of single records by a source's runs, oldest first. */
+/**
+ * `selectSourceLooks`: the reads and checks of single records by a source's runs, oldest first. The
+ * reads its provenance files' pass keeps are left to the PostgreSQL test.
+ */
 function sourceLooks(
   tables: Tables,
   [targetId, originalKey, statuses, pks]: [unknown, unknown, number[], string[] | null],
 ) {
-  const runs = new Set(
-    tables
-      .executor_run!.filter((row) => row.target_id === targetId && row.original_key === originalKey)
-      .map((row) => row.id),
-  )
-  const named = new Set(
-    tables
-      .executor_supported_recovery!.filter((row) => row.kind === 'name_record')
-      .map(({ id }) => id),
-  )
-  const at = (row: Row) => (row.created_at ? new Date(row.created_at as string).getTime() : 0)
-  return [
-    ...tables
-      .executor_supported_intent!.filter(
-        (row) => row.kind !== 'create' && !named.has(row.recovery_id as string),
-      )
-      .map((row) => [row, 'executor_supported_result'] as const),
-    ...tables
-      .executor_record_file_intent!.filter((row) => row.kind === 'read')
-      .map((row) => [row, 'executor_record_file_result'] as const),
-  ]
-    .filter(([row]) => runs.has(row.run_id))
-    .sort(([a], [b]) => at(a) - at(b) || Number(a.sequence) - Number(b.sequence))
-    .flatMap(([row, results]) => {
-      const result = tables[results]!.find((item) => item.intent_id === row.id)
+  const has = (table: string, id: unknown, wanted: Row) =>
+    tables[table]!.some(
+      (row) =>
+        row.id === id && Object.entries(wanted).every(([name, value]) => row[name] === value),
+    )
+  return tables
+    .executor_supported_intent!.filter(
+      (row) =>
+        row.kind !== 'create' &&
+        has('executor_run', row.run_id, { target_id: targetId, original_key: originalKey }) &&
+        !has('executor_supported_recovery', row.recovery_id, { kind: 'name_record' }),
+    )
+    .sort((a, b) => Number(a.sequence) - Number(b.sequence))
+    .flatMap((row) => {
+      const result = tables.executor_supported_result!.find((item) => item.intent_id === row.id)
       const { pk } = JSON.parse(String(row.request_bytes)) as { pk?: string }
       return result && statuses.includes(Number(result.status)) && (!pks || pks.includes(pk!))
         ? [

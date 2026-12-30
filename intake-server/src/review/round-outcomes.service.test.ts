@@ -13,7 +13,7 @@ import {
   parameterChange,
   supplierPartAddition,
 } from '#test/support/existing-part-changes.ts'
-import { journalFileRead, journalRead, RUN } from '#test/support/fake-executor.ts'
+import { journalRead, RUN } from '#test/support/fake-executor.ts'
 import { deletedReply } from '#test/support/fake-inventory.ts'
 import { caseNamed } from '#test/support/inventree-recordings.ts'
 import { PAGES } from '#test/support/manufacturer-datasheets.ts'
@@ -133,16 +133,6 @@ describe('round-outcomes.service', () => {
     const stock = { kind: 'get_stock', pk: item! }
     journalRead(run.tables, LATER_RUN.runId, stock, deletedReply('create_stock'))
     await both({ outcome: 'gone', live: true, stock_item: item })
-
-    // The provenance pass reads the item before it sends its file, and its answer counts too.
-    const file = { model: 'stockitem', pk: item! }
-    const there = { status: 200, body: { pk: Number(item) } }
-    journalFileRead(run.tables, RUN.runId, file, there)
-    await both({ outcome: 'made', live: true })
-    journalFileRead(run.tables, RUN.runId, file, deletedReply('create_stock'))
-    await both({ outcome: 'gone', live: true, stock_item: item })
-    journalRead(run.tables, LATER_RUN.runId, stock, there)
-    await both({ outcome: 'made', live: true })
   })
 
   test('a refused lot gives its round and reason, and can go again until a round takes it', async () => {

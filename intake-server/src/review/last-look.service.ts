@@ -33,6 +33,7 @@ export async function lastLook(
 
 /** What a round did with a new record, `gone` when the record or what it is on was deleted. */
 export function recordOutcome(state: SupportedState): ClaimOutcome {
+  // TODO(#1654): a create settled as `own_record_missing` stays `gone` once its record is restored.
   const outcome = outcomeOf(state)
   const had = outcome === 'made' || outcome === 'kept'
   return had && (state.recordDeleted || state.parentDeleted) ? 'gone' : outcome
