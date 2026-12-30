@@ -6,155 +6,28 @@ import {
   type CaptureSnapshotDto,
   type MediaSnapshotDto,
   type OperatorReviewDto,
-  type ProcessingSnapshotDto,
 } from '@invimport/contracts'
-import { captureLot, nextCapture } from '@invimport/contracts/testing'
 import { IntakeRequestError } from '@invimport/contracts/client'
 import type { Client } from '#/capture/client'
 import type { MediaClient } from '#/media/types'
-import type { ProcessingClient } from '#/processing/types'
-import { createServerQueryClient } from '#/queries/client'
-import { serverQueryKey } from '#/queries/scope'
 import { deferred } from '#/test/deferred'
 import {
-  a,
-  batch,
+  b,
   batchId,
   c,
   d,
   installOperatorReviewTest,
   manualClient,
   operatorClient,
-  operatorLot,
   operatorReview,
 } from '#/test/operator-review'
-import { waitingHistory } from '#/test/processing-workspace'
+import { mountFollowed, splitBatch } from '#/test/followed-batch'
 import { photoEvidence } from '#/test/media-evidence'
-import { fixtureScope, render } from '#/test/render'
+import { render } from '#/test/render'
 import { Batch } from './Batch'
-
-const E = '30000000-0000-4000-8000-000000000007'
-const KEY = '70000000-0000-4000-8000-000000000013'
-const JOB = '70000000-0000-4000-8000-000000000001'
-const ATTEMPT = '70000000-0000-4000-8000-000000000002'
 
 installOperatorReviewTest()
 afterEach(() => sessionStorage.clear())
-
-/** Lot `c` was split, which Capture and the operator review both say. */
-const splitBatch: CaptureSnapshotDto = {
-  ...batch,
-  lots: batch.lots.map((item) => (item.id === c ? { ...item, retired: true as const } : item)),
-}
-
-/**
- * A batch server that an agent or the operator changes, and the reads a live hint asks for. A
- * change raises the batch's revision and its event sequence, and the operator review names the
- * same revision (`lockCaptureForEdit` in `intake-server/src/capture/capture.service.ts`).
- */
-function mount(tab = 'processing/overview', start: CaptureSnapshotDto = splitBatch) {
-  history.replaceState(null, '', `#${batchId}/${tab}`)
-  const cache = createServerQueryClient()
-  let current = start
-  let review: OperatorReviewDto = operatorReview
-
-  const change = (next: (read: CaptureSnapshotDto) => CaptureSnapshotDto) => {
-    current = nextCapture(current, { events: 1, batch: 1 }, next)
-    review = { ...review, revision: current.revision, cursor: current.cursor }
-    return current
-  }
-
-  function addLotUnread() {
-    change((read) => ({
-      ...read,
-      lots: [...read.lots, captureLot({ id: E, label: 'LED reel', contribution_key: KEY })],
-    }))
-    review = { ...review, lots: [...review.lots, operatorLot(E, 'LED reel', {})] }
-  }
-
-  const client = { read: vi.fn(async () => current), edit: vi.fn() } satisfies Partial<Client>
-  const operator = operatorClient()
-  vi.mocked(operator.read).mockImplementation(async () => review)
-
-  const processing = {
-    read: vi.fn(async () => jobs(current)),
-    history: vi.fn(async () => waitingHistory()),
-    chat: vi.fn(),
-  } as unknown as ProcessingClient
-
-  const manual = manualClient()
-
-  const page = (route: string) => (
-    <Batch
-      id={batchId}
-      route={`${batchId}/${route}`}
-      client={client as unknown as Client}
-      manual={manual}
-      onDirtyChange={vi.fn()}
-    />
-  )
-
-  const view = render(page(tab), { cache, clients: { operator, processing } })
-
-  const readAgain = (resource: string) =>
-    act(async () => {
-      await cache.invalidateQueries({ queryKey: serverQueryKey(fixtureScope, resource) })
-    })
-
-  return {
-    client,
-    operator,
-    readAgain,
-    saved: () => current,
-    review: () => review,
-    show: (route: string) => view.rerender(page(route)),
-    retitles: () => change((read) => ({ ...read, title: 'Bench drawer' })),
-    resumes: () => change((read) => ({ ...read, archived: false })),
-    addLotUnread,
-    async agentAddsLot({ waitForCapture = true } = {}) {
-      addLotUnread()
-
-      const capture = () =>
-        cache.invalidateQueries({ queryKey: serverQueryKey(fixtureScope, 'capture') })
-
-      if (!waitForCapture) {
-        await act(async () => void capture())
-      }
-      await readAgain('operator-review')
-      if (waitForCapture) {
-        await act(capture)
-      }
-    },
-  }
-}
-
-/** One live Research session, for the drawer. */
-function jobs({ revision, cursor }: CaptureSnapshotDto) {
-  const read: ProcessingSnapshotDto = {
-    batch_id: batchId,
-    capture_revision: revision,
-    runner_status: 'fixture_only',
-    cursor,
-    jobs: [
-      {
-        id: JOB,
-        subject_id: a,
-        stage: 'research',
-        revision: '2',
-        state: 'waiting_for_user',
-        session_state: 'waiting_input',
-        attempt_id: ATTEMPT,
-        input_sha256: 'a'.repeat(64),
-        attempt_number: '1',
-        qualification: 'fixture_only',
-        proposals: [],
-        questions: [],
-      },
-    ],
-  }
-  validate('ProcessingSnapshot', read)
-  return read
-}
 
 const banner = () => screen.queryByText(/The batch has changed|can’t be read right now/)
 
@@ -163,7 +36,7 @@ const instructions = () => screen.findByLabelText('Instructions for the whole ba
 const lots = (count: number) => screen.findAllByText(new RegExp(`${count} lots`))
 
 test('Processing takes a lot an agent adds while it is open', async () => {
-  const page = mount()
+  const page = mountFollowed()
   const field = await instructions()
   await waitFor(() => expect(field).toBeEnabled())
   expect((await lots(3)).length).toBeGreaterThan(0)
@@ -175,7 +48,7 @@ test('Processing takes a lot an agent adds while it is open', async () => {
 })
 
 test('nothing is called changed while the newer batch is still being read', async () => {
-  const page = mount()
+  const page = mountFollowed()
   await lots(3)
   const read = deferred<CaptureSnapshotDto>()
   page.client.read.mockReturnValueOnce(read.promise)
@@ -191,7 +64,7 @@ test('nothing is called changed while the newer batch is still being read', asyn
 
 test('an unread review says so, and what is unsaved is kept', async () => {
   const user = userEvent.setup()
-  const page = mount()
+  const page = mountFollowed()
   const field = await instructions()
   await waitFor(() => expect(field).toBeEnabled())
   await user.type(field, 'Keep packets apart.')
@@ -203,7 +76,7 @@ test('an unread review says so, and what is unsaved is kept', async () => {
 
 test('unsaved instructions hold the batch, which says to save or discard, and follows once discarded', async () => {
   const user = userEvent.setup()
-  const page = mount()
+  const page = mountFollowed()
   const field = await instructions()
   await waitFor(() => expect(field).toBeEnabled())
   await user.type(field, 'Keep packets apart.')
@@ -222,7 +95,7 @@ test('unsaved instructions hold the batch, which says to save or discard, and fo
 
 test('instructions saved over a changed batch are refused, and stay typed', async () => {
   const user = userEvent.setup()
-  const page = mount()
+  const page = mountFollowed()
   const field = await instructions()
   await waitFor(() => expect(field).toBeEnabled())
   await user.type(field, 'Keep packets apart.')
@@ -243,7 +116,7 @@ test('instructions saved over a changed batch are refused, and stay typed', asyn
 
 test('a session drawer stays open when Processing takes a newer batch', async () => {
   const user = userEvent.setup()
-  const page = mount('processing/research')
+  const page = mountFollowed('processing/research')
   await user.click(await screen.findByRole('button', { name: /^Open session: Research/ }))
   const drawer = screen.getByRole('dialog', { name: /^Research/ })
 
@@ -254,7 +127,7 @@ test('a session drawer stays open when Processing takes a newer batch', async ()
 
 test('a newer batch waits for a save with no answer, which is sent again as it was', async () => {
   const user = userEvent.setup()
-  const page = mount()
+  const page = mountFollowed()
   const reply = deferred<CaptureSnapshotDto>()
   page.client.edit.mockReturnValueOnce(reply.promise)
   await user.click(await screen.findByRole('button', { name: 'Archive batch' }))
@@ -272,7 +145,7 @@ test('a newer batch waits for a save with no answer, which is sent again as it w
 
 test('a save whose reply lands after a newer read leaves the newer batch to follow', async () => {
   const user = userEvent.setup()
-  const page = mount('processing/overview', { ...splitBatch, archived: true })
+  const page = mountFollowed('processing/overview', { ...splitBatch, archived: true })
   const reply = deferred<CaptureSnapshotDto>()
   page.client.edit.mockReturnValueOnce(reply.promise)
   await user.click(await screen.findByRole('button', { name: 'Resume archived batch' }))
@@ -287,7 +160,7 @@ test('a save whose reply lands after a newer read leaves the newer batch to foll
 
 test('a read that recovers leaves an unconfirmed save to be sent again as it was', async () => {
   const user = userEvent.setup()
-  const page = mount()
+  const page = mountFollowed()
   page.client.edit.mockRejectedValueOnce(new Error('offline'))
   await user.click(await screen.findByRole('button', { name: 'Archive batch' }))
   expect(await screen.findByText(/Save not confirmed/)).toBeVisible()
@@ -318,6 +191,11 @@ test('Capture gives no count for a photo of a split lot until the review says wh
   }
   validate('MediaSnapshot', files)
   const media = { snapshot: vi.fn(async () => files) } as unknown as MediaClient
+  const [split] = operatorReview.retired_lots
+  const splitInTwo: OperatorReviewDto = {
+    ...operatorReview,
+    retired_lots: [{ ...split, successor_lot_ids: [d, b] }],
+  }
   const operator = operatorClient()
   const review = deferred<OperatorReviewDto>()
   vi.mocked(operator.read).mockReturnValue(review.promise)
@@ -334,14 +212,13 @@ test('Capture gives no count for a photo of a split lot until the review says wh
   expect((await screen.findAllByText(/Split bag/)).length).toBeGreaterThan(0)
   expect(screen.queryByText(/\b0 lots/)).not.toBeInTheDocument()
 
-  await act(async () => review.resolve(operatorReview))
-  expect((await screen.findAllByText(/\b1 lot\b/)).length).toBeGreaterThan(0)
-  expect(operatorReview.retired_lots[0].successor_lot_ids).toEqual([d])
+  await act(async () => review.resolve(splitInTwo))
+  expect((await screen.findAllByText(/\b2 lots\b/)).length).toBeGreaterThan(0)
 })
 
 test('a read that recovers after a move to Processing leaves its drawer open', async () => {
   const user = userEvent.setup()
-  const page = mount('review/records')
+  const page = mountFollowed('review/records')
   await screen.findByRole('button', { name: 'Archive batch' })
   const read = deferred<CaptureSnapshotDto>()
   page.client.read.mockRejectedValueOnce(new Error('offline')).mockReturnValueOnce(read.promise)
@@ -360,14 +237,13 @@ test('a read that recovers after a move to Processing leaves its drawer open', a
 
 test('a Capture read after a save leaves the drawer open on Processing', async () => {
   const user = userEvent.setup()
-  const page = mount('capture')
+  const page = mountFollowed('capture')
   const field = await screen.findByRole('textbox', { name: /instructions/i })
   await waitFor(() => expect(field).toBeEnabled())
   const read = deferred<CaptureSnapshotDto>()
   vi.mocked(page.operator.instruct).mockImplementationOnce(async () => {
-    page.retitles()
     page.client.read.mockReturnValueOnce(read.promise)
-    return page.review()
+    return page.instructs('Keep packets apart.')
   })
   await user.type(field, 'Keep packets apart.')
   await user.tab()
@@ -378,6 +254,23 @@ test('a Capture read after a save leaves the drawer open on Processing', async (
   const drawer = screen.getByRole('dialog', { name: /^Research/ })
   await act(async () => read.resolve(page.saved()))
   await page.readAgain('operator-review')
-  expect((await screen.findAllByText('Bench drawer')).length).toBeGreaterThan(0)
   expect(drawer).toBeInTheDocument()
+
+  page.show('processing/overview')
+  expect(await instructions()).toHaveValue('Keep packets apart.')
+})
+
+test('a draft typed before the first review was read is told of a change too', async () => {
+  const user = userEvent.setup()
+  const first = deferred<OperatorReviewDto>()
+  const page = mountFollowed('capture', splitBatch, first.promise)
+  const title = await screen.findByLabelText(/title/i)
+  await waitFor(() => expect(title).toBeEnabled())
+  await user.type(title, ' two')
+
+  page.addLotUnread()
+  await act(async () => first.resolve(page.review()))
+  await page.readAgain('capture')
+  expect(await screen.findByText(/changed since you started editing/)).toBeVisible()
+  expect(title).toHaveValue(`${splitBatch.title} two`)
 })

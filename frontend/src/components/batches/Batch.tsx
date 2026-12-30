@@ -966,7 +966,7 @@ export function Batch({
       <PageContent $width={batchRoute?.tab === 'review' ? 'review' : 'content'}>
         {operatorUnavailable &&
           !operatorReviewPending &&
-          acceptedOperatorReview &&
+          (acceptedOperatorReview || batchChanged) &&
           !visibleError &&
           // The saved values notice covers it: a review at the values shown can't be read either.
           !savedValuesUnavailable && (
