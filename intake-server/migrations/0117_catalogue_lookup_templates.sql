@@ -108,5 +108,6 @@ FROM (
 - One marked unusable is disabled or isn''t for Parts. Don''t cite it.
 - Check the units fit your value.
 - A batch has room for a limited number of templates, and your lookups are limited, so get only those you will cite. Lots of one category share them.
+- When you can''t get a link but have its template''s reference, cite the template with a null category_mapping.
 - When none fits, give the parameter a null template and list the gap. When you can''t get the reference of one you found, do the same and name it, with its pk, in the gap. When InvenTree couldn''t be searched, say so there.'
 )) AS section(text);

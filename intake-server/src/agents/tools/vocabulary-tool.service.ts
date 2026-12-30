@@ -126,15 +126,24 @@ const NAMES: Record<VocabularyKindDto, string> = {
 
 const recordName = ({ model, pk }: Asked) => `${NAMES[model]} ${pk}`
 
+const PROPOSE_NEW = { goOn: 'propose yours as new', where: 'reason' }
+const LIST_GAP = { goOn: 'leave the template null and list the gap', where: 'gap' }
+
 /** How a proposal goes on without a record: only a category or company can be proposed as new. */
-const without = (model: VocabularyKindDto) =>
-  model === 'category' || model === 'company'
-    ? { goOn: 'propose yours as new', where: 'reason' }
-    : { goOn: 'leave the template null and list the gap', where: 'gap' }
+const WITHOUT: Record<VocabularyKindDto, { goOn: string; where: string }> = {
+  category: PROPOSE_NEW,
+  company: PROPOSE_NEW,
+  parameter_template: LIST_GAP,
+  // The batch can hold the template without the link.
+  category_parameter: {
+    ...LIST_GAP,
+    goOn: `cite its template with a null category_mapping if you have that reference, or ${LIST_GAP.goOn}`,
+  },
+}
 
 /** What to do about a record with no reference to cite, so a match already found isn't lost. */
 const goOn = (model: VocabularyKindDto) =>
-  `${without(model).goOn}. If a search listed the record, name it first in your ${without(model).where}, so the operator can choose it. If not, say InvenTree was not checked.`
+  `${WITHOUT[model].goOn}. If a search listed the record, name it first in your ${WITHOUT[model].where}, so the operator can choose it. If not, say InvenTree was not checked.`
 
 const heldList = (model: VocabularyKindDto) =>
   `To see the records this batch already has, send kind ${model} alone.`
@@ -165,7 +174,7 @@ const REFUSALS = {
   full: {
     code: 'capacity_reached',
     says: (asked: Asked) =>
-      `InvenTree has ${recordName(asked)}, but Research can't add it to this batch. Choose one it has, or ${without(asked.model).goOn} and name ${recordName(asked)} first in your ${without(asked.model).where}, so the operator can choose it.`,
+      `InvenTree has ${recordName(asked)}, but Research can't add it to this batch. Choose one it has, or ${WITHOUT[asked.model].goOn} and name ${recordName(asked)} first in your ${WITHOUT[asked.model].where}, so the operator can choose it.`,
   },
   unavailable: UNREAD,
   expired: UNREAD,

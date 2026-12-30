@@ -271,6 +271,10 @@ Blocking: as for task 1, and also a link saved without its template in the batch
 
 - **2026-12-30, impact check before round 18.** Only the `parameter-templates` section changed, so only the guide digests did. The other sections already say to get a reference for a match that has none.
 
+- **Round 18**, Codex gpt-6.3-astra on `0b3306f57`: none blocking, 1 not. When a link couldn't be read, the refusal and the guide told Research to leave the template out, even if the batch already held it. Both now say to cite that template with no mapping, which `research/1` allows.
+
+- **2026-12-30, impact check before round 19.** The words come from one table by kind, used by the three refusals that say how to go on. The other two (no such link, unusable template) rightly don't offer the template.
+
 ## Open items
 
 - \#1616 (Introduced: already on main, but easier to reach once Research reads companies in): "Use Research's part" can fill in one of two companies with the same name when the page hasn't loaded the other. The operator still confirms it. Its fix is next after this change.

@@ -475,6 +475,9 @@ describe('reading the vocabulary, and InvenTree with it', () => {
         const { message } = await read({ kind, pk: '7' })
         assert.match(message!, /leave the template null and list the gap/)
         assert.match(message!, /first in your gap/)
+        // A template already in the batch is still worth citing without its link.
+        const cites = /cite its template with a null category_mapping/.test(message!)
+        assert.strictEqual(cites, kind === 'category_parameter')
       }
     }
     held.settled = lookup({ state: 'not_found' })
