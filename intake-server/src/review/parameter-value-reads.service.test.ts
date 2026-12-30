@@ -121,8 +121,23 @@ describe('the lists a new Part’s values are checked against', () => {
     assert.lengthOf(asked, 2)
   })
 
+  test('a value put in use between the two reads is taken', async (t) => {
+    const lists = {
+      list_selection_entries: (operation: MatchListOperation) => ({
+        rows: 'value' in operation ? [] : [entry('Military')],
+      }),
+    }
+    assert.isEmpty((await observed(t, { selectionList: '7' }, 'Military', lists)).issues)
+  })
+
   test('a list that can’t be read says to prepare again', async (t) => {
     const search = { search_template_values: null }
+    const counted = {
+      list_selection_entries: (operation: MatchListOperation) => ({
+        rows: [],
+        count: 'value' in operation ? 0 : 3,
+      }),
+    }
     const second = {
       list_selection_entries: (operation: MatchListOperation) =>
         'value' in operation ? { rows: [] } : null,
@@ -130,6 +145,7 @@ describe('the lists a new Part’s values are checked against', () => {
     for (const [rules, value, lists] of [
       [{ selectionList: '7' }, 'A', { list_selection_entries: null }],
       [{ selectionList: '7' }, 'A', second],
+      [{ selectionList: '7' }, 'A', counted],
       [{ unique: 'parts' }, 'A', search],
       [{ unique: 'parts' }, '1', { list_parts_by_value: null }],
       [

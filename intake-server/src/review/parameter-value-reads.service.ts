@@ -51,10 +51,12 @@ async function listFinding(
     return listed === 'listed' ? null : listed
   }
   const any = await reader.list({ ...entries, limit: 1, offset: 0 })
-  if (any.kind !== 'found') {
+  if (any.kind !== 'found' || any.rows.length !== Math.min(any.count, 1)) {
     return 'unknown'
   }
-  return any.count > 0 ? { kind: 'not_listed' } : null
+  // The value may have been put in use since the first read.
+  const other = any.rows.find((entry) => entry.value !== value)
+  return other ? { kind: 'not_listed' } : null
 }
 
 /**

@@ -36,7 +36,8 @@ export function templateValues(row: Record<string, unknown>): TemplateValues | n
   if (units !== null && typeof units !== 'string') {
     return null
   }
-  if (!unique || (selectionlist !== null && !Number.isSafeInteger(selectionlist))) {
+  const listed = Number.isSafeInteger(selectionlist) && Number(selectionlist) > 0
+  if (!unique || (selectionlist !== null && !listed)) {
     return null
   }
   return {

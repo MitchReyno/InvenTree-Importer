@@ -99,7 +99,9 @@ describe('parameter-values', () => {
     assert.strictEqual(listed.selectionList, '4')
     assert.strictEqual(valueRefusal(listed, 'Military'), 'selection_list')
     assert.isNull(newValueRefusal(listed, 'Military'))
-    assert.isNull(templateValues({ ...row, selectionlist: 'Grades' }))
+    for (const selectionlist of ['Grades', 0, -4, 1.5]) {
+      assert.isNull(templateValues({ ...row, selectionlist }))
+    }
   })
 
   test('says which records a unique value must differ from', () => {
