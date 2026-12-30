@@ -8,10 +8,13 @@ import { existingPartChangeKey, isCompanyPartKind } from './existing-part-change
 import { changedParameter } from './parameter-change.ts'
 import { resolvedInput } from './catalogue-body.ts'
 
-/** What InvenTree already held where a change was refused, or the item a stock line may repeat. */
+/**
+ * What InvenTree already held where a change was refused, the item a stock line may repeat, or an
+ * order someone moved to another status.
+ */
 export interface ExistingRecord {
   pk: string
-  /** The parameter's value, or the company part's MPN or SKU; null when it has none to show. */
+  /** The parameter's value, the company part's MPN or SKU, or the order's status; null for none. */
   value: string | null
 }
 
@@ -38,6 +41,10 @@ export function existingRecord(
   }
   if (conflict.reason === 'earlier_stock_found') {
     return shown(responsePk(responseObject(conflict.responseBytes).pk), null)
+  }
+  if (conflict.reason === 'order_status_changed') {
+    const { pk, status_text: status } = responseObject(conflict.responseBytes)
+    return shown(responsePk(pk), typeof status === 'string' ? status : null)
   }
   if (conflict.reason === 'existing_value_changed') {
     const change = plan.existingPartChanges?.find(

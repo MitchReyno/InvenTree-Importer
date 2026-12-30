@@ -31,6 +31,7 @@ const READ_MODELS: Readonly<Record<string, TargetModel>> = {
   get_category_parameter: 'PartCategoryParameterTemplate',
   get_company: 'Company',
   get_part_attachment: 'Attachment',
+  get_order: 'PurchaseOrder',
 }
 
 function readModel({ kind, model }: Record<string, unknown>) {

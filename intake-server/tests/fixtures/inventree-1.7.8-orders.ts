@@ -163,9 +163,14 @@ const orderRead = (row: OrderRow): Json => ({
   ...orderCounts(row),
 })
 
-export async function orderDetail({ client, pk }: Turn): Promise<Answer> {
+/** An order has its tags only when they are asked for (`sequence_order_create.json`). */
+export async function orderDetail({ client, pk, query }: Turn): Promise<Answer> {
   const row = await orderRow(client, pk)
-  return row ? { status: 200, body: orderRead(row) } : notFoundAnswer('PurchaseOrder')
+  if (!row) {
+    return notFoundAnswer('PurchaseOrder')
+  }
+  const tags = query.has('tags') ? { tags: row.tags } : {}
+  return { status: 200, body: { ...orderRead(row), ...tags } }
 }
 
 /** The fields of `PurchaseOrderViewSet.search_fields` (order/api.py) an order here can have. */
@@ -238,7 +243,7 @@ function refusal(refused: Json): Answer | null {
  * numbers it one past the highest number it holds (`get_next_reference`, InvenTree/models.py).
  * Nothing here is unique: the same create sent twice makes two orders.
  */
-export async function createOrder({ client, body }: Turn): Promise<Answer> {
+export async function createOrder({ client, body }: Made): Promise<Answer> {
   const optional = ['supplier_reference', 'creation_date', 'order_currency', 'description', 'tags']
   const supplier = relatedPk(body.supplier)
   const { supplier_reference: number = '', description = '', order_currency: currency } = body
@@ -371,7 +376,7 @@ export const ZERO_REFUSED = ['Quantity must be greater than zero']
  * pricing isn't modelled. A cancelled order still takes a line (`sequence_order_hold_and_cancel.json`)
  * and a complete one doesn't (`sequence_order_complete.json`), unless a setting nobody recorded is on.
  */
-export async function createOrderLine({ client, body }: Turn): Promise<Answer> {
+export async function createOrderLine({ client, body }: Made): Promise<Answer> {
   const required = ['order', 'part', 'quantity', 'reference', 'merge_items', 'auto_pricing']
   const priced = Object.hasOwn(body, 'purchase_price')
   const quantity = decimalText(body.quantity)
@@ -551,6 +556,35 @@ export async function deleteOrder(pool: Pool, pk: string) {
     await client.query("DELETE FROM fake_note WHERE model = 'purchaseorder' AND item = $1", [pk])
     await client.query('DELETE FROM fake_order WHERE pk = $1', [pk])
   })
+}
+
+/** What a create needs of its request, which one made by hand has too. */
+type Made = Pick<Turn, 'client' | 'body'>
+
+/** Someone adds an order, or a line to one. Throws for one InvenTree would refuse. */
+export async function addToOrders(pool: Pool, kind: 'order' | 'line', body: Json) {
+  return transaction(pool, async (client) => {
+    const answer = await (kind === 'order' ? createOrder : createOrderLine)({ client, body })
+    if (answer.status !== 201) {
+      throw new Error(`fake_${kind}_refused:${JSON.stringify(answer.body)}`)
+    }
+    return String((answer.body as Json).pk)
+  })
+}
+
+/** Someone deletes a line of an order, as its page lets them. */
+export async function deleteOrderLine(pool: Pool, pk: string) {
+  await pool.query('DELETE FROM fake_order_line WHERE pk = $1', [pk])
+}
+
+/** Someone changes how many packs a line is for. */
+export async function editOrderLine(pool: Pool, pk: string, quantity: string) {
+  await pool.query('UPDATE fake_order_line SET quantity = $2 WHERE pk = $1', [pk, quantity])
+}
+
+/** Someone gives an order another supplier reference. */
+export async function renameOrder(pool: Pool, pk: string, reference: string) {
+  await pool.query('UPDATE fake_order SET supplier_reference = $2 WHERE pk = $1', [pk, reference])
 }
 
 export async function setOrderSetting(pool: Pool, key: FakeOrderSetting, value: boolean | string) {

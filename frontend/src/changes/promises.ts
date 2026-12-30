@@ -80,6 +80,11 @@ export const PROMISES = {
   other_gone: () =>
     'Preparing again sends this only once the other datasheet is gone from InvenTree.',
 
+  order_one_left: () =>
+    'Keep one of those orders in InvenTree and delete the others, then prepare again.',
+  order_put_right: (place?: Place) =>
+    `Correct the order in InvenTree, or start a new one${at(place)}. Then prepare again.`,
+
   check_passed: (starts: string, once: string) =>
     `The runner keeps checking and ${starts} once ${once}.`,
   check_restarted: (started: string, writer: string) =>

@@ -48,6 +48,12 @@ const MODELS: Record<RecordFileModel, Model> = {
     gone: 'Company',
     rulesets: ['purchase_order', 'sales_order', 'return_order'],
   },
+  purchaseorder: {
+    name: 'purchaseorder',
+    path: 'order/po',
+    gone: 'PurchaseOrder',
+    rulesets: ['purchase_order'],
+  },
 }
 
 export interface MadeRecord extends Model {
@@ -93,6 +99,10 @@ export async function makeRecords(
       SKU: `SS-${stamp}`,
     }),
     stockitem: await make('stockitem', { part: part.pk, quantity: '1', location }),
+    purchaseorder: await make('purchaseorder', {
+      supplier: company.pk,
+      description: 'For the qualification',
+    }),
   }
 }
 

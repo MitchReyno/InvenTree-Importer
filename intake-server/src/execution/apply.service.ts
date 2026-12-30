@@ -79,10 +79,6 @@ export async function executeRun(
   let authority = await loadRun(pool, runId)
   const deployment = (await selectDeploymentOrigin(pool, authority))[0]
   requireRunProfile(profile, authority.plan, deployment.origin)
-  if (isEffectsPlan(authority.plan) && authority.plan.purchaseOrder) {
-    // Preparation can plan an order before apply can make one, and no batch can ask for one yet.
-    throw new Error('order_apply_unavailable')
-  }
   if (
     authority.plan.version === 'bench-media-plan/1' ||
     (isEffectsPlan(authority.plan) && authority.plan.mediaConfigured)

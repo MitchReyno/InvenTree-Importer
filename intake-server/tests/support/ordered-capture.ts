@@ -5,6 +5,7 @@ import { retainSupportedIndex } from '#/execution/effects/effects-index.service.
 import {
   authorizeSupportedRequest,
   checkpointSupportedRequest,
+  recordSupportedConflict,
 } from '#/execution/effects/effects-journal.service.ts'
 import { orderStepKey } from '#/execution/effects/purchase-order-plan.ts'
 import { contributionBarcode } from '#/execution/plan.ts'
@@ -22,7 +23,7 @@ import { orderedSettings, orderSetting } from './order-settings.ts'
 const MAKER = testId('8', 23)
 
 /** What became of a round's create of its order. */
-type Made = 'waiting' | 'unknown' | 'made' | 'refused'
+type Made = 'waiting' | 'unknown' | 'made' | 'kept' | 'refused'
 
 /** A batch whose settings can ask for an order, over the real save and the real claims on one. */
 export function orderedCapture(shown?: MatchRecordResult<HeldOrder>) {
@@ -98,6 +99,7 @@ export function orderedCapture(shown?: MatchRecordResult<HeldOrder>) {
       const sent = await authorizeSupportedRequest(context, step, 'create', step.input, undefined)
       const reply = {
         unknown: null,
+        kept: null,
         made: { status: 201, bytes: Buffer.from('{"pk":12}') },
         refused: { status: 400, bytes: Buffer.from('{"supplier":["Invalid pk"]}') },
       }[made]
@@ -110,6 +112,18 @@ export function orderedCapture(shown?: MatchRecordResult<HeldOrder>) {
         reply,
         { pks: made === 'made' ? ['12'] : [], confirmed: made === 'made' },
       )
+      if (made === 'kept') {
+        const asked = { kind: 'get_order', order: '12' }
+        const read = await authorizeSupportedRequest(context, step, 'verify', asked, undefined)
+        const { runId } = RUN
+        await recordSupportedConflict(
+          world.pool,
+          runId,
+          key,
+          read!.intentId,
+          'record_kept_as_found',
+        )
+      }
     }
     world.tables.executor_guard![0]!.active_run = null
   }

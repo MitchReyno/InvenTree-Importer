@@ -145,6 +145,7 @@ const recordFileModel = Type.Union([
   Type.Literal('supplierpart'),
   Type.Literal('stockitem'),
   Type.Literal('company'),
+  Type.Literal('purchaseorder'),
 ])
 /** Which of the runner's checks on InvenTree and its writer doesn't pass for now. */
 const writerWait = Type.Union(
@@ -236,7 +237,7 @@ export const ManualPreview = object({
   record_file_counts: Type.Optional(
     Type.Array(
       object({ model: recordFileModel, count: Type.String({ pattern: '^[1-9][0-9]{0,2}$' }) }),
-      { minItems: 1, maxItems: 5 },
+      { minItems: 1, maxItems: recordFileModel.anyOf.length },
     ),
   ),
   order_plan: Type.Optional(ManualOrderPlan),

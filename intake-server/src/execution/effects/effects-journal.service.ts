@@ -85,6 +85,14 @@ export async function authorizeSupportedRequest(
   })
 }
 
+/** The recoveries that send a write again, each only while `stepRecovery` still offers it. */
+const RESENDS: ReadonlySet<string> = new Set([
+  'resend_link',
+  'resend_tags',
+  'resend_receive',
+  'resend_order_action',
+])
+
 async function refuseUnrecoverableCreate(
   client: PoolClient,
   context: SupportedJournalContext,
@@ -92,7 +100,7 @@ async function refuseUnrecoverableCreate(
   recovery: SupportedRecovery | undefined,
 ) {
   const runId = context.runId
-  if (recovery?.kind === 'resend_link' || recovery?.kind === 'resend_tags') {
+  if (recovery && RESENDS.has(recovery.kind)) {
     // A resendable request, checked again from a fresh read just before it is authorised.
     const states = await supportedStates(client, runId, context.plan)
     const own = states.find((state) => state.operationKey === effectStepKey(step))
@@ -212,6 +220,8 @@ export type Precondition =
   | { state: 'expected' }
   | { state: 'conflict'; reason: SupportedConflictReason; intentId: string }
   | { state: 'unavailable' }
+  /** InvenTree said a record it needs was deleted, so the run's journal now rules it out. */
+  | { state: 'ruled_out' }
 
 /** Records what the re-read `readIntentId` found in the way, so the write is never sent. */
 export async function recordSupportedConflict(
@@ -224,6 +234,23 @@ export async function recordSupportedConflict(
   await executorTransaction(pool, async (client) => {
     await lockRun(client, runId)
     await insertSupportedConflict(client, readIntentId, runId, operationKey, reason)
+  })
+}
+
+/**
+ * Records that the read `readIntentId` found what the step was to do already done, so it is
+ * confirmed and never sent.
+ */
+export async function recordFoundEffect(
+  context: SupportedJournalContext,
+  step: EffectStep,
+  readIntentId: string,
+  pk: string,
+) {
+  await executorTransaction(context.pool, async (client) => {
+    await lockRun(client, context.runId)
+    const key = effectStepKey(step)
+    await insertSupportedEffect(client, readIntentId, context, key, 'confirmed', { pks: [pk] })
   })
 }
 
