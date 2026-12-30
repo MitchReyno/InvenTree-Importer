@@ -938,9 +938,7 @@ describe('field questions', () => {
       [],
     )
   })
-})
 
-describe('the agent values a plan takes', () => {
   test('a part number Research wasn’t sure of stays out of the plan once its lot is started fresh', async (t) => {
     const batch = await formedBatch(t, {
       note: 'LED 0603 red ×500',
