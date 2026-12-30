@@ -74,8 +74,16 @@ One proposal is slower while the table is small, because PostgreSQL then scans i
 
 ### Impact check and adversarial pass before round 1 of PR-B
 
-- **Which relations each query asks about:** leaving a lot, one level down, a set and the walks read `relied`; a correction adds `marked`; removed evidence reads all three; replaced notes read `relied` and `cited`. Each has a case that names a source only the other way.
+- **Which relations each query asks about:** leaving a lot, one level down, a set and the walks read `relied`; a correction adds `marked`; removed evidence reads all three; replaced notes read `relied` and `cited`. Each that could find a source named another way has a case for it. A proposal or a set can only be relied on.
 - **Every reader of a proposal's sources:** a search of `intake-server/src` outside tests finds none left in `relies_on->'sources'`, `$.**.sources`, `$.datasheet.version` or `$.markings`. `relies_on->'fields'` and `relies_on->'values'` stay, as they are not links.
 - **`selectProposalsOnFields` lost its second level:** its one caller passes the rows to `supersede`, which marks them stale and then cascades to the same proposals with the same reason. Every caller of `fieldsSuperseded` outside tests reads only `notified`.
 - **Types:** ids were compared as text and are now uuids. Every caller passes ids from the database or the contract, so none can fail the cast.
 - **Proposals without links:** the migration refuses a database that holds one, and the three raw test inserts name no source a query follows.
+
+### PR-B round 1, at `ece391b1`
+
+One reviewer, and no blocking defect in the code. They ran the old and the new queries against the same 24 random databases, 1,728 comparisons, and found no difference. All five findings are fixed, none of them in code that runs:
+
+- Three sentences were inaccurate: which queries have a case for a source named another way, what reads `version`, and what the staleness queries still read from the sealed value.
+- `table-ownership.json` had been reformatted. It is written by `ownership.cjs generate` again.
+- These notes left out a change to a fixture: `job-rows.ts` now leaves the lot off an Examine job, which the database requires.
