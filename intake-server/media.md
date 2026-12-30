@@ -131,6 +131,7 @@ That marks `evidence_removed` on every current session proposal citing or relyin
 Both are refused in an archived batch, and record `media_removed` or `media_restored` events.
 
 `mediaSnapshot` leaves removed items and their derivations out of `evidence` and lists them in `removed` (label, first-page preview, each version's ID, kind and media type, so a value citing one still reads as a photo or document, and `position`, the item's index among all the batch's files in upload order, so clients number shared names over present and removed files alike), so every consumer built on it skips them: Processing inputs and their evidence notes, the Examine lead manifest, preparation and its `no_supporting_evidence` gate, records and operator review.
+A media edit is answered with the operator's snapshot but retains only the revision it made, so a batch whose snapshot is over 256 KiB can still be edited, and brought back under a limit.
 Removed items still count towards the 200-item capacity. The operator's snapshot (`operatorMediaSnapshot`, for the routes and edit responses) adds `pinned_by` (the earliest pinning approval, timed by its run's command), `lot_ids`, `sole_evidence_lot_ids` and `selected_attachment_of`, computed by `media/removal/removal-impact.ts` with the same supporting-evidence rule as Review.
 `GET /media/removal-impact?evidence_ids=…` (`MediaRemovalImpact`) computes the same fields for several items removed together, so a bulk delete can name a lot that only their combination leaves without evidence.
 

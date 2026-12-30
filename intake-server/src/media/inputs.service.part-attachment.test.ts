@@ -20,8 +20,7 @@ const SUBJECTS = { part: PART, 'other-part': OTHER_PART, lot: LOT, none: PART }
 type Media = Partial<Pick<MediaSnapshotDto, 'evidence' | 'groups'>>
 
 /**
- * 200 kB of photo notes, then ten group instructions of 8 kB. The instructions are Capture edits,
- * so they can take the batch's media past what one media edit may return.
+ * 200 kB of photo notes and ten group instructions of 8 kB: more text than one session takes.
  */
 function longNotes(): Media {
   const groups = Array.from({ length: 10 }, (_, index) => ({
