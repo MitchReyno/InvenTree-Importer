@@ -24,6 +24,8 @@ import { CaptureWorkspace } from './CaptureWorkspace'
 
 const HARNESS = 'frontend/capture-settings-order'
 const STEPS = 40
+/** What one seed may take on a slow runner. */
+const RUN_MS = 2000
 
 const LABELS = {
   title: 'Batch title',
@@ -300,7 +302,7 @@ async function sequence(seed: number, seen: Record<string, number>) {
 
 test(
   'batch settings never replace what the operator didn’t see, in any order',
-  { timeout: 120_000 },
+  { timeout: runs(HARNESS) * RUN_MS + 60_000 },
   async () => {
     const executed = executedTuples(HARNESS, 'default')
     const seen: Record<string, number> = {}
