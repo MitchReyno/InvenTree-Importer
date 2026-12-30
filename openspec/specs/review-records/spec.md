@@ -542,7 +542,7 @@ Names agree when they are the same, or one only adds trade or legal endings. Oth
 
 While Auto tags is on, a new Part's record SHALL list each tag Research suggested that the Part doesn't have, as a suggestion with its confidence and sources. It SHALL say when a tag would be new to InvenTree and when InvenTree wasn't checked for it. The suggestions SHALL come from one current output for the Part, however many of its lots were researched. An existing Part SHALL be offered none, nor SHALL a new Part that an import round made or may have made.
 
-The operator SHALL be able to add one suggested tag or all of them, keeping the Part's own tags. Confirm all SHALL leave them out. A suggested tag SHALL NOT be planned until added, and SHALL NOT block approval. A Part already holding 32 tags SHALL say so in place of offering more.
+The operator SHALL be able to add one suggested tag, or all of them when there are several and the Part has room for every one, keeping the Part's own tags. Confirm all SHALL leave them out. A suggested tag SHALL NOT be planned until added, and SHALL NOT block approval. A Part already holding 32 tags SHALL say so in place of offering more.
 
 #### Scenario: Adding a suggested tag
 

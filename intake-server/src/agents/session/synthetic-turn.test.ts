@@ -3,21 +3,24 @@ import {
   type MatchLotDto,
   type ProcessingMediaSourceDto,
   type ProcessingInputV7Dto,
+  type ResearchIdentityV1Dto,
   type StageModeDto,
   type TagLookupDto,
   valueReason,
   valueRef,
 } from '@invimport/contracts'
-import { checked, examineIdentity, nextCapture, testId } from '@invimport/contracts/testing'
+import { checked, nextCapture, testId } from '@invimport/contracts/testing'
 import { assert, describe, expect, test } from 'vitest'
 import { sha256 } from '#/digest.ts'
 import { briefDigest, briefPages } from '#/processing/brief/brief-pages.service.ts'
 import type { BriefValuesEntry } from '#/processing/brief/brief-values.service.ts'
 import { projectBrief } from '#/processing/brief/brief.service.ts'
-import { IDENTIFY_MODES, outcomeRecord } from '#/processing/match/outcome.ts'
+import { sealedMatchFor } from '#/processing/match-outcome.ts'
+import { decisionModes, IDENTIFY_MODES, outcomeRecord } from '#/processing/match/outcome.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { autoTagsNote } from '#test/support/auto-tags.ts'
 import { lotInput } from '#test/support/fake-lot-work.ts'
+import { UNBOUND } from '#test/support/match-results.ts'
 import { mediaInputs, originalVersion } from '#test/support/media-inputs.ts'
 import { manualInputFixture } from '#test/support/processing-input.ts'
 import type { SessionDriverContext } from './session-runner.service.ts'
@@ -45,6 +48,15 @@ const SHAPES: Record<string, Parameters<typeof conforms>[0]> = {
 type Items = NonNullable<SyntheticResult['items']>
 type Reply = SyntheticResult | undefined
 
+/**
+ * Match's outcome for a lot Research is to identify first, or for one it cleared after Research's
+ * amendment named it, which is why that one is the second.
+ */
+const outcomeOf = (identify: boolean) =>
+  identify
+    ? outcomeRecord(LOT, 1n, { kind: 'identify' }, IDENTIFY_MODES)
+    : outcomeRecord(LOT, 2n, { kind: 'clear' }, decisionModes('new_part', undefined))
+
 /** A lot's sealed Research input, with what the test changes: its note, mode, stage or photo. */
 function manifest({
   lot = LOT,
@@ -53,7 +65,8 @@ function manifest({
   photo = false,
   stage = 'research',
 }: { lot?: string; mode?: string; note?: string | null; photo?: boolean; stage?: string } = {}) {
-  const { bytes, digest } = lotInput(lot, undefined, undefined, [PIN])
+  const identify = mode === 'identify'
+  const { bytes, digest } = lotInput(lot, undefined, undefined, identify ? [] : [PIN])
   const input = decodeSessionInput(bytes, digest) as Extract<
     ProcessingInputV7Dto,
     { match: unknown }
@@ -63,7 +76,11 @@ function manifest({
     ...input,
     stage,
     notes: note === null ? [] : note ? [{ ...input.notes[0]!, text: note }] : input.notes,
-    match: { ...input.match, mode: { ...input.match.mode, mode } as StageModeDto },
+    match: {
+      ...sealedMatchFor(outcomeOf(identify), 'research', UNBOUND),
+      mode: { stage: 'research', mode } as StageModeDto,
+      identity_revision: outcomeOf(identify).revision,
+    },
     media: { manifest: String(media.bytes), sha256: sha256(media.bytes).toString('hex') },
   } as unknown as SessionDriverContext['manifest']
 }
@@ -204,31 +221,61 @@ describe('synthetic-turn', () => {
     const identifies = (sealed: ReturnType<typeof manifest>) =>
       (sealed as unknown as { match: { mode: StageModeDto } }).match.mode.mode === 'identify'
 
-    /** The lot as Match has it: cleared by its first search, or waiting to be identified. */
-    const matchOf = (sealed: ReturnType<typeof manifest>) => {
-      const identify = identifies(sealed)
-      return checked<MatchLotDto>('MatchLot', {
+    /** The lot as Match has it, which `lotOf` in match/read.service.ts gives. */
+    const matchOf = (identify: boolean) => {
+      const outcome = outcomeOf(identify)
+      const { revision } = outcome
+      const lot = {
         lot_id: LOT,
-        identity: { kind: 'examine', proposal_id: PIN },
-        identity_revision: '1',
-        state: identify ? 'identifying' : 'clear',
-        generation: '1',
-        settled_generation: '1',
-        keys: identify ? [] : [{ kind: 'mpn', ...NAMED }],
-        searchable: !identify,
+        identity_revision: revision,
+        generation: revision,
+        settled_generation: revision,
         candidates: [],
-        outcome: identify
-          ? outcomeRecord(LOT, 1n, { kind: 'identify' }, IDENTIFY_MODES)
-          : outcomeRecord(
-              LOT,
-              1n,
-              { kind: 'clear' },
-              {
-                research: { stage: 'research', mode: 'full' },
-                images: { stage: 'images', mode: 'full' },
-              },
-            ),
-        waits: identify ? ['images'] : [],
+        outcome,
+        verdict: 'none' as const,
+        searched_at: '2026-11-01T00:00:00.000Z',
+      }
+      return checked<MatchLotDto>('MatchLot', {
+        ...lot,
+        ...(identify
+          ? {
+              identity: { kind: 'operator', revision: '1' },
+              state: 'identifying',
+              keys: [],
+              searchable: false,
+              waits: ['images'],
+            }
+          : {
+              identity: { kind: 'operator', revision: '1', amendments: [PIN] },
+              state: 'clear',
+              keys: [{ kind: 'mpn', ...NAMED }],
+              searchable: true,
+              waits: [],
+              merged: (['mpn', 'manufacturer'] as const).map((field) => ({
+                field,
+                value: NAMED[field],
+                stage: 'research' as const,
+                proposal_id: PIN,
+              })),
+            }),
+      })
+    }
+
+    /** Research's amendment that named the lot, from its note. */
+    const amendment = (sealed: ReturnType<typeof manifest>) => {
+      const { id: note_id, text } = sealed.notes[0]!
+      const note = { kind: 'note' as const, note_id, text_sha256: sha256(text).toString('hex') }
+      const evidence = { confidence: 'medium' as const, sources: [note] }
+      return checked<ResearchIdentityV1Dto>('ResearchIdentityV1', {
+        schema_version: 'research-identity/1',
+        subject_id: LOT,
+        sources: [note],
+        relies_on: { fields: ['identity'], sources: [note] },
+        summary: 'The note identifies the item.',
+        resolution: 'resolved',
+        ...NAMED,
+        mpn_evidence: evidence,
+        manufacturer_evidence: evidence,
       })
     }
 
@@ -243,6 +290,7 @@ describe('synthetic-turn', () => {
             : { from: { kind: 'operator' }, used: 'accepted' }
         return { field, value, ...given, ref: valueRef(LOT, field, value) }
       })
+      const identify = identifies(sealed)
       // The Capture read `lotInput` seals its input from.
       const before = structuredClone(captured)
       before.id = sealed.batch_id
@@ -271,7 +319,7 @@ describe('synthetic-turn', () => {
           lotId: LOT,
           versions: [],
           mediaContext: { groups: [], evidenceNotes: [] },
-          pinnedProposalIds: [PIN],
+          pinnedProposalIds: sealed.pinned_proposal_ids,
           web: { public_pages: false, prefer_datasheets: false },
         },
         {
@@ -282,27 +330,11 @@ describe('synthetic-turn', () => {
           unkeptCorrections: new Set(),
           reexamineReasons: [],
           labels: new Map(),
-          identities: [
-            {
-              proposalId: PIN,
-              stale: false,
-              proposal: examineIdentity({
-                subject_id: LOT,
-                // Examine named no part number for a lot Research is to identify.
-                candidates: identifies(sealed)
-                  ? []
-                  : [
-                      {
-                        ...NAMED,
-                        confidence: 'high',
-                        sources: [{ kind: 'note', note_id: before.notes[0].id }],
-                      },
-                    ],
-              }),
-            },
-          ],
+          identities: identify
+            ? []
+            : [{ proposalId: PIN, stale: false, proposal: amendment(sealed) }],
           values: { kind: 'values', lot_id: LOT, values } as BriefValuesEntry,
-          matches: [matchOf(sealed)],
+          matches: [matchOf(identify)],
           dropped: [],
           targetContextId: capture.target_context_id,
         },
@@ -440,14 +472,18 @@ describe('synthetic-turn', () => {
 
       test('is named by the reference its brief gives, and the new one once it has changed', async () => {
         const input = manifest()
-        const first = tools({ read_lot: () => brief(input, SEALED) })
+        const published = testId('9', 1)
+        const first = tools({
+          read_lot: () => brief(input, SEALED),
+          propose: () => answer({ ok: true, id: published }),
+        })
         await turn(input, first.call)
         assert.deepInclude(named(first.proposal()), {
           fields: ['identity', 'quantity'],
           values: [{ lot_id: LOT, field: 'quantity', ref: quantityRef(SEALED) }],
         })
 
-        // The notice `relianceNotice` gives in processing/value-reliance.service.ts.
+        // The notice `staleBrokenReliance` sends in processing/value-reliance.service.ts.
         const to = '25'
         const told = {
           id: testId('7', 1),
@@ -457,7 +493,16 @@ describe('synthetic-turn', () => {
             schema_version: 'bench-intake-revision/2',
             fields: ['quantity'],
             reason: valueReason([{ lot: 'Packet A', field: 'quantity', to }]),
-            changes: [{ kind: 'value', lot_id: LOT, field: 'quantity', to, ref: quantityRef(to) }],
+            changes: [
+              { kind: 'value', lot_id: LOT, field: 'quantity', to, ref: quantityRef(to) },
+              {
+                kind: 'proposal',
+                proposal_id: published,
+                proposal_kind: 'research/1',
+                state: 'stale',
+                reason: 'operator_correction',
+              },
+            ],
             source: { kind: 'operator', actor_id: input.notes[0]!.actor_id },
             brief_revision: '13',
           }),

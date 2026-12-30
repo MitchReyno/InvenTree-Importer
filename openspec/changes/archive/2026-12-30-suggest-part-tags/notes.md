@@ -76,6 +76,8 @@ With Auto tags on, Research suggests tags for each new Part and the operator add
 
 - **Archive:** BI-048 also modifies "Stage tool sets" and isn't built yet, so this change syncs first and BI-048's block now carries `read_tags`. No other active change modifies a requirement this one does.
 
+- **2026-12-30T19:55+11:00, archive review on 618aefab9 (Codex):** 2 blocking, 3 not. Two requirements said more than the merged code does, and are corrected in the deltas and the main specs: Research may suggest no tags, and all can be added at once only when the Part has room. The other three are the synthetic briefs again. The shared rule is that a brief and the input it goes with come from one outcome, so the test now builds both from the server's own helpers.
+
 ## Open items
 
 - \#1680, pre-existing: an accepted Part name reads as the operator's once the Research that gave it is stale.
