@@ -33,6 +33,7 @@ import { FIELD_LABELS } from '#/records/field-rows'
 import { proposedStart, startCategory } from '#/records/start-category'
 import { STATE_LABELS, scopeText, specOf } from '#/records/model'
 import { color, radius, space, type } from '#/theme/generated/tokens'
+import { BoughtAs } from './BoughtAs'
 import { CompanyEditor } from './CompanyEditor'
 import { ParameterEditor } from './ParameterEditor'
 import { CatalogueDraftEditor } from './CatalogueDraftEditor'
@@ -82,6 +83,8 @@ type Props = {
   existing?: ExistingValuesState | UseQueryResult<RecordExistingValuesDto>
   /** Reads what an existing Part holds, for the changes one approval can make to it. */
   readPart?: RecordsClient['existingPart']
+  /** Reads what a lot on the batch's order was bought as. */
+  readBoughtAs?: RecordsClient['boughtAs']
   /** The record's lots' field questions, read once it has an asked field. */
   questions?: readonly FieldQuestionDto[]
   /** The batch no longer has the record, which stays open for its unsaved changes. */
@@ -208,6 +211,7 @@ export function RecordDetail({
   ask,
   existing,
   readPart,
+  readBoughtAs,
   questions,
   dropped = false,
   rounds,
@@ -330,6 +334,20 @@ export function RecordDetail({
       {stockLot && (
         <LotFlags batch={batch} lotId={stockLot.id} report={reportFor(`${record.key}:flags`)} />
       )}
+      {/* A lot a round has is on its order already, or on none. */}
+      {stockLot &&
+        readBoughtAs &&
+        batch.settings_intent?.value.purchase_order?.enabled &&
+        !rounds?.get(stockLot.id)?.live && (
+          <BoughtAs
+            batch={batch}
+            lotId={stockLot.id}
+            readBoughtAs={readBoughtAs}
+            save={save}
+            disabled={disabled}
+            report={reportFor(`${record.key}:bought-as`)}
+          />
+        )}
       <RecordFields
         batch={batch}
         record={record}

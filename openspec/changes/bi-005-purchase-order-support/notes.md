@@ -105,6 +105,14 @@ Recorded on 2026-12-29 from the local InvenTree 1.7.8, on records made for it an
 
 - **`sendOrderFile` is removed.** Task 2 added it for the archive, which goes with the provenance files' own send.
 
+- **The choice names what it was made for in full.** The design said the lot's Part and number. The row also holds the supplier, and every number a label gave, since adding one can change which was meant.
+
+- **Records asks the server what a lot goes on as.** The page could not work it out from the records, because it depends on supplier parts that only InvenTree has. The read prepares the lot alone, by the rules a preparation uses, and keeps nothing.
+
+- **A choice of one InvenTree has settles a confirmed number only while InvenTree has another from that supplier.** If the chosen one has gone, the confirmed number is planned again, so it can't be lost without a word.
+
+- **A lot in a round isn't asked about,** since its line is already planned or made.
+
 ## Open items
 
 - **Pre-existing, #1603:** an issue about a new category, template or manufacturer can name a lot whose Part is already made. Found in PR-C's review, which fixed the same for suppliers.
@@ -339,3 +347,12 @@ My own pass read each page against the server's rules for the same setting, look
 - **Nit:** the contract's comment still said an earlier round, and it can be a later one.
 
 **PR-G, first full CI run.** Two failures of its own, both in tests that hadn't been run locally. Ready to add's line about an earlier round's zip wasn't written through `PROMISES`, which a policy test requires. An older test's direct insert of a record file had no `purpose`. A third, a web process that stopped as it started, matches #1491. Its log doesn't say why it stopped.
+
+**PR-I, own pass before round 1.** Searched for every use of a supplier part's number, every reader of the lot's own numbers, and every event that can land between a read of the choice and its save.
+
+- **An unsaved choice was lost** when InvenTree failed to answer after another edit, because the editor went with the reading. The last reading now stays, and nothing can be saved until a new one succeeds.
+- **Two messages worded a supplier part's number without saying it was a placeholder,** both about a supplier part InvenTree already has. The search was `sku`, `SKU` and `.number` over the three packages. What's left passes the number on, compares it, or is an input.
+- **A choice against each thing that can change first.** A seeded sequence mixes choices with changes of the lot's number, and compares what Records and preparation say after each. Another Part, another supplier, a removed supplier part, a choice made elsewhere since and a lot no longer on the order are tested one by one. A removed lot is refused by the check that guards every edit of one.
+- **Preparation reads the choice twice,** with the lot's numbers, so one saved between the two makes the preparation stale. Approval works it out again as well.
+- **Records and preparation share one rule** (`availableParts` and `chooseSupplierPart`), so they can't disagree about what a lot goes on as.
+- **Three database tests failed once,** in the first run after the read was split in two, and the output wasn't kept. They have passed in every run since, five so far, also beside other files. The cause isn't known.

@@ -19,6 +19,14 @@ No batch can ask for an order yet: the app doesn't pass Capture the hook that le
 3. The last transaction works `askedRound` out again. A difference makes the preparation stale.
 4. `planOrder` is a pure function of the request, the reading and the plan's own lines. It gives the plan, what the page shows, or the issues that stop it. It runs only when nothing else stops the round.
 
+## Which supplier part a lot was bought as
+
+`supplier-part-choice.ts` picks it from the lot's own number, or from what the operator said in Records. `GET /api/v1/batches/:id/lots/:lot_id/bought-as` (`lot-bought-as.service.ts`) prepares that one lot in a read and gives what it goes on the order as and the supplier parts it could be, by the same rules.
+
+Capture keeps the answer with the Part, supplier and numbers it was given for (`capture/bought-as.service.ts`), and it counts only while all three are the same. Choosing one InvenTree has settles a confirmed number that InvenTree can no longer take.
+
+A placeholder number identifies nothing. Match never searches for it, and every page shows it with `shownSku`.
+
 ## What is kept
 
 `manual_order_reading` holds the request, the numbers, the reading and whether this round finishes the order, with a digest. Approval works out the request and numbers again and refuses as stale if they differ, then plans from the kept reading. A lot added to the batch since changes only warnings, with one exception. If it shares a selected lot's new Part, that Part's number no longer says which lot it is, so the preparation is stale.

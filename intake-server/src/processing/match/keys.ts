@@ -4,6 +4,7 @@ import {
   companyKey,
   companyWords,
   isDraftReference,
+  isPlaceholderSku,
   partNumber,
   supplierDraft,
 } from '@invimport/contracts'
@@ -16,7 +17,6 @@ import type {
   ResearchIdentityV1Dto,
 } from '@invimport/contracts'
 
-/** A lot's identity carries at most this many keys into a search. */
 /** The longest identity text Examine or a draft can give, so no key is dropped as too long. */
 const KEY_MAX_CHARACTERS = 256
 
@@ -54,13 +54,16 @@ export function searchable(keys: readonly MatchKeyDto[]) {
   return keys.some(strongKey)
 }
 
-/** Trimmed text a key can carry, or nothing when it is blank or too long to search with. */
+/**
+ * Trimmed text a key can carry, or nothing when it is blank or too long to search with, or a
+ * number the app made up, which names no Part.
+ */
 export function keyText(value: string | undefined) {
   const trimmed = value?.trim().replace(/\s+/g, ' ')
   if (!trimmed || [...trimmed].length > KEY_MAX_CHARACTERS || /[\x00-\x1f\x7f]/.test(trimmed)) {
     return undefined
   }
-  return trimmed
+  return isPlaceholderSku(trimmed) ? undefined : trimmed
 }
 
 function identityOf(key: MatchKeyDto) {

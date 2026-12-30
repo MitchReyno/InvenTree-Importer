@@ -844,7 +844,7 @@ export async function prepareSelection(
             placesDatasheets: datasheetPlacementAdmitted(binding.capability),
             drafts: planDrafts(retained),
             madeBefore: retained.madeBefore,
-            order: retained.order?.request,
+            order: retained.order ?? undefined,
           },
         )
       : EMPTY_STAGE_SCOPE

@@ -14,7 +14,7 @@ export async function grantCaptureRead(pool: Pool, role: string): Promise<void> 
     capture_group_location,capture_evidence_observation,capture_lot_evidence_observation,
     capture_evidence_observation_correction,capture_evidence_observation_unkept_correction,
     capture_lot_reexamine,capture_fill_confirmation,
-    capture_company_part_confirmation TO ${role}`)
+    capture_company_part_confirmation,capture_bought_as TO ${role}`)
   // The snapshot leaves out observations on removed evidence.
   await pool.query(`GRANT SELECT(id,batch_id,evidence_id) ON media_version TO ${role};
     GRANT SELECT ON media_evidence_removal TO ${role}`)
@@ -47,8 +47,9 @@ export async function grantCapture(pool: Pool, role: string) {
     GRANT INSERT,DELETE,UPDATE(status,revision) ON capture_lot_evidence_observation TO ${role};
     -- A correction keeps the reading it replaced, and why a lot is flagged is kept.
     GRANT INSERT ON capture_evidence_observation_correction,capture_lot_reexamine TO ${role};
-    -- The operator confirms or clears a key parameter value, and a company part, on a lot.
-    GRANT INSERT ON capture_fill_confirmation,capture_company_part_confirmation TO ${role};`)
+    -- The operator confirms or clears a key parameter value, and a company part, on a lot, and says
+    -- which supplier part it was bought as.
+    GRANT INSERT ON capture_fill_confirmation,capture_company_part_confirmation,capture_bought_as TO ${role};`)
 }
 
 /**

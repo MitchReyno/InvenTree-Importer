@@ -4,9 +4,9 @@ import { fail } from '#/capture/model.ts'
 
 const ID_PATTERN = new RegExp(Id.pattern!)
 
-export function pathId(request: FastifyRequest) {
-  const id = (request.params as { id: string }).id
-  if (!ID_PATTERN.test(id)) {
+export function pathId(request: FastifyRequest, name = 'id') {
+  const id = (request.params as Record<string, string | undefined>)[name]
+  if (id === undefined || !ID_PATTERN.test(id)) {
     fail('invalid_id', 400)
   }
   return id

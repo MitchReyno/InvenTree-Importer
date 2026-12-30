@@ -13,7 +13,7 @@ import {
   type SupplierPartAddition,
 } from '#/execution/effects/existing-part-changes.ts'
 import { placeholderKey } from '#/execution/effects/purchase-order-plan.ts'
-import type { OrderAsk, OrderInput, RequestedLot } from './order-facts.ts'
+import type { OrderAsk, OrderInput, ReadPart, RequestedLot } from './order-facts.ts'
 import { listed, quoted, refusal, unclearSupplierPart } from './order-messages.ts'
 import { chooseSupplierPart, type AvailablePart } from './supplier-part-choice.ts'
 
@@ -30,7 +30,7 @@ function sameCompany(
 function plannedPart(
   lot: RequestedLot,
   supplier: CatalogueRef,
-  { parts, changes, companies }: OrderInput,
+  { parts, changes, companies }: Pick<OrderInput, 'parts' | 'changes' | 'companies'>,
 ): AvailablePart[] {
   const made = (operationKey: string, sku: string) => [
     { target: { operationKey }, sku, pack: '1', packaging: null },
@@ -50,6 +50,17 @@ function plannedPart(
       sameCompany(supplierRef(change), supplier, companies),
   )
   return added ? made(existingPartChangeKey(added), added.sku) : []
+}
+
+/** Every supplier part a lot's line could be of: the one this plan makes, and those InvenTree has. */
+export function availableParts(
+  lot: RequestedLot,
+  { spec }: Pick<OrderAsk, 'spec'>,
+  read: Pick<ReadPart, 'supplierParts'> | undefined,
+  input: Pick<OrderInput, 'parts' | 'changes' | 'companies'>,
+): AvailablePart[] {
+  const held = (read?.supplierParts ?? []).map(({ pk, ...row }) => ({ ...row, target: { pk } }))
+  return [...plannedPart(lot, spec.supplier, input), ...held]
 }
 
 export interface ChosenPart extends AvailablePart {
@@ -90,9 +101,7 @@ export type PartOutcome = { part: ChosenPart | null } | { issue: ManualIssueDto 
 export function supplierPartOf(lot: RequestedLot, ask: OrderAsk, input: OrderInput): PartOutcome {
   const { spec, supplierLabel, missingSku } = ask
   const read = lot.part === null ? undefined : input.reading.parts[lot.part]
-  const planned = plannedPart(lot, spec.supplier, input)
-  const held = (read?.supplierParts ?? []).map(({ pk, ...row }) => ({ ...row, target: { pk } }))
-  const available = [...planned, ...held]
+  const available = availableParts(lot, ask, read, input)
   const choice = chooseSupplierPart(input.numbers[lot.lotId]!, available)
   const from = quoted(supplierLabel)
   if (choice.kind === 'found') {

@@ -14,6 +14,7 @@ describe('order-messages', () => {
   test('a line is named as InvenTree shows it, whatever became of its supplier part', () => {
     assert.strictEqual(lineName({ sku: 'M-144', quantity: '2.5' }), '2.5 × M-144')
     assert.include(lineName({ sku: null, quantity: '1' }), 'a deleted part number')
+    assert.include(lineName({ sku: 'NO-SKU-1A2B3C4D', quantity: '1' }), '1A2B3C4D (Placeholder)')
   })
 
   test('a message is cut to what an issue holds', () => {

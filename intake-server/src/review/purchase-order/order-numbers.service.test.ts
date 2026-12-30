@@ -78,6 +78,7 @@ async function numbers({
       match: 'FROM public.processing_match_search',
       reply: () => [{ request_bytes: bytes(request) }],
     },
+    { match: 'FROM public.capture_bought_as', reply: () => [] },
     { match: 'value_bytes', reply: () => [{ value_bytes: bytes(amendment) }] },
   ])
   const lot = requestedLot(1, { lotId: LOT, partSubjectId: PART, onOrder })

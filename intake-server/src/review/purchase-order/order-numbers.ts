@@ -1,8 +1,14 @@
-import { partNumber, partSpecSupplierDraftId, type MatchKeyDto } from '@invimport/contracts'
+import {
+  partNumber,
+  partSpecSupplierDraftId,
+  type BoughtAsBasisDto,
+  type MatchKeyDto,
+} from '@invimport/contracts'
 import { companiesAgree } from '#/processing/match/keys.ts'
 import type { PartBinding } from '#/execution/effects/effects-plan.ts'
 import type { CompanyChoice } from '#/review/existing-part-choices.ts'
-import type { LotNumbers, OrderAsk } from './order-facts.ts'
+import type { LotNumbers, OrderAsk, RequestedLot } from './order-facts.ts'
+import { ownNumbers } from './supplier-part-choice.ts'
 
 /** A supplier part number Records has for the lot's Part, and whose it is. */
 interface GivenNumber {
@@ -77,5 +83,21 @@ export function lotNumbers({ given, shared, read }: NumberSources, supplier: Sup
           : [],
       ),
     ),
+  }
+}
+
+/** What a choice for the lot is made for now. What the batch adds stays its own once it is made. */
+export function boughtAsBasis(
+  { part, partSubjectId }: Pick<RequestedLot, 'part' | 'partSubjectId'>,
+  newParts: readonly Pick<PartBinding, 'subjectId'>[],
+  numbers: Pick<LotNumbers, 'confirmed' | 'read'>,
+  { spec: { supplier } }: Pick<OrderAsk, 'spec'>,
+): BoughtAsBasisDto {
+  const isNew = newParts.some(({ subjectId }) => subjectId === partSubjectId)
+  return {
+    // Only a new Part has no PK of its own.
+    part: isNew ? { part_subject_id: partSubjectId } : { pk: part! },
+    supplier: 'draftId' in supplier ? { draft_id: supplier.draftId } : { pk: supplier.pk },
+    numbers: ownNumbers(numbers),
   }
 }

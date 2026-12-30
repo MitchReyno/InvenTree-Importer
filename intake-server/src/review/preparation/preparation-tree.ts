@@ -1,4 +1,4 @@
-import type { ManualPreviewDto, PreparationNodeDto } from '@invimport/contracts'
+import { shownSku, type ManualPreviewDto, type PreparationNodeDto } from '@invimport/contracts'
 import {
   isEffectsPlan,
   locationCreateKey,
@@ -256,7 +256,7 @@ export function preparationTree(
       add({
         key: `supplier_part:${binding.subjectId}`,
         kind: 'supplier_part',
-        label: `${supplier.sku} · ${tree.named('manufacturer', supplier.company).label}`,
+        label: `${shownSku(supplier.sku)} · ${tree.named('manufacturer', supplier.company).label}`,
         ...owned,
       })
     }

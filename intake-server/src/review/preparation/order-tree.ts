@@ -1,4 +1,9 @@
-import type { ManualOrderLotDto, ManualPreviewDto, PreparationNodeDto } from '@invimport/contracts'
+import {
+  shownSku,
+  type ManualOrderLotDto,
+  type ManualPreviewDto,
+  type PreparationNodeDto,
+} from '@invimport/contracts'
 import { isEffectsPlan } from '#/execution/effects/effects-plan.ts'
 import { placeholderKey } from '#/execution/effects/purchase-order-plan.ts'
 import type { ExecutablePlan } from '#/execution/media-plan.ts'
@@ -48,7 +53,7 @@ export function orderNodes(plan: ExecutablePlan, preview: ManualPreviewDto): Ord
       {
         key: orderLineNodeKey(lotId),
         kind: 'order_line',
-        label: `${label} · ${line.supplier_part.number}`,
+        label: `${label} · ${shownSku(line.supplier_part.number)}`,
         state: line.state,
         detail: lineDetail(line),
         parent_key: orderKey,
@@ -59,7 +64,7 @@ export function orderNodes(plan: ExecutablePlan, preview: ManualPreviewDto): Ord
   const placeholders = order.placeholders.map(({ subjectId, sku }): OrderNode => ({
     key: placeholderNodeKey(subjectId),
     kind: 'supplier_part',
-    label: `${sku} · ${shown.supplier_label}`,
+    label: `${shownSku(sku)} · ${shown.supplier_label}`,
     state: 'new',
     detail: 'A placeholder for the supplier’s own number',
     parent_key: `part:${subjectId}`,

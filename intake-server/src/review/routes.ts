@@ -124,6 +124,12 @@ export function registerManual(
       { schema: { response: { 200: schemas.ManualWorkspace } } },
       (request) => repository.workspace(pathId(request)),
     )
+    // Read only when Records asks, since it waits on InvenTree.
+    scope.get(
+      '/api/v1/batches/:id/lots/:lot_id/bought-as',
+      { schema: { response: { 200: schemas.LotBoughtAs } } },
+      (request) => repository.boughtAs(pathId(request), pathId(request, 'lot_id')),
+    )
     scope.post<{ Body: ManualScopeDto }>(
       '/api/v1/batches/:id/reviews',
       { schema: { body: schemas.ManualScope, response: { 200: schemas.ManualReviewResult } } },

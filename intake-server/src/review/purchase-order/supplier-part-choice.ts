@@ -19,7 +19,18 @@ export type SupplierPartChoice =
   | { kind: 'unclear'; numbers: string[] }
 
 /** What was confirmed for the lot, or else what was read from it. */
-const lotNumbers = ({ confirmed, read }: LotNumbers) => (confirmed.length ? confirmed : read)
+export const ownNumbers = ({ confirmed, read }: Pick<LotNumbers, 'confirmed' | 'read'>) =>
+  confirmed.length ? confirmed : read
+
+/** The one the operator chose, or undefined when they chose none of these. */
+function chosenPart({ chosen }: LotNumbers, available: readonly AvailablePart[]) {
+  return available.find(({ target, sku }) => {
+    if (!chosen || 'no_number' in chosen) {
+      return false
+    }
+    return 'pk' in chosen ? 'pk' in target && target.pk === chosen.pk : sku === chosen.number
+  })
+}
 
 /** InvenTree can hold two that differ only in case or spaces, so an exact match decides then. */
 function matching(numbers: readonly string[], available: readonly AvailablePart[]) {
@@ -34,7 +45,11 @@ export function chooseSupplierPart(
   given: LotNumbers,
   available: readonly AvailablePart[],
 ): SupplierPartChoice {
-  const numbers = lotNumbers(given)
+  const chosen = chosenPart(given, available)
+  if (chosen) {
+    return { kind: 'found', part: chosen }
+  }
+  const numbers = given.chosen && 'no_number' in given.chosen ? [] : ownNumbers(given)
   if (!available.length) {
     return numbers.length ? { kind: 'missing', numbers } : { kind: 'none' }
   }

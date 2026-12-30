@@ -5425,6 +5425,56 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/batches/{id}/lots/{lot_id}/bought-as": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                lot_id: string;
+            };
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                    lot_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description LotBoughtAs */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LotBoughtAs"];
+                    };
+                };
+                /** @description ErrorDto */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/batches/{id}/reviews": {
         parameters: {
             query?: never;
@@ -8649,6 +8699,13 @@ export interface components {
                 };
             } | {
                 /** @constant */
+                kind: "choose_bought_as";
+                lot_id: string;
+                basis: components["schemas"]["BoughtAsBasis"];
+                choice: components["schemas"]["BoughtAs"] | null;
+                base: components["schemas"]["BoughtAs"] | null;
+            } | {
+                /** @constant */
                 kind: "observation";
                 observation_id?: string;
                 evidence_version_id: string;
@@ -9796,6 +9853,51 @@ export interface components {
                 }[];
                 complete: boolean;
             } | null;
+        };
+        BoughtAs: {
+            /** Format: int64 */
+            pk: string;
+        } | {
+            number: string;
+        } | {
+            /** @constant */
+            no_number: true;
+        };
+        BoughtAsBasis: {
+            part: {
+                /** Format: int64 */
+                pk: string;
+            } | {
+                part_subject_id: string;
+            };
+            supplier: {
+                /** Format: int64 */
+                pk: string;
+            } | {
+                draft_id: string;
+            };
+            numbers: string[];
+        };
+        LotBoughtAs: {
+            /** @constant */
+            state: "not_ordered";
+        } | {
+            /** @constant */
+            state: "unavailable";
+        } | {
+            /** @constant */
+            state: "read";
+            supplier_name: string;
+            basis: components["schemas"]["BoughtAsBasis"];
+            options: {
+                choice: components["schemas"]["BoughtAs"];
+                number: string;
+                pack_size: string;
+                placeholder: boolean;
+            }[];
+            outcome: "found" | "unclear" | "missing" | "none";
+            found: components["schemas"]["BoughtAs"] | null;
+            chosen: components["schemas"]["BoughtAs"] | null;
         };
         CatalogueModel: "location" | "supplier" | "category";
         CatalogueQuery: {
@@ -19587,6 +19689,9 @@ export type RecordMapped = components['schemas']['RecordMapped']
 export type RecordExistingLookupRequest = components['schemas']['RecordExistingLookupRequest']
 export type RecordExistingValues = components['schemas']['RecordExistingValues']
 export type ExistingPartHoldings = components['schemas']['ExistingPartHoldings']
+export type BoughtAs = components['schemas']['BoughtAs']
+export type BoughtAsBasis = components['schemas']['BoughtAsBasis']
+export type LotBoughtAs = components['schemas']['LotBoughtAs']
 export type CatalogueModel = components['schemas']['CatalogueModel']
 export type CatalogueQuery = components['schemas']['CatalogueQuery']
 export type CatalogueLocation = components['schemas']['CatalogueLocation']
