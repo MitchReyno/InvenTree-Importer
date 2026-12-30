@@ -114,6 +114,27 @@ describe('identity', () => {
     assert.deepEqual(searched.notImportable, [])
   })
 
+  test('an identity whose output isn’t read has no level, and is never accepted', () => {
+    const pair = { kind: 'mpn', mpn: 'LM317T', manufacturer: 'National Semiconductor' }
+    for (const stage of ['examine', 'research'] as const) {
+      const all = fields({
+        processing: processing([]),
+        match: match({
+          merged: merged('LM317T', 'National Semiconductor', stage, 620),
+          keys: [pair],
+        }),
+      })
+      for (const key of ['mpn', 'manufacturer']) {
+        const field = byKey(all, key)
+        assert.isUndefined(field.confidence)
+        for (const settings of [PROVISIONAL, HOLDING]) {
+          const { used, reasons } = valueOutcome(field, settings)
+          assert.deepEqual([used, reasons], ['provisional', ['no_sources']], `${stage} ${key}`)
+        }
+      }
+    }
+  })
+
   test('a searched pair whose manufacturer names no catalogue company is not importable', () => {
     const jobs = processing([examineJob(proposal(600, twoCandidates))])
     const pair = (manufacturer: string) =>
