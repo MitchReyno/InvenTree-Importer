@@ -43,6 +43,7 @@ import { canCancelProcessingAttempt } from './state.service.ts'
 import { readStageHolds } from './field-questions.service.ts'
 import { activeSubjectJobs, countSteps, retiredLotIds } from './steps.ts'
 import { pausedAmong } from '#/agents/pause.service.ts'
+import { unreadableBatches, type UnreadableBatches } from './unreadable-batches.ts'
 import { answeredQuestionFacts } from './questions/answered-questions.service.ts'
 import { budgetAnswers } from './questions/answer-summary.ts'
 import {
@@ -501,10 +502,24 @@ function activityJob(
   }
 }
 
-/** The account's jobs under way, across its batches. A held slot is a session's fact, not a job's. */
+async function activeJobs(client: PoolClient, config: ProcessingConfig, batchId: string) {
+  const { snapshot } = await captureInTransaction(client, config, batchId)
+  const retainedJobs = await selectedJobs(client, batchId)
+  const media = await readProcessingMediaScopes(client, config, snapshot, lotSubjects(retainedJobs))
+  return retainedJobs.flatMap((job) => {
+    const currency = inputCurrency(config, job, snapshot, jobMedia(media, job))
+    return activeStates.has(currentJobState(job, currency)) ? [activityJob(job, currency)] : []
+  })
+}
+
+/**
+ * The account's jobs under way, across its batches. A held slot is a session's fact, not a job's.
+ * `truncated` also says when a batch's records couldn't be read, so its jobs are missing.
+ */
 export async function processingActivity(
   client: PoolClient,
   config: ProcessingConfig,
+  unreadable: UnreadableBatches = unreadableBatches(),
 ): Promise<ProcessingActivityDto> {
   const jobs: ProcessingActivityDto['jobs'] = []
 
@@ -519,20 +534,14 @@ export async function processingActivity(
   let truncated = batches.length > MAX_ACTIVITY_BATCHES
 
   for (const batch of batches.slice(0, MAX_ACTIVITY_BATCHES)) {
-    const capture = await captureInTransaction(client, config, batch.batchId)
-    const retainedJobs = await selectedJobs(client, batch.batchId)
-    const media = await readProcessingMediaScopes(
-      client,
-      config,
-      capture.snapshot,
-      lotSubjects(retainedJobs),
+    const active = await unreadable.readable(batch.batchId, 'jobs', () =>
+      activeJobs(client, config, batch.batchId),
     )
-    for (const job of retainedJobs) {
-      const currency = inputCurrency(config, job, capture.snapshot, jobMedia(media, job))
-      if (activeStates.has(currentJobState(job, currency))) {
-        jobs.push(activityJob(job, currency))
-      }
+    if (!active) {
+      truncated = true
+      continue
     }
+    jobs.push(...active)
     if (jobs.length > MAX_JOBS_PER_BATCH) {
       truncated = true
       break

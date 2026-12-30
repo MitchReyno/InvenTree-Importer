@@ -8,6 +8,7 @@ import type {
   ManualPreviewDto,
 } from '@invimport/contracts'
 import { canonicalRecord, strictJson } from '@invimport/contracts/json'
+import { decodeStored } from '#/digest.ts'
 import {
   catalogueCreateKey,
   type CatalogueBinding,
@@ -279,10 +280,13 @@ function knownPk(catalogue: Catalogue, reference: CatalogueRef) {
 
 /** The receipt a read of an earlier run's record must hold, whatever the record is called now. */
 export function madeReceipt(catalogue: Catalogue, binding: MadeBinding, bytes: Buffer) {
-  const { label, mapping } = strictJson(bytes.toString('utf8')) as {
-    label?: string
-    mapping?: InventoryMappingDto
-  }
+  const { label, mapping } = decodeStored(() => {
+    const receipt = strictJson(bytes.toString('utf8')) as {
+      label?: string
+      mapping?: InventoryMappingDto
+    }
+    return { label: receipt.label, mapping: receipt.mapping }
+  })
   if (!madeRecordUsable(catalogue, binding, mapping)) {
     fail('retained_preparation_corrupt', 409)
   }

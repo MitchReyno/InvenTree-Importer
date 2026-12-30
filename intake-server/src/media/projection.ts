@@ -12,8 +12,8 @@ import type {
   MediaVersionDto,
   PdfExtractFailureDto,
 } from '@invimport/contracts'
-import { strictJson } from '@invimport/contracts/json'
-import { verifyBytes } from '#/db/authority.ts'
+import { strictJson, DecodeError } from '@invimport/contracts/json'
+import { decodeStored, verifyBytes } from '#/digest.ts'
 
 export interface VersionRow {
   id: string
@@ -64,6 +64,10 @@ export interface MediaRows {
 
 /** Checks retained recipe bytes against their digest and parses the recipe of a derived version. */
 export function retainedDerivedRecipe(bytes: Buffer, digest: Buffer): MediaDerivedRecipeDto {
+  return decodeStored(() => derivedRecipe(bytes, digest))
+}
+
+function derivedRecipe(bytes: Buffer, digest: Buffer): MediaDerivedRecipeDto {
   verifyBytes(bytes, digest)
   const recipe: unknown = strictJson(bytes.toString('utf8'))
   const version = recipeVersion(recipe)
@@ -90,7 +94,7 @@ function decodeMediaRecipe(bytes: Buffer | null, digest: Buffer | null) {
     return null
   }
   if (!bytes || !digest) {
-    throw new Error('recipe_authority_missing')
+    throw new DecodeError('recipe_authority_missing')
   }
   return retainedDerivedRecipe(bytes, digest)
 }
@@ -224,7 +228,7 @@ export function projectMediaSnapshot(batchId: string, rows: MediaRows): MediaSna
       .map((derivation) => {
         const recipe = decodeMediaRecipe(derivation.recipe_bytes, derivation.recipe_digest)
         if (!recipe) {
-          throw new Error('recipe_authority_missing')
+          throw new DecodeError('recipe_authority_missing')
         }
         return {
           id: derivation.id,

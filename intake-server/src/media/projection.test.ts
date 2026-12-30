@@ -1,4 +1,5 @@
 import { validate, type MediaSnapshotDto } from '@invimport/contracts'
+import { DecodeError } from '@invimport/contracts/json'
 import { testId } from '@invimport/contracts/testing'
 import { assert, describe, test } from 'vitest'
 import { sha256 } from '#/digest.ts'
@@ -227,5 +228,11 @@ describe('projection', () => {
     }
     const other = Buffer.from('{"version":"bench-intake-view/2"}')
     assert.throws(() => retainedDerivedRecipe(other, sha256(other)), 'invalid_view_recipe')
+  })
+
+  test('a recipe only an earlier build wrote can’t be read', () => {
+    const old = Buffer.from(canonicalMedia({ ...crop.recipe, version: 'documentary-crop/1' }))
+
+    assert.throws(() => retainedDerivedRecipe(old, sha256(old)), DecodeError)
   })
 })

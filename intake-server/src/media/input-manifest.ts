@@ -2,7 +2,7 @@ import type { MediaDerivedRecipeDto, MediaSnapshotDto } from '@invimport/contrac
 import { assertMediaInputManifest, type MediaInputContextDto } from '@invimport/contracts/media'
 import { strictJson } from '@invimport/contracts/json'
 import { canonicalMedia } from './canonical.ts'
-import { verifyBytes } from '#/digest.ts'
+import { decodeStored, verifyBytes } from '#/digest.ts'
 
 export interface MediaInputVersion {
   versionId: string
@@ -28,6 +28,10 @@ export interface MediaInputs {
 
 /** Integrity plus the complete interpreted schema, never a generic hash-and-cast. */
 export function decodeMediaInputs(bytes: Buffer, expectedDigest: Buffer): MediaInputs {
+  return decodeStored(() => mediaInputs(bytes, expectedDigest))
+}
+
+function mediaInputs(bytes: Buffer, expectedDigest: Buffer): MediaInputs {
   verifyBytes(bytes, expectedDigest)
   const manifest = strictJson(bytes.toString('utf8'))
   assertMediaInputManifest(manifest)

@@ -5,6 +5,7 @@ import { transaction } from '#/db/database.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import type { ManualConfig } from '#/review/authority.service.ts'
 import type { FieldQuestionMemory } from '#/processing/field-question-memory.ts'
+import { unreadableBatches, type UnreadableBatches } from '#/processing/unreadable-batches.ts'
 import { processingActivity } from '#/processing/read.service.ts'
 import { prepareMediaTransaction } from '#/media/transaction.ts'
 import { requireHeaderContext } from './binding.service.ts'
@@ -20,13 +21,14 @@ export async function headerWork(
   config: HeaderReadConfig,
   batchId?: string,
   fieldQuestions?: FieldQuestionMemory,
+  unreadable: UnreadableBatches = unreadableBatches(),
 ): Promise<HeaderWorkDto> {
   return transaction(pool, async (client) => {
     await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
     await requireHeaderContext(client, config)
     await prepareMediaTransaction(client)
-    const activity = await processingActivity(client, config)
-    const sessions = await activeHeaderSessions(client, config, batchId)
+    const activity = await processingActivity(client, config, unreadable)
+    const sessions = await activeHeaderSessions(client, config, batchId, unreadable)
     const paused = await pausedBatches(client, config, MAX_HEADER_PAUSED_BATCHES, batchId)
     const processing = await processingHeaderWork(
       client,
@@ -35,8 +37,9 @@ export async function headerWork(
       batchId,
       paused.batches.map((entry) => entry.batch_id),
       fieldQuestions,
+      unreadable,
     )
-    const imports = await importHeaderWork(client, config, batchId)
+    const imports = await importHeaderWork(client, config, batchId, unreadable)
     const work = [...processing.work, ...imports.work]
     work.sort(
       (left, right) =>
@@ -56,7 +59,8 @@ export async function headerWork(
       paused_batches: paused.batches,
       paused_truncated: paused.truncated,
       ...(processing.waitingTruncated ? { waiting_truncated: true as const } : {}),
-      work_truncated: activity.truncated || imports.truncated || work.length > 100,
+      work_truncated:
+        activity.truncated || processing.unread || imports.truncated || work.length > 100,
       sessions_truncated: sessions.truncated,
     }
     validate('HeaderWork', result)

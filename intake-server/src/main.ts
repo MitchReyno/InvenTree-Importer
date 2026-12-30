@@ -2,6 +2,7 @@ import '#/time/install.ts'
 import { registerHeader } from './header/routes.ts'
 import { scopedConnectionStatus, targetHealthReport } from './header/binding.service.ts'
 import { fieldQuestionMemory } from './processing/field-question-memory.ts'
+import { unreadableBatches } from './processing/unreadable-batches.ts'
 import { headerWork } from './header/work.service.ts'
 import { registerAgents } from './agents/routes.ts'
 import {
@@ -316,8 +317,9 @@ async function main(configure: typeof processingConfig) {
       server.addHook('onReady', async () => connection.start())
       server.addHook('preClose', async () => connection.stop())
       const fieldQuestions = fieldQuestionMemory()
+      const unreadable = unreadableBatches()
       registerHeader(server, config, connection, (batchId) =>
-        headerWork(db.pool, headerConfig, batchId, fieldQuestions),
+        headerWork(db.pool, headerConfig, batchId, fieldQuestions, unreadable),
       )
       registerInventoryCredential(server, {
         secretsDir: secretsDir,

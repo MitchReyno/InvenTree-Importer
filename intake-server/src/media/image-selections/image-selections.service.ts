@@ -1,3 +1,4 @@
+import { DecodeError } from '@invimport/contracts/json'
 import type { PoolClient } from 'pg'
 import {
   validate,
@@ -33,10 +34,10 @@ export interface CurrentImageSelection {
 
 function currentImage(row: CurrentImageRow): CurrentImage {
   if (!row.role || row.position === null || !row.derivation_id) {
-    throw new Error('image_selection_item_missing')
+    throw new DecodeError('image_selection_item_missing')
   }
   if (!row.evidence_id || !row.recipe_bytes || !row.recipe_digest) {
-    throw new Error('image_selection_derivation_missing')
+    throw new DecodeError('image_selection_derivation_missing')
   }
   return {
     role: row.role,
@@ -73,7 +74,7 @@ export async function currentImageSelections(
 function selectedRecipe(image: CurrentImage): MediaLitViewRecipeDto {
   const recipe = retainedDerivedRecipe(image.recipeBytes, image.recipeDigest)
   if (recipe.version !== 'bench-intake-view/2') {
-    throw new Error('image_selection_recipe_invalid')
+    throw new DecodeError('image_selection_recipe_invalid')
   }
   return recipe
 }

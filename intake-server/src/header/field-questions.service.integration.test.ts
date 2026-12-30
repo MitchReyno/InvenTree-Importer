@@ -1,10 +1,11 @@
 import { settingsSave } from '@invimport/contracts/testing'
 import { randomUUID } from 'node:crypto'
 import { runs } from '@invimport/test-kit'
-import { assert, describe, test, type TestContext } from 'vitest'
+import { assert, describe, expect, test, type TestContext } from 'vitest'
 import type { BatchMatchDto, CaptureSnapshotDto, ProcessingSnapshotDto } from '@invimport/contracts'
 import { singleProvider } from '#test/support/agent-settings.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
+import { captureLogs } from '#test/support/logs.ts'
 import { catalogue } from '#test/support/field-figures.ts'
 import { replace } from '#test/support/continuation.ts'
 import { formedBatch, settleClear, type Batch } from '#test/support/lot-pipeline.ts'
@@ -19,6 +20,7 @@ import { inboxProjection } from '#/inbox/projection.service.ts'
 import { prepareMediaTransaction } from '#/media/transaction.ts'
 import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
 import { fieldQuestionMemory } from '#/processing/field-question-memory.ts'
+import { unreadableBatches } from '#/processing/unreadable-batches.ts'
 import { waitingBatches } from '#/processing/match/work.service.ts'
 import { recordsReader } from '#/records/reader.service.ts'
 import { processingHeaderWork } from './processing.service.ts'
@@ -203,6 +205,49 @@ describe('field questions in the header', () => {
     assert.strictEqual((await page(batch)).asked, 0)
     assert.deepEqual((await outside(batch, memory)).batchSteps, [])
     assert.strictEqual(await listed(batch, memory), 0)
+  })
+
+  test('a batch whose records no longer decode doesn’t hide another’s question', async (t) => {
+    const { records } = captureLogs(t, {
+      keep: ({ event }) => event === 'batch_left_out_unreadable',
+    })
+    const [broken, healthy] = await twoBatches(t)
+    for (const batch of [broken, healthy]) {
+      assert.isTrue(await publish(batch, 'facts', 'low'))
+    }
+    // Retained records are immutable, so only a fault below the app changes one.
+    await transaction(broken.fixture.db.pool, async (client) => {
+      await client.query('SET LOCAL session_replication_role = replica')
+      const changed = await client.query(
+        `UPDATE processing_message SET envelope_bytes='\\x7b7d'
+         WHERE attempt_id IN (SELECT id FROM processing_attempt WHERE batch_id=$1)`,
+        [broken.batchId],
+      )
+      assert.isAbove(changed.rowCount!, 0)
+    })
+    const memory = fieldQuestionMemory()
+
+    for (let read = 0; read < 2; read += 1) {
+      const header = await outside(healthy, memory)
+      assert.deepEqual(
+        header.batchSteps.map(({ batch_id }) => batch_id),
+        [healthy.batchId],
+      )
+      assert.isTrue(header.waitingTruncated)
+    }
+    assert.deepEqual(
+      records.map(({ batch_id }) => batch_id),
+      [broken.batchId],
+    )
+  })
+
+  test('a database error in one batch’s read fails the header’s', async (t) => {
+    const { fixture, batchId } = await formedBatch(t)
+    await expect(
+      transaction(fixture.api.pool, (client) =>
+        unreadableBatches().readable(batchId, 'counts', () => client.query('SELECT 1/0')),
+      ),
+    ).rejects.toMatchObject({ code: '22012' })
   })
 
   const SEEDS = runs('intake/header-questions')
