@@ -712,6 +712,10 @@ Checked at `6648a6699`, 186 commits after the plan's own check. Read from the co
 - **2026-12-30T21:03+11:00, PR-D is now migrations 0126 and 0127 and read level 28.** `main` took 0125 and level 27 for suggested tags (#1671).
   - Keeping an output runs publish's checks, so one with suggested tags is refused once the operator turns Auto tags off. The refusal now says to remove them with a patch, and a test covers both.
   - The scripted session stops on that refusal instead of patching. Only a developer who turns Auto tags off between two scripted turns meets it.
+- **2026-12-30T21:15+11:00, PR-D review round 4 (Opus 5.6, `ccb80a15d`): nothing blocking; three small findings.**
+  - The line on a kept output could be read as naming the earlier output's identity revision, and one kept output on a shared Part didn't say whose it was. The revision has its own sentence now, and the lot is always named.
+  - A keep after Start fresh marks a new category or suggested tag as unchecked until the new session searches for it, even if the replaced session had. Left as it is and written in design D6: a check belongs to the session that made it, and the mark only asks for more care.
+  - The server's release code was compared with the sequence test's new rule, and they match.
 
 ## Open items
 

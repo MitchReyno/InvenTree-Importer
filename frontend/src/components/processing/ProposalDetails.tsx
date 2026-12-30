@@ -220,7 +220,7 @@ export function ProposalDetails({
       <DetailLabel>{CURRENTNESS[currentness.state]}</DetailLabel>
       {details.kept_from && (
         <p>
-          Kept from <EarlierOutput id={details.kept_from} context={context} /> {keptWords(details)}
+          Kept from <EarlierOutput id={details.kept_from} context={context} />. {keptWords(details)}
         </p>
       )}
       {rows.length > 0 && <KeyValue rows={rows} />}

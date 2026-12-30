@@ -24,9 +24,9 @@ const kept = {
 test('a patched output names its source, the revision and the fields changed', () => {
   render(<KeptOutputs {...record} outputs={[{ ...kept, patched_fields: ['name'] }]} />)
   expect(screen.getByRole('note')).toHaveTextContent(
-    'Research kept some of these values from its earlier output for revision 4 of the lot’s identity. Changed: name.',
+    'Research kept some of these values from its earlier output for Packet A. Kept for revision 4 of the lot’s identity. Changed: name.',
   )
-  expect(screen.getByRole('link', { name: 'its earlier output' })).toHaveAttribute(
+  expect(screen.getByRole('link', { name: 'its earlier output for Packet A' })).toHaveAttribute(
     'href',
     sessionPageHref('b', 'research', 'job', null),
   )

@@ -242,7 +242,8 @@ it('says what a kept output was kept from, and leads to it while it is loaded', 
       />,
     )
 
-  const words = 'Kept from an earlier output for revision 4 of the lot’s identity. Changed: name.'
+  const words =
+    'Kept from an earlier output. Kept for revision 4 of the lot’s identity. Changed: name.'
   const { container, unmount } = show(kept)
   expect(container).toHaveTextContent(words)
   await userEvent.click(screen.getByRole('button', { name: 'an earlier output' }))

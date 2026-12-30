@@ -1,6 +1,6 @@
 import type { RecordKeptOutputDto } from '@invimport/contracts'
 
-/** What a kept output says after naming the one it came from: the identity it holds for, and what changed. */
+/** What a line on a kept output says after naming its source: the identity it was kept for, and what changed. */
 export function keptWords({
   kept_under,
   patched_fields = [],
@@ -9,5 +9,5 @@ export function keptWords({
   const identity = kept_under
     ? `revision ${kept_under} of the lot’s identity`
     : 'the lot’s identity at the time'
-  return `for ${identity}. ${changed ? `Changed: ${changed}.` : 'Nothing in it changed.'}`
+  return `Kept for ${identity}. ${changed ? `Changed: ${changed}.` : 'Nothing in it changed.'}`
 }
