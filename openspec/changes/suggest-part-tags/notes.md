@@ -38,6 +38,10 @@ With Auto tags on, Research suggests tags for each new Part and the operator add
 
 - **Impact of round 5's fix:** every use of `inventreeTagKey` was listed: the publish check, the tag check, Records, the synthetic session and the inventory writer. Each compares keys only with keys, so none depended on a lower-case key.
 
+- **2026-12-30T17:56+11:00, round 6 on ca5dae2dc (Codex):** 1 blocking, 3 not. Blocking, introduced: an older build lost every listed item whose `field` was `tag`, a parameter of that name in a preparation included. Tags are now taken out of `proposed_values` alone. Not blocking: letters whose capital is one character in PostgreSQL and several in JavaScript pair up; the synthetic brief is the real projection and its new replies are whole; the batch helper's options type is named.
+
+- **Impact of round 6's fix:** the level's other two rules were checked for the same fault. `tag_checks` is a contract field, and `tags` is dropped only from a `research/1` output.
+
 ## Open items
 
 None.

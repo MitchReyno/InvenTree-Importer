@@ -6,9 +6,12 @@ import {
   type TagLookupDto,
   valueRef,
 } from '@invimport/contracts'
-import { testId } from '@invimport/contracts/testing'
+import { captureLot, captureSnapshot, testId } from '@invimport/contracts/testing'
 import { assert, describe, expect, test } from 'vitest'
 import { sha256 } from '#/digest.ts'
+import { briefDigest, briefPages } from '#/processing/brief/brief-pages.service.ts'
+import type { BriefValuesEntry } from '#/processing/brief/brief-values.service.ts'
+import { projectBrief } from '#/processing/brief/brief.service.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { autoTagsNote } from '#test/support/auto-tags.ts'
 import { lotInput } from '#test/support/fake-lot-work.ts'
@@ -177,7 +180,16 @@ describe('synthetic-turn', () => {
   describe('Research', () => {
     const quantityRef = (quantity: string | null) => valueRef(LOT, 'quantity', quantity)
 
-    /** A brief of a lot with only a quantity, the operator's, or with none. */
+    /** What a tool answers, as the tool server sends it. */
+    const answer = <T extends SyntheticResult>(reply: T) => {
+      const sent = { pending_inbox: 0, ...reply }
+      assert.isTrue(conforms('SessionToolResult', sent))
+      return sent
+    }
+
+    const refusal = (error: string) => answer({ ok: false, error, message: 'Refused.' })
+
+    /** `read_lot` for a lot with only a quantity, the operator's, or with none. */
     const brief = (quantity: string | null) => {
       const fields = ['quantity', 'packaging', 'date_code', 'condition'] as const
       const values = fields.map((field) => {
@@ -188,26 +200,53 @@ describe('synthetic-turn', () => {
             : { from: { kind: 'operator' }, used: 'accepted' }
         return { field, value, ...given, ref: valueRef(LOT, field, value) }
       })
-      const entries = [{ kind: 'values', lot_id: LOT, values }]
-      const reply = {
+      const capture = captureSnapshot({
+        revision: '7',
+        lots: [captureLot({ id: LOT, revision: '2' })],
+      })
+      const whole = projectBrief(
+        capture,
+        {
+          stage: 'research',
+          lotId: LOT,
+          versions: [],
+          mediaContext: { groups: [], evidenceNotes: [] },
+          pinnedProposalIds: [],
+          web: { public_pages: false, prefer_datasheets: false },
+        },
+        {
+          instructions: [],
+          questions: [],
+          answers: new Map(),
+          corrections: [],
+          unkeptCorrections: new Set(),
+          reexamineReasons: [],
+          labels: new Map(),
+          identities: [],
+          values: { kind: 'values', lot_id: LOT, values } as BriefValuesEntry,
+          matches: [],
+          dropped: [],
+          targetContextId: capture.target_context_id,
+        },
+      )
+      const [{ page }] = briefPages(whole)
+      const { stage, lot_id, revision, sections } = whole
+      return answer({
         ok: true,
-        pending_inbox: 0,
         brief: {
           view: 'current',
-          stage: 'research',
-          lot_id: LOT,
-          revision: '7',
-          sha256: sha256(Buffer.from(JSON.stringify(entries))).toString('hex'),
-          sections: [{ name: 'identity', count: 1 }],
-          page: 1,
+          stage,
+          lot_id,
+          revision,
+          sha256: briefDigest(whole),
+          sections,
+          page: page.index,
           page_count: 1,
-          entries,
+          entries: page.entries,
           next_page_token: null,
           newer: null,
         },
-      }
-      assert.isTrue(conforms('SessionToolResult', reply))
-      return reply
+      })
     }
 
     test('suggests one tag when the batch asked for some, as InvenTree spells it', async () => {
@@ -226,22 +265,22 @@ describe('synthetic-turn', () => {
         names: ['Not synthetic', 'SYNTHETIC'],
         total: 2,
       }
-      assert.deepEqual(await suggested({ ok: true, tags: known }), ['SYNTHETIC'])
+      assert.deepEqual(await suggested(answer({ ok: true, tags: known })), ['SYNTHETIC'])
       const unread = { state: 'not_searched', reason: 'unavailable' } as const
-      assert.deepEqual(await suggested({ ok: true, tags: unread }), ['Synthetic'])
-      assert.isUndefined(await suggested({ ok: false, error: 'tool_not_allowed' }))
-      assert.isUndefined(await suggested({ ok: true, tags: known }, input))
+      assert.deepEqual(await suggested(answer({ ok: true, tags: unread })), ['Synthetic'])
+      assert.isUndefined(await suggested(refusal('tool_not_allowed')))
+      assert.isUndefined(await suggested(answer({ ok: true, tags: known }), input))
 
       // Auto turned off and the quantity changed since: the rest is still published, once each.
       for (const errors of [
         ['validation_failed', 'stale'],
         ['stale', 'validation_failed'],
       ]) {
-        const replies = [...errors.map((error) => ({ ok: false, error })), { ok: true }]
+        const replies = [...errors.map(refusal), answer({ ok: true })]
         const quantities = [null, '25']
         const { call, given } = tools({
           read_lot: () => brief(quantities.shift()!),
-          read_tags: () => ({ ok: true, tags: known }),
+          read_tags: () => answer({ ok: true, tags: known }),
           propose: () => replies.shift(),
         })
         await turn(asked, call)

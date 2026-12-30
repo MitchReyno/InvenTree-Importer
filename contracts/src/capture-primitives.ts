@@ -50,8 +50,9 @@ export function tagKey(value: string) {
 export const inventreeTagKey = (name: string) =>
   Array.from(name, (character) => {
     const upper = character.toUpperCase()
-    // PostgreSQL's `upper` gives one character for each, so `ß` is not `SS`.
-    return Array.from(upper).length === 1 ? upper : character
+    // PostgreSQL's `upper` gives one character for each, so `ß` is not `SS`. Lower case pairs the
+    // few letters whose capital is one character there and several here.
+    return Array.from(upper).length === 1 ? upper : character.toLowerCase()
   }).join('')
 
 /** The first tag that an earlier one already names, as InvenTree compares them, by its place. */

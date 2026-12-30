@@ -335,6 +335,16 @@ describe('read-level', () => {
     })
   })
 
+  test('a parameter named tag is read by every build, wherever it is listed', () => {
+    const change = { field: 'tag', before: '1', after: '2' }
+    const value = {
+      nodes: [{ values: [change] }],
+      proposals: [{ value: { schema_version: 'research/1', conflicts: [{ field: 'tag' }] } }],
+      records: [{ proposed_values: [{ field: 'parameter', label: 'tag', value: '2' }] }],
+    }
+    assert.deepEqual(forReadLevel(at('26'), value), value)
+  })
+
   test('a build before level 20 reads a record a round made without its round', () => {
     const record = { key: 'part:1', state: 'exists' }
     const value = { records: [{ ...record, made_by: { round_number: '1', outcome: 'made' } }] }

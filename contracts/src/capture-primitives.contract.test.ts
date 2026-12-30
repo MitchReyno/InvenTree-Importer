@@ -80,6 +80,7 @@ describe('capture-primitives', () => {
   test('InvenTree takes a tag as one in any case, comparing in upper case', () => {
     assert.strictEqual(inventreeTagKey('ÉLAN'), inventreeTagKey('élan'))
     assert.strictEqual(inventreeTagKey('10\u00b5F'), inventreeTagKey('10\u03bcF'))
+    assert.strictEqual(inventreeTagKey('\u1f80'), inventreeTagKey('\u1f88'))
     assert.notStrictEqual(inventreeTagKey('reel'), inventreeTagKey('reels'))
     // Each pair is one only in lower case, or where a letter becomes two.
     for (const [one, other] of [

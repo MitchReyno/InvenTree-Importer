@@ -122,8 +122,6 @@ const ITEM_LEVEL: Readonly<Record<string, Readonly<Record<string, number>>>> = {
   group: { problem: 10 },
   // A Research brief's `values` entry.
   kind: { values: 18 },
-  // A record's proposed value.
-  field: { tag: SUGGESTED_TAGS_LEVEL },
 }
 
 /**
@@ -246,6 +244,17 @@ function readsItem(item: unknown, level: number) {
   })
 }
 
+/**
+ * A record's proposed values without the tags an older build can't read. Other lists have a `field`
+ * that names a parameter, which may be `tag`, so this goes by the list's own name.
+ */
+function readableValues(key: string, value: unknown, level: number): unknown {
+  if (key !== 'proposed_values' || !Array.isArray(value) || level >= SUGGESTED_TAGS_LEVEL) {
+    return value
+  }
+  return value.filter((item: { field?: unknown }) => item.field !== 'tag')
+}
+
 function within<T>(value: T, level: number): T {
   if (Array.isArray(value)) {
     return value
@@ -259,7 +268,7 @@ function within<T>(value: T, level: number): T {
   return Object.fromEntries(
     Object.entries(value)
       .filter(([key, item]) => levelOf(value, key, item) <= level)
-      .map(([key, item]) => [key, within(item, level)] as const)
+      .map(([key, item]) => [key, within(readableValues(key, item, level), level)] as const)
       // A record that has proposed values has at least one.
       .filter(([key, item]) => key !== 'proposed_values' || (item as unknown[]).length > 0),
   ) as T

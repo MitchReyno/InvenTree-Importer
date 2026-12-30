@@ -131,7 +131,7 @@ export interface Successor {
   input_digest: Buffer
 }
 
-interface FormedBatchOptions {
+export interface FormedBatchOptions {
   images?: boolean
   /**
    * Settles the lead's searches as Match would, so Examine's weak-key lots are identified

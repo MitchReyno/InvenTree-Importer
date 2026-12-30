@@ -1,8 +1,9 @@
 import { assert, describe, test } from 'vitest'
 import { validate } from '@invimport/contracts'
+import type { TestHooks } from '@invimport/test-kit'
 import { researchSession } from '#test/support/catalogue-lookups.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
-import { formedBatch } from '#test/support/lot-pipeline.ts'
+import { formedBatch, type FormedBatchOptions } from '#test/support/lot-pipeline.ts'
 import { citations, researchOutput, result } from '#test/support/stage-outputs.ts'
 import { observe } from '#test/support/stage-profile.ts'
 import {
@@ -16,10 +17,7 @@ import { inputOf } from '#test/support/stage-sessions.ts'
 
 useSystemClock()
 
-async function researching(
-  t: Parameters<typeof formedBatch>[0],
-  options: Parameters<typeof formedBatch>[1] = {},
-) {
+async function researching(t: TestHooks, options: FormedBatchOptions = {}) {
   const batch = await formedBatch(t, options)
   return { batch, fixture: batch.fixture, ...(await researchSession(batch)) }
 }
