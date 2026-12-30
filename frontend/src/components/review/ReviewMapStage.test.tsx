@@ -451,20 +451,23 @@ describe('ReviewMapStage', () => {
     })
   })
 
-  /** `regioned` with these regions in place of its own, as a later read of the batch. */
+  /**
+   * `regioned` with these regions in place of its own, as a later read of the batch. `changedAt` is
+   * the batch revision that last moved a region, marked it, or marked another the same as it.
+   */
   const read = (
     revision: string,
-    regions: { id: string; name: string; lot: string; sameAs?: string }[],
+    regions: { id: string; name: string; lot: string; sameAs?: string; changedAt?: string }[],
   ) => {
     const [first] = regioned.evidence_observations
     return {
       ...regioned,
       revision,
       lots: [lot('a', 'Packet A'), lot('b', 'Packet B'), lot('c', 'Packet C')],
-      evidence_observations: regions.map(({ id, name, lot: lotId, sameAs }) => ({
+      evidence_observations: regions.map(({ id, name, lot: lotId, sameAs, changedAt = '1' }) => ({
         ...first,
         id,
-        revision: '1',
+        revision: changedAt,
         readings: { markings: [name], text: null },
         lot_id: lotId,
         ...(sameAs ? { same_item_as: sameAs } : {}),
@@ -488,7 +491,7 @@ describe('ReviewMapStage', () => {
     const show = showMap(read('8', [{ id: 'o1', name: 'Bag', lot: 'a' }]), edit)
     await screen.findByRole('combobox', { name: 'Move Bag to' })
     await searchAndPick(user, 'Move Bag to', 'packet b', 'Packet B')
-    show(read('9', [{ id: 'o1', name: 'Bag', lot: 'c' }]))
+    show(read('9', [{ id: 'o1', name: 'Bag', lot: 'c', changedAt: '9' }]))
 
     await user.click(screen.getByRole('button', { name: 'Move Bag' }))
     expect(edit).not.toHaveBeenCalled()
@@ -505,15 +508,32 @@ describe('ReviewMapStage', () => {
     const show = showMap(read('8', regions), edit)
     await screen.findByRole('combobox', { name: 'Move Bag to' })
     await searchAndPick(user, 'Move Bag to', 'packet b', 'Packet B')
-    show(read('9', [regions[0], { ...regions[1], sameAs: 'o1' }]))
+    show(
+      read('9', [
+        { ...regions[0], changedAt: '9' },
+        { ...regions[1], sameAs: 'o1', changedAt: '9' },
+      ]),
+    )
 
     await user.click(screen.getByRole('button', { name: 'Move Bag' }))
     expect(edit).not.toHaveBeenCalled()
   })
 
   it.each([
-    ['the region', [{ id: 'o3', sameAs: 'o1' }]],
-    ['the chosen region', [{ id: 'o3', sameAs: 'o2' }]],
+    [
+      'the region',
+      [
+        { id: 'o3', sameAs: 'o1', changedAt: '9' },
+        { id: 'o1', changedAt: '9' },
+      ],
+    ],
+    [
+      'the chosen region',
+      [
+        { id: 'o3', sameAs: 'o2', changedAt: '9' },
+        { id: 'o2', changedAt: '9' },
+      ],
+    ],
   ])('drops a chosen same item once another client groups %s', async (_which, marks) => {
     const user = userEvent.setup()
     const edit = vi.fn(async () => true)
@@ -543,7 +563,7 @@ describe('ReviewMapStage', () => {
     await screen.findByRole('combobox', { name: 'Move Bag to' })
     await searchAndPick(user, 'Move Bag to', 'packet b', 'Packet B')
     await user.click(screen.getByRole('button', { name: 'Move Bag' }))
-    show(read('9', [{ id: 'o1', name: 'Bag', lot: 'b' }]))
+    show(read('9', [{ id: 'o1', name: 'Bag', lot: 'b', changedAt: '9' }]))
 
     expect(screen.queryByText(/changed after you chose/)).toBeNull()
   })
@@ -575,11 +595,11 @@ describe('ReviewMapStage', () => {
     const show = showMap(start, edit as never)
     await user.click(await screen.findByRole('button', { name: 'New lot from region: Bag' }))
     await screen.findByText(/Lot Bag was made/)
-    show({ ...read('10', [{ id: 'o1', name: 'Bag', lot: 'n' }]), lots })
+    show({ ...read('10', [{ id: 'o1', name: 'Bag', lot: 'n', changedAt: '10' }]), lots })
 
     expect(screen.queryByText(/Lot Bag was made/)).toBeNull()
     // Moved back on purpose, so the old step must not return.
-    show({ ...read('11', [{ id: 'o1', name: 'Bag', lot: 'a' }]), lots })
+    show({ ...read('11', [{ id: 'o1', name: 'Bag', lot: 'a', changedAt: '11' }]), lots })
     expect(screen.queryByText(/Lot Bag was made/)).toBeNull()
   })
 
@@ -609,7 +629,7 @@ describe('ReviewMapStage', () => {
     const show = showMap(read('8', regions), edit)
     await screen.findByRole('combobox', { name: 'Move Bag to' })
     await searchAndPick(user, 'Move Bag to', 'packet b', 'Packet B')
-    show(read('9', [regions[0], { ...regions[1], lot: 'c' }]))
+    show(read('9', [regions[0], { ...regions[1], lot: 'c', changedAt: '9' }]))
 
     await user.click(screen.getByRole('button', { name: 'Move Bag' }))
     expect(edit).toHaveBeenCalledTimes(1)
@@ -625,7 +645,7 @@ describe('ReviewMapStage', () => {
     const show = showMap(read('8', [{ id: 'o1', name: 'Bag', lot: 'a' }]), edit as never)
     await user.click(await screen.findByRole('button', { name: 'New lot from region: Bag' }))
     await screen.findByRole('button', { name: 'Move Bag into lot Bag' })
-    const moved = read('10', [{ id: 'o1', name: 'Bag', lot: 'c' }])
+    const moved = read('10', [{ id: 'o1', name: 'Bag', lot: 'c', changedAt: '10' }])
     show({ ...moved, lots: withLot.lots })
 
     expect(screen.queryByRole('button', { name: 'Move Bag into lot Bag' })).toBeNull()

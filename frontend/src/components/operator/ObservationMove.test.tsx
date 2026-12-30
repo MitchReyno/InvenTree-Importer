@@ -13,7 +13,10 @@ const batch = {
     { id: 'l2', label: 'Green LEDs' },
     { id: 'l3', label: 'Old', retired: true },
   ],
-  evidence_observations: [{ id: 'o1', status: 'active', lot_id: 'l1' }],
+  evidence_observations: [
+    { id: 'o1', status: 'active', lot_id: 'l1', revision: '1' },
+    { id: 'o2', status: 'active', lot_id: 'l1', revision: '1' },
+  ],
 } as unknown as CaptureSnapshotDto
 
 it('moves an observation to another live lot or out of any lot', async () => {
@@ -65,8 +68,9 @@ it('drops the chosen lot once another client marks a region the same item, and s
 
   const { rerender } = render(move(batch))
   await searchAndPick(user, 'Move Reel to', 'green', 'Green LEDs')
-  const marked = { id: 'o2', status: 'active', lot_id: 'l1', same_item_as: 'o1' }
-  const observations = [...batch.evidence_observations, marked]
+  // Marking raises the revision of both regions.
+  const [reel, other] = batch.evidence_observations.map((item) => ({ ...item, revision: '2' }))
+  const observations = [reel, { ...other, same_item_as: 'o1' }]
   rerender(move({ ...batch, evidence_observations: observations } as CaptureSnapshotDto))
 
   expect(screen.getByRole('button', { name: 'Move' })).toBeDisabled()
