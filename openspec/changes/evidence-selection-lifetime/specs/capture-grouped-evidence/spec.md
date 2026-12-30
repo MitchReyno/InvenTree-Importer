@@ -24,7 +24,7 @@ A selection of files SHALL hold only files in the batch, and SHALL be sent at th
 
 ### Requirement: Undo of a move never overwrites a later change
 
-After a saved move of files that came from one place, a toast SHALL offer Undo. Undo SHALL be refused, moving nothing, when the batch's media has been edited or added to since the move. The page SHALL then say so and keep the files selected. If the files are already back, Undo SHALL do nothing. Undo of a move SHALL NOT be offered while files are selected.
+After a saved move of files that came from one place, a toast SHALL offer Undo. Undo SHALL be refused, moving nothing, when the batch's media has been edited or added to since the move. The page SHALL then say so and keep those of the files still in the batch selected. If the files are already back, Undo SHALL do nothing. Undo of a move SHALL NOT be offered while files are selected.
 
 #### Scenario: The file was moved again elsewhere
 

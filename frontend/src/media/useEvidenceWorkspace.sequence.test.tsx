@@ -15,6 +15,8 @@ const GROUPS = [8, 9].map((n) => `80000000-0000-4000-8000-00000000000${n}`)
 // The first four are in the batch at the start; uploads add the others.
 const FILES = [1, 2, 3, 4, 5, 6].map((n) => `60000000-0000-4000-8000-00000000000${n}`)
 const STARTING = 4
+// A batch's media starts at 1 (`media_batch` in `schema.ts`), and each upload and new group adds one.
+const STARTED_AT = 1n + BigInt(STARTING + GROUPS.length)
 
 type Change = MediaEditDto['change']
 type Loss = 'none' | 'answer' | 'request'
@@ -47,7 +49,7 @@ interface Request {
 
 /** The media routes, as `intake-server/src/media` runs them. */
 function mediaServer() {
-  let revision = 4n
+  let revision = STARTED_AT
   const files = new Map<string, string | null>(FILES.slice(0, STARTING).map((id) => [id, null]))
   const removed = new Map<string, bigint>()
   const requests = new Map<string, Request>()
@@ -151,12 +153,18 @@ function mediaServer() {
           }
           throw new IntakeRequestError(412, 'revision_conflict')
         }
-        // A move or remove needs every file present (`requirePresentEvidence` in `edit.service.ts`).
         const ids = 'evidence_ids' in input.change ? input.change.evidence_ids : []
 
-        if (ids.some((id) => !files.has(id) || removed.has(id))) {
-          problems.push(`sent for a file the batch does not have: ${body}`)
+        // An unknown file is refused first (`requireEvidence` in `edit.service.ts`), then a removed
+        // one (`requirePresentEvidence` and `removeEvidence` in `removal/`).
+        if (ids.some((id) => !files.has(id))) {
+          problems.push(`sent for an unknown file: ${body}`)
           throw new IntakeRequestError(404, 'not_found')
+        }
+
+        if (ids.some((id) => removed.has(id))) {
+          problems.push(`sent for a removed file: ${body}`)
+          throw new IntakeRequestError(409, 'media_evidence_removed')
         }
 
         if (changed) {
@@ -315,16 +323,16 @@ test('a selection or Undo acts only on the batch as the operator last saw it', a
       () => useEvidenceWorkspace(batchId, server.client, false, () => undefined),
       { wrapper },
     )
-    await waitFor(() => expect(result.current.snapshot?.revision).toBe('4'))
+    await waitFor(() => expect(result.current.snapshot?.revision).toBe(`${STARTED_AT}`))
 
     const now = () => result.current
 
     // The operator's account: what they picked and still see, the revision they saw it on, and
     // which choice it is.
     let picked: string[] = []
-    let seen = 4n
+    let seen = STARTED_AT
     let choice = 0
-    let shownAt = 4n
+    let shownAt = STARTED_AT
     let undo: { ids: string[]; from: string | null; revision: string; made: bigint } | null = null
     const moves = new Map<string, { choice: number; from: (string | null)[]; revision: string }>()
     let sending: { choice: number; from: (string | null)[]; revision: string } | null = null

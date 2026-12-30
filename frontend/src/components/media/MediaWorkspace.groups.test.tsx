@@ -1100,6 +1100,39 @@ test('Undo is sent at the revision its move made, so it is refused after a later
   expect(screen.getByRole('region', { name: /Packet B · 1/ })).toBeVisible()
 })
 
+test('a refused Undo of a file deleted since points at no selection', async () => {
+  const user = userEvent.setup()
+  const client = mediaClient()
+  const deleted: MediaSnapshotDto = {
+    ...initial,
+    revision: '3',
+    evidence: initial.evidence.filter((item) => item.id !== front),
+    removed: [
+      {
+        id: front,
+        label: 'Front label',
+        preview_id: null,
+        removed_revision: '3',
+        removed_at: '2026-11-04T00:00:00Z',
+        position: initial.evidence.findIndex((item) => item.id === front),
+      },
+    ],
+  }
+  vi.mocked(client.edit).mockImplementationOnce(async () => {
+    vi.mocked(client.snapshot).mockResolvedValue(deleted)
+    return frontInB('2')
+  })
+  vi.mocked(client.edit).mockRejectedValueOnce(new IntakeRequestError(412, 'revision_conflict'))
+  renderMoves(client)
+  await moveFrontToB(user)
+  await user.click(await screen.findByRole('button', { name: 'Undo' }))
+
+  expect(
+    await screen.findByText('Files in this batch changed after the move, so it wasn’t undone.'),
+  ).toBeVisible()
+  expect(screen.queryByText(/Reload membership/)).toBeNull()
+})
+
 test('an Undo whose answer was lost says why when its retry is refused', async () => {
   const user = userEvent.setup()
   const client = mediaClient()

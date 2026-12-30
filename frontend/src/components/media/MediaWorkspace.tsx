@@ -102,8 +102,13 @@ const EVIDENCE_CHANGED =
 const SELECTION_CHANGED =
   'The saved evidence changed after you selected these files. Close this and choose “Reload membership for a new move”.'
 
-const UNDO_REFUSED =
-  'Files in this batch changed after the move, so it wasn’t undone. The moved files are still selected. To move them back, choose “Reload membership for a new move” first.'
+/** `selected`: the moved files are still in the batch, and so still selected. */
+function undoRefused(selected: boolean) {
+  const reason = 'Files in this batch changed after the move, so it wasn’t undone.'
+  return selected
+    ? `${reason} The moved files are still selected. To move them back, choose “Reload membership for a new move” first.`
+    : reason
+}
 
 /**
  * Marks a region that script is about to focus, so it shows the focus ring even when the action
@@ -271,8 +276,6 @@ export function MediaWorkspace({
   // A confirmed move is undoable when its files all came from one group; a delete always is. The
   // toast is forgotten once nothing is retained: confirmed or refused on retry, or discarded.
   const unconfirmedChange = useRef<UnconfirmedToast | null>(null)
-  // The retained request is an Undo of a move, whose refusal has its own message.
-  const unconfirmedUndo = useRef(false)
   const bulkRefusalId = useId()
 
   // Present and deleted files are numbered together, so a delete or restore renames nothing.
@@ -436,24 +439,11 @@ export function MediaWorkspace({
     return saved
   }
 
-  /** Says why Undo of a move was refused, in place of the general message about a conflict. */
-  function explainRefusedUndo() {
-    if (command.failureNow()?.code === 'revision_conflict') {
-      state.discard()
-      state.setError(UNDO_REFUSED)
-    }
-  }
-
   async function undoFromToast(undo: ToastUndo) {
     setToast(null)
     if (undo.kind === 'move') {
       // TODO(#1689): an unrelated media edit since the move refuses Undo too.
-      const outcome = await state.move(undo.ids, undo.groupId, undo.revision)
-      if (command.hasPendingIntent()) {
-        unconfirmedUndo.current = true
-      } else if (outcome === 'unconfirmed') {
-        explainRefusedUndo()
-      }
+      await state.move(undo.ids, undo.groupId, undo.revision, { onConflict: undoRefused })
       return
     }
     const saved = await restore(undo.ids)
@@ -520,10 +510,6 @@ export function MediaWorkspace({
             }
             if (!command.hasPendingIntent()) {
               unconfirmedChange.current = null
-              if (unconfirmedUndo.current && !saved) {
-                explainRefusedUndo()
-              }
-              unconfirmedUndo.current = false
             }
           })
         }}
@@ -534,7 +520,6 @@ export function MediaWorkspace({
         disabled={command.busy}
         onClick={() => {
           unconfirmedChange.current = null
-          unconfirmedUndo.current = false
           state.discard()
         }}
       >

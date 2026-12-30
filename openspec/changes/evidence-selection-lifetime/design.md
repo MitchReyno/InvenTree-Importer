@@ -39,7 +39,7 @@ Trade-off: if the operator changes the selection while a reload runs, the reload
 
 ### DL-4. Undo is sent at the revision its move made
 
-The toast keeps `revisionAfter` of the revision the move was sent at. Any change since to the batch's media, someone else's or the operator's own, makes the server refuse Undo as a conflict. The page says so without naming who made it, and the files stay selected, as they do after any refused move, so the operator can reload and move them.
+The toast keeps `revisionAfter` of the revision the move was sent at. Any change since to the batch's media, someone else's or the operator's own, makes the server refuse Undo as a conflict. The page says so without naming who made it, and those still in the batch stay selected, as they do after any refused move, so the operator can reload and move them.
 
 Rejected: sending Undo at the revision on screen if the files are still where the move put them. It survives an unrelated change, but it overwrites someone who moved a file away and back on purpose.
 
@@ -55,17 +55,17 @@ Undo of a move isn't offered while files are selected, because it would replace 
 
 Nothing is persisted. The state lives while the workspace is open.
 
-| Field                 | Meaning                                             | Set by                  | Cleared by               | Read by                              | Invariant                                 |
-| --------------------- | --------------------------------------------------- | ----------------------- | ------------------------ | ------------------------------------ | ----------------------------------------- |
-| `selection`           | the files selected, their revision and their choice | `hold`                  | `hold` with no file left | every selection command, `reconcile` | every file is in the accepted snapshot    |
-| `retained`            | the request awaiting an answer                      | `send`                  | its answer, or Discard   | `confirmed`                          | it matches the retained command's payload |
-| toast `undo.revision` | the revision the move made                          | the move's confirmation | the toast closing        | Undo                                 | no later change is included               |
+| Field                 | Meaning                                                          | Set by                  | Cleared by               | Read by                              | Invariant                                 |
+| --------------------- | ---------------------------------------------------------------- | ----------------------- | ------------------------ | ------------------------------------ | ----------------------------------------- |
+| `selection`           | the files selected, their revision and their choice              | `hold`                  | `hold` with no file left | every selection command, `reconcile` | every file is in the accepted snapshot    |
+| `retained`            | the request awaiting an answer, and its own words for a conflict | `send`                  | its answer, or Discard   | `confirmed`                          | it matches the retained command's payload |
+| toast `undo.revision` | the revision the move made                                       | the move's confirmation | the toast closing        | Undo                                 | no later change is included               |
 
 A lost answer keeps the request, and an exact retry settles the selection as the first answer would have.
 
 ## Verification strategy
 
-- `useEvidenceWorkspace.sequence.test.tsx`: random sequences from a fixed seed against a simulated server. Events are select, delete, move, drag, Undo, upload, read, reload, retry, discard and changes elsewhere, with lost requests and answers. A second event can land before the server handles a request, before its answer arrives, before a read and before the read's answer. The test keeps its own account of what the operator saw. It checks that no command lands over another change, that none is refused when nothing changed, and that a retry repeats its request.
+- `useEvidenceWorkspace.sequence.test.tsx`: random sequences, whose seed a failure prints, against a simulated server. Events are select, delete, move, drag, Undo, upload, read, reload, retry, discard and changes elsewhere, with lost requests and answers. A second event can land before the server handles a request, before its answer arrives, before a read and before the read's answer. The test keeps its own account of what the operator saw. It checks that no command lands over another change, that none is refused when nothing changed, and that a retry repeats its request.
 - `useEvidenceWorkspace.test.tsx`: one regression for each case above.
 - `MediaWorkspace.groups.test.tsx`: the toast's Undo sends the move's revision, and waits while files are selected.
 

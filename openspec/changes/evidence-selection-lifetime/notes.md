@@ -4,33 +4,43 @@ PR-A carries the selection rule and Undo. PR-Z archives the change.
 
 ## Changes to the plan
 
-- **2026-12-30T20:05+11:00, task 1:** a move first carried the choice it moved, so that its confirmation could tell another selection apart. With that check removed the sequence test still passed, because the page is frozen while a move is sent or unconfirmed. The check is gone and DL-2 says why.
+- **2026-12-30T19:45+11:00, task 1:** a move first carried the choice it moved, so that its confirmation could tell another selection apart. With that check removed the sequence test still passed, because the page is frozen while a move is sent or unconfirmed. The check is gone and DL-2 says why.
 
 ## Unexpected challenges
 
-- **2026-12-30T20:05+11:00, task 1:** the first generator missed two broken rules put in on purpose. It had no drag of an unselected file, and rarely put a change elsewhere and a new selection inside one reload. Both are now events, and up to two can land in one gap.
+- **2026-12-30T19:45+11:00, task 1:** the first generator missed two broken rules put in on purpose. It had no drag of an unselected file, and rarely put a change elsewhere and a new selection inside one reload. Both are now events, and up to two can land in one gap.
 
 ## Decisions made during implementation
 
-- **2026-12-30T20:55+11:00, task 1:** the coordinating agent asked whether Undo could be refused only when a moved file or its old group had changed. That needs a new contract field, so the strict rule ships and the narrower one is #1689. A refused Undo now says why in its own words, also when the refusal comes from a retry.
+- **2026-12-30T20:10+11:00, task 1:** the coordinating agent asked whether Undo could be refused only when a moved file or its old group had changed. That needs a new contract field, so the strict rule ships and the narrower one is #1689. A refused Undo now says why in its own words, also when the refusal comes from a retry.
 
 ## Reviews
 
-- **2026-12-30T20:10+11:00, before review round 1, impact and adversarial pass:**
+- **2026-12-30T20:12+11:00, before review round 1, impact and adversarial pass:**
   - **Writers and readers** of the selection (search: `git grep -n "selection.current\|selectedRevision\|revisionFor\|state.select" frontend/src`): `hold` is the only writer. The readers are Delete N files, the move controls, drag, the upload queue's move into a group, and Undo.
   - **Order:** the selection is settled before the read after a command, not after it. `retry` now returns after the same steps as a first send.
   - **Broken on purpose**, each rule in turn, four runs of 100 sequences each: a reload that counts for any selection, no pruning, always or never moving on, and a move that never clears are caught every time. Moving on to the answer's revision is caught three times in four. A drag at the old selection's revision, and showing an older snapshot, are caught one time in four, so each also has its own test.
   - **Tried:** Undo after the file was moved elsewhere, after the operator's own later change, and with other files selected. The second is refused too, which the design accepts.
   - Two fixtures answered a restore with an older revision than the delete before it. They now give the next one.
 
-- **2026-12-30T20:45+11:00, review round 1 (`c8b5fee3c`):** nothing met the bar. Three smaller findings are answered.
+- **2026-12-30T20:23+11:00, review round 1 (`c8b5fee3c`):** nothing met the bar. Three smaller findings are answered.
   - Pre-existing, from #206: Undo sends nothing when someone has already moved the files back. That is what Undo is for, so the requirement now says it.
   - Introduced: the simulated server moved files it no longer had, and a retry whose first send was lost could have changed its key unseen. Both are now checked.
 
-- **2026-12-30T21:00+11:00, before review round 2, impact and adversarial pass:**
+- **2026-12-30T20:23+11:00, before review round 2, impact and adversarial pass:**
   - **Readers** of a refusal (search: `git grep -n "failureNow\|UNDO_REFUSED\|unconfirmedUndo" frontend/src/components/media`): the toast's Undo, and the retry and discard buttons, which each clear the mark. Only a revision conflict gets the new message; any other refusal keeps its own.
   - **Tried:** Undo refused at once, and lost and then refused on retry; both have a test. Followed in the code: lost and then saved, and lost and then discarded before another command is refused. Neither shows the message.
   - A run of 1,000 sequences found that the test, unlike the app, moved an upload someone had already placed. The test now matches `MediaWorkspace.tsx`.
+
+- **2026-12-30T20:35+11:00, review round 2 (`52fa4f20d`), all Introduced:** nothing met the bar. Four smaller findings are fixed.
+  - Two had one cause: the message for a refused Undo, and a reload's clearing of messages, could land on another request. The words for a conflict now travel with the request they belong to, in `retained`, and a reload clears messages when it starts. `MediaWorkspace.tsx` no longer keeps a mark of its own.
+  - The message told the operator to reload a selection that was empty when the file had been deleted.
+  - The simulated server started at a revision the real one can't have, and refused a removed file with the wrong code. Round 1 had found faults of the same kind, so every behaviour of it was then compared with the server.
+
+- **2026-12-30T20:35+11:00, before review round 3, impact and adversarial pass:**
+  - **Simulated server**, each against its source in `intake-server/src/media`: the first revision (`schema.ts`), one more for each edit and upload (`edit.service.ts`, `media.service.ts`), the revision check before any other (`batches.service.ts`), unknown and then removed files refused (`edit.service.ts`, `removal/`), restore only of a removed file and back into its group, what a snapshot lists (`projection.ts`), and what a replay returns (`db/answered-by-read.ts`). Groups are never retired in it, so a restore to a retired group isn't covered.
+  - **What else a finished command or read writes** (search: `git grep -n "setError(\|setToast(" frontend/src/media frontend/src/components/media/MediaWorkspace.tsx`): a failed read after a save still replaces an earlier message, which is right, since it is newer.
+  - **Tried** in the running app with two pages: move a file, add a group in the other page, then Undo. It is refused with its message, and the file stays selected in its new group.
 
 ## Open items
 

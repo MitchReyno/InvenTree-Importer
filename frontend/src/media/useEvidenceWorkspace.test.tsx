@@ -267,3 +267,51 @@ test('moving a file that is not selected is sent at the revision on screen', asy
     change: { evidence_ids: [back] },
   })
 })
+
+test('a command’s own conflict message is never shown for the command after it', async () => {
+  const media = client()
+  const { result } = await mount(media)
+  const answer = heldRead(media)
+  let first: Promise<unknown> = Promise.resolve()
+  await act(async () => {
+    first = result.current.move([front], group, '4', { onConflict: () => 'The first was refused' })
+    await vi.waitFor(() => expect(media.snapshot).toHaveBeenCalledTimes(2))
+  })
+  vi.mocked(media.edit).mockRejectedValueOnce(new Error('lost'))
+  await act(async () => {
+    await result.current.move([back], group)
+  })
+  await act(async () => {
+    answer(snapshot('5'))
+    await first
+  })
+  vi.mocked(media.edit).mockRejectedValueOnce(new IntakeRequestError(412, 'revision_conflict'))
+  await act(async () => {
+    await result.current.retry()
+  })
+
+  expect(result.current.error).toBe('')
+  expect(result.current.command.message).toMatch(/^Another client saved first/)
+})
+
+test('a reload that finishes keeps a message that appeared while it ran', async () => {
+  const media = client()
+  const { result } = await mount(media)
+  act(() => result.current.select([front]))
+  const answer = heldRead(media)
+  let reloaded: Promise<unknown> = Promise.resolve()
+  await act(async () => {
+    reloaded = result.current.reconcile()
+    await vi.waitFor(() => expect(media.snapshot).toHaveBeenCalledTimes(2))
+  })
+  vi.mocked(media.edit).mockRejectedValueOnce(new IntakeRequestError(412, 'revision_conflict'))
+  await act(async () => {
+    await result.current.move([back], group, '3', { onConflict: () => 'It was refused' })
+  })
+  await act(async () => {
+    answer(snapshot('5'))
+    await reloaded
+  })
+
+  expect(result.current.error).toBe('It was refused')
+})

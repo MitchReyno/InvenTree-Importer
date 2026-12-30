@@ -11,9 +11,17 @@ import { useRetainedCommand } from '#/operator/useRetainedCommand'
 import type { MediaClient } from './types'
 import { useServerScope, useRetainedPollInterval } from '#/context'
 
-/** `readConfirmed`: the caller has just completed a fresh read in the same handler. */
 interface MediaCommandOptions {
+  /** The caller has just completed a fresh read in the same handler. */
   readConfirmed?: boolean
+  /** What to say if this request is refused as a conflict, given whether files are still selected. */
+  onConflict?: (selected: boolean) => string
+}
+
+/** A request awaiting its answer. What it does when answered goes with it, so no other can. */
+interface SentEdit {
+  input: MediaEditDto
+  onConflict: MediaCommandOptions['onConflict']
 }
 
 /**
@@ -89,7 +97,7 @@ export function useEvidenceWorkspace(
   const selection = useRef<Selection | null>(null)
   const [selected, setSelected] = useState<string[]>([])
   // Behind the retained intent, so its exact retry settles the selection as the first send would.
-  const retained = useRef<MediaEditDto | null>(null)
+  const retained = useRef<SentEdit | null>(null)
   const command = useRetainedCommand((input: MediaEditDto, requestKey: string) =>
     client.edit(batchId, input, requestKey),
   )
@@ -164,17 +172,22 @@ export function useEvidenceWorkspace(
     })
   }
 
-  async function confirmed(value: MediaSnapshotDto | null, input: MediaEditDto | null) {
+  async function confirmed(value: MediaSnapshotDto | null, sent: SentEdit | null) {
     drafts.forSource('command')(command.hasPendingIntent())
     if (!command.hasPendingIntent()) {
       retained.current = null
     }
     if (!value) {
+      if (sent?.onConflict && command.failureNow()?.code === 'revision_conflict') {
+        // Said here in place of the command's general message.
+        command.discard()
+        setError(sent.onConflict(selection.current !== null))
+      }
       return false
     }
     accept(value)
-    if (input) {
-      settleSelection(input)
+    if (sent) {
+      settleSelection(sent.input)
     }
     const close = onRetainedConfirmed.current
     onRetainedConfirmed.current = null
@@ -198,7 +211,7 @@ export function useEvidenceWorkspace(
     change: MediaChange,
     revision = snapshot?.revision,
     onConfirmed?: () => void,
-    { readConfirmed = false }: MediaCommandOptions = {},
+    { readConfirmed = false, onConflict }: MediaCommandOptions = {},
   ): Promise<MediaCommandOutcome> {
     const readUnavailable = unavailable && !readConfirmed
     if (disabled || readUnavailable || command.busy || command.hasPendingIntent() || !revision) {
@@ -214,8 +227,9 @@ export function useEvidenceWorkspace(
     setError('')
     drafts.forSource('command')(true)
     onRetainedConfirmed.current = onConfirmed ?? null
-    retained.current = input
-    const saved = await confirmed(await command.submit(input), input)
+    const sent = { input, onConflict }
+    retained.current = sent
+    const saved = await confirmed(await command.submit(input), sent)
     if (saved) {
       return 'saved'
     }
@@ -272,6 +286,8 @@ export function useEvidenceWorkspace(
       return
     }
     const reloading = selection.current?.choice
+    // Cleared now, so a message that appears while it runs stays.
+    setError('')
     try {
       accept(await fresh())
       const held = selection.current
@@ -279,7 +295,6 @@ export function useEvidenceWorkspace(
       if (held && held.choice === reloading && accepted.current) {
         hold({ ...held, revision: accepted.current.revision })
       }
-      setError('')
     } catch {
       setError('Could not reload current membership. Selection and revision are preserved.')
     }
@@ -326,8 +341,8 @@ export function useEvidenceWorkspace(
     refresh,
     accept,
     retry: async () => {
-      const input = retained.current
-      return confirmed(await command.retry(), input)
+      const sent = retained.current
+      return confirmed(await command.retry(), sent)
     },
     discard: () => {
       if (!command.busy) {
