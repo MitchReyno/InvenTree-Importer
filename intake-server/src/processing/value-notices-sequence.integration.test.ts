@@ -46,7 +46,6 @@ import { grantMedia } from '#/media/grants.ts'
 import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
 import { notifyRevisionOnce } from '#/processing/currentness.service.ts'
 import { applyPendingIdentityWork } from '#/processing/match/identity-work.service.ts'
-import { recordsReader } from '#/records/reader.service.ts'
 import type { ManualConfig } from '#/review/authority.service.ts'
 import { checkedSelection } from '#/review/selection.service.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
@@ -60,6 +59,7 @@ import { running, inputOf } from '#test/support/stage-sessions.ts'
 import { ageNotices, overrideItems } from '#test/support/value-notices.ts'
 import { ValueRecord, type StoredOutput } from '#test/support/value-record.ts'
 import { snapshotOf } from '#test/support/batch-routes.ts'
+import { recordsWithProcessing } from '#test/support/records-read.ts'
 
 useSystemClock()
 
@@ -1299,12 +1299,7 @@ async function run(
         return written(status, step.lot)
       }
       case 'confirm': {
-        const { records } = await recordsReader(
-          fixture.api.pool,
-          fixture.config,
-          fixture.config,
-          false,
-        ).withProcessing(batchId)
+        const { records } = await recordsWithProcessing(fixture.api.pool, fixture.config, batchId)
         const record = records.records.find(
           (item) => item.key === `stock_item:${lotOf(fresh, step.lot).id}`,
         )

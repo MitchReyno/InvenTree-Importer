@@ -13,6 +13,7 @@ import {
   type RestructureResultDto,
 } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
+import { readTransaction } from '#/db/read-transaction.ts'
 import { idempotent, type CommandScope } from '#/db/authority.ts'
 import {
   lockCaptureForOperatorCommand,
@@ -50,10 +51,6 @@ function commandScope(
     resourceKey: `${config.targetId}:${config.targetContextId}:${batchId}`,
     key,
   }
-}
-
-async function readOnly(client: PoolClient) {
-  await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
 }
 
 /** Preparation → whether its exact selection bytes match the given facts. */
@@ -242,10 +239,7 @@ export function operatorReviewService(pool: Pool, config: ManualConfig) {
 
   return {
     read(batchId: string): Promise<OperatorReviewDto> {
-      return transaction(pool, async (client) => {
-        await readOnly(client)
-        return operatorReview(client, config, batchId)
-      })
+      return readTransaction(pool, (client) => operatorReview(client, config, batchId))
     },
 
     dismiss(batchId: string, key: string, input: IssueDispositionDto) {

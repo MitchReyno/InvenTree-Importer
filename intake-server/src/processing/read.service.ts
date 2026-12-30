@@ -6,6 +6,7 @@ import {
   type CaptureSnapshotDto,
   type CategoryCheckDto,
   type ProcessingJobDto,
+  type SessionContinuationDto,
   type StartFreshEligibilityDto,
   type ProcessingQuestionDto,
   type ProcessingQuestionV2Dto,
@@ -288,9 +289,14 @@ export async function processingSnapshot(
   /**
    * The batch's own read says whether Start fresh would be accepted; summaries skip it. Without
    * `sessions`, no session table is read: jobs carry no session state, status line or questions
-   * (whose answers come from the session inbox).
+   * (whose answers come from the session inbox). Without `continuations`, no job says how its
+   * session goes on, which runs the runner's checks for each session.
    */
-  { startFresh = false, sessions = true }: { startFresh?: boolean; sessions?: boolean } = {},
+  {
+    startFresh = false,
+    sessions = true,
+    continuations: withContinuations = true,
+  }: { startFresh?: boolean; sessions?: boolean; continuations?: boolean } = {},
 ): Promise<ProcessingSnapshotDto> {
   const retainedJobs = await selectedJobs(client, capture.id)
   const waiting = await unclaimedJobs(client, capture.id)
@@ -328,15 +334,17 @@ export async function processingSnapshot(
       })
     : new Map<string, StartFreshEligibilityDto>()
 
-  const continuations = await readContinuations(
-    client,
-    config,
-    retainedJobs
-      .filter((job) => sessionStates.get(job.attemptId))
-      .map((job) => ({ attemptId: job.attemptId, jobId: job.id })),
-    eligibility,
-    holds,
-  )
+  const continuations = withContinuations
+    ? await readContinuations(
+        client,
+        config,
+        retainedJobs
+          .filter((job) => sessionStates.get(job.attemptId))
+          .map((job) => ({ attemptId: job.attemptId, jobId: job.id })),
+        eligibility,
+        holds,
+      )
+    : new Map<string, SessionContinuationDto>()
 
   const groupedProposals = await proposalsByJob(
     client,

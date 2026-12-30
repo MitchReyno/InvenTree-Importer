@@ -1,41 +1,40 @@
 import type { Pool } from 'pg'
 import type { BatchAttentionDto } from '@invimport/contracts'
-import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
+import { readTransaction } from '#/db/read-transaction.ts'
+import { operatorReview } from '#/operator-review/projection.service.ts'
 import type { recordsReader } from '#/records/reader.service.ts'
-import { manualService } from '#/review/manual.service.ts'
+import { manualWorkspace } from '#/review/manual.service.ts'
 import type { ManualConfig } from '#/review/authority.service.ts'
 import { projectAttention } from './projection.ts'
 
 /**
- * Reads the same processing, review, manual and records projections the batch screens use. Each is its
- * own snapshot; the client refetches when the batch revision moves, so a mixed read is brief.
+ * Reads the same processing, review, manual and records projections the batch screens use, in one
+ * snapshot on one connection: a page rereads this after each live change, so it must leave the
+ * pool's other connections to commands. What the projections share is asked once.
  */
 export function attentionReader(
   pool: Pool,
   manualConfig: ManualConfig,
   readRecords: ReturnType<typeof recordsReader>['withProcessing'],
 ) {
-  const review = operatorReviewService(pool, manualConfig)
-  const manual = manualService(pool, manualConfig, undefined, undefined)
+  return (batchId: string): Promise<BatchAttentionDto> =>
+    readTransaction(pool, async (client) => {
+      const review = await operatorReview(client, manualConfig, batchId)
+      const manual = await manualWorkspace(client, manualConfig, batchId)
+      const { records, processing, fieldQuestions, flags, match, matchWork, stageWork } =
+        await readRecords(client, batchId)
 
-  return async (batchId: string): Promise<BatchAttentionDto> => {
-    const [
-      operatorReview,
-      workspace,
-      { records, processing, fieldQuestions, flags, match, matchWork, stageWork },
-    ] = await Promise.all([review.read(batchId), manual.workspace(batchId), readRecords(batchId)])
-
-    return projectAttention({
-      batchId,
-      processing,
-      fieldQuestions,
-      flags,
-      review: operatorReview,
-      manual: workspace,
-      records,
-      match,
-      ...(matchWork ? { matchWork } : {}),
-      ...(stageWork ? { stageWork } : {}),
+      return projectAttention({
+        batchId,
+        processing,
+        fieldQuestions,
+        flags,
+        review,
+        manual,
+        records,
+        match,
+        ...(matchWork ? { matchWork } : {}),
+        ...(stageWork ? { stageWork } : {}),
+      })
     })
-  }
 }

@@ -20,9 +20,9 @@ import { prepareMediaTransaction } from '#/media/transaction.ts'
 import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
 import { fieldQuestionMemory } from '#/processing/field-question-memory.ts'
 import { waitingBatches } from '#/processing/match/work.service.ts'
-import { recordsReader } from '#/records/reader.service.ts'
 import { processingHeaderWork } from './processing.service.ts'
 import { snapshotOf, edit } from '#test/support/batch-routes.ts'
+import { recordsWithProcessing } from '#test/support/records-read.ts'
 
 useSystemClock()
 
@@ -53,7 +53,9 @@ describe('field questions in the header', () => {
   /** What the batch's own page counts, from the read attention projects it from. */
   async function page(batch: Batch) {
     const { api, config } = batch.fixture
-    const read = await recordsReader(api.pool, config, config, true).withProcessing(batch.batchId)
+    const read = await recordsWithProcessing(api.pool, config, batch.batchId, {
+      mediaEnabled: true,
+    })
     return { asked: read.fieldQuestions.length, steps: read.stageWork!.steps }
   }
 
