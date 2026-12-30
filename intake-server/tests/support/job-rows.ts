@@ -5,8 +5,8 @@ import { sealed } from '#/processing/model.ts'
 import type { seedAuthority } from './database.ts'
 
 /**
- * One queued lot job, and a proposal of it if given, as bare rows: a migration test needs values
- * this build's code no longer writes.
+ * One queued job of a batch with one lot, and a proposal of it if given, as bare rows: a migration
+ * test needs values this build's code no longer writes.
  */
 export async function seedJobRows(
   { pool, identity }: { pool: Pool; identity: Awaited<ReturnType<typeof seedAuthority>> },
@@ -65,7 +65,8 @@ export async function seedJobRows(
     )
     await client.query(
       "INSERT INTO processing_job(id,batch_id,subject_id,stage,current_attempt_id,state) VALUES($1,$2,$3,$4,$5,'queued')",
-      [id.job, id.batch, id.lot, job.stage, id.attempt],
+      // Examine's one job is the batch's.
+      [id.job, id.batch, job.stage === 'examine' ? null : id.lot, job.stage, id.attempt],
     )
     await client.query(
       `INSERT INTO processing_attempt(id,batch_id,job_id,number,input_id,profile_id,command_id,channel_digest,state)

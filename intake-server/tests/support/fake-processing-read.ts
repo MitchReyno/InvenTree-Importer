@@ -217,7 +217,7 @@ export async function fakeProcessingRead({
         reply: () => state.broken.map((id) => ({ root: id, id })),
       },
       {
-        match: 'WITH RECURSIVE moved(id)',
+        match: 'WITH RECURSIVE built(id)',
         reply: () => state.moved.map((id) => ({ id })),
       },
       // `selectEarlierSessionCounts`: each is in its first session

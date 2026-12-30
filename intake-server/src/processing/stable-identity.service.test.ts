@@ -179,7 +179,7 @@ async function world({ started = true, corrected = false } = {}) {
       },
       // `selectProposalsCitingProposals` and `selectProposalsBuiltOn`
       {
-        match: 'unnest($2::uuid[]) AS stale(id)',
+        match: "named.kind='proposal'",
         reply: ([, ids]) =>
           fresh((ids as string[]).flatMap((id) => state.resting[id] ?? [])).map((id) => ({
             id,
@@ -189,7 +189,7 @@ async function world({ started = true, corrected = false } = {}) {
       },
       {
         match: 'WITH RECURSIVE built(id)',
-        reply: ([, ids]) => {
+        reply: ([ids]) => {
           const found = [...(ids as string[])]
           for (const id of found) {
             found.push(...fresh(state.resting[id] ?? []).filter((next) => !found.includes(next)))
@@ -469,8 +469,8 @@ describe('stable-identity.service', () => {
   test('what is built on a proposal is found at any depth', async () => {
     const { client } = await world()
 
-    assert.deepEqual(await builtOn(client, BATCH, [EARLIER]), [EARLIER, FOUND, CROPS])
-    assert.deepEqual(await builtOn(client, BATCH, []), [])
+    assert.deepEqual(await builtOn(client, [EARLIER]), [EARLIER, FOUND, CROPS])
+    assert.deepEqual(await builtOn(client, []), [])
     assert.deepEqual(
       await proposalKinds(client, [EARLIER, FOUND]),
       new Map([
