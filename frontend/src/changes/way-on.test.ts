@@ -112,6 +112,28 @@ describe('the one way on for a step a round never made', () => {
   })
 })
 
+describe('what was for a purchase order', () => {
+  const order = { ...catalogueRun({}).supported_effects![0]!, dependencies: [], inputs: {} }
+  const made = { ...order, kind: 'create_order' as const, certainty: 'confirmed' as const }
+  const stopped = { ...order, certainty: 'none' as const, may_prepare_again: undefined }
+
+  it('can be done there by hand, once InvenTree has the order', () => {
+    const note = { ...stopped, kind: 'order_note' as const, rejected: true as const }
+    expect(wayOn(note, [made, note], true)).toEqual({
+      text: 'Add it to the purchase order in InvenTree instead.',
+    })
+    const complete = {
+      ...stopped,
+      kind: 'complete_order' as const,
+      conflict: 'order_left_as_is' as const,
+    }
+    expect(wayOn(complete, [complete], true)).toEqual({
+      text: 'Complete the order in InvenTree instead.',
+    })
+    expect(wayOn(note, [{ ...made, certainty: 'none' }, note], true)).toBeNull()
+  })
+})
+
 describe('the way on for the batch as it is now', () => {
   const PART = testId('b', 9)
   const [A, B, C] = [1, 2, 3].map((n) => testId('b', n))

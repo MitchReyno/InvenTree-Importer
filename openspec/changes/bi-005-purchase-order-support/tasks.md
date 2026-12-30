@@ -170,17 +170,17 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: A second order, line or item is the worst outcome. The sequence test exists to rule it out.
 
-- [ ] 5.1 RED: add failing tests for each write of D11: confirmed, refused, lost and found, lost and not found, and interrupted. A receive whose key is taken is refused in both of InvenTree's wordings.
+- [x] 5.1 RED: add failing tests for each write of D11: confirmed, refused, lost and found, lost and not found, and interrupted. A receive whose key is taken is refused in both of InvenTree's wordings.
 
-- [ ] 5.2 GREEN: apply the order, its note, lines, issue and completion, and remove `order_apply_unavailable`. A made-up supplier part has more than one prerequisite, so its body finds a manufacturer part by its key and not by their count. A new Part that is virtual isn't received.
+- [x] 5.2 GREEN: apply the order, its note, lines, issue and completion, and remove `order_apply_unavailable`. A made-up supplier part has more than one prerequisite, so its body finds a manufacturer part by its key and not by their count. A new Part that is virtual isn't received.
 
-- [ ] 5.3 GREEN: apply receives and linked stock, and check the order and settings again before the first receive.
+- [x] 5.3 GREEN: apply receives and linked stock, and check the order and settings again before the first receive.
 
-- [ ] 5.4 Add the sequence test of the design's verification strategy, with events between the calls of one round.
+- [x] 5.4 Add the sequence test of the design's verification strategy, with events between the calls of one round.
 
-- [ ] 5.5 Add the outcomes, released claims and provenance for each new kind, and update `effects.md` and `claims.md`.
+- [x] 5.5 Add the outcomes, released claims and provenance for each new kind, and update `effects.md` and `claims.md`.
 
-- [ ] 5.6 Verify the scenarios, with a second round prepared and applied on the order the first one made, and add the new flow to the register.
+- [x] 5.6 Verify the scenarios, with a second round prepared and applied on the order the first one made, and add the new flow to the register.
 
 ## 6. Pages
 
@@ -202,7 +202,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 6.1 RED: add failing page tests for the settings, the preparation, the results and each recovery choice.
 
-- [ ] 6.2 GREEN: build the settings, the text shown once an order is made, and words for each refused save (`order_already_made`, which names the settings, `order_unsettled`, `order_ended`, `order_unreadable`, `order_number_too_long`).
+- [ ] 6.2 GREEN: build the settings, the text shown once an order is made, and words for each refused save (`order_already_made`, which names the settings, `order_unsettled`, `order_ended`, `order_unreadable`, `order_number_too_long`). Add the words PR-E left to these pages, listed in `notes.md`.
 
 - [ ] 6.3 GREEN: show the order in What will change and Added, with This finishes the order.
 

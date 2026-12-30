@@ -84,6 +84,40 @@ describe('what to look for in InvenTree', () => {
     })
   })
 
+  it('names an order, its line and its note by what each was sent with', () => {
+    const order = onPart({
+      operation_key: 'o1',
+      kind: 'create_order',
+      inputs: { supplier: '72', supplier_reference: 'SO-1', description: 'Two bags' },
+    })
+    expect(lostFor(order)).toEqual({
+      noun: 'purchase order',
+      look: 'a purchase order with the supplier’s number “SO-1” described as “Two bags”',
+      listPath: null,
+    })
+    const line = onPart({
+      kind: 'create_order_line',
+      inputs: { order_operation_key: 'o1', part: '5001', quantity: '10' },
+    })
+    expect(lostFor(line)).toMatchObject({
+      look: 'a line of 10 on the purchase order',
+      listPath: null,
+    })
+    const settled = {
+      ...made,
+      supported_effects: [{ ...order, certainty: 'confirmed' as const, remote_pks: ['12'] }],
+    }
+    expect(lostFor(line, settled)).toMatchObject({
+      look: 'a line of 10 on purchase order #12',
+      listPath: 'api/order/po-line/?order=12',
+    })
+    const note = onPart({ kind: 'order_note', inputs: { order: '12', title: 'Order notes' } })
+    expect(lostFor(note)).toMatchObject({
+      look: 'the note “Order notes” on purchase order #12',
+      listPath: 'api/note/?model_type=purchaseorder&model_id=12',
+    })
+  })
+
   it('names a manufacturer part’s file by its own step, on that part', () => {
     const file = (inputs: SupportedEffectResultDto['inputs'], run = made) =>
       lostFor(onPart({ operation_key: 'k1', kind: 'manufacturer_datasheet', inputs }), run)
@@ -137,6 +171,8 @@ describe('the record the operator types', () => {
     [`${INVENTREE}web/stock/location/42/`, 'create_location', '42'],
     [`${INVENTREE}web/purchasing/manufacturer/42`, 'create_manufacturer', '42'],
     [`${INVENTREE}web/purchasing/supplier-part/42`, 'supplier', '42'],
+    [`${INVENTREE}web/purchasing/purchase-order/42/detail`, 'create_order', '42'],
+    [`${INVENTREE}api/order/po-line/42/`, 'create_order_line', '42'],
     [`${INVENTREE}api/attachment/42/`, 'stock_attachment', '42'],
     [`${INVENTREE}api/note/42/`, 'stock_note', '42'],
   ] as const)('reads %s for %s', (typed, kind, pk) => {

@@ -3,6 +3,7 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { effectsRun } from '#test/support/effects-run.ts'
 import type { Instead } from '#test/support/fake-inventory.ts'
 import { newRecordsPlan } from '#test/support/new-records-plan.ts'
+import { orderRun } from '#test/support/order-run.ts'
 
 useSystemClock()
 
@@ -68,6 +69,14 @@ describe('stock-attachment-apply.service', () => {
     assert.strictEqual((await state(keys.newStock)).certainty, 'confirmed')
     assert.lengthOf(uploads(), 0)
     assert.deepInclude(await photo(), { certainty: 'none', dependencyUnconfirmed: true })
+  })
+
+  test('a photo of a received item waits for the receipt alone, since it is linked by it', async () => {
+    const run = await orderRun({ photographed: true })
+    await run.apply()
+
+    assert.deepEqual(await run.ends(run.keys.stock, run.keys.photo), ['confirmed', 'confirmed'])
+    assert.notInclude(run.writes(), 'sendStockLink')
   })
 
   test('nor unless the item still answers for itself', async () => {

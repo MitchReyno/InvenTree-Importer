@@ -17,6 +17,8 @@ import {
 } from './effects-journal.service.ts'
 import { supportedStates, type SupportedState } from './effects-state.service.ts'
 import type { EffectStep } from './effects-step.ts'
+import { findKeyedRecord } from './order-apply.service.ts'
+import { isKeyedCreate } from './order-steps.ts'
 import { readMatchingStock, stockReader } from './matching-stock.service.ts'
 import { insertSupportedConflict } from './supported-assessments.repository.ts'
 import { selectSentCreateIntent } from './supported-journal.repository.ts'
@@ -51,13 +53,20 @@ export async function applyCreateAnswer(
   if (answer === 'name_record') {
     return 'check'
   }
-  const looked =
-    current.kind !== 'create_stock' ||
-    (await lookForStock(deps, context, transport, step, recovery, current))
-  if (looked) {
+  if (await nothingFound(deps, context, transport, step, recovery, current)) {
     await settle(context, recovery, current, neverMade)
   }
   return 'done'
+}
+
+/** Looks once more for what the create may have made. False when a read failed, or found it. */
+async function nothingFound(...lost: Parameters<typeof lookForStock>) {
+  const [deps, context, transport, step, recovery, { kind }] = lost
+  if ('kind' in step && isKeyedCreate(step.kind)) {
+    const work = { deps, context, transport, step, recovery }
+    return (await findKeyedRecord(work, 'before_settling')) === 'absent'
+  }
+  return kind !== 'create_stock' || lookForStock(...lost)
 }
 
 /**

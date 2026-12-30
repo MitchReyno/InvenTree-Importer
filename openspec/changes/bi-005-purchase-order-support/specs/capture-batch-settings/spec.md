@@ -42,7 +42,7 @@ The order number and purchase date SHALL each offer Auto, None and Manual, Auto 
 
 ### Requirement: Settings of an order already made
 
-Once a round has made the order, Batch settings SHALL show its InvenTree number as a link, and its supplier, order number and date as text that can't be edited. **Create a purchase order** SHALL NOT be turned off while the order exists and isn't cancelled, lost or returned, by a read made for that save. Receiving and Lots without a supplier part number SHALL stay editable, for later rounds.
+Once a round has made the order, Batch settings SHALL show its InvenTree number as a link, and its supplier, order number and date as text that can't be edited. **Create a purchase order** SHALL NOT be turned off while the order exists and isn't cancelled, lost or returned, by a read made for that save. An order the operator kept as found, though it differs, SHALL NOT hold any of these. Receiving and Lots without a supplier part number SHALL stay editable, for later rounds.
 
 #### Scenario: Order made
 

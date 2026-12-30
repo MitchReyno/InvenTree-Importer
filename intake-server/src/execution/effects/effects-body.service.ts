@@ -16,6 +16,9 @@ import { catalogueCreateBody, plannedPartSpec, resolvedInput, usablePks } from '
 import { isCatalogueCreateKind, planDrafts } from './catalogue-plan.ts'
 import type { EffectStep } from './effects-step.ts'
 import { isCompanyPartKind } from './existing-part-changes.ts'
+import { linkedStockBody, orderCreateBody, receivedStockBody } from './order-bodies.ts'
+import { isReceivedLot, orderLotOf } from './order-steps.ts'
+import { isOrderStepKind } from './purchase-order-plan.ts'
 
 export type SupportedCreateBody = Record<string, string | string[] | null | boolean>
 
@@ -60,10 +63,20 @@ export async function supportedCreateBody(
     if (location === undefined) {
       return null
     }
-    return stockCreateBody(pool, runId, plan, step.part, step.partOperationKey, {
+    const body = await stockCreateBody(pool, runId, plan, step.part, step.partOperationKey, {
       ...step,
       location,
     })
+    if (!body || !orderLotOf(plan, step.operationKey)) {
+      return body
+    }
+    const made = usablePks(await supportedStates(pool, runId, plan))
+    return isReceivedLot(plan, step.operationKey)
+      ? receivedStockBody(plan, step, body, made)
+      : linkedStockBody(plan, step, body, made)
+  }
+  if (isOrderStepKind(step.kind)) {
+    return orderCreateBody(plan, step, usablePks(await supportedStates(pool, runId, plan)))
   }
   if (step.kind === 'create_location') {
     const binding = plan.locations!.find((item) => item.draftId === step.partSubjectId)!
@@ -121,10 +134,15 @@ export async function supportedCreateBody(
   if (step.kind === 'parameter') {
     return { ...input, model_type: parameterModelType(plan), model_id: part }
   }
-  if (step.kind === 'supplier' && step.dependencies.length > 1) {
+  if (step.kind === 'supplier' && hasOwnManufacturer(step)) {
     return supplierCreateBody(pool, runId, plan, step.partSubjectId, { ...input, part })
   }
   return { ...input, part }
+}
+
+/** Whether a new Part's supplier part is of the manufacturer part made beside it. */
+export function hasOwnManufacturer({ partSubjectId, dependencies }: EffectOperation) {
+  return dependencies.includes(logicalEffectKey(partSubjectId, 'manufacturer'))
 }
 
 /** What a new Part is created with, once every record its spec names has a PK. */

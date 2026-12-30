@@ -28,7 +28,7 @@ export function chain(rounds: MadeRound[], draftId = ORDER_BATCH_DRAFT) {
     state: {
       certainty: outcome === 'made' || outcome === 'gone' ? 'confirmed' : 'unknown',
       createIntentId: INTENT,
-      remotePks: outcome === 'made' || outcome === 'gone' ? [pk] : [],
+      remotePks: ['made', 'gone', 'kept'].includes(outcome) ? [pk] : [],
       recordDeleted: outcome === 'gone',
       verification: null,
       conflict: null,

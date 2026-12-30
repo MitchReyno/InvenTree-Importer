@@ -29,9 +29,12 @@ import {
   withUnmadeNeeds,
   type RuledOutBy,
 } from './state-rules.ts'
+import { orderFactsFor } from './order-facts.service.ts'
+import type { OrderFacts } from './order-recovery.ts'
+import { isKeyedCreate, isOrderAction, isReceivedLot } from './order-steps.ts'
 import { tagsFactsFor } from './tags-facts.service.ts'
 import type { TagsFacts } from './tags-recovery.ts'
-import { writeRefused } from './write-refusals.ts'
+import { barcodeTaken, writeRefused } from './write-refusals.ts'
 import { writeTarget } from './write-target.ts'
 import { classifyScan, conflictOwner, scanSpecification, type ScanOutcome } from './stock-scan.ts'
 
@@ -41,6 +44,8 @@ export interface SupportedState {
   certainty: 'none' | 'unknown' | 'confirmed'
   remotePks: string[]
   createIntentId: string | null
+  /** A read found it done before it was ever sent, so `createIntentId` is that read. */
+  foundDone: boolean
   verification: 'matches' | 'missing_or_changed' | 'unavailable' | null
   /**
    * InvenTree refused the write's values and stored nothing (`writeRefused`), so its certainty is
@@ -58,7 +63,8 @@ export interface SupportedState {
    * that InvenTree said is deleted, with its Part or stock item, and any unknown create, upload or
    * tags update whose own record it said is deleted. Also an unknown effect the operator answered
    * for: it made nothing, or its record is kept as it is. Also stock never sent, because an item may
-   * be the one an earlier run of its lot made.
+   * be the one an earlier run of its lot made. Also a step of an order, or stock on one, that the
+   * order, its line or InvenTree's settings stopped, sent or not.
    */
   conflict: SupportedConflictReason | null
   /** When that conflict was recorded. */
@@ -76,6 +82,8 @@ export interface SupportedState {
   linkFacts: LinkFacts | null
   /** A `/5` tags step's recovery facts; null for every other kind. */
   tagsFacts: TagsFacts | null
+  /** The recovery facts of an order's line, issue, completion or receive; null for every other step. */
+  orderFacts: OrderFacts | null
   /**
    * A link, tags step or stock attachment whose line or link is not confirmed, or was inspected as
    * missing, changed or unreadable, so resuming it sends nothing.
@@ -114,6 +122,7 @@ export async function supportedStates(
   const conflicts = await selectSupportedConflicts(client, runId)
   const linkFacts = await linkFactsFor(client, runId, plan)
   const tagsFacts = await tagsFactsFor(client, runId, plan)
+  const orderFacts = await orderFactsFor(client, runId, plan)
   const scans = isRealServerVersion(plan.version)
     ? await latestScans(client, runId)
     : new Map<string, ScanOutcome>()
@@ -151,12 +160,16 @@ export async function supportedStates(
     const link = operation.kind === 'link_stock_barcode'
     // Every send of a tags step sets the same tags, so its read-back confirms them all too.
     const tags = operation.kind === 'stock_tags'
+    // The order's status, or the lot's own key, answers for every send of these.
+    const received = isReceivedLot(plan, operation.operationKey)
+    const once = received || isOrderAction(operation.kind)
+    const facts = orderFacts.get(operation.operationKey) ?? null
 
     const positiveReceipt = (row: (typeof rows)[number]) =>
       row.remotePks?.length === 1 &&
       receipts.some((receipt) => {
         if (
-          (!link && !tags && receipt.createIntentId !== row.id) ||
+          (!link && !tags && !once && receipt.createIntentId !== row.id) ||
           receipt.remotePk !== row.remotePks?.[0] ||
           receipt.outcome !== 'matches'
         ) {
@@ -179,7 +192,12 @@ export async function supportedStates(
     // found another owner, or no link was ever sent), or when the operator settled it unlinked.
     const settledLink =
       recorded?.reason === 'link_not_attributed' || recorded?.intentKind === 'verify' || !sentLink
-    const conflict = link && !settledLink ? undefined : recorded
+    // InvenTree answered 400 to every send of this line, and then didn't list it.
+    const lineRefused =
+      operation.kind === 'create_order_line' &&
+      recorded?.reason === 'create_not_made' &&
+      facts?.refused === true
+    const conflict = (link && !settledLink) || lineRefused ? undefined : recorded
     // Recorded only once InvenTree said what the effect wrote is gone (`deleted-parent.service.ts`).
     const provenGone =
       conflict?.reason === 'attachment_parent_missing' ||
@@ -188,18 +206,24 @@ export async function supportedStates(
     const answered =
       conflict?.reason === 'create_not_made' || conflict?.reason === 'record_kept_as_found'
     // A tags conflict is recorded only by a read that settles the step, sent or not.
-    const settled = ((link || tags) && conflict !== undefined) || provenGone || answered
+    // Nor does a read stop a step of an order that was sent, unless it proves how that ended.
+    const ofOrder = conflict !== undefined && (once || isKeyedCreate(operation.kind))
+    const settled =
+      ((link || tags) && conflict !== undefined) || provenGone || answered || ofOrder || lineRefused
     const remotePks = [...new Set<string>(rows.flatMap((row) => row.remotePks ?? []))]
+    const sent = rows.filter((row) => row.certainty !== 'none')
+    // An order's status, or a key in use, can show that a refused send had been made already.
+    const mayBeDone = received
+      ? sent.some(barcodeTaken)
+      : isOrderAction(operation.kind) && !facts?.unchangedBy
     const rejected =
-      !conflict &&
-      !rows.some(positiveReceipt) &&
-      writeRefused(
-        operation.kind,
-        rows.filter((row) => row.certainty !== 'none'),
-      )
+      lineRefused ||
+      (!conflict && !rows.some(positiveReceipt) && !mayBeDone && writeRefused(operation.kind, sent))
+    const done = once && rows.some((row) => row.certainty === 'confirmed' || positiveReceipt(row))
     const unresolved =
       !settled &&
       !rejected &&
+      !done &&
       rows.some(
         (row) =>
           row.certainty !== 'none' &&
@@ -231,10 +255,12 @@ export async function supportedStates(
       ...operation,
       certainty,
       remotePks,
-      createIntentId: rows.find((row) => row.certainty !== 'none')?.id ?? null,
+      createIntentId: sent[0]?.id ?? null,
+      foundDone: certainty === 'confirmed' && sent.every((row) => row.kind !== 'create'),
       verification: receipts.at(-1)?.outcome ?? null,
       linkFacts: link ? (linkFacts.get(operation.operationKey) ?? null) : null,
       tagsFacts: tags ? (tagsFacts.get(operation.operationKey) ?? null) : null,
+      orderFacts: facts,
       dependencyUnconfirmed: false,
       recordDeleted: deleted.has(createdRecord({ kind: operation.kind, remotePks })),
       existingRecord: null,
@@ -269,9 +295,15 @@ export async function supportedStates(
   return withUnconfirmedDependencies(plan, ruledOut)
 }
 
-/** A link or tags step settles by its own reads (`stepRecovery`), never by an answer. */
-function takesAnswer({ kind }: SupportedState) {
-  return kind !== 'link_stock_barcode' && kind !== 'stock_tags'
+/**
+ * A link, tags step, issue, completion or lost receive settles by its own reads (`stepRecovery`),
+ * never by an answer.
+ */
+function takesAnswer({ kind, remotePks, orderFacts }: SupportedState) {
+  const lostReceive = kind === 'create_stock' && orderFacts !== null && !remotePks.length
+  return (
+    kind !== 'link_stock_barcode' && kind !== 'stock_tags' && !isOrderAction(kind) && !lostReceive
+  )
 }
 
 type CreateAttempt = Awaited<ReturnType<typeof selectSupportedCreateAttempts>>[number]

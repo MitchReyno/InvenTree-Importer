@@ -1,4 +1,5 @@
 import type { ManualIssueDto } from '@invimport/contracts'
+import { hasEnded, orderDifference } from '#/execution/effects/order-steps.ts'
 import type { OrderPlanStatus } from '#/execution/effects/purchase-order-plan.ts'
 import type { HeldOrder } from '#/inventory/order-reads.ts'
 import { isOrderNumber } from '#/inventory/order-requests.ts'
@@ -9,23 +10,14 @@ import { lineName, listed, orderName, quoted, refusal } from './order-messages.t
 export const NEW_ORDER_ADVICE =
   'To start a new one, turn Create a purchase order off and on in Batch settings. To go on without one, leave it off.'
 
-/** Whether InvenTree already has the batch's order as the batch describes it. */
+/**
+ * Whether InvenTree already has the batch's order as the batch describes it. An order a round made
+ * needs only its supplier: its number and date are the operator's to change.
+ */
 function foundOrderDiffers({ spec, supplierPk }: OrderAsk, order: HeldOrder, byTag: boolean) {
-  if (order.supplier === null || order.supplier !== supplierPk) {
-    return 'supplier'
-  }
-  if (!byTag) {
-    return null
-  }
-  if (order.number !== spec.number) {
-    return 'order number'
-  }
-  return spec.date !== null && order.date !== spec.date ? 'date' : null
+  const described = byTag ? spec : { number: order.number, date: null }
+  return orderDifference(order, { ...described, supplier: supplierPk })
 }
-
-/** Nothing more can go on an order InvenTree shows as one of these. */
-export const hasEnded = ({ status }: Pick<HeldOrder, 'status'>) =>
-  status === 'cancelled' || status === 'lost' || status === 'returned'
 
 /** Why the round can't use the order the batch already has. */
 function heldOrderIssues(ask: OrderAsk, order: HeldOrder, byTag: boolean): ManualIssueDto[] {
