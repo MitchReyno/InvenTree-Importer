@@ -257,7 +257,7 @@ describe('synthetic-turn', () => {
       }
     })
 
-    // TODO(#1692): the server seals no input with neither a note nor a photo.
+    // TODO(#1692): a lot input needs a note with text or retained media.
     test('a lot with no note publishes nothing', async () => {
       const { call, names } = tools()
 
