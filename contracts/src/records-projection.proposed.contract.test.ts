@@ -312,6 +312,49 @@ test('Research’s current values fill an agent-made Part as proposed values, ea
   assert.match(frequency.blocked ?? '', /Confirm all/)
 })
 
+test('each value a new Part has is credited to the current output that gave it, else to a stale one', () => {
+  const held = (name: string, description: string) =>
+    captureWith(
+      [
+        {
+          ...crystal,
+          choice: {
+            mode: 'create',
+            spec: {
+              name,
+              description,
+              category: ref(901, 'category'),
+              parameters: [],
+              manufacturer: null,
+              supplier: null,
+              tags: [],
+            },
+          },
+        },
+      ],
+      [agentLot(crystalLot, crystalPart, 'Crystal tray')],
+    )
+  const said = (text: string) => ({ text, confidence: 'medium', sources: [note] })
+  const given = (name: string, description: string) =>
+    research(crystalLot, { name: said(name), description: said(description) })
+  const from = (capture: CaptureSnapshotDto, proposals: object[]) => {
+    const { fields } = byKey(
+      project({ capture, processing: processing([job(700, crystalLot, 'research', proposals)]) }),
+      `part:${crystalPart}`,
+    )!
+    return ['name', 'description'].map((name) => {
+      const { origin } = fields.find((field) => field.name === name)!
+      return origin.kind === 'step' ? origin.proposal_id : origin.kind
+    })
+  }
+  const stale = proposal(711, given('Old name', 'Old words.'), 'stale')
+  const current = proposal(712, given('New name', 'New words.'))
+
+  assert.deepEqual(from(held('Old name', 'Old words.'), [stale]), [id(711), id(711)])
+  assert.deepEqual(from(held('Old name', 'New words.'), [current, stale]), [id(711), id(712)])
+  assert.deepEqual(from(held('My name', 'My words.'), [current, stale]), ['operator', 'operator'])
+})
+
 test('confirming makes a proposed value the Part’s own, still credited to the step that proposed it', () => {
   const confirmed = captureWith(
     [

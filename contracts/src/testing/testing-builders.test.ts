@@ -429,7 +429,7 @@ test('processingJob builds an unclaimed row with no attempt, and refuses one giv
   ])
   assert.throws(
     () => processingJob({ state: 'unclaimed', attempt_id: TEST_IDS.attempt }),
-    /job .* is unclaimed but carries attempt_id/,
+    /job .* has no attempt but carries attempt_id/,
   )
 })
 
@@ -976,7 +976,7 @@ test('a Processing read refuses an unclaimed job with attempt fields, and a live
   const unclaimed = { ...processingJob(), state: 'unclaimed' as const }
   assert.throws(
     () => processingSnapshot(lots, { jobs: [unclaimed] }),
-    /is unclaimed but carries attempt_id/,
+    /has no attempt but carries attempt_id/,
   )
   const { attempt_id, input_sha256, attempt_number, qualification, ...waiting } = unclaimed
   ;(void attempt_id, void input_sha256, void attempt_number, void qualification)
@@ -1022,7 +1022,7 @@ test('a Processing read refuses an unclaimed job with attempt fields, and a live
   )
   assert.throws(
     () => processingSnapshot(lots, { jobs: [{ ...waiting, session_state: 'running' as const }] }),
-    /is unclaimed but carries session_state/,
+    /has no attempt but carries session_state/,
   )
   // A claimed row names its attempt in full.
   const { input_sha256: _input, ...partial } = processingJob()
@@ -1041,7 +1041,7 @@ test('a Processing read refuses an unclaimed job with attempt fields, and a live
         ...read,
         jobs: read.jobs.map((job) => ({ ...job, state: 'unclaimed' as const })),
       })),
-    /is unclaimed but carries attempt_id/,
+    /has no attempt but carries attempt_id/,
   )
   const archived = nextCapture(lots, { events: 1, batch: 1 }, (read) => ({
     ...read,

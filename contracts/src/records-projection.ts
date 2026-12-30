@@ -240,8 +240,9 @@ function specPk(reference: { pk: string } | { draft_id: string }) {
 }
 
 /**
- * A field shows the step of a proposal it still matches. Retained proposals carry no reliable
- * order, so any match counts rather than only the last one read.
+ * A field shows the step of a proposal it still matches: a current one's, else a stale one's, which
+ * still gave the value. What a proposal advises about the Part comes from the current ones alone
+ * once there are any.
  */
 function originsFor(
   spec: CapturePartSpecDto,
@@ -249,10 +250,10 @@ function originsFor(
   media: MediaKinds,
   capture: CaptureSnapshotDto,
 ) {
-  // A stale or superseded proposal is credited only when no current one exists.
   const current = all.filter((entry) => entry.current)
-  const proposals = current.length ? current : all
-  const each = proposals.map((entry) => originsFromOne(spec, entry, media, capture))
+  const stale = all.filter((entry) => !entry.current)
+  const proposals = current.length ? current : stale
+  const each = [...current, ...stale].map((entry) => originsFromOne(spec, entry, media, capture))
 
   const first = (pick: (origins: ReturnType<typeof originsFromOne>) => Origin) =>
     each.map(pick).find((origin) => origin.kind === 'step') ?? OPERATOR
@@ -562,7 +563,6 @@ function confirmedOrigins(
   return {
     ...origins,
     // Only a stage's proposal can make the name or tags anyone's but the operator's.
-    // TODO(#1680): a name whose proposal went stale reads as the operator's.
     name: () => confirmedOrigin(OPERATOR, of('name')),
     tags: () => confirmedOrigin(OPERATOR, of('tag')),
     description: () => confirmedOrigin(origins.description(), of('description')),
@@ -1570,21 +1570,15 @@ export function projectRecords({
   }
 
   // Catalogue proposals: values the executor cannot create are shown, never written into a spec.
-  // One catalogue per Part: from a current proposal before a stale or superseded one (job state
-  // and the proposal's own currentness), about the Part itself
-  // before one of its lots. Retained proposals carry no order, so ties take the first read.
+  // One catalogue per Part: a current proposal's, about the Part itself before one of its lots, the
+  // newest first. A stale one offers nothing.
   type ProposedCatalogue = { catalogue: Catalogue; check: CategoryCheckDto | undefined }
 
   const catalogueOf = (subjects: string[]) => {
-    const entries = subjects.flatMap((subject, rank) =>
-      (proposals.get(subject) ?? []).map((entry) => ({ entry, rank })),
-    )
-    // Once any current job has proposed about the Part or its lots, a superseded job's catalogue
-    // no longer counts, whatever step proposed.
-    const current = entries.filter(({ entry }) => entry.current)
-    return (current.length ? current : entries)
-      .sort((left, right) => left.rank - right.rank)
-      .map(({ entry }) => ({
+    return subjects
+      .flatMap((subject) => proposals.get(subject) ?? [])
+      .filter((entry) => entry.current)
+      .map((entry) => ({
         catalogue: (entry.proposal.value as { catalogue?: Catalogue }).catalogue,
         check: entry.proposal.category_check,
       }))

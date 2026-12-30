@@ -1104,23 +1104,28 @@ test('no likely match is offered when several companies fit the same rule', () =
   assert.isNull(likely(company(921, '41', 'Yageo'), company(923, '41', 'Yageo', false)))
 })
 
-test('a current proposal wins over a superseded one', () => {
+/** The job once what its proposals rely on was replaced. */
+const gone = (job: ProcessingSnapshotDto['jobs'][number]) => ({
+  ...job,
+  proposals: job.proposals.map((proposal) => ({
+    ...proposal,
+    currentness: { state: 'stale', reason: 'source_superseded' } as const,
+  })),
+})
+
+test('a current proposal wins over a stale one', () => {
   const result = projectRecords({
     settings: DEFAULT_DECISION_SETTINGS,
     capture: withGct,
     processing: {
       jobs: [
-        ...catalogueJob(
-          partB,
-          {
-            manufacturer: {
-              company: proposedNew('Old Co', 'Earlier guess'),
-              mpn: 'R-1',
-              ...sourced,
-            },
+        ...catalogueJob(partB, {
+          manufacturer: {
+            company: proposedNew('Old Co', 'Earlier guess'),
+            mpn: 'R-1',
+            ...sourced,
           },
-          { state: 'superseded' },
-        ).jobs,
+        }).jobs.map(gone),
         {
           ...catalogueJob(partB, {
             manufacturer: { company: proposedNew('GCT', 'Label'), mpn: 'R-2', ...sourced },
@@ -1139,23 +1144,19 @@ test('a current proposal wins over a superseded one', () => {
   )
 })
 
-test('a superseded catalogue no longer counts once a current job has proposed', () => {
+test('a stale catalogue no longer counts, whatever a current proposal leaves out', () => {
   const result = projectRecords({
     settings: DEFAULT_DECISION_SETTINGS,
     capture: withGct,
     processing: {
       jobs: [
-        ...catalogueJob(
-          partB,
-          {
-            manufacturer: {
-              company: proposedNew('Old Co', 'Earlier guess'),
-              mpn: 'R-1',
-              ...sourced,
-            },
+        ...catalogueJob(partB, {
+          manufacturer: {
+            company: proposedNew('Old Co', 'Earlier guess'),
+            mpn: 'R-1',
+            ...sourced,
           },
-          { state: 'superseded' },
-        ).jobs,
+        }).jobs.map(gone),
         {
           ...catalogueJob(partB, {}).jobs[0],
           id: id(723),

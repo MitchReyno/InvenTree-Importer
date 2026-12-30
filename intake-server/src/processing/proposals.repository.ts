@@ -121,7 +121,7 @@ export function selectDoubtfulIdentityBatch(client: PoolClient, lotId: string) {
  * The scope's live batches, apart from `openBatchId`, with a current Examine record that gave a Low
  * or undetermined value of these fields, each with its stream's head. Every batch with an open field
  * question is among them, and so is one whose question was answered or whose lot is gone: only the
- * field model tells them apart. Records are decoded for these batches' current leads alone.
+ * field model tells them apart. A record counts whichever of the lead's sessions published it.
  */
 export async function selectDoubtfulBatches(
   client: PoolClient,
@@ -136,7 +136,8 @@ export async function selectDoubtfulBatches(
        FROM public.capture_batch b
        JOIN public.ui_stream e ON e.id=b.stream_id
        JOIN public.processing_job j ON j.batch_id=b.id AND j.stage='examine'
-       JOIN public.processing_proposal p ON p.attempt_id=j.current_attempt_id
+       JOIN public.processing_attempt a ON a.job_id=j.id
+       JOIN public.processing_proposal p ON p.attempt_id=a.id
        WHERE b.actor_id=$1 AND b.target_id=$2 AND b.target_context_id=$3 AND NOT b.archived
          AND b.id IS DISTINCT FROM $5::uuid
          AND NOT EXISTS (SELECT 1 FROM public.processing_proposal_stale s WHERE s.proposal_id=p.id)

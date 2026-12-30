@@ -18,6 +18,8 @@ interface FakePublished {
   /** The lot whose session published it. */
   lot: string
   fields?: readonly ProcessingFieldDto[]
+  /** An identity amendment, rather than Research's own output. */
+  amends?: boolean
 }
 
 /**
@@ -41,6 +43,8 @@ export async function fakeProcessingRead({
     stale: [] as string[],
     broken: [] as string[],
     moved: [] as string[],
+    /** Amendments Match keeps, or has yet to decide on. */
+    held: [] as string[],
   }
   const jobOf = (lot: string) => LOTS.find((entry) => entry.lot === lot)!.job
   /** A lot's work, as `processing_lot_work` shows it: its attempt and its own input there. */
@@ -91,8 +95,10 @@ export async function fakeProcessingRead({
       },
     ],
   })
-  const valueOf = ({ fields = ['identity'], lot }: FakePublished) => ({
-    schema_version: 'research/1',
+  const valueOf = ({ amends, fields = ['identity'], lot }: FakePublished) => ({
+    ...(amends
+      ? { schema_version: 'research-identity/1', resolution: 'unresolved', tried: ['The label.'] }
+      : { schema_version: 'research/1' }),
     subject_id: lot,
     summary: 'Found the datasheet.',
     sources: [{ kind: 'web_page', url: 'https://example.com/sheet', title: 'Datasheet' }],
@@ -154,9 +160,38 @@ export async function fakeProcessingRead({
       },
       // `selectPausedAmong`
       { match: 'from "agent_batch_pause"', reply: () => (state.paused ? [[BATCH]] : []) },
-      // `selectCurrentProposalsByJob` and `selectQuestionsByJob`
+      // `selectEndedJobs`
       {
-        match: 'OVER (PARTITION BY member.job_id ORDER BY p.id)',
+        match: 'WHERE j.batch_id=$1 AND j.current_attempt_id IS NULL',
+        reply: () =>
+          fake.tables
+            .processing_job!.filter(
+              ({ current_attempt_id: attempt, id, state: now }) =>
+                attempt === null &&
+                now !== 'unclaimed' &&
+                fake.find('processing_attempt_lot', { job_id: id }).length,
+            )
+            .map(({ id, revision, stage, state: now, subject_id }) => ({
+              id,
+              subject_id,
+              stage,
+              revision: String(revision),
+              state: now,
+            })),
+      },
+      // `selectHeldAmendments`
+      {
+        match: "w.kind='amendment'",
+        reply: () => state.held.map((proposal_id) => ({ proposal_id })),
+      },
+      // `selectInputManifests`
+      {
+        match: 'SELECT id, manifest_bytes, manifest_digest FROM public.processing_input',
+        reply: ([ids]) => fake.tables.processing_input!.filter(({ id }) => among(ids, id)),
+      },
+      // `selectProposalsByJob`, given newest first, and `selectQuestionsByJob`
+      {
+        match: 'member.joined_at DESC, a.number DESC, a.id DESC, m.sequence DESC',
         reply: ([ids]) =>
           proposals
             .filter(({ lot }) => among(ids, jobOf(lot)))
@@ -168,10 +203,7 @@ export async function fakeProcessingRead({
                 value_bytes: value.bytes,
                 value_digest: value.digest,
               }
-            })
-            .filter(
-              ({ attempt_id, job_id }) => fake.job(job_id)!.current_attempt_id === attempt_id,
-            ),
+            }),
       },
       {
         match: 'OVER (PARTITION BY q.job_id ORDER BY q.asked_at',

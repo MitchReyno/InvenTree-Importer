@@ -40,6 +40,23 @@ it('names the batch for the Examine lead session and the lot otherwise', () => {
   expect(screen.getByRole('heading', { name: 'Reels · research' })).toBeInTheDocument()
 })
 
+it('says a job ended with no session, beside what its earlier one found', () => {
+  const props = { batch, disabled: false, cancel: vi.fn(), chooseQuestion: vi.fn() }
+  const value = { subject_id: 'l1', summary: 'Identity 74HC00.', sources: [] }
+  const ended = {
+    ...job('l1'),
+    state: 'failed',
+    attempt_number: undefined,
+    proposals: [{ id: 'p1', message_id: 'm1', value, currentness: { state: 'current' } }],
+  } as unknown as ProcessingJobDto
+
+  render(<ProcessingJobCard job={ended} {...props} />)
+
+  expect(screen.getByText(/^Ended before a session took it/)).toBeVisible()
+  expect(screen.getByText('Identity 74HC00.')).toBeVisible()
+  expect(screen.queryByRole('button', { name: /Cancel/ })).not.toBeInTheDocument()
+})
+
 it('labels stale candidates, and those with a question open', () => {
   const props = { batch, disabled: false, cancel: vi.fn(), chooseQuestion: vi.fn() }
 

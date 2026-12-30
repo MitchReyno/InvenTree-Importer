@@ -114,8 +114,8 @@ export function proposalsBySubject(processing: ProcessingSnapshotDto | undefined
         {
           proposal,
           step: stepOf(job.stage),
-          // A proposal is current while its job is and it has not itself gone stale.
-          current: job.state !== 'superseded' && proposal.currentness?.state !== 'stale',
+          // The read says which outputs still count, whatever became of the job since.
+          current: proposal.currentness?.state !== 'stale',
         },
       ])
     }
@@ -316,7 +316,7 @@ function currentOutputs<T>(input: PartInput, schema: string) {
 
 /** The first current typed output of a kind about the subjects, the Part before its lots. */
 export function currentOutput<T>(input: PartInput, schema: string) {
-  // TODO(#1609): outputs that disagree are hidden, and one lot's are in no meaningful order.
+  // TODO(#1609): lots of one Part whose outputs disagree are hidden.
   return currentOutputs<T>(input, schema).at(0)
 }
 
@@ -945,6 +945,21 @@ function creditedTags(input: PartInput): SuggestedTag[] {
   ].flatMap((output) => tagsOf(input, output))
 }
 
+/** The Part's name as Research gave it, in an output that is current or has gone stale. */
+function creditedName(input: PartInput, held: string): ConfirmedValue | undefined {
+  const given = retainedOutputs<ResearchV1Dto>(input, 'research/1').find(
+    ({ value }) => value.name?.text === held,
+  )
+  return given?.value.name
+    ? {
+        field: 'name',
+        step: 'research',
+        proposal_id: given.id,
+        evidence: citingEvidence(input.media, given.id, given.value.name, held),
+      }
+    : undefined
+}
+
 /** The most tags a Part's spec holds. */
 export const PART_TAGS_MAX = CapturePartSpec.properties.tags.maxItems!
 
@@ -1019,10 +1034,11 @@ export function partProposedValues(input: PartInput): {
   const candidates = candidatesOf(input)
   const tags = suggestedTags(input)
   const credited = creditedTags(input)
-  if (!candidates.length && !credited.length) {
+  const choice = input.part.choice
+  const name = choice.mode === 'create' ? creditedName(input, choice.spec.name) : undefined
+  if (!candidates.length && !credited.length && !name) {
     return { values: [] }
   }
-  const choice = input.part.choice
   if (choice.mode === 'create') {
     const spec = choice.spec
     const values: RecordProposedValueDto[] = []
@@ -1045,6 +1061,9 @@ export function partProposedValues(input: PartInput): {
       if (state === 'proposed' && !input.leftOut?.(candidate) && candidate.apply(next) !== next) {
         next = candidate.apply(next)
       }
+    }
+    if (name && !confirmed.some(({ field }) => field === 'name')) {
+      confirmed.push(name)
     }
     const ownTags = confirmedTags(credited, spec.tags)
     return {

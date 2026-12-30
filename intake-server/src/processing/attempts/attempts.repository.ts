@@ -207,12 +207,12 @@ export function selectActiveBatchIds(
   )
 }
 
-// TODO(#1290): the order is by random ID, so nothing says which of two proposals is newer.
-export function selectCurrentProposalsByJob(
-  client: PoolClient,
-  chunk: string[],
-  perJobCap: number,
-) {
+/**
+ * Everything these jobs' sessions published, newest first: by the attempt that took the lot last,
+ * then by message. A batch's results are bounded in bytes when they are published, so each job's
+ * are read whole and the caller chooses before it applies a limit.
+ */
+export function selectProposalsByJob(client: PoolClient, chunk: string[]) {
   return client.query<{
     id: string
     attempt_id: string
@@ -223,34 +223,33 @@ export function selectCurrentProposalsByJob(
     tag_checks: CategoryCheckDto[] | null
     job_id: string
     command_id: string
+    input_id: string
     manifest_digest: Buffer
     envelope_bytes: Buffer
     envelope_digest: Buffer
     disposition: string
   }>(
-    `WITH ranked AS (
-         SELECT
-           p.id, p.attempt_id, p.message_id, p.value_bytes, p.value_digest, p.category_check,
-           p.tag_checks,
-           member.job_id, a.command_id,
-           i.manifest_digest,
-           m.envelope_bytes, m.envelope_digest, m.disposition,
-           ROW_NUMBER() OVER (PARTITION BY member.job_id ORDER BY p.id) AS rn
-         FROM public.processing_proposal p
-         INNER JOIN public.processing_attempt a ON a.id = p.attempt_id
-         INNER JOIN public.processing_attempt_lot member
-           ON member.attempt_id = a.id AND member.job_id = public.processing_proposal_job(p.id)
-         INNER JOIN public.processing_job j ON j.id = member.job_id AND j.current_attempt_id = a.id
-         INNER JOIN public.processing_input i ON i.id = member.input_id
-         INNER JOIN public.processing_message m ON m.id = p.message_id
-         WHERE member.job_id = ANY($1::uuid[])
-       )
-       SELECT id, attempt_id, message_id, value_bytes, value_digest, category_check, tag_checks,
-              job_id, command_id, manifest_digest, envelope_bytes, envelope_digest, disposition
-       FROM ranked
-       WHERE rn <= $2
-       ORDER BY job_id, id`,
-    [chunk, perJobCap],
+    `SELECT p.id, p.attempt_id, p.message_id, p.value_bytes, p.value_digest, p.category_check,
+            p.tag_checks, member.job_id, a.command_id, i.id AS input_id, i.manifest_digest,
+            m.envelope_bytes, m.envelope_digest, m.disposition
+       FROM public.processing_proposal p
+       JOIN public.processing_attempt a ON a.id = p.attempt_id
+       JOIN public.processing_attempt_lot member
+         ON member.attempt_id = a.id AND member.job_id = public.processing_proposal_job(p.id)
+       JOIN public.processing_input i ON i.id = member.input_id
+       JOIN public.processing_message m ON m.id = p.message_id
+      WHERE member.job_id = ANY($1::uuid[])
+      ORDER BY member.job_id, member.joined_at DESC, a.number DESC, a.id DESC, m.sequence DESC`,
+    [chunk],
+  )
+}
+
+/** The sealed inputs with these IDs. */
+export function selectInputManifests(client: PoolClient, ids: readonly string[]) {
+  return client.query<{ id: string; manifest_bytes: Buffer; manifest_digest: Buffer }>(
+    `SELECT id, manifest_bytes, manifest_digest FROM public.processing_input
+     WHERE id = ANY($1::uuid[])`,
+    [[...ids]],
   )
 }
 

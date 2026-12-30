@@ -2,11 +2,11 @@
 
 ### Requirement: Accepting a suggestion names its source
 
-Applying a Processing suggestion (a lot's estimated quantity, or tags for a Part) SHALL name the proposal, attempt and originating subject, a lot or a Part. Under the edit's locks it SHALL be refused unless the proposal belongs to them, the edit targets the right subject, the attempt is current and eligible, the job is effectively ready and the proposal is not stale.
+Applying a Processing suggestion (a lot's estimated quantity, or tags for a Part) SHALL name the proposal, attempt and originating subject, a lot or a Part. Under the edit's locks it SHALL be refused unless the proposal belongs to them, the edit targets the right subject, and the proposal still counts: it is not stale, and no newer one of its kind has replaced it. An earlier attempt's proposal SHALL count until then.
 
-#### Scenario: Suggestion from a replaced attempt
+#### Scenario: Suggestion since replaced
 
-- **GIVEN** an estimated quantity proposed by attempt A, and a replacement attempt B committed while its hint has not reached the browser
+- **GIVEN** an estimated quantity proposed by attempt A, and a newer estimate published by its replacement, attempt B, while its hint has not reached the browser
 - **WHEN** the operator applies the estimate, naming A's proposal
 - **THEN** the edit is refused as stale and the lot's quantity is unchanged.
 
@@ -30,7 +30,7 @@ Applying a Processing suggestion (a lot's estimated quantity, or tags for a Part
 
 #### Scenario: Suggestion from the current attempt
 
-- **GIVEN** suggested tags proposed by the job's current, eligible attempt
+- **GIVEN** suggested tags that still count
 - **WHEN** the operator applies them
 - **THEN** the edit is saved as before.
 

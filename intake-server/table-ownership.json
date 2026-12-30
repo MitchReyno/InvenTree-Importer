@@ -3216,11 +3216,12 @@
     },
     {
       "file": "src/processing/proposals.repository.ts",
-      "fingerprint": "e3f6f0939ba7c754",
+      "fingerprint": "c0ac78aa0b19010b",
       "count": 1,
       "access": "read",
       "tables": {
         "capture_batch": "capture",
+        "processing_attempt": "processing",
         "processing_job": "processing",
         "processing_proposal": "processing",
         "processing_proposal_stale": "processing",

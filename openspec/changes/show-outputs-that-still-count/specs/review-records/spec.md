@@ -1,0 +1,33 @@
+## ADDED Requirements
+
+### Requirement: An accepted value keeps the output it came from
+
+A Part's or lot's value SHALL be credited, field by field and its name included, to an output that gives that value: one that still counts, or else one shown as stale. It SHALL read as the operator's only when no shown output gives it. A stale output SHALL credit values already accepted and SHALL NOT offer any.
+
+#### Scenario: Accepted before a restart
+
+- **GIVEN** a Part name the operator accepted from Research, whose lot is then started fresh
+- **WHEN** the operator opens the Part in Review › Records before the new session publishes
+- **THEN** the name is still credited to Research, with its level.
+
+#### Scenario: Accepted, then stale
+
+- **GIVEN** a Part name the operator accepted from Research, whose output then goes stale
+- **WHEN** the operator opens the Part
+- **THEN** the name is still credited to Research, and the output offers no value.
+
+#### Scenario: A newer output disagrees
+
+- **GIVEN** an accepted name, and a newer Research output giving a different one
+- **WHEN** the operator opens the Part
+- **THEN** the accepted name reads as the operator's.
+
+### Requirement: An agent value without a level is provisional
+
+A part number or manufacturer an agent gave SHALL be provisional when the level it was given at can't be found, whatever the batch's settings, and SHALL NOT enter a plan until the operator confirms it. A value the operator confirmed or entered SHALL stay accepted.
+
+#### Scenario: The level can't be found
+
+- **GIVEN** a part number Match merged from an agent's amendment that Processing does not show
+- **WHEN** the lot is prepared
+- **THEN** the part number is provisional and the plan leaves it out until the operator confirms it.
