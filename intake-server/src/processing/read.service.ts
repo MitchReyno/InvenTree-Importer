@@ -85,6 +85,7 @@ type RetainedProposalRow = {
   valueBytes: Buffer
   valueDigest: Buffer
   categoryCheck: CategoryCheckDto | null
+  tagChecks: CategoryCheckDto[] | null
   jobId: string
   commandId: string
   manifestDigest: Buffer
@@ -135,6 +136,7 @@ async function proposalsByJob(
         valueBytes: row.value_bytes,
         valueDigest: row.value_digest,
         categoryCheck: row.category_check,
+        tagChecks: row.tag_checks,
         jobId: row.job_id,
         commandId: row.command_id,
         manifestDigest: row.manifest_digest,
@@ -217,6 +219,7 @@ async function projectProposalsForJob(
       message_id: proposal.messageId,
       value,
       ...(proposal.categoryCheck ? { category_check: proposal.categoryCheck } : {}),
+      ...(proposal.tagChecks ? { tag_checks: proposal.tagChecks } : {}),
     })
   }
   return projected

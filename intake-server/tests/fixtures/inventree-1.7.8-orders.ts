@@ -18,7 +18,7 @@ import {
   type Json,
   type Turn,
 } from './inventree-1.5.0-shared.ts'
-import { currencyOffered, sentTags, stockDetails } from './inventree-1.5.0-stock-details.ts'
+import { currencyOffered, sentTags, spelledTags, stockDetails } from './inventree-1.5.0-stock-details.ts'
 import { orderReference, supplierPartRow } from './inventree-1.7.8-order-links.ts'
 
 // Purchase orders and their lines under `/5`, as the recorded 1.7.8 server answered them.
@@ -278,6 +278,11 @@ export async function createOrder({ client, body }: Made): Promise<Answer> {
   if (!(await companyWithRole(client, supplier, 'supplier'))) {
     return unmodelledAnswer('order_supplier_unseeded')
   }
+  // An order shares the tags of every other record.
+  const spelled = await spelledTags(client, sent)
+  if (!spelled) {
+    return unmodelledAnswer('order_tag_spelling')
+  }
   const made = await client.query<{ pk: string }>(
     `INSERT INTO fake_order
        (number, supplier, supplier_reference, description, order_currency, tags, status,
@@ -286,7 +291,7 @@ export async function createOrder({ client, body }: Made): Promise<Answer> {
             $6::integer, $7::text
      FROM fake_order
      RETURNING pk`,
-    [supplier, number, description, currency ?? null, sent, PENDING, created],
+    [supplier, number, description, currency ?? null, spelled, PENDING, created],
   )
   const row = (await orderRow(client, made.rows[0]!.pk))!
   return {

@@ -129,6 +129,25 @@ describe('the tools a stage session is offered', () => {
     })
   })
 
+  test('only a Research session of a batch with Auto tags on is shown anything about tags', async (t) => {
+    const offered = async (autoTags: boolean, stage: 'research' | 'images') => {
+      const batch = await formedBatch(t, { profileId: 'shared-vm-agent/4', autoTags })
+      const { row } = await successorOf(batch, 'led 0603 red', stage)
+      const token = await running(batch.fixture, row.attempt_id)
+      let listed: { name: string; text: string }[] = []
+      await withClients(async (open) => {
+        const { tools } = await (await open(batch.deps.toolUrl, token)).listTools()
+        listed = tools.map((tool) => ({ name: tool.name, text: JSON.stringify(tool) }))
+      })
+      return listed
+    }
+    const aboutTags = (tools: Awaited<ReturnType<typeof offered>>) =>
+      tools.filter(({ text }) => /\btags?\b/i.test(text)).map(({ name }) => name)
+    assert.deepEqual(aboutTags(await offered(true, 'research')).sort(), ['propose', 'read_tags'])
+    assert.isEmpty(aboutTags(await offered(false, 'research')))
+    assert.isEmpty(aboutTags(await offered(true, 'images')))
+  })
+
   test('read_vocabulary lists the batch’s catalogue records by kind and name, in pages', async (t) => {
     const batch = await formedBatch(t, { profileId: 'shared-vm-agent/4' })
     const { fixture, deps, batchId, leadAttempt } = batch
