@@ -1,5 +1,5 @@
 import { assert, describe, test } from 'vitest'
-import { editedManufacturer, manufacturersNamed } from './capture-manufacturers.ts'
+import { companiesNamed, editedManufacturer, manufacturersNamed } from './capture-manufacturers.ts'
 import type { CaptureEditDto, CaptureObservationDto } from './capture.ts'
 import { testId } from './testing/index.ts'
 
@@ -23,6 +23,15 @@ const named = (name: string, ...observations: CaptureObservationDto[]) =>
   manufacturersNamed({ observations }, name).map(({ id }) => id)
 
 describe('the manufacturers a name could mean', () => {
+  test('are those read as one, and suppliers likewise', () => {
+    const supplier = { kind: 'company' as const, manufacturer: false, supplier: true }
+    const maker = company(1, '61', 'Rockby')
+    const seller = company(2, '62', 'Rockby', { mapping: supplier })
+    const observations = [maker, seller]
+    assert.deepEqual(companiesNamed({ observations }, 'manufacturer', 'Rockby'), [maker])
+    assert.deepEqual(companiesNamed({ observations }, 'supplier', 'Rockby'), [seller])
+  })
+
   test('are every one with it in any case, each as last read under it', () => {
     const first = company(1, '61', 'Lite-On')
     const again = company(2, '61', 'Lite-On')

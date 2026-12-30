@@ -23,7 +23,7 @@ export class IntakeRequestError extends Error {
     /** The stock fields a `stock_field_changed` refusal names. */
     public readonly fields?: readonly string[],
     public readonly problems?: readonly AgentPageProblem[],
-    /** The companies a `manufacturer_ambiguous` refusal names. */
+    /** The companies a `company_ambiguous` refusal names. */
     public readonly companies?: readonly { pk: string; name: string }[],
   ) {
     super(code)

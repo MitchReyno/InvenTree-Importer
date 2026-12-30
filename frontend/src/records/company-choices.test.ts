@@ -2,7 +2,6 @@ import { expect, it } from 'vitest'
 import {
   DRAFT_MAKER,
   DRAFT_SUPPLIER,
-  VISHAY,
   YAGEO,
   partBatch,
   withNewSupplier,
@@ -11,16 +10,16 @@ import {
   companyChoiceValue,
   companyChoices,
   companyIdentity,
-  companyNamed,
+  companiesOfName,
 } from './company-choices'
 
 const makers = companyChoices(partBatch, 'manufacturer')
 
 it('offers the companies read in the role, and drafts of that role only', () => {
-  expect(makers.map(({ label }) => label)).toEqual(['Yageo', 'Vishay', 'SEEQ (new)'])
+  expect(makers.map(({ label }) => label)).toEqual(['Yageo (#12)', 'Vishay (#601)', 'SEEQ (new)'])
   expect(companyChoices(partBatch, 'supplier').map(({ label }) => label)).toEqual([
-    'Yageo',
-    'DigiKey',
+    'Yageo (#12)',
+    'DigiKey (#602)',
   ])
   expect(makers.map(({ company }) => companyChoiceValue(company))).toEqual(
     makers.map(({ value }) => value),
@@ -40,7 +39,7 @@ it('offers a new supplier while the batch has it', () => {
 
   // A supplier part chosen for an existing Part isn't in the snapshot, and may be all that uses it.
   const kept = companyChoices({ ...batch, settings_intent: null }, 'supplier')
-  expect(kept.map(({ label }) => label)).toEqual(['Yageo', 'DigiKey', 'Rockby (new)'])
+  expect(kept.map(({ label }) => label)).toEqual(['Yageo (#12)', 'DigiKey (#602)', 'Rockby (new)'])
 })
 
 it('knows a drafted company by its name, and any other by its PK', () => {
@@ -52,14 +51,27 @@ it('knows a drafted company by its name, and any other by its PK', () => {
   expect(companyIdentity(none, DRAFT_SUPPLIER)).toEqual({ name: null })
 })
 
-it('finds a company by name only when one company has it', () => {
-  expect(companyNamed(makers, 'Yageo')).toEqual(YAGEO)
-  expect(companyNamed(makers, 'SEEQ')).toEqual(DRAFT_MAKER)
-  expect(companyNamed(makers, 'Intel')).toBeUndefined()
-  expect(companyNamed(makers, undefined)).toBeUndefined()
-  const reread = { ...YAGEO, observation_id: VISHAY.observation_id }
-  const twice = [...makers, { value: 'again', label: 'Yageo', company: reread }]
-  expect(companyNamed(twice, 'Yageo')).toEqual(reread)
-  const another = [...makers, { value: 'other', label: 'Yageo', company: VISHAY }]
-  expect(companyNamed(another, 'Yageo')).toBeUndefined()
+it('finds every company of a name, each as last read, and the batch’s drafts of it', () => {
+  const named = (name: string, batch = partBatch) => companiesOfName(batch, 'manufacturer', name)
+
+  expect(named(' yageo ')).toEqual([YAGEO])
+  expect(named('SEEQ')).toEqual([DRAFT_MAKER])
+  expect(named('Intel')).toEqual([])
+
+  const first = partBatch.observations.find(({ id }) => id === YAGEO.observation_id)!
+
+  const read = (id: string, pk: string, label: string) => ({ ...first, id, pk, label })
+
+  const withReads = (...reads: (typeof first)[]) => ({
+    ...partBatch,
+    observations: [...partBatch.observations, ...reads],
+  })
+
+  const again = read(DRAFT_MAKER.draft_id, first.pk, 'Yageo')
+  expect(named('Yageo', withReads(again))).toEqual([{ ...YAGEO, observation_id: again.id }])
+  const other = read(DRAFT_SUPPLIER.draft_id, '950', 'SEEQ')
+  expect(named('SEEQ', withReads(other))).toEqual([
+    { ...YAGEO, observation_id: other.id, pk: '950' },
+    DRAFT_MAKER,
+  ])
 })

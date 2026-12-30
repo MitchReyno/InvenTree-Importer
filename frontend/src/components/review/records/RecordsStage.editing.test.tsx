@@ -229,9 +229,9 @@ describe('RecordsStage', () => {
     )
     expect(detail).toHaveTextContent('Read another existing company below to choose it.')
     await user.click(picker('Use another supplier', detail))
-    expect(listedOptions()).not.toContain('Vishay')
+    expect(listedOptions()).not.toContain('Vishay (#601)')
     await user.keyboard('{Escape}')
-    await searchAndPick(user, 'Use another supplier', 'digi', 'DigiKey', detail)
+    await searchAndPick(user, 'Use another supplier', 'digi', 'DigiKey (#602)', detail)
     await user.click(within(detail).getByRole('button', { name: 'Save' }))
 
     expect(edit).toHaveBeenCalledWith({
@@ -250,7 +250,7 @@ describe('RecordsStage', () => {
     const { onDirtyChange } = stage()
     await open(user, /^Companies/, 'Yageo')
     const detail = screen.getByRole('region', { name: 'Yageo' })
-    await pickOption(user, 'Use another supplier', 'DigiKey', detail)
+    await pickOption(user, 'Use another supplier', 'DigiKey (#602)', detail)
     expect(onDirtyChange).toHaveBeenLastCalledWith(true)
     await pickOption(user, 'Use another supplier', 'Not chosen', detail)
     expect(onDirtyChange).toHaveBeenLastCalledWith(false)
@@ -273,11 +273,11 @@ describe('RecordsStage', () => {
     const { onDirtyChange } = stage(vi.fn(async () => false))
     await open(user, /^Companies/, 'Yageo')
     const detail = screen.getByRole('region', { name: 'Yageo' })
-    await pickOption(user, 'Use another supplier', 'DigiKey', detail)
+    await pickOption(user, 'Use another supplier', 'DigiKey (#602)', detail)
     expect(onDirtyChange).toHaveBeenLastCalledWith(true)
     await user.click(within(detail).getByRole('button', { name: 'Save' }))
 
-    expect(pickerText('Use another supplier', detail)).toBe('DigiKey')
+    expect(pickerText('Use another supplier', detail)).toBe('DigiKey (#602)')
     expect(within(detail).getByRole('button', { name: 'Save' })).toBeEnabled()
     expect(onDirtyChange).toHaveBeenLastCalledWith(true)
   })
@@ -633,7 +633,7 @@ describe('RecordsStage', () => {
     const user = userEvent.setup()
     const { onDirtyChange } = stage()
     await open(user, /^Companies/, 'Yageo')
-    await pickOption(user, 'Use another supplier', 'DigiKey')
+    await pickOption(user, 'Use another supplier', 'DigiKey (#602)')
     await user.click(screen.getByRole('button', { name: /^Parts/ }))
 
     expect(screen.getByRole('alert')).toHaveTextContent('Save or discard this record’s changes')
@@ -690,7 +690,7 @@ describe('RecordsStage', () => {
       </BatchCommandsProvider>,
     )
     await open(user, /^Companies/, 'Yageo')
-    await pickOption(user, 'Use another supplier', 'DigiKey')
+    await pickOption(user, 'Use another supplier', 'DigiKey (#602)')
     await user.click(screen.getByRole('button', { name: 'Save' }))
     const retry = await screen.findByRole('button', {
       name: 'Load current values, keep this draft',
@@ -701,7 +701,7 @@ describe('RecordsStage', () => {
     expect(
       screen.getByRole('button', { name: 'Load current values, keep this draft' }),
     ).toBeInTheDocument()
-    expect(pickerText('Use another supplier')).toBe('DigiKey')
+    expect(pickerText('Use another supplier')).toBe('DigiKey (#602)')
   })
 
   it('opens a record a link points to, including the one it first opened', async () => {
@@ -912,7 +912,7 @@ describe('RecordsStage', () => {
         likely: {
           reference: ref(910, 'company'),
           label: 'Vishay',
-          why: 'Its name contains the other',
+          why: 'One name contains the other',
         },
       },
     })
@@ -943,14 +943,14 @@ describe('RecordsStage', () => {
     expect(detail).toHaveTextContent(
       'Sets the manufacturer of Carbon film resistor to the chosen company, with part number R-10.',
     )
-    await user.click(within(detail).getByRole('button', { name: 'Use Vishay' }))
+    await user.click(within(detail).getByRole('button', { name: 'Use Vishay (#601)' }))
     expect(edit).toHaveBeenLastCalledWith({
       kind: 'record',
       target: { kind: 'manufacturer_part', part_subject_id: partA },
       operation: { op: 'set_mpn', company: ref(910, 'company'), mpn: 'R-10', base: null },
     })
 
-    await pickOption(user, 'Use another manufacturer', 'Yageo', detail)
+    await pickOption(user, 'Use another manufacturer', 'Yageo (#12)', detail)
     await user.click(within(detail).getByRole('button', { name: 'Use this manufacturer' }))
     expect(edit).toHaveBeenLastCalledWith({
       kind: 'record',
@@ -1239,7 +1239,7 @@ describe('RecordsStage', () => {
       commands: { edit: vi.fn(async () => true), observe: vi.fn(async () => null) },
     })
     await open(user, /^Companies/, 'Yageo')
-    await pickOption(user, 'Use another supplier', 'DigiKey')
+    await pickOption(user, 'Use another supplier', 'DigiKey (#602)')
     await user.click(screen.getByRole('button', { name: /^Parts/ }))
     expect(screen.getByRole('alert')).toHaveTextContent('Save or discard this record’s changes')
 

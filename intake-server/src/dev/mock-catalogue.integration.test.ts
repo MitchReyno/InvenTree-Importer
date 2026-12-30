@@ -345,12 +345,14 @@ describe('mock-catalogue', () => {
       source: { kind: 'operator' },
       expected: { row_pk: row!.pk, data: '10 kΩ' },
     })
-    for (const [role, pk] of [
-      ['manufacturer', '603'],
-      ['supplier', '602'],
+    // The manufacturer as filled in from its name, and the supplier as the operator chose it.
+    for (const [role, pk, filled] of [
+      ['manufacturer', '603', { company_name: 'company 603' }],
+      ['supplier', '602', {}],
     ] as const) {
       const company = await observe(fixture, batchId, 'company', pk)
-      await edit({ kind: 'confirm_company_part', role, choice: { company, number: `${role}-1` } })
+      const choice = { company, number: `${role}-1` }
+      await edit({ kind: 'confirm_company_part', role, choice, ...filled })
     }
     assert.deepEqual(await approveAndApply(fixture, await prepare(fixture, batchId, [lotId])), [
       ['add_manufacturer_part', 'confirmed'],

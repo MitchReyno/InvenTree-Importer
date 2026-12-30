@@ -27,7 +27,7 @@ import {
   CaptureError,
   CaptureFailed,
   FieldQuestionChangedError,
-  ManufacturerAmbiguousError,
+  CompanyAmbiguousError,
   fail,
 } from './model.ts'
 import type { CatalogueReader } from './catalogue.ts'
@@ -111,7 +111,7 @@ export function registerCapture(
         correlation_id: req.id,
         ...(error instanceof CaptureError && error.fields ? { fields: error.fields } : {}),
         ...(error instanceof FieldQuestionChangedError ? { questions: error.questions } : {}),
-        ...(error instanceof ManufacturerAmbiguousError ? { companies: error.companies } : {}),
+        ...(error instanceof CompanyAmbiguousError ? { companies: error.companies } : {}),
       })
     })
     scope.get<{ Querystring: CaptureListQueryDto }>(
