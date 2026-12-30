@@ -16,6 +16,7 @@ describe('processingCommandRefusal', () => {
     [409, 'media_input_capacity', /more photos, documents or notes/],
     [409, 'processing_capacity', /more work than one batch can hold/],
     [409, 'batch_archived', /Resume it first/],
+    [409, 'stored_data_damaged', /this attempt saved nothing.*check whether it was saved/],
     [409, 'a_code_added_later', /was not accepted/],
   ])('says why %i %s was refused', (status, code, words) => {
     expect(processingCommandRefusal(refused(status, code))).toMatch(words)

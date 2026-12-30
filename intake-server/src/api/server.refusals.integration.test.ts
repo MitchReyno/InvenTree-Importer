@@ -1,10 +1,14 @@
 import { testId } from '@invimport/contracts/testing'
+import { DecodeError } from '@invimport/contracts/json'
 import { testCleanup } from '@invimport/test-kit'
 import { fakePool } from '@invimport/test-kit/fake-pool'
 import { assert, describe, test } from 'vitest'
 import { InvalidAgentPage } from '#/agents/agent-page.service.ts'
+import { captureRead } from '#/capture/read.ts'
 import { CaptureError, CompanyAmbiguousError, FieldQuestionChangedError } from '#/capture/model.ts'
 import { CommandPayloadConflict } from '#/db/authority.ts'
+import { StoredDataRefusal } from '#/errors/stored-data-fault.ts'
+import type { ErrorRecord } from '#/events/error-record.ts'
 import { ProcessingError } from '#/processing/model.ts'
 import { registrations } from '#test/support/all-routes.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
@@ -162,6 +166,9 @@ const send = (server: FailingServer, { url, command }: { url: string; command?: 
 const failures = (server: FailingServer) =>
   server.log.records.filter((record) => record.event === 'request_failed')
 
+const innermost = (error: ErrorRecord): ErrorRecord =>
+  error.cause ? innermost(error.cause) : error
+
 describe('refusals', () => {
   for (const [name, refusal] of Object.entries(REFUSALS)) {
     test(`${name} is answered with its own status, code and details on every module route`, async (t) => {
@@ -187,14 +194,67 @@ describe('refusals', () => {
     })
   }
 
-  test('any other failure is a logged server error on every module route', async (t) => {
-    const server = await failingServer(new Error('disk'))
+  const fault = new CaptureError(409, 'retained_preparation_corrupt', undefined, { damaged: true })
+  const CAUSED = {
+    'a command refused for damaged stored data': new StoredDataRefusal(fault),
+    'a credential command that met it': new ProcessingError(
+      'credential_unavailable',
+      503,
+      undefined,
+      { cause: new StoredDataRefusal(fault) },
+    ),
+  }
+  for (const [name, refusal] of Object.entries(CAUSED)) {
+    test(`${name} keeps its own answer, and its fault is logged`, async (t) => {
+      const server = await failingServer(refusal)
+      testCleanup(t).after(() => server.app.close())
+      for (const [module, route] of Object.entries(ROUTES)) {
+        const response = await send(server, route)
+        const { code, correlation_id } = response.json()
+        assert.deepEqual([response.status, code], [refusal.statusCode, refusal.code], module)
+        const record = failures(server).at(-1)!
+        assert.strictEqual(record.request_id, correlation_id, module)
+        assert.strictEqual(innermost(record.error as ErrorRecord).code, fault.code, module)
+      }
+      assert.lengthOf(failures(server), Object.keys(ROUTES).length)
+    })
+  }
+
+  test('an InvenTree answer that can’t be read is a refusal, not damaged stored data', async (t) => {
+    const read = captureRead(async () => new Response('<html>Sign in</html>'))
+    const refusal = await read({ model: 'part', pk: '1' }).then(
+      () => assert.fail('expected a refusal'),
+      (error: unknown) => error as Error,
+    )
+    const server = await failingServer(refusal)
     testCleanup(t).after(() => server.app.close())
-    for (const [module, route] of Object.entries(ROUTES)) {
-      const response = await send(server, route)
-      assert.strictEqual(response.status, 500, module)
-      assert.strictEqual(response.json().code, 'internal_error', module)
-    }
-    assert.lengthOf(failures(server), Object.keys(ROUTES).length)
+
+    const response = await send(server, ROUTES.capture)
+
+    assert.deepEqual([response.status, response.json().code], [503, 'inventory_read_unavailable'])
+    assert.deepEqual(failures(server), [])
   })
+
+  const FAILURES = {
+    'a failure': new Error('disk'),
+    'damaged stored data with a refusal’s status': new ProcessingError(
+      'retained_question_binding_invalid',
+      409,
+      undefined,
+      { damaged: true },
+    ),
+    'stored bytes that fail their check': new DecodeError('retained_bytes_corrupt'),
+  }
+  for (const [name, failure] of Object.entries(FAILURES)) {
+    test(`${name} is a logged server error on every module route`, async (t) => {
+      const server = await failingServer(failure)
+      testCleanup(t).after(() => server.app.close())
+      for (const [module, route] of Object.entries(ROUTES)) {
+        const response = await send(server, route)
+        assert.strictEqual(response.status, 500, module)
+        assert.strictEqual(response.json().code, 'internal_error', module)
+      }
+      assert.lengthOf(failures(server), Object.keys(ROUTES).length)
+    })
+  }
 })

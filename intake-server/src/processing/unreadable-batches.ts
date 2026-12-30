@@ -1,26 +1,12 @@
-import { DecodeError } from '@invimport/contracts/json'
 import { IntakeError } from '#/errors/intake-error.ts'
+import { isStoredDataFault } from '#/errors/stored-data-fault.ts'
 import { keyedFailureRun } from '#/events/failure-run.ts'
 
-/** The refusals that mean a batch's own stored records are inconsistent or over a limit. */
-const UNREADABLE_CODES: ReadonlySet<string> = new Set([
-  'capture_capacity',
-  'native_source_binding_invalid',
-  'noncanonical_retained_input',
-  'processing_capacity',
-  'processing_media_binding_invalid',
-  'retained_message_binding_invalid',
-  'retained_preparation_corrupt',
-  'retained_proposal_binding_invalid',
-  'retained_question_binding_invalid',
-  'retained_question_figure_missing',
-])
+/** The refusals that mean a batch holds more than a read takes. */
+const OVER_LIMIT: ReadonlySet<string> = new Set(['capture_capacity', 'processing_capacity'])
 
 function unreadable(error: unknown) {
-  return (
-    error instanceof DecodeError ||
-    (error instanceof IntakeError && UNREADABLE_CODES.has(error.code))
-  )
+  return isStoredDataFault(error) || (error instanceof IntakeError && OVER_LIMIT.has(error.code))
 }
 
 /**

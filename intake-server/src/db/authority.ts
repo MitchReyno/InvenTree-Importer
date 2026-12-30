@@ -9,6 +9,7 @@ import { insertEvent, updateStreamHead } from './stream.repository.ts'
 import type { EventKind } from '#/live/topics.ts'
 import { sha256, verifyBytes } from '#/digest.ts'
 import { Refusal } from '#/errors/refusal.ts'
+import { isStoredDataFault, StoredDataRefusal } from '#/errors/stored-data-fault.ts'
 
 export { sha256, verifyBytes } from '#/digest.ts'
 
@@ -72,12 +73,25 @@ export async function retainedResponse(
   return JSON.parse(prior.responseBytes.toString('utf8')) as unknown
 }
 
-/** Caller owns the domain transaction. No network effects or automatic retries are permitted here. */
+export interface CommandOptions {
+  /** The caller has already saved or done something, so a failure can't say it saved nothing. */
+  afterEffect?: true
+}
+
+/**
+ * Caller owns the domain transaction, which a failure rolls back. No network effects or automatic
+ * retries are permitted here.
+ *
+ * When `work` runs, no earlier send had this key, so damaged stored data it meets is refused: this
+ * attempt saved nothing. A caller of which that isn't true passes `afterEffect`,
+ * unless it gives every fault an answer of its own, as `credentialReceipt` does.
+ */
 export async function idempotent(
   client: PoolClient,
   scope: CommandScope,
   payload: unknown,
   work: () => Promise<unknown>,
+  { afterEffect }: CommandOptions = {},
 ): Promise<unknown> {
   const commandScope = { ...scope }
   await lockCommandScope(client, commandScope)
@@ -91,9 +105,17 @@ export async function idempotent(
     return JSON.parse(prior.responseBytes.toString('utf8')) as unknown
   }
 
-  const result = await work()
+  const result = await (afterEffect ? work() : refusingDamage(work))
   await retainIdempotencyRecord(client, commandScope, bytes, result)
   return result
+}
+
+async function refusingDamage(work: () => Promise<unknown>) {
+  try {
+    return await work()
+  } catch (error) {
+    throw isStoredDataFault(error) ? new StoredDataRefusal(error) : error
+  }
 }
 
 /**

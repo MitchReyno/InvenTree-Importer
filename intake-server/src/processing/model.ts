@@ -14,7 +14,7 @@ import {
 import { sha256, verifyBytes } from '#/db/authority.ts'
 import { decodeMediaInputs } from '#/media/inputs.service.ts'
 import { MAX_PROCESSING_INPUT_BYTES } from './limits.ts'
-import { Refusal } from '#/errors/refusal.ts'
+import { Refusal, type RefusalOptions } from '#/errors/refusal.ts'
 
 /** A generous upper bound for the read-model fields around one proposal or question. */
 export const RESULT_PROJECTION_BYTES = 512
@@ -153,13 +153,19 @@ export class ProcessingError extends Refusal {
     statusCode = 409,
     /** The question step an `invalid_answer` is about, when it is about one. */
     public readonly stepId?: string,
+    options?: RefusalOptions,
   ) {
-    super(statusCode, code, { details: { step_id: stepId } })
+    super(statusCode, code, { details: { step_id: stepId }, ...options })
   }
 }
 
 export function fail(code: string, status = 409): never {
   throw new ProcessingError(code, status)
+}
+
+/** Throws that stored data is damaged: the refusal's class, so readers that go on without it still can. */
+export function failDamaged(code: string): never {
+  throw new ProcessingError(code, 409, undefined, { damaged: true })
 }
 
 /** Refuses an answer because of one of its question's steps, which the response names. */
@@ -190,7 +196,7 @@ export function unseal(bytes: Buffer, digest: Buffer, maxBytes?: number): unknow
   verifyBytes(bytes, digest)
   const value: unknown = strictJson(bytes.toString('utf8'), maxBytes)
   if (resealedText(value) !== bytes.toString('utf8')) {
-    fail('noncanonical_retained_input')
+    failDamaged('noncanonical_retained_input')
   }
   return value
 }
@@ -304,7 +310,7 @@ export function sessionCaptureFields(
   const expectedSubjectIds = processingSubjectScope(snapshot, subjectId)
   const subjectScopeMatches = canonical(decodedMedia.subjectIds) === canonical(expectedSubjectIds)
   if (decodedMedia.batchId !== snapshot.id || !subjectScopeMatches) {
-    fail('processing_media_binding_invalid')
+    failDamaged('processing_media_binding_invalid')
   }
 
   const mediaNotes = [

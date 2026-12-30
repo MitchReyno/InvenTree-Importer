@@ -18,7 +18,7 @@ import {
   type StageProposalDto,
   type RegroupMoveDto,
 } from '@invimport/contracts'
-import { fail } from '#/processing/model.ts'
+import { failDamaged } from '#/processing/model.ts'
 import { answerEffects } from '#/processing/questions/answer-summary.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { retainedSessionProposal, retainedSessionQuestion } from '#/processing/retained.service.ts'
@@ -202,7 +202,7 @@ async function proposalsOfAttempts(
       },
       (
         (context.members ?? context.jobs).get(row.job_id) ??
-        fail('retained_proposal_binding_invalid')
+        failDamaged('retained_proposal_binding_invalid')
       ).subjectId,
       manifest,
       lots,
@@ -652,7 +652,8 @@ function citedLinks(resolved: Resolved, proposal: StageProposalDto): SessionHist
 
 function proposalEntry(resolved: Resolved, item: OutboxOf<'proposal'>): Built {
   const proposal =
-    resolved.proposals.get(item.payload.proposal_id) ?? fail('retained_proposal_binding_invalid')
+    resolved.proposals.get(item.payload.proposal_id) ??
+    failDamaged('retained_proposal_binding_invalid')
   const currentness = proposalCurrentnessOf(resolved, proposal.id)
   const questions =
     currentness.state === 'provisional'
@@ -723,7 +724,8 @@ function webReadEntries(
 
 function questionEntry(resolved: Resolved, item: OutboxOf<'question'>): Built {
   const question =
-    resolved.questions.get(item.payload.question_id) ?? fail('retained_question_binding_invalid')
+    resolved.questions.get(item.payload.question_id) ??
+    failDamaged('retained_question_binding_invalid')
   const subject = questionSubject(question)
   const lot = subject && resolved.lots.has(subject) ? lotLinks(resolved, subject) : []
   return {

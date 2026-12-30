@@ -29,18 +29,6 @@ import {
 import { unreadableBatches, type UnreadableBatches } from '#/processing/unreadable-batches.ts'
 import { registerOperatorReview } from '#/operator-review/routes.ts'
 import { answerRefusals } from '#/api/errors.ts'
-import { Refusal } from '#/errors/refusal.ts'
-
-/**
- * Damaged stored data, thrown as plain errors whose message is the code.
- * TODO(#1214): answer these as damaged data, and log them.
- */
-const DAMAGED_CODES = new Set([
-  'retained_bytes_corrupt',
-  'original_source_authority_missing',
-  'run_authority_missing',
-  'command_authority_mismatch',
-])
 
 /** An unexpected failure inside Review's routes; the original error is its cause. */
 class ReviewFailed extends IntakeError {
@@ -96,11 +84,7 @@ export function registerManual(
         fail('setup_required', 503)
       }
     })
-    scope.setErrorHandler((error, request, reply) => {
-      const damaged = error instanceof Error && DAMAGED_CODES.has(error.message)
-      const refused = damaged && !(error instanceof Refusal)
-      answerRefusal(refused ? new Refusal(409, error.message) : error, request, reply)
-    })
+    scope.setErrorHandler(answerRefusal)
     scope.get<{ Querystring: CaptureListQueryDto }>(
       '/api/v1/inbox',
       { schema: { querystring: schemas.CaptureListQuery, response: { 200: schemas.InboxList } } },

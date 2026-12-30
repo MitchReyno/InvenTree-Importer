@@ -5,7 +5,6 @@ import { strictJson } from '@invimport/contracts/json'
 import { forReadLevel } from '#/api/read-level.ts'
 import { SESSION_ROUTES, type SignInGate } from '#/access/gate.ts'
 import { bootstrap, signInBootstrap, type DevConfig, type RuntimeFeatures } from '#/config.ts'
-import { log } from '#/events/log.ts'
 import { installRequestRecorder } from '#/events/request-recorder.ts'
 import { requestLogging } from '#/events/log-controller.ts'
 import { registerSecret } from '#/redaction/secrets.ts'
@@ -17,6 +16,8 @@ import {
   replaysReceipts,
   writeCurrent,
 } from './client-level.ts'
+import { logRequestFailure } from '#/api/errors.ts'
+import { isStoredDataFault } from '#/errors/stored-data-fault.ts'
 
 interface LiveAuthority {
   /** Whether a subscription's token belongs to whoever opened the connection. */
@@ -223,17 +224,15 @@ export function createServer(
     }
   })
   app.setErrorHandler((error, req, reply) => {
-    const candidate = error instanceof Error && 'statusCode' in error ? error.statusCode : 500
+    // A damaged-data fault can carry a refusal's status, which it isn't.
+    const candidate =
+      error instanceof Error && 'statusCode' in error && !isStoredDataFault(error)
+        ? error.statusCode
+        : 500
     const status =
       typeof candidate === 'number' && candidate >= 400 && candidate < 500 ? candidate : 500
     if (status === 500) {
-      log.error({
-        event: 'request_failed',
-        request_id: req.id,
-        method: req.method,
-        route: req.routeOptions.url ?? null,
-        error,
-      })
+      logRequestFailure(error, req)
     }
     reply.code(status).send({
       code: status === 500 ? 'internal_error' : 'invalid_request',
