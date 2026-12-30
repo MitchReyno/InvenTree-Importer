@@ -2,7 +2,7 @@ schema: bench-intake
 created: 2026-12-17
 skip_specs: true
 x-planning:
-  # planning.json estimate: L — a checker about the size of the placement check, about 67 test files moved, a flow register mapped to the existing tests, planning-guide changes, and a staged move to two required checks, in eight PRs after the plan.
+  # planning.json estimate: L — a checker about the size of the placement check, about 67 test files moved, a flow register mapped to the existing tests, planning-guide changes, and a staged move to one required check, in nine PRs after the plan.
   type: Maintenance
   priority: Medium
   size: L

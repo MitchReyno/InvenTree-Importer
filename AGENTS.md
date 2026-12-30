@@ -101,3 +101,4 @@ Keep client and server contracts aligned. Remote inventory is outside this rule.
 ## Integration trunk
 
 Use a conventional feature branch per change targeting `main`. Commit, push and open a draft PR before first review. Mark ready only after a round finds nothing new.
+A failed coverage check is advisory. [Judge each case](docs/workspace-checks.md#before-merging) before merging.
