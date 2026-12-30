@@ -389,9 +389,12 @@ export function ProcessingWorkspace({
     savedUnread !== null && freshReads(queryClient).lastReadOrder(queryKey) === savedUnread.lastRead
   const mountSignal = useMountSignal()
   const [selected, setSelected] = useState<string[]>([])
-  const startSubmission = useRef<{ fingerprint: string; key: string; unanswered: boolean } | null>(
-    null,
-  )
+  // The start sent and not yet answered. With no answer it may have been taken, so it is repeated
+  // exactly as it was sent, and its lots stay chosen from the first send until it is answered.
+  const [sentStart, setSentStart] = useState<{
+    input: ProcessingStartDto
+    key: string
+  } | null>(null)
   // Pins the first exact question/context read for this URL, during render so no frame shows it
   // as unavailable. Polling cannot substitute another; warm cache data cannot establish one.
   if (!questionId) {
@@ -604,29 +607,31 @@ export function ProcessingWorkspace({
   }
 
   function start() {
-    const input: ProcessingStartDto = {
-      schema_version: 'bench-intake-processing/1',
-      expected_capture_revision: batch.revision,
-      subject_ids: selected,
-      stages: ['research', 'images'],
+    const unanswered = sentStart !== null
+    const { input, key } = sentStart ?? {
+      input: {
+        schema_version: 'bench-intake-processing/1',
+        expected_capture_revision: batch.revision,
+        subject_ids: startable,
+        stages: ['research', 'images'],
+      } satisfies ProcessingStartDto,
+      key: crypto.randomUUID(),
     }
-    const fingerprint = JSON.stringify(input)
-    if (startSubmission.current?.fingerprint !== fingerprint) {
-      startSubmission.current = { fingerprint, key: crypto.randomUUID(), unanswered: false }
-    }
-    const submission = startSubmission.current
 
     const send = async () => {
+      setSentStart({ input, key })
       try {
-        await client.start(batch.id, input, submission.key)
-        startSubmission.current = null
+        await client.start(batch.id, input, key)
+        setSentStart(null)
       } catch (failure) {
-        submission.unanswered = outcomeUnknown(failure, submission.unanswered)
+        if (!outcomeUnknown(failure, unanswered)) {
+          setSentStart(null)
+        }
         throw failure
       }
     }
 
-    void perform(send, { unanswered: submission.unanswered }).catch(() => {})
+    void perform(send, { unanswered }).catch(() => {})
   }
 
   /**
@@ -698,6 +703,8 @@ export function ProcessingWorkspace({
 
   const liveLots = batch.lots.filter((lot) => !retiredLotIds.has(lot.id))
   const activeLotIds = new Set(liveLots.map((lot) => lot.id))
+  // A lot can be retired while Processing stays open.
+  const startable = selected.filter((id) => activeLotIds.has(id))
 
   const lotLabel = (id: string) => subjects.get(id) ?? 'The lot'
 
@@ -1177,7 +1184,7 @@ export function ProcessingWorkspace({
     />
   )
   const tooMany =
-    selected.length > MAX_START_SUBJECTS
+    startable.length > MAX_START_SUBJECTS
       ? `Choose at most ${MAX_START_SUBJECTS} lots at a time.`
       : undefined
   const queue = snapshot && (
@@ -1193,6 +1200,7 @@ export function ProcessingWorkspace({
             <input
               type="checkbox"
               checked={selected.includes(subject.id)}
+              disabled={sentStart !== null}
               onChange={() =>
                 setSelected((previous) =>
                   previous.includes(subject.id)
@@ -1205,11 +1213,19 @@ export function ProcessingWorkspace({
           </label>
         ))}
       </Selection>
+      {sentStart && !busy && (
+        <Small>
+          These lots may already be queued. Queue them again to find out, which can’t queue them
+          twice, or reload the page to choose others.
+        </Small>
+      )}
       <QueueActions>
         <Button
           disabled={
             !waitReason &&
-            (runnerDisabled || !selected.length || snapshot.capture_revision !== batch.revision)
+            (runnerDisabled ||
+              (!startable.length && !sentStart) ||
+              snapshot.capture_revision !== batch.revision)
           }
           reasonDisplay="quiet"
           disabledReason={waitReason ?? tooMany}

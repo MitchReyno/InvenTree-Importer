@@ -63,10 +63,20 @@ export function ReadingEdit({
     )
   }
 
+  // An untouched form follows new readings, so older ones never read as the operator's change.
+  const [shownOver, setShownOver] = useState({ over, form: baselineForm })
+  if (shownOver.over !== over) {
+    const typed = savedForm(markings, text)
+    if (JSON.stringify(typed) === JSON.stringify(shownOver.form)) {
+      setMarkings(readings.markings)
+      setText(readings.text ?? '')
+    }
+    setShownOver({ over, form: baselineForm })
+  }
+
   const dirty = differs(markings, text)
   useReportDirty(dirty, onDirty)
   // Readings passed in by the parent can make the draft clean or dirty with no event here.
-  // Processing currently remounts on each revision, so this covers the component's contract.
   useEffect(() => {
     onDirty(dirty)
   }, [dirty, onDirty])
