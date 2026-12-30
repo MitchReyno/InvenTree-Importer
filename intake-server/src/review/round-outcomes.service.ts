@@ -25,7 +25,7 @@ import {
 import type { ManualConfig } from './authority.service.ts'
 import { plannedField, plannedKeys, type PlannedKey } from './earlier-rounds.service.ts'
 import { lastLook, recordOutcome, type LastLook } from './last-look.service.ts'
-import { nothingLeft, wantedChanges, type StepLot } from './nothing-left.service.ts'
+import { madeForNothing, nothingLeft, wantedChanges, type StepLot } from './nothing-left.service.ts'
 import { readableRunIds } from './run-access.service.ts'
 import { selectRoundNumbers } from './runs.repository.ts'
 
@@ -341,6 +341,7 @@ export type Again = {
   may_prepare_again?: true
   prepared_again?: RoundRefDto
   needs_nobody?: true
+  wanted_by?: string[]
 }
 
 /**
@@ -385,12 +386,18 @@ export async function preparedAgain(
   )
   const retired = new Set((await retiredLots(client, batchId)).map((row) => row.lot_id))
   const excluded = new Set((await excludedLots(client, batchId)).map((row) => row.lot_id))
-  const wanted = await wantedChanges(client, batchId, plan)
+  const wanted = await wantedChanges(client, batchId, plan, run.states)
 
   const after = ({ claims: all }: ClaimChain) =>
     all.slice(all.findIndex((claim) => claim.runId === runId) + 1)
 
-  const found: { state: SupportedState; later: string[]; may: boolean; settled: boolean }[] = []
+  const found: {
+    state: SupportedState
+    later: string[]
+    may: boolean
+    settled: boolean
+    wantedBy: string[]
+  }[] = []
   for (const state of over) {
     const own = await ownClaims(claims, plan, state)
     // No lot needs an order's note, but a round that makes the order again is one of its lots'.
@@ -405,19 +412,24 @@ export async function preparedAgain(
       .filter((claim) => plansAgain(plan, state, claim.plan))
       .map((claim) => claim.runId)
     const beside = besideMadePages(plan, run.states, state)
-    const may = !own?.live && !beside && needing.some((lot) => !lot.retired && !lot.chain.live)
+    // Only a lot that confirms a change to its Part can have it sent, whoever else uses the Part.
     const wanting = wanted.get(state.operationKey)
+    const askers = needing.filter(({ id }) => !wanting || wanting.has(id))
+    const may = !own?.live && !beside && askers.some((lot) => !lot.retired && !lot.chain.live)
     const settled = nothingLeft(runId, {
       state,
-      lots: needing
-        .filter(({ id }) => !wanting || wanting.has(id))
-        .map(({ chain, ...lot }): StepLot => ({ ...lot, live: chain.live })),
+      lots: askers.map(({ chain, ...lot }): StepLot => ({ ...lot, live: chain.live })),
       cleared: wanting?.size === 0,
       onlyByHand: beside || own?.live?.runId === runId,
       recordUnmade: recordUnmade(plan, run.states, state),
     })
-    found.push({ state, later, may, settled })
+    found.push({ state, later, may, settled, wantedBy: [...(wanting ?? [])] })
   }
+  const answered = new Set(
+    found.flatMap(({ state, later, settled }) =>
+      settled || later.length ? [state.operationKey] : [],
+    ),
+  )
 
   const rounds = await roundsOf(
     client,
@@ -425,7 +437,7 @@ export async function preparedAgain(
     found.flatMap(({ later }) => later),
   )
   return new Map(
-    found.map(({ state, later, may, settled }): [string, Again] => {
+    found.map(({ state, later, may, settled, wantedBy }): [string, Again] => {
       const last = later
         .flatMap((id) => rounds.get(id) ?? [])
         .reduce<Round | null>((a, b) => (a && a.number > b.number ? a : b), null)
@@ -436,7 +448,8 @@ export async function preparedAgain(
         state.operationKey,
         {
           ...(may ? { may_prepare_again: true } : {}),
-          ...(settled ? { needs_nobody: true } : {}),
+          ...(settled || madeForNothing(plan, state, answered) ? { needs_nobody: true } : {}),
+          ...(wantedBy.length ? { wanted_by: wantedBy } : {}),
         },
       ]
     }),

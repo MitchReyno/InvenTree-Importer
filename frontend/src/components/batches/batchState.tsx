@@ -21,9 +21,10 @@ const STOPPED: Partial<Record<NonNullable<Round['round_need']>, ReactNode>> = {
 }
 const SETTLED = new Set(['settled_complete', 'settled_incomplete'])
 
-/** Every lot approved and the last round confirmed complete; approval alone is not completion. */
+/** Every lot approved, and the last round complete with nothing found missing since. */
 function addedComplete(workflow: InboxWorkflowDto) {
-  return workflow.approved >= workflow.lots && workflow.latest_round?.state === 'settled_complete'
+  const { approved, lots, latest_round: round } = workflow
+  return approved >= lots && round?.state === 'settled_complete' && !round.round_need
 }
 
 /** A batch's one-word state, from its saved workflow counts and its latest import round. */

@@ -12,7 +12,7 @@ What a round didn't make SHALL be accounted for when a later round took it up, w
 - InvenTree already had what it would add;
 - every lot it was for is in a later round, excluded, or was split or merged into others that ask for it themselves, and it wasn't to go on a record this round made.
 
-A change to an existing Part SHALL also be accounted for once the operator has cleared it for every lot that had confirmed it.
+A change to an existing Part SHALL also be accounted for once the operator has cleared it for every lot that had confirmed it, and so SHALL a company or file that was only for it. Another lot's own change to the same Part SHALL NOT keep it asking. Only a lot that confirms a change SHALL count as one it can be sent again for.
 
 #### Scenario: Kept as found
 

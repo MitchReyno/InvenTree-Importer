@@ -42,3 +42,10 @@ The other matches run, settle, recover or approve rounds, or are the enum's own 
   - **Found and fixed:** a by-hand step on something its own round made went quiet once its lot was in a later round. It now has a unit and a database test.
   - **Found and fixed, Pre-existing:** a complete round whose later check couldn't find a record was listed in attention and called done in its own batch's header. The header now waits for the operator there. Other batches' complete rounds still aren't listed.
   - **Found and left, Pre-existing:** #1706, and the deleted-record case, which was added to #1702.
+
+- **2026-12-30T22:53+11:00, review round 1 (`b43477088`, Codex `gpt-6.3-astra`), three blocking and one not, all Introduced:**
+  - A cleared company part still asked while another lot had one of another company on the same Part. The first pass had matched a change by its Part and role alone.
+  - The step said it could go again for a lot that had never confirmed it. Both this and the first now come from one set, the lots that confirm the change.
+  - Batches kept a full green bar beside "Needs recovery" for a complete round with a record found missing.
+  - A value whose parameter was deleted said to clear it in Records without a link there. The words and the link now share one flag.
+  - **Pass over the fixes:** searched every reader of a change's lots (`git grep -nE "lotsOf\(|openLots\(|linesNeeding\("`) and every step that needs, or is needed by, a change (`everyStep`). Found and fixed: a company drafted only for a cleared change, and a file for its manufacturer part, still asked. A lot split since was told to clear a change it no longer shows.

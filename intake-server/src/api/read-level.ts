@@ -91,6 +91,7 @@ const FIELD_LEVEL: Readonly<Record<string, number>> = {
   round_archive: 28,
   needs_nobody: 30,
   round_need: 30,
+  wanted_by: 30,
   // TODO(#1336): a record's `identity`, `waits_on` and `blocks` have no level.
 }
 

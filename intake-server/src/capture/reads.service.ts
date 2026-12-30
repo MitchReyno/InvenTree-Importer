@@ -269,21 +269,21 @@ export async function confirmationTimes(client: PoolClient, batchId: string, lot
 }
 
 /**
- * Whether each value and company part the operator ever decided is still confirmed, and not cleared
- * since, by the keys of `confirmationTimes`.
+ * The value, or the company's PK or draft, each lot now confirms for a field the operator ever
+ * decided, by the keys of `confirmationTimes`. Null once it was cleared.
  */
-export async function confirmedValues(client: PoolClient, batchId: string, lotIds: string[]) {
+export async function confirmedChoices(client: PoolClient, batchId: string, lotIds: string[]) {
   const values = await selectLatestFillConfirmations(client, batchId, lotIds)
   const companies = await selectLatestCompanyPartConfirmations(client, batchId, lotIds)
-  return new Map<string, boolean>([
+  return new Map<string, string | null>([
     ...values.rows.map(
-      (row) => [`${row.lot_id}:${row.part_pk}:${row.template_pk}`, row.value !== null] as const,
+      (row) => [`${row.lot_id}:${row.part_pk}:${row.template_pk}`, row.value] as const,
     ),
     ...companies.rows.map(
       (row) =>
         [
           `${row.lot_id}:${row.part_pk}:${row.role}`,
-          [row.observation_id, row.draft_id, row.supplier_draft_id].some((id) => id !== null),
+          row.company_pk ?? row.draft_id ?? row.supplier_draft_id,
         ] as const,
     ),
   ])

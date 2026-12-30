@@ -1,10 +1,11 @@
 import type { PoolClient } from 'pg'
-import { confirmedValues } from '#/capture/reads.service.ts'
+import { confirmedChoices } from '#/capture/reads.service.ts'
 import type { Claim } from '#/execution/claims.service.ts'
+import { draftCreateKey, referencePk } from '#/execution/effects/catalogue-plan.ts'
 import type { EffectsPlan } from '#/execution/effects/effects-plan.ts'
 import type { SupportedState } from '#/execution/effects/effects-state.service.ts'
 import { isStockStepKind } from '#/execution/effects/stock-steps.ts'
-import { plannedField, plannedKeys } from './earlier-rounds.service.ts'
+import { plannedField, plannedKeys, type PlannedKey } from './earlier-rounds.service.ts'
 
 type Conflict = NonNullable<SupportedState['conflict']>
 
@@ -77,19 +78,79 @@ export function nothingLeft(runId: string, step: UnmadeStep) {
   return !onlyByHand && lots.length > 0 && lots.every(settledFor)
 }
 
+/** The PK a company of the plan has, whether it was named by that or by a draft; null for none yet. */
+function companyPk(plan: EffectsPlan, states: readonly SupportedState[], id: string) {
+  const drafts = [...(plan.catalogue ?? []), ...(plan.companies ?? [])]
+  if (!drafts.some(({ draftId }) => draftId === id)) {
+    return id
+  }
+  return referencePk(
+    drafts,
+    { draftId: id },
+    (key) => states.find(({ operationKey }) => operationKey === key)?.remotePks[0] ?? null,
+  )
+}
+
 /**
- * Whether each change to an existing Part that a plan has is still confirmed for a lot, by step. A
- * step is left out when it is no such change, or nothing says who confirmed it.
+ * The lots that still confirm each change a plan has for an existing Part, by step. Lots may add
+ * parts of different companies to one Part, so another company's isn't this one's. A step is left
+ * out when it is no such change, or nothing says who confirmed it.
  */
-export async function wantedChanges(client: PoolClient, batchId: string, plan: EffectsPlan) {
+export async function wantedChanges(
+  client: PoolClient,
+  batchId: string,
+  plan: EffectsPlan,
+  states: readonly SupportedState[],
+) {
   const lotIds = plan.operations.map((line) => line.operationKey)
-  const confirmed = await confirmedValues(client, batchId, lotIds)
-  return new Map(
+  const confirmed = await confirmedChoices(client, batchId, lotIds)
+
+  const names = (key: PlannedKey, chosen: string) => {
+    if (key.kind !== 'company' || chosen === key.company) {
+      return true
+    }
+    const pk = companyPk(plan, states, key.company)
+    return pk !== null && pk === companyPk(plan, states, chosen)
+  }
+
+  const wanted = new Map(
     plannedKeys(plan).flatMap(({ key, operationKey }): [string, ReadonlySet<string>][] => {
       const field = plannedField(key)
       const said = lotIds.filter((lotId) => confirmed.has(`${lotId}:${field}`))
-      const wanting = said.filter((lotId) => confirmed.get(`${lotId}:${field}`))
+      const wanting = said.filter((lotId) => {
+        const chosen = confirmed.get(`${lotId}:${field}`)
+        return typeof chosen === 'string' && names(key, chosen)
+      })
       return said.length ? [[operationKey, new Set(wanting)]] : []
     }),
   )
+  // A file for an added manufacturer part goes nowhere without it.
+  for (const { kind, operationKey, dependencies } of plan.effects) {
+    if (
+      kind === 'manufacturer_datasheet' &&
+      dependencies.some((key) => wanted.get(key)?.size === 0)
+    ) {
+      wanted.set(operationKey, new Set())
+    }
+  }
+  return wanted
+}
+
+/**
+ * Whether a step made a company only for other steps, all of which are answered for. Nobody asks for
+ * the company itself.
+ */
+export function madeForNothing(
+  plan: EffectsPlan,
+  { kind, operationKey }: SupportedState,
+  answered: ReadonlySet<string>,
+) {
+  const supplier = plan.companies?.find(
+    (item) => item.onlyForParts && draftCreateKey(item) === operationKey,
+  )
+  if (kind !== 'create_manufacturer' && !supplier) {
+    return false
+  }
+  const users = plan.effects.filter(({ dependencies }) => dependencies.includes(operationKey))
+  return users.length > 0 && users.every((user) => answered.has(user.operationKey))
 }

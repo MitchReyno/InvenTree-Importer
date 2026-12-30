@@ -10246,6 +10246,7 @@ export interface components {
             may_prepare_again?: true;
             /** @constant */
             needs_nobody?: true;
+            wanted_by?: string[];
             prepared_again?: {
                 /** Format: int64 */
                 round_number: string;

@@ -72,6 +72,13 @@ describe('BatchState of a round', () => {
     expect(shown({ latest_round: round('queued') })).toContain('Working in InvenTree')
   })
 
+  it('fills the bar only while a complete round has nothing found missing', () => {
+    const latest_round = round('settled_complete', 'recover')
+    expect(shown({ latest_round })).toContain('Needs recovery')
+    const { container } = render(<AddedBar workflow={{ ...approved, latest_round }} />)
+    expect(container.querySelector('[data-complete]')).toHaveAttribute('data-complete', 'false')
+  })
+
   it('says changes weren’t made only while somebody has something to do about them', () => {
     const left = round('settled_incomplete', 'not_made')
     expect(shown({ latest_round: left })).toContain('Some changes weren’t made')

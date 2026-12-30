@@ -105,13 +105,13 @@ describe('the one way on for a step a round never made', () => {
     expect(wayOn({ ...note, stock_item: '7101', target_deleted: true }, [], true)).toBeNull()
   })
 
-  it('ends at Records for a change confirmed there, and is nothing once nobody is needed', () => {
+  it('is a change to the value for one the Part has, and is nothing once nobody is needed', () => {
     const refused = { ...madeBefore(PARAMETER_KEY), [PARAMETER_KEY]: refusal('data') }
     const effects = catalogueRun(refused).supported_effects!
     const value = effects.find((item) => item.operation_key === PARAMETER_KEY)!
     const change = { ...value, kind: 'parameter_change' as const, inputs: { part: '144' } }
     expect(wayOn(change, effects, true)).toEqual({
-      text: 'Change it on the Part in InvenTree instead. Then clear it in Records.',
+      text: 'Change it on the Part in InvenTree instead.',
       byHand: 'part',
     })
     expect(wayOn({ ...change, needs_nobody: true }, effects, true)).toBeNull()
@@ -209,6 +209,20 @@ describe('the way on for the batch as it is now', () => {
       new Set(claimed),
       true,
     )
+
+  it('is for the lots that confirm a change, which is then cleared where they show it', () => {
+    const change = { ...effect, kind: 'parameter_change', wanted_by: [A] }
+    // B shares the Part and is left out, but never asked for the value.
+    expect(now(PART, [B], change, { claimed: [A] })).not.toMatch(/include/)
+    const byHand = { ...change, may_prepare_again: undefined }
+    expect(wayFrom(PART, [B], byHand, { claimed: [A] })).toMatchObject({
+      text: expect.stringMatching(/ in InvenTree instead\. Then clear it in Records\.$/),
+      clear: true,
+    })
+    const split = wayFrom(PART, [], byHand, { retired: [A] })
+    expect(split?.text).toMatch(/ in InvenTree instead\.$/)
+    expect(split).not.toHaveProperty('clear')
+  })
 
   it('is to prepare again only while a lot it is for can be', () => {
     const open = 'Correct it in Records, then prepare again.'

@@ -27,15 +27,7 @@ import { receiptUnknown } from '#/changes/receipts'
 import { PROMISES } from '#/changes/promises'
 import { waitingFor, waitReason } from '#/changes/runner-waits'
 import { placeOf, refusedFields, whyNotMade } from '#/changes/round-words'
-import {
-  clearedInRecords,
-  isOrderStep,
-  lotsOf,
-  openLots,
-  wayOnNow,
-  type ByHand,
-  type WayOn,
-} from '#/changes/way-on'
+import { isOrderStep, lotsOf, openLots, wayOnNow, type ByHand, type WayOn } from '#/changes/way-on'
 import { approvalDestination, type ApprovalTarget } from '#/header/approval-target'
 import { batchHref } from '#/navigation/batch-route'
 import type { RunAction, RunRecoverySelection } from '#/manual/types'
@@ -370,10 +362,10 @@ function fixPlace(
   titleOf: (effect: SupportedEffectResultDto) => string,
 ) {
   // Records shows what was asked for as saved, so it is only for a change to clear there.
-  if (way?.byHand && !clearedInRecords(effect)) {
+  if (way?.byHand && !way.clear) {
     return undefined
   }
-  if (way?.round || !(effect.rejected || changeStopped(effect) || way?.place)) {
+  if (way?.round || !(effect.rejected || changeStopped(effect) || way?.place || way?.clear)) {
     return undefined
   }
   if (way?.lot) {
