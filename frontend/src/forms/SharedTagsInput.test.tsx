@@ -37,6 +37,12 @@ test('Enter and comma add trimmed manual tags and Auto stays independent', async
   expect(onChange).toHaveBeenLastCalledWith({ manual: ['receipt'], auto: true })
 })
 
+test('Auto says when suggestions come, and what a Part already researched needs', () => {
+  render(<Harness />)
+  const auto = screen.getByRole('checkbox', { name: 'Also suggest tags automatically' })
+  expect(auto).toHaveAccessibleDescription(/add in Review.*only after Start fresh/)
+})
+
 test('Auto can be enabled with no manual tags', async () => {
   const user = userEvent.setup()
   const onChange = vi.fn()

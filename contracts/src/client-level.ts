@@ -54,9 +54,10 @@ export const CLIENT_LEVEL_HEADER = 'x-intake-client-level'
  * level 25 reads whether a batch can ask for a purchase order, and what a round last read of its order;
  * level 26 reads the identity revision a question was asked under and how its session closed it, that
  * a lot's identity changed before an answer, and what a session is told while one changes;
- * level 27 reads the output one was kept from, the identity it was kept under and what was patched.
+ * level 27 reads the tags Research suggests for a Part;
+ * level 28 reads the output one was kept from, the identity it was kept under and what was patched.
  */
-export const READ_LEVEL = 27
+export const READ_LEVEL = 28
 export const READ_LEVEL_HEADER = 'x-intake-read-level'
 /**
  * The database history a response came from, or `none` without a database. A browser sends back

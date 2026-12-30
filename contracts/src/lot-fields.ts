@@ -65,7 +65,7 @@ export type LotFieldName =
 
 /**
  * Why no operator action can bring a value into the import, so it is only shown (rule 2): it has
- * no import target, is an agent's stock tag, is a gap fill for an existing Part not yet confirmed,
+ * no import target, is an agent's tag, is a gap fill for an existing Part not yet confirmed,
  * is an MPN or manufacturer whose counterpart is blank once Match settled, or changes an existing
  * Part beyond what a fill applies.
  */
@@ -411,7 +411,8 @@ function otherLevels(context: LotContext, placed: readonly LotField[]): LotField
         determined: true,
         asks: false,
         operator: false,
-        shownOnly: 'no_import_target',
+        // The operator adds a suggested Part tag from the Part's record.
+        shownOnly: level.path === 'research/1:tags[]' ? 'agent_tag' : 'no_import_target',
         notImportable: [],
         editable: false,
         conflict: false,

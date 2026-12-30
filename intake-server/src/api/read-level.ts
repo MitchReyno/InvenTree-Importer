@@ -33,7 +33,9 @@ import { READ_LEVEL_HEADER } from '@invimport/contracts'
  * run reads;
  * level 26 added the identity revision a question was asked under and how its session closed it to the
  * Processing read and the session history, and to the history what a session is told of an identity change;
- * level 27 added which output one was kept from, under which identity and what was patched, to both and
+ * level 27 added what was established about each suggested tag to the Processing read and the session
+ * history;
+ * level 28 added which output one was kept from, under which identity and what was patched, to both and
  * to the records read.
  * Each name is unique to its field across every response, and the field is optional.
  */
@@ -83,10 +85,11 @@ const FIELD_LEVEL: Readonly<Record<string, number>> = {
   purchase_orders: 25,
   round_order: 25,
   closure: 26,
-  kept_from: 27,
-  kept_outputs: 27,
-  kept_under: 27,
-  patched_fields: 27,
+  tag_checks: 27,
+  kept_from: 28,
+  kept_outputs: 28,
+  kept_under: 28,
+  patched_fields: 28,
   // TODO(#1336): a record's `identity`, `waits_on` and `blocks` have no level.
 }
 
@@ -115,6 +118,9 @@ const VALUE_LEVEL: Readonly<Record<string, Readonly<Record<string, number>>>> = 
     part_virtual: 23,
   },
 }
+
+/** `tags` of a Research output, a name older fields have too, and the values Records makes of them. */
+const SUGGESTED_TAGS_LEVEL = 27
 
 /**
  * The read level that added each later value of a field an item can't go without. An older build
@@ -171,6 +177,7 @@ const LATEST = Math.max(
   QUESTION_IDENTITY_LEVEL,
   UNREADABLE_BATCH_LEVEL,
   RELIED_VALUES_LEVEL,
+  SUGGESTED_TAGS_LEVEL,
   VOCABULARY_PATH_LEVEL,
   ...Object.values(FIELD_LEVEL),
   ...Object.values(BASE_LEVEL),
@@ -189,6 +196,9 @@ function levelOf(holder: object, key: string, value: unknown) {
   }
   if (key === 'values' && 'fields' in holder && 'sources' in holder) {
     return RELIED_VALUES_LEVEL
+  }
+  if (key === 'tags' && 'schema_version' in holder && holder.schema_version === 'research/1') {
+    return SUGGESTED_TAGS_LEVEL
   }
   if ('observed_at' in holder && Object.hasOwn(OBSERVATION_LEVEL, key)) {
     return OBSERVATION_LEVEL[key]
@@ -257,6 +267,17 @@ function readsItem(item: unknown, level: number) {
   })
 }
 
+/**
+ * A record's proposed values without the tags an older build can't read. Other lists have a `field`
+ * that names a parameter, which may be `tag`, so this goes by the list's own name.
+ */
+function readableValues(key: string, value: unknown, level: number): unknown {
+  if (key !== 'proposed_values' || !Array.isArray(value) || level >= SUGGESTED_TAGS_LEVEL) {
+    return value
+  }
+  return value.filter((item: { field?: unknown }) => item.field !== 'tag')
+}
+
 function within<T>(value: T, level: number): T {
   if (Array.isArray(value)) {
     return value
@@ -270,6 +291,8 @@ function within<T>(value: T, level: number): T {
   return Object.fromEntries(
     Object.entries(value)
       .filter(([key, item]) => levelOf(value, key, item) <= level)
-      .map(([key, item]) => [key, within(item, level)]),
+      .map(([key, item]) => [key, within(readableValues(key, item, level), level)] as const)
+      // A record that has proposed values has at least one.
+      .filter(([key, item]) => key !== 'proposed_values' || (item as unknown[]).length > 0),
   ) as T
 }

@@ -1,11 +1,13 @@
-import type {
-  BriefStageDto,
-  ProcessingInputV7Dto,
-  SealedMatchDto,
-  StageModeDto,
-  StageProposalDto,
-  ValidationIssue,
+import {
+  repeatedTag,
+  type BriefStageDto,
+  type ProcessingInputV7Dto,
+  type SealedMatchDto,
+  type StageModeDto,
+  type StageProposalDto,
+  type ValidationIssue,
 } from '@invimport/contracts'
+import { automationRequested } from '#/capture/context-input.ts'
 import { ToolRefusal } from './refusal.ts'
 
 type StageKind = StageProposalDto['schema_version']
@@ -40,6 +42,7 @@ const VALUE_FIELDS: Record<StageKind, readonly string[]> = {
     'datasheet',
     'notes',
     'conflicts',
+    'tags',
     'config_gaps',
     'match_notes',
   ],
@@ -74,6 +77,36 @@ export function foreignFieldRefusal(proposal: unknown): ToolRefusal | null {
   )
 }
 
+/**
+ * Refuses suggested tags when the batch has Auto tags off, or did when the session's input was
+ * sealed, and one tag given in two spellings.
+ */
+export function suggestedTagsRefusal(
+  manifest: ProcessingInputV7Dto,
+  proposal: StageProposalDto,
+  autoTags: boolean,
+): ToolRefusal | null {
+  if (proposal.schema_version !== 'research/1' || !proposal.tags) {
+    return null
+  }
+  if (!autoTags || !automationRequested(manifest)) {
+    return new ToolRefusal(
+      'validation_failed',
+      'This batch isn’t set to have tags suggested. Publish the same output without tags; when keeping one, remove them with a patch.',
+      fieldIssues(['tags'], 'Leave tags out.'),
+    )
+  }
+  const names = proposal.tags.map(({ name }) => name)
+  const repeated = repeatedTag(names)
+  return repeated === undefined
+    ? null
+    : new ToolRefusal(
+        'validation_failed',
+        `InvenTree takes “${names[repeated]}” and an earlier tag as one; give it once.`,
+        fieldIssues([`tags/${repeated}/name`], 'An earlier tag has this name.'),
+      )
+}
+
 /** `research/1`'s Part values, which gaps mode limits to the fields Match named. */
 const PART_VALUE_FIELDS = [
   'category',
@@ -83,6 +116,7 @@ const PART_VALUE_FIELDS = [
   'description',
   'parameters',
   'datasheet',
+  'tags',
 ] as const
 
 const STAGE_NAMES: Record<BriefStageDto, string> = {

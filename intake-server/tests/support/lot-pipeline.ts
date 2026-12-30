@@ -1,4 +1,5 @@
 import { testCleanup, type TestHooks } from '@invimport/test-kit'
+import { setAutoTags } from './batch-routes.ts'
 import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
 import { UNPACED } from './claim-pacing.ts'
 import { requestDriftedSearches } from '#/processing/match/match.service.ts'
@@ -130,7 +131,7 @@ export interface Successor {
   input_digest: Buffer
 }
 
-interface FormedBatchOptions {
+export interface FormedBatchOptions {
   images?: boolean
   /**
    * Settles the lead's searches as Match would, so Examine's weak-key lots are identified
@@ -138,6 +139,8 @@ interface FormedBatchOptions {
    * and Images queue in full.
    */
   identify?: boolean
+  /** Turns the batch's Auto tags on before its lead seals. */
+  autoTags?: boolean
   /** The photo's note, which scripts what the synthetic sessions find. */
   note?: string
   profileId?: StageProfileId
@@ -167,6 +170,7 @@ function formedBatchReuseKey(options: FormedBatchOptions): string | undefined {
   const lots = options.lotsPerSession ?? { research: 1, images: 1 }
   return JSON.stringify({
     identify: options.identify === true,
+    autoTags: options.autoTags === true,
     note: options.note ?? '16 MHz crystal; LED 0603 red ×500',
     profileId: options.profileId ?? 'synthetic-session/1',
     researchLots: lots.research,
@@ -462,6 +466,9 @@ async function runLead(fixture: Fixture, options: FormedBatchOptions) {
     const capture = await fixture.seedCapture()
     const batchId = capture.batch.id
     await photoWithNote(fixture, batchId, 'Tray', note, store)
+    if (options.autoTags) {
+      await setAutoTags(fixture, batchId, true)
+    }
     await options.beforeExamine?.(fixture, batchId)
     await triggerExamine(fixture.writer.pool, fixture.config, {
       quietMs: 0,

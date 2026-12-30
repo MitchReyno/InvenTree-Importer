@@ -1,12 +1,13 @@
 import type { Pool, PoolClient } from 'pg'
-import type { VocabularyKindDto } from '@invimport/contracts'
-import { and, asc, eq, gt, isNotNull, sql } from 'drizzle-orm'
+import { and, asc, eq, gt, isNull, sql } from 'drizzle-orm'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { agentCatalogueLookups } from '#/agents/schema.ts'
 import {
-  type CatalogueLookupRequest,
+  type CatalogueLookupModel,
   type CatalogueLookupState,
   type FoundRecord,
+  type FoundTag,
+  type LookupRequest,
 } from './lookup-model.ts'
 
 type Scope = { actorId: string; targetId: string; targetContextId: string }
@@ -22,7 +23,7 @@ export function insertLookup(
     attemptId: string
     batchId: string
     expiresAt: Date
-  } & CatalogueLookupRequest,
+  } & LookupRequest,
 ) {
   return client.query(
     `INSERT INTO agent_catalogue_lookup
@@ -113,7 +114,7 @@ export function selectPendingLookups(client: Pool, scope: Scope, limit: number) 
 }
 
 export type LookupOutcome =
-  | { state: 'answered'; matches: FoundRecord[]; total: number }
+  | { state: 'answered'; matches: (FoundRecord | FoundTag)[]; total: number }
   | { state: 'answered'; observationId: string; templateObservationId?: string }
   | { state: Exclude<CatalogueLookupState, 'pending' | 'answered' | 'expired'> }
 
@@ -137,7 +138,7 @@ export function settleLookup(client: Pool, id: string, outcome: LookupOutcome) {
 export function selectAnsweredSearches(
   client: PoolClient,
   attemptId: string,
-  model: VocabularyKindDto,
+  model: CatalogueLookupModel,
 ) {
   return executeDatabaseQuery(
     queryDatabase(client)
@@ -152,7 +153,8 @@ export function selectAnsweredSearches(
           eq(agentCatalogueLookups.attemptId, attemptId),
           eq(agentCatalogueLookups.model, model),
           eq(agentCatalogueLookups.state, 'answered'),
-          isNotNull(agentCatalogueLookups.query),
+          isNull(agentCatalogueLookups.pk),
+          isNull(agentCatalogueLookups.category),
         ),
       ),
   )

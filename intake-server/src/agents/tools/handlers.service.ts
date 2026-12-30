@@ -18,6 +18,7 @@ import {
   type SealedMatchDto,
   type SessionAskArgsV2Dto,
   type SessionStageAskArgsDto,
+  effectiveSettingsIntent,
   type SessionStageProposeArgsDto,
   type SessionReadBriefBatchArgsDto,
   type SessionReadLotArgsDto,
@@ -61,7 +62,7 @@ import { capabilityDigest, principalForLot, type SessionPrincipal } from './capa
 import { hostAgentProfile } from '#/processing/sessions/session-policy.ts'
 import { refuse, ToolRefusal } from './refusal.ts'
 import { refuseMisplacedValues, requireCurrentValues } from './relied-values.service.ts'
-import { foreignFieldRefusal, stageOutputRefusal } from './stage-outputs.ts'
+import { foreignFieldRefusal, stageOutputRefusal, suggestedTagsRefusal } from './stage-outputs.ts'
 import { matchGate } from '#/processing/match/gate.service.ts'
 import { recordIdentityWork } from '#/processing/match/identity-work.service.ts'
 import { effectiveMatch, markModesContinued } from '#/processing/match/modes.service.ts'
@@ -77,7 +78,8 @@ import {
 import { readBriefPage, requireEstimateEvidenceRead } from './brief-read.service.ts'
 import { readGuide } from './stage-reads.service.ts'
 import { readVocabularyTool } from './vocabulary-tool.service.ts'
-import { checkNewCategory } from '#/agents/catalogue-lookup/ask.service.ts'
+import { readTagsTool } from './tags-tool.service.ts'
+import { checkNewCategory, checkTags } from '#/agents/catalogue-lookup/ask.service.ts'
 import { unsupportedSourceKind } from './source-kinds.ts'
 import { appendSessionOutbox, lastStatusAt } from './outbox.service.ts'
 import { readSessionInbox, sessionInboxItem } from './inbox.service.ts'
@@ -1436,6 +1438,11 @@ export function sessionTools(context: SessionToolContext) {
     ) {
       refuse('validation_failed', 'A proposal must be for this session’s lot.')
     }
+    const autoTags = effectiveSettingsIntent(capture.snapshot).shared_tags.auto
+    const unsuggested = suggestedTagsRefusal(principal.manifest, proposal, autoTags)
+    if (unsuggested) {
+      throw unsuggested
+    }
     await refuseMisplacedValues(client, proposal)
     // TODO(#1608): a category or company reference isn't checked against the batch's observations.
     // A lot session publishes nothing for a lot Review retired.
@@ -1517,6 +1524,10 @@ export function sessionTools(context: SessionToolContext) {
       categoryCheck:
         proposal.schema_version === 'research/1' && proposal.category?.choice === 'proposed_new'
           ? await checkNewCategory(client, principal.attemptId, proposal.category.name)
+          : null,
+      tagChecks:
+        proposal.schema_version === 'research/1'
+          ? await checkTags(client, principal.attemptId, proposal.tags)
           : null,
     })
     if (kept) {
@@ -1662,6 +1673,8 @@ export function sessionTools(context: SessionToolContext) {
       }),
 
     read_vocabulary: (token: string, args: unknown) => readVocabularyTool(context, token, args),
+
+    read_tags: (token: string, args: unknown) => readTagsTool(context, token, args),
 
     record_observation: (token: string, args: unknown) =>
       withLeadSession(context, token, async (client, principal) => {

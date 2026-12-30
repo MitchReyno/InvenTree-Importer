@@ -709,6 +709,9 @@ Checked at `6648a6699`, 186 commits after the plan's own check. Read from the co
   - The sequence test picked the output to keep by message sequence alone, so a tie could change what a seed did. It now uses the order it saw them stored.
   - Records can show an earlier current output of a lot instead of its newest (#1609, pre-existing). Keeping an output whole and then patching it is one more way there.
   - A random seed then failed: a lot moved to another Part left its session after Match had asked about it. That is the designed release. The test took Match's question for its decision, so it expected the lot to stay; it now waits for the decision. The failing seed passes.
+- **2026-12-30T21:03+11:00, PR-D is now migrations 0126 and 0127 and read level 28.** `main` took 0125 and level 27 for suggested tags (#1671).
+  - Keeping an output runs publish's checks, so one with suggested tags is refused once the operator turns Auto tags off. The refusal now says to remove them with a patch, and a test covers both.
+  - The scripted session stops on that refusal instead of patching. Only a developer who turns Auto tags off between two scripted turns meets it.
 
 ## Open items
 

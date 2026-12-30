@@ -479,7 +479,10 @@
       "name": "An agent proposes a quantity from evidence, and the value stays a proposal until a person reviews it",
       "specs": ["capture-inference-preferences", "review-records"],
       "process": true,
-      "server": ["intake-server/src/processing/processing-suggestions.functional.test.ts"],
+      "server": [
+        "intake-server/src/processing/processing-suggestions.functional.test.ts",
+        "intake-server/src/records/reader.service.suggested-tags.integration.test.ts"
+      ],
       "ui": []
     },
     {

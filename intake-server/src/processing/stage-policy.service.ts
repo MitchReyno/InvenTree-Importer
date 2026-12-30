@@ -6,7 +6,7 @@ import { selectBatchInput, selectLeadInput } from './attempts/attempts.repositor
 
 /**
  * Each stage pack's digest by profile, as migrations `0039`, `0044`, `0086`, `0090`, `0096`,
- * `0103`, `0109`, `0110`, `0112`, `0116`, `0118`, `0124` and `0126` store them. An input seals its
+ * `0103`, `0109`, `0110`, `0112`, `0116`, `0118`, `0124` and `0127` store them. An input seals its
  * stage's, and the claim checks the stored pack against it.
  */
 export const stagePacks: Record<SessionProfileId, Record<BriefStageDto, string>> = {

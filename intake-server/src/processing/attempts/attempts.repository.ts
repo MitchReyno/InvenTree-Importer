@@ -220,6 +220,7 @@ export function selectCurrentProposalsByJob(
     value_bytes: Buffer
     value_digest: Buffer
     category_check: CategoryCheckDto | null
+    tag_checks: CategoryCheckDto[] | null
     job_id: string
     command_id: string
     manifest_digest: Buffer
@@ -233,6 +234,7 @@ export function selectCurrentProposalsByJob(
     `WITH ranked AS (
          SELECT
            p.id, p.attempt_id, p.message_id, p.value_bytes, p.value_digest, p.category_check,
+           p.tag_checks,
            member.job_id, a.command_id,
            i.manifest_digest,
            m.envelope_bytes, m.envelope_digest, m.disposition,
@@ -249,7 +251,7 @@ export function selectCurrentProposalsByJob(
          LEFT JOIN public.processing_proposal_match pm ON pm.proposal_id = k.proposal_id
          WHERE member.job_id = ANY($1::uuid[])
        )
-       SELECT id, attempt_id, message_id, value_bytes, value_digest, category_check,
+       SELECT id, attempt_id, message_id, value_bytes, value_digest, category_check, tag_checks,
               job_id, command_id, manifest_digest, envelope_bytes, envelope_digest, disposition,
               kept_from, kept_under, patch_bytes
        FROM ranked

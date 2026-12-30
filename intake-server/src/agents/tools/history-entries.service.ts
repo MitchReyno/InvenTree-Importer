@@ -158,6 +158,7 @@ interface RetainedProposal {
   entryId: string
   value: StageProposalDto
   categoryCheck: CategoryCheckDto | null
+  tagChecks: CategoryCheckDto[] | null
   kept: ReturnType<typeof keptFields>
 }
 
@@ -213,6 +214,7 @@ async function proposalsOfAttempts(
       entryId: `outbox:${row.attempt_id}:${row.seq}`,
       value,
       categoryCheck: row.category_check,
+      tagChecks: row.tag_checks,
       kept: keptFields(row),
     })
   }
@@ -671,6 +673,7 @@ function proposalEntry(resolved: Resolved, item: OutboxOf<'proposal'>): Built {
       proposal_id: proposal.id,
       proposal: proposal.value,
       ...(proposal.categoryCheck ? { category_check: proposal.categoryCheck } : {}),
+      ...(proposal.tagChecks ? { tag_checks: proposal.tagChecks } : {}),
       ...proposal.kept,
       currentness,
       cited_observations: citedObservations(resolved, proposal.value),

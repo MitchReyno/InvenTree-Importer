@@ -560,6 +560,7 @@ export const RecordProposedValue = object({
     'condition',
     'stock_notes',
     'approximate',
+    'tag',
   ]),
   /** A parameter's template. */
   template_pk: Type.Optional(PositivePk),
@@ -586,6 +587,8 @@ export const RecordProposedValue = object({
   /** The change that confirms it alone; null when it can't be, with why in `blocked`. */
   confirm: Type.Union([RecordConfirmChange, Type.Null()]),
   blocked: Type.Optional(reasonText),
+  /** What Research's searches established about a suggested Part tag, when known. */
+  tag_check: Type.Optional(CategoryCheck),
   /** Confirming it differs from the lot's merged identity, so Match searches again. */
   identity_correction: Type.Optional(Type.Literal(true)),
   ...proposedUse,

@@ -1,10 +1,16 @@
 import { sha256 } from '#/digest.ts'
-import { evidenceNotes } from '#/capture/context-input.ts'
+import { automationRequested, evidenceNotes } from '#/capture/context-input.ts'
 import { syntheticLeadTurn } from './synthetic-lead/synthetic-lead.ts'
 import { decodeMediaInputs } from '#/media/input-manifest.ts'
 import type { SessionDriverContext } from './session-runner.service.ts'
 import type { SessionTurn } from './session-adapters.ts'
-import type { MatchLotDto, OutputPatchDto, ProcessingInputV7Dto } from '@invimport/contracts'
+import {
+  tagKey,
+  type MatchLotDto,
+  type OutputPatchDto,
+  type ProcessingInputV7Dto,
+  type TagLookupDto,
+} from '@invimport/contracts'
 import { pinsOf } from '#/processing/match/identity.service.ts'
 import { stageModeOf } from '#/processing/match/modes.service.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
@@ -28,6 +34,8 @@ export interface SyntheticResult {
   brief?: { revision: string; entries: unknown[]; next_page_token: string | null }
   /** fetch_evidence: the exact source to cite once the image was delivered. */
   source?: Record<string, unknown>
+  /** read_tags: the tags InvenTree has. */
+  tags?: TagLookupDto
   /** A refused call's code. */
   error?: string
   /** preview_images: each crop as it would be derived, or why it was refused. */
@@ -211,6 +219,27 @@ function scriptedIdentity(text: string) {
   const maker = token('MAKER')?.replace(/_/g, ' ')
   const alias = token('ALIAS')
   return { mpn, maker, alias }
+}
+
+const SYNTHETIC_TAG = 'Synthetic'
+
+/** One suggested tag when Auto tags is on, in InvenTree's spelling when it has it. */
+async function suggestedTags(
+  manifest: SessionDriverContext['manifest'],
+  source: object,
+  call: Call,
+) {
+  if (!automationRequested(manifest)) {
+    return {}
+  }
+  const read = await call('read_tags', { search: SYNTHETIC_TAG })
+  if (!read.ok) {
+    return {}
+  }
+  const known = read.tags?.state === 'searched' ? read.tags.names : []
+  const key = tagKey(SYNTHETIC_TAG)
+  const name = known.find((own) => tagKey(own) === key) ?? SYNTHETIC_TAG
+  return { tags: [{ name, sources: [source], confidence: 'medium' }] }
 }
 
 /** The mode of the newest `match` item among the items read, which the session acknowledges. */
@@ -402,8 +431,9 @@ async function publishStageOutput(
           },
         }
       : {}
+  const tags = mode === 'full' ? await suggestedTags(manifest, source, call) : {}
 
-  const publish = (ref: string | undefined) =>
+  const publish = (ref: string | undefined, suggested: object) =>
     call('propose', {
       proposal: {
         schema_version: 'research/1',
@@ -417,14 +447,27 @@ async function publishStageOutput(
           : relies_on,
         summary: 'Synthetic research from the delivered note.',
         ...values,
+        ...suggested,
         notes: [{ record: 'part', text: 'Synthetic research from the delivered note.' }],
       },
     })
 
-  let published = await publish(brief?.quantityRef)
-  // The quantity may have changed since the brief was read: read it again, once.
-  if (brief?.quantityRef && published.error === 'stale') {
-    published = await publish((await syntheticBriefRead(manifest, call))?.quantityRef)
+  let ref = brief?.quantityRef
+  let suggested: object = tags
+  let published = await publish(ref, suggested)
+  // Since both were read, the quantity may have changed and Auto tags been turned off, in either
+  // order. Each is put right once: the quantity read again, or the tags left out.
+  const retries = new Set([
+    ...(ref ? ['stale'] : []),
+    ...('tags' in tags ? ['validation_failed'] : []),
+  ])
+  while (published.error && retries.delete(published.error)) {
+    if (published.error === 'stale') {
+      ref = (await syntheticBriefRead(manifest, call))?.quantityRef
+    } else {
+      suggested = {}
+    }
+    published = await publish(ref, suggested)
   }
   // A refused output fails the turn rather than ending it as if Research had published.
   if (!published.ok) {

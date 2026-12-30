@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { OutputPatchDto } from '@invimport/contracts'
 import { assert, describe, test, type TestContext } from 'vitest'
-import { edit, snapshotOf } from '#test/support/batch-routes.ts'
+import { edit, setAutoTags, snapshotOf } from '#test/support/batch-routes.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { catalogue } from '#test/support/field-figures.ts'
 import { ledLot } from '#test/support/lead-facts.ts'
@@ -59,9 +59,12 @@ async function lotInput({ fixture }: Batch, jobId: string) {
 /** A lot's Research session with one output published, and what can happen to the lot after it. */
 async function published(
   t: TestContext,
-  { citesObservation = false, citesNote = true, notAnchor = false } = {},
+  { citesObservation = false, citesNote = true, notAnchor = false, tagged = false } = {},
 ) {
-  const batch = await formedBatch(t, { lotsPerSession: { research: 2, images: 2 } })
+  const batch = await formedBatch(t, {
+    lotsPerSession: { research: 2, images: 2 },
+    autoTags: tagged,
+  })
   const { fixture, batchId } = batch
   const pool = fixture.db.pool
   await publishIdentity(batch, await ledLot(batch), LED)
@@ -114,6 +117,7 @@ async function published(
   const text = (value: string) => ({ text: value, confidence: 'high', sources: [note] })
   const value = {
     ...researchOutput(lotId, manifest, { name: text('Red LED'), description: text('LED 0603') }),
+    ...(tagged ? { tags: [{ name: 'Red', confidence: 'high', sources: [note] }] } : {}),
     relies_on: await reliance(),
   }
   const session = tools(batch)
@@ -517,6 +521,24 @@ describe('keeping an earlier output with a patch', () => {
       kept_from: id,
       patched_fields: ['description', 'name'],
     })
+  })
+
+  test('drops its suggested tags once the operator turned Auto tags off', async (t) => {
+    const { batch, keep, correct, settleAs, outputs } = await published(t, { tagged: true })
+    await correct()
+    await settleAs(OTHER)
+    const whole = await keep()
+    assert.strictEqual(whole.ok, true, JSON.stringify(whole))
+    assert.property((await outputs()).get(String(whole.id)), 'tags')
+
+    await setAutoTags(batch.fixture, batch.batchId, false)
+    await correct()
+    await settleAs(LED)
+
+    refused(await keep(), 'validation_failed', /remove them with a patch/)
+    const kept = await keep({ patch: [{ op: 'remove', path: ['tags'] }] })
+    assert.strictEqual(kept.ok, true, JSON.stringify(kept))
+    assert.notProperty((await outputs()).get(String(kept.id)), 'tags')
   })
 
   test('is refused as a publish of the result would be, naming the operation, and stores nothing', async (t) => {

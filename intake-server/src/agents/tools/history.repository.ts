@@ -83,6 +83,7 @@ export function selectAttemptProposals(
     value_bytes: Buffer
     value_digest: Buffer
     category_check: CategoryCheckDto | null
+    tag_checks: CategoryCheckDto[] | null
     envelope_bytes: Buffer
     envelope_digest: Buffer
     disposition: string
@@ -91,7 +92,7 @@ export function selectAttemptProposals(
     patch_bytes: Buffer | null
   }>(
     `SELECT p.id, p.message_id, p.attempt_id, member.job_id, a.command_id, i.id AS input_id, o.seq::text,
-            i.manifest_bytes, i.manifest_digest, p.value_bytes, p.value_digest, p.category_check,
+            i.manifest_bytes, i.manifest_digest, p.value_bytes, p.value_digest, p.category_check, p.tag_checks,
             m.envelope_bytes, m.envelope_digest, m.disposition,
             k.kept_from, pm.identity_revision::text AS kept_under, k.patch_bytes
        FROM public.processing_proposal p

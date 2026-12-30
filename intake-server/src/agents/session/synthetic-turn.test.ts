@@ -3,13 +3,20 @@ import {
   type ProcessingMediaSourceDto,
   type ProcessingInputV7Dto,
   type StageModeDto,
+  type TagLookupDto,
+  valueRef,
 } from '@invimport/contracts'
-import { testId } from '@invimport/contracts/testing'
+import { nextCapture, testId } from '@invimport/contracts/testing'
 import { assert, describe, expect, test } from 'vitest'
 import { sha256 } from '#/digest.ts'
+import { briefDigest, briefPages } from '#/processing/brief/brief-pages.service.ts'
+import type { BriefValuesEntry } from '#/processing/brief/brief-values.service.ts'
+import { projectBrief } from '#/processing/brief/brief.service.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
+import { autoTagsNote } from '#test/support/auto-tags.ts'
 import { lotInput } from '#test/support/fake-lot-work.ts'
 import { mediaInputs, originalVersion } from '#test/support/media-inputs.ts'
+import { manualInputFixture } from '#test/support/processing-input.ts'
 import type { SessionDriverContext } from './session-runner.service.ts'
 import { syntheticTurn, type SyntheticResult } from './synthetic-turn.ts'
 
@@ -172,6 +179,176 @@ describe('synthetic-turn', () => {
   })
 
   describe('Research', () => {
+    /** The quantity `lotInput` seals. */
+    const SEALED = '17.000001'
+
+    const quantityRef = (quantity: string) => valueRef(LOT, 'quantity', quantity)
+
+    /** What a tool answers, as the tool server sends it. */
+    const answer = <T extends SyntheticResult>(reply: T) => {
+      const sent = { pending_inbox: 0, ...reply }
+      assert.isTrue(conforms('SessionToolResult', sent))
+      return sent
+    }
+
+    const refusal = (error: string, issues?: { path: string; rule: string; reason: string }[]) =>
+      answer({ ok: false, error, message: 'Refused.', ...(issues ? { issues } : {}) })
+
+    /** `read_lot` for the lot as sealed, or once the operator changed its quantity. */
+    const brief = (sealed: ReturnType<typeof manifest>, quantity: string) => {
+      const fields = ['quantity', 'packaging', 'date_code', 'condition'] as const
+      const values = fields.map((field) => {
+        const value = field === 'quantity' ? quantity : null
+        const given =
+          value === null
+            ? { from: null, used: 'blank' }
+            : { from: { kind: 'operator' }, used: 'accepted' }
+        return { field, value, ...given, ref: valueRef(LOT, field, value) }
+      })
+      // The Capture read `lotInput` seals its input from.
+      const before = manualInputFixture()
+      before.id = sealed.batch_id
+      before.lots[0]!.id = LOT
+      before.updated_at = '2026-11-01T00:00:00.000Z'
+      before.notes[0] = {
+        ...before.notes[0]!,
+        id: sealed.notes[0]!.id,
+        subject_id: LOT,
+        actor_id: before.actor_id,
+        created_at: before.updated_at,
+      }
+      const capture =
+        quantity === SEALED
+          ? before
+          : nextCapture(before, { events: 1, batch: 1, lots: { [LOT]: 1 } }, (read) => ({
+              ...read,
+              lots: read.lots.map((lot) => ({
+                ...lot,
+                quantity: { mode: 'set', value: quantity },
+              })),
+            }))
+      const whole = projectBrief(
+        capture,
+        {
+          stage: 'research',
+          lotId: LOT,
+          versions: [],
+          mediaContext: { groups: [], evidenceNotes: [] },
+          pinnedProposalIds: [],
+          web: { public_pages: false, prefer_datasheets: false },
+        },
+        {
+          instructions: [],
+          questions: [],
+          answers: new Map(),
+          corrections: [],
+          unkeptCorrections: new Set(),
+          reexamineReasons: [],
+          labels: new Map(),
+          identities: [],
+          values: { kind: 'values', lot_id: LOT, values } as BriefValuesEntry,
+          matches: [],
+          dropped: [],
+          targetContextId: capture.target_context_id,
+        },
+      )
+      const [{ page }] = briefPages(whole)
+      const { stage, lot_id, revision, sections } = whole
+      return answer({
+        ok: true,
+        brief: {
+          view: 'current',
+          stage,
+          lot_id,
+          revision,
+          sha256: briefDigest(whole),
+          sections,
+          page: page.index,
+          page_count: 1,
+          entries: page.entries,
+          next_page_token: null,
+          newer: null,
+        },
+      })
+    }
+
+    test('suggests one tag when the batch asked for some, as InvenTree spells it', async () => {
+      const input = manifest()
+      const asked = {
+        ...input,
+        notes: [...input.notes, autoTagsNote(input.batch_id)],
+      } as typeof input
+      const replied = {
+        status: () => answer({ ok: true }),
+        read_inbox: () => answer({ ok: true, items: [] }),
+        ask: () => answer({ ok: true, id: testId('9', 2) }),
+      }
+      const suggested = async (tags: SyntheticResult, given = asked) => {
+        const { call, proposal } = tools({
+          ...replied,
+          read_lot: () => brief(given, SEALED),
+          read_tags: () => tags,
+          propose: () => answer({ ok: true, id: testId('9', 1) }),
+        })
+        await turn(given, call)
+        return (proposal().tags as { name: string }[] | undefined)?.map(({ name }) => name)
+      }
+      const known: TagLookupDto = {
+        state: 'searched',
+        names: ['Not synthetic', 'SYNTHETIC'],
+        total: 2,
+      }
+      assert.deepEqual(await suggested(answer({ ok: true, tags: known })), ['SYNTHETIC'])
+      const unread = { state: 'not_searched', reason: 'unavailable' } as const
+      assert.deepEqual(await suggested(answer({ ok: true, tags: unread })), ['Synthetic'])
+      assert.isUndefined(await suggested(refusal('tool_not_allowed')))
+      assert.isUndefined(await suggested(answer({ ok: true, tags: known }), input))
+
+      // Auto turned off and the quantity changed since: the rest is still published, once each.
+      // The fake checks the tags before the values relied on, as `publish` does in
+      // agents/tools/handlers.service.ts, so Auto turned off later is the other order.
+      for (const autoOffAt of [1, 2]) {
+        let proposed = 0
+        let quantity = SEALED
+        const { call, given } = tools({
+          ...replied,
+          read_lot: () => brief(asked, quantity),
+          read_tags: () => {
+            const read = answer({ ok: true, tags: known })
+            quantity = '25'
+            return read
+          },
+          propose: ({ proposal }) => {
+            proposed += 1
+            const { tags, relies_on } = proposal as {
+              tags?: unknown
+              relies_on: { values: { ref: string }[] }
+            }
+            if (tags && proposed >= autoOffAt) {
+              // The issue `suggestedTagsRefusal` gives in agents/tools/stage-outputs.ts.
+              return refusal('validation_failed', [
+                { path: '/proposal/tags', rule: 'not_allowed', reason: 'Leave tags out.' },
+              ])
+            }
+            return relies_on.values[0]!.ref === quantityRef(quantity)
+              ? answer({ ok: true, id: testId('9', 1) })
+              : refusal('stale')
+          },
+        })
+        await turn(asked, call)
+        const proposals = given('propose').map(({ proposal }) => proposal as object)
+        assert.lengthOf(proposals, 3)
+        assert.deepEqual(
+          proposals.map((proposal) => 'tags' in proposal),
+          autoOffAt === 1 ? [true, false, false] : [true, true, false],
+        )
+        assert.deepNestedInclude(proposals[2], {
+          'relies_on.values': [{ lot_id: LOT, field: 'quantity', ref: quantityRef('25') }],
+        })
+        assert.property(proposals[2], 'category')
+      }
+    })
+
     test('rests on the note, the photo it was shown, its identity and what it was told', async () => {
       const { call, proposal } = tools({}, [chat(1)])
       const input = manifest({ note: 'Reel of 100n capacitors', photo: true })
@@ -199,14 +376,6 @@ describe('synthetic-turn', () => {
     })
 
     describe('the lot’s quantity', () => {
-      const brief = (ref: string) => ({
-        ok: true,
-        brief: {
-          revision: '7',
-          entries: [{ kind: 'values', values: [{ field: 'quantity', ref: ref.repeat(64) }] }],
-          next_page_token: null,
-        },
-      })
       const named = (proposal: unknown) =>
         (
           proposal as {
@@ -215,38 +384,41 @@ describe('synthetic-turn', () => {
         ).relies_on
 
       test('is named by the reference its brief gives, and the new one once it has changed', async () => {
-        const first = tools({ read_lot: () => brief('a') })
-        await turn(manifest(), first.call)
+        const input = manifest()
+        const first = tools({ read_lot: () => brief(input, SEALED) })
+        await turn(input, first.call)
         assert.deepInclude(named(first.proposal()), {
           fields: ['identity', 'quantity'],
-          values: [{ lot_id: LOT, field: 'quantity', ref: 'a'.repeat(64) }],
+          values: [{ lot_id: LOT, field: 'quantity', ref: quantityRef(SEALED) }],
         })
 
         const told = { id: testId('7', 1), seq: '1', kind: 'revision', payload: { changes: [] } }
-        const later = tools({ read_lot: () => brief('b') }, [told])
-        await turn(manifest(), later.call, { resume: 'provider-1' })
-        assert.strictEqual(named(later.proposal()).values?.[0].ref, 'b'.repeat(64))
+        const later = tools({ read_lot: () => brief(input, '25') }, [told])
+        await turn(input, later.call, { resume: 'provider-1' })
+        assert.strictEqual(named(later.proposal()).values?.[0].ref, quantityRef('25'))
       })
 
       test('that changed since the read is read again once', async () => {
-        const refs = ['a', 'b']
+        const input = manifest()
+        const quantities = [SEALED, '25']
         const replies = [{ ok: false, error: 'stale' }, { ok: true }]
         const { call, given } = tools({
-          read_lot: () => brief(refs.shift()!),
+          read_lot: () => brief(input, quantities.shift()!),
           propose: () => replies.shift(),
         })
-        await turn(manifest(), call)
+        await turn(input, call)
         assert.deepEqual(
-          given('propose').map(({ proposal }) => named(proposal).values?.[0].ref[0]),
-          ['a', 'b'],
+          given('propose').map(({ proposal }) => named(proposal).values?.[0].ref),
+          [quantityRef(SEALED), quantityRef('25')],
         )
       })
 
       test('is left out where the brief gives no values, and of an amendment', async () => {
         const without = tools()
         await turn(manifest(), without.call)
-        const identify = tools({ read_lot: () => brief('a') })
-        await turn(manifest({ mode: 'identify' }), identify.call)
+        const amended = manifest({ mode: 'identify' })
+        const identify = tools({ read_lot: () => brief(amended, SEALED) })
+        await turn(amended, identify.call)
         for (const { proposal } of [without, identify]) {
           assert.deepEqual(named(proposal()).fields, ['identity'])
           assert.notProperty(named(proposal()), 'values')
