@@ -1,8 +1,9 @@
 import { assert, describe, test } from 'vitest'
 import { validate } from '@invimport/contracts'
+import type { TestHooks } from '@invimport/test-kit'
 import { researchSession } from '#test/support/catalogue-lookups.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
-import { formedBatch } from '#test/support/lot-pipeline.ts'
+import { formedBatch, type FormedBatchOptions } from '#test/support/lot-pipeline.ts'
 import { citations, researchOutput, result } from '#test/support/stage-outputs.ts'
 import { observe } from '#test/support/stage-profile.ts'
 import {
@@ -11,13 +12,13 @@ import {
   TEMPLATE_OBSERVATION_CAPACITY,
 } from './lookup-model.ts'
 import { catalogueLookupServer } from './serve.service.ts'
-import { edit } from '#test/support/batch-routes.ts'
+import { edit, setAutoTags } from '#test/support/batch-routes.ts'
 import { inputOf } from '#test/support/stage-sessions.ts'
 
 useSystemClock()
 
-async function researching(t: Parameters<typeof formedBatch>[0]) {
-  const batch = await formedBatch(t)
+async function researching(t: TestHooks, options: FormedBatchOptions = {}) {
+  const batch = await formedBatch(t, options)
   return { batch, fixture: batch.fixture, ...(await researchSession(batch)) }
 }
 
@@ -495,6 +496,105 @@ describe('a Research session looks the catalogue up in InvenTree through the web
       'Memory cards: checked',
       'Crystals: unchecked',
     ])
+  })
+
+  test('with Auto on, tags are searched and suggested with what the searches established', async (t) => {
+    const { batch, fixture, lookTags, look, session, token, attemptId, jobId, lot, target, rows } =
+      await researching(t, { autoTags: true })
+    const { manifest } = await inputOf(fixture, attemptId)
+    const { note } = citations(manifest)
+    const propose = (...names: string[]) => {
+      const tags = names.map((name) => ({ name, sources: [note], confidence: 'medium' }))
+      const proposal = researchOutput(lot.id, manifest, { tags })
+      return result(session.propose(token, { proposal }))
+    }
+
+    // A category's search says nothing about a tag of the same name.
+    await look({ kind: 'category', search: 'memory' })
+    assert.strictEqual((await propose('Memory')).ok, true)
+
+    const found = await lookTags({ search: 'mount' })
+    assert.deepEqual(found.tags, { state: 'searched', names: ['Surface mount'], total: 1 })
+    assert.strictEqual((await propose('SURFACE MOUNT', 'Mounting kit', 'Memory')).ok, true)
+
+    const all = await lookTags({})
+    assert.deepEqual(all.tags, {
+      state: 'searched',
+      names: ['Memory', 'Surface mount', 'Through hole'],
+      total: 3,
+    })
+    assert.strictEqual((await propose('Obsolete')).ok, true)
+    assert.isEmpty((await rows()).filter(({ observation_id: id }) => id !== null))
+
+    const { jobs } = (await fixture.http(`/batches/${batch.batchId}/processing`)).value as {
+      jobs: {
+        id: string
+        proposals: { value: { tags?: { name: string }[] }; tag_checks?: string[] }[]
+      }[]
+    }
+    const shown = jobs
+      .find((job) => job.id === jobId)!
+      .proposals.filter(({ value }) => value.tags)
+      .map(({ value, tag_checks: checks }) =>
+        value.tags!.map(({ name }, at) => `${name}: ${checks?.[at]}`).join(', '),
+      )
+    assert.sameMembers(shown, [
+      'Memory: unchecked',
+      'SURFACE MOUNT: name_exists, Mounting kit: checked, Memory: unchecked',
+      'Obsolete: checked',
+    ])
+    const { entries } = (
+      await fixture.http(`/batches/${batch.batchId}/processing/${jobId}/history`)
+    ).value as { entries: { details: { tag_checks?: string[] } }[] }
+    const marks = entries.flatMap(({ details }) => (details.tag_checks ? [details.tag_checks] : []))
+    assert.sameDeepMembers(marks, [
+      ['unchecked'],
+      ['name_exists', 'checked', 'unchecked'],
+      ['checked'],
+    ])
+
+    const twice = await propose('Reel', 'reel')
+    assert.strictEqual(twice.error, 'validation_failed')
+    assert.match(twice.message!, /as one/)
+    target.state.down = true
+    const down = await lookTags({ search: 'reel' })
+    assert.deepEqual(down.tags, { state: 'not_searched', reason: 'unavailable' })
+  })
+
+  test('once Auto is turned off, a session sealed with it can neither read nor suggest tags', async (t) => {
+    const { batch, fixture, asking, web, lookTags, session, token, attemptId, lot } =
+      await researching(t, { autoTags: true })
+    const { manifest } = await inputOf(fixture, attemptId)
+    const tags = [{ name: 'Memory', sources: [citations(manifest).note], confidence: 'high' }]
+    const proposal = researchOutput(lot.id, manifest, { tags })
+
+    // Turned off while the search is waiting: its answer is refused too.
+    const { answer } = await asking({ search: 'memory' }, 'read_tags')
+    await setAutoTags(fixture, batch.batchId, false)
+    const server = web()
+    await server.pass()
+    await server.idle()
+    assert.strictEqual((await answer).error, 'tool_not_allowed')
+    assert.strictEqual((await lookTags({})).error, 'tool_not_allowed')
+    const refused = await result(session.propose(token, { proposal }))
+    assert.strictEqual(refused.error, 'validation_failed')
+    const { tags: _tags, ...untagged } = proposal as typeof proposal & { tags: object[] }
+    assert.strictEqual((await result(session.propose(token, { proposal: untagged }))).ok, true)
+
+    await setAutoTags(fixture, batch.batchId, true)
+    assert.strictEqual((await lookTags({})).ok, true)
+    assert.strictEqual((await result(session.propose(token, { proposal }))).ok, true)
+  })
+
+  test('a session sealed with Auto off gets no tags after it is turned on', async (t) => {
+    const { batch, fixture, lookTags, session, token, attemptId, lot } = await researching(t)
+    await setAutoTags(fixture, batch.batchId, true)
+    const { manifest } = await inputOf(fixture, attemptId)
+    assert.strictEqual((await lookTags({})).error, 'tool_not_allowed')
+    const tags = [{ name: 'Memory', sources: [citations(manifest).note], confidence: 'high' }]
+    const proposal = researchOutput(lot.id, manifest, { tags })
+    const refused = await result(session.propose(token, { proposal }))
+    assert.strictEqual(refused.error, 'validation_failed')
   })
 
   test('each role can do only its own half of the exchange', async (t) => {

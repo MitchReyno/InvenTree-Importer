@@ -1,10 +1,7 @@
+import { tagKey } from '@invimport/contracts'
+
 const MAX_TAG_NAME_LENGTH = 100
 const MAX_APPROVED_TAGS = 32
-
-/** Native tag names are case-insensitive; only unambiguous ASCII aliases are normalized locally. */
-function asciiTagKey(value: string) {
-  return /^[\x20-\x7e]+$/.test(value) ? value.toLowerCase() : null
-}
 
 function validTagName(name: string) {
   // Counted by character, as Capture's limit and InvenTree's column are.
@@ -12,19 +9,13 @@ function validTagName(name: string) {
   return Boolean(name.trim()) && fits && !/[\x00-\x1f\x7f]/.test(name)
 }
 
-/**
- * One key for the names InvenTree takes as one tag. It matches a name in any case, comparing in
- * upper case, so the micro sign matches Greek mu, and answers with the spelling it already had.
- */
-const tagKey = (name: string) => name.toUpperCase().toLowerCase()
-
 export function approvedTagNamesValid(names: readonly string[]) {
   const keys = new Set<string>()
   for (const name of names) {
     if (!validTagName(name)) {
       return false
     }
-    const key = asciiTagKey(name) ?? name
+    const key = tagKey(name)
     if (keys.has(key)) {
       return false
     }

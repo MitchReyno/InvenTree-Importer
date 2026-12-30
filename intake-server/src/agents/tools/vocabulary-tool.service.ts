@@ -9,7 +9,6 @@ import {
   type VocabularyKindDto,
 } from '@invimport/contracts'
 import { observationsInTransaction } from '#/capture/capture.service.ts'
-import { storableText } from '#/db/storable-text.ts'
 import {
   requestLookup,
   settledLookup,
@@ -27,6 +26,7 @@ import { catalogueVocabulary } from '#/processing/vocabulary.ts'
 import { refuse, ToolRefusal } from './refusal.ts'
 import { ok, validated, withSession } from './session-envelope.service.ts'
 import type { SessionToolContext, SessionToolOutput } from './session-tool-context.ts'
+import { searchWords } from './search-words.ts'
 import { vocabularyPage } from './stage-reads.service.ts'
 
 const isSearchKind = (kind: string | undefined): kind is CatalogueSearchKindDto =>
@@ -37,13 +37,7 @@ function inventreeSearch({ kind, search, page_token }: SessionReadVocabularyArgs
   if (!isSearchKind(kind) || search === undefined || page_token !== undefined) {
     return null
   }
-  const query = search.trim()
-  if (!query || /\p{Cc}/u.test(query) || !storableText(query)) {
-    throw new ToolRefusal('validation_failed', 'Search by plain text.', [
-      { path: '/search', rule: 'schema', reason: 'Give words, without line breaks or tabs.' },
-    ])
-  }
-  return { model: kind, query }
+  return { model: kind, query: searchWords(search) }
 }
 
 /** The one record the call asks for by ID, or null when it asks for none. */
@@ -227,7 +221,9 @@ function agrees(match: FoundRecord, { label, path, mapping }: BriefVocabularyEnt
  */
 const unconfirmed = (lookup: SettledLookup, entry: BriefVocabularyEntryDto) =>
   lookup.state === 'answered' &&
-  !lookup.matches?.some((match) => match.pk === entry.reference.pk && agrees(match, entry))
+  !(lookup.matches as FoundRecord[] | null)?.some(
+    (match) => match.pk === entry.reference.pk && agrees(match, entry),
+  )
 
 /** What InvenTree answered a search or listing with, each match with its reference when the batch holds it. */
 function searched(

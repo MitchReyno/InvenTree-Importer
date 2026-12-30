@@ -2,6 +2,7 @@ import { EMPTY_CAPTURE, AGENT_LOT, OPERATOR_LOT } from '@invimport/contracts/tes
 import { DEFAULT_DECISION_SETTINGS } from '@invimport/contracts'
 import {
   applyRecordChange,
+  emptySettingsIntent,
   projectRecords,
   type BatchAttentionDto,
   type CaptureEditDto,
@@ -171,6 +172,14 @@ let current: CaptureSnapshotDto = {
   archived: false,
   updated_at: '2026-11-06T09:00:00Z',
   defaults: { location: { mode: 'unset' } },
+  // Auto tags is on, so Research's tags are offered.
+  settings_intent: {
+    value: { ...emptySettingsIntent(), shared_tags: { manual: [], auto: true } },
+    default_location_draft: null,
+    version: '1',
+    actor_id: scope.actorId,
+    created_at: '2026-11-06T09:00:00Z',
+  },
   parts: [
     part(1, '10 kΩ resistor', { mode: 'create', spec: resistorSpec }),
     part(2, '100 nF capacitor', { mode: 'create', spec: capacitorSpec }),
@@ -314,6 +323,7 @@ const processing = {
           currentness: { state: 'current' },
           // InvenTree couldn't be searched when this was proposed.
           category_check: 'unchecked',
+          tag_checks: ['name_exists', 'checked', 'unchecked'],
           value: {
             schema_version: 'research/1',
             subject_id: id('5', 3),
@@ -349,6 +359,16 @@ const processing = {
               sources: [capacitorPage],
               confidence: 'medium',
             },
+            tags: [
+              { name: 'Surface mount', sources: [capacitorPage], confidence: 'high' },
+              {
+                name: 'Decoupling',
+                sources: [batchNote],
+                confidence: 'medium',
+                reason: 'A common use of this value.',
+              },
+              { name: 'Bench stock', sources: [batchNote], confidence: 'low' },
+            ],
           },
         },
       ],

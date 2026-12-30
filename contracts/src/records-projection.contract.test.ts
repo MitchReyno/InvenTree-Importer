@@ -159,9 +159,9 @@ function researched(partId: string, summary: string, catalogue: Catalogue) {
   return value
 }
 
-// TODO(#1447): no output fills tags, a supplier, `required_missing` or `not_reused`.
+// TODO(#1447): no output fills a supplier, `required_missing` or `not_reused`.
 /** An output with values the projection reads and no step can give, so no contract covers it. */
-function unfilled(lotId: string, summary: string, catalogue: Catalogue | null, tags?: string[]) {
+function unfilled(lotId: string, summary: string, catalogue: Catalogue | null) {
   if (catalogue) {
     validate('CatalogueProposal', catalogue)
   }
@@ -171,7 +171,6 @@ function unfilled(lotId: string, summary: string, catalogue: Catalogue | null, t
     summary,
     sources: [noteSource],
     relies_on: { fields: ['research'], sources: [noteSource] },
-    ...(tags ? { tags } : {}),
     ...(catalogue ? { catalogue } : {}),
   }
 }
@@ -203,9 +202,9 @@ const partAJob = (value: object) =>
   }) as unknown as ProcessingSnapshotDto
 const summaryA = 'Yageo carbon film resistor.'
 const partAProcessing = (catalogue: Catalogue) => partAJob(researched(partA, summaryA, catalogue))
-const partAUnfilled = (catalogue: Catalogue, tags?: string[]) =>
-  partAJob(unfilled(lotOf[partA], summaryA, catalogue, tags))
-const processing = partAUnfilled(partACatalogue, ['SMD'])
+const partAUnfilled = (catalogue: Catalogue) =>
+  partAJob(unfilled(lotOf[partA], summaryA, catalogue))
+const processing = partAUnfilled(partACatalogue)
 
 const of = (records: BatchRecordDto[], type: BatchRecordDto['type']) =>
   records.filter((record) => record.type === type)
@@ -585,7 +584,8 @@ test('a field still matching the latest proposal shows the step that proposed it
       others: [],
     },
   })
-  assert.deepEqual(origin('tags'), { kind: 'step', step: 'research', proposal_id: id(710) })
+  // No step suggested the Part's tags.
+  assert.deepEqual(origin('tags'), { kind: 'operator' })
   assert.deepEqual(origin('name'), { kind: 'operator' })
   const manufacturer = of(result.records, 'manufacturer_part')[0]
   assert.deepEqual(
@@ -595,11 +595,6 @@ test('a field still matching the latest proposal shows the step that proposed it
       ['mpn', 'step'],
     ],
   )
-  // Part B's tags were never proposed.
-  const partBRecord = of(result.records, 'part')[1]
-  assert.deepEqual(partBRecord.fields.find((field) => field.name === 'tags')?.origin, {
-    kind: 'operator',
-  })
 })
 
 test('long names, codes and values still give labels within the contract', () => {
@@ -642,7 +637,7 @@ test('a field shows the step of any proposal it still matches, whatever their or
     ...processing.jobs[0],
     proposals: [
       processing.jobs[0].proposals[0],
-      proposal(720, unfilled(lotOf[partA], 'Earlier tags only.', null, ['THT'])),
+      proposal(720, unfilled(lotOf[partA], 'Nothing more.', null)),
     ],
   }
   const result = projectRecords({
@@ -652,7 +647,6 @@ test('a field shows the step of any proposal it still matches, whatever their or
     lotGroups: null,
   })
   const part = of(result.records, 'part')[0]
-  assert.strictEqual(part.fields.find((field) => field.name === 'tags')?.origin.kind, 'step')
   assert.strictEqual(part.fields.find((field) => field.name === 'category')?.origin.kind, 'step')
 })
 
@@ -713,7 +707,10 @@ test('a Part’s field also shows the step when a proposal about one of its lots
     proposals: [
       proposal(
         730,
-        unfilled(id(103), 'Lot 3 looks like an SMD part in bin 4.', null, ['SMD', 'Bin 4']),
+        unfilled(id(103), 'Lot 3 is a resistor.', {
+          ...partACatalogue,
+          manufacturer: null,
+        }),
       ),
     ],
   }
@@ -723,9 +720,9 @@ test('a Part’s field also shows the step when a proposal about one of its lots
     processing: { ...processing, jobs: [lotProposal] } as ProcessingSnapshotDto,
     lotGroups: null,
   })
-  // Lot 3 belongs to Part B, whose tags are exactly the proposed ones.
+  // Lot 3 belongs to Part B, whose category is the proposed one.
   const partB = of(result.records, 'part')[1]
-  assert.deepEqual(partB.fields.find((field) => field.name === 'tags')?.origin, {
+  assert.deepInclude(partB.fields.find((field) => field.name === 'category')?.origin, {
     kind: 'step',
     step: 'examine',
     proposal_id: id(730),
@@ -1236,7 +1233,7 @@ test('a field credited to a proposal carries its level, its medium and its sourc
   const result = projectRecords({
     settings: DEFAULT_DECISION_SETTINGS,
     capture,
-    processing: partAUnfilled(catalogue, ['SMD']),
+    processing: partAUnfilled(catalogue),
     lotGroups: null,
   })
   validate('BatchRecords', result)
@@ -1256,12 +1253,6 @@ test('a field credited to a proposal carries its level, its medium and its sourc
     source_kind: 'label',
     confidence: 'high',
     sources: oneNote,
-  })
-  // Tags were not given a kind, so their origin names the step alone.
-  assert.deepEqual(part.fields.find((field) => field.name === 'tags')?.origin, {
-    kind: 'step',
-    step: 'research',
-    proposal_id: id(710),
   })
   const manufacturer = of(result.records, 'manufacturer_part')[0]
   assert.deepEqual(

@@ -3,6 +3,7 @@ import { assert, describe, test } from 'vitest'
 import { cleanupScope, executedTuples, runs } from '@invimport/test-kit'
 import { researchSession, type LookupRow } from '#test/support/catalogue-lookups.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
+import { setAutoTags } from '#test/support/batch-routes.ts'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
 import { citations, researchOutput, result } from '#test/support/stage-outputs.ts'
 import { OBSERVATION_CAPACITY } from '#/capture/capture.service.ts'
@@ -38,8 +39,16 @@ const EVENTS = [
   'operator_fills',
   'propose',
   'propose',
+  'read_tags',
+  'read_tags',
+  'auto_off',
+  'auto_on',
+  'propose_tags',
+  'propose_tags',
 ] as const
 const NAMES = ['Memory', 'Memory cards', 'Diodes', 'Crystals']
+const TAGS = ['memory', 'Surface mount', 'Obsolete', 'Memory module']
+const TAG_SEARCHES = ['memory', 'surface', 'obsolete', 'mem', '"surface mount"', undefined]
 const SEARCHES = [
   ...['memory', 'diodes', 'crystals', 'cards', '"memory cards"', 'ics'].map((search) => ({
     kind: 'category',
@@ -75,7 +84,8 @@ type Settled = LookupRow & {
  * goes away, expiry, and an operator who reads records meanwhile. Each lands between the tool
  * call's own steps: its request, its wait and its answer. After every step no settled lookup
  * changes, the session stays within its limit, Research adds no record past its allowance, and
- * each published mark is what the answered searches say.
+ * each published mark is what the answered searches say. The operator also turns Auto tags off and
+ * on: only while it is on are tags read or suggested.
  */
 async function run(t: T, seed: number, trace: string[]) {
   let random = seed
@@ -85,7 +95,7 @@ async function run(t: T, seed: number, trace: string[]) {
   }
   const pick = <V>(from: readonly V[]) => from[index(from.length)]!
 
-  const batch = await formedBatch(t)
+  const batch = await formedBatch(t, { autoTags: true })
   const { fixture, batchId } = batch
   const db = fixture.db.pool
   const session = await researchSession(batch)
@@ -97,6 +107,10 @@ async function run(t: T, seed: number, trace: string[]) {
   let release = () => {}
   let companies = 0
   let made = 0
+  let auto = true
+  /** Tag reads, with whether Auto was on when each was asked, and from then on. */
+  const tagReads: { asked: boolean; always: boolean; answer: ReturnType<typeof session.look> }[] =
+    []
   const settled = new Map<string, string>()
   const calls: { args: { pk?: string }; answer: ReturnType<typeof session.look> }[] = []
 
@@ -166,9 +180,11 @@ async function run(t: T, seed: number, trace: string[]) {
   }
 
   /** A mark worked out here from the stored answers, apart from the code under test. */
-  const expected = (rows: Settled[], name: string) => {
+  const expected = (rows: Settled[], name: string, model = 'category') => {
+    // Only a list of every tag has no query; a record read by its ID has none either.
     const answered = rows.filter(
-      ({ model, state, query }) => model === 'category' && state === 'answered' && query !== null,
+      (row) =>
+        row.model === model && row.state === 'answered' && (row.query !== null || model === 'tag'),
     )
     const lower = name.toLowerCase()
     if (
@@ -179,8 +195,8 @@ async function run(t: T, seed: number, trace: string[]) {
     return answered.some(
       ({ query, matches, total }) =>
         total === matches!.length &&
-        !query!.includes('"') &&
-        query!.split(' ').every((word) => lower.includes(word)),
+        (query === null ||
+          (!query.includes('"') && query.split(' ').every((word) => lower.includes(word)))),
     )
       ? 'checked'
       : 'unchecked'
@@ -209,6 +225,49 @@ async function run(t: T, seed: number, trace: string[]) {
     )
     // A lookup may be answered while the proposal is published, so either reading is right.
     assert.include([before, expected(await lookups(), name)], rows[0]!.category_check, name)
+  }
+
+  const latestTagChecks = async () => {
+    const { rows } = await db.query<{ id: string; tag_checks: string[] | null }>(
+      `SELECT p.id,p.tag_checks FROM processing_proposal p
+       JOIN agent_session_outbox o ON o.payload->>'proposal_id'=p.id::text
+       WHERE p.attempt_id=$1 ORDER BY o.seq DESC LIMIT 1`,
+      [session.attemptId],
+    )
+    return rows[0]
+  }
+
+  const proposeTags = async (names: string[]) => {
+    const [before, latest] = [await lookups(), await latestTagChecks()]
+    const tags = names.map((name) => ({ name, sources: [note], confidence: 'medium' }))
+    const published = await result(
+      session.session.propose(session.token, {
+        proposal: researchOutput(session.lot.id, manifest, { tags }),
+      }),
+    )
+    assert.strictEqual(published.ok, auto, JSON.stringify(published))
+    const now = await latestTagChecks()
+    if (!auto) {
+      assert.strictEqual(published.error, 'validation_failed')
+      assert.deepEqual(now, latest)
+      return
+    }
+    const after = await lookups()
+    assert.strictEqual(now!.tag_checks?.length, names.length)
+    for (const [at, name] of names.entries()) {
+      const marks = [expected(before, name, 'tag'), expected(after, name, 'tag')]
+      assert.include(marks, now!.tag_checks![at], name)
+    }
+  }
+
+  const turnAuto = async (on: boolean) => {
+    if (!on) {
+      for (const read of tagReads) {
+        read.always = false
+      }
+    }
+    await setAutoTags(fixture, batchId, on)
+    auto = on
   }
 
   const check = async () => {
@@ -319,13 +378,26 @@ async function run(t: T, seed: number, trace: string[]) {
       }
     },
     propose: () => propose(pick(NAMES)),
+    read_tags: async () => {
+      const asked = auto
+      const search = pick(TAG_SEARCHES)
+      const { answer } = await session.asking(search ? { search } : {}, 'read_tags')
+      tagReads.push({ asked, always: asked, answer })
+      made += 1
+    },
+    auto_off: () => turnAuto(false),
+    auto_on: () => turnAuto(true),
+    propose_tags: () => {
+      const first = index(TAGS.length)
+      return proposeTags([TAGS[first]!, ...(index(2) ? [TAGS[(first + 1) % TAGS.length]!] : [])])
+    },
   }
 
   /** Ends every wait and joins every read, so none outlives the database. */
   const settle = async () => {
     await steps.release()
     await steps.expire()
-    await Promise.allSettled(calls.map(({ answer }) => answer))
+    await Promise.allSettled([...calls, ...tagReads].map(({ answer }) => answer))
     await Promise.all(webs.map((server) => server.idle()))
   }
 
@@ -361,6 +433,13 @@ async function run(t: T, seed: number, trace: string[]) {
           given.error as string,
         )
       }
+    }
+    for (const { asked, always, answer } of tagReads) {
+      const given = await answer
+      if (always || !asked) {
+        assert.strictEqual(given.ok, asked, JSON.stringify(given))
+      }
+      assert.isTrue(given.ok || given.error === 'tool_not_allowed', JSON.stringify(given))
     }
     await check()
     assert.isAtMost(rowsBefore.length, made)

@@ -1,12 +1,17 @@
 import type { Pool } from 'pg'
+import { tagKey } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
+import { pageOf } from './inventree-1.5.0-catalogue-fake.ts'
+import { byName, found } from './inventree-1.5.0-search.ts'
 import { currentLinks } from './inventree-1.7.8-order-links.ts'
 import {
   plainText,
   recorded,
   textLength,
+  type Answer,
   type Client,
   type Json,
+  type Turn,
 } from './inventree-1.5.0-shared.ts'
 
 // The stock details and tags `/5` sends, as the recorded server stored them. InvenTree 1.7 has no
@@ -242,25 +247,41 @@ export function sentTags(value: unknown): string[] | null {
     return null
   }
   const tags = value.filter((tag) => plainText(tag) && !/[,\n]/.test(tag) && textLength(tag) <= 100)
-  const distinct = new Set(tags.map((tag) => (tag as string).toLowerCase()))
+  const distinct = new Set(tags.map((tag) => tagKey(tag as string)))
   return distinct.size === value.length ? (tags as string[]) : null
+}
+
+/** Every tag the server has, and whether a record that isn't a Part is known to hold it. */
+const KNOWN_TAGS = `
+  SELECT name, held_elsewhere AS held FROM fake_tag
+  UNION ALL SELECT name, true FROM fake_stock_tag
+  UNION ALL SELECT unnest(tags), true FROM fake_match_stock
+  UNION ALL SELECT unnest(tags), true FROM fake_order
+  UNION ALL SELECT jsonb_array_elements_text(body->'tags'), false
+    FROM fake_part WHERE jsonb_typeof(body->'tags') = 'array'`
+
+/**
+ * `GET /api/tag/`: every tag, or those a search finds, by name (`TagList` and `TagSerializer`,
+ * common/api.py and common/serializers.py). Read from the source, not recorded, as are the PKs,
+ * which are only a place in this list.
+ */
+export async function tagList(turn: Turn): Promise<Answer> {
+  const { rows } = await turn.client.query<{ name: string }>(
+    `SELECT DISTINCT name FROM (${KNOWN_TAGS}) known ORDER BY name`,
+  )
+  const tags = rows.map(({ name }, index) => ({ pk: index + 1, name, slug: `tag-${index + 1}` }))
+  return pageOf(turn, found(tags, ['name'], turn.query.get('search')).sort(byName))
 }
 
 /**
  * How the server would spell a tag. `sequence_stock_tags_replace.json`: a tag another item holds
- * in another case keeps that spelling, compared in upper case (`tagKey`, src/inventory/tags.ts). Null when it is unrecorded: the other spelling is only on a
+ * in another case keeps that spelling, compared in upper case (`tagKey`, contracts). Null when it is unrecorded: the other spelling is only on a
  * Part, or was only on an item that no longer has it.
  */
 async function tagSpelling(client: Client, tag: string): Promise<string | null> {
   const result = await client.query(
     `SELECT name, bool_or(held) AS held
-     FROM (
-       SELECT name, held_elsewhere AS held FROM fake_tag
-       UNION ALL SELECT name, true FROM fake_stock_tag
-       UNION ALL SELECT unnest(tags), true FROM fake_match_stock
-       UNION ALL SELECT jsonb_array_elements_text(body->'tags'), false
-         FROM fake_part WHERE jsonb_typeof(body->'tags') = 'array'
-     ) known
+     FROM (${KNOWN_TAGS}) known
      WHERE upper(name) = upper($1)
      GROUP BY name`,
     [tag],

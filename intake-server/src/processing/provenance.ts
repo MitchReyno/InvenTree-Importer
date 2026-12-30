@@ -162,6 +162,7 @@ function researchValueSources(proposal: ResearchV1Dto) {
     ]),
     ...(datasheet ? [...datasheet.sources, ...(datasheet.version ? [datasheet.version] : [])] : []),
     ...(proposal.conflicts ?? []).flatMap((conflict) => conflict.sources),
+    ...(proposal.tags ?? []).flatMap((tag) => tag.sources),
   ]
 }
 

@@ -1,12 +1,14 @@
 import styled from 'styled-components'
-import type {
-  BatchRecordDto,
-  CaptureSnapshotDto,
-  RecordConfirmChangeDto,
-  RecordProposedValueDto,
+import {
+  PART_TAGS_MAX,
+  type BatchRecordDto,
+  type CaptureSnapshotDto,
+  type RecordConfirmChangeDto,
+  type RecordProposedValueDto,
 } from '@invimport/contracts'
 import { Button, Pill, SourceChip, Small } from '#/components/ui'
 import { OutcomeValue } from '#/components/operator/OutcomeValue'
+import { addAllTags, tagCheckText, tagsMoved } from '#/records/suggested-tags'
 import { outcomeWords, valueWhy } from '#/records/outcome-words'
 import { AgentValueChip } from '#/components/operator/AgentValueChip'
 import { STEP_LABELS } from '#/records/model'
@@ -45,6 +47,13 @@ function proposedBy(value: RecordProposedValueDto) {
   return kind ? `${step} · ${kind}${via}` : `${step}${via}`
 }
 
+function confirmLabel(value: RecordProposedValueDto) {
+  if (value.field === 'tag') {
+    return 'Add this tag'
+  }
+  return value.state === 'suggestion' ? `Use this ${value.label.toLowerCase()}` : 'Confirm'
+}
+
 /** One proposed value with its source and what confirming it does. */
 function ProposedValue({
   known,
@@ -63,6 +72,7 @@ function ProposedValue({
   const said = evidenceWords(value)
   const confirm = value.confirm
   const outcome = outcomeWords(value)
+  const tagCheck = tagCheckText(value.tag_check)
 
   return (
     <Item aria-label={`${value.label}: ${value.value}`}>
@@ -131,9 +141,10 @@ function ProposedValue({
       )}
       {outcome && <Small>{outcome}</Small>}
       {value.original && <Small>Mapped from “{value.original}”.</Small>}
-      {value.state === 'suggestion' && (
+      {value.state === 'suggestion' && value.field !== 'tag' && (
         <Small>Your value stays until you confirm this one instead.</Small>
       )}
+      {tagCheck && <Small role="note">{tagCheck}</Small>}
       {value.identity_correction && (
         <Small>
           This differs from the identity Match searched with. Confirming it corrects the lot’s
@@ -148,7 +159,7 @@ function ProposedValue({
             disabled={disabled || busy}
             onClick={() => onConfirm(confirm)}
           >
-            {value.state === 'suggestion' ? `Use this ${value.label.toLowerCase()}` : 'Confirm'}
+            {confirmLabel(value)}
           </Button>
         </Actions>
       ) : (
@@ -176,6 +187,7 @@ export function ProposedValues({ batch, record, save, disabled }: Props) {
   }
 
   const known = knownSources(batch)
+  const allTags = addAllTags(values, PART_TAGS_MAX)
   const proposedCount = values.filter((value) => value.state === 'proposed').length
   return (
     <Section aria-label="Proposed values">
@@ -190,12 +202,24 @@ export function ProposedValues({ batch, record, save, disabled }: Props) {
             known={known}
             key={`${value.field}:${value.template_pk ?? ''}:${value.value}`}
             value={value}
-            disabled={disabled}
+            disabled={disabled || tagsMoved(batch, value)}
             busy={busy}
             onConfirm={confirm}
           />
         ))}
       </List>
+      {allTags && (
+        <Actions>
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={disabled || busy || values.some((value) => tagsMoved(batch, value))}
+            onClick={() => confirm(allTags.change)}
+          >
+            {`Add all ${allTags.count} tags`}
+          </Button>
+        </Actions>
+      )}
       {confirmAll ? (
         <SaveRow
           label={proposedCount > 1 ? `Confirm all ${proposedCount}` : 'Confirm all'}
