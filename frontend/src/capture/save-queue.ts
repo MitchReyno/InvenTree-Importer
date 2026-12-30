@@ -267,25 +267,21 @@ export class SaveQueue {
   }
 
   /**
-   * Explicit human decision to keep local drafts and send them against a newer revision, whose
-   * values for each lane, where known, are `saved`.
+   * Explicit human decision to keep local drafts and send them against a newer revision. In the
+   * lanes of `edited`, a draft put back as it was last saved isn't an edit, so it is dropped.
    */
-  rebase(revision: string, saved: Record<string, unknown> = {}) {
+  rebase(revision: string, edited: readonly string[] = []) {
     if (this.inflight) {
       return
     }
     this.revision = revision
-    for (const [id, value] of Object.entries(saved)) {
-      const lane = this.lane(id)
-      lane.saved = value
-      if (lane.draft && same(lane.draft.payload, value)) {
-        lane.draft = null
-      }
-    }
     this.blocked = null
     this.failure = null
     this.uncertain = null
-    for (const lane of this.lanes.values()) {
+    for (const [id, lane] of this.lanes) {
+      if (edited.includes(id) && lane.draft && same(lane.draft.payload, lane.saved)) {
+        lane.draft = null
+      }
       lane.rejected = null
       lane.ready = lane.draft !== null && !lane.invalid
     }

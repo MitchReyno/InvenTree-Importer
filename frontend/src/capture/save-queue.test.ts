@@ -141,6 +141,19 @@ test('a revision conflict keeps drafts and sends nothing until an explicit rebas
   expect(sent[1]).toMatchObject({ payload: 'c', revision: '5' })
 })
 
+test('a rebase drops a draft put back as it was saved only where that isn’t an edit', async () => {
+  const q = queue()
+  q.update('settings', 'b', { immediate: true })
+  await settle()
+  replies[0].reject(new IntakeRequestError(412, 'revision_conflict'))
+  await settle()
+  q.update('settings', 'a', { immediate: true })
+  q.rebase('5', ['settings'])
+  await settle()
+  expect(sent).toHaveLength(1)
+  expect(q.state()).toMatchObject({ blocked: null, dirty: false })
+})
+
 test('a definite rejection is not retried until the input changes', async () => {
   const q = queue()
   q.update('settings', 'b', { immediate: true })

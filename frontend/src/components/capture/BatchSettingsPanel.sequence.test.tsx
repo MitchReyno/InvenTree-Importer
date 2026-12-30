@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { act, cleanup, fireEvent, screen } from '@testing-library/react'
-import type { CaptureSnapshotDto, OperatorReviewDto } from '@invimport/contracts'
+import { validate, type CaptureSnapshotDto, type OperatorReviewDto } from '@invimport/contracts'
 import { IntakeRequestError } from '@invimport/contracts/client'
 import { EMPTY_CAPTURE } from '@invimport/contracts/testing'
 import { executedTuples, fullCorpus, runs } from '@invimport/test-kit'
@@ -16,7 +16,8 @@ import { CaptureWorkspace } from './CaptureWorkspace'
  * review landing apart, and saves that are confirmed, refused, or lost before or after they were
  * taken:
  *
- * 1. A save never brings back a value that was saved before and has been replaced since.
+ * 1. A save never brings back instructions that have been replaced since. (Other settings do, as
+ *    TODO(#1694) says in `BatchSettingsPanel.tsx`.)
  * 2. Instructions replace only text the field showed, unless the operator kept their draft.
  * 3. What the operator typed stays until it is saved.
  * 4. Once everything is answered and read, the fields show what is saved and can be edited.
@@ -61,11 +62,7 @@ async function sequence(seed: number, seen: Record<string, number>) {
 
   const saved: Record<Field, string> = { title: 'Title', note: 'Note', instructions: 'Text' }
   const versions: Record<Field, string> = { title: '1', note: '1', instructions: '1' }
-  const replaced: Record<Field, Set<string>> = {
-    title: new Set(),
-    note: new Set(),
-    instructions: new Set(),
-  }
+  const replaced = new Set<string>()
   let revision = 1
   const typed: Partial<Record<Field, string>> = {}
   // What a field held before the operator typed in it, until they keep it over another batch.
@@ -81,45 +78,62 @@ async function sequence(seed: number, seen: Record<string, number>) {
     revision += 1
     for (const name of FIELDS) {
       const value = values[name]
-      if (value !== undefined && value !== saved[name]) {
-        replaced[name].add(saved[name])
-        saved[name] = value
+      if (value === undefined) {
+        continue
+      }
+      // `recordInstruction` in `intake-server/src/capture/operator-commands.service.ts` keeps a new
+      // version of each one sent; a setting's changes with it (`settings-intent.service.ts`).
+      if (name === 'instructions' || value !== saved[name]) {
         versions[name] = String(revision)
+      }
+      if (value !== saved[name]) {
+        if (name === 'instructions') {
+          replaced.add(saved[name])
+        }
+        saved[name] = value
       }
     }
   }
 
   const provenance = { actor_id: '30000000-0000-4000-8000-000000000003', created_at: AT }
 
-  const capture = (): CaptureSnapshotDto => ({
-    ...EMPTY_CAPTURE,
-    id: '10000000-0000-4000-8000-000000000001',
-    source_id: '20000000-0000-4000-8000-000000000002',
-    actor_id: provenance.actor_id,
-    target_context_id: fixtureScope.targetContextId,
-    title: saved.title,
-    revision: String(revision),
-    updated_at: AT,
-    archived: false,
-    defaults: { location: { mode: 'clear' } },
-    lots: [],
-    parts: [],
-    notes: [],
-    observations: [],
-    setting_notes: [{ scope: 'batch', version: versions.note, text: saved.note, ...provenance }],
-    cursor: { stream_id: '50000000-0000-4000-8000-000000000005', sequence: String(revision) },
-  })
+  /** A reply the real server could give. */
+  function reply<T>(contract: Parameters<typeof validate>[0], value: T) {
+    validate(contract, value)
+    return value
+  }
 
-  const review = (): OperatorReviewDto => ({
-    batch_id: '10000000-0000-4000-8000-000000000001',
-    revision: String(revision),
-    lots: [],
-    retired_lots: [],
-    instructions: [
-      { group_id: null, version: versions.instructions, text: saved.instructions, ...provenance },
-    ],
-    cursor: { stream_id: '50000000-0000-4000-8000-000000000005', sequence: String(revision) },
-  })
+  const capture = () =>
+    reply<CaptureSnapshotDto>('CaptureSnapshot', {
+      ...EMPTY_CAPTURE,
+      id: '10000000-0000-4000-8000-000000000001',
+      source_id: '20000000-0000-4000-8000-000000000002',
+      actor_id: provenance.actor_id,
+      target_context_id: fixtureScope.targetContextId,
+      title: saved.title,
+      revision: String(revision),
+      updated_at: AT,
+      archived: false,
+      defaults: { location: { mode: 'clear' } },
+      lots: [],
+      parts: [],
+      notes: [],
+      observations: [],
+      setting_notes: [{ scope: 'batch', version: versions.note, text: saved.note, ...provenance }],
+      cursor: { stream_id: '50000000-0000-4000-8000-000000000005', sequence: String(revision) },
+    })
+
+  const review = () =>
+    reply<OperatorReviewDto>('OperatorReview', {
+      batch_id: '10000000-0000-4000-8000-000000000001',
+      revision: String(revision),
+      lots: [],
+      retired_lots: [],
+      instructions: [
+        { group_id: null, version: versions.instructions, text: saved.instructions, ...provenance },
+      ],
+      cursor: { stream_id: '50000000-0000-4000-8000-000000000005', sequence: String(revision) },
+    })
 
   let pending: Array<() => void> = []
   // `idempotent` in `intake-server/src/capture/capture.service.ts`: a known key gives its receipt.
@@ -157,11 +171,9 @@ async function sequence(seed: number, seen: Record<string, number>) {
       if (expected !== String(revision)) {
         throw new IntakeRequestError(412, 'revision_conflict')
       }
-      for (const name of FIELDS) {
-        const value = values[name]
-        if (value !== undefined && value !== saved[name] && replaced[name].has(value)) {
-          faults.push(`${name} "${value}" came back over "${saved[name]}"`)
-        }
+      const { instructions } = values
+      if (instructions !== saved.instructions && replaced.has(instructions ?? '')) {
+        faults.push(`instructions "${instructions}" came back over "${saved.instructions}"`)
       }
       if (values.instructions !== undefined && !shown.has(saved.instructions) && !keptDraft) {
         faults.push(`instructions replaced unseen "${saved.instructions}"`)

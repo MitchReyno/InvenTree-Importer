@@ -188,8 +188,8 @@ export function stockDefaultConflicts(
 }
 
 /**
- * The values with each default the operator left alone, or changed alike, following one saved
- * since, field and base, or null when none was. A save then keeps it rather than undoing it.
+ * The values with each default the operator left alone following one saved since, field and
+ * base, or null when none was. A save then keeps it rather than undoing it.
  */
 export function followedStockDefaults(
   values: SettingsValues,
@@ -199,10 +199,9 @@ export function followedStockDefaults(
   const stored = storedDefaults(values.stock)
   let next: SettingsValues | null = null
   for (const field of STOCK_DEFAULT_FIELDS) {
-    const alike = !('problem' in stored) && sameSelection(stored.defaults[field]!, saved[field])
     if (
       sameSelection(values.stockBase[field], saved[field]) ||
-      (!alike && touchedDefault(values, field, stored))
+      touchedDefault(values, field, stored)
     ) {
       continue
     }
@@ -404,158 +403,6 @@ export function unsavableSettings(values: SettingsValues, batch: Snapshot) {
   return settingsChange(values, batch)
     ? null
     : 'These settings can’t be saved as entered, so nothing was sent. Check each value.'
-}
-
-type Settings = Omit<SettingsValues, 'stock' | 'stockBase'>
-
-/** What a save sent, as the fields hold it. */
-const savedSettings = (sent: SettingsPayload): Settings => ({
-  title: sent.title,
-  batchNote: sent.notes.batch,
-  orderNote: sent.notes.order,
-  defaultLocation: sent.default_location,
-  intent: sent.intent,
-  drafts: sent.drafts,
-})
-
-type Choice = SettingsValues['defaultLocation'] | CaptureSettingsIntentDto['supplier']['selection']
-
-const draftOf = ({ drafts }: Settings, choice: Choice) =>
-  (choice.mode === 'draft' && drafts.find((draft) => draft.draft_id === choice.draft_id)) || null
-
-function putDraft(into: Settings, draft: CaptureReferenceDraftDto) {
-  // In its own place, since the queue takes another order of drafts for a change.
-  const at = into.drafts.findIndex((item) => item.draft_id === draft.draft_id)
-  into.drafts.splice(at < 0 ? into.drafts.length : at, 1, draft)
-}
-
-/**
- * The operator's new record over the newer batch's: each field they left alone is the newer one,
- * but only of the same name, so a description or logo never lands on another company or place.
- */
-function draftOver(
-  own: CaptureReferenceDraftDto,
-  before: CaptureReferenceDraftDto | null,
-  newer: CaptureReferenceDraftDto | null,
-) {
-  if (!before || newer?.draft_id !== own.draft_id || newer.value.name !== own.value.name) {
-    return own
-  }
-  const was: Record<string, unknown> = before.value
-  const changed = Object.entries(own.value).filter(
-    ([key, value]) => canonical(value) !== canonical(was[key]),
-  )
-  return {
-    ...newer,
-    value: { ...newer.value, ...Object.fromEntries(changed) },
-  } as CaptureReferenceDraftDto
-}
-
-type Setting = {
-  of: (from: Settings) => unknown
-  put: (into: Settings, from: Settings, before: Settings) => void
-}
-
-/** A record chosen or described as new. The choice stays whole, as half of each is neither's. */
-const recordSetting = <C>(
-  choice: (from: Settings) => C,
-  selection: (choice: C) => Choice,
-  choose: (into: Settings, choice: C) => void,
-): Setting => {
-  const draft = (from: Settings) => draftOf(from, selection(choice(from)))
-
-  return {
-    of: (from) => [choice(from), draft(from)],
-    put(into, from, before) {
-      const own = draft(from)
-      const newer = draft(into)
-      const chosen = canonical(choice(from)) !== canonical(choice(before))
-      if (chosen || newer?.draft_id !== own?.draft_id) {
-        choose(into, choice(from))
-      }
-      if (own) {
-        putDraft(into, draftOver(own, draftOf(before, selection(choice(from))), newer))
-      }
-    },
-  }
-}
-
-/** Each setting that changes on its own: what tells it apart, and how to carry it over. */
-const SETTINGS: Setting[] = [
-  { of: ({ title }) => title, put: (into, { title }) => Object.assign(into, { title }) },
-  {
-    of: ({ batchNote }) => noteText(batchNote),
-    put: (into, { batchNote }) => Object.assign(into, { batchNote }),
-  },
-  {
-    of: ({ orderNote }) => noteText(orderNote),
-    put: (into, { orderNote }) => Object.assign(into, { orderNote }),
-  },
-  recordSetting(
-    ({ defaultLocation }) => defaultLocation,
-    (location) => location,
-    (into, defaultLocation) => Object.assign(into, { defaultLocation }),
-  ),
-  recordSetting(
-    ({ intent }) => intent.supplier,
-    ({ selection }) => selection,
-    (into, supplier) => Object.assign(into.intent, { supplier }),
-  ),
-  {
-    of: ({ intent }) => intent.order.reference,
-    put: (into, { intent }) =>
-      Object.assign(into.intent.order, { reference: intent.order.reference }),
-  },
-  {
-    of: ({ intent }) => intent.order.purchase_date,
-    put: (into, { intent }) =>
-      Object.assign(into.intent.order, { purchase_date: intent.order.purchase_date }),
-  },
-  ...(['manual', 'auto'] as const).map((key) => ({
-    of: ({ intent }: Settings) => intent.shared_tags[key],
-    put: (into: Settings, { intent }: Settings) =>
-      Object.assign(into.intent.shared_tags, { [key]: intent.shared_tags[key] }),
-  })),
-  // Turning an order on again names another, so the two go together.
-  ...([['enabled', 'draft_id'], ['receiving'], ['missing_sku']] as const).map((keys) => ({
-    of: ({ intent }: Settings) => keys.map((key) => intent.purchase_order?.[key] ?? null),
-    put: (into: Settings, { intent }: Settings) => {
-      const own = intent.purchase_order!
-      const { purchase_order: order = own } = into.intent
-      into.intent.purchase_order = {
-        ...order,
-        ...Object.fromEntries(keys.map((key) => [key, own[key]])),
-      }
-    },
-  })),
-]
-
-/**
- * The operator's changes over a newer batch: every setting still as `sent`, the save the fields
- * were last taken from, is the newer batch's. Stock defaults follow one by one instead.
- */
-export function changedOver(
-  values: SettingsValues,
-  sent: SettingsPayload | null,
-  batch: Snapshot,
-): SettingsValues {
-  if (!sent) {
-    return values
-  }
-  const before = savedSettings(sent)
-  const next = structuredClone(settingsValues(batch))
-  // A draft no setting uses stays on offer.
-  for (const draft of values.drafts) {
-    if (!next.drafts.some((item) => item.draft_id === draft.draft_id)) {
-      next.drafts.push(draft)
-    }
-  }
-  for (const { of, put } of SETTINGS) {
-    if (canonical(of(values)) !== canonical(of(before))) {
-      put(next, values, before)
-    }
-  }
-  return { ...next, stock: values.stock, stockBase: values.stockBase }
 }
 
 export function referenceLabel(batch: Snapshot, observationId: string) {

@@ -32,7 +32,6 @@ import type {
 } from '#/capture/types'
 import {
   referenceLabel,
-  changedOver,
   changesOrder,
   settingsChange,
   settingsValues,
@@ -309,7 +308,7 @@ export function BatchSettingsPanel({
 
   const instructionsRead =
     takenAt === undefined ||
-    (operatorReview !== undefined && !newer(takenAt, operatorReview.revision) && !composingText)
+    (operatorReview !== undefined && !newer(takenAt, operatorReview.revision))
   const instructionsLocked = keeping || !instructionsRead
   useEffect(() => {
     if (instructionsRead) {
@@ -581,23 +580,13 @@ export function BatchSettingsPanel({
       const snapshot = await ports!.read()
       ports!.accept(snapshot)
       followDefaults(snapshot)
-      const kept = changedOver(getValues(), queue.savedValue('settings') ?? null, snapshot)
-      for (const name of ['title', 'batchNote', 'orderNote'] as const) {
-        setValue(name, kept[name])
-      }
-      setValue('defaultLocation', kept.defaultLocation)
-      setValue('intent', kept.intent)
-      setValue('drafts', kept.drafts)
+      // TODO(#1694): this also sends the settings the operator left alone, over newer ones.
       // A default the operator changed that was saved since holds the draft until they choose.
       queueSettings(snapshot)
       // The saved instructions are compared again, as a draft of them may be dropped below.
       instructionsTaken.current = undefined
       setTakenAt(snapshot.revision)
-      queue.rebase(snapshot.revision, {
-        settings: settingsChange(settingsValues(snapshot), snapshot),
-        // Compared as last read, so instructions typed and put back aren't sent over newer ones.
-        ...(instructionLane && { instructions: queue.savedValue('instructions') }),
-      })
+      queue.rebase(snapshot.revision, ['instructions'])
     } catch {
       // Remain blocked; the alert stays visible with its recovery actions.
     } finally {
