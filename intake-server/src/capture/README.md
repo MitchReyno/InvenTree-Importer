@@ -57,7 +57,7 @@ Only facts that differ from retained state receive a new version.
 A draft left out of that set is retired, except a new supplier that a Part or a supplier part choice still names.
 
 Intent is human request, not an effect. Supplier absence is separate from its selection so it can be restored. Order reference and purchase date are Auto, None or Manual; Manual keeps exact text and calendar strings.
-Shared tags keep manual values and an independent Auto flag. Batch and order notes are distinct scopes; Remove writes a `null` tombstone and earlier text stays in history.
+Shared tags keep manual values and an independent Auto flag, which lets Research [suggest tags](../agents/tools/README.md#suggested-tags). Batch and order notes are distinct scopes; Remove writes a `null` tombstone and earlier text stays in history.
 These notes never append to the immutable human-note table.
 
 The purchase order settings are part of the intent. Review owns when they may change, through the `orderSettings` hook (`review/purchase-order/order-settings.service.ts`), and reads InvenTree before the save takes a lock. Without the hook a save that has them is refused.

@@ -75,6 +75,8 @@ export function madeRecords(made: readonly MadeRecord[]) {
 
   return {
     has: (record: Named) => inInvenTree(records.get(keyOf(record))?.round),
+    /** Whether a round made it or may have, so a change to it now can't be planned. */
+    claimed: (record: Named) => records.has(keyOf(record)),
     /** A new record's state, and the round that has it. */
     read(record: Named, now?: PartNow): Pick<BatchRecordDto, 'state' | 'made_by'> {
       const found = records.get(keyOf(record))

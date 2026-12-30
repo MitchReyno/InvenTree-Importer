@@ -2278,7 +2278,7 @@
     },
     {
       "file": "src/agents/tools/history.repository.ts",
-      "fingerprint": "ec5a13c929dc8453",
+      "fingerprint": "7873f94c940a951a",
       "count": 1,
       "access": "read",
       "tables": {

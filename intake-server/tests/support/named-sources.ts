@@ -179,6 +179,7 @@ function research() {
     ],
     datasheet: { version: file(), sources: [...cited(), page] },
     conflicts: [{ field: 'name', values: ['a', 'b'], sources: cited() }],
+    tags: [{ name: 'SMD', confidence, sources: cited() }],
     match_notes: notes(),
     relies_on: reliance('identity'),
   }

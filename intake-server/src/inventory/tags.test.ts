@@ -1,20 +1,17 @@
 import { assert, test, describe } from 'vitest'
-import { tagKey } from '@invimport/contracts'
 import { approvedTagNamesValid, approvedTagsPresent, tagSetsMatch } from '#/inventory/tags.ts'
 
 describe('tags', () => {
-  test('the shared Review tag key matches the inventory adapter duplicate policy', () => {
-    const pairs: [string, string][] = [
+  test('names InvenTree takes as one tag are refused together', () => {
+    const refused = [
       ['SMD', 'smd'],
-      ['Bench A', 'bench a'],
-      ['É', 'é'],
-      ['Résistance', 'résistance'],
-      ['0603', '0603'],
-      ['reel', 'reels'],
+      ['Résistance', 'RÉSISTANCE'],
+      ['10\u00b5F', '10\u03bcF'],
     ]
-    for (const [a, b] of pairs) {
-      assert.strictEqual(approvedTagNamesValid([a, b]), tagKey(a) !== tagKey(b), `${a} / ${b}`)
+    for (const pair of refused) {
+      assert.isFalse(approvedTagNamesValid(pair), pair.join(' / '))
     }
+    assert.isTrue(approvedTagNamesValid(['reel', 'reels', '10\u03a9', '10\u2126']))
   })
 
   test('an item holds the planned tags in any order and case, and none beside them', () => {

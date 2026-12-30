@@ -55,6 +55,7 @@ export const CLIENT_LEVEL_HEADER = 'x-intake-client-level'
  * level 25 reads whether a batch can ask for a purchase order, and what a round last read of its order;
  * level 26 reads the identity revision a question was asked under and how its session closed it, that
  * a lot's identity changed before an answer, and what a session is told while one changes;
+ * level 27 reads the tags Research suggests for a Part;
  * level 28 reads the zip of a batch's files its order can get, and what became of it.
  */
 export const READ_LEVEL = 28

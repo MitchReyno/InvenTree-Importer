@@ -13,11 +13,15 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core'
 import { sql } from 'drizzle-orm'
-import type { CatalogueLookupState, FoundRecord } from './catalogue-lookup/lookup-model.ts'
+import type {
+  CatalogueLookupModel,
+  CatalogueLookupState,
+  FoundRecord,
+  FoundTag,
+} from './catalogue-lookup/lookup-model.ts'
 import type {
   AgentSelectionDto,
   AgentSettingsDto,
-  VocabularyKindDto,
   SessionInboxItemDto,
   SessionOutboxItemDto,
   SessionStateDto,
@@ -205,7 +209,7 @@ export const agentCatalogueLookups = pgTable('agent_catalogue_lookup', {
   actorId: uuid('actor_id').notNull(),
   targetId: uuid('target_id').notNull(),
   targetContextId: uuid('target_context_id').notNull(),
-  model: text().$type<VocabularyKindDto>().notNull(),
+  model: text().$type<CatalogueLookupModel>().notNull(),
   query: text(),
   pk: text(),
   category: text(),
@@ -213,7 +217,7 @@ export const agentCatalogueLookups = pgTable('agent_catalogue_lookup', {
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
   state: text().$type<CatalogueLookupState>().notNull().default('pending'),
   settledAt: timestamp('settled_at', { withTimezone: true }),
-  matches: jsonb().$type<FoundRecord[]>(),
+  matches: jsonb().$type<(FoundRecord | FoundTag)[]>(),
   total: integer(),
   observationId: uuid('observation_id'),
   /** The template a link was read with. */

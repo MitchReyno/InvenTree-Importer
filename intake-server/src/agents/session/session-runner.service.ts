@@ -106,6 +106,7 @@ import {
   turnPending,
 } from './turn/turn-opening.service.ts'
 import { readAttempt, watchAttempt } from './turn/attempt-watch.ts'
+import { automationRequested } from '#/capture/context-input.ts'
 import { claimTurn, waitForClaim, isIdleClaim } from './turn/turn-claim.service.ts'
 
 /** Tools every session gets. */
@@ -151,7 +152,12 @@ export function sessionToolNames(manifest: ProcessingInputV7Dto) {
   if (manifest.stage === 'examine') {
     return STAGE_LEAD_SESSION_TOOLS
   }
-  return manifest.stage === 'research' ? STAGE_RESEARCH_SESSION_TOOLS : STAGE_IMAGES_SESSION_TOOLS
+  if (manifest.stage === 'images') {
+    return STAGE_IMAGES_SESSION_TOOLS
+  }
+  return automationRequested(manifest)
+    ? [...STAGE_RESEARCH_SESSION_TOOLS, 'read_tags']
+    : STAGE_RESEARCH_SESSION_TOOLS
 }
 
 /** States a new inbox item resumes. Running sessions receive it in turn instead. */
@@ -477,6 +483,10 @@ function webGuidance(manifest: ProcessingInputV7Dto) {
   return `${web.public_pages ? WEB_ON : WEB_OFF} ${web.prefer_datasheets ? `${DATASHEETS} ` : ''}`
 }
 
+/** For Research alone, and only with Auto tags on; the packs, sealed for every batch, can't say it. */
+const TAG_GUIDANCE =
+  'The operator asked for tag suggestions. When you publish research/1 for a new Part in full mode, suggest the few tags that would help find or group it later, such as its technology, use or era; not its category, maker, part number or parameters. First call read_tags to see the tags InvenTree has. Prefer one of those, in its own spelling, to a new tag that means the same, and suggest a new one only when none fits and other Parts would share it. Give the lots of one Part the same tags. Suggest none when nothing is worth a tag. The operator chooses which to add.'
+
 const INBOX_GUIDANCE =
   'Check read_inbox whenever pending_inbox is above zero. An instruction item is the operator’s saved instruction for the batch, or for one evidence group when it names one: follow it from then on; empty text withdraws the earlier one.'
 const BRIEF_GUIDANCE =
@@ -511,7 +521,7 @@ function stageOpeningText(manifest: ProcessingInputV7Dto, pending: number, attem
 }
 
 /**
- * An opening's guidance: the brief, description-style, web, status-line and inbox lines. The stage
+ * An opening's guidance: the brief, description-style, web, tag, status-line and inbox lines. The stage
  * packs carry the other rules (which tools publish, the lead's work, asking and the catalogue).
  * The step guidance line comes last, after every rule.
  */
@@ -520,6 +530,7 @@ function stageInstructions(manifest: ProcessingInputV7Dto) {
     `${BRIEF_GUIDANCE} ` +
     (manifest.part_description_style ? `${STYLE_GUIDANCE} ` : '') +
     webGuidance(manifest) +
+    (manifest.stage === 'research' && automationRequested(manifest) ? `${TAG_GUIDANCE} ` : '') +
     `${STATUS_GUIDANCE} ${INBOX_GUIDANCE}` +
     (manifest.stage_instructions ? ` ${STEP_GUIDANCE}` : '')
   )

@@ -152,6 +152,11 @@ export interface LinkedTemplate {
   template: ListedTemplate
 }
 
+export interface MatchTag {
+  pk: string
+  name: string
+}
+
 export interface MatchCompany {
   pk: string
   name: string
@@ -182,6 +187,7 @@ export interface MatchRowsByKind {
   list_top_categories: MatchCategory
   search_parameter_templates: MatchTemplate
   list_companies: MatchCompany
+  list_tags: MatchTag
   list_selection_entries: MatchSelectionEntry
   search_template_values: MatchParameter
   list_parts_by_value: MatchPart
@@ -352,6 +358,12 @@ function projectTemplate(value: unknown): MatchTemplate {
   return { pk: pk(row.pk), name: requiredText(row.name) }
 }
 
+/** `TagSerializer` (common/serializers.py in InvenTree 1.7.8). */
+function projectTag(value: unknown): MatchTag {
+  const row = object(value)
+  return { pk: pk(row.pk), name: requiredText(row.name) }
+}
+
 function projectListedTemplate(value: unknown): ListedTemplate {
   const row = object(value)
   return {
@@ -432,6 +444,7 @@ const ROW_PROJECTIONS: { [K in MatchListKind]: (value: unknown) => MatchRowsByKi
   list_top_categories: projectCategory,
   search_parameter_templates: projectTemplate,
   list_companies: projectCompany,
+  list_tags: projectTag,
   list_selection_entries: projectSelectionEntry,
   search_template_values: projectParameter,
   list_parts_by_value: projectPart,

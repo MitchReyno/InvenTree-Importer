@@ -5,6 +5,7 @@ import {
   validate,
   type CaptureObservationDto,
   type CatalogueSearchKindDto,
+  type VocabularyKindDto,
 } from '@invimport/contracts'
 import { captureService } from '#/capture/capture.service.ts'
 import { CaptureError } from '#/capture/model.ts'
@@ -50,7 +51,7 @@ export function catalogueLookupServer(
     lookup: PendingLookup,
     pk: string,
   ): Promise<LookupOutcome> {
-    const found = await readRecord(lookup.model, pk)
+    const found = await readRecord(lookup.model as VocabularyKindDto, pk)
     if (typeof found === 'string') {
       return { state: found }
     }
@@ -95,6 +96,9 @@ export function catalogueLookupServer(
     lookups: NonNullable<typeof inventree>,
     lookup: PendingLookup,
   ): Promise<LookupOutcome> {
+    if (lookup.model === 'tag') {
+      return { state: 'answered', ...(await lookups.tags(lookup.query)) }
+    }
     if (lookup.pk !== null) {
       return read(lookups, lookup, lookup.pk)
     }
