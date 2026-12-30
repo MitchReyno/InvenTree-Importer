@@ -22,6 +22,8 @@ import { readRun, startRun } from '#test/support/manual-dispatch.ts'
 import { applyDispatched, sendFiles } from '#test/support/record-files-pass.ts'
 import type { manualFixture } from '#test/support/manual.ts'
 import { importRounds, REFUSED_PRICE, TAKEN_PRICE } from '#test/support/rounds.ts'
+import { seedOriginal, seedPages } from '#test/support/stage-images.ts'
+import { selectDatasheet } from '#test/support/stage-preparation.ts'
 
 useSystemClock()
 
@@ -350,6 +352,50 @@ describe('when a round stops asking for somebody', () => {
     // Nobody asked for the manufacturer itself.
     assert.isTrue((await unmade()).every((step) => step.needs_nobody))
     assert.isNull(roundNeed(await page.run(runId)))
+  })
+
+  test('all that comes of a change is for its lots only, whatever became of others on the Part', async (t) => {
+    const batch = await releasedBatch(t)
+    const { fixture, batchId, a, b, accepted, companyPart } = batch
+    const page = pages(fixture, batchId, a)
+    const acme = { draft_id: randomUUID(), kind: 'manufacturer' as const }
+    await accepted({
+      kind: 'catalogue_draft',
+      op: 'create',
+      drafts: [{ ...acme, value: { name: 'Acme' } }],
+    })
+    const chosen = { company: acme, number: 'MPN-A' }
+    await accepted(companyPart('manufacturer', chosen))
+    const book = await seedOriginal(fixture, batchId, 'application/pdf')
+    await selectDatasheet(fixture, batchId, a, await seedPages(fixture, batchId, book))
+    await batch.price(REFUSED_PRICE)
+    const runId = await batch.approved(await batch.prepared([a, b]))
+    await loseSends(fixture.db.pool, batch, runId, (kind) => kind === 'create_manufacturer')
+
+    const ofChange = async () => {
+      const kinds = ['create_manufacturer', 'add_manufacturer_part', 'manufacturer_datasheet']
+      return (await page.effects(runId)).filter(({ kind }) => kinds.includes(String(kind)))
+    }
+    const nobody = async () => (await ofChange()).map((step) => step.needs_nobody ?? false)
+    // The manufacturer, its part, and the pages and book that go on it.
+    assert.deepEqual(
+      (await ofChange()).map((step) => step.wanted_by),
+      [[a], [a], [a], [a]],
+    )
+    assert.deepEqual(await nobody(), [false, false, false, false])
+
+    const exclude = (reason: string | null) =>
+      accepted({ kind: 'lot_exclusion', lot_id: a, reason })
+    await exclude('Counted twice')
+    assert.deepEqual(await nobody(), [true, true, true, true])
+    assert.isNull(roundNeed(await page.run(runId)))
+    await exclude(null)
+    assert.deepEqual(await nobody(), [false, false, false, false])
+
+    await accepted(companyPart('manufacturer', null, { base: chosen }))
+    assert.deepEqual(await nobody(), [true, true, true, true])
+    // The lot's own stock was refused, and is still to be added.
+    assert.strictEqual(roundNeed(await page.run(runId)), 'not_made')
   })
 
   test('a change is only ever sent again for a lot that confirms it', async (t) => {

@@ -27,7 +27,15 @@ import { receiptUnknown } from '#/changes/receipts'
 import { PROMISES } from '#/changes/promises'
 import { waitingFor, waitReason } from '#/changes/runner-waits'
 import { placeOf, refusedFields, whyNotMade } from '#/changes/round-words'
-import { isOrderStep, lotsOf, openLots, wayOnNow, type ByHand, type WayOn } from '#/changes/way-on'
+import {
+  clearedInRecords,
+  isOrderStep,
+  lotsOf,
+  openLots,
+  wayOnNow,
+  type ByHand,
+  type WayOn,
+} from '#/changes/way-on'
 import { approvalDestination, type ApprovalTarget } from '#/header/approval-target'
 import { batchHref } from '#/navigation/batch-route'
 import type { RunAction, RunRecoverySelection } from '#/manual/types'
@@ -379,7 +387,9 @@ function fixPlace(
   const lot =
     openLots(effect, run, batch, claimed)[0] ??
     lotsOf(effect, run, batch).find(({ retired }) => !retired)
-  const href = place && placeHref(batch, place, { kind, subject }, lot?.id)
+  // Several Parts here may be one in InvenTree, and a change shows on the one its lot is of.
+  const own = clearedInRecords(step) ? lot?.part_subject_id : null
+  const href = place && placeHref(batch, place, { kind, subject: own ?? subject }, lot?.id)
   return href ? { place, href, title: titleOf(step) } : undefined
 }
 

@@ -51,7 +51,7 @@ const CONFIRMED_IN_RECORDS: ReadonlySet<StepKind> = new Set([
   'add_supplier_part',
 ])
 
-const clearedInRecords = ({ kind }: Pick<Effect, 'kind'>) => CONFIRMED_IN_RECORDS.has(kind)
+export const clearedInRecords = ({ kind }: Pick<Effect, 'kind'>) => CONFIRMED_IN_RECORDS.has(kind)
 
 const ORDER_STEPS: ReadonlySet<StepKind> = new Set([
   'create_order',
@@ -208,8 +208,8 @@ export function wayOn(
 type Lots = Pick<CaptureSnapshotDto, 'archived' | 'lots'>
 
 /**
- * The round's lots a step is for: those that confirm a change to their Part, else its own, its
- * Part's, or for a shared record any of them.
+ * The round's lots a step is for: those the server says ask for it, else its own, its Part's, or for
+ * a shared record any of them.
  */
 export function lotsOf(
   effect: Effect,

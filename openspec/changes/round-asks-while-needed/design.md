@@ -24,7 +24,9 @@ See the [proposal](proposal.md). Hiding a round that needs someone is worse than
 4. Every lot it was for is in a later round, excluded, or replaced by a split or merge that asks for its own records. Settled, unless the step was to go on something its own round made.
 5. Otherwise it asks.
 
-A change to an existing Part is for the lots that confirm it, and only those: not for another lot on the same Part, nor for one that adds a part of another company. Those lots decide whether the step can go again as well, and `wanted_by` gives them to the page, so its advice names one of them. Clearing a change also settles what was only for it: the company drafted for it, and a file for its manufacturer part.
+**One set of lots decides everything about a change.** A change to an existing Part is for the lots that confirm it, and only those: not for another lot on the same Part, nor for one that adds a part of another company. `stepAskers` works that set out once. What comes only of the change takes the set of the step it is for: the company drafted for it, and the pages and whole document for its manufacturer part. The set decides whether the step is settled and whether it can go again, and `wanted_by` gives it to the page, which takes its advice and its link from the same lots. An empty set means every lot cleared the change.
+
+A file for a manufacturer part InvenTree already has names no company in the plan, so each lot that has a manufacturer part chosen for that Part counts. That can ask once too often, never too seldom.
 
 The exception in 4 is what keeps a by-hand step asking. When a round made a Part but not its parameter, no later round can send the parameter, so the lot going into a later round says nothing about it. An existing Part's change is different: a later round of the lot would have sent it again had it still been wanted.
 
@@ -46,13 +48,13 @@ A settled round that left changes out reads "Some import changes weren’t made"
 
 Nothing new is stored. Each fact is worked out on every read:
 
-| Field                                          | Meaning                                                       | Worked out from                                             | Ends when                                                                       | Read by                                    | Invariant                                                                        |
-| ---------------------------------------------- | ------------------------------------------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------- | ------------------------------------------ | -------------------------------------------------------------------------------- |
-| `needs_nobody` on a step's result              | No one has anything left to do about it                       | Claims, exclusions, retirements, confirmations, the journal | A lot is included again, its claim is released, or the value is confirmed again | `roundNeed`, `wayOn`                       | Only on a step that was never made; never while a lot that could send it is open |
-| `round_need` on the header's and inbox's round | What the round needs of the operator                          | `roundNeed` over the run's result                           | The need is met                                                                 | The header's segments and summary, Batches | Absent exactly when `needsSomebody` is false                                     |
-| `wanted_by` on a step's result                 | The round's lots that still confirm this change to their Part | The latest confirmation of each lot                         | Every one is cleared, which gives `needs_nobody`                                | `lotsOf` in Added                          | Only on a change never made; never a lot that didn't confirm it                  |
+| Field                                          | Meaning                                                              | Worked out from                                             | Ends when                                                                       | Read by                                    | Invariant                                                                        |
+| ---------------------------------------------- | -------------------------------------------------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------- | ------------------------------------------ | -------------------------------------------------------------------------------- |
+| `needs_nobody` on a step's result              | No one has anything left to do about it                              | Claims, exclusions, retirements, confirmations, the journal | A lot is included again, its claim is released, or the value is confirmed again | `roundNeed`, `wayOn`                       | Only on a step that was never made; never while a lot that could send it is open |
+| `round_need` on the header's and inbox's round | What the round needs of the operator                                 | `roundNeed` over the run's result                           | The need is met                                                                 | The header's segments and summary, Batches | Absent exactly when `needsSomebody` is false                                     |
+| `wanted_by` on a step's result                 | The round's lots that still ask for this change, or what comes of it | The latest confirmation of each lot                         | Every one is cleared, which gives `needs_nobody`                                | `lotsOf` in Added, for advice and links    | Only on a step never made; never a lot that didn't ask for it                    |
 
-An older tab gets neither field and shows a round as before.
+An older tab gets none of these fields and shows a round as before.
 
 ## Verification strategy
 

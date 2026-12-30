@@ -868,6 +868,38 @@ test('a value whose parameter was deleted is entered in InvenTree, then cleared 
   expect(screen.getByRole('link', { name: 'See in Records: Power' })).toBeVisible()
 })
 
+test('a change leads to the Part of the lot that still asks for it, not the one it was planned from', () => {
+  const [other, otherPart] = [id(102), id(11)]
+  const two = {
+    ...batch,
+    lots: [
+      ...batch.lots,
+      { ...batch.lots[0]!, id: other, label: 'Packet B', part_subject_id: otherPart },
+    ],
+  } as CaptureSnapshotDto
+  const fill = effect({
+    kind: 'parameter_fill',
+    label: 'Power',
+    conflict: 'parameter_missing',
+    inputs: { part: '144', data: '1 W' },
+    wanted_by: [other],
+  })
+  const operations = [line(), line({ operation_key: other, lot_id: other, lot_label: 'Packet B' })]
+  show(round({ state: 'settled_incomplete', operations, supported_effects: [fill] }), {
+    batch: two,
+    claimed: [LOT, other],
+  })
+  expect(screen.getByRole('link', { name: 'See in Records: Power' })).toHaveAttribute(
+    'href',
+    batchHref(batch.id, {
+      tab: 'review',
+      view: 'records',
+      recordType: 'part',
+      recordId: otherPart,
+    }),
+  )
+})
+
 test('a round that left its order open stops saying so once a later one finishes it', () => {
   const orderRead = (status: 'placed' | 'complete', hour: number) => ({
     draft_id: id(30),

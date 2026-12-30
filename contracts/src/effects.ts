@@ -317,7 +317,7 @@ export const SupportedEffectResult = object({
    * out, its lots are excluded, it was cleared, or InvenTree had something in its place.
    */
   needs_nobody: Type.Optional(Type.Literal(true)),
-  /** The round's lots that still confirm this change to their Part, which it never made. */
+  /** The round's lots that still ask for this change to their Part, or what comes of it, never made. */
   wanted_by: Type.Optional(Type.Array(Id, { maxItems: 100 })),
   /** This round never made it, and this later one was approved to. */
   prepared_again: Type.Optional(RoundRef),

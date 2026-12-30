@@ -49,3 +49,12 @@ The other matches run, settle, recover or approve rounds, or are the enum's own 
   - Batches kept a full green bar beside "Needs recovery" for a complete round with a record found missing.
   - A value whose parameter was deleted said to clear it in Records without a link there. The words and the link now share one flag.
   - **Pass over the fixes:** searched every reader of a change's lots (`git grep -nE "lotsOf\(|openLots\(|linesNeeding\("`) and every step that needs, or is needed by, a change (`everyStep`). Found and fixed: a company drafted only for a cleared change, and a file for its manufacturer part, still asked. A lot split since was told to clear a change it no longer shows.
+
+- **2026-12-30T23:30+11:00, review round 2 (`6fd4905d0`, Codex `gpt-6.3-astra`), three blocking and one not, all Introduced:**
+  - The activity popover said "Failed" beside "Waiting for you" for a round that left changes out, and "Done" for one with a record found missing.
+  - A file for an added manufacturer part still asked for another lot on the same Part.
+  - A change's Records link went to the Part it was planned from, not the one of the lot that still asks for it.
+  - Not blocking: a stock link found missing after a lost send was in the list of steps with nothing to add, though it can never get there. It is gone from the list, and such a send still asks.
+  - **Same class as round 1:** both rounds found places that worked out a change's lots for themselves. The rule is now in the design ("One set of lots decides everything about a change"), and one function, `stepAskers`, applies it.
+  - **Pass over the fixes:** searched every step that waits for another (`dependencies:` in `execution/effects`), every reader of a step's lots (`git grep -nE "lotsOf\(|openLots\(|linesNeeding\(|part_subject_id"` in Added and the server's review code) and every import state shown as words (`git grep -nE "stateWord\(|workState\(|jobState\("`). Found and fixed: a file for a manufacturer part InvenTree already has still asked for lots that chose none. The rule for a company made for nothing is now the same rule, so its own one is gone.
+  - **Tried:** a refused manufacturer with its part, pages and book, beside another lot of the Part that was added; excluding that lot, including it again and clearing the choice.

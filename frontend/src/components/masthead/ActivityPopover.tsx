@@ -14,6 +14,7 @@ import {
   hasActiveRow,
   batchStepCounts,
   jobState,
+  leftUnmade,
   processingSegments,
   segmentSteps,
   workState,
@@ -324,6 +325,10 @@ function ProcessingJob({
   )
 }
 
+/** What an import's line says, which never contradicts its pill or the header's headline. */
+const importWord = (item: WorkItem) =>
+  leftUnmade(item) ? 'Some changes weren’t made' : WORK_STATE[jobState(item)].word
+
 /** An import run: its own state, steps and link; Processing's questions and agents are not its. */
 function ImportJob({ item, title }: { item: WorkItem; title: string }) {
   const steps = segmentSteps(item)
@@ -341,7 +346,7 @@ function ImportJob({ item, title }: { item: WorkItem; title: string }) {
         ))}
       </StepLabels>
       <Line>
-        Import · {item.stage} · {stateWord(item.state)}
+        Import · {item.stage} · {importWord(item)}
       </Line>
       <Action href={batchHref(item.batch_id, { tab: 'changes', view: 'added', runId: item.id })}>
         Open original run

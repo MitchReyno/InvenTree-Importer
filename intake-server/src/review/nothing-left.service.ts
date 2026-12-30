@@ -4,12 +4,17 @@ import type { Claim } from '#/execution/claims.service.ts'
 import { draftCreateKey, referencePk } from '#/execution/effects/catalogue-plan.ts'
 import type { EffectsPlan } from '#/execution/effects/effects-plan.ts'
 import type { SupportedState } from '#/execution/effects/effects-state.service.ts'
+import { manufacturerDatasheetKey } from '#/execution/effects/manufacturer-datasheets.ts'
+import { linesNeeding } from '#/execution/effects/needing-lines.ts'
 import { isStockStepKind } from '#/execution/effects/stock-steps.ts'
 import { plannedField, plannedKeys, type PlannedKey } from './earlier-rounds.service.ts'
 
 type Conflict = NonNullable<SupportedState['conflict']>
 
-/** Conflicts where InvenTree had something in the step's place, or the operator chose to go without it. */
+/**
+ * Conflicts found before sending, where InvenTree had something in the step's place. One found after
+ * a lost send isn't here: that send may still land, so somebody should look.
+ */
 const NOTHING_TO_ADD: ReadonlySet<Conflict> = new Set([
   'parameter_present',
   'parameter_filled',
@@ -19,7 +24,6 @@ const NOTHING_TO_ADD: ReadonlySet<Conflict> = new Set([
   'image_present',
   'tags_conflict',
   'attribution_key_unlinked',
-  'link_not_attributed',
 ] as const)
 
 /** A lot of the round that a step was for, as the batch has it now. */
@@ -34,9 +38,9 @@ export interface StepLot {
 /** A step its round never made, and what a later round could do about it. */
 export interface UnmadeStep {
   state: SupportedState
-  /** The lots it was for, without those a change to an existing Part was never confirmed for. */
+  /** The lots that ask for it (`stepAskers`), or else all that need it. */
   lots: readonly StepLot[]
-  /** The operator cleared, for every lot, what the step was to change on an existing Part. */
+  /** The operator cleared, for every lot, the change to an existing Part it was for. */
   cleared: boolean
   /** What it was for was made by this round, so no later one can send it. */
   onlyByHand: boolean
@@ -91,17 +95,28 @@ function companyPk(plan: EffectsPlan, states: readonly SupportedState[], id: str
   )
 }
 
+/** The lots each step is for, as far as anything narrows them down from all that use its record. */
+export type Askers = ReadonlyMap<string, ReadonlySet<string>>
+
 /**
- * The lots that still confirm each change a plan has for an existing Part, by step. Lots may add
- * parts of different companies to one Part, so another company's isn't this one's. A step is left
- * out when it is no such change, or nothing says who confirmed it.
+ * The lots that ask for each step that comes of a change to an existing Part. This is the one place
+ * that decides it: other lots on the same Part never count.
+ *
+ * - A change is for the lots that still confirm it. Lots may add parts of different companies to one
+ *   Part, so another company's isn't this one's.
+ * - A file for a manufacturer part is for the lots that chose that part. When InvenTree has it
+ *   already the plan doesn't say whose it is, so every lot with a choice for the Part counts.
+ * - A company made only for other steps is for their lots.
+ *
+ * An empty set means it was cleared. A step is left out when nothing says who asked for it, and is
+ * then for every line that needs it (`linesNeeding`).
  */
-export async function wantedChanges(
+export async function stepAskers(
   client: PoolClient,
   batchId: string,
   plan: EffectsPlan,
   states: readonly SupportedState[],
-) {
+): Promise<Askers> {
   const lotIds = plan.operations.map((line) => line.operationKey)
   const confirmed = await confirmedChoices(client, batchId, lotIds)
 
@@ -113,44 +128,46 @@ export async function wantedChanges(
     return pk !== null && pk === companyPk(plan, states, chosen)
   }
 
-  const wanted = new Map(
-    plannedKeys(plan).flatMap(({ key, operationKey }): [string, ReadonlySet<string>][] => {
-      const field = plannedField(key)
-      const said = lotIds.filter((lotId) => confirmed.has(`${lotId}:${field}`))
-      const wanting = said.filter((lotId) => {
-        const chosen = confirmed.get(`${lotId}:${field}`)
-        return typeof chosen === 'string' && names(key, chosen)
-      })
-      return said.length ? [[operationKey, new Set(wanting)]] : []
-    }),
-  )
-  // A file for an added manufacturer part goes nowhere without it.
-  for (const { kind, operationKey, dependencies } of plan.effects) {
-    if (
-      kind === 'manufacturer_datasheet' &&
-      dependencies.some((key) => wanted.get(key)?.size === 0)
-    ) {
-      wanted.set(operationKey, new Set())
+  const askers = new Map<string, ReadonlySet<string>>()
+  for (const { key, operationKey } of plannedKeys(plan)) {
+    const field = plannedField(key)
+    const said = lotIds.filter((lotId) => confirmed.has(`${lotId}:${field}`))
+    const wanting = said.filter((lotId) => {
+      const chosen = confirmed.get(`${lotId}:${field}`)
+      return typeof chosen === 'string' && names(key, chosen)
+    })
+    if (said.length) {
+      askers.set(operationKey, new Set(wanting))
     }
   }
-  return wanted
+  for (const item of plan.manufacturerDatasheets ?? []) {
+    const { part, manufacturerPart: target } = item
+    const choosing = lotIds.filter((lotId) => confirmed.has(`${lotId}:${part}:manufacturer`))
+    const lots =
+      'operationKey' in target
+        ? askers.get(target.operationKey)
+        : choosing.filter((lotId) => confirmed.get(`${lotId}:${part}:manufacturer`) !== null)
+    if (lots && choosing.length) {
+      askers.set(manufacturerDatasheetKey(item), new Set(lots))
+    }
+  }
+
+  const ofUser = (key: string) =>
+    askers.get(key) ?? linesNeeding(plan, key).map((line) => line.operationKey)
+
+  for (const { kind, operationKey } of plan.effects) {
+    if (kind === 'create_manufacturer' || isForPartsOnly(plan, operationKey)) {
+      const users = plan.effects.filter(({ dependencies }) => dependencies.includes(operationKey))
+      if (users.some((user) => askers.has(user.operationKey))) {
+        askers.set(operationKey, new Set(users.flatMap((user) => [...ofUser(user.operationKey)])))
+      }
+    }
+  }
+  return askers
 }
 
-/**
- * Whether a step made a company only for other steps, all of which are answered for. Nobody asks for
- * the company itself.
- */
-export function madeForNothing(
-  plan: EffectsPlan,
-  { kind, operationKey }: SupportedState,
-  answered: ReadonlySet<string>,
-) {
-  const supplier = plan.companies?.find(
-    (item) => item.onlyForParts && draftCreateKey(item) === operationKey,
+/** Whether a step makes a supplier that no stock or order names, only supplier parts. */
+const isForPartsOnly = (plan: EffectsPlan, operationKey: string) =>
+  Boolean(
+    plan.companies?.some((item) => item.onlyForParts && draftCreateKey(item) === operationKey),
   )
-  if (kind !== 'create_manufacturer' && !supplier) {
-    return false
-  }
-  const users = plan.effects.filter(({ dependencies }) => dependencies.includes(operationKey))
-  return users.length > 0 && users.every((user) => answered.has(user.operationKey))
-}
