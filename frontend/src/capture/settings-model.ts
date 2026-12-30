@@ -469,10 +469,11 @@ const SETTINGS: {
     put: (into, { intent }) =>
       Object.assign(into.intent.order, { purchase_date: intent.order.purchase_date }),
   },
-  {
-    of: ({ intent }) => intent.shared_tags,
-    put: (into, { intent }) => Object.assign(into.intent, { shared_tags: intent.shared_tags }),
-  },
+  ...(['manual', 'auto'] as const).map((key) => ({
+    of: ({ intent }: Settings) => intent.shared_tags[key],
+    put: (into: Settings, { intent }: Settings) =>
+      Object.assign(into.intent.shared_tags, { [key]: intent.shared_tags[key] }),
+  })),
   // Turning an order on again names another, so the two go together.
   ...([['enabled', 'draft_id'], ['receiving'], ['missing_sku']] as const).map((keys) => ({
     of: ({ intent }: Settings) => keys.map((key) => intent.purchase_order?.[key] ?? null),

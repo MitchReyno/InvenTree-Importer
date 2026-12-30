@@ -144,6 +144,8 @@ export function BatchSettingsPanel({
   // A newer batch taken from another client whose instructions aren't shown yet: a save would name
   // it and replace text the operator never saw. The operator's own saves don't set it.
   const [takenAt, setTakenAt] = useState<string>()
+  // "Keep my edits" is reading the newer batch, which can hold instructions not shown yet.
+  const [keeping, setKeeping] = useState(false)
   const files = useRef(new Map<string, File>())
   const connected = ports?.connected ?? false
   // The mounting read is current; only a later reconnection must reconcile before writes.
@@ -307,6 +309,7 @@ export function BatchSettingsPanel({
   const instructionsRead =
     takenAt === undefined ||
     (operatorReview !== undefined && !newer(takenAt, operatorReview.revision) && !composingText)
+  const instructionsLocked = keeping || !instructionsRead
   useEffect(() => {
     if (instructionsRead) {
       setTakenAt(undefined)
@@ -572,6 +575,7 @@ export function BatchSettingsPanel({
   }
 
   async function keepEdits() {
+    setKeeping(true)
     try {
       const snapshot = await ports!.read()
       ports!.accept(snapshot)
@@ -591,6 +595,8 @@ export function BatchSettingsPanel({
       })
     } catch {
       // Remain blocked; the alert stays visible with its recovery actions.
+    } finally {
+      setKeeping(false)
     }
   }
 
@@ -725,7 +731,7 @@ export function BatchSettingsPanel({
         />
       )}
       {state.blocked === 'conflict' && (
-        <Button onClick={() => void keepEdits()}>
+        <Button disabled={keeping} onClick={() => void keepEdits()}>
           Keep my edits and save them over the newer version
         </Button>
       )}
@@ -923,13 +929,13 @@ export function BatchSettingsPanel({
                 <TextArea
                   data-lane="instructions"
                   value={instructions}
-                  readOnly={!instructionsRead}
+                  readOnly={instructionsLocked}
                   maxLength={MAX_INSTRUCTION_CHARACTERS * 2}
                   onChange={(event) => updateInstructions(event.target.value)}
                 />
               </Label>
               <Small data-version={instructionRecord?.version}>
-                {!instructionsRead ? (
+                {instructionsLocked ? (
                   'Reading the instructions saved elsewhere. You can edit them after that.'
                 ) : instructionRecord ? (
                   <>

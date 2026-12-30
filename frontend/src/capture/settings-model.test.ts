@@ -215,7 +215,7 @@ describe('the operator’s settings over a newer batch', () => {
             reference: { mode: 'manual', value: label },
             purchase_date: { mode: 'manual', value: day },
           },
-          shared_tags: { manual: [label], auto: false },
+          shared_tags: { manual: [label], auto: label === 'Mine' },
           purchase_order: {
             draft_id: `80000000-0000-4000-8000-00000000000${on ? 1 : 2}`,
             enabled: on,
@@ -269,7 +269,16 @@ describe('the operator’s settings over a newer batch', () => {
       (v) => v.intent.order.purchase_date,
       (v) => (v.intent.order.purchase_date = mine.intent.order.purchase_date),
     ],
-    ['tags', (v) => v.intent.shared_tags, (v) => (v.intent.shared_tags = mine.intent.shared_tags)],
+    [
+      'tags',
+      (v) => v.intent.shared_tags.manual,
+      (v) => (v.intent.shared_tags.manual = mine.intent.shared_tags.manual),
+    ],
+    [
+      'suggested tags',
+      (v) => v.intent.shared_tags.auto,
+      (v) => (v.intent.shared_tags.auto = mine.intent.shared_tags.auto),
+    ],
   ]
 
   it.each(reads)('keeps the operator’s %s and nothing else', (name, of, change) => {

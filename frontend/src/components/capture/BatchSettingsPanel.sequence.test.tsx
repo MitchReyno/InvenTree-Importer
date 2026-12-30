@@ -128,6 +128,8 @@ async function sequence(seed: number, seen: Record<string, number>) {
     expected: string,
     values: Partial<Record<Field, string>>,
     receipt: () => T,
+    /** What a known key gives: the receipt it retained, unless this reads it again. */
+    replayed = () => receipts.get(key) as T,
   ) {
     await new Promise<void>((resolve) => pending.push(resolve))
     const how = pick(['lands', 'lands', 'lands', 'lost', 'never sent'])
@@ -135,7 +137,8 @@ async function sequence(seed: number, seen: Record<string, number>) {
     if (how === 'never sent') {
       throw new TypeError('Failed to fetch')
     }
-    if (!receipts.has(key)) {
+    const known = receipts.has(key)
+    if (!known) {
       // `lockCaptureForInputs` there.
       if (expected !== String(revision)) {
         throw new IntakeRequestError(412, 'revision_conflict')
@@ -163,7 +166,7 @@ async function sequence(seed: number, seen: Record<string, number>) {
     if (values.instructions !== undefined) {
       keptDraft = false
     }
-    return receipts.get(key) as T
+    return known ? replayed() : (receipts.get(key) as T)
   }
 
   let dirty = false
@@ -186,8 +189,18 @@ async function sequence(seed: number, seen: Record<string, number>) {
       save: (change, expected, key) =>
         take(key, expected, { title: change.title, note: change.notes.batch ?? '' }, capture),
       accept,
-      read: async () => capture(),
-      instruct: (text, expected, key) => take(key, expected, { instructions: text }, review),
+      async read() {
+        await new Promise<void>((resolve) => pending.push(resolve))
+        if (random() < 0.2) {
+          trace.push('unread')
+          throw new TypeError('Failed to fetch')
+        }
+        return capture()
+      },
+      // It retains only the revision, so a replay is read afresh
+      // (`answeredByRead` in `intake-server/src/db/answered-by-read.ts`).
+      instruct: (text, expected, key) =>
+        take(key, expected, { instructions: text }, review, review),
     }
     return (
       <BatchCommandsProvider value={batchCommands({ edit: vi.fn(), observe: vi.fn() })}>

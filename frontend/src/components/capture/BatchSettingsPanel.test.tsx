@@ -12,6 +12,7 @@ import type {
 import { IntakeRequestError } from '@invimport/contracts/client'
 import type { SettingsPorts } from '#/capture/types'
 import type { CatalogueClient } from '#/catalogue/types'
+import { deferred } from '#/test/deferred'
 import { fixtureScope, render } from '#/test/render'
 import { createServerQueryClient } from '#/queries/client'
 import { serverQueryKey } from '#/queries/scope'
@@ -310,6 +311,54 @@ test('a conflict keeps local input and only an explicit choice sends it over the
   )
   await settle()
   expect(saves[1]).toMatchObject({ revision: '5', change: { title: 'Two packets A' } })
+})
+
+const keepButton = () =>
+  screen.getByRole('button', { name: 'Keep my edits and save them over the newer version' })
+
+/** A title edit met a newer batch, and the operator kept it: its read is still on the way. */
+async function keepWhileReading() {
+  const read = deferred<CaptureSnapshotDto>()
+  const reads = vi.fn(() => read.promise)
+  const page = setup({ read: reads })
+  await page.user.type(page.title, ' A')
+  await idle()
+  await act(async () => saves[0].reject(new IntakeRequestError(412, 'revision_conflict')))
+  await settle()
+  await page.user.click(keepButton())
+  return { ...page, read, reads }
+}
+
+test('edits are kept once, however often it is asked, and instructions wait for that read', async () => {
+  const { user, read, reads } = await keepWhileReading()
+  expect(keepButton()).toBeDisabled()
+  await user.click(keepButton())
+  expect(reads).toHaveBeenCalledTimes(1)
+  expect(instructionsField()).toHaveAttribute('readonly')
+
+  await act(async () => read.reject(new TypeError('network')))
+  await settle()
+  expect(keepButton()).toBeEnabled()
+  expect(instructionsField()).not.toHaveAttribute('readonly')
+})
+
+test('text composed while the newer batch is read is saved over it, with nothing older', async () => {
+  const { title, read } = await keepWhileReading()
+  fireEvent.compositionStart(title)
+  fireEvent.change(title, { target: { value: 'Two packets 電子' } })
+  await act(async () => read.resolve({ ...batchNote('Theirs', '5'), title: 'Other operator' }))
+  await settle()
+  expect(title).toHaveValue('Two packets 電子')
+  expect(saves).toHaveLength(1)
+
+  fireEvent.compositionEnd(title)
+  await settle()
+  await idle()
+  expect(saves).toHaveLength(2)
+  expect(saves[1]).toMatchObject({
+    revision: '5',
+    change: { title: 'Two packets 電子', notes: { batch: 'Theirs' } },
+  })
 })
 
 const batchNote = (text: string, revision: string): CaptureSnapshotDto => ({
