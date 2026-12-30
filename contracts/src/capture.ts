@@ -107,7 +107,7 @@ export const CaptureEdit = object({
   /**
    * Sent from an identity question: the edit is refused as `field_question_changed`, applying
    * nothing, unless the lot's MPN or manufacturer is still asked with this basis. A name that
-   * several manufacturers the batch has read could be is refused as `manufacturer_ambiguous`.
+   * several manufacturers the batch has read could be is refused as `company_ambiguous`.
    */
   field_basis: Type.Optional(FieldBasis),
   change: Type.Union([

@@ -1,5 +1,5 @@
 import type { CaptureEditDto, CapturePartSpecDto, CaptureSnapshotDto } from '@invimport/contracts'
-import { severalManufacturers } from '#/capture/command-refusal'
+import { severalCompanies } from '#/capture/command-refusal'
 import { categoryChoices, manufacturerNamed } from './catalogue-drafts'
 
 type Change = CaptureEditDto['change']
@@ -85,7 +85,7 @@ export function identityAnswerEdits(
   const maker = manufacturerNamed(batch, name, newId, answer.manufacturerPk)
   if ('several' in maker) {
     return {
-      problem: severalManufacturers(maker.several.map(({ pk, label }) => ({ pk, name: label }))),
+      problem: severalCompanies(maker.several.map(({ pk, label }) => ({ pk, name: label }))),
     }
   }
   const draft = maker.create ? [maker.create] : []

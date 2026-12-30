@@ -63,7 +63,7 @@ async function gate(
       },
       // `selectReliesOnMovedOutcome`
       {
-        match: 'WITH RECURSIVE relied(id)',
+        match: 'WITH RECURSIVE rests(root, id)',
         reply: ([ids]) => [{ moved: (ids as string[]).some((id) => moved.includes(id)) }],
       },
       // `selectFailingProposals`

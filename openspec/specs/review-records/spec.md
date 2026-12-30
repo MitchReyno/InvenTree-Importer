@@ -30,7 +30,19 @@ A new record that an import round made SHALL show Exists and count as existing, 
 
 - **GIVEN** a retained proposal giving a Part's manufacturer as new “GCT”, with a likely match in the existing company “Global Connector Technology”
 - **WHEN** Companies is opened
-- **THEN** GCT shows “Needs a decision” with options to use the existing company (with the reason), pick another, or create GCT as a new manufacturer, and each choice states what changes.
+- **THEN** GCT shows “Needs a decision” with options to use the existing company (with its ID and the reason), pick another, or create GCT as a new manufacturer, and each choice states what changes.
+
+#### Scenario: Several companies fit a proposed one
+
+- **GIVEN** a proposal giving a Part's manufacturer as new “Yageo”, and two companies of that name read into the batch
+- **WHEN** Companies is opened
+- **THEN** neither is offered as the likely match, and the picker lists both with their IDs.
+
+#### Scenario: A company that fits has been renamed
+
+- **GIVEN** a proposal giving a Part's manufacturer as new “GCT”, a company read as “GCT” and read again as “Connector Works”, and another named “Global Connector Technology”
+- **WHEN** Companies is opened
+- **THEN** no likely match is offered.
 
 #### Scenario: A round made a new Part
 
@@ -126,6 +138,22 @@ Record edits SHALL cover:
 - **GIVEN** existing Part RES-0144 whose Tolerance reads `5%`, and Research proposing `1%`
 - **WHEN** the operator confirms `1%`
 - **THEN** the record shows Tolerance changing from `5%` to `1%`, and the change is planned against the value `5%`.
+
+### Requirement: A company filled in by name is never picked between like-named ones
+
+When a company part's company is filled in from the name Research proposed, the save SHALL carry that name. Under the batch's lock, the server SHALL find the companies the batch has read in that role with the name in any case. With several, it SHALL refuse the save and name each, and the editor SHALL ask which one it is. The company pickers SHALL show each InvenTree company's ID.
+
+#### Scenario: A session reads a like-named company
+
+- **GIVEN** the editor filled in with "Yageo", which one company the page knows of has
+- **WHEN** a session reads another company of that name into the batch and the operator presses Add
+- **THEN** nothing is saved, the refusal names both with their IDs, and the editor keeps the number and asks for the company
+
+#### Scenario: The operator chooses one
+
+- **GIVEN** that refused save
+- **WHEN** the operator chooses one of the two in the picker and presses Add
+- **THEN** the part is confirmed from that company
 
 ### Requirement: Unsupported record changes are honest
 

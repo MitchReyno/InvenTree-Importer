@@ -464,6 +464,11 @@ export const ConfirmCompanyPartChange = object({
   part_pk: PositivePk,
   role: CompanyRole,
   choice: Type.Union([CompanyPartChoice, Type.Null()]),
+  /**
+   * The name the company was filled in from, unless the operator chose it. Refused as
+   * `company_ambiguous` when several companies the batch has read in that role could have it.
+   */
+  company_name: Type.Optional(text),
   /** The choice the edit was made from, null when none. */
   base: Type.Optional(Type.Union([CompanyPartChoice, Type.Null()])),
 })

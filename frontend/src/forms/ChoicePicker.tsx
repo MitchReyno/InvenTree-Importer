@@ -32,6 +32,8 @@ type Props = {
   menuInLayer?: boolean
   inputRef?: Ref<HTMLInputElement>
   className?: string
+  /** Called when the choice already shown is picked again, which isn't a change. */
+  onReselect?: () => void
 }
 
 /** Listed first by a picker whose choice can be cleared. */
@@ -64,6 +66,7 @@ export function ChoicePicker({
   menuInLayer,
   inputRef,
   className,
+  onReselect,
 }: Props) {
   const [input, setInput] = useState('')
 
@@ -89,9 +92,11 @@ export function ChoicePicker({
       inputValue={input}
       onInputChange={setInput}
       onChange={(choice) => {
-        // react-select reports a pick of the chosen option too; that changes nothing.
+        // react-select reports a pick of the chosen option too; that changes no value.
         if (choice.value !== value) {
           onChange(choice.value)
+        } else {
+          onReselect?.()
         }
       }}
       getOptionLabel={(choice) => choice.label}

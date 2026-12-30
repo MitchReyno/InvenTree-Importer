@@ -538,7 +538,7 @@ describe('field questions', () => {
     const several = await edit(create, asked[0].basis, known.label)
     assert.strictEqual(several.status, 409, JSON.stringify(several.value))
     assert.deepInclude(several.value as object, {
-      code: 'manufacturer_ambiguous',
+      code: 'company_ambiguous',
       companies: [
         { pk: known.pk, name: known.label },
         { pk: '9062', name: known.label.toUpperCase() },

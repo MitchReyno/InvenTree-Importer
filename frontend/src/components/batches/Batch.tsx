@@ -488,7 +488,7 @@ export function Batch({
         editIntent.current = null
         setError('The question changed since it was shown. Read it again before answering.')
         reread = true
-      } else if (refusal.kind === 'manufacturer_ambiguous') {
+      } else if (refusal.kind === 'company_ambiguous') {
         // Nothing was applied: the answer stays, and its form offers the companies this reads.
         editIntent.current = null
         setError(refusal.message)

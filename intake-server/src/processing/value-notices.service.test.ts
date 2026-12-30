@@ -86,7 +86,7 @@ function world(
           : [],
     },
     { match: 'INSERT INTO public.processing_proposal_stale', reply: () => [] },
-    { match: 'unnest($2::uuid[]) AS stale(id)', reply: () => [] },
+    { match: "named.kind='proposal'", reply: () => [] },
     {
       match: 'processing_input',
       reply: () => (lead ? [{ manifest_bytes: input.bytes, manifest_digest: input.digest }] : []),
