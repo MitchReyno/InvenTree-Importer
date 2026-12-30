@@ -1,5 +1,5 @@
 import type { Pool, PoolClient } from 'pg'
-import { strictJson } from '@invimport/contracts/json'
+import { DecodeError, strictJson } from '@invimport/contracts/json'
 import { targetAgrees } from '@invimport/contracts'
 import type {
   DecidedTarget,
@@ -9,7 +9,6 @@ import type {
   ResolvedTarget,
 } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
-import { sha256 } from '#/db/authority.ts'
 import type { MatchReader } from '#/inventory/match-reads.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { searchable } from './keys.ts'
@@ -17,6 +16,7 @@ import { contributionApprovals, type ContributionApproval } from './local-reads.
 import { identityPartsCurrent, identityWorkPending } from './modes.service.ts'
 import { decidedTarget, outcomeTarget, type MatchResult } from './outcome.ts'
 import { decodeQuestionContent } from './stored-question.ts'
+import { decodeMatchResult } from './stored-result.ts'
 import { contributionHitOf, remoteCandidates } from './search.service.ts'
 import {
   currentBinding,
@@ -112,7 +112,7 @@ function coveredParts(covered: string, decided: Pick<MatchResult, 'candidates'> 
   const parts = new Map<string, CoveredPart>()
   const items = strictJson(covered)
   if (!Array.isArray(items)) {
-    throw new Error('match_outcome_corrupt')
+    throw new DecodeError('match_outcome_corrupt')
   }
   for (const item of items) {
     if (typeof item !== 'string' || !item.startsWith('part:')) {
@@ -160,10 +160,7 @@ function decodeResult(bytes: Buffer | null, digest: Buffer | null): MatchResult 
   if (!bytes || !digest) {
     return undefined
   }
-  if (!sha256(bytes).equals(digest)) {
-    throw new Error('match_result_corrupt')
-  }
-  return strictJson(bytes.toString('utf8')) as MatchResult
+  return decodeMatchResult(bytes, digest)
 }
 
 /**

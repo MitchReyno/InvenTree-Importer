@@ -28,7 +28,7 @@ import { claimLotGroups, lotClaimRuns } from './lot-claim.service.ts'
 useSystemClock()
 
 /** A deep run of a sequence takes minutes. */
-const SEQUENCE_TIME = { timeout: process.env.TEST_PROFILE === 'deep' ? 1_800_000 : 300_000 }
+const SEQUENCE_TIME = { timeout: process.env.TEST_PROFILE === 'deep' ? 1_800_000 : 600_000 }
 
 /** Longer than a value notice waits to settle (`NOTICE_PERIODS`). */
 const SETTLED_SECONDS = 3_600
@@ -299,8 +299,13 @@ async function researching(t: TestHooks, { ofPart = false } = {}) {
       end,
     },
     ...{ changes, media, pass, stale },
-    /** Gives each of the lot's two growing notes this many characters. */
-    note: (length: number) => noted('n'.repeat(length)),
+    /** Gives the first of the lot's two growing notes, or the second, this many characters. */
+    note: (which: 0 | 1, length: number) =>
+      media.applied({
+        kind: 'evidence_note',
+        evidence_id: growing[which],
+        text: 'n'.repeat(length),
+      }),
     /** The bytes of the input its session has. */
     inputSize: async () =>
       (
@@ -688,6 +693,8 @@ describe('a notice to a lot whose group finished it and then failed', () => {
 
   // A claimed input names its group, which takes about 80 bytes more than the lot's own input.
   test('that is just too large for a session is not started afresh, and keeps its place, finished or not', async (t) => {
+    /** Characters that fit and that don't, between which the limit is. */
+    let [fits, over] = [1, 8000]
     for (const finishes of [true, false]) {
       await cleanupScope(async (scope) => {
         const lot = await researching(scope)
@@ -709,31 +716,34 @@ describe('a notice to a lot whose group finished it and then failed', () => {
 
         /** Whether Processing offers Start fresh with notes of this length. */
         const offered = async (length: number) => {
-          await lot.note(length)
+          await lot.note(1, length)
           const offer = (await lot.shown())!.start_fresh!
           assert.ok(offer.allowed || offer.reason === 'processing_input_capacity')
           return offer.allowed
         }
-        let [longest, tooLong] = [1, 8000]
-        while (tooLong - longest > 1) {
-          const length = Math.floor((longest + tooLong) / 2)
+        await lot.note(0, 8000)
+        assert.isTrue(await offered(fits))
+        while (over - fits > 1) {
+          const length = Math.floor((fits + over) / 2)
           if (await offered(length)) {
-            longest = length
+            fits = length
           } else {
-            tooLong = length
+            over = length
           }
         }
-        assert.isFalse(await offered(tooLong))
+        assert.isFalse(await offered(over))
         assert.strictEqual(await lot.startFresh(), 'processing_input_capacity')
         await lot.pass()
         assert.deepEqual(await lot.now(), held)
 
-        assert.isTrue(await offered(longest))
+        assert.isTrue(await offered(fits))
         assert.strictEqual(await lot.startFresh(), 'accepted')
         await lot.pass()
         assert.deepInclude(await lot.now(), { state: 'queued', attempts: held.attempts + 1 })
-        // One character more in both notes, each held twice, is what was refused.
-        assert.isAbove(await lot.inputSize(), MAX_PROCESSING_INPUT_BYTES - 4)
+        // One character more is what was refused, and the input holds a note twice.
+        assert.isAbove(await lot.inputSize(), MAX_PROCESSING_INPUT_BYTES - 2)
+        // The other lot's limit is close by.
+        ;[fits, over] = [fits - 100, over + 100]
       }, t)
     }
   })

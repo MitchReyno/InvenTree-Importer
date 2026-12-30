@@ -17,8 +17,8 @@ start() {
   guest sudo docker run "$@"
 }
 guest test -d "$dir/guest"
-guest sudo install -d -m 0700 -o 1000 -g 1000 "$dir/claude-store" "$dir/claude-versions" "$dir/claude-versions/key" "$dir/claude-versions/key/checks" "$dir/egress"
-# Replaces only this provider's containers, and only when they belong to this installation; the store and egress directories stay.
+guest sudo install -d -m 0700 -o 1000 -g 1000 "$dir/claude-versions" "$dir/claude-versions/key" "$dir/claude-versions/key/checks" "$dir/egress"
+# Replaces only this provider's containers, and only when they belong to this installation; the version and egress directories stay.
 bash "$(dirname "$0")/replace-containers.sh" "$vm" "$dir" bench-claude-egress bench-claude-management bench-claude-catalog
 base=(--detach --restart=unless-stopped --read-only --cap-drop=ALL --security-opt=no-new-privileges --user=1000:1000)
 start egress bench-claude-egress "${base[@]}" --tmpfs=/tmp:rw,nosuid,nodev,size=16m --pids-limit=48 --memory=128m --name bench-claude-egress \
@@ -26,14 +26,12 @@ start egress bench-claude-egress "${base[@]}" --tmpfs=/tmp:rw,nosuid,nodev,size=
 # The guest pairing identity authenticates its private status-only endpoint to the coordinator.
 # The management service settles near 150 MiB, so it gets the same cap as the Codex one. It has no
 # network: token checks reach Anthropic only through the egress socket, which `fetch` finds by
-# NODE_USE_ENV_PROXY. It owns the token versions, empties today's store into them on every start,
-# and asks the turn keeper to retire a version before deleting it.
+# NODE_USE_ENV_PROXY. It owns the token versions and asks the turn keeper to retire a version before deleting it.
 start credential bench-claude-management "${base[@]}" --network=none --tmpfs=/tmp:rw,nosuid,nodev,size=16m --pids-limit=48 --memory=384m \
   --name bench-claude-management \
   -e NODE_USE_ENV_PROXY=1 -e HTTPS_PROXY=http://127.0.0.1:14316 -e NO_PROXY=127.0.0.1,localhost \
   --mount "type=bind,src=$dir/guest,dst=/run/bench-pair,readonly" \
   --mount "type=bind,src=$dir/egress,dst=/run/egress,readonly" \
-  --mount "type=bind,src=$dir/claude-store,dst=/run/claude-store" \
   --mount "type=bind,src=$dir/claude-versions,dst=/run/claude-versions" \
   --mount "type=bind,src=/run/bench-turn-keeper-retire,dst=/run/bench-turn-keeper-retire,readonly" \
   "$image" node --no-experimental-strip-types --enable-source-maps dist/guest/credential-main.mjs

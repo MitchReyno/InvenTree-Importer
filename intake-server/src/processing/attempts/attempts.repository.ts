@@ -13,6 +13,7 @@ import type {
   ProposalCurrentnessFacts,
   QueuedLot,
 } from '#/processing/model.ts'
+import { builtOnSql } from '#/processing/proposal-links.repository.ts'
 import { processingAttempts, processingJobs } from '#/processing/schema.ts'
 
 export function insertAttempt(client: PoolClient, row: typeof processingAttempts.$inferInsert) {
@@ -387,20 +388,15 @@ export function selectProposalCurrentnessFacts(
 
 export function selectProposalsMovedOnMatch(client: PoolClient, batchId: string) {
   return client.query<{ id: string }>(
-    `WITH RECURSIVE moved(id) AS (
-       SELECT pm.proposal_id FROM public.processing_proposal_match pm
+    `WITH RECURSIVE ${builtOnSql(
+      `SELECT pm.proposal_id AS id FROM public.processing_proposal_match pm
        JOIN public.processing_match m ON m.lot_id=pm.lot_id
        WHERE m.batch_id=$1 AND (m.outcome_revision IS DISTINCT FROM pm.outcome_revision
          OR m.identity_revision IS DISTINCT FROM pm.identity_revision
-         OR public.processing_match_binding(pm.lot_id) IS DISTINCT FROM pm.binding)
-       UNION
-       SELECT p.id FROM public.processing_proposal p
-       JOIN public.processing_attempt a ON a.id=p.attempt_id
-       JOIN moved ON p.relies_on->'sources' @> jsonb_build_array(
-         jsonb_build_object('kind','proposal','proposal_id',moved.id::text))
-       WHERE a.batch_id=$1
-     )
-     SELECT id FROM moved`,
+         OR public.processing_match_binding(pm.lot_id) IS DISTINCT FROM pm.binding)`,
+      { throughStale: true },
+    )}
+     SELECT id FROM built`,
     [batchId],
   )
 }

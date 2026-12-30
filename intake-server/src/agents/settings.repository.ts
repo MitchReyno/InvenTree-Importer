@@ -116,14 +116,6 @@ export function insertSettings(client: PoolClient, row: typeof agentSettings.$in
 
 export function updateSettings(
   client: PoolClient,
-  legacy:
-    | {
-        effort?: string | undefined
-        model: string
-        provider: 'codex' | 'claude'
-        authentication: 'api_key' | 'subscription'
-      }
-    | undefined,
   fields: {
     defaultProvider: 'codex' | 'claude' | null
     stageSelections: {
@@ -159,7 +151,7 @@ export function updateSettings(
   return executeDatabaseQuery(
     queryDatabase(client)
       .update(agentSettings)
-      .set({ ...legacy, ...fields, revision: revision })
+      .set({ ...fields, revision: revision })
       .where(and(settingsScope(binding), eq(agentSettings.revision, revision2)))
       .returning(),
   )

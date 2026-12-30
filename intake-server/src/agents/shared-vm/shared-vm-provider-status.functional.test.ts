@@ -5,7 +5,6 @@ import { testCleanup, type TestHooks } from '@invimport/test-kit'
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import { CodexAccount } from './credentials/codex-login.ts'
 import { VersionStore } from './credentials/credential-versions.ts'
@@ -29,7 +28,6 @@ describe('shared-vm-provider-status', () => {
     const versionId = await store.create(async (home) => writeFile(join(home, 'auth.json'), '{}'), {
       checked: 'provider',
       modelCount: null,
-      contentHash: randomUUID(),
     })
     await store.setDefault(versionId)
     return versionId

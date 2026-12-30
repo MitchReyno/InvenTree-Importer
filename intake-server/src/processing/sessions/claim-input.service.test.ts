@@ -57,7 +57,9 @@ describe('sealing a lot alone', () => {
       // One kept from an earlier identity no longer decides the mode.
       [{ ...retained, identity_revision: '9' }, 'Prefer the datasheet.'],
     ] as const) {
-      const { alone, claim, claimed, job } = world({ photos: notedPhotos(LOT.lot, 10, 1) })
+      const { alone, claim, claimed, job } = world({
+        photos: [{ n: 1, lots: [LOT.lot], note: 'LED 0603 red' }],
+      })
       Object.assign(job(LOT.job)!, { retry_match: match ?? null, step_instructions: text })
 
       const { bytes } = await alone(match, { text })

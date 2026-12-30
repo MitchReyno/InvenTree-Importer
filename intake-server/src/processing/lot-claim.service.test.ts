@@ -248,6 +248,11 @@ describe('lot-claim.service', () => {
       ],
     })
     const longest = await longestAlone()
+    const pair = [SECOND.lot, THIRD.lot]
+    const named = (groups: ProcessingInputV7Dto[][]) =>
+      groups.map((group) =>
+        group.map((input) => ('group' in input ? input.group?.lot_ids : undefined)),
+      )
 
     const exact = world(t, { cap: 3, batch: noted(longest) })
     exact.state.recent = true
@@ -256,6 +261,8 @@ describe('lot-claim.service', () => {
     assert.strictEqual(await exact.claim(), 2)
     assert.deepEqual(lots(exact.groups()), [[FIRST.lot], [SECOND.lot, THIRD.lot]])
     assert.deepEqual(exact.states(), ['queued', 'queued', 'queued'])
+    // Each input names the lots it ended up with, not those first tried.
+    assert.deepEqual(named(exact.groups()), [[[FIRST.lot]], [pair, pair]])
 
     // One more character and it fits no session: it fails, and the others go.
     const over = world(t, { batch: noted(longest + 1) })

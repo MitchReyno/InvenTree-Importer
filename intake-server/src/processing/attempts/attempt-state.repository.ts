@@ -5,6 +5,7 @@ import { agentSessions } from '#/agents/schema.ts'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { readyUnobservedOriginals } from '#/processing/inputs.repository.ts'
 import type { Candidate } from '#/processing/model.ts'
+import { namesSql, notStaleSql } from '#/processing/proposal-links.repository.ts'
 import {
   processingAttemptLots,
   processingAttempts,
@@ -180,8 +181,8 @@ export function selectProposalsOnObservationSet(client: PoolClient, lotId: strin
      JOIN public.processing_attempt a ON a.id=p.attempt_id
      JOIN public.processing_job j ON j.id=public.processing_proposal_job(p.id)
      WHERE j.batch_id=(SELECT l.batch_id FROM public.capture_lot l WHERE l.id=$1)
-       AND p.relies_on->'sources' @> jsonb_build_array(jsonb_build_object('kind','observation_set','lot_id',$1::text))
-       AND NOT EXISTS (SELECT 1 FROM public.processing_proposal_stale s WHERE s.proposal_id=p.id)`,
+       AND ${namesSql('p.id', ['relied'], 'observation_set', 'ARRAY[$1::uuid]')}
+       AND ${notStaleSql('p.id')}`,
     [lotId],
   )
 }

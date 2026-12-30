@@ -80,13 +80,13 @@ async function delivered(
     { match: 'AS moved', reply: () => [{ moved: false }] },
     // `selectProposalsOnPastSets`
     {
-      match: 'IS DISTINCT FROM source',
+      match: 'IS DISTINCT FROM held.version',
       reply: ([ids]) =>
         pastSets.filter((id) => (ids as string[]).includes(id)).map((id) => ({ id })),
     },
     // `selectProposalsOnSetsHolding`: those resting on the removed observation through a set
     {
-      match: "source->>'kind'='observation_set'",
+      match: 'm.evidence_observation_id=ANY',
       reply: () => onSets.map((id) => ({ id, kept: false })),
     },
     // `selectNoteIds`

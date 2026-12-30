@@ -320,9 +320,6 @@ export function fakeLotClaim({
             FAKE_BINDING.targetId,
             FAKE_BINDING.targetContextId,
             '1',
-            'claude',
-            'subscription',
-            'claude-opus-5',
             3,
             cap,
             cap,
@@ -561,8 +558,15 @@ export function notedPhotos(lot: string, from: number, last: number) {
   }))
 }
 
-/** The longest `last` with which those photos' lot still fits a session alone. */
-export async function longestAlone() {
+/** The longest `last` with which those photos' lot still fits a session alone, measured once. */
+export function longestAlone() {
+  longest ??= measureLongest()
+  return longest
+}
+
+let longest: Promise<number> | undefined
+
+async function measureLongest() {
   const [{ lot }] = LOTS as [(typeof LOTS)[0]]
   const alone = fakeLotClaim({ cap: 1, batch: { photos: notedPhotos(lot, 10, 1) } })
   await alone.claim()

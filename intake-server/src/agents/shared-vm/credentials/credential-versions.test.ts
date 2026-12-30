@@ -21,7 +21,6 @@ import {
   VersionLimitError,
   VersionStore,
   VersionStoreUnfinishedChangeError,
-  contentHash,
 } from './credential-versions.ts'
 
 useSystemClock()
@@ -170,7 +169,7 @@ describe('credential-versions', () => {
     const state = await store.setDefault(id)
     const recorded = JSON.parse(await readFile(join(directory, 'store.json'), 'utf8'))
     // The keeper reads `default`; the intent fields beside it are empty when no change is under way.
-    assert.deepEqual(recorded, { ...state, pending: null, rolled_back: false, completed: [] })
+    assert.deepEqual(recorded, { ...state, pending: null, completed: [] })
     assert.deepEqual(
       (({ epoch, generation, default: chosen }) => ({ epoch, generation, default: chosen }))(
         await stampedStore(t, directory).list(),
@@ -199,19 +198,6 @@ describe('credential-versions', () => {
     assert.strictEqual((await store.list()).default, null)
   })
 
-  test('a version is found by the hash of its content, for the import', async (t) => {
-    const store = stampedStore(t, await kindDirectory(t))
-    const secret = 'sk-ant-oat01-imported-token'
-    const id = await store.createSecret({
-      secret,
-      checked: 'imported',
-      modelCount: null,
-      contentHash: contentHash(secret),
-    })
-    assert.strictEqual(await store.findByContentHash(contentHash(secret)), id)
-    assert.strictEqual(await store.findByContentHash(contentHash('sk-ant-oat01-other')), undefined)
-  })
-
   test('concurrent changes are applied one at a time', async (t) => {
     const store = stampedStore(t, await kindDirectory(t))
     const ids = await Promise.all(
@@ -231,10 +217,10 @@ describe('credential-versions', () => {
     return new VersionStore(directory)
   }
 
-  for (const op of ['sign_out', 'remove_replaced']) {
+  for (const op of ['sign_out', 'remove_replaced', 'import']) {
     test(`a store that holds a recorded ${op} fails to open with a typed error`, async (t) => {
       const store = await storeFileWith(await kindDirectory(t), { op, version_id: 'a'.repeat(32) })
-      const opened = await store.intent().then(
+      const opened = await store.pending().then(
         () => undefined,
         (error: unknown) => error,
       )
@@ -244,12 +230,28 @@ describe('credential-versions', () => {
     })
   }
 
-  test('a store with no recorded change, or a recorded import, opens', async (t) => {
-    const idle = await storeFileWith(await kindDirectory(t), null)
-    assert.deepEqual(await idle.intent(), { pending: null, rolledBack: false })
+  test('a sign-in an earlier build imported stays the default, whatever else that build recorded', async (t) => {
+    const directory = await kindDirectory(t)
     const version_id = 'a'.repeat(32)
-    const importing = await storeFileWith(await kindDirectory(t), { op: 'import', version_id })
-    assert.deepEqual((await importing.intent()).pending, { op: 'import', version_id })
+    await mkdir(join(directory, version_id), { recursive: true })
+    await writeFile(join(directory, version_id, 'secret'), 'sk-ant-oat01-imported')
+    const facts = {
+      version_id,
+      created_at: '2026-12-12T00:00:00.000Z',
+      checked: 'imported' as const,
+      model_count: null,
+      owner_id: null,
+    }
+    const record = JSON.stringify({ ...facts, content_hash: 'h' })
+    await writeFile(join(directory, `${version_id}.json`), record)
+    const state = { epoch: 'e'.repeat(32), generation: 1, default: version_id }
+    const recorded = { ...state, pending: null, rolled_back: false, completed: [] }
+    await writeFile(join(directory, 'store.json'), JSON.stringify(recorded))
+
+    const store = new VersionStore(directory)
+    assert.deepEqual(await store.list(), { ...state, versions: [facts] })
+    assert.strictEqual(await store.pending(), null)
+    assert.strictEqual(await store.readSecret(version_id), 'sk-ant-oat01-imported')
   })
 
   test('a store whose recorded change names no known step is corrupt, not unfinished', async (t) => {
@@ -257,7 +259,7 @@ describe('credential-versions', () => {
       op: 'sign_in',
       version_id: 'a'.repeat(32),
     })
-    const opened = await store.intent().then(
+    const opened = await store.pending().then(
       () => undefined,
       (error: unknown) => error,
     )
