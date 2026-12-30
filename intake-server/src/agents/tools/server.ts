@@ -84,6 +84,11 @@ const TOOLS = {
       rule: 'Research may list {"kind":"web_page","url":...} in top-level sources for a page it read; a web page cannot appear in relies_on, and a value may cite only a web page listed in the proposal’s own sources.',
     }),
   },
+  keep_output: {
+    schema: 'SessionKeepOutputArgs',
+    description:
+      'Keep an earlier research/1 or images/1 of your lot under its identity now, instead of publishing it again. Give proposal_id alone when all of it still holds. When part of it is wrong, add patch: an ordered list of {"op":"set","path":[...],"value":...} and {"op":"remove","path":[...]}, where path names members and list positions from the top of the output, such as ["description","text"] or ["images",0,"role"], and value is the JSON value itself, not text holding JSON. A position equal to the list’s length adds to it. A patch can’t change schema_version, subject_id or relies_on. The identity it relied on moves to the current one by itself; when any other source it relied on changed, give relies_on in full. The result is checked as if you had published it.',
+  },
   ask: {
     schema: 'SessionStageAskArgs',
     description: `${ASK_GUIDANCE} Name the fields it affects, use a number step only for a lot's quantity, and keep working. When an open or answered question already covers the same lot and fields, ask returns that question and its answer instead; name new_evidence or the conflict it settles if yours is different, or replaces for the open question it replaces. Set blocks_approval when the operator must answer before the lot is approved: the question must be about one live lot, and a repeat with it set marks the open question it matches.`,
@@ -152,7 +157,7 @@ const GROUP_READ_INBOX = {
 
 const LEAD_ONLY = new Set(['read_batch', 'record_observation', 'propose_lot', 'regroup'])
 /** Tools only a Research or Images session has. */
-const LOT_ONLY = new Set(['read_lot'])
+const LOT_ONLY = new Set(['keep_output', 'read_lot'])
 /** Tools only a Research session has. */
 const RESEARCH_ONLY = new Set(['read_vocabulary'])
 /** The image tools each stage has, as "Stage tool sets" lists them. */

@@ -34,6 +34,7 @@ describe('how a session opens', () => {
       assert.includeMembers(tools, [...shared, 'read_guide', 'reply', 'status'], stage)
       assert.strictEqual(tools.includes('read_batch'), stage === 'examine', stage)
       assert.strictEqual(tools.includes('read_lot'), stage !== 'examine', stage)
+      assert.strictEqual(tools.includes('keep_output'), stage !== 'examine', stage)
     }
   })
 

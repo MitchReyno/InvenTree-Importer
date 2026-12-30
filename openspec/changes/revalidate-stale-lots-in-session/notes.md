@@ -680,6 +680,12 @@ Checked at `6648a6699`, 186 commits after the plan's own check. Read from the co
 - **2026-12-30T21:20+11:00, read level now 26.** `main` took 25.
 - **2026-12-30T21:35+11:00, review round 7** (`ebfcad1e0`): clean on the code. One nit, fixed: #1660 halved the Records read to 78 queries, so its limit is now 85, not the 170 this change had raised it to.
 
+### PR-D (tasks 8 to 11)
+
+- **2026-12-30T19:00+11:00, task 8.1: `publish`'s steps, all of which a keep repeats.** The tool's own checks (kind, mode, text, web sources; for images, repeated and uncited recipes, page scope and lot scope), then `publish`: web pages, the lot, misplaced values, retirement, the changed identity, delivered sources, current reliance, current values, the hold, markings, reference rules, removed sources, room, then the store and its notices. A keep calls the same functions with one more argument, the earlier output, so no step can differ. A retained proposal is read by the Processing read (`selectCurrentProposalsByJob`) and the session history (`selectAttemptProposals`); both now say what an output was kept from.
+- **A whole copy is found at any remove.** The design returns an output's plain kept copy when it is current. A copy can itself be kept at a later change, so `keep_output` follows the chain from the output named.
+- **A changed source is named by the keep, not by `publish`.** `requireCurrentReliance` moved to its own module so a keep can ask about one source at a time. That runs only for a reliance taken from the earlier output; a restated one gets `publish`'s own message.
+
 ## Open items
 
 - The Examine lead's open questions on a lot are not listed in any notice after an identity change (design D5); Review marks them and the lead can close them. A deliberate limit of this change; a later change that sends the lead a decision notice would own it.

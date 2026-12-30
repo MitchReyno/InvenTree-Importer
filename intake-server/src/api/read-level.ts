@@ -32,7 +32,8 @@ import { READ_LEVEL_HEADER } from '@invimport/contracts'
  * level 25 added whether a batch can ask for an order to the connection read, and a round's order to the
  * run reads;
  * level 26 added the identity revision a question was asked under and how its session closed it to the
- * Processing read and the session history, and to the history what a session is told of an identity change.
+ * Processing read and the session history, and to the history what a session is told of an identity change;
+ * level 27 added which output one was kept from, under which identity and what was patched, to both.
  * Each name is unique to its field across every response, and the field is optional.
  */
 const FIELD_LEVEL: Readonly<Record<string, number>> = {
@@ -81,6 +82,9 @@ const FIELD_LEVEL: Readonly<Record<string, number>> = {
   purchase_orders: 25,
   round_order: 25,
   closure: 26,
+  kept_from: 27,
+  kept_under: 27,
+  patched_fields: 27,
   // TODO(#1336): a record's `identity`, `waits_on` and `blocks` have no level.
 }
 

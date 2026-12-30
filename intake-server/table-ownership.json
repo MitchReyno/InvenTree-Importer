@@ -199,6 +199,7 @@
         "processing_proposal",
         "processing_proposal_figure",
         "processing_proposal_image",
+        "processing_proposal_kept",
         "processing_proposal_link",
         "processing_proposal_match",
         "processing_proposal_stale",
@@ -216,6 +217,7 @@
         "processing_lot_flag": "Processing's record beside its questions: agents raise and withdraw flags and the operator resolves them, all through its services.",
         "processing_proposal_figure": "Kept: processing's proposal record; agents write it through processing's services.",
         "processing_proposal_image": "Kept: processing's proposal record; agents write it through processing's services.",
+        "processing_proposal_kept": "Processing's record beside the proposal it describes; agents write it through processing's services.",
         "processing_proposal_match": "Kept: processing's proposal record; agents write it through processing's services.",
         "processing_question_basis": "Kept: processing's record of what a question rests on; agents write it through processing's services.",
         "processing_question_closure": "Kept: processing's question record; agents write it through processing's services.",
@@ -2277,7 +2279,7 @@
     },
     {
       "file": "src/agents/tools/history.repository.ts",
-      "fingerprint": "ec5a13c929dc8453",
+      "fingerprint": "344b417144d40806",
       "count": 1,
       "access": "read",
       "tables": {
@@ -2288,7 +2290,9 @@
         "processing_job": "processing",
         "processing_lot_group": "processing",
         "processing_message": "processing",
-        "processing_proposal": "processing"
+        "processing_proposal": "processing",
+        "processing_proposal_kept": "processing",
+        "processing_proposal_match": "processing"
       },
       "reason": "Reads the proposals the given attempts published with their messages, sealed inputs and outbox entries, so each history entry shows the proposal as the session sent it."
     },
@@ -2891,6 +2895,22 @@
         "processing_proposal_stale": "processing"
       },
       "reason": "Reads the newest output of each kind a lot job published that none of its kind still holds under the lot's outcome and identity revision, so a decision lists what is undecided at one snapshot."
+    },
+    {
+      "file": "src/processing/kept-outputs.repository.ts",
+      "fingerprint": "aac59cef8781284f",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "processing_attempt": "processing",
+        "processing_match": "processing/match",
+        "processing_message": "processing",
+        "processing_proposal": "processing",
+        "processing_proposal_kept": "processing",
+        "processing_proposal_match": "processing",
+        "processing_proposal_stale": "processing"
+      },
+      "reason": "Reads the newest of an output and its whole copies that holds under the lot's outcome and identity revision, so keeping it again returns that one at one snapshot."
     },
     {
       "file": "src/processing/inputs.repository.ts",

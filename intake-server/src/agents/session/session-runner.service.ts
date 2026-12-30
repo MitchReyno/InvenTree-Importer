@@ -131,7 +131,7 @@ export const STAGE_LEAD_SESSION_TOOLS = [
   'match_logo',
 ]
 /** A Research or Images session also reads its lot's brief. */
-const STAGE_LOT_SESSION_TOOLS = [...SESSION_TOOLS, 'read_lot']
+const STAGE_LOT_SESSION_TOOLS = [...SESSION_TOOLS, 'keep_output', 'read_lot']
 /** A Research session also looks up the catalogue vocabulary and matches logos. */
 export const STAGE_RESEARCH_SESSION_TOOLS = [
   ...STAGE_LOT_SESSION_TOOLS,
