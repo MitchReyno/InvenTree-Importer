@@ -1,4 +1,4 @@
-import { EMPTY_CAPTURE, OPERATOR_LOT } from '@invimport/contracts/testing'
+import { EMPTY_CAPTURE, OPERATOR_LOT, nextCapture } from '@invimport/contracts/testing'
 import { act, fireEvent, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Profiler, useState } from 'react'
@@ -38,7 +38,7 @@ const batch: CaptureSnapshotDto = {
   target_context_id: fixtureScope.targetContextId,
   title: 'Two packets',
   revision: '1',
-  updated_at: '2026-11-03T00:00:00Z',
+  updated_at: '2026-11-03T00:00:00.000Z',
   archived: false,
   defaults: { location: { mode: 'clear' } },
   lots: [],
@@ -124,7 +124,13 @@ function Host({
           revision,
           key,
           resolve: (now = (BigInt(revision) + 1n).toString()) =>
-            resolve({ ...review, revision: now, instructions: [instruction(text, revision)] }),
+            resolve({
+              ...review,
+              revision: now,
+              instructions: [instruction(text, revision)],
+              // Each save since the batch's first revision published one event.
+              cursor: { ...batch.cursor, sequence: (BigInt(now) - 1n).toString() },
+            }),
           reject,
         }),
       ),
@@ -324,7 +330,10 @@ test('custom instructions save separately in the same serialized revision queue'
 
 test('a draft waiting behind retried instructions never takes in a change saved in between', async () => {
   // The batch as it is after the instructions, saved at 2, and another change, saved at 3.
-  const later: CaptureSnapshotDto = { ...batch, title: 'Two packets, one open', revision: '3' }
+  const later = nextCapture(batch, { events: 2, batch: 2 }, (saved) => ({
+    ...saved,
+    title: 'Two packets, one open',
+  }))
   const { user, title, panel } = setup({ read: async () => later })
   await user.type(within(panel).getByRole('textbox', { name: 'Custom instructions' }), 'Keep lots')
   await idle()

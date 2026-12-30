@@ -47,6 +47,10 @@ None.
 
 - **2026-12-30T19:40+11:00, review round 4 (`0be530d3e`):** nothing met the bar. Three smaller findings, all Introduced, are fixed: the note above claimed more than the marker does, and two regressions used answers the server can't give. The settings one now also reads the later batch: only a lane's own save or an explicit rebase moves the queue's revision (search: `git grep "this.revision =" frontend/src/capture/save-queue.ts`), so the waiting draft still conflicts.
 
+- **2026-12-30T20:00+11:00, review round 5 (`46f40b050`), all Introduced:** one met the bar.
+  - A tab opened before the deploy still takes a retried save's answer for what that save made. The client level is now 16, so the server refuses its writes until it reloads. The digest is the same, since only the meaning changed (search: `git grep "CLIENT_LEVEL ="`).
+  - Also fixed: two test fixtures that left out the event cursor and a file's original.
+
 ## Open items
 
 - [#1672](https://github.com/MitchReyno/InvenTree-Importer/issues/1672) (Low, Pre-existing): one lot over the media limit stops Start, and the work its answers queue, for every lot sent with it. Both callers reserved the lots' media together before this change.

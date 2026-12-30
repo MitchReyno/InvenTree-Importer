@@ -14,15 +14,36 @@ const back = '70000000-0000-4000-8000-000000000007'
 
 const group = '80000000-0000-4000-8000-000000000008'
 
+/** A file as uploaded: its original waits to be decoded. */
+function file(id: string, label: string): MediaSnapshotDto['evidence'][number] {
+  return {
+    id,
+    label,
+    group_id: null,
+    linked_subject_ids: [],
+    versions: [
+      {
+        id: id.replace('0000', '1111'),
+        evidence_id: id,
+        kind: 'original',
+        digest: `sha256:${'0'.repeat(64)}`,
+        byte_size: '100',
+        media_type: 'image/jpeg',
+        state: 'queued',
+        decoder_build: null,
+        recipe: null,
+        pages: [],
+      },
+    ],
+  }
+}
+
 function snapshot(revision: string): MediaSnapshotDto {
   return {
     batch_id: batchId,
     revision,
     groups: [{ id: group, label: 'Packet A' }],
-    evidence: [
-      { id: front, label: 'Front label', group_id: null, linked_subject_ids: [], versions: [] },
-      { id: back, label: 'Back marking', group_id: null, linked_subject_ids: [], versions: [] },
-    ],
+    evidence: [file(front, 'Front label'), file(back, 'Back marking')],
     attachments: [],
     derivations: [],
   }
@@ -42,6 +63,11 @@ function withoutFront(revision: string): MediaSnapshotDto {
         removed_revision: '5',
         removed_at: '2026-11-04T00:00:00Z',
         position: 0,
+        removed_versions: file(front, 'Front label').versions.map(({ id, kind, media_type }) => ({
+          id,
+          kind,
+          media_type,
+        })),
       },
     ],
   }

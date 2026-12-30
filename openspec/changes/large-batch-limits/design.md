@@ -51,7 +51,7 @@ Core flows touched:
 
 ## Migration, rollout and recovery
 
-No migration. Answers retained in the old form still count as replays, because a replay doesn't use their value.
+No migration. The client level moves to 16, because a tab from before the change would take a replay's answer for what its own save made (DL-3). The server refuses that tab's writes until it reloads. Answers retained in the old form still count as replays, because a replay doesn't use their value.
 
 ## Risks and open decisions
 
