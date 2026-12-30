@@ -1118,13 +1118,16 @@ test('Undo is sent at the revision its move made, so it is refused after a later
   const client = mediaClient()
   vi.mocked(client.snapshot).mockResolvedValue(arranged)
   vi.mocked(client.edit).mockImplementationOnce(async () => {
-    // Someone else changes the batch before the page reads it again.
-    vi.mocked(client.snapshot).mockResolvedValue(frontInB('8'))
+    // Someone else adds a group before the page reads the batch again.
+    const moved = frontInB('8')
+    const shelf = { id: '80000000-0000-4000-8000-000000000008', label: 'Shelf 2' }
+    vi.mocked(client.snapshot).mockResolvedValue({ ...moved, groups: [...moved.groups, shelf] })
     return frontInB('7')
   })
   vi.mocked(client.edit).mockRejectedValueOnce(new IntakeRequestError(412, 'revision_conflict'))
   renderMoves(client)
   await moveFrontToB(user)
+  expect(await screen.findByRole('region', { name: /Shelf 2/ })).toBeVisible()
   await user.click(await screen.findByRole('button', { name: 'Undo' }))
 
   await waitFor(() => expect(client.edit).toHaveBeenCalledTimes(2))

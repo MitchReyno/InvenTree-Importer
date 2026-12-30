@@ -80,6 +80,12 @@ PR-A carries the selection rule and Undo. PR-Z archives the change.
   - **Longer runs** found one more fault in the test's own account, after 456 sequences: it kept a deleted file selected until the step ended, though the page drops it at once. Fixed, and 1,800 further sequences pass.
   - **Broken on purpose:** each of eight rules, waiting for the read included, fails a fixed test every time. Of the seven that were also run against the sequence test, it caught three in every one of three runs and two in some. It missed the other two, which only their fixed tests cover.
 
+- **2026-12-30T21:52+11:00, review round 7 (`e55ccba21`), both Introduced and in tests only:** nothing blocking.
+  - The test of Undo's revision could press Undo before the newer revision was on screen, and so prove less than it says. It now waits for the group the other operator added.
+  - Recorded, not reviewed again: the sequence sends a delete of several files at an old revision, which the dialog stops first. The hook has no such check of its own, so sending it is what shows that an old revision is kept and refused.
+
+- **2026-12-30T21:52+11:00, before review round 8, impact and adversarial pass:** a change to one test. With Undo sent at the revision on screen instead, that test now fails. No other test presses Undo expecting a newer revision on screen (search: `git grep -n "name: 'Undo'" frontend/src/components/media/MediaWorkspace.groups.test.tsx`).
+
 ## Open items
 
 - [#1689](https://github.com/MitchReyno/InvenTree-Importer/issues/1689) (Low, Introduced): an unrelated media edit since the move refuses Undo too. Left because it is rare, nothing is lost, and the fix needs a contract field.
