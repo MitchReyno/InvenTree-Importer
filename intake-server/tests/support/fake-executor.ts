@@ -292,7 +292,10 @@ function stepsOf(tables: Tables, runId: string) {
   return steps.filter((row) => row.run_id === runId)
 }
 
-/** The read of its record that the provenance pass kept before it would send a run's file. */
+/**
+ * One try at a record's provenance file that ended at the read of its record. A deleted record's
+ * file is over (`record_deleted`); after any other answer the upload failed, so it is tried again.
+ */
 export function journalFileRead(
   tables: Tables,
   runId: string,
@@ -300,12 +303,18 @@ export function journalFileRead(
   reply: { status: number; body: unknown },
 ) {
   const files = tables.executor_record_file!
+  const over = reply.status === 404
+  const requestId = endedFileRequest(tables, runId, over ? 'done' : 'failed')
   let file = files.find(
     (row) => row.run_id === runId && row.record_model === model && row.record_pk === pk,
   )
   if (!file) {
-    file = recordFileRow(tables, runId, model, pk)
+    file = recordFileRow(tables, requestId, runId, model, pk)
     files.push(file)
+  }
+  const checks = tables.executor_record_file_check!
+  if (checks.some((row) => row.file_id === file.id)) {
+    throw new Error('record_file_over')
   }
   const intent = {
     ...nextIntent(tables, 'executor_record_file_intent', { kind: 'read', model, pk }),
@@ -315,26 +324,42 @@ export function journalFileRead(
   }
   tables.executor_record_file_intent!.push(intent)
   tables.executor_record_file_result!.push(response(intent.id, reply))
+  if (over) {
+    const outcome = 'record_deleted'
+    checks.push({ intent_id: intent.id, file_id: file.id, outcome, remote_pk: null })
+  }
 }
 
-/** A file kept for a record, by a request to send the run's files that has ended (0106). */
-function recordFileRow(tables: Tables, runId: string, model: string, pk: string): Row {
-  const sequence = tables.executor_record_file!.length + 1
-  const requestId = testId('9', sequence)
-  const at = '2026-01-01T01:00:00.000Z'
-  tables.executor_record_file_request!.push({
-    id: requestId,
-    sequence: tables.executor_record_file_request!.length + 1,
+const FILES_AT = '2026-01-01T01:00:00.000Z'
+
+function endedFileRequest(tables: Tables, runId: string, endCode: 'done' | 'failed') {
+  const requests = tables.executor_record_file_request!
+  const sequence = requests.length + 1
+  const id = testId('9', sequence)
+  requests.push({
+    id,
+    sequence,
     run_id: runId,
     actor_id: null,
     dispatch_sequence: 1n,
     state: 'ended',
-    end_code: 'done',
+    end_code: endCode,
     stop_requested: false,
     wait_code: null,
-    created_at: at,
-    ended_at: at,
+    created_at: FILES_AT,
+    ended_at: FILES_AT,
   })
+  return id
+}
+
+function recordFileRow(
+  tables: Tables,
+  requestId: string,
+  runId: string,
+  model: string,
+  pk: string,
+): Row {
+  const sequence = tables.executor_record_file!.length + 1
   const bytes = Buffer.from('{}')
   return {
     id: testId('7', sequence),
@@ -349,7 +374,7 @@ function recordFileRow(tables: Tables, runId: string, model: string, pk: string)
     comment: 'Provenance',
     file_bytes: bytes,
     file_digest: sha256(bytes),
-    created_at: at,
+    created_at: FILES_AT,
   }
 }
 
