@@ -9877,6 +9877,7 @@ export interface components {
                 kind?: "owned_test" | "configured";
                 writes?: "owned_test" | "local_inventree" | "designated_server" | "none";
                 stock_details?: boolean;
+                purchase_orders?: boolean;
                 write_label?: string | null;
                 writer_username?: string | null;
                 credential_source?: "environment" | "saved";
@@ -10516,6 +10517,16 @@ export interface components {
                 can_attach: boolean;
                 can_stop: boolean;
             };
+            round_order?: {
+                draft_id: string;
+                pk: string | null;
+                number: string | null;
+                made?: "made" | "gone" | "kept" | "unknown" | "waiting" | "not_made";
+                last_read: {
+                    status: "pending" | "placed" | "on_hold" | "complete" | "cancelled" | "lost" | "returned" | "deleted";
+                    read_at: string;
+                } | null;
+            };
             supported_effects?: components["schemas"]["SupportedEffectResult"][];
             confirmed_stock_ids: string[];
             attributed_stock_ids: string[];
@@ -10626,7 +10637,7 @@ export interface components {
         };
         PreparationNode: {
             key: string;
-            kind: "category" | "parameter_template" | "category_parameter" | "company" | "part" | "manufacturer_part" | "supplier_part" | "parameter" | "location" | "stock_item" | "attachment";
+            kind: "category" | "parameter_template" | "category_parameter" | "company" | "part" | "manufacturer_part" | "supplier_part" | "parameter" | "location" | "stock_item" | "attachment" | "purchase_order" | "order_line";
             label: string;
             detail: string | null;
             state: "new" | "update" | "exists" | "choose" | "not_ticked";

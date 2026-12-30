@@ -83,7 +83,8 @@ export function orderWarnings(
   }
   if (closesItself) {
     const remaining = otherLots.filter(({ state }) => state === 'remaining').map((lot) => lot.label)
-    const text = `InvenTree will complete the order after this round, so ${listed(remaining)} can’t have lines on it. To keep it open, turn off “Auto Complete Purchase Orders” in InvenTree first.`
+    const lost = remaining.length ? `, so ${listed(remaining)} can’t have lines on it` : ''
+    const text = `InvenTree will complete the order after this round${lost}. To keep it open, turn off “Auto Complete Purchase Orders” in InvenTree first.`
     warnings.push(warning('order_closes_early', text))
   }
   return warnings

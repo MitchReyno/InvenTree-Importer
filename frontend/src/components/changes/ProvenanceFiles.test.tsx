@@ -21,6 +21,7 @@ const writesTo: ApprovalTarget = {
   label: 'Bench',
   writer: 'importer',
   stockDetails: true,
+  purchaseOrders: false,
 }
 
 const refused: RecordFiles = {

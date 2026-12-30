@@ -30,9 +30,15 @@ Added SHALL show each order step with its result, the order's number as a link t
 
 #### Scenario: Left open
 
-- **GIVEN** a finished round that didn't finish the order
+- **GIVEN** a finished round that didn't finish the order, and no round has read the order since
 - **WHEN** Added shows it
-- **THEN** it says that the order is still open, and links to it
+- **THEN** it says that the order was still open when last read, and links to it
+
+#### Scenario: Finished by a later round
+
+- **GIVEN** a round that left the order open, and a later round that completed it
+- **WHEN** Added shows both
+- **THEN** only the later round says how the order stands now
 
 ## MODIFIED Requirements
 

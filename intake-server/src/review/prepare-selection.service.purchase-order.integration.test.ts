@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import type { ManualPreviewDto } from '@invimport/contracts'
+import type { ManualPreviewDto, PreparationNodeDto } from '@invimport/contracts'
 import { assert, describe, test } from 'vitest'
 import { observe } from '#test/support/batch-routes.ts'
 import { catalogueBatch } from '#test/support/catalogue-batch.ts'
@@ -14,7 +14,7 @@ const kinds = (preview: ManualPreviewDto) => preview.supported_effects!.map(({ k
 
 describe('a purchase order through preparation and approval', () => {
   test('two lots of an existing Part are received on a new order, as approved', async (t) => {
-    const { a, b, prepared, plan, approve, fake, readings } = await orderedBatch(t)
+    const { a, b, prepared, plan, approve, fake, fixture, readings } = await orderedBatch(t)
     await fake.packSupplierPart(String(ORDERED_PART), 1, 'Reel')
     const preview = await prepared([a, b])
     assert.deepInclude(preview.order_plan, {
@@ -36,6 +36,13 @@ describe('a purchase order through preparation and approval', () => {
     )
     assert.notInclude(planned, 'link_stock_barcode')
     assert.strictEqual(await readings(), 1)
+    const tree = (await fixture.http(`/preparations/${preview.id}/tree`)).value
+    assert.isTrue(tree.complete)
+    const nodes = tree.nodes as PreparationNodeDto[]
+    assert.lengthOf(
+      nodes.filter(({ kind, state }) => kind === 'order_line' && state === 'new'),
+      2,
+    )
     const { status, value } = await approve(preview)
     assert.strictEqual(status, 200, JSON.stringify(value))
   })

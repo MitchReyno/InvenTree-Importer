@@ -25,6 +25,10 @@ No batch can ask for an order yet: the app doesn't pass Capture the hook that le
 
 A preparation that looked at no order has no row.
 
+## What a round's page says of its order
+
+`round-order.service.ts` gives the order's number, what became of the step that makes it, and its status when the round last read it, with the time. All of it comes from the round's own journal, so opening the page asks InvenTree nothing.
+
 ## Settings of an order already made
 
 From the approval of a round that makes the order, its supplier, number and date can't change, and it can't be left, until InvenTree shows that it was cancelled, lost, returned or deleted. An order InvenTree refused holds nothing. One with no known ID can't be left, because nothing can say what became of it.

@@ -215,12 +215,14 @@ const OWNED: ApprovalTarget = {
   label: null,
   writer: null,
   stockDetails: false,
+  purchaseOrders: false,
 }
 const WORKSHOP: ApprovalTarget = {
   writes: 'designated_server',
   label: 'Workshop InvenTree',
   writer: 'intake-writer',
   stockDetails: false,
+  purchaseOrders: false,
 }
 
 function setup(
@@ -357,7 +359,13 @@ describe('Added', () => {
   it.each([
     [
       'restarted read-only',
-      { writes: 'none', label: null, writer: null, stockDetails: false } as ApprovalTarget,
+      {
+        writes: 'none',
+        label: null,
+        writer: null,
+        stockDetails: false,
+        purchaseOrders: false,
+      } as ApprovalTarget,
     ],
     ['before the connection is read', undefined],
   ])('a /4 round keeps its own wording %s', (_, writesTo) => {

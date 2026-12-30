@@ -4,7 +4,13 @@ import { applyTarget, type ApplyTargetView } from './apply-target.service.ts'
 
 const DEPLOYMENT = 'deployment'
 const TARGET = 'target'
-const NONE: ApplyTargetView = { writes: 'none', label: null, writer: null, stockDetails: false }
+const NONE: ApplyTargetView = {
+  writes: 'none',
+  label: null,
+  writer: null,
+  stockDetails: false,
+  purchaseOrders: false,
+}
 
 /** The deployment tables, holding one designation or one plain deployment of `target`. */
 function deployments(
@@ -43,7 +49,7 @@ function deployments(
 
 describe('apply-target.service', () => {
   test('a designated deployment names its label and writer, local or external', async () => {
-    const view = { label: 'Workshop', writer: 'writer', stockDetails: false }
+    const view = { label: 'Workshop', writer: 'writer', stockDetails: false, purchaseOrders: false }
 
     assert.deepEqual(
       await applyTarget(deployments({ kind: 'local', target: TARGET }).pool, DEPLOYMENT, TARGET),
@@ -61,6 +67,7 @@ describe('apply-target.service', () => {
       label: null,
       writer: null,
       stockDetails: false,
+      purchaseOrders: false,
     })
   })
 

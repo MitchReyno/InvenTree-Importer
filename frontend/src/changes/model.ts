@@ -13,6 +13,8 @@ type Node = PreparationNodeDto
 export type TreeItem = { node: Node; children: TreeItem[] }
 
 const SECTIONS: [PreparationNodeKind, string][] = [
+  ['purchase_order', 'Purchase order'],
+  ['order_line', 'Order lines'],
   ['stock_item', 'Stock items'],
   ['part', 'Parts'],
   ['category', 'Categories'],
@@ -112,14 +114,15 @@ function nest(roots: Node[], childrenOf: (node: Node) => Node[]): TreeItem[] {
 }
 
 /** Records with no place under a category or Part, listed after those that have one. */
-const STANDALONE: readonly string[] = ['parameter_template', 'company']
+const STANDALONE: readonly string[] = ['parameter_template', 'company', 'purchase_order']
 
 /** The category view leaves out locations, and companies InvenTree has, which its rows name. */
 const inCategoryTree = ({ kind, state }: Node) =>
   kind !== 'location' && (kind !== 'company' || state !== 'exists')
 
 /**
- * Category › Part › its records and stock, then the new parameter templates and companies; a
+ * Category › Part › its records and stock, then the new parameter templates and companies, and
+ * the order with its lines; a
  * stock item names its location on its row.
  */
 export function categoryTree(nodes: Node[]): TreeItem[] {
@@ -363,8 +366,8 @@ function stockUnder(nodes: Node[]) {
  * The preparation's records as the operator's ticks leave them, until the new preparation is
  * read. A lot unticked since it was prepared keeps its stock item and attachments, marked Not
  * ticked; so does a record whose stock is all unticked lots', such as a new Part (with its
- * parameters, sourcing and images under it) or a new location. A company or parameter template has
- * no link to the stock it serves in the tree, so it stays as prepared.
+ * parameters, sourcing and images under it) or a new location. A company, parameter template or purchase
+ * order has no link to the stock it serves in the tree, so it stays as prepared.
  */
 export function withTicks(nodes: Node[], prepared: readonly string[], ticked: readonly string[]) {
   const unticked = new Set(prepared.filter((lot) => !ticked.includes(lot)))
