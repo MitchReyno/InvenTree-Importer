@@ -302,6 +302,13 @@ export function Batch({
   // Archive stays disabled while any screen holds an unsaved draft; the notice names its changes.
   const [draftDirty, setDraftDirty] = useState(false)
   const [unsaved, setUnsaved] = useState<readonly UnsavedChange[]>(NO_CHANGES)
+  // What a refused draft was told goes with the draft; any other error stays.
+  const draftRefusal = useRef('')
+  useEffect(() => {
+    if (!draftDirty) {
+      setError((shown) => (shown === draftRefusal.current ? '' : shown))
+    }
+  }, [draftDirty])
   // The same, as handlers read it right after a discard.
   const dirtyNow = useRef(false)
   const reportDirty = useCallback<DirtyReport>(
@@ -477,17 +484,19 @@ export function Batch({
           // Without the latest batch there is nothing to send again, and still nothing was applied.
           const latest =
             rebased < REBASES ? await client.read(id).catch(() => undefined) : undefined
-          const next = latest && rebase(latest)
+          // Before planning, which counts on what it says being shown.
           if (accessHeld?.() === false) {
             throw new WritesBlocked('no_access')
           }
+          const next = latest && rebase(latest)
           if (!next || 'problem' in next) {
-            setError(
-              `The batch changed while your answer was being saved, so it was not applied. Your answer is kept. ${next?.problem ?? 'Check it and save again.'}`,
-            )
+            draftRefusal.current = `The batch changed while this was being saved, so it was not applied. What you entered is kept. ${next?.problem ?? 'Check it and save again.'}`
+            setError(draftRefusal.current)
             if (latest) {
               takeObservations(latest)
             }
+            // Read for the page too, so discarding shows what changed without waiting for a hint.
+            void queryClient.invalidateQueries({ queryKey })
             return false
           }
           request = next
