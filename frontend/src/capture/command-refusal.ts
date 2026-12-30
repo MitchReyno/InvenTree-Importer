@@ -3,7 +3,7 @@ import { classifyFailure, failureMessage } from '#/operator/command-failure'
 
 /** Asks which company a name means, naming each. */
 export const severalCompanies = (companies: readonly { pk: string; name: string }[]) =>
-  `More than one company has that name: ${companies
+  `This batch has read more than one company by that name: ${companies
     .map(({ pk, name }) => `${name} (#${pk})`)
     .join(', ')}. Choose which one it is, then confirm again.`
 

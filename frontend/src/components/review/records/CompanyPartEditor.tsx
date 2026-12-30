@@ -250,7 +250,7 @@ export function CompanyPartEditor({
       )}
       {proposed?.company && named.length > 1 && (
         <Small>
-          More than one {role} is named {proposed.company}. Choose which one it is.
+          This batch has read more than one {role} named {proposed.company}. Choose which one it is.
         </Small>
       )}
       {proposed?.company && !named.length && (
