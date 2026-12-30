@@ -91,4 +91,4 @@ PR-A carries the selection rule and Undo. PR-Z archives the change.
 ## Open items
 
 - [#1689](https://github.com/MitchReyno/InvenTree-Importer/issues/1689) (Low, Introduced): an unrelated media edit since the move refuses Undo too. Left because it is rare, nothing is lost, and the fix needs a contract field.
-- [#1683](https://github.com/MitchReyno/InvenTree-Importer/issues/1683) (Low, tests only, Introduced by `large-batch-limits`): older regressions that start from states the server can't have. The fixture notes of rounds 4 to 7 above are more of the same kind.
+- [#1683](https://github.com/MitchReyno/InvenTree-Importer/issues/1683) (Low, tests only, Pre-existing, introduced by `large-batch-limits`): older regressions that start from states the server can't have. The fixture notes of rounds 4 to 7 above are more of the same kind.
