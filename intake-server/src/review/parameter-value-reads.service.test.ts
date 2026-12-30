@@ -78,6 +78,8 @@ async function observed(
 const said = ({ issues }: { issues: ManualIssueDto[] }) =>
   issues.map(({ code, message }) => `${code}: ${message}`)
 
+/** Parts whose value is the same number, more than are each read. */
+const MORE_PARTS = { rows: ['1', '2', '3', '4', '5'].map((pk) => ({ pk })), count: 9 }
 const entry = (value: string) => ({ pk: '1', list: '7', value, active: true })
 const held = (data: string, model_type = 'part.part', model_id = '29') => ({
   pk: '3001',
@@ -221,6 +223,12 @@ describe('the lists a new Part’s values are checked against', () => {
     assert.include(text, 'write a longer value, or let the parameter repeat values in InvenTree')
   })
 
+  test('a number more Parts have than are each read can’t be checked', async (t) => {
+    const lists = { list_parts_by_value: MORE_PARTS }
+    const [text] = said(await observed(t, { unique: 'parts' }, '1', lists))
+    assert.include(text, 'Preparing again won’t help')
+  })
+
   test('two new Parts of a round can’t have one value', async (t) => {
     const parts = [part('AB-1', id(401), 'First'), part('ab-1', id(402), 'Second')]
     const { issues } = await observed(t, { unique: 'parts' }, '', {}, { parts })
@@ -271,11 +279,13 @@ describe('the lists a new Part’s values are checked against', () => {
     assert.include(issues[0]!.message, 'won’t help: let the parameter repeat values in InvenTree')
   })
 
-  test('a row answered twice hides another, so the list wasn’t read', async (t) => {
+  test('a row answered twice or not at all means the list wasn’t read', async (t) => {
     const twice = { rows: [{ pk: '29' }, { pk: '29' }] }
     const entries = { rows: [entry('Military'), entry('Military')] }
+    const short = { rows: [], count: 1 }
     for (const { issues } of [
       await observed(t, { unique: 'parts' }, '1', { list_parts_by_value: twice }),
+      await observed(t, { unique: 'parts' }, '1', { list_parts_by_value: short }),
       await observed(t, { selectionList: '7' }, 'Military', { list_selection_entries: entries }),
     ]) {
       assert.deepEqual(
@@ -292,7 +302,7 @@ describe('the lists a new Part’s values are checked against', () => {
     for (const [rules, lists] of [
       [{ selectionList: '7' }, taken],
       [{ selectionList: '7' }, { list_selection_entries: null }],
-      [{ unique: 'parts' }, { list_parts_by_value: { rows: [], count: 9 } }],
+      [{ unique: 'parts' }, { list_parts_by_value: MORE_PARTS }],
     ] as [Partial<TemplateValues>, Lists][]) {
       assert.lengthOf((await observed(t, rules, long, lists, options)).issues, 1)
     }

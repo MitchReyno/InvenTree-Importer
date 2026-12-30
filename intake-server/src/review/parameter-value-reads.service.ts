@@ -78,8 +78,12 @@ async function partFinding(
     limit: SAME_NUMBER_MAX,
     offset: 0,
   })
+  if (equal.kind !== 'found') {
+    return 'unknown'
+  }
   // A row answered twice stands for one that wasn't.
-  if (equal.kind !== 'found' || new Set(equal.rows.map(({ pk }) => pk)).size < equal.rows.length) {
+  const answered = new Set(equal.rows.map(({ pk }) => pk)).size
+  if (answered < Math.min(equal.count, SAME_NUMBER_MAX)) {
     return 'unknown'
   }
   for (const { pk } of equal.rows) {
@@ -101,7 +105,7 @@ async function partFinding(
  * The record that has a value its template takes once (`Parameter.validate_uniqueness`,
  * common/models.py in InvenTree 1.7.8). InvenTree's parameter list can't be filtered by value, only
  * searched for text. Its Part list can: it converts units, and matches other text in the same case.
- * TODO(#1630): another kind of record's equal value in other units isn't found.
+ * TODO(#1630): another kind of record's equal value with its unit written another way isn't found.
  */
 async function takenFinding(
   reader: MatchReader,
@@ -176,7 +180,10 @@ function findingText(finding: Finding, { label, values }: ReadTemplate, value: s
   return `InvenTree would refuse ${quoted}: ${name} takes each value once, and ${finding.holder} has it. Change the value.`
 }
 
-/** The values another new Part of the same round is also given, though their template takes each once. */
+/**
+ * The values another new Part of the same round is also given, though their template takes each once.
+ * TODO(#1630): one with its unit written another way is found only by InvenTree.
+ */
 function repeatedValues(
   parts: readonly NewPartValues[],
   templates: ReadonlyMap<string, ReadTemplate>,

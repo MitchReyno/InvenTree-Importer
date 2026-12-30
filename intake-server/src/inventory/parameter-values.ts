@@ -29,7 +29,7 @@ const UNIQUE = new Map<unknown, TemplateValues['unique']>([
 export function templateValues(row: Record<string, unknown>): TemplateValues | null {
   const { checkbox, choices, units, selectionlist } = row
   // An InvenTree without the rule doesn't state it.
-  const unique = UNIQUE.get(row.unique ?? 0)
+  const unique = UNIQUE.get(row.unique === undefined ? 0 : row.unique)
   if (typeof checkbox !== 'boolean' || (choices !== null && typeof choices !== 'string')) {
     return null
   }
@@ -153,8 +153,8 @@ function withinRange(held: number, wanted: number) {
  * Whether a template that takes each value once counts two as the same
  * (`Parameter.validate_uniqueness`, common/models.py in InvenTree 1.7.8). It ignores case, but for
  * a template with units it compares the converted numbers, where `m` and `M` differ, and takes two as
- * one within a billionth (`numeric_range`, InvenTree/conversion.py). Values written in different
- * units aren't compared here.
+ * one within a billionth (`numeric_range`, InvenTree/conversion.py). It says so only
+ * of numbers with the unit written alike: only InvenTree converts units and knows their other names.
  */
 export function sameUniqueValue(
   { units }: Pick<TemplateValues, 'units'>,

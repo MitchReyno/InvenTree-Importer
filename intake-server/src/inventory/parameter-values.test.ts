@@ -109,6 +109,7 @@ describe('parameter-values', () => {
     const kinds = [undefined, 0, 1, 2].map((unique) => templateValues({ ...row, unique })?.unique)
     assert.deepEqual(kinds, ['none', 'none', 'parts', 'all'])
     assert.isNull(templateValues({ ...row, unique: 3 }))
+    assert.isNull(templateValues({ ...row, unique: null }))
   })
 
   test('two values are the same in any case, but a number with units only as a number', () => {
@@ -126,6 +127,7 @@ describe('parameter-values', () => {
     assert.isTrue(sameUniqueValue(ohms, '1', '1.0 ohm'), 'its own units needn’t be written')
     assert.isTrue(sameUniqueValue(ohms, '.5', '5e-1'))
     assert.isFalse(sameUniqueValue(ohms, '1 k', '1'))
+    assert.isFalse(sameUniqueValue(ohms, '1 ohm', '1 Ω'), 'left to InvenTree')
     assert.isTrue(sameUniqueValue(ohms, '100000000', '100000000.01'), 'within a billionth')
     assert.isTrue(sameUniqueValue(ohms, '1.000000001', '1'), 'the range includes its ends')
     assert.isFalse(sameUniqueValue(ohms, '100000000', '100000001'))
