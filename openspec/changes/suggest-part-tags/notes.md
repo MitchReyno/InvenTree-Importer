@@ -56,6 +56,11 @@ With Auto tags on, Research suggests tags for each new Part and the operator add
 
 - **2026-12-30T18:47+11:00, round 10 (Codex):** it was given 806885219 again by mistake, so it doesn't count for the head. Its blocking finding, an added tag losing its source once another lot's list came first, was already fixed with round 9's, and now has its own test. The guide's list of an opening's lines names the step and group lines too.
 
+- **2026-12-30T18:51+11:00, round 11 on 026b42d21 (Codex):** 1 blocking, 1 not. Not taken as blocking: after Start fresh an added tag reads as the operator's, because the read no longer has the output that suggested it. On `main` every value Research gives already does this, and naming a suggestion's source was out of scope from the start, as BI-028's. Building a history of outputs here for tags alone would give the fact two owners. Filed as #1682, and design D5 now states the limit. Not blocking: the synthetic retry cases use whole replies throughout.
+
+- **Third finding about who gave a tag, after rounds 9 and 10:** the shared rule is that a tag is credited as any other value is, from the outputs the Processing read holds. It is now written in D5.
+
 ## Open items
 
 - \#1680, pre-existing: an accepted Part name reads as the operator's once the Research that gave it is stale.
+- \#1682, pre-existing: an accepted value, tags now included, reads as the operator's after Research is started fresh.

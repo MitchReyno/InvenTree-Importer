@@ -265,14 +265,17 @@ describe('synthetic-turn', () => {
         ...input,
         notes: [...input.notes, autoTagsNote(input.batch_id)],
       } as typeof input
+      const replied = {
+        status: () => answer({ ok: true }),
+        read_inbox: () => answer({ ok: true, items: [] }),
+        ask: () => answer({ ok: true, id: testId('9', 2) }),
+      }
       const suggested = async (tags: SyntheticResult, given = asked) => {
         const { call, proposal } = tools({
+          ...replied,
           read_lot: () => brief(null),
-          status: () => answer({ ok: true }),
-          read_inbox: () => answer({ ok: true, items: [] }),
           read_tags: () => tags,
           propose: () => answer({ ok: true, id: testId('9', 1) }),
-          ask: () => answer({ ok: true, id: testId('9', 2) }),
         })
         await turn(given, call)
         return (proposal().tags as { name: string }[] | undefined)?.map(({ name }) => name)
@@ -296,6 +299,7 @@ describe('synthetic-turn', () => {
         const replies = [...errors.map(refusal), answer({ ok: true, id: testId('9', 1) })]
         const quantities = [null, '25']
         const { call, given } = tools({
+          ...replied,
           read_lot: () => brief(quantities.shift()!),
           read_tags: () => answer({ ok: true, tags: known }),
           propose: () => replies.shift(),
