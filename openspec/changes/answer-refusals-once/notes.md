@@ -95,8 +95,12 @@ The reviewer found nothing. CI's PostgreSQL tier failed one test, and rightly: *
 
 Impact check before round 4:
 
-- Every `validate` and `strictJson` in the intake server that a command's work can reach was opened. All the other input checks run before `idempotent`. A default read from InvenTree is checked inside the work, against the limit its read had already applied.
+- Every `validate` and `strictJson` in the intake server that a command's work can reach was opened. `lockCaptureForEdit` was the only one that could meet a value nothing had checked. `retainCaptureContext` and `retainCorrection` check again what the edit's contract or the route has accepted, and an invalid Part spec is caught and refused. Every other input check runs before `idempotent`. A default read from InvenTree is checked inside the work, against the limit its read had already applied.
 - Nothing catches the `DecodeError` this check used to throw. The only other `instanceof DecodeError` is in `digest.ts`, around its own parsing.
+
+### Review round 4, on `d96229b2`
+
+No wrong answer was found, after tracing every check inside a command's work by the kind of value it reads. The sentences above first said that no other input was checked there, which was wrong, and are corrected. The guide now covers limits on what a command builds.
 
 ### Open items
 
