@@ -31,7 +31,7 @@ The scripted profile (`synthetic-session/1`), `shared-vm-agent/4` and `native-ag
 
 ## Typed stage outputs (`bench-intake-input/7`)
 
-A session publishes its stage's typed output, offered as `propose` with the `SessionStageProposeArgs` schema.
+A session publishes its stage's typed output, offered as `propose`. A Research session that may suggest tags (`seesTags`, `tools/tags-tool.service.ts`) is given the `SessionStageProposeArgs` schema, and every other session `SessionUntaggedProposeArgs`, the same without `tags`.
 
 - **Kinds** (`contracts/src/processing.ts`): Examine publishes `examine-identity/2` (markings per observation, ranked candidates, maker, a visible NSN and match notes; relies on `identity`) and `examine-facts/1` (quantity, packaging, date code, condition and NOS signals; relies on `quantity`) per lot; Research `research-identity/1` (its identity amendment) and `research/1` (Part values with their sources); Images `images/1` (crop recipes on recipe `/2`, which has no marks).
   A field carries a confidence (high, medium or low) where `contracts/src/processing.ts` gives it `Confidence` or `valueEvidence`; the contract, not this guide, is the list. Other fields, such as markings, notes, match notes, conflict lists and a catalogue choice's alternative, have none. Every kind keeps `subject_id`, `summary`, `sources` and `relies_on`, which currentness, stable identities and removal read.

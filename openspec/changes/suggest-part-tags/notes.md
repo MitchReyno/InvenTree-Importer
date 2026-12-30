@@ -50,6 +50,10 @@ With Auto tags on, Research suggests tags for each new Part and the operator add
 
 - **Impact of round 8's fix:** this time every line naming a tag in the three packages was read, not only those that compare. No other key or comparison uses the text, apart from checks that a Part's tags are still exactly as read, which refuse rather than merge. `main` was merged in the same commit, and #1645 took read level 26 and migrations 0123 and 0124.
 
+- **2026-12-30T18:34+11:00, round 9 on 806885219 (Codex):** 1 blocking, 3 not. Blocking, introduced: an added tag was shown as the operator's once the output that suggested it went stale. What is offered still comes from the first current output; who gave a tag now comes from every retained one, current first, as `records.md` says of other values. Not blocking: the stage guide names both `propose` schemas and the tag tests' replies are whole. Not done: opening a saved link to `tag:Audio`, now `tag:AUDIO`. It lands on the tags list, and AGENTS.md rules out reading old shapes before real batches exist.
+
+- **Impact of round 9's fix:** `confirmed` from `partProposedValues` feeds field origins alone, so what is offered, Confirm all and the plan are unchanged.
+
 ## Open items
 
-None.
+- \#1680, pre-existing: an accepted Part name reads as the operator's once the Research that gave it is stale.

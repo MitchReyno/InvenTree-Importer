@@ -562,6 +562,7 @@ function confirmedOrigins(
   return {
     ...origins,
     // Only a stage's proposal can make the name or tags anyone's but the operator's.
+    // TODO(#1680): a name whose proposal went stale reads as the operator's.
     name: () => confirmedOrigin(OPERATOR, of('name')),
     tags: () => confirmedOrigin(OPERATOR, of('tag')),
     description: () => confirmedOrigin(origins.description(), of('description')),

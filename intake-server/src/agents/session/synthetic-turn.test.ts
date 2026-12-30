@@ -266,7 +266,14 @@ describe('synthetic-turn', () => {
         notes: [...input.notes, autoTagsNote(input.batch_id)],
       } as typeof input
       const suggested = async (tags: SyntheticResult, given = asked) => {
-        const { call, proposal } = tools({ read_tags: () => tags })
+        const { call, proposal } = tools({
+          read_lot: () => brief(null),
+          status: () => answer({ ok: true }),
+          read_inbox: () => answer({ ok: true, items: [] }),
+          read_tags: () => tags,
+          propose: () => answer({ ok: true, id: testId('9', 1) }),
+          ask: () => answer({ ok: true, id: testId('9', 2) }),
+        })
         await turn(given, call)
         return (proposal().tags as { name: string }[] | undefined)?.map(({ name }) => name)
       }

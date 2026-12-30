@@ -294,19 +294,24 @@ export interface PartInput {
   claimed?: boolean
 }
 
-/** Every current typed output of a kind about the subjects, the Part's before its lots'. */
-function currentOutputs<T>(input: PartInput, schema: string) {
+/** Every retained typed output of a kind about the subjects, the Part's before its lots'. */
+function retainedOutputs<T>(input: PartInput, schema: string) {
   return input.subjects
     .flatMap((subject) => input.proposals.get(subject) ?? [])
     .filter(
-      ({ current, proposal }) =>
-        current && (proposal.value as { schema_version: string }).schema_version === schema,
+      ({ proposal }) => (proposal.value as { schema_version: string }).schema_version === schema,
     )
-    .map(({ proposal }) => ({
+    .map(({ proposal, current }) => ({
       id: proposal.id,
       value: proposal.value as T,
       tagChecks: proposal.tag_checks,
+      current,
     }))
+}
+
+/** The current ones among them. */
+function currentOutputs<T>(input: PartInput, schema: string) {
+  return retainedOutputs<T>(input, schema).filter(({ current }) => current)
 }
 
 /** The first current typed output of a kind about the subjects, the Part before its lots. */
@@ -909,6 +914,17 @@ interface SuggestedTag {
   check?: CategoryCheckDto
 }
 
+type ResearchOutput = ReturnType<typeof retainedOutputs<ResearchV1Dto>>[number]
+
+function tagsOf(input: PartInput, { id, value, tagChecks }: ResearchOutput): SuggestedTag[] {
+  return (value.tags ?? []).map((tag, index) => ({
+    name: tag.name,
+    proposal_id: id,
+    evidence: citingEvidence(input.media, id, tag, tag.name),
+    check: tagChecks?.[index],
+  }))
+}
+
 /**
  * The tags Research suggests for the Part, all from the first current output that suggests any, so
  * lots sharing the Part never give one twice or two rival lists.
@@ -917,12 +933,16 @@ function suggestedTags(input: PartInput): SuggestedTag[] {
   const research = currentOutputs<ResearchV1Dto>(input, 'research/1').find(
     ({ value }) => value.tags,
   )
-  return (research?.value.tags ?? []).map((tag, index) => ({
-    name: tag.name,
-    proposal_id: research!.id,
-    evidence: citingEvidence(input.media, research!.id, tag, tag.name),
-    check: research!.tagChecks?.[index],
-  }))
+  return research ? tagsOf(input, research) : []
+}
+
+/** Every tag a retained output suggested, current ones first: one gone stale still gave its tag. */
+function creditedTags(input: PartInput): SuggestedTag[] {
+  const retained = retainedOutputs<ResearchV1Dto>(input, 'research/1')
+  return [
+    ...retained.filter(({ current }) => current),
+    ...retained.filter(({ current }) => !current),
+  ].flatMap((output) => tagsOf(input, output))
 }
 
 /** The most tags a Part's spec holds. */
@@ -998,7 +1018,8 @@ export function partProposedValues(input: PartInput): {
 } {
   const candidates = candidatesOf(input)
   const tags = suggestedTags(input)
-  if (!candidates.length && !tags.length) {
+  const credited = creditedTags(input)
+  if (!candidates.length && !credited.length) {
     return { values: [] }
   }
   const choice = input.part.choice
@@ -1025,7 +1046,7 @@ export function partProposedValues(input: PartInput): {
         next = candidate.apply(next)
       }
     }
-    const ownTags = confirmedTags(tags, spec.tags)
+    const ownTags = confirmedTags(credited, spec.tags)
     return {
       values: [...values, ...tagValues(input, tags, spec.tags)],
       confirmed: ownTags ? [...confirmed, ownTags] : confirmed,

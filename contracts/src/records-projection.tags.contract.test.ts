@@ -310,4 +310,27 @@ describe('the tags Research suggests for a Part', () => {
     })
     assert.deepEqual(origin(['Timing', 'Bench']), { kind: 'operator' })
   })
+
+  test('an added tag keeps its source once its output is stale, a current one coming first', () => {
+    const stale = { currentness: { state: 'stale', reason: 'source_superseded' } } as const
+    const gone = output(1, lots[0]!, { tags: [tag('Timing')] }, stale)
+    const read = (tags: string[], jobs: ProcessingJobDto[]) => {
+      const record = records(capture({ choice: { mode: 'create', spec: spec(tags) } }), jobs)
+      const origin = record.fields.find(({ name }) => name === 'tags')?.origin
+      return {
+        from: origin?.kind === 'step' ? origin.proposal_id : origin?.kind,
+        offered: suggestions(record.proposed_values).map(({ value }) => value),
+      }
+    }
+    assert.deepEqual(read(['Timing'], [gone]), { from: testId('9', 1), offered: [] })
+    assert.deepEqual(read([], [gone]), { from: 'operator', offered: [] })
+
+    const later = output(2, lots[1]!, { tags: [tag('Timing'), tag('Oscillator')] })
+    assert.deepEqual(read(['Timing'], [gone, later]), {
+      from: testId('9', 2),
+      offered: ['Oscillator'],
+    })
+    const other = output(2, lots[1]!, { tags: [tag('Oscillator')] })
+    assert.deepEqual(read(['Timing', 'Oscillator'], [gone, other]).from, testId('9', 1))
+  })
 })
