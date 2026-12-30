@@ -78,27 +78,32 @@ test('human explicitly chooses one shared new Part with an observed category and
   expect(onDirty).toHaveBeenCalledExactlyOnceWith(true)
   await user.click(screen.getByRole('button', { name: 'Save human changes' }))
   await waitFor(() => expect(edit).toHaveBeenCalledOnce())
-  expect(edit).toHaveBeenCalledWith({
-    kind: 'part',
-    id: partId,
-    label: 'Shared resistor',
-    choice: {
-      mode: 'create',
-      spec: {
-        name: 'Resistor Ω',
-        category: {
-          observation_id: categoryId,
-          target_context_id: context,
-          model: 'category',
-          pk: '81',
+  expect(edit).toHaveBeenCalledWith(
+    {
+      kind: 'part',
+      id: partId,
+      label: 'Shared resistor',
+      choice: {
+        mode: 'create',
+        spec: {
+          name: 'Resistor Ω',
+          category: {
+            observation_id: categoryId,
+            target_context_id: context,
+            model: 'category',
+            pk: '81',
+          },
+          parameters: [],
+          manufacturer: null,
+          supplier: null,
+          tags: [],
         },
-        parameters: [],
-        manufacturer: null,
-        supplier: null,
-        tags: [],
       },
     },
-  })
+    undefined,
+    undefined,
+    expect.any(Function),
+  )
   expect(onDirty).toHaveBeenCalledWith(true)
 })
 

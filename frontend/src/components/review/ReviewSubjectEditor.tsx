@@ -67,9 +67,9 @@ export function ReviewSubjectEditor({
 
   // A successful save remounts Review at the new revision, which must not reopen this editor.
   const save = useCallback<CaptureEdit>(
-    async (change) => {
+    async (...command) => {
       retainRoute(false)
-      const saved = await edit(change)
+      const saved = await edit(...command)
       if (saved === false) {
         retainRoute(true)
       } else {

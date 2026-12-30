@@ -483,7 +483,7 @@ export function Batch({
           }
           if (!next || 'problem' in next) {
             setError(
-              `The batch changed while your answer was being saved, so it was not applied. Your answer is kept. ${next?.problem ?? 'Check it and save again.'}`,
+              `The batch changed while this was being saved, so it was not applied. What you entered is kept. ${next?.problem ?? 'Check it and save again.'}`,
             )
             if (latest) {
               takeObservations(latest)
@@ -975,7 +975,7 @@ export function Batch({
                 <Paragraph>
                   {batchChanged
                     ? draftDirty
-                      ? 'The batch has changed since you started editing. Save or discard your changes to see the latest version. If a save is refused, discard your changes and enter them again.'
+                      ? 'The batch has changed since you started editing. Save or discard your changes to see the latest version. A save that would replace something changed since says so first.'
                       : 'The batch has changed. Load the saved values to see the latest version.'
                     : 'The batch’s review can’t be read right now. Anything you haven’t saved is kept.'}
                 </Paragraph>

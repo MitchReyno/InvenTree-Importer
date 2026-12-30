@@ -118,6 +118,52 @@ export function captureEditorChange(
   throw new Error('capture_subject_not_selected')
 }
 
+/** The editor's fields by what a save replaces together: a Part's choice is saved whole. */
+const EDITED: [string, (keyof CaptureEditorValues)[]][] = [
+  ['label', ['label']],
+  ['shared Part', ['partId']],
+  ['quantity', ['quantity']],
+  ['location', ['location', 'partLocation']],
+  ['details', ['captureContext']],
+  [
+    'Part choice',
+    [
+      'partMode',
+      'choice',
+      'partName',
+      'categoryId',
+      'parameters',
+      'manufacturerId',
+      'mpn',
+      'supplierId',
+      'sku',
+      'tags',
+    ],
+  ],
+]
+
+/** The fields the operator changed from `opened`, with what they replace. */
+export function editedFields(opened: CaptureEditorValues, values: CaptureEditorValues) {
+  const of = (from: CaptureEditorValues, fields: (keyof CaptureEditorValues)[]) =>
+    fields.map((field) => from[field])
+
+  const edited = EDITED.filter(
+    ([, fields]) => JSON.stringify(of(values, fields)) !== JSON.stringify(of(opened, fields)),
+  )
+  return {
+    replaced: (from: CaptureEditorValues) =>
+      Object.fromEntries(edited.map(([name, fields]) => [name, of(from, fields)])),
+    /** `latest` with the operator's changes over it. */
+    over: (latest: CaptureEditorValues): CaptureEditorValues => ({
+      ...latest,
+      ...Object.fromEntries(
+        edited.flatMap(([, fields]) => fields.map((field) => [field, values[field]])),
+      ),
+      text: values.text,
+    }),
+  }
+}
+
 /** The editor has no description field; a description set in Records stays with the Part. */
 function keepDescription(
   spec: CapturePartSpecDto,

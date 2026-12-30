@@ -2,11 +2,13 @@ import { act } from '@testing-library/react'
 import { vi } from 'vitest'
 import {
   validate,
+  type CaptureEditDto,
   type CaptureSnapshotDto,
   type OperatorReviewDto,
   type ProcessingSnapshotDto,
 } from '@invimport/contracts'
 import { captureLot, nextCapture } from '@invimport/contracts/testing'
+import { IntakeRequestError } from '@invimport/contracts/client'
 import type { Client } from '#/capture/client'
 import { Batch } from '#/components/batches/Batch'
 import type { ProcessingClient } from '#/processing/types'
@@ -127,7 +129,31 @@ export function mountFollowed(
     return review
   }
 
-  const client = { read: vi.fn(async () => current), edit: vi.fn() } satisfies Partial<Client>
+  // A key gives its first reply again, before the revision is checked (`command` there).
+  const replies = new Map<string, { request: string; reply: CaptureSnapshotDto }>()
+
+  /** Saves an edit made at the batch's revision; any other is refused with nothing applied. */
+  async function edits(_id: string, input: CaptureEditDto, key: string) {
+    validate('CaptureEdit', input)
+    const known = replies.get(key)
+    if (known) {
+      if (known.request !== JSON.stringify(input)) {
+        throw new IntakeRequestError(409, 'idempotency_conflict')
+      }
+      return known.reply
+    }
+    if (input.expected_revision !== current.revision) {
+      throw new IntakeRequestError(412, 'revision_conflict')
+    }
+    const reply = change((read) => applied(read, input.change))
+    replies.set(key, { request: JSON.stringify(input), reply })
+    return reply
+  }
+
+  const client = {
+    read: vi.fn(async () => current),
+    edit: vi.fn<Client['edit']>(edits),
+  } satisfies Partial<Client>
   const operator = operatorClient()
   vi.mocked(operator.read).mockImplementation(async () => review)
   if (firstReview) {
@@ -135,7 +161,7 @@ export function mountFollowed(
   }
 
   const processing = {
-    read: vi.fn(async () => jobs(current)),
+    read: vi.fn(async () => jobs(current, tab.endsWith('/examine'))),
     history: vi.fn(async () => waitingHistory()),
     start: vi.fn<ProcessingClient['start']>(),
     chat: vi.fn(),
@@ -165,12 +191,15 @@ export function mountFollowed(
 
   return {
     client,
+    manual,
     operator,
     processing,
     readAgain,
     saved: () => current,
     review: () => review,
     show: (route: string) => view.rerender(page(route)),
+    change,
+    edits,
     resumes: () => change((read) => ({ ...read, archived: false })),
     addLotUnread,
     splits,
@@ -192,8 +221,55 @@ export function mountFollowed(
   }
 }
 
-/** One live Research session, for the drawer. */
-function jobs({ revision, cursor }: CaptureSnapshotDto) {
+/** The typed edits as `applyEdit` in `intake-server/src/capture/capture.service.ts` saves them. */
+function applied(read: CaptureSnapshotDto, change: CaptureEditDto['change']): CaptureSnapshotDto {
+  if (change.kind === 'lot' && !change.context && !change.stock) {
+    return {
+      ...read,
+      lots: read.lots.map((lot) =>
+        lot.id === change.id
+          ? {
+              ...lot,
+              label: change.label ?? lot.label,
+              quantity: change.quantity ?? lot.quantity,
+              location: change.location ?? lot.location,
+              part_subject_id:
+                change.part_subject_id === undefined ? lot.part_subject_id : change.part_subject_id,
+            }
+          : lot,
+      ),
+    }
+  }
+  if (change.kind === 'lot_exclusion') {
+    return {
+      ...read,
+      lots: read.lots.map((lot) =>
+        lot.id === change.lot_id && change.reason !== null
+          ? { ...lot, excluded: { reason: change.reason, at: read.updated_at } }
+          : lot,
+      ),
+    }
+  }
+  if (change.kind === 'observation') {
+    return {
+      ...read,
+      evidence_observations: read.evidence_observations.map((item) =>
+        item.id === change.observation_id
+          ? {
+              ...item,
+              region: change.region,
+              readings: change.readings ?? item.readings,
+              operator_edited: true,
+            }
+          : item,
+      ),
+    }
+  }
+  throw new Error(`no simulated edit of ${change.kind}`)
+}
+
+/** One live session: Research for the drawer, or Examine's lead for its own step. */
+function jobs({ revision, cursor }: CaptureSnapshotDto, examine: boolean) {
   const read: ProcessingSnapshotDto = {
     batch_id: batchId,
     capture_revision: revision,
@@ -202,8 +278,8 @@ function jobs({ revision, cursor }: CaptureSnapshotDto) {
     jobs: [
       {
         id: JOB,
-        subject_id: a,
-        stage: 'research',
+        subject_id: examine ? null : a,
+        stage: examine ? 'examine' : 'research',
         revision: '2',
         state: 'waiting_for_user',
         session_state: 'waiting_input',

@@ -1,6 +1,8 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, it, vi } from 'vitest'
+import type { CaptureSnapshotDto } from '@invimport/contracts'
+import type { CaptureEdit } from '#/capture/types'
 import { RegionStage } from './RegionStage'
 
 beforeEach(() => {
@@ -110,6 +112,43 @@ it('will not send a region that leaves the photo, and saves it once it fits', as
   await user.click(screen.getByRole('button', { name: 'Save region' }))
   expect(save).toHaveBeenCalledWith(
     expect.objectContaining({ region: expect.objectContaining({ x: 600, width: 200 }) }),
+    undefined,
+    undefined,
+    expect.any(Function),
+  )
+})
+
+it.each([
+  { name: 'an adjusted region is sent again only over the one shown', open: 'Adjust 1N4148' },
+  { name: 'an added region is sent again as it is', open: 'Add a region' },
+])('$name', async ({ open }) => {
+  const user = userEvent.setup()
+  const save = vi.fn<CaptureEdit>(async () => false)
+  render(
+    <RegionStage
+      batchId="b"
+      evidence={evidence([page(1)])}
+      label="Front"
+      observations={observations}
+      disabled={false}
+      save={save}
+    />,
+  )
+  await user.click(screen.getByRole('button', { name: open }))
+  await user.click(screen.getByRole('button', { name: 'Save region' }))
+  const [change, , , replan] = save.mock.calls[0]
+
+  const read = (next: object) =>
+    ({
+      evidence_observations: (observations as object[]).map((item) => ({ ...item, ...next })),
+    }) as unknown as CaptureSnapshotDto
+
+  expect(replan!(read({ readings: { markings: ['1N4007'] } }))).toEqual({ change })
+  const moved = replan!(read({ page: 2 }))
+  expect(moved).toEqual(
+    open === 'Add a region'
+      ? { change }
+      : { problem: expect.stringMatching(/^Its region changed since you opened it/) },
   )
 })
 

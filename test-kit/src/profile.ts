@@ -64,6 +64,7 @@ export const CI_COUNTS = {
   'frontend/refused-actions': 40,
   'frontend/capture-settings-order': 40,
   'frontend/processing-follows-batch': 40,
+  'frontend/typed-edits-survive-changes': 40,
   'frontend/record-edits': 60,
   'frontend/page-access': 300,
   'frontend/existing-part-changes': 12,

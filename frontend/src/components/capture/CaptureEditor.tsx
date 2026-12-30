@@ -1,10 +1,12 @@
 import { Small, Button, SegmentedControl } from '#/components/ui'
 import { ChoicePicker, Fieldset, Form, Input, Label, TextArea } from '#/forms'
+import { useState } from 'react'
 import { Controller, useForm } from 'react-hook-form'
 import type { Snapshot } from '#/capture/types'
 import {
   captureEditorDefaults,
   captureEditorChange,
+  editedFields,
   type CaptureEditorValues,
 } from '#/capture/editor-model'
 import { CaptureContextFields } from './CaptureContextFields'
@@ -13,6 +15,7 @@ import { PartCreationFields } from './PartCreationFields'
 import { QuantityField } from './QuantityField'
 import { AssignedLocationField } from './AssignedLocationField'
 import { ReferenceField } from './ReferenceField'
+import { useReplan } from '#/capture/replan'
 import type { CaptureEdit } from '#/capture/types'
 import { useBatchCommands } from '#/context'
 
@@ -47,8 +50,33 @@ export function CaptureEditor({ batch, selected, frozen, dirty, onDirty, edit }:
   // The fieldset disables native inputs; the pickers take it as a prop.
   const locked = frozen || formState.isSubmitting
 
+  const replan = useReplan()
+  const [opened] = useState(() => captureEditorDefaults(batch, selected))
+
   function saveChanges(values: CaptureEditorValues) {
-    return edit(captureEditorChange(batch, selected, values))
+    const edited = editedFields(opened, values)
+
+    const there = (latest: Snapshot) =>
+      selected.startsWith('add_') ||
+      latest.lots.some((item) => item.id === selected && !item.retired) ||
+      latest.parts.some((item) => item.id === selected)
+
+    return edit(
+      captureEditorChange(batch, selected, values),
+      undefined,
+      undefined,
+      replan(
+        edited.replaced(opened),
+        (latest) =>
+          there(latest) ? edited.replaced(captureEditorDefaults(latest, selected)) : null,
+        (latest) =>
+          captureEditorChange(
+            latest,
+            selected,
+            edited.over(captureEditorDefaults(latest, selected)),
+          ),
+      ),
+    )
   }
 
   return (

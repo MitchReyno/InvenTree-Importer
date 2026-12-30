@@ -54,6 +54,9 @@ test('a lot is saved with its changes, and its unchanged context left out', asyn
         quantity: lot.quantity,
         location: lot.location,
       },
+      undefined,
+      undefined,
+      expect.any(Function),
     ],
   ])
 })
@@ -79,7 +82,12 @@ test('a new lot can be saved at once, with a note', async () => {
   await userEvent.type(field('Human observation / note'), 'About 200')
   await userEvent.click(save())
   expect(edit.mock.calls).toEqual([
-    [{ kind: 'add_lot', label: 'Loose bag', note: 'About 200', part_subject_id: null }],
+    [
+      { kind: 'add_lot', label: 'Loose bag', note: 'About 200', part_subject_id: null },
+      undefined,
+      undefined,
+      expect.any(Function),
+    ],
   ])
 })
 
@@ -88,7 +96,9 @@ test('a new Part asks only for its label', async () => {
   expect(screen.queryByRole('combobox')).toBeNull()
   await userEvent.type(field('Part label'), 'Diode')
   await userEvent.click(save())
-  expect(edit.mock.calls).toEqual([[{ kind: 'add_part', label: 'Diode' }]])
+  expect(edit.mock.calls).toEqual([
+    [{ kind: 'add_part', label: 'Diode' }, undefined, undefined, expect.any(Function)],
+  ])
 })
 
 test('with nothing changed there is nothing to save or discard', () => {

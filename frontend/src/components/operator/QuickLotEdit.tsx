@@ -5,6 +5,7 @@ import { Small, Button } from '#/components/ui'
 import { ChoicePicker, Fieldset, Form, Input, Label, Select } from '#/forms'
 import { useReportDirty } from '#/navigation/useReportDirty'
 import { reportDirty, type DirtyReport, type UnsavedChange } from '#/navigation/unsaved-changes'
+import { useReplan } from '#/capture/replan'
 import type { CaptureEdit } from '#/capture/types'
 
 type Lot = CaptureSnapshotDto['lots'][number]
@@ -97,6 +98,8 @@ export function QuickLotEdit({ batch, lot, disabled, edit, onDirtyChange }: Prop
   const quantityMode = watch('quantityMode')
   const locations = batch.observations.filter((item) => item.model === 'location')
 
+  const replan = useReplan()
+
   // A save in flight keeps its values: until it is answered nothing is offered to drop.
   const saving = useRef(false)
 
@@ -140,12 +143,31 @@ export function QuickLotEdit({ batch, lot, disabled, edit, onDirtyChange }: Prop
     onDirtyChange?.(true)
     let saved: Awaited<ReturnType<CaptureEdit>>
     try {
-      saved = await edit({
-        kind: 'lot',
+      const change = {
+        kind: 'lot' as const,
         id: lot.id,
         ...(quantityTouched ? { quantity: quantityChange(values) } : {}),
         ...(dirtyFields.location ? { location: locationChange(batch, values.location) } : {}),
+      }
+
+      const replaced = (from: Lot) => ({
+        ...(quantityTouched ? { quantity: from.quantity } : {}),
+        ...(dirtyFields.location ? { location: from.location } : {}),
       })
+
+      saved = await edit(
+        change,
+        undefined,
+        undefined,
+        replan(
+          replaced(lot),
+          (latest) => {
+            const now = latest.lots.find((item) => item.id === lot.id && !item.retired)
+            return now ? replaced(now) : null
+          },
+          () => change,
+        ),
+      )
     } finally {
       saving.current = false
     }

@@ -72,6 +72,8 @@ interface Props {
   maxSelected: number
   busy: boolean
   stale: boolean
+  /** `stale` because the batch moved on, which was read, rather than because a read failed. */
+  superseded: boolean
   toggle: (id: string) => void
   review: () => void
   reviewLots: (ids: string[]) => void
@@ -192,6 +194,7 @@ export function ReviewWorkspace({
   maxSelected,
   busy,
   stale,
+  superseded,
   toggle,
   review,
   reviewLots,
@@ -213,6 +216,8 @@ export function ReviewWorkspace({
   const reviewWaiting = reviewUnavailable && operatorReviewPending
   const scopeWaitReason = waitReason ?? (reviewWaiting && !busy ? 'Updating…' : undefined)
   const drafts = useDirtySources(onDirtyChange)
+  // What is typed can still be saved on a newer batch: the save checks what it replaces.
+  const typed = superseded && drafts.dirty
   const [navigationBlocked, setNavigationBlocked] = useState(false)
   const [route, setRoute] = useState(() => initialLocation(batch))
   // The lot whose quick editor E asked to open; any successful navigation drops the request.
@@ -446,7 +451,9 @@ export function ReviewWorkspace({
         <ReviewSubjectEditor
           batch={batch}
           subjectId={editing}
-          subjectDisabled={busy || stale || batch.archived || drafts.hasOtherSources('subject')}
+          subjectDisabled={
+            busy || (stale && !typed) || batch.archived || drafts.hasOtherSources('subject')
+          }
           attachmentDisabled={
             busy || stale || batch.archived || drafts.hasOtherSources('attachment')
           }
@@ -612,6 +619,12 @@ export function ReviewWorkspace({
                   busy ||
                   stale ||
                   reviewUnavailable ||
+                  batch.archived ||
+                  drafts.hasOtherSources('workspace')
+                }
+                typedDisabled={
+                  busy ||
+                  ((stale || reviewUnavailable) && !typed) ||
                   batch.archived ||
                   drafts.hasOtherSources('workspace')
                 }

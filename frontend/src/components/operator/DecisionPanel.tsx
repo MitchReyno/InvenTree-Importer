@@ -74,6 +74,8 @@ interface Props {
   /** Active lot IDs, used for shared-Part counts and impact previews. */
   activeLotIds: string[]
   disabled: boolean
+  /** Locks values already typed; a newer batch doesn't, as a save checks what it replaces. */
+  typedDisabled?: boolean
   inspect: (lotId: string) => void
   /** The Processing read, for the question being answered, whichever the lot offers now. */
   processing?: ProcessingSnapshotDto
@@ -210,6 +212,7 @@ export function DecisionPanel({
   media,
   activeLotIds,
   disabled,
+  typedDisabled = disabled,
   inspect,
   markReviewed,
   processing,
@@ -495,7 +498,7 @@ export function DecisionPanel({
         <QuickLotEdit
           batch={batch}
           lot={lot}
-          disabled={disabled || drafts.hasOtherSources('quick')}
+          disabled={typedDisabled || drafts.hasOtherSources('quick')}
           edit={edit}
           onDirtyChange={drafts.forSource('quick')}
         />
@@ -515,7 +518,7 @@ export function DecisionPanel({
       {excluding && !lot.excluded && (
         <ExcludeForm
           lot={lot}
-          disabled={disabled || drafts.hasOtherSources('exclude')}
+          disabled={typedDisabled || drafts.hasOtherSources('exclude')}
           edit={edit}
           onDone={() => setExcluding(false)}
           onDirtyChange={drafts.forSource('exclude')}

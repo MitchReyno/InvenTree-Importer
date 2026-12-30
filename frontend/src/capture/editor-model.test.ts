@@ -1,7 +1,7 @@
 import { EMPTY_CAPTURE } from '@invimport/contracts/testing'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { describe, expect, it } from 'vitest'
-import { captureEditorChange, captureEditorDefaults } from './editor-model'
+import { captureEditorChange, captureEditorDefaults, editedFields } from './editor-model'
 
 const context = '40000000-0000-4000-8000-000000000004'
 const category = {
@@ -73,5 +73,38 @@ describe('captureEditorChange', () => {
     expect(() =>
       captureEditorChange({ ...supplied, reference_drafts: [] }, partId, values),
     ).toThrow(/was retired/)
+  })
+})
+
+describe('editedFields', () => {
+  const opened = captureEditorDefaults(batch, partId)
+
+  it('puts only what the operator changed over the newer values', () => {
+    const edited = editedFields(opened, { ...opened, label: 'Mine' })
+    const latest = { ...opened, label: 'Theirs', partName: 'Metal film resistor' }
+
+    expect(edited.replaced(latest)).toEqual({ label: ['Theirs'] })
+    expect(edited.over(latest)).toEqual({ ...latest, label: 'Mine' })
+  })
+
+  it('takes a Part’s choice whole, so a changed field never joins another kind of Part', () => {
+    const edited = editedFields(opened, { ...opened, sku: 'S-1' })
+    const latest = { ...opened, partMode: 'reuse' as const, partName: '' }
+
+    expect(Object.keys(edited.replaced(opened))).toEqual(['Part choice'])
+    expect(edited.replaced(latest)).not.toEqual(edited.replaced(opened))
+    expect(edited.over(latest)).toMatchObject({
+      partMode: 'create',
+      partName: 'Carbon film resistor',
+      sku: 'S-1',
+    })
+  })
+
+  it('keeps a new lot’s note, which replaces nothing', () => {
+    const blank = captureEditorDefaults(batch, 'add_lot')
+    const edited = editedFields(blank, { ...blank, text: 'About 200' })
+
+    expect(edited.replaced(blank)).toEqual({})
+    expect(edited.over(blank).text).toBe('About 200')
   })
 })
