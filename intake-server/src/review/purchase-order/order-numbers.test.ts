@@ -1,6 +1,6 @@
 import { assert, describe, test } from 'vitest'
 import { id, part } from '#test/support/effects-run-plan.ts'
-import { givenNumbers, lotNumbers, type NumberSources } from './order-numbers.ts'
+import { boughtAsBasis, givenNumbers, lotNumbers, type NumberSources } from './order-numbers.ts'
 
 const supplier = {
   spec: { supplier: { pk: '72' }, number: null, date: null },
@@ -67,5 +67,23 @@ describe('order-numbers', () => {
     const drafted = { ...spec, supplier: { company, sku: 'N-1' } } as typeof spec
     assert.deepEqual(givenNumbers({ spec: drafted }, []), [{ company, sku: 'N-1' }])
     assert.isEmpty(givenNumbers(undefined, []))
+  })
+
+  test('a choice is made for the lot’s Part, the supplier as the batch names it, and its numbers', () => {
+    const own = { confirmed: ['A-1'], read: ['CUT-1'] }
+    const lot = { part: '81', partSubjectId: id(401) }
+    assert.deepEqual(boughtAsBasis(lot, [], own, supplier), {
+      part: { pk: '81' },
+      supplier: { pk: '72' },
+      numbers: ['A-1'],
+    })
+    // The same before and after a round makes them, so the choice still counts.
+    const drafted = { spec: { ...supplier.spec, supplier: { draftId: id(3) } } }
+    const made = [{ subjectId: id(401) }]
+    assert.deepEqual(boughtAsBasis(lot, made, { ...own, confirmed: [] }, drafted), {
+      part: { part_subject_id: id(401) },
+      supplier: { draft_id: id(3) },
+      numbers: ['CUT-1'],
+    })
   })
 })

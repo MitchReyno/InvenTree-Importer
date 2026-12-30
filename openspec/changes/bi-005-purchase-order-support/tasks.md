@@ -282,13 +282,13 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: A choice that outlives its Part, number or supplier would put a lot on the wrong line.
 
-- [ ] 9.1 RED: add failing tests for the choice, each way it stops counting, and Match on a placeholder.
+- [x] 9.1 RED: add failing tests for the choice, each way it stops counting, and Match on a placeholder.
 
-- [ ] 9.2 GREEN: keep the lot's choice, use it in preparation, and show it in Records.
+- [x] 9.2 GREEN: keep the lot's choice, use it in preparation, and show it in Records.
 
-- [ ] 9.3 GREEN: ignore placeholders in Match, and label them wherever a supplier part number is shown.
+- [x] 9.3 GREEN: ignore placeholders in Match, and label them wherever a supplier part number is shown.
 
-- [ ] 9.4 Verify the scenarios on a wide and a narrow page, and record a demo.
+- [x] 9.4 Verify the scenarios on a wide and a narrow page, and record a demo.
 
 ## 10. Sync specs and archive
 

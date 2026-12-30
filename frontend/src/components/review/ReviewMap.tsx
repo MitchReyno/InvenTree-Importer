@@ -10,12 +10,14 @@ import {
   Pill,
   raisedOnField,
   Skeleton,
+  Small,
 } from '#/components/ui'
 import { ChoicePicker } from '#/forms'
 import { ReviewMapSkeleton } from './ReviewMapSkeleton'
 import type { CaptureSnapshotDto, MediaSnapshotDto } from '@invimport/contracts'
 import { RegionStage } from './RegionStage'
 import { reviewMap, type MapEdge } from '#/operator/review-map'
+import { regionChanged, regionPlace, useRegionChoice } from '#/operator/useRegionChoice'
 import { color, radius, size, space, type, typeVar, zIndex } from '#/theme/generated/tokens'
 import type { CaptureEdit } from '#/capture/types'
 
@@ -133,6 +135,9 @@ export function ReviewMap({
     file.regions.map((region) => ({ ...region, file: file.label })),
   )
   const regionLabel = new Map(regions.map((region) => [region.id, region.label]))
+
+  const placeOf = (id: string) => regionPlace(batch.evidence_observations, id)
+
   const lotLabel = new Map(map.lots.map((lot) => [lot.id, lot.label]))
   // A merge or split retires lots; only active, unadded lots stay chosen.
   const chosen = merging.filter((id) => lotLabel.has(id) && !approvedLotIds.has(id))
@@ -283,6 +288,7 @@ export function ReviewMap({
                                 !other.sameItemAs,
                             )}
                             disabled={disabled}
+                            placeOf={placeOf}
                             mark={markSameItem}
                           />
                         )}
@@ -291,6 +297,7 @@ export function ReviewMap({
                             region={region}
                             lots={map.lots}
                             disabled={disabled}
+                            placeOf={placeOf}
                             move={moveRegion}
                             newLot={newLotFromRegion}
                           />
@@ -454,18 +461,24 @@ function RegionMove({
   region,
   lots,
   disabled,
+  placeOf,
   move,
   newLot,
 }: {
   region: { id: string; label: string; lotId: string | null }
   lots: { id: string; label: string }[]
   disabled: boolean
+  placeOf: (observationId: string) => string
   move: (observationId: string, lotId: string | null) => Promise<unknown>
   newLot?: (observationId: string, label: string) => Promise<void>
 }) {
-  const [chosen, setChosen] = useState('')
+  const choice = useRegionChoice(
+    () => placeOf(region.id),
+    (value) => value === (region.lotId ?? 'none'),
+  )
+  const chosen = choice.value
   const targets = lots.filter((lot) => lot.id !== region.lotId)
-  // A choice that is no longer offered (moved there already, or retired) is not kept.
+  // A lot that is no longer offered, such as a retired one, is not kept.
   const target =
     (chosen === 'none' && region.lotId !== null) || targets.some((lot) => lot.id === chosen)
       ? chosen
@@ -486,13 +499,13 @@ function RegionMove({
         ]}
         value={target}
         disabled={disabled}
-        onChange={setChosen}
+        onChange={choice.choose}
       />
       <Button
         size="sm"
         disabled={disabled || !target}
         aria-label={`Move ${region.label}`}
-        onClick={() => void move(region.id, target === 'none' ? null : target)}
+        onClick={() => void choice.send(() => move(region.id, target === 'none' ? null : target))}
       >
         Move
       </Button>
@@ -507,6 +520,7 @@ function RegionMove({
           New lot from this
         </Button>
       )}
+      {choice.dropped && <Small role="status">{regionChanged(region.label)}</Small>}
     </Controls>
   )
 }
@@ -516,14 +530,21 @@ function SameItem({
   region,
   others,
   disabled,
+  placeOf,
   mark,
 }: {
   region: { id: string; label: string; sameItemAs?: string }
   others: { id: string; label: string; file: string }[]
   disabled: boolean
+  placeOf: (observationId: string) => string
   mark: (observationId: string, sameAs: string | null) => Promise<unknown>
 }) {
-  const [chosen, setChosen] = useState('')
+  // Marking joins both regions' groups, so the choice is about both.
+  const choice = useRegionChoice(
+    (other) => `${placeOf(region.id)} ${placeOf(other)}`,
+    (other) => region.sameItemAs === other,
+  )
+  const chosen = choice.value
   if (region.sameItemAs) {
     return (
       <Controls>
@@ -559,16 +580,19 @@ function SameItem({
         }))}
         value={target}
         disabled={disabled}
-        onChange={setChosen}
+        onChange={choice.choose}
       />
       <Button
         size="sm"
         disabled={disabled || !target}
         aria-label={`Mark ${region.label} as the same item`}
-        onClick={() => void mark(region.id, target)}
+        onClick={() => void choice.send(() => mark(region.id, target))}
       >
         Mark
       </Button>
+      {choice.dropped && (
+        <Small role="status">{regionChanged('This region or the other one')}</Small>
+      )}
     </Controls>
   )
 }

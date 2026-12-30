@@ -51,7 +51,7 @@ import {
   type LotChanges,
 } from './existing-part-scope.ts'
 import type { ManualConfig } from './authority.service.ts'
-import type { OrderRequest } from './purchase-order/order-facts.ts'
+import type { AskedRound } from './purchase-order/order-preparation.service.ts'
 import { orderedFrom } from './purchase-order/order-request.ts'
 import { NOTHING_MADE, type Made, type MadeByLot } from './earlier-rounds.service.ts'
 
@@ -216,7 +216,7 @@ export interface StageOptions {
   /** What earlier rounds of each lot made of its changes to an existing Part. */
   madeBefore?: (lotId: string) => MadeByLot
   /** What the batch asks of a purchase order. */
-  order?: OrderRequest
+  order?: Pick<AskedRound, 'request' | 'numbers'>
 }
 
 function changesUnavailable(material: Pick<ManualMaterial, 'partChanges'>, why: string) {

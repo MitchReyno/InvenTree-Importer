@@ -51,6 +51,27 @@ describe('order-preparation.service', () => {
     assert.isEmpty(numbers)
   })
 
+  test('what a lot was said to be bought as is asked for, so taking it back is another ask', async () => {
+    const said = {
+      lot_id: LOT,
+      part_pk: '29',
+      part_subject_id: null,
+      supplier_pk: '72',
+      supplier_draft_id: null,
+      numbers: [],
+      supplier_part_pk: '3001',
+      number: null,
+      no_number: null,
+    }
+    const saying = (fields: Partial<typeof said>) =>
+      asked(undefined, {}, { boughtAs: [{ ...said, ...fields }] })
+    const chosen = await saying({})
+    assert.deepEqual(chosen!.numbers[LOT]!.chosen, { pk: '3001' })
+    assert.isFalse(sameRound(chosen, await asked()))
+    // Said for another Part, so it no longer counts.
+    assert.isTrue(sameRound(await saying({ part_pk: '30' }), await asked()))
+  })
+
   test('two looks are the same until what is asked for changes', async () => {
     const first = await asked()
     assert.isTrue(sameRound(first, await asked()))

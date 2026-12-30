@@ -18,7 +18,7 @@ import { noteWouldChange } from '#/inventory/note-html.ts'
 import { storedText } from '#/inventory/stored-text.ts'
 import { ancestorLotIds } from '#/review/model.ts'
 import { resolvedPartPk, resolvedTarget } from '#/review/resolved-target.ts'
-import type { OrderAsk, OrderRequest, OtherLot, RequestedLot } from './order-facts.ts'
+import type { OrderAsk, OrderInput, OtherLot, RequestedLot } from './order-facts.ts'
 import { refusal } from './order-messages.ts'
 
 type Lot = CaptureSnapshotDto['lots'][number]
@@ -186,12 +186,15 @@ export function otherLots(
     }))
 }
 
-/** The supplier a lot is ordered from, or undefined for a lot that isn't on the order. */
-export function orderedFrom({ ask, lots }: OrderRequest, lotId: string) {
+/** What a lot on the order says of its supplier part, or undefined for one that isn't on it. */
+export function orderedFrom(
+  { request: { ask, lots }, numbers }: Pick<OrderInput, 'request' | 'numbers'>,
+  lotId: string,
+) {
   const onOrder = lots.some((lot) => lot.lotId === lotId && lot.onOrder)
   if (!ask || !onOrder) {
     return undefined
   }
   const supplier = ask.supplierPk === null ? ask.spec.supplier : { pk: ask.supplierPk }
-  return { supplier, label: ask.supplierLabel }
+  return { supplier, label: ask.supplierLabel, chosen: numbers[lotId]?.chosen }
 }

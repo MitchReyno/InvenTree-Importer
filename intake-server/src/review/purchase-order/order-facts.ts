@@ -1,4 +1,4 @@
-import type { CapturePurchaseOrderDto } from '@invimport/contracts'
+import type { BoughtAsDto, CapturePurchaseOrderDto } from '@invimport/contracts'
 import type { RecordPrior } from '#/execution/effects/effects-keys.ts'
 import type {
   CompanyBinding,
@@ -67,6 +67,8 @@ export interface OtherLot {
 export interface LotNumbers {
   confirmed: string[]
   read: string[]
+  /** What the operator said the lot was bought as, while that still counts. */
+  chosen?: BoughtAsDto
 }
 
 export interface ReadOrder {

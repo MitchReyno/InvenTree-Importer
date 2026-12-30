@@ -114,7 +114,7 @@ describe('order-tree', () => {
     )
     assert.deepInclude(orderNodes, [
       'supplier_part',
-      `${PLACEHOLDER} · Mouser`,
+      `${PLACEHOLDER} (Placeholder) · Mouser`,
       'new',
       'A placeholder for the supplier’s own number',
     ])

@@ -13,6 +13,10 @@ const batch = {
     { id: 'l2', label: 'Green LEDs' },
     { id: 'l3', label: 'Old', retired: true },
   ],
+  evidence_observations: [
+    { id: 'o1', status: 'active', lot_id: 'l1', revision: '1' },
+    { id: 'o2', status: 'active', lot_id: 'l1', revision: '1' },
+  ],
 } as unknown as CaptureSnapshotDto
 
 it('moves an observation to another live lot or out of any lot', async () => {
@@ -45,6 +49,35 @@ it('moves an observation to another live lot or out of any lot', async () => {
     observation_id: 'o1',
     lot_id: null,
   })
+})
+
+it('drops the chosen lot once another client marks a region the same item, and says so', async () => {
+  const user = userEvent.setup()
+  const edit = vi.fn().mockResolvedValue(true)
+
+  const move = (shown: CaptureSnapshotDto) => (
+    <ObservationMove
+      batch={shown}
+      observationId="o1"
+      lotId="l1"
+      name="Reel"
+      edit={edit}
+      disabled={false}
+    />
+  )
+
+  const { rerender } = render(move(batch))
+  await searchAndPick(user, 'Move Reel to', 'green', 'Green LEDs')
+  // Marking raises the revision of both regions.
+  const [reel, other] = batch.evidence_observations.map((item) => ({ ...item, revision: '2' }))
+  const observations = [reel, { ...other, same_item_as: 'o1' }]
+  rerender(move({ ...batch, evidence_observations: observations } as CaptureSnapshotDto))
+
+  expect(screen.getByRole('button', { name: 'Move' })).toBeDisabled()
+  expect(screen.getByRole('status')).toHaveTextContent(
+    'Reel changed after you chose. Choose again.',
+  )
+  expect(edit).not.toHaveBeenCalled()
 })
 
 it('a split sends each observation with the new lot chosen for it', () => {

@@ -1,12 +1,13 @@
 import type { PoolClient } from 'pg'
 import type { CaptureSnapshotDto, MatchKeyDto } from '@invimport/contracts'
+import { countingBoughtAs, keptBoughtAs } from '#/capture/bought-as.service.ts'
 import type { PartBinding } from '#/execution/effects/effects-plan.ts'
 import { identityProposals } from '#/processing/match/identity.service.ts'
 import { examineKeys } from '#/processing/match/keys.ts'
 import { decodeIdentity, operatorKeysOf, readMatch } from '#/processing/match/state.service.ts'
 import type { ManualMaterial } from '#/review/model.ts'
 import type { LotNumbers, OrderRequest } from './order-facts.ts'
-import { givenNumbers, lotNumbers } from './order-numbers.ts'
+import { boughtAsBasis, givenNumbers, lotNumbers } from './order-numbers.ts'
 
 /** What was read from a lot. Research's finds are left out: nothing says whose numbers they are. */
 async function readKeys(client: PoolClient, lotId: string): Promise<MatchKeyDto[]> {
@@ -26,7 +27,7 @@ function sharesPart(snapshot: CaptureSnapshotDto, partSubjectId: string) {
   return using.length > 1
 }
 
-/** By lot, the part numbers each lot on the order has for its supplier. */
+/** By lot, its part numbers for the order's supplier, and what it was said to be bought as. */
 export async function orderNumbers(
   client: PoolClient,
   { ask, lots }: OrderRequest,
@@ -38,11 +39,17 @@ export async function orderNumbers(
   if (!ask) {
     return numbers
   }
-  for (const { lotId, partSubjectId } of lots.filter(({ onOrder }) => onOrder)) {
+  const ordered = lots.filter(({ onOrder }) => onOrder)
+  const lotIds = ordered.map(({ lotId }) => lotId)
+  const kept = await keptBoughtAs(client, snapshot.id, lotIds)
+  for (const lot of ordered) {
+    const { lotId, partSubjectId } = lot
     const part = parts.find(({ subjectId }) => subjectId === partSubjectId)
     const given = givenNumbers(part, partChanges.get(lotId)?.companies ?? [])
     const shared = part !== undefined && sharesPart(snapshot, partSubjectId)
-    numbers[lotId] = lotNumbers({ given, shared, read: await readKeys(client, lotId) }, ask)
+    const own = lotNumbers({ given, shared, read: await readKeys(client, lotId) }, ask)
+    const chosen = countingBoughtAs(kept.get(lotId), boughtAsBasis(lot, parts, own, ask))
+    numbers[lotId] = { ...own, ...(chosen ? { chosen } : {}) }
   }
   return numbers
 }

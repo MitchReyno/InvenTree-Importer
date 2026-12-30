@@ -1,5 +1,5 @@
 import { testId } from '@invimport/contracts/testing'
-import { validate } from '@invimport/contracts'
+import { validate, type BoughtAsDto } from '@invimport/contracts'
 import { assert, describe, test } from 'vitest'
 import { existingPartChangeKey } from '#/execution/effects/existing-part-changes.ts'
 import { DRAFTS, draftBindings } from '#test/support/catalogue-plan.ts'
@@ -296,16 +296,30 @@ describe('existing-part-scope', () => {
         .message,
       'supplier part from Mouser with the SKU “SKU-9”',
     )
+    const made = { ...other, number: 'NO-SKU-1A2B3C4D' }
+    assert.include(
+      scope(lots({ companies: [supplier()], found: [made] })).issues[0]!.message,
+      'with the SKU “NO-SKU-1A2B3C4D (Placeholder)”',
+    )
     // On an order from that supplier the lot keeps its number, so which one it is must be said.
     const orderedFrom = { supplier: { pk: '72' }, label: 'Mouser' }
-    const ordered = (company: string) => {
+    const ordered = (company: string, chosen?: BoughtAsDto, found: object = other) => {
       const companies = [supplier('SKU-1', { pk: company })]
-      const [change] = lots({ companies, found: [{ ...other, number: 'SKU-9' }] })
-      return scope([{ ...change!, orderedFrom }])
+      const [change] = lots({ companies, found: [{ ...other, ...found, number: 'SKU-9' }] })
+      return scope([{ ...change!, orderedFrom: { ...orderedFrom, chosen } }])
     }
     assert.deepEqual(ordered('72').codes, [['order_supplier_part_unclear', lot]])
     assert.include(ordered('72').issues[0]!.message, '“SKU-1”, and its Part has “SKU-9”')
     assert.deepEqual(ordered('73').codes, [['company_part_present', lot]])
+    // Once it's said, the number InvenTree can't take is left out, and only then.
+    for (const chosen of [{ pk: '3001' }, { no_number: true as const }]) {
+      assert.deepEqual([ordered('72', chosen).codes, ordered('72', chosen).changes], [[], []])
+      assert.deepEqual(ordered('73', chosen).codes, [['company_part_present', lot]])
+      assert.lengthOf(ordered('72', chosen, { state: 'absent', row: null }).changes, 1)
+    }
+    assert.deepEqual(ordered('72', { number: 'SKU-1' }).codes, [
+      ['order_supplier_part_unclear', lot],
+    ])
     // Only a manufacturer part with a number can be chosen as InvenTree has it.
     const advice = (companies: CompanyChoice[], number: string | null) =>
       scope(lots({ companies, found: [{ ...other, number }] })).issues[0]!.message

@@ -534,3 +534,29 @@ describe('RecordFields by outcome', () => {
     )
   })
 })
+
+it('a number the app made up is shown as a placeholder, and said not to be the supplier’s', () => {
+  const sku = (value: string) => {
+    const field = { name: 'sku', value, origin: { kind: 'operator' } }
+    const supplierPart = { ...record, type: 'supplier_part', asked: [], fields: [field] }
+    return render(
+      <BatchCommandsProvider value={batchCommands({})}>
+        <RecordFields
+          batch={identityBatch()}
+          record={supplierPart as unknown as BatchRecordDto}
+          save={vi.fn()}
+          disabled={false}
+          reportFor={() => vi.fn()}
+        />
+      </BatchCommandsProvider>,
+    )
+  }
+
+  const own = sku('M-144')
+  expect(own.container).toHaveTextContent('M-144')
+  expect(own.container).not.toHaveTextContent('Placeholder')
+  own.unmount()
+  expect(sku('NO-SKU-1A2B3C4D').container).toHaveTextContent(
+    /NO-SKU-1A2B3C4D \(Placeholder\).*the supplier gave no number/,
+  )
+})

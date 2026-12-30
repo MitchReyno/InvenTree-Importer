@@ -90,6 +90,7 @@ import { transaction } from '#/db/database.ts'
 import type { AnsweredFields } from '#/processing/value-notices.ts'
 import { validatePartSpec, PartSpecError } from './part-spec.ts'
 import { populatedValue, validChangedValue } from '#/inventory/parameter-values.ts'
+import { chooseBoughtAs } from './bought-as.service.ts'
 import { applyCatalogueDraftChange, readCatalogueDrafts } from './catalogue-drafts.service.ts'
 import {
   companyPartChoices,
@@ -713,6 +714,16 @@ async function applyLockedCaptureEdit(
         change,
         nextRevision,
       )
+      break
+    case 'choose_bought_as':
+      subject(change.lot_id, 'lot')
+      if (retired.has(change.lot_id)) {
+        fail('lot_retired', 409)
+      }
+      if ('part_subject_id' in change.basis.part) {
+        checkPart(change.basis.part.part_subject_id)
+      }
+      await chooseBoughtAs(c, owner, change, nextRevision)
       break
     case 'confirm_location':
       subject(change.lot_id, 'lot')

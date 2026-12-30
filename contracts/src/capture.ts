@@ -1,5 +1,6 @@
 import { Type, type Static } from '@sinclair/typebox'
 import { CaptureCreationNotice } from './batch-defaults.ts'
+import { ChooseBoughtAsChange } from './bought-as.ts'
 import { CATEGORY_PATH_MAX_CHARACTERS } from './catalogue.ts'
 import { RoundNeed } from './round-ref.ts'
 import { CursorSequence, Digest, Id, IsoTime, PositivePk, Quantity, Revision } from './scalars.ts'
@@ -157,6 +158,7 @@ export const CaptureEdit = object({
     ConfirmFillChange,
     ConfirmCompanyPartChange,
     ConfirmLocationChange,
+    ChooseBoughtAsChange,
     /** Creates a region (no `observation_id`) or adjusts one; either marks it operator-edited. */
     object({
       kind: Type.Literal('observation'),

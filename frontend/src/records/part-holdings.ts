@@ -1,4 +1,8 @@
-import { PARAMETER_VALUE_MAX_CHARACTERS, type ExistingPartHoldingsDto } from '@invimport/contracts'
+import {
+  shownSku,
+  PARAMETER_VALUE_MAX_CHARACTERS,
+  type ExistingPartHoldingsDto,
+} from '@invimport/contracts'
 
 export type HeldParameter = NonNullable<ExistingPartHoldingsDto['parameters']>['rows'][number]
 export type HeldCompanyPart = NonNullable<
@@ -127,4 +131,4 @@ export function heldFrom(
 
 /** `MPN-1 from Yageo`, or the company alone when InvenTree has no number. */
 export const companyPartText = ({ number, company }: HeldCompanyPart) =>
-  number ? `${number} from ${company}` : `one without a number from ${company}`
+  number ? `${shownSku(number)} from ${company}` : `one without a number from ${company}`
