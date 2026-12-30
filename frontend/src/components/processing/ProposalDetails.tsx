@@ -189,7 +189,7 @@ export function ProposalDetails({
   const media: MediaKinds = new Map()
   const fields =
     examineFields(proposal, details.proposal_id, media) ??
-    researchFields(proposal, details.proposal_id, media, details.category_check) ??
+    researchFields(proposal, details.proposal_id, media, details) ??
     []
   const rows = fields.map((field) => typedRow(field, naming))
   const { values } = proposal.relies_on

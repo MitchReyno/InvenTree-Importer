@@ -28,10 +28,19 @@
 2. [`evidence-scope.service.ts`](evidence-scope.service.ts) decides what a session may see and whether it is still there.
 3. [`session-envelope.service.ts`](session-envelope.service.ts) owns the transaction wrappers and refusal results. [`session-messages.service.ts`](session-messages.service.ts) owns retained messages.
 4. [`image-delivery.service.ts`](image-delivery.service.ts) hands images over within a run's budget.
-5. [`vocabulary-tool.service.ts`](vocabulary-tool.service.ts) answers `read_vocabulary` in two transactions, with its [InvenTree lookup](../catalogue-lookup/) between them.
+5. [`vocabulary-tool.service.ts`](vocabulary-tool.service.ts) answers `read_vocabulary` in two transactions, with its [InvenTree lookup](../catalogue-lookup/) between them. [`tags-tool.service.ts`](tags-tool.service.ts) answers `read_tags` the same way.
 6. [`image-stage-tools.service.ts`](image-stage-tools.service.ts) runs the decoder-backed image tools.
 
 Put a helper used by two modules in the lowest layer below both. Reach worker-wide state only through the `context` argument.
+
+## Suggested tags
+
+When a batch's Auto tags is on, Research may suggest up to eight tags for each new Part (`tags` of `research/1`). Nothing applies one: Review offers each beside the Part, and the operator adds it.
+
+- **Only with Auto on.** A session sealed with Auto off has no `read_tags`, no guidance and no `tags` field in `propose`. One sealed with it on is refused both once the operator turns Auto off. Check both the sealed note (`automationRequested`) and the batch's settings now (`autoTagsOn`). A lot whose Research ended before Auto was turned on needs Start fresh.
+- **Existing tags first.** `read_tags` lists up to 100 of InvenTree's tags by name, or those a search finds, through the same lookup and under the same limit as `read_vocabulary`. It saves nothing to the batch.
+- **The server says what is new.** Publishing stores one mark per tag in `processing_proposal.tag_checks`, from the session's own answered tag lookups. The agent's word is never taken.
+- **One tag, one spelling.** InvenTree matches tags in any case and splits lists at commas. The contract refuses a comma, and `suggestedTagsRefusal` refuses one tag in two cases.
 
 ## Questions and deliveries
 

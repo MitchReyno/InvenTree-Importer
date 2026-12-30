@@ -1,10 +1,15 @@
 import { sha256 } from '#/digest.ts'
-import { evidenceNotes } from '#/capture/context-input.ts'
+import { automationRequested, evidenceNotes } from '#/capture/context-input.ts'
 import { syntheticLeadTurn } from './synthetic-lead/synthetic-lead.ts'
 import { decodeMediaInputs } from '#/media/input-manifest.ts'
 import type { SessionDriverContext } from './session-runner.service.ts'
 import type { SessionTurn } from './session-adapters.ts'
-import type { MatchOutcomeDto, ProcessingInputV7Dto } from '@invimport/contracts'
+import {
+  inventreeTagKey,
+  type MatchOutcomeDto,
+  type ProcessingInputV7Dto,
+  type TagLookupDto,
+} from '@invimport/contracts'
 import { stageModeOf } from '#/processing/match/modes.service.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
 
@@ -27,6 +32,8 @@ export interface SyntheticResult {
   brief?: { revision: string; entries: unknown[]; next_page_token: string | null }
   /** fetch_evidence: the exact source to cite once the image was delivered. */
   source?: Record<string, unknown>
+  /** read_tags: the tags InvenTree has. */
+  tags?: TagLookupDto
   /** A refused call's code. */
   error?: string
   /** preview_images: each crop as it would be derived, or why it was refused. */
@@ -200,6 +207,27 @@ function scriptedIdentity(text: string) {
   return { mpn, maker, alias }
 }
 
+const SYNTHETIC_TAG = 'Synthetic'
+
+/** One suggested tag when Auto tags is on, in InvenTree's spelling when it has it. */
+async function suggestedTags(
+  manifest: SessionDriverContext['manifest'],
+  source: object,
+  call: Call,
+) {
+  if (!automationRequested(manifest)) {
+    return {}
+  }
+  const read = await call('read_tags', { search: SYNTHETIC_TAG })
+  if (!read.ok) {
+    return {}
+  }
+  const known = read.tags?.state === 'searched' ? read.tags.names : []
+  const key = inventreeTagKey(SYNTHETIC_TAG)
+  const name = known.find((own) => inventreeTagKey(own) === key) ?? SYNTHETIC_TAG
+  return { tags: [{ name, sources: [source], confidence: 'medium' }] }
+}
+
 /** The mode of the newest `match` item among the items read, which the session acknowledges. */
 function deliveredMode(items: NonNullable<SyntheticResult['items']>) {
   for (const item of [...items].reverse()) {
@@ -315,6 +343,7 @@ async function publishStageOutput(
             sources: [source],
             confidence: 'medium',
           },
+          ...(await suggestedTags(manifest, source, call)),
         }
       : {}
 

@@ -113,6 +113,8 @@ export const processingProposals = pgTable('processing_proposal', {
   reliesOn: jsonb('relies_on').$type<ProcessingRelianceDto>(),
   /** Research's new category only: what its InvenTree searches had established when published. */
   categoryCheck: text('category_check').$type<CategoryCheckDto>(),
+  /** Research's suggested tags only: the same for each, in their order. */
+  tagChecks: text('tag_checks').array().$type<CategoryCheckDto[]>(),
 })
 
 /** Each source a proposal names, as `proposalLinks` gives them. */

@@ -1,6 +1,7 @@
 import {
   CATALOGUE_LINKS_MAX_RESULTS,
   CATALOGUE_LOOKUP_MAX_RESULTS,
+  TAG_LOOKUP_MAX_RESULTS,
   companiesAgree,
   companyWords,
   type CaptureObservationDto,
@@ -15,6 +16,7 @@ import {
   type FoundCompany,
   type FoundLink,
   type FoundRecord,
+  type FoundTag,
   type FoundTemplate,
 } from './lookup-model.ts'
 
@@ -28,8 +30,8 @@ export interface LookupReaders {
   link: (pk: string) => Promise<{ label: string; mapping?: InventoryMappingDto } | 'not_found'>
 }
 
-export interface Found {
-  matches: FoundRecord[]
+export interface Found<Match = FoundRecord> {
+  matches: Match[]
   /** At least how many InvenTree holds; more than `matches` when they are only some. */
   total: number
 }
@@ -60,7 +62,7 @@ const foundTemplate = (template: ListedTemplate): FoundTemplate => ({
  * One page as InvenTree gave it. A page that repeats a record has lost another, so it can't be given
  * as the whole answer. `linkedTemplates` checks its own.
  */
-function unrepeated<Page extends Found>(found: Page): Page {
+function unrepeated<Page extends Found<{ pk: string }>>(found: Page): Page {
   if (new Set(found.matches.map(({ pk }) => pk)).size < found.matches.length) {
     throw new Error('lookup_list_repeats_a_record')
   }
@@ -244,7 +246,22 @@ export function inventreeLookups({ catalogue, match, link }: LookupReaders) {
     }
   }
 
+  /** The tags whose names hold the words, or with none InvenTree's first tags by name. */
+  async function tags(query: string | null): Promise<Found<FoundTag>> {
+    const page = await match.list({
+      kind: 'list_tags',
+      ...(query === null ? {} : { search: query }),
+      limit: TAG_LOOKUP_MAX_RESULTS,
+      offset: 0,
+    })
+    if (page.kind !== 'found' || page.rows.some(({ name }) => tooLong(name))) {
+      throw new Error('tag_list_unavailable')
+    }
+    return unrepeated({ matches: page.rows, total: page.count })
+  }
+
   return {
+    tags,
     search: (kind: CatalogueSearchKindDto, query: string) => searches[kind](query),
     read: (kind: VocabularyKindDto, pk: string) => reads[kind](pk),
     links,

@@ -8,6 +8,7 @@ import {
 } from '@invimport/contracts'
 import { briefPages, sealBrief } from '#/processing/brief/brief-pages.service.ts'
 import { canonicalMedia } from '#/media/encoding.service.ts'
+import { automationIntentNotes } from '#/capture/context-input.ts'
 import { sha256 } from '#/db/authority.ts'
 import { processingSubjectScope } from '#/processing/model.ts'
 import { sealedMatchFor } from '#/processing/match-outcome.ts'
@@ -17,7 +18,7 @@ import {
   stageInputManifest,
 } from '#/processing/session-input.ts'
 import { manualInputFixture } from '#test/support/processing-input.ts'
-import { foreignFieldRefusal, stageOutputRefusal } from './stage-outputs.ts'
+import { foreignFieldRefusal, stageOutputRefusal, suggestedTagsRefusal } from './stage-outputs.ts'
 
 describe('stage output refusal', () => {
   const SYNTHETIC = {
@@ -169,6 +170,40 @@ describe('stage output refusal', () => {
       'validation_failed',
     )
     assert.strictEqual(stageOutputRefusal(research, researchIdentity, identify), null)
+  })
+
+  test('tags are refused unless Auto is on and was when the input was sealed, and one given twice', () => {
+    const plain = researchInput()
+    const [requested] = automationIntentNotes({
+      ...capture,
+      settings_intent: {
+        value: { shared_tags: { manual: [], auto: true } },
+        actor_id: capture.notes[0].actor_id,
+        created_at: '2026-12-01T00:00:00.000Z',
+      },
+    } as unknown as Parameters<typeof automationIntentNotes>[0])
+    const asked = { ...plain, notes: [...plain.notes, requested!] }
+    const tagged = (...names: string[]) =>
+      proposal({
+        schema_version: 'research/1',
+        tags: names.map((name) => ({ name, confidence: 'medium', sources: [note] })),
+      })
+    const issues = (refusal: ReturnType<typeof suggestedTagsRefusal>) =>
+      refusal?.listIssues()?.map((issue) => issue.path)
+
+    assert.isNull(suggestedTagsRefusal(asked, tagged('SMD', 'Timing'), true))
+    assert.deepEqual(issues(suggestedTagsRefusal(asked, tagged('SMD'), false)), ['/proposal/tags'])
+    assert.deepEqual(issues(suggestedTagsRefusal(plain, tagged('SMD'), true)), ['/proposal/tags'])
+    assert.deepEqual(issues(suggestedTagsRefusal(asked, tagged('SMD', 'Reel', 'smd'), true)), [
+      '/proposal/tags/2/name',
+    ])
+    for (const output of [named, researchIdentity]) {
+      assert.isNull(suggestedTagsRefusal(plain, output, false))
+    }
+    // Match's gaps never include tags: an existing Part's are left as they are.
+    const gaps = mode({ stage: 'research', mode: 'gaps', fields: ['datasheet'] })
+    const refused = stageOutputRefusal(asked, tagged('SMD'), gaps)
+    assert.strictEqual(refused?.code, 'validation_failed')
   })
 
   test("another Examine kind's field is named by its path before the schema check", () => {

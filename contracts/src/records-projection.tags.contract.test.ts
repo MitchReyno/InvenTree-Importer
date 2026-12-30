@@ -1,0 +1,247 @@
+import { assert, describe, test } from 'vitest'
+import { AGENT_LOT, EMPTY_CAPTURE } from './testing/index.ts'
+import { DEFAULT_DECISION_SETTINGS } from './agents.ts'
+import {
+  applyRecordChange,
+  projectRecords,
+  validate,
+  type BatchMatchDto,
+  type CaptureSnapshotDto,
+  type InventoryPartSpecDto,
+  type ProcessingSnapshotDto,
+  type RecordProposedValueDto,
+} from './index.ts'
+
+const context = '2d7f9a52-4e1d-4c1a-9f65-1a2b3c4d5e03'
+const id = (n: number) => `2d7f9a52-4e1d-4c1a-9f65-${n.toString(16).padStart(12, '0')}`
+
+const part = id(10)
+const lots = [id(101), id(102)]
+const note = { kind: 'note', note_id: id(800), text_sha256: 'a'.repeat(64) }
+const category = {
+  observation_id: id(901),
+  target_context_id: context,
+  model: 'category',
+  pk: '81',
+}
+const stocked = { observation_id: id(912), target_context_id: context, model: 'part', pk: '144' }
+
+const spec = (tags: string[]) =>
+  ({
+    name: '16 MHz crystal',
+    category,
+    parameters: [],
+    manufacturer: null,
+    supplier: null,
+    tags,
+  }) as unknown as InventoryPartSpecDto
+
+interface Batch {
+  auto?: boolean
+  choice?: object
+}
+
+const observation = (reference: typeof category, label: string, more: object = {}) => ({
+  id: reference.observation_id,
+  target_context_id: context,
+  model: reference.model,
+  pk: reference.pk,
+  label,
+  observed_at: '2026-12-01T00:00:00.000Z',
+  ...more,
+})
+
+function capture({ auto = true, choice = { mode: 'create', spec: spec([]) } }: Batch = {}) {
+  return {
+    ...EMPTY_CAPTURE,
+    id: id(1),
+    revision: '9',
+    target_context_id: context,
+    defaults: { location: { mode: 'unset' } },
+    parts: [{ id: part, label: 'Crystal', revision: '1', choice }],
+    lots: lots.map((lot, index) => ({
+      ...AGENT_LOT,
+      id: lot,
+      label: `Lot ${index + 1}`,
+      revision: '1',
+      contribution_key: id(200 + index),
+      part_subject_id: part,
+      quantity: { mode: 'inherit' },
+      location: { mode: 'inherit' },
+    })),
+    notes: [],
+    observations: [
+      observation(category, 'Crystals', { mapping: { kind: 'category' } }),
+      observation(stocked, 'RES-0144'),
+    ],
+    settings_intent: {
+      value: {
+        supplier: { absent: false, selection: { mode: 'unset' } },
+        order: { reference: { mode: 'auto' }, purchase_date: { mode: 'auto' } },
+        shared_tags: { manual: [], auto },
+      },
+      default_location_draft: null,
+      version: '1',
+      actor_id: id(2),
+      created_at: '2026-12-01T00:00:00.000Z',
+    },
+  } as unknown as CaptureSnapshotDto
+}
+
+const tag = (name: string, more: object = {}) => ({
+  name,
+  sources: [note],
+  confidence: 'medium',
+  ...more,
+})
+
+/** One lot's Research output, with what the server recorded about each tag. */
+function output(n: number, lot: string, values: object, more: object = {}) {
+  const value = {
+    schema_version: 'research/1',
+    subject_id: lot,
+    summary: 'A 16 MHz crystal.',
+    sources: [note],
+    relies_on: { fields: ['research'], sources: [note] },
+    ...values,
+  }
+  validate('StageProposal', value)
+  const proposal = { id: id(n), message_id: id(n + 1), value, currentness: { state: 'current' } }
+  return {
+    id: id(n + 2),
+    subject_id: lot,
+    stage: 'research',
+    state: 'ready',
+    proposals: [{ ...proposal, ...more }],
+    questions: [],
+  }
+}
+
+function records(batch: CaptureSnapshotDto, jobs: object[], match?: BatchMatchDto) {
+  const result = projectRecords({
+    settings: DEFAULT_DECISION_SETTINGS,
+    capture: batch,
+    processing: { batch_id: id(1), jobs } as unknown as ProcessingSnapshotDto,
+    lotGroups: null,
+    stageEffects: true,
+    ...(match ? { match } : {}),
+  })
+  validate('BatchRecords', result)
+  return result.records.find((record) => record.key === `part:${part}`)!
+}
+
+const suggestions = (values: RecordProposedValueDto[] = []) =>
+  values.filter(({ field }) => field === 'tag')
+
+describe('the tags Research suggests for a Part', () => {
+  const crystalOscillator = output(
+    710,
+    lots[0]!,
+    { tags: [tag('Timing'), tag('Through hole', { source_kind: 'label', reason: 'Its leads.' })] },
+    { tag_checks: ['checked', 'name_exists'] },
+  )
+
+  test('each is an edit adding it to the tags the Part has, with what was found of it', () => {
+    const batch = capture({ choice: { mode: 'create', spec: spec(['Bench']) } })
+    const [first, second, ...rest] = suggestions(
+      records(batch, [crystalOscillator]).proposed_values,
+    )
+    assert.isEmpty(rest)
+    assert.deepInclude(first, {
+      value: 'Timing',
+      state: 'suggestion',
+      step: 'research',
+      confidence: 'medium',
+      proposal_id: id(710),
+      tag_check: 'checked',
+    })
+    assert.deepInclude(second, {
+      value: 'Through hole',
+      tag_check: 'name_exists',
+      source_kind: 'label',
+      stated_reason: 'Its leads.',
+    })
+    assert.deepEqual(first!.confirm, {
+      kind: 'record',
+      target: { kind: 'part', part_subject_id: part },
+      operation: { op: 'set_tags', tags: ['Bench', 'Timing'], base: ['Bench'] },
+    })
+
+    // Added, it is no longer suggested, and the next adds to it.
+    const edit = first!.confirm as Extract<typeof first.confirm, { kind: 'record' }>
+    const added = applyRecordChange(batch, edit)
+    const choice = { mode: 'create', spec: added.specs.get(part)! }
+    assert.deepEqual(choice.spec.tags, ['Bench', 'Timing'])
+    const now = suggestions(records(capture({ choice }), [crystalOscillator]).proposed_values)
+    assert.deepEqual(
+      now.map(({ value }) => value),
+      ['Through hole'],
+    )
+  })
+
+  test('a tag the Part has in another case is not suggested, and Confirm all leaves tags out', () => {
+    const batch = capture({ choice: { mode: 'create', spec: spec(['TIMING', 'through HOLE']) } })
+    const described = output(710, lots[0]!, {
+      tags: [tag('Timing')],
+      description: { text: 'Quartz crystal', sources: [note], confidence: 'high' },
+    })
+    assert.isEmpty(suggestions(records(batch, [crystalOscillator]).proposed_values))
+    const { confirm_all: all } = records(capture(), [described])
+    assert.deepNestedInclude(all, {
+      'choice.spec.tags': [],
+      'choice.spec.description': 'Quartz crystal',
+    })
+  })
+
+  test('none is offered with Auto off, from a stale output, or for a Part InvenTree has', () => {
+    assert.isEmpty(
+      suggestions(records(capture({ auto: false }), [crystalOscillator]).proposed_values),
+    )
+    const stale = output(
+      710,
+      lots[0]!,
+      { tags: [tag('Timing')] },
+      { currentness: { state: 'stale', reason: 'source_superseded' } },
+    )
+    assert.isEmpty(suggestions(records(capture(), [stale]).proposed_values))
+    const existing = capture({ choice: { mode: 'set', value: stocked } })
+    assert.isEmpty(suggestions(records(existing, [crystalOscillator]).proposed_values))
+  })
+
+  test('lots of one Part give one list, whichever of them suggested any', () => {
+    const other = output(720, lots[1]!, { tags: [tag('timing'), tag('Oscillator')] })
+    const untagged = output(730, lots[0]!, {})
+    const names = (jobs: object[]) =>
+      suggestions(records(capture(), jobs).proposed_values).map(({ value }) => value)
+    assert.deepEqual(names([crystalOscillator, other]), ['Timing', 'Through hole'])
+    assert.deepEqual(names([untagged, other]), ['timing', 'Oscillator'])
+  })
+
+  test('a Part with no values yet, or as many tags as it can hold, says why none can be added', () => {
+    const blocked = (choice: object) =>
+      suggestions(records(capture({ choice }), [crystalOscillator]).proposed_values).map(
+        ({ confirm, blocked: why }) => [confirm, why?.slice(0, 11)],
+      )
+    const full = Array.from({ length: 32 }, (_, n) => `Tag ${n}`)
+    assert.deepEqual(blocked({ mode: 'create', spec: spec(full) }), [
+      [null, 'A Part hold'],
+      [null, 'A Part hold'],
+    ])
+    const unset = blocked({ mode: 'unset' })
+    assert.lengthOf(unset, 2)
+    assert.isTrue(unset.every(([confirm, why]) => confirm === null && Boolean(why)))
+  })
+
+  test('tags are credited to Research only when it suggested every one', () => {
+    const origin = (tags: string[]) =>
+      records(capture({ choice: { mode: 'create', spec: spec(tags) } }), [
+        crystalOscillator,
+      ]).fields.find(({ name }) => name === 'tags')?.origin
+    assert.deepInclude(origin(['timing', 'Through hole']), {
+      kind: 'step',
+      step: 'research',
+      proposal_id: id(710),
+    })
+    assert.deepEqual(origin(['Timing', 'Bench']), { kind: 'operator' })
+  })
+})

@@ -127,10 +127,15 @@ export function SharedTagsInput({ value, onChange, onPendingChange, disabled = f
           type="checkbox"
           checked={value.auto}
           disabled={disabled}
+          aria-describedby={`${id}-auto-help`}
           onChange={(event) => onChange({ ...value, auto: event.target.checked })}
         />
         Also suggest tags automatically
       </CheckboxLabel>
+      <Small id={`${id}-auto-help`}>
+        Research suggests tags for each new Part, for you to add in Review. A Part whose Research
+        has finished gets suggestions only after Start fresh.
+      </Small>
     </Tags>
   )
 }

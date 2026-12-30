@@ -404,6 +404,81 @@ describe('ProposedValues', () => {
     expect(save).toHaveBeenCalledWith(suggestion.confirm)
   })
 
+  it('offers each suggested tag by itself or all at once, and waits for a saved one to be read', async () => {
+    const user = userEvent.setup()
+    const save = vi.fn(async () => true)
+
+    const tag = (value: string, tag_check: string) => ({
+      field: 'tag',
+      label: 'Tag',
+      value,
+      step: 'research',
+      proposal_id: id(720),
+      state: 'suggestion',
+      tag_check,
+      confirm: {
+        kind: 'record',
+        target: { kind: 'part', part_subject_id: id(11) },
+        operation: { op: 'set_tags', tags: ['Bench', value], base: ['Bench'] },
+      },
+    })
+
+    const tags = [tag('SMD', 'name_exists'), tag('Timing', 'checked')]
+    const record = {
+      ...proposedPart,
+      key: `part:${id(11)}`,
+      state: 'new',
+      decision: null,
+      proposed_values: tags,
+      confirm_all: undefined,
+    } as unknown as BatchRecordDto
+
+    const holding = (held: string[]) =>
+      ({
+        ...batch,
+        parts: [
+          {
+            id: id(11),
+            label: 'Crystal',
+            revision: '1',
+            choice: { mode: 'create', spec: { ...spec, tags: held } },
+          },
+        ],
+      }) as unknown as CaptureSnapshotDto
+
+    const detail = (held: string[]) => (
+      <RecordDetail
+        batch={holding(held)}
+        record={record}
+        save={save}
+        disabled={false}
+        reportFor={reportFor}
+      />
+    )
+
+    const { rerender } = render(detail(['Bench']))
+
+    const smd = screen.getByRole('listitem', { name: 'Tag: SMD' })
+    expect(smd).toHaveTextContent('InvenTree already has this tag.')
+    expect(smd).not.toHaveTextContent('Your value stays')
+    expect(screen.getByRole('listitem', { name: 'Tag: Timing' })).toHaveTextContent('New tag')
+    await user.click(within(smd).getByRole('button', { name: 'Add this tag' }))
+    expect(save).toHaveBeenLastCalledWith(tags[0].confirm)
+
+    await user.click(screen.getByRole('button', { name: 'Add all 2 tags' }))
+    expect(save).toHaveBeenLastCalledWith({
+      ...tags[0].confirm,
+      operation: { op: 'set_tags', tags: ['Bench', 'SMD', 'Timing'], base: ['Bench'] },
+    })
+
+    // The batch has the saved tag before its records are read again.
+    rerender(detail(['Bench', 'SMD']))
+    expect(screen.getByRole('button', { name: 'Add all 2 tags' })).toBeDisabled()
+    for (const button of screen.getAllByRole('button', { name: 'Add this tag' })) {
+      expect(button).toBeDisabled()
+    }
+  })
+
   it('keeps a proposal after a revision conflict and offers to load current values', async () => {
     const save = vi.fn(async () => false)
     const reload = vi.fn(async () => true)

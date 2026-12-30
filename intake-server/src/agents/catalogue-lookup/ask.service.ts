@@ -3,12 +3,11 @@ import type { Pool, PoolClient } from 'pg'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { sleep } from '#/time/clock.ts'
 import type { SessionPrincipal } from '#/agents/tools/capability.service.ts'
-import { categoryCheck } from './category-check.ts'
+import { categoryCheck, tagCheck, type AnsweredSearch } from './category-check.ts'
 import {
   CATALOGUE_LOOKUP_WAIT_MS,
   CATALOGUE_LOOKUPS_PER_ATTEMPT,
-  type CatalogueLookupRequest,
-  type FoundCategory,
+  type LookupRequest,
 } from './lookup-model.ts'
 import {
   countLookups,
@@ -28,7 +27,7 @@ export async function requestLookup(
   client: PoolClient,
   config: ProcessingConfig,
   principal: Pick<SessionPrincipal, 'attemptId' | 'batchId'>,
-  request: CatalogueLookupRequest,
+  request: LookupRequest,
 ) {
   const { count, now } = await countLookups(client, principal.attemptId)
   if (count >= CATALOGUE_LOOKUPS_PER_ATTEMPT) {
@@ -71,15 +70,30 @@ export async function settledLookup(pool: Pool, id: string): Promise<SettledLook
   }
 }
 
+type SearchRow = Awaited<ReturnType<typeof selectAnsweredSearches>>[number]
+
+const answered = ({ query, matches, total }: SearchRow) => ({
+  query,
+  // Links alone have no name, and none is searched for by words.
+  matches: matches as AnsweredSearch['matches'],
+  total: total!,
+})
+
 /** What the attempt's answered searches say about a category it proposes as new. */
 export async function checkNewCategory(client: PoolClient, attemptId: string, name: string) {
   const searches = await selectAnsweredSearches(client, attemptId, 'category')
-  return categoryCheck(
-    name,
-    searches.map(({ query, matches, total }) => ({
-      query: query!,
-      matches: matches as FoundCategory[],
-      total: total!,
-    })),
-  )
+  return categoryCheck(name, searches.map(answered))
+}
+
+/** What they say about each tag it suggests, in their order; null when it suggests none. */
+export async function checkTags(
+  client: PoolClient,
+  attemptId: string,
+  tags: readonly { name: string }[] | undefined,
+) {
+  if (!tags) {
+    return null
+  }
+  const searches = (await selectAnsweredSearches(client, attemptId, 'tag')).map(answered)
+  return tags.map(({ name }) => tagCheck(name, searches))
 }

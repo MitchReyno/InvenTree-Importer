@@ -28,7 +28,9 @@ import { READ_LEVEL_HEADER } from '@invimport/contracts'
  * level 19 added that a candidate Part takes no company parts to the Match read;
  * level 20 added which round made a new record to the records read;
  * level 21 added which new supplier a record is to the records read;
- * level 22 added the purchase order settings to the Capture read, and the order to the preparation read.
+ * level 22 added the purchase order settings to the Capture read, and the order to the preparation read;
+ * level 25 added what was established about each suggested tag to the Processing read and the session
+ * history.
  * Each name is unique to its field across every response, and the field is optional.
  */
 const FIELD_LEVEL: Readonly<Record<string, number>> = {
@@ -74,6 +76,7 @@ const FIELD_LEVEL: Readonly<Record<string, number>> = {
   purchase_order: 22,
   order_plan: 22,
   existing_order: 22,
+  tag_checks: 25,
   // TODO(#1336): a record's `identity`, `waits_on` and `blocks` have no level.
 }
 
@@ -102,6 +105,9 @@ const VALUE_LEVEL: Readonly<Record<string, Readonly<Record<string, number>>>> = 
   },
 }
 
+/** `tags` of a Research output, a name older fields have too, and the values Records makes of them. */
+const SUGGESTED_TAGS_LEVEL = 25
+
 /**
  * The read level that added each later value of a field an item can't go without. An older build
  * refuses the whole list for one, so the item is taken out of it. Never a step of a round, or what
@@ -112,6 +118,8 @@ const ITEM_LEVEL: Readonly<Record<string, Readonly<Record<string, number>>>> = {
   group: { problem: 10 },
   // A Research brief's `values` entry.
   kind: { values: 18 },
+  // A record's proposed value.
+  field: { tag: SUGGESTED_TAGS_LEVEL },
 }
 
 /**
@@ -143,6 +151,7 @@ const VOCABULARY_PATH_LEVEL = 17
 
 const LATEST = Math.max(
   RELIED_VALUES_LEVEL,
+  SUGGESTED_TAGS_LEVEL,
   VOCABULARY_PATH_LEVEL,
   ...Object.values(FIELD_LEVEL),
   ...Object.values(BASE_LEVEL),
@@ -161,6 +170,9 @@ function levelOf(holder: object, key: string, value: unknown) {
   }
   if (key === 'values' && 'fields' in holder && 'sources' in holder) {
     return RELIED_VALUES_LEVEL
+  }
+  if (key === 'tags' && 'schema_version' in holder && holder.schema_version === 'research/1') {
+    return SUGGESTED_TAGS_LEVEL
   }
   if ('observed_at' in holder && Object.hasOwn(OBSERVATION_LEVEL, key)) {
     return OBSERVATION_LEVEL[key]
@@ -233,6 +245,8 @@ function within<T>(value: T, level: number): T {
   return Object.fromEntries(
     Object.entries(value)
       .filter(([key, item]) => levelOf(value, key, item) <= level)
-      .map(([key, item]) => [key, within(item, level)]),
+      .map(([key, item]) => [key, within(item, level)] as const)
+      // A record that has proposed values has at least one.
+      .filter(([key, item]) => key !== 'proposed_values' || (item as unknown[]).length > 0),
   ) as T
 }

@@ -32,18 +32,23 @@ import { vocabularyPage } from './stage-reads.service.ts'
 const isSearchKind = (kind: string | undefined): kind is CatalogueSearchKindDto =>
   (CATALOGUE_SEARCH_KINDS as readonly (string | undefined)[]).includes(kind)
 
-/** The search to make of InvenTree, or null when the call asks for none. */
-function inventreeSearch({ kind, search, page_token }: SessionReadVocabularyArgsDto) {
-  if (!isSearchKind(kind) || search === undefined || page_token !== undefined) {
-    return null
-  }
+/** The words of a search of InvenTree, refused when they aren't plain text. */
+export function searchWords(search: string) {
   const query = search.trim()
   if (!query || /\p{Cc}/u.test(query) || !storableText(query)) {
     throw new ToolRefusal('validation_failed', 'Search by plain text.', [
       { path: '/search', rule: 'schema', reason: 'Give words, without line breaks or tabs.' },
     ])
   }
-  return { model: kind, query }
+  return query
+}
+
+/** The search to make of InvenTree, or null when the call asks for none. */
+function inventreeSearch({ kind, search, page_token }: SessionReadVocabularyArgsDto) {
+  if (!isSearchKind(kind) || search === undefined || page_token !== undefined) {
+    return null
+  }
+  return { model: kind, query: searchWords(search) }
 }
 
 /** The one record the call asks for by ID, or null when it asks for none. */
@@ -227,7 +232,9 @@ function agrees(match: FoundRecord, { label, path, mapping }: BriefVocabularyEnt
  */
 const unconfirmed = (lookup: SettledLookup, entry: BriefVocabularyEntryDto) =>
   lookup.state === 'answered' &&
-  !lookup.matches?.some((match) => match.pk === entry.reference.pk && agrees(match, entry))
+  !(lookup.matches as FoundRecord[] | null)?.some(
+    (match) => match.pk === entry.reference.pk && agrees(match, entry),
+  )
 
 /** What InvenTree answered a search or listing with, each match with its reference when the batch holds it. */
 function searched(

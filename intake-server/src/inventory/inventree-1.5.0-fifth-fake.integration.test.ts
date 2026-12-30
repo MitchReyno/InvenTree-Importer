@@ -665,6 +665,19 @@ describe('inventree-1.5.0-fifth-fake', () => {
     assert.deepEqual([...(patched.tags as string[])].sort(), byName)
   })
 
+  test('the tag list holds every record’s tags by name, or those a search finds', async () => {
+    await fake.holdTag('Listed one')
+    await fake.holdTag('LISTED two')
+    const list = async (query: string) => {
+      const reply = await send('GET', `/api/tag/?${query}ordering=name&limit=1&offset=0`)
+      const { count, results } = reply.body as { count: number; results: Json[] }
+      return [count, results.map((row) => row.name)]
+    }
+    assert.deepEqual(await list('search=listed&'), [2, ['Listed one']])
+    assert.deepEqual(await list('search=two+LISTED&'), [1, ['LISTED two']])
+    assert.isAtLeast((await list(''))[0] as number, 2)
+  })
+
   test('a stock or Part tag keeps the spelling another record holds', async () => {
     await fake.holdTag('held-Spelling')
     const item = await createItem()
@@ -2051,12 +2064,18 @@ describe('inventree-1.5.0-fifth-fake', () => {
       await send('POST', '/api/order/po-line/', { ...line, ...flags }),
       await send('POST', '/api/order/po-line/', { ...line, ...flags }),
     ]
+    await fake.holdTag('Miscounted a')
+    await fake.holdTag('Miscounted b')
+    const tag = await send('GET', '/api/tag/?search=Miscounted&ordering=name&limit=1')
     /** Each list's first PK, or both where the later one is listed first. */
     const cases: Record<string, number | [number, number]> = {
       '/api/order/po/?supplier=4506&search=Miscounted': [Math.max(...orders), Math.min(...orders)],
       [`/api/order/po-line/?order=${orders[0]}`]: Number((firstLine.body as Json).pk),
       '/api/stock/location/?ordering=name&search=Miscounted': Number((placed.body as Json).pk),
       '/api/company/?is_supplier=true&ordering=name&search=Miscounted': 4506,
+      '/api/tag/?ordering=name&search=Miscounted': Number(
+        ((tag.body as Json).results as Json[])[0]!.pk,
+      ),
       '/api/part/?ordering=name&search=Miscounted': 4510,
       '/api/part/category/?parent=4501&ordering=name': 4502,
       '/api/part/category/parameters/?category=4501': 4504,
@@ -2916,6 +2935,7 @@ describe('inventree-1.5.0-fifth-fake', () => {
       json('PATCH', '/api/parameter/1/'),
       get(`/api/company/?name=x&is_manufacturer=true&ordering=name&${page}`, ['is_manufacturer']),
       get(`/api/company/?search=x&ordering=name&${page}`),
+      get(`/api/tag/?search=x&ordering=name&${page}`, ['search']),
       get(`/api/company/?is_supplier=true&ordering=name&search=x&${page}`, [
         'search',
         'is_supplier',
@@ -3142,6 +3162,8 @@ describe('inventree-1.5.0-fifth-fake', () => {
       { kind: 'search_parameter_templates', search: 'x', ...page },
       { kind: 'list_companies', name: 'x', ...page },
       { kind: 'list_companies', search: 'x', ...page },
+      { kind: 'list_tags', ...page },
+      { kind: 'list_tags', search: 'x', ...page },
       { kind: 'list_selection_entries', selection_list: '7', value: 'x', ...page },
       { kind: 'search_template_values', template: '4402', search: 'x', ...page },
       { kind: 'list_parts_by_value', template: '4402', value: 'x', ...page },

@@ -3,9 +3,11 @@ import {
   type ProcessingMediaSourceDto,
   type ProcessingInputV7Dto,
   type StageModeDto,
+  type TagLookupDto,
 } from '@invimport/contracts'
 import { testId } from '@invimport/contracts/testing'
 import { assert, describe, expect, test } from 'vitest'
+import { automationIntentNotes } from '#/capture/context-input.ts'
 import { sha256 } from '#/digest.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { lotInput } from '#test/support/fake-lot-work.ts'
@@ -172,6 +174,34 @@ describe('synthetic-turn', () => {
   })
 
   describe('Research', () => {
+    test('suggests one tag when the batch asked for some, as InvenTree spells it', async () => {
+      const input = manifest()
+      const [requested] = automationIntentNotes({
+        id: input.batch_id,
+        settings_intent: {
+          value: { shared_tags: { manual: [], auto: true } },
+          actor_id: LOT,
+          created_at: '2026-12-01T00:00:00.000Z',
+        },
+      } as unknown as Parameters<typeof automationIntentNotes>[0])
+      const asked = { ...input, notes: [...input.notes, requested!] } as typeof input
+      const suggested = async (tags: SyntheticResult, given = asked) => {
+        const { call, proposal } = tools({ read_tags: () => tags })
+        await turn(given, call)
+        return (proposal().tags as { name: string }[] | undefined)?.map(({ name }) => name)
+      }
+      const known: TagLookupDto = {
+        state: 'searched',
+        names: ['Not synthetic', 'SYNTHETIC'],
+        total: 2,
+      }
+      assert.deepEqual(await suggested({ ok: true, tags: known }), ['SYNTHETIC'])
+      const unread = { state: 'not_searched', reason: 'unavailable' } as const
+      assert.deepEqual(await suggested({ ok: true, tags: unread }), ['Synthetic'])
+      assert.isUndefined(await suggested({ ok: false, error: 'tool_not_allowed' }))
+      assert.isUndefined(await suggested({ ok: true, tags: known }, input))
+    })
+
     test('rests on the note, the photo it was shown, its identity and what it was told', async () => {
       const { call, proposal } = tools({}, [chat(1)])
       const input = manifest({ note: 'Reel of 100n capacitors', photo: true })

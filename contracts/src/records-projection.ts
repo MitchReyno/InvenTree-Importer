@@ -337,7 +337,6 @@ function originsFor(
 
   return {
     category: () => first((origins) => origins.category()),
-    tags: () => first((origins) => origins.tags()),
     description: () => first((origins) => origins.description()),
     parameter: (templatePk: string, value: string) =>
       first((origins) => origins.parameter(templatePk, value)),
@@ -363,7 +362,6 @@ function originsFromOne(
   if (!latest) {
     return {
       category: none,
-      tags: none,
       description: none,
       parameter: none,
       manufacturer: none,
@@ -380,7 +378,6 @@ function originsFromOne(
   type Choice = Said & { choice: string; reference?: { pk: string } }
   type Alternative = Said & { value: string }
   const value = latest.proposal.value as Record<string, unknown> & {
-    tags?: string[]
     catalogue?: {
       category: Choice | null
       parameters: (Said & {
@@ -447,10 +444,6 @@ function originsFromOne(
   const existingPk = (item: { choice: string; reference?: { pk: string } } | null | undefined) =>
     item?.choice === 'existing' ? item.reference?.pk : undefined
 
-  const sameTags =
-    value.tags !== undefined &&
-    value.tags.length === spec.tags.length &&
-    spec.tags.every((tag) => value.tags!.includes(tag))
   return {
     category: () =>
       when(
@@ -458,7 +451,6 @@ function originsFromOne(
         catalogue?.category,
         existingPk(catalogue?.category),
       ),
-    tags: () => when(spec.tags.length > 0 && sameTags),
     description: () =>
       when(
         spec.description !== undefined && catalogue?.description?.text === spec.description,
@@ -568,8 +560,9 @@ function confirmedOrigins(
 
   return {
     ...origins,
-    // Only a stage's proposal can make the name anyone's but the operator's.
+    // Only a stage's proposal can make the name or tags anyone's but the operator's.
     name: () => confirmedOrigin(OPERATOR, of('name')),
+    tags: () => confirmedOrigin(OPERATOR, of('tag')),
     description: () => confirmedOrigin(origins.description(), of('description')),
     category: () => confirmedOrigin(origins.category(), of('category')),
     parameter: (templatePk: string, value: string) =>
@@ -1369,7 +1362,7 @@ export function projectRecords({
       // Who gave each value is read from the spec that holds them, the agent's too.
       const { confirmed = [] } =
         spec === own ? proposed : proposedFor({ ...part, choice: { ...part.choice, spec } })
-      // A lot's proposal can set its Part's values (suggested tags), so those count too.
+      // A lot's proposal can give its Part's values, so those count too.
       const origin = confirmedOrigins(
         originsFor(
           spec,

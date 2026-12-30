@@ -644,6 +644,30 @@ export const SessionReadVocabularyArgs = object({
   category: Type.Optional(PositivePk),
 })
 
+/** The most tags one `read_tags` call returns; InvenTree is asked for no more. */
+export const TAG_LOOKUP_MAX_RESULTS = 100
+
+/** `read_tags`: the tags InvenTree has whose names hold the search, or every tag with none. */
+export const SessionReadTagsArgs = object({
+  search: Type.Optional(Type.String({ minLength: 1, maxLength: VOCABULARY_SEARCH_MAX_CHARACTERS })),
+})
+
+/** The tags InvenTree has, by name, or why it wasn't searched. */
+export const TagLookup = Type.Union([
+  object({
+    state: Type.Literal('searched'),
+    names: Type.Array(Type.String({ minLength: 1, maxLength: 256 }), {
+      maxItems: TAG_LOOKUP_MAX_RESULTS,
+    }),
+    /** How many match in InvenTree; more than `names` holds means the list is partial. */
+    total: Type.Integer({ minimum: 0 }),
+  }),
+  object({
+    state: Type.Literal('not_searched'),
+    reason: Type.Union([Type.Literal('unavailable'), Type.Literal('limit_reached')]),
+  }),
+])
+
 export const briefSchemas = {
   SessionBrief,
   SealedBrief,
@@ -654,6 +678,8 @@ export const briefSchemas = {
   SessionReadGuideArgs,
   SessionReadVocabularyArgs,
   CatalogueLookup,
+  SessionReadTagsArgs,
+  TagLookup,
 }
 
 export type BriefStageDto = Static<typeof BriefStage>
@@ -670,6 +696,8 @@ export type SessionReadLotArgsDto = Static<typeof SessionReadLotArgs>
 export type SessionReadGuideArgsDto = Static<typeof SessionReadGuideArgs>
 export type SessionReadVocabularyArgsDto = Static<typeof SessionReadVocabularyArgs>
 export type BriefVocabularyEntryDto = Static<typeof BriefVocabularyEntry>
+export type SessionReadTagsArgsDto = Static<typeof SessionReadTagsArgs>
+export type TagLookupDto = Static<typeof TagLookup>
 export type CatalogueLookupDto = Static<typeof CatalogueLookup>
 export type CatalogueSearchKindDto = (typeof CATALOGUE_SEARCH_KINDS)[number]
 export type VocabularyKindDto = Static<typeof VocabularyKind>

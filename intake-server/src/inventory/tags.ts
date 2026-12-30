@@ -1,3 +1,5 @@
+import { inventreeTagKey } from '@invimport/contracts'
+
 const MAX_TAG_NAME_LENGTH = 100
 const MAX_APPROVED_TAGS = 32
 
@@ -11,12 +13,6 @@ function validTagName(name: string) {
   const fits = [...name].length <= MAX_TAG_NAME_LENGTH
   return Boolean(name.trim()) && fits && !/[\x00-\x1f\x7f]/.test(name)
 }
-
-/**
- * One key for the names InvenTree takes as one tag. It matches a name in any case, comparing in
- * upper case, so the micro sign matches Greek mu, and answers with the spelling it already had.
- */
-const tagKey = (name: string) => name.toUpperCase().toLowerCase()
 
 export function approvedTagNamesValid(names: readonly string[]) {
   const keys = new Set<string>()
@@ -35,7 +31,7 @@ export function approvedTagNamesValid(names: readonly string[]) {
 
 /** Whether an item holds exactly these tags, in any order and case. */
 export function tagSetsMatch(planned: readonly string[], observed: readonly string[]) {
-  const keys = (tags: readonly string[]) => new Set(tags.map(tagKey))
+  const keys = (tags: readonly string[]) => new Set(tags.map(inventreeTagKey))
 
   const expected = keys(planned)
   const held = keys(observed)
@@ -55,6 +51,6 @@ export function approvedTagsPresent(
   if (!observedNamesValid) {
     return false
   }
-  const held = new Set(observed.map(tagKey))
-  return requested.every((name) => held.has(tagKey(name)))
+  const held = new Set(observed.map(inventreeTagKey))
+  return requested.every((name) => held.has(inventreeTagKey(name)))
 }

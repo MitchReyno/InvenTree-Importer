@@ -27,7 +27,7 @@ describe('researchFields', () => {
 
   it('notes a new category InvenTree wasn’t checked for, or already has', () => {
     const note = (check?: 'checked' | 'name_exists' | 'unchecked') => {
-      const fields = researchFields(researchedPart, 'p', photos, check)!
+      const fields = researchFields(researchedPart, 'p', photos, { category_check: check })!
       expect(fields.filter((field) => 'note' in field).every(({ key }) => key === 'category')).toBe(
         true,
       )
@@ -39,6 +39,26 @@ describe('researchFields', () => {
     expect(note('name_exists')).toMatch(/already has/)
     expect(note('checked')).toBeUndefined()
     expect(note()).toBeUndefined()
+  })
+
+  it('lists each suggested tag, with what InvenTree’s tags showed of it', () => {
+    const sources = researchedPart.sources.slice(0, 1)
+
+    const tag = (name: string) => ({ name, sources, confidence: 'medium' as const })
+
+    const tagged = {
+      ...researchedPart,
+      tags: [tag('SMD'), { ...tag('Audio'), reason: 'Its use.' }],
+    }
+
+    const shown = (checks: Parameters<typeof researchFields>[3]) =>
+      researchFields(tagged, 'p', photos, checks)!.filter(({ label }) => label === 'Suggested tag')
+
+    expect(shown({ tag_checks: ['name_exists', 'checked'] })).toMatchObject([
+      { value: 'SMD', confidence: 'medium', note: expect.stringMatching(/already has/) },
+      { value: 'Audio', why: 'Its use.', note: expect.stringMatching(/New tag/) },
+    ])
+    expect(shown({}).every((field) => !('note' in field))).toBe(true)
   })
 
   it('keeps why a value was chosen and the other value its sources gave', () => {

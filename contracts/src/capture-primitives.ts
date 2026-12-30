@@ -42,3 +42,16 @@ export const captureTags = Type.Array(
 export function tagKey(value: string) {
   return /^[\x20-\x7e]+$/.test(value) ? value.toLowerCase() : value
 }
+
+/**
+ * One key for the names InvenTree takes as one tag. It matches a name in any case, comparing in
+ * upper case, so the micro sign matches Greek mu, and answers with the spelling it already had.
+ */
+export const inventreeTagKey = (name: string) => name.toUpperCase().toLowerCase()
+
+/** The first tag that an earlier one already names, as InvenTree compares them, by its place. */
+export function repeatedTag(names: readonly string[]) {
+  const keys = names.map(inventreeTagKey)
+  const at = keys.findIndex((key, index) => keys.indexOf(key) < index)
+  return at < 0 ? undefined : at
+}

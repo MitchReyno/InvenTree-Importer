@@ -5,8 +5,10 @@ import {
   calendarDate,
   captureTags,
   inheritable,
+  inventreeTagKey,
   label,
   object,
+  repeatedTag,
   selection,
   tagKey,
 } from './capture-primitives.ts'
@@ -73,5 +75,14 @@ describe('capture-primitives', () => {
     assert.strictEqual(tagKey('SMD Reel'), tagKey('smd reel'))
     assert.notStrictEqual(tagKey('Élan'), tagKey('élan'))
     assert.strictEqual(tagKey('ÉLAN'), 'ÉLAN')
+  })
+
+  test('InvenTree takes a tag as one in any case, comparing in upper case', () => {
+    assert.strictEqual(inventreeTagKey('ÉLAN'), inventreeTagKey('élan'))
+    assert.strictEqual(inventreeTagKey('10\u00b5F'), inventreeTagKey('10\u03bcF'))
+    assert.notStrictEqual(inventreeTagKey('reel'), inventreeTagKey('reels'))
+    assert.isUndefined(repeatedTag([]))
+    assert.isUndefined(repeatedTag(['Reel', 'SMD']))
+    assert.strictEqual(repeatedTag(['Reel', 'SMD', 'smd', 'REEL']), 2)
   })
 })
