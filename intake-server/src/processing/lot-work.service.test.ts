@@ -2,12 +2,7 @@ import { testId } from '@invimport/contracts/testing'
 import { assert, describe, expect, test } from 'vitest'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { attempt, BATCH, GROUP, LOTS } from '#test/support/fake-lot-group.ts'
-import {
-  EXAMINED,
-  fakeLotWork,
-  SEALED,
-  type FakeLotWorkOptions,
-} from '#test/support/fake-lot-work.ts'
+import { fakeLotWork, SEALED, type FakeLotWorkOptions } from '#test/support/fake-lot-work.ts'
 import { lotGroupOf } from './lot-groups.service.ts'
 import { UNBOUND } from '#test/support/match-results.ts'
 import {
@@ -209,34 +204,6 @@ describe('lot-work.service', () => {
         step_instructions: 'Prefer the datasheet.',
       })
       assert.deepEqual(told(), [], 'the failed session is told nothing')
-    })
-
-    test('a lot finished with a stale proposal that left its identity waits once more', async () => {
-      const dropped = testId('7', 8)
-      for (const [stale, states] of [
-        [[dropped], ['unclaimed', 'unclaimed', 'unclaimed']],
-        [[], ['ready', 'unclaimed', 'unclaimed']],
-      ] as const) {
-        const lots = await world({
-          pins: [EXAMINED, dropped],
-          routes: [
-            // `selectFailingProposals`
-            {
-              match: /\$1::uuid.*\$2::uuid\[\]/s,
-              reply: ([, ids]) =>
-                stale
-                  .filter((id) => (ids as string[]).includes(id))
-                  .map((id) => ({ root: id, id })),
-            },
-          ],
-        })
-        lots.fail()
-        lots.finished.add(FIRST.lot)
-
-        await settleFailedGroup(lots.client, lots.config, GROUP.attempt)
-
-        assert.deepEqual(lots.states(), [...states])
-      }
     })
 
     test('a lot waits again in the mode it had applied, not the one it was sealed with', async () => {

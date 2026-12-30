@@ -1,6 +1,6 @@
 import { clock, sleep } from '#/time/clock.ts'
 import { NativeSessionError } from '#/agents/failures/failure-model.ts'
-import { claimPinnedIdentity } from '#/processing/stable-identity.service.ts'
+import { repairLotIdentity } from '#/processing/stable-identity.service.ts'
 import { claimGate } from '../claim-gate.service.ts'
 import { owedModes } from '#/processing/match/modes.service.ts'
 import { supersedeJobAttempts } from '#/processing/jobs/job-queue.service.ts'
@@ -141,9 +141,9 @@ export async function claimTurn(deps: TurnClaimDeps, attemptId: string) {
     if (row.state !== 'queued') {
       throw new Error('session_not_queued')
     }
-    // A lot group checks each of its lots: one that can't go on leaves the group, one Match
-    // holds waits, and the session runs while any lot can.
-    const groupLots = group ? await claimGroupLots(client, group, row.turnCount) : undefined
+    // A lot group checks each of its lots: a retired one leaves the group, one that
+    // can't run waits, and the session runs while any lot can.
+    const groupLots = group ? await claimGroupLots(client, group) : undefined
     if (groupLots?.state === 'cancelled') {
       await setSessionState(client, attemptId, row.jobId, 'cancelled', ['queued'])
       await publish(client, row.batchId, 'processing_changed')
@@ -155,18 +155,17 @@ export async function claimTurn(deps: TurnClaimDeps, attemptId: string) {
       }
       return 'waiting' as const
     }
-    // The claim's prerequisites (`claimGate`): a retired lot's session, or a first turn whose
-    // identity broke, is settled for good; Match or a broken identity waits.
+    // The claim's prerequisites (`claimGate`): a retired lot's session is settled for good;
+    // one Match or its identity holds waits.
     const gate = await claimGate(
       client,
       {
         manifest,
         grouped: group !== undefined,
-        turnCount: row.turnCount,
         attemptId,
         jobId: row.jobId,
       },
-      claimPinnedIdentity,
+      { repair: repairLotIdentity },
     )
     if (gate.kind === 'cancel') {
       await supersedeJobAttempts(client, row.jobId)
@@ -216,9 +215,7 @@ export async function claimTurn(deps: TurnClaimDeps, attemptId: string) {
     const claimedTurn = claimedRows[0].turnCount
     await recordSlotTurn(client, attemptId, claimedTurn)
     const capability = await issueSessionCapability(client, attemptId)
-    const runnableLineages = new Set(
-      group ? await deliveryLineages(client, group, row.turnCount > 0n) : [],
-    )
+    const runnableLineages = new Set(group ? await deliveryLineages(client, group) : [])
     const lots = group ? await memberWork(client, attemptId) : undefined
     const openingLots =
       lots && claimedRows[0].providerSessionId === null

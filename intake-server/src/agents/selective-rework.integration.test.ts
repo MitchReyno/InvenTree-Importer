@@ -1,5 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, test, describe } from 'vitest'
+import type { RevisionChangeDto } from '@invimport/contracts'
 import { formedBatch, photoWithNote, settleClear } from '#test/support/lot-pipeline.ts'
 import { transaction } from '#/db/database.ts'
 import { triggerExamine } from '#/processing/examine-trigger.service.ts'
@@ -182,7 +183,7 @@ describe('selective-rework', () => {
     assert.ok((await inbox(formed, formed.leadJob)).some((item) => item.kind === 'revision'))
   })
 
-  test('Photo added mid-run: Research starts again from the revised identity, with the new evidence', async (t) => {
+  test('Photo added mid-run: Research goes on in its session under the revised identity, with the new evidence', async (t) => {
     const formed = await formedBatch(t)
     const led = await formed.lot('led 0603 red')
     const research = (await formed.successors(led.id)).find((row) => row.stage === 'research')!
@@ -196,13 +197,11 @@ describe('selective-rework', () => {
       queueSessionResume(client, formed.leadJob),
     )
     await run(formed, formed.leadAttempt)
-    // The revised identity asks Match again, which queues Research once it settles.
+    // The revised identity asks Match again, whose item tells Research how to go on.
     await settleClear(formed.fixture)
 
     const after = (await formed.successors(led.id)).find((row) => row.stage === 'research')!
-    assert.notStrictEqual(after.attempt_id, research.attempt_id)
-    assert.strictEqual(after.attempt_state, 'queued')
-    // Its lineage carries what the first session was told, for the new one to read.
+    assert.strictEqual(after.attempt_id, research.attempt_id)
     const items = await inbox(formed, research.job_id)
     assert.ok(
       items.some(
@@ -211,7 +210,25 @@ describe('selective-rework', () => {
           (item.payload as { version_id?: string }).version_id === back.version,
       ),
     )
-    assert.ok(items.some((item) => item.kind === 'revision'))
+    const published = (await processing(formed)).find((job) => job.id === research.job_id)!
+      .proposals[0]
+    const decided = items.flatMap((item) => {
+      const changes = (item.payload as { changes?: RevisionChangeDto[] }).changes ?? []
+      return changes.some((change) => change.kind === 'match') ? [changes] : []
+    })
+    assert.lengthOf(decided, 1)
+    assert.deepEqual(
+      decided[0].filter((change) => change.kind === 'proposal'),
+      [
+        {
+          kind: 'proposal',
+          proposal_id: published.id,
+          proposal_kind: 'research/1',
+          state: 'stale',
+          reason: 'lot_regrouped',
+        },
+      ],
+    )
   })
 
   test('an operator move makes results relying on the moved-into lot’s identity stale and tells the lead', async (t) => {

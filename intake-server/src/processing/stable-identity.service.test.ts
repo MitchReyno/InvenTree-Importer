@@ -19,12 +19,12 @@ import { coveredOf, decisionModes, outcomeRecord } from './match/outcome.ts'
 import { keysDigest } from './match/state.service.ts'
 import {
   builtOn,
-  claimPinnedIdentity,
   currentLotFacts,
   lotRetired,
   onLeadIdentity,
   proposalKinds,
   reliedObservationSet,
+  repairLotIdentity,
   supersedeEarlierFacts,
 } from './stable-identity.service.ts'
 
@@ -199,7 +199,7 @@ async function world({ started = true, corrected = false } = {}) {
       },
       // `selectProposalKinds`, `selectProposalAttemptId` and `selectAttemptStage`
       {
-        match: "'schema_version' AS kind",
+        match: /'schema_version' AS kind.*id = ?ANY/is,
         reply: ([ids]) =>
           (ids as string[]).map((id) => ({
             id,
@@ -251,6 +251,7 @@ async function world({ started = true, corrected = false } = {}) {
             lineage: state.owners[id],
             revision: '2',
             retired: state.retired,
+            batch_id: BATCH,
           })),
       },
       // `selectLotRetirement`
@@ -322,7 +323,7 @@ async function world({ started = true, corrected = false } = {}) {
 
 describe('stable-identity.service', () => {
   describe('an identity on the lot’s observations now', () => {
-    test('is searched, and stops the work on the one before, telling its session once', async () => {
+    test('is searched, and stales the work on the one before, whose session keeps the lot and is told once', async () => {
       const { members, publish, searches, stale, toldOf } = await world()
 
       assert.strictEqual(await publish(), 'searching')
@@ -332,7 +333,7 @@ describe('stable-identity.service', () => {
         reason: 'examine',
         identity: { kind: 'examine', proposal_id: PUBLISHED },
       })
-      assert.strictEqual(members()[0], 'released')
+      assert.strictEqual(members()[0], 'active')
       assert.deepEqual([...stale()].sort(), [EARLIER, FOUND, CROPS].sort())
       assert.deepEqual(toldOf(RESEARCH), [
         [`${PUBLISHED} published`, `${EARLIER} stale`, `${FOUND} stale`, `${CROPS} stale`],
@@ -361,27 +362,14 @@ describe('stable-identity.service', () => {
       assert.strictEqual(job(LOTS[1]!.job)!.state, 'running')
     })
 
-    test('replaces work that never began without a word to it', async () => {
+    test('says nothing to a session that has had no turn, which keeps the lot too', async () => {
       const queued = await world({ started: false })
       queued.facts.resting = {}
-      await queued.publish()
-      assert.strictEqual(queued.members()[0], 'released')
-      assert.deepEqual(queued.toldOf(RESEARCH), [])
 
-      // A first turn waiting for its runner has begun nothing; one with a child, or a session
-      // its provider named, has
-      for (const [turn_child, native_session_id, told] of [
-        ['none', null, 0],
-        ['host', null, 1],
-        ['none', 'native', 1],
-      ] as const) {
-        const first = await world()
-        first.facts.resting = {}
-        Object.assign(first.session, { turn_count: '1', native_session_id })
-        first.tables.agent_slot!.push({ attempt_id: GROUP.attempt, turn_child })
-        await first.publish()
-        assert.lengthOf(first.toldOf(RESEARCH), told, `${turn_child} ${native_session_id}`)
-      }
+      await queued.publish()
+
+      assert.strictEqual(queued.members()[0], 'active')
+      assert.deepEqual(queued.toldOf(RESEARCH), [])
     })
   })
 
@@ -417,28 +405,23 @@ describe('stable-identity.service', () => {
     assert.strictEqual(reliedObservationSet(identityOn('2')), '2')
   })
 
-  describe('claiming work pinned to an identity', () => {
+  describe('claiming work on a lot’s identity', () => {
     test('goes ahead while the identity holds', async () => {
-      const { client } = await world()
+      const { client, stale } = await world()
 
-      const claimed = await claimPinnedIdentity(client, [EARLIER])
-
-      assert.deepEqual(claimed, { current: true, repaired: false })
-      assert.isTrue((await claimPinnedIdentity(client, [])).current)
+      assert.isFalse(await repairLotIdentity(client, LOT))
+      assert.deepEqual(stale(), [])
     })
 
     test('whose basis broke stales it and what rests on it, telling Examine once', async () => {
       const { client, facts, stale, toldOf } = await world()
       facts.broken = [EARLIER]
 
-      assert.deepEqual(await claimPinnedIdentity(client, [EARLIER]), {
-        current: false,
-        repaired: true,
-      })
+      assert.isTrue(await repairLotIdentity(client, LOT))
       assert.deepEqual([...stale()].sort(), [EARLIER, FOUND, CROPS].sort())
       assert.deepEqual(toldOf(LEAD), [[`${EARLIER} stale`]])
 
-      assert.isFalse((await claimPinnedIdentity(client, [EARLIER])).repaired)
+      assert.isFalse(await repairLotIdentity(client, LOT))
       assert.lengthOf(toldOf(LEAD), 1)
     })
 
@@ -447,7 +430,7 @@ describe('stable-identity.service', () => {
       assert.isFalse(await lotRetired(client, LOT))
       Object.assign(facts, { broken: [EARLIER], retired: true })
 
-      assert.isTrue((await claimPinnedIdentity(client, [EARLIER])).repaired)
+      assert.isTrue(await repairLotIdentity(client, LOT))
       assert.deepEqual(toldOf(LEAD), [])
       assert.isTrue(await lotRetired(client, LOT))
     })

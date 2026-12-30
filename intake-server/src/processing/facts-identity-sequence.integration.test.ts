@@ -5,7 +5,7 @@ import { useSystemClock } from '#test/support/clocks.ts'
 // "Verification strategy" checked after every step.
 import { randomUUID } from 'node:crypto'
 import { assert, describe, test } from 'vitest'
-import { runs } from '@invimport/test-kit'
+import { cleanupScope, runs } from '@invimport/test-kit'
 import { check, fc } from '@invimport/test-kit/sequence'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { formedBatch, settleMatch } from '#test/support/lot-pipeline.ts'
@@ -92,6 +92,16 @@ const event = fc.oneof(
   { arbitrary: fc.record({ kind: fc.constant('turn' as const), lot: fc.nat(1) }), weight: 1 },
 )
 type Event = typeof event extends fc.Arbitrary<infer T> ? T : never
+
+/** The lots' places in their sessions. */
+async function memberships(batch: Batch) {
+  const rows = await batch.fixture.db.pool.query<{ id: string }>(
+    `SELECT l.attempt_id||':'||l.job_id AS id FROM processing_attempt_lot l
+     JOIN processing_job j ON j.id=l.job_id WHERE j.batch_id=$1 AND l.state='active'`,
+    [batch.batchId],
+  )
+  return rows.rows.map((row) => row.id)
+}
 
 /** Each active lot's facts proposals that Review takes as current, by lot. */
 async function currentFacts(batch: Batch) {
@@ -464,6 +474,7 @@ async function run(
   await checkInvariants(batch, trace)
   for (const [index, step] of events.entries()) {
     trace.push(JSON.stringify(step))
+    const held = await memberships(batch)
     switch (step.kind) {
       case 'read':
         read = await readBrief()
@@ -694,6 +705,9 @@ async function run(
         break
       }
     }
+    if (['facts', 'identity', 'identity_on_facts', 'edit'].includes(step.kind)) {
+      assert.includeMembers(await memberships(batch), held, 'a lot left its session')
+    }
     if (!['read', 'facts', 'identity', 'identity_on_facts'].includes(step.kind)) {
       eventsSinceRead += 1
       saw(`${step.kind} ${trace.at(-1)!.trim()}`)
@@ -725,18 +739,20 @@ describe('facts-identity-sequence', () => {
           fc.array(event, { minLength: STEPS, maxLength: STEPS }),
           fc.array(response, { minLength: STEPS, maxLength: STEPS }),
         ],
-        async (events, responses) => {
-          const batch = await formedBatch(t)
-          const { reader } = await fakeMatchReader(t, batch.fixture)
-          const trace: string[] = []
-          try {
-            // Every run publishes facts once: with few runs, the events alone may never manage it.
-            const opening: Event = { kind: 'facts', lot: 0, quantity: '500' }
-            await run(batch, reader, { events: [opening, ...events], responses }, trace)
-          } catch (error) {
-            throw new Error(`${String(error)}\ntrace:\n${trace.join('\n')}`)
-          }
-        },
+        (events, responses) =>
+          cleanupScope(async (step) => {
+            // Drops its database before the next run.
+            const batch = await formedBatch(step)
+            const { reader } = await fakeMatchReader(step, batch.fixture)
+            const trace: string[] = []
+            try {
+              // Every run publishes facts once: with few runs, the events alone may never manage it.
+              const opening: Event = { kind: 'facts', lot: 0, quantity: '500' }
+              await run(batch, reader, { events: [opening, ...events], responses }, trace)
+            } catch (error) {
+              throw new Error(`${String(error)}\ntrace:\n${trace.join('\n')}`)
+            }
+          }, t),
       )
       const facts = seen.get('facts published') ?? 0
       assert.isAbove(facts, 0, JSON.stringify([...seen]))

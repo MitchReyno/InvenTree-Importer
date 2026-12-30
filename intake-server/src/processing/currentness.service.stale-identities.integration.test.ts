@@ -223,7 +223,7 @@ describe('what a changed identity makes stale', () => {
     assert.strictEqual(facts.get(ledIdentity)?.stale, null)
     assert.strictEqual(
       await runSessionTurn(batch.deps, research.attemptId, new AbortController().signal),
-      'cancelled',
+      'queued',
     )
   })
 

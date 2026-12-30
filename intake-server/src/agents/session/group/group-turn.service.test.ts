@@ -3,7 +3,8 @@ import { assert, describe, test } from 'vitest'
 import { decisionModes, outcomeRecord } from '#/processing/match/outcome.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { attempt, BATCH, GROUP, LOTS, membership } from '#test/support/fake-lot-group.ts'
-import { fakeLotWork, lotInput, outcomeRow } from '#test/support/fake-lot-work.ts'
+import { fakeLotWork, outcomeRow } from '#test/support/fake-lot-work.ts'
+import { storedMatch } from '#test/support/match-results.ts'
 import {
   claimGroupLots,
   groupLive,
@@ -100,23 +101,21 @@ async function world() {
     fake.find('processing_match', { lot_id: lot })[0]!.state = 'question'
   }
   const first = async () => (await memberWork(client, GROUP.attempt))[0]!
-  /** The first lot's work rests on an identity that has since been replaced. */
+  /** The first lot's identity went stale. */
   const breakIdentity = () => {
-    const pin = testId('8', 1)
-    const { bytes, digest } = lotInput(FIRST.lot, undefined, undefined, [pin])
-    const { input_id } = fake.find('processing_attempt_lot', { job_id: FIRST.job })[0]!
-    Object.assign(fake.find('processing_input', { id: input_id })[0]!, {
-      manifest_bytes: bytes,
-      manifest_digest: digest,
-    })
-    stale.add(pin)
+    const proposal = testId('8', 1)
+    Object.assign(
+      fake.find('processing_match', { lot_id: FIRST.lot })[0]!,
+      storedMatch(FIRST.lot, { kind: 'examine', proposal_id: proposal }, { batch_id: BATCH }),
+    )
+    stale.add(proposal)
   }
   const members = () =>
     fake.find('processing_attempt_lot', { attempt_id: GROUP.attempt }).map(({ state }) => state)
   return {
     ...fake,
     breakIdentity,
-    claim: (turns = 1n) => claimGroupLots(client, group, turns),
+    claim: () => claimGroupLots(client, group),
     client,
     first,
     hold,
@@ -145,56 +144,49 @@ describe('group-turn.service', () => {
   test('a lot runs while Match allows it', async () => {
     const { client, first, hold } = await world()
     const member = await first()
-    const started = { started: true }
-    assert.isNull(await memberBlock(client, GROUP.attempt, member, started))
-    assert.isTrue(await memberRunnable(client, GROUP.attempt, member, started))
+    assert.isNull(await memberBlock(client, GROUP.attempt, member))
+    assert.isTrue(await memberRunnable(client, GROUP.attempt, member))
 
     hold(FIRST.lot)
 
-    assert.strictEqual(await memberBlock(client, GROUP.attempt, member, started), 'match')
-    assert.isFalse(await memberRunnable(client, GROUP.attempt, member, started))
+    assert.strictEqual(await memberBlock(client, GROUP.attempt, member), 'match')
+    assert.isFalse(await memberRunnable(client, GROUP.attempt, member))
   })
 
-  test('once the session has run, a lot whose identity was replaced waits', async () => {
+  test('a lot whose identity went stale waits', async () => {
     const { breakIdentity, client, first } = await world()
     breakIdentity()
-    const member = await first()
 
-    const block = (started: boolean) => memberBlock(client, GROUP.attempt, member, { started })
-    assert.strictEqual(await block(true), 'identity')
-    assert.isNull(await block(false), 'its claim decides before that')
+    assert.strictEqual(await memberBlock(client, GROUP.attempt, await first()), 'identity')
   })
 
   describe('claiming a lot', () => {
-    const claimed = async (
-      turns: bigint,
-      { pin = { current: true, repaired: false }, held = false, gone = false } = {},
-    ) => {
-      const { client, first, hold, retired } = await world()
+    const claimed = async ({ broken = false, held = false, gone = false } = {}) => {
+      const { breakIdentity, client, first, hold, retired } = await world()
+      if (broken) {
+        breakIdentity()
+      }
       if (held) {
         hold(FIRST.lot)
       }
       if (gone) {
         retired.add(FIRST.lot)
       }
-      return memberClaim(client, GROUP.attempt, await first(), turns, async () => pin)
+      return memberClaim(client, GROUP.attempt, await first(), { repair: async () => broken })
     }
 
     test('runs it, holds it for Match, or lets a retired one go', async () => {
-      assert.deepEqual(await claimed(0n), { outcome: 'runnable', repaired: false })
-      assert.deepEqual(await claimed(0n, { held: true }), {
+      assert.deepEqual(await claimed(), { outcome: 'runnable', repaired: false })
+      assert.deepEqual(await claimed({ held: true }), {
         outcome: 'waits',
         block: 'match',
         repaired: false,
       })
-      assert.deepEqual(await claimed(2n, { gone: true }), { outcome: 'retired', repaired: false })
+      assert.deepEqual(await claimed({ gone: true }), { outcome: 'retired', repaired: false })
     })
 
-    test('a broken identity releases it before the first turn, and holds it after', async () => {
-      const pin = { current: false, repaired: true }
-
-      assert.deepEqual(await claimed(0n, { pin }), { outcome: 'released', repaired: true })
-      assert.deepEqual(await claimed(1n, { pin }), {
+    test('a broken identity holds it', async () => {
+      assert.deepEqual(await claimed({ broken: true }), {
         outcome: 'waits',
         block: 'identity',
         repaired: true,
@@ -228,12 +220,12 @@ describe('group-turn.service', () => {
     })
   })
 
-  test('claiming it before its first turn releases a lot whose identity was replaced', async () => {
+  test('claiming it keeps a lot whose identity went stale', async () => {
     const { breakIdentity, claim, members } = await world()
     breakIdentity()
 
-    assert.deepEqual(await claim(0n), { state: 'run', changed: true })
-    assert.deepEqual(members(), ['released', 'active', 'active'])
+    assert.deepEqual(await claim(), { state: 'run', changed: false })
+    assert.deepEqual(members(), ['active', 'active', 'active'])
   })
 
   test('its open questions are those of the lots still in it', async () => {

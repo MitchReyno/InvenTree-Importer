@@ -1,9 +1,5 @@
 import type { PoolClient } from 'pg'
-import type { MatchIdentityDto } from '@invimport/contracts'
 import type { MatchStage } from '#/processing/match-outcome.ts'
-import { decodeSessionInput } from '#/processing/session-input.ts'
-import { pinsOf } from './identity.service.ts'
-import { selectSearchedAmendments } from './searches.repository.ts'
 import { lockStageJob } from './stage-work.repository.ts'
 
 export interface StageJob {
@@ -40,29 +36,4 @@ export async function stageJob(
     turnCount: row.turn_count,
   } satisfies StageJob
   return { state: row.job_state, work }
-}
-
-/**
- * Whether the stage's current work was sealed with nothing of what the lot is but the identity it
- * has now: each proposal it is pinned to is one of the identity's, or an amendment to it dropped
- * since. That stops no work here: the search that drops it starts again what it must.
- */
-export async function workRestsOn(
-  client: PoolClient,
-  batchId: string,
-  lotId: string,
-  stage: MatchStage,
-  identity: MatchIdentityDto,
-) {
-  const entry = await stageJob(client, batchId, lotId, stage)
-  if (!entry?.work) {
-    return false
-  }
-  const { pinned_proposal_ids: sealed } = decodeSessionInput(
-    entry.work.inputBytes,
-    entry.work.inputDigest,
-  )
-  const amended = await selectSearchedAmendments(client, [lotId])
-  const pins = [...pinsOf(identity), ...amended.rows.map(({ id }) => id)]
-  return sealed.every((id) => pins.includes(id))
 }

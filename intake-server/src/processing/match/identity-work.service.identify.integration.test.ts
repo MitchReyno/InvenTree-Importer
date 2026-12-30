@@ -264,16 +264,20 @@ describe('merging what identify mode found', () => {
     const held = () => transaction(fixture.db.pool, (client) => identityHoldsStages(client, lot.id))
     assert.isTrue(await mpnAsked())
     assert.isTrue(await held())
-    return { batch, fixture, batchId, lot, mpnAsked, held }
+    return { batch, fixture, batchId, lot, mpnAsked, held, identity: published.id! }
   }
 
   test('an MPN Research identifies ends Examine’s question about it', async (t) => {
-    const { fixture, lot, mpnAsked, held } = await askedForMpn(t)
+    const { fixture, lot, mpnAsked, held, identity } = await askedForMpn(t)
     const session = await research(fixture, lot.id)
+    const token = await running(fixture, session.attemptId)
+    // Examine's identity is new to the session, which acknowledges it before it amends it.
+    await acknowledgePage(fixture, token, await readGroupPage(fixture, token))
+    const input = { ...session.input, pinned_proposal_ids: [identity] }
     const published = await propose(
       fixture,
-      await running(fixture, session.attemptId),
-      amendment(session.input, { resolution: 'resolved', mpn: '1N4148', manufacturer: 'Diodes' }),
+      token,
+      amendment(input, { resolution: 'resolved', mpn: '1N4148', manufacturer: 'Diodes' }),
     )
     assert.strictEqual(published.ok, true, JSON.stringify(published))
     assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [
@@ -1100,7 +1104,7 @@ describe('merging what identify mode found', () => {
       [{ kind: 'mpn', mpn: '1N4148', manufacturer: 'Diodes Inc.', manufacturer_pk: '61' }],
     )
     await settleMatch(fixture)
-    // Research, sealed under Examine's identity, can't amend the operator's.
+    // Research keeps the lot, but can't amend the operator's identity before it is given it.
     const published = await propose(
       fixture,
       token,
@@ -1110,13 +1114,12 @@ describe('merging what identify mode found', () => {
         manufacturer: 'Diodes Inc.',
       }),
     )
-    assert.strictEqual(published.ok, false, JSON.stringify(published))
-    assert.strictEqual(published.error, 'validation_failed', JSON.stringify(published))
+    assert.strictEqual(published.error, 'stale', JSON.stringify(published))
     const membership = await fixture.db.pool.query(
       'SELECT state FROM processing_attempt_lot WHERE attempt_id=$1 AND job_id=$2',
       [session.attemptId, session.jobId],
     )
-    assert.notStrictEqual(membership.rows[0].state, 'active')
+    assert.strictEqual(membership.rows[0].state, 'active')
     assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [])
   })
 

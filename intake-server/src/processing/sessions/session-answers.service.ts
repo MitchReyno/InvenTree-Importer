@@ -17,6 +17,7 @@ import { changedLots, type ValueWrite } from '#/processing/value-notices.ts'
 import { valueNotices } from '#/processing/value-notices.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { fail, sealed } from '#/processing/model.ts'
+import { lotIdentityRevision } from '#/processing/questions/question-closures.service.ts'
 import { retainedSessionQuestion } from '#/processing/retained.service.ts'
 import { steppedAnswerEffects } from '#/processing/questions/stepped-answers.ts'
 import { captureInTransaction, quantityText } from '#/capture/capture.service.ts'
@@ -112,6 +113,18 @@ async function requireInboxPayloadFits(client: PoolClient, payload: SessionAnswe
   }
 }
 
+/** What an answer says of a lot whose identity changed since the question was asked. */
+async function identityMoved(
+  client: PoolClient,
+  subjectId: string | null,
+  askedUnder: bigint | null,
+): Promise<Pick<SessionAnswerPayloadDto, 'identity'>> {
+  const now = askedUnder ? await lotIdentityRevision(client, subjectId) : null
+  return askedUnder && now && now !== askedUnder
+    ? { identity: { asked_under: askedUnder.toString(), now: now.toString() } }
+    : {}
+}
+
 /** Whether an answer sets the lot's quantity: only a number step does. */
 const givesNumber = ({ steps }: SessionAnswerPayloadDto) =>
   steps.some(({ value }) => value.kind === 'number')
@@ -195,7 +208,11 @@ export async function answerSessionQuestion(
   const ask = retainedSessionQuestion(question, job.subject_id, batchSubjects)
   const subjectId = job.subject_id ?? ask.subject_id
   const answerId = randomUUID()
-  const plan = answerPlan(ask, input, subjectId, { question_id: questionId, answer_id: answerId })
+  const plan = answerPlan(ask, input, subjectId, {
+    question_id: questionId,
+    answer_id: answerId,
+    ...(await identityMoved(client, subjectId, question.identityRevision)),
+  })
   await requireInboxPayloadFits(client, plan.inboxPayload)
   const before = await captureInTransaction(client, config, batchId)
   const snapshot = await capture.applyInOrder(plan.edits(input.expected_capture_revision))

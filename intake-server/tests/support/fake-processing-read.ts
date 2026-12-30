@@ -243,13 +243,14 @@ export async function fakeProcessingRead({
             }
           }),
       },
-      // `selectJobsWithSessionHistory`, `selectQuestionReplacements`, `selectAnswersOfJobs` and
+      // `selectJobsWithSessionHistory`, `selectQuestionReplacements`, `selectQuestionClosures`, `selectAnswersOfJobs` and
       // `selectAnswerDeliveries`: nothing was answered or replaced
       {
         match: 'WHERE j.id=ANY($1::uuid[]) AND j.batch_id=$2',
         reply: ([ids]) => (ids as string[]).map((id) => ({ id })),
       },
       { match: 'FROM public.processing_question_replacement', reply: () => [] },
+      { match: 'FROM public.processing_question_closure', reply: () => [] },
       { match: 'FROM public.processing_answer a', reply: () => [] },
       { match: "AND i.idempotency_key LIKE 'answer:%'", reply: () => [] },
       // `selectCurrentJobs`, which Start fresh reads, and `selectJobsHoldingSlots`
