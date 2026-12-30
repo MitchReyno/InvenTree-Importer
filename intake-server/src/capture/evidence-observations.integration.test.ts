@@ -1627,7 +1627,7 @@ describe('evidence-observations', () => {
       const workflow = async () =>
         (
           await inboxProjection(fixture.api.pool, config, {}, fixture.config, fieldQuestionMemory())
-        ).batches.find((batch) => batch.id === batchId)!.workflow
+        ).batches.find((batch) => batch.id === batchId)!.workflow!
       const observe = async (x: number, marking: string) => {
         const current = await read()
         const seen = await write((client) =>

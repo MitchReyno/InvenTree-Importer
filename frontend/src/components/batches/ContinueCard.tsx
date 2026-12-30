@@ -3,7 +3,7 @@ import { color, space, type, typeVar } from '#/theme/generated/tokens'
 import { batchHref } from '#/navigation/batch-route'
 import { Button, media, Pill, RelativeTime, Skeleton } from '#/components/ui'
 import { BatchThumbnail } from './BatchThumbnail'
-import { BatchCounts, stageLine, type InboxBatch } from './batchState'
+import { BatchCounts, BatchState, stageLine, type InboxBatch } from './batchState'
 import { Card, CardTitle } from './Card'
 
 /** Where the batch's work picks up: its questions, then its lots to check, then Capture. */
@@ -50,7 +50,11 @@ export function ContinueCard({
   return (
     <Body aria-labelledby="continue-title">
       <ContinueImage>
-        <BatchThumbnail batchId={batch.id} thumbnail={batch.workflow?.thumbnail} />
+        <BatchThumbnail
+          batchId={batch.id}
+          thumbnail={batch.workflow?.thumbnail}
+          unreadable={batch.workflow === null}
+        />
       </ContinueImage>
       <ContinueBody>
         <Eyebrow>Continue</Eyebrow>
@@ -69,7 +73,13 @@ export function ContinueCard({
           </>
         ) : (
           <>
-            {lastActivity}
+            <Row>
+              <BatchState workflow={batch.workflow} />
+              {lastActivity}
+            </Row>
+            {batch.workflow === null && (
+              <Meta>Its saved records can’t be read, so what it needs next isn’t known.</Meta>
+            )}
             {enrichmentPending && <Skeleton width="14rem" height="1rem" />}
           </>
         )}

@@ -184,6 +184,44 @@ describe('round-outcomes.service', () => {
     assert.deepEqual(again('create_category'), [undefined])
   })
 
+  test('Records and the lot say a Part is gone once another lot’s round finds it deleted', async (t) => {
+    const batch = await catalogueBatch(t)
+    const { batch: snapshot, a, b, partId } = batch.capture
+    const { lot } = pages(batch.fixture, snapshot.id, a.id)
+    await batch.edit({ kind: 'lot', id: b.id, part_subject_id: partId })
+    const rounds = importRounds(batch.fixture, batch)
+    const first = await rounds.round([a.id])
+    const [pk] = first.states.find(({ kind }) => kind === 'create_part')!.remotePks
+    const records = async () => {
+      const { value } = await batch.fixture.http(`/batches/${snapshot.id}/records`)
+      const all = (value as BatchRecordsDto).records
+      return {
+        made: all.flatMap(({ type, state, made_by }) =>
+          made_by ? [[type, state, made_by.round_number, made_by.outcome]] : [],
+        ),
+        stock: all.find(({ type, lot_ids }) => type === 'stock_item' && lot_ids[0] === a.id)!.state,
+      }
+    }
+    const OF_PART = ['part', 'manufacturer_part', 'parameter']
+    const saying = (state: string, outcome: string) =>
+      OF_PART.map((type) => [type, state, '1', outcome])
+    const before = await records()
+    assert.includeDeepMembers(before.made, saying('exists', 'made'))
+    assert.strictEqual(before.stock, 'exists')
+
+    const second = await rounds.approved(await batch.prepared([b.id]))
+    await batch.fake.deletePart(pk!)
+    await rounds.apply(second)
+
+    const after = await records()
+    assert.includeDeepMembers(after.made, saying('new', 'gone'))
+    assert.strictEqual(after.stock, 'new')
+    // The category it was in is still there.
+    assert.deepInclude(after.made, ['category', 'exists', '1', 'made'])
+    const own = (await lot()).last_round!
+    assert.deepInclude(own, { round_number: '1', outcome: 'gone', live: true })
+  })
+
   test('a lot whose new location lost its parent names that step, and all of it can go again', async (t) => {
     const batch = await releasedBatch(t)
     const { lot, effects } = pages(batch.fixture, batch.batchId, batch.a)

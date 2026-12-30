@@ -1,8 +1,9 @@
 import { assert, describe, test } from 'vitest'
-import { deletedRecords, type MissingReply } from './deleted-records.ts'
+import { check, fc } from '@invimport/test-kit/sequence'
+import { deletedRecords, type RecordReply } from './deleted-records.ts'
 
 describe('deleted-records', () => {
-  function reply(request: unknown, detail: string, status = 404): MissingReply {
+  function reply(request: unknown, detail: string, status = 404): RecordReply {
     return {
       requestBytes: Buffer.from(JSON.stringify(request)),
       status,
@@ -41,6 +42,12 @@ describe('deleted-records', () => {
     ['create_category_link', 'PartCategoryParameterTemplate'],
     ['get_company', 'Company'],
     ['create_manufacturer', 'Company'],
+    ['parameter', 'Parameter'],
+    ['supplier', 'SupplierPart'],
+    ['parameter_fill', 'Parameter'],
+    ['parameter_change', 'Parameter'],
+    ['add_manufacturer_part', 'ManufacturerPart'],
+    ['add_supplier_part', 'SupplierPart'],
   ] as const) {
     test(`a ${kind} read answered as deleted proves that record deleted`, () => {
       const deleted = deletedRecords([
@@ -51,7 +58,95 @@ describe('deleted-records', () => {
     })
   }
 
-  const UNPROVING: [string, MissingReply][] = [
+  test('a later read that has the record shows it isn’t deleted, and an earlier one doesn’t', () => {
+    const gone = reply({ kind: 'get_part', pk: '144' }, NO_PART)
+    const answered = (pk: number, status = 200): RecordReply => ({
+      requestBytes: Buffer.from(JSON.stringify({ kind: 'get_tagged_part', pk: '144' })),
+      status,
+      responseBytes: Buffer.from(JSON.stringify({ pk })),
+    })
+    const page = { ...answered(144), responseBytes: Buffer.from('<html>') }
+    for (const [replies, pks] of [
+      [[gone, answered(144)], []],
+      [[answered(144), gone], ['144']],
+      [[gone, answered(144), gone], ['144']],
+      [[gone, answered(145)], ['144']],
+      [[gone, answered(144, 206)], ['144']],
+      [[gone, page], ['144']],
+    ] as const) {
+      const deleted = deletedRecords(replies)
+      assert.deepEqual(deleted.pks, [...pks])
+      assert.strictEqual(deleted.has({ model: 'Part', pk: '144' }), pks.length > 0)
+    }
+  })
+
+  const FILE_READS = [
+    ['part', 'Part'],
+    ['manufacturerpart', 'ManufacturerPart'],
+    ['supplierpart', 'SupplierPart'],
+    ['stockitem', 'StockItem'],
+    ['company', 'Company'],
+  ] as const
+  for (const [model, gone] of FILE_READS) {
+    test(`a provenance file’s read of a ${model} answered as deleted proves that`, () => {
+      const read = { kind: 'read', model, pk: '144' }
+      const deleted = deletedRecords([reply(read, `No ${gone} matches the given query.`)])
+      assert.ok(deleted.has({ model: gone, pk: '144' }))
+      assert.lengthOf(deleted.pks, 1)
+    })
+  }
+
+  test('after each answer, a record is deleted when the last that settles it said so', async () => {
+    const asks = [
+      { model: 'Part', request: { kind: 'get_part' } },
+      { model: 'Part', request: { kind: 'read', model: 'part' } },
+      { model: 'StockItem', request: { kind: 'create_stock' } },
+      { model: 'StockItem', request: { kind: 'read', model: 'stockitem' } },
+      { model: 'SupplierPart', request: { kind: 'supplier' } },
+      { model: 'SupplierPart', request: { kind: 'add_supplier_part' } },
+    ] as const
+    const event = fc.record({
+      ask: fc.constantFrom(...asks),
+      pk: fc.constantFrom('1', '2'),
+      answer: fc.constantFrom('gone', 'there', 'another', 'proxy', 'refused'),
+    })
+    await check(
+      'intake/last-found-deleted',
+      'replies',
+      [fc.array(event, { minLength: 1, maxLength: 12 })],
+      (events) => {
+        const replies: RecordReply[] = []
+        const last = new Map<string, boolean>()
+        for (const { ask, pk, answer } of events) {
+          const answers = {
+            gone: [404, { detail: `No ${ask.model} matches the given query.` }],
+            there: [200, { pk: Number(pk) }],
+            another: [200, { pk: 3 }],
+            proxy: [404, { detail: 'Not found.' }],
+            refused: [403, { detail: 'No permission.' }],
+          } as const
+          const [status, body] = answers[answer]
+          replies.push({
+            requestBytes: Buffer.from(JSON.stringify({ ...ask.request, pk })),
+            status,
+            responseBytes: Buffer.from(JSON.stringify(body)),
+          })
+          if (answer === 'gone' || answer === 'there') {
+            last.set(`${ask.model} ${pk}`, answer === 'gone')
+          }
+          const deleted = deletedRecords(replies)
+          for (const { model } of asks) {
+            for (const each of ['1', '2']) {
+              const expected = last.get(`${model} ${each}`) ?? false
+              assert.strictEqual(deleted.has({ model, pk: each }), expected, `${model} ${each}`)
+            }
+          }
+        }
+      },
+    )
+  })
+
+  const UNPROVING: [string, RecordReply][] = [
     ['another model’s 404', reply({ kind: 'get_part', pk: '144' }, NO_ITEM)],
     ['the unknown-route 404', reply({ kind: 'get_part', pk: '144' }, 'API endpoint not found')],
     ['another status', reply({ kind: 'get_part', pk: '144' }, NO_PART, 403)],

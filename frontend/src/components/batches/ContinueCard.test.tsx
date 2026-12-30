@@ -7,8 +7,8 @@ import { H } from '#/test/session-history'
 import type { InboxBatch } from './batchState'
 import { ContinueCard } from './ContinueCard'
 
-function show(workflow?: Partial<InboxWorkflowDto>, pending = false) {
-  const full: InboxWorkflowDto | undefined = workflow && {
+function show(workflow?: Partial<InboxWorkflowDto> | null, pending = false) {
+  const full: InboxWorkflowDto | null | undefined = workflow && {
     lots: 0,
     ready: 0,
     needs_review: 0,
@@ -100,4 +100,11 @@ test('a running step says how far it has got', () => {
     },
   })
   expect(screen.getByText(/ · 1 of 4$/)).toBeVisible()
+})
+
+test('a batch that can’t be read says so and only opens', () => {
+  expect(show(null, true)).toEqual([open])
+  expect(screen.getByText('Can’t be read')).toBeVisible()
+  expect(screen.getByText(/what it needs next isn’t known/)).toBeVisible()
+  expect(screen.queryByLabelText('Batch counts')).toBeNull()
 })

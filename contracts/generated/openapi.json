@@ -12881,7 +12881,14 @@
                   "type": "string"
                 },
                 "workflow": {
-                  "$ref": "#/components/schemas/InboxWorkflow"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InboxWorkflow"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 }
               }
             }

@@ -59,9 +59,8 @@ describe('field questions in the header', () => {
     return { asked: read.fieldQuestions.length, steps: read.stageWork!.steps }
   }
 
-  /** What the Batches page counts for the batch, sharing the header's remembered counts. */
-  async function listed(batch: Batch, memory: Memory) {
-    const { config, db } = batch.fixture
+  /** The Batches page's rows, sharing the header's remembered counts. */
+  async function inbox({ fixture: { config, db } }: Batch, memory: Memory) {
     const manual = { ...config, mediaEnabled: true }
     const { batches } = await inboxProjection(
       db.pool,
@@ -70,7 +69,13 @@ describe('field questions in the header', () => {
       config,
       memory,
     )
-    return batches.find(({ id }) => id === batch.batchId)!.workflow.open_questions
+    return batches
+  }
+
+  /** What the Batches page counts for the batch. */
+  async function listed(batch: Batch, memory: Memory) {
+    const batches = await inbox(batch, memory)
+    return batches.find(({ id }) => id === batch.batchId)!.workflow!.open_questions
   }
 
   /** The questions of the batch that its own reads list as open, apart from its fields'. */
@@ -239,6 +244,20 @@ describe('field questions in the header', () => {
       records.map(({ batch_id }) => batch_id),
       [broken.batchId],
     )
+
+    // The Batches page still lists it, marked, and it can be archived.
+    const questions = async () =>
+      new Map(
+        (await inbox(healthy, memory)).map(({ id, archived, workflow }) => [
+          id,
+          { archived, questions: workflow && workflow.open_questions },
+        ]),
+      )
+    const seen = await questions()
+    assert.deepEqual(seen.get(broken.batchId), { archived: false, questions: null })
+    assert.deepEqual(seen.get(healthy.batchId), { archived: false, questions: 2 })
+    await edit(broken.fixture, broken.batchId, { kind: 'batch', archived: true })
+    assert.isTrue((await questions()).get(broken.batchId)!.archived)
   })
 
   test('a database error in one batch’s read fails the header’s', async (t) => {

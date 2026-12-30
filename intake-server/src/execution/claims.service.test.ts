@@ -1,3 +1,4 @@
+import { DecodeError } from '@invimport/contracts/json'
 import { testId } from '@invimport/contracts/testing'
 import { testCleanup } from '@invimport/test-kit'
 import { assert, describe, expect, test, vi } from 'vitest'
@@ -87,7 +88,7 @@ describe('claims.service', () => {
     const early = await stockRun()
     early.hold(null)
     await early.claimAgain()
-    await expect(early.lot()).rejects.toThrow('claim_history_invalid')
+    await expect(early.lot()).rejects.toThrow(DecodeError)
   })
 
   test('a lot only this run claims is told without reading a run', async (t) => {
