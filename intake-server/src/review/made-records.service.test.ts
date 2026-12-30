@@ -151,13 +151,20 @@ describe('made-records.service', () => {
       assert.strictEqual((await round('part')).outcome, 'made')
       journalRead(tables, LATER_RUN.runId, asked, { status: 200, body: { pk: Number(asked.pk) } })
       assert.strictEqual((await round(kind)).outcome, 'made')
+      // A later round that uses the Part may check the same record under its own step's kind.
+      const change = kind === 'parameter' ? 'parameter_change' : 'add_supplier_part'
+      const again = { kind: change, pk: asked.pk }
+      journalRead(tables, LATER_RUN.runId, again, deletedReply(step))
+      assert.strictEqual((await round(kind)).outcome, 'gone')
     }
   })
 
   test('another source’s runs say nothing of these', async () => {
     const run = await applyAll()
     const runs = run.tables.executor_run!
-    runs.push({ ...runs[0], id: LATER_RUN.runId, original_key: testId('9', 9) })
+    const { runId, approvalId, commandId } = LATER_RUN
+    const own = { id: runId, approval_id: approvalId, command_id: commandId }
+    runs.push({ ...runs[0], ...own, original_key: testId('9', 9) })
     const [pk] = (await run.state(run.keys.createPart)).remotePks
     const part = { kind: 'get_part', pk: pk! }
     journalRead(run.tables, LATER_RUN.runId, part, deletedReply('create_part'))

@@ -4,7 +4,8 @@ import type { Pool, PoolClient } from 'pg'
  * How InvenTree answered the reads and checks of single records by every run of a source, and by the
  * pass that attaches each run's provenance files, oldest first. Only replies with one of these
  * statuses, and only about these PKs when given. A check of an ID the operator named is left out:
- * InvenTree says the same of one it hasn't used yet.
+ * InvenTree says the same of one it hasn't used yet. So are the reads that `/1` to `/3` plans keep
+ * with their attachments, since only an owned fake runs those.
  */
 export async function selectSourceLooks(
   client: Pool | PoolClient,

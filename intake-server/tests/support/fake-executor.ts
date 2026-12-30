@@ -228,8 +228,9 @@ const SEQUENCED = [
 
 /**
  * A read of one record that a run's journal kept, newer than all these tables hold. A run they don't
- * have yet is another of the first run's source, with its steps (0010's foreign key). A step's
- * attempts count up, as `effects-journal.service.ts` counts them.
+ * have yet is another of the first run's source, approved on its own (0003's unique keys), with its
+ * steps (0010's foreign key). Asked again it is a selected check, since `effects-journal.service.ts`
+ * refuses the same request twice without one.
  */
 export function journalRead(
   tables: Tables,
@@ -237,31 +238,61 @@ export function journalRead(
   request: { kind: string; pk: string },
   reply: { status: number; body: unknown },
 ) {
-  const steps = tables.executor_supported_operation!
-  const [first] = tables.executor_run!
-  if (!tables.executor_run!.some((row) => row.id === runId)) {
-    tables.executor_run!.push({ ...first, id: runId })
-  }
-  if (!steps.some((row) => row.run_id === runId)) {
-    steps.push(
-      ...steps.filter((row) => row.run_id === first!.id).map((row) => ({ ...row, run_id: runId })),
-    )
-  }
-  const { operation_key } = steps.find((row) => row.run_id === runId)!
+  const { operation_key } = stepOf(tables, runId)
   const intents = tables.executor_supported_intent!
-  const asked = intents.filter(
-    (row) => row.run_id === runId && row.operation_key === operation_key && row.kind === 'read',
+  const next = nextIntent(tables, 'executor_supported_intent', request)
+  const ofStep = intents.filter(
+    (row) => row.run_id === runId && row.operation_key === operation_key,
   )
-  const intent = {
-    ...nextIntent(tables, 'executor_supported_intent', request),
+  const asked = ofStep.some((row) => (row.request_bytes as Buffer).equals(next.request_bytes))
+  const kind = asked ? 'verify' : 'read'
+  const recovery = {
+    id: testId('5', tables.executor_supported_recovery!.length + 1),
     run_id: runId,
     operation_key,
-    recovery_id: null,
-    kind: 'read',
-    attempt: asked.length + 1,
+    actor_id: RUN.actorId,
+    cancel_version: 0n,
+    kind: 'verify_effect',
   }
-  intents.push(intent)
-  tables.executor_supported_result!.push(response(intent.id, reply))
+  if (asked) {
+    tables.executor_supported_recovery!.push(recovery)
+  }
+  intents.push({
+    ...next,
+    run_id: runId,
+    operation_key,
+    recovery_id: asked ? recovery.id : null,
+    kind,
+    attempt: ofStep.filter((row) => row.kind === kind).length + 1,
+  })
+  tables.executor_supported_result!.push(response(next.id, reply))
+}
+
+/** A run's first step, once the run is there. */
+function stepOf(tables: Tables, runId: string) {
+  const [first] = tables.executor_run!
+  if (!tables.executor_run!.some((row) => row.id === runId)) {
+    const n = tables.executor_run!.length
+    const approval = tables.executor_approval!.find((row) => row.id === first!.approval_id)
+    const command = tables.command!.find((row) => row.id === first!.command_id)
+    const own = {
+      approval_id: testId('5', 1000 + n),
+      command_id: testId('5', 2000 + n),
+    }
+    tables.executor_approval!.push({
+      ...approval,
+      id: own.approval_id,
+      preparation_id: testId('5', 3000 + n),
+    })
+    tables.command!.push({ ...command, id: own.command_id, workflow_id: `stock:${runId}` })
+    tables.executor_run!.push({ ...first, ...own, id: runId })
+  }
+  const steps = tables.executor_supported_operation!
+  if (!steps.some((row) => row.run_id === runId)) {
+    const ofFirst = steps.filter((row) => row.run_id === first!.id)
+    steps.push(...ofFirst.map((row) => ({ ...row, run_id: runId })))
+  }
+  return steps.find((row) => row.run_id === runId)!
 }
 
 /** The read of its record that the provenance pass kept before it would send a run's file. */
@@ -274,13 +305,7 @@ export function journalFileRead(
   const files = tables.executor_record_file!
   let file = files.find((row) => row.run_id === runId && row.record_pk === pk)
   if (!file) {
-    file = {
-      id: testId('7', files.length + 1),
-      run_id: runId,
-      record_model: model,
-      record_pk: pk,
-      sequence: files.length + 1,
-    }
+    file = recordFileRow(tables, runId, model, pk)
     files.push(file)
   }
   const intent = {
@@ -291,6 +316,42 @@ export function journalFileRead(
   }
   tables.executor_record_file_intent!.push(intent)
   tables.executor_record_file_result!.push(response(intent.id, reply))
+}
+
+/** A file kept for a record, by a request to send the run's files that has ended (0106). */
+function recordFileRow(tables: Tables, runId: string, model: string, pk: string): Row {
+  const sequence = tables.executor_record_file!.length + 1
+  const requestId = testId('9', sequence)
+  const at = '2026-01-01T01:00:00.000Z'
+  tables.executor_record_file_request!.push({
+    id: requestId,
+    sequence: tables.executor_record_file_request!.length + 1,
+    run_id: runId,
+    actor_id: null,
+    dispatch_sequence: 1n,
+    state: 'ended',
+    end_code: 'done',
+    stop_requested: false,
+    wait_code: null,
+    created_at: at,
+    ended_at: at,
+  })
+  const bytes = Buffer.from('{}')
+  return {
+    id: testId('7', sequence),
+    sequence,
+    run_id: runId,
+    request_id: requestId,
+    record_model: model,
+    record_pk: pk,
+    outcomes_digest: sha256(bytes),
+    follows_id: null,
+    name: 'provenance-00000000-000000000000.json',
+    comment: 'Provenance',
+    file_bytes: bytes,
+    file_digest: sha256(bytes),
+    created_at: at,
+  }
 }
 
 const JOURNALS = ['executor_supported_intent', 'executor_record_file_intent']

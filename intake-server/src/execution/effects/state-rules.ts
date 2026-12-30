@@ -12,7 +12,7 @@ import { isRealServerVersion } from './effects-version.ts'
 import { isStockStepKind, stockAttachmentKey } from './stock-steps.ts'
 import { existingPartChangeKey } from './existing-part-changes.ts'
 import { manufacturerDatasheetKey } from './manufacturer-datasheets.ts'
-import { makesRecord } from './record-models.ts'
+import { makesRecord, recordModel } from './record-models.ts'
 import { gapsFillKey, partImageKey } from './stage-effects-scope.ts'
 
 /**
@@ -103,18 +103,17 @@ const CREATED_MODELS: Readonly<Record<string, TargetModel>> = {
 export function createdRecord(
   state: Pick<SupportedState, 'kind' | 'remotePks'>,
 ): TargetRecord | null {
-  return oneRecord(CREATED_MODELS, state)
+  return oneRecord(
+    Object.hasOwn(CREATED_MODELS, state.kind) ? CREATED_MODELS[state.kind]! : null,
+    state,
+  )
 }
 
 function oneRecord(
-  models: Readonly<Record<string, TargetModel>>,
-  { kind, remotePks }: Pick<SupportedState, 'kind' | 'remotePks'>,
+  model: TargetModel | null,
+  { remotePks }: Pick<SupportedState, 'remotePks'>,
 ): TargetRecord | null {
-  if (remotePks.length !== 1) {
-    return null
-  }
-  const model = Object.hasOwn(models, kind) ? models[kind] : null
-  return model ? { model, pk: remotePks[0] } : null
+  return model && remotePks.length === 1 ? { model, pk: remotePks[0]! } : null
 }
 
 function madeBy(states: readonly SupportedState[], key: string | null | undefined) {
@@ -359,13 +358,6 @@ function onDeletedRecord(
   )
 }
 
-/** The records a new Part's own effects make that no later effect needs. */
-const SHOWN_MODELS: Readonly<Record<string, TargetModel>> = {
-  ...CREATED_MODELS,
-  parameter: 'Parameter',
-  supplier: 'SupplierPart',
-}
-
 /** A step with its deletion marks as another set of deleted records gives them, only to show. */
 export function withDeletions(
   plan: EffectsPlan,
@@ -375,7 +367,7 @@ export function withDeletions(
 ): SupportedState {
   return {
     ...state,
-    recordDeleted: deleted.has(oneRecord(SHOWN_MODELS, state)),
+    recordDeleted: deleted.has(oneRecord(recordModel(state.kind), state)),
     parentDeleted: onDeletedRecord(plan, states, state, deleted),
   }
 }

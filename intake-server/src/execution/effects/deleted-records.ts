@@ -1,22 +1,8 @@
 import type { RecordFileModel } from '#/execution/record-files/model.ts'
 import { recordGone, responseObject, responsePk, type GoneModel } from '#/execution/response.ts'
+import { recordModel } from './record-models.ts'
 
-/** The records other effects are written to or name, and so can't once InvenTree deleted them. */
-export type TargetModel = Extract<
-  GoneModel,
-  | 'Part'
-  | 'StockItem'
-  | 'ManufacturerPart'
-  | 'StockLocation'
-  | 'PartCategory'
-  | 'ParameterTemplate'
-  | 'PartCategoryParameterTemplate'
-  | 'Company'
-  | 'Attachment'
-  // No other effect names these two, so only what is shown asks for them.
-  | 'Parameter'
-  | 'SupplierPart'
->
+export type TargetModel = GoneModel
 
 export interface TargetRecord {
   model: TargetModel
@@ -30,30 +16,21 @@ export interface RecordReply {
   responseBytes: Buffer | null
 }
 
-/** The reads of those records the executor journals, by the `kind` each request names. */
+/**
+ * The executor's reads of one record, by the `kind` each request names. A check of a step's own
+ * record names the step's kind instead (`recordModel`).
+ */
 const READ_MODELS: Readonly<Record<string, TargetModel>> = {
   get_part: 'Part',
   get_tagged_part: 'Part',
-  create_part: 'Part',
   get_stock: 'StockItem',
   get_tagged_stock: 'StockItem',
-  create_stock: 'StockItem',
-  manufacturer: 'ManufacturerPart',
-  add_manufacturer_part: 'ManufacturerPart',
   get_location: 'StockLocation',
-  create_location: 'StockLocation',
   get_category: 'PartCategory',
-  create_category: 'PartCategory',
   get_parameter_template: 'ParameterTemplate',
-  create_template: 'ParameterTemplate',
   get_category_parameter: 'PartCategoryParameterTemplate',
-  create_category_link: 'PartCategoryParameterTemplate',
   get_company: 'Company',
-  create_company: 'Company',
-  create_manufacturer: 'Company',
   get_part_attachment: 'Attachment',
-  parameter: 'Parameter',
-  supplier: 'SupplierPart',
 }
 
 /** The records the provenance pass reads before it attaches a file, by the `model` it names. */
@@ -65,14 +42,21 @@ const FILE_MODELS: Readonly<Record<RecordFileModel, TargetModel>> = {
   company: 'Company',
 }
 
-function named(models: Readonly<Record<string, TargetModel>>, name: unknown) {
-  return typeof name === 'string' && Object.hasOwn(models, name) ? models[name] : undefined
+function readModel({ kind, model }: Record<string, unknown>) {
+  if (kind === 'read') {
+    return modelIn(FILE_MODELS, model)
+  }
+  return modelIn(READ_MODELS, kind) ?? (typeof kind === 'string' ? recordModel(kind) : null)
+}
+
+function modelIn(models: Readonly<Record<string, TargetModel>>, name: unknown) {
+  return typeof name === 'string' && Object.hasOwn(models, name) ? models[name]! : null
 }
 
 function readTarget(requestBytes: Buffer): TargetRecord | null {
-  const { kind, model: ofFile, pk } = responseObject(requestBytes)
-  const model = kind === 'read' ? named(FILE_MODELS, ofFile) : named(READ_MODELS, kind)
-  return model && typeof pk === 'string' ? { model, pk } : null
+  const request = responseObject(requestBytes)
+  const model = readModel(request)
+  return model && typeof request.pk === 'string' ? { model, pk: request.pk } : null
 }
 
 export interface DeletedRecords {

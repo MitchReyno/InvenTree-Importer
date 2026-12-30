@@ -44,6 +44,10 @@ describe('deleted-records', () => {
     ['create_manufacturer', 'Company'],
     ['parameter', 'Parameter'],
     ['supplier', 'SupplierPart'],
+    ['parameter_fill', 'Parameter'],
+    ['parameter_change', 'Parameter'],
+    ['add_manufacturer_part', 'ManufacturerPart'],
+    ['add_supplier_part', 'SupplierPart'],
   ] as const) {
     test(`a ${kind} read answered as deleted proves that record deleted`, () => {
       const deleted = deletedRecords([
@@ -99,6 +103,7 @@ describe('deleted-records', () => {
       { model: 'StockItem', request: { kind: 'create_stock' } },
       { model: 'StockItem', request: { kind: 'read', model: 'stockitem' } },
       { model: 'SupplierPart', request: { kind: 'supplier' } },
+      { model: 'SupplierPart', request: { kind: 'add_supplier_part' } },
     ] as const
     const event = fc.record({
       ask: fc.constantFrom(...asks),
