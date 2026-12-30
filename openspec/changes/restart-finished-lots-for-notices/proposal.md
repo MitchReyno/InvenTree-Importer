@@ -20,7 +20,9 @@ A notice that takes the lot's output out of force should start the lot's stage a
 
 ## Scope and non-goals
 
-In scope: Research and Images lots that a failed group had finished and whose output is no longer in force; every kind of notice; the limit; lots whose inputs no longer fit a session, or can't be sealed yet; Start fresh for these lots. Also a queued lot whose input fits alone but not with its group's lot IDs ([#1266](https://github.com/MitchReyno/InvenTree-Importer/issues/1266)), since the size check for these lots relies on the claim agreeing with it.
+In scope: Research and Images lots that a failed group had finished and whose output is no longer in force; every kind of notice; the limit; lots whose inputs no longer fit a session, or can't be sealed yet; Start fresh for these lots. Start fresh for any lot also measures its input as the claim does, since a finished lot it accepted would otherwise lose its attempt and fail unlisted.
+
+Delivered separately, in [#1661](https://github.com/MitchReyno/InvenTree-Importer/pull/1661): a queued lot whose input fits alone but not with its group's lot IDs ([#1266](https://github.com/MitchReyno/InvenTree-Importer/issues/1266)).
 
 Out of scope, with an issue: a lot edited past the limits while it waits for its claim, which still fails without being listed in Processing ([#1644](https://github.com/MitchReyno/InvenTree-Importer/issues/1644)).
 
@@ -40,7 +42,7 @@ None.
 
 ### Modified capabilities
 
-- `processing-agent-sessions`: a notice starts a lot again that a failed session had finished, once its output is no longer in force, up to a limit. Claiming a lot alone when only its group makes it too large needs no spec change: the spec already fails only a lot whose own notes or media are too large.
+- `processing-agent-sessions`: a notice starts a lot again that a failed session had finished, once its output is no longer in force, up to a limit.
 
 ## Impact and dependencies
 

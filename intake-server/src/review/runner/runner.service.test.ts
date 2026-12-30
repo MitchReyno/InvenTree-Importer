@@ -435,6 +435,7 @@ describe('runner.service', () => {
         failed: (id: string) => seen.push(['failed', id]),
         succeeded: (id: string) => seen.push(['succeeded', id]),
         gone: () => {},
+        keep: () => {},
       }
       return { ...run, failures, pool, seen }
     }

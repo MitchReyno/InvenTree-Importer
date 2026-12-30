@@ -12,6 +12,7 @@ import { reserveProcessingMedia, reservedMediaFor } from '#/processing/media.ser
 import { commandScope, lockLane } from '#/processing/scope.service.ts'
 import { fail } from '#/processing/model.ts'
 import { createSessionAttempt, prepareSessionAttempt } from './session-attempts.service.ts'
+import { sealLotAlone } from './claim-input.service.ts'
 import { pinnedIdentityCurrent } from '#/processing/stable-identity.service.ts'
 import { matchGate } from '#/processing/match/gate.service.ts'
 import { effectiveMatch, restartIdentity } from '#/processing/match/modes.service.ts'
@@ -122,19 +123,13 @@ export async function replaceSession(
           if (reason) {
             fail(reason, 409)
           }
-          const { pins } = await restartIdentity(client, job.subject_id, [])
-          await prepareSessionAttempt(
+          await sealLotAlone(
             client,
             config,
             profileId,
             capture.snapshot,
-            { id: jobId, ...job },
+            { jobId, lotId: job.subject_id, stage: job.stage, retained: row.retry_match },
             media,
-            {
-              pinnedProposalIds: pins,
-              superseding: true,
-              match: row.retry_match ?? undefined,
-            },
           )
           return restartLot(
             client,
@@ -202,16 +197,30 @@ export async function replaceSession(
           fail('match_waiting', 409)
         }
         // Every refusal comes before the first write, so a refused replacement supersedes nothing.
-        const prepared = await prepareSessionAttempt(
-          client,
-          config,
-          profileId,
-          capture.snapshot,
-          { id: jobId, ...job },
-          media,
-          // Sealed before the prior attempt is superseded below, as the brief shows it.
-          { pinnedProposalIds: pinned, superseding: true, match },
-        )
+        const prepared = lotStage
+          ? await sealLotAlone(
+              client,
+              config,
+              profileId,
+              capture.snapshot,
+              {
+                jobId,
+                lotId: job.subject_id!,
+                stage: job.stage as MatchStage,
+                retained: match,
+              },
+              media,
+            )
+          : await prepareSessionAttempt(
+              client,
+              config,
+              profileId,
+              capture.snapshot,
+              { id: jobId, ...job },
+              media,
+              // Sealed before the prior attempt is superseded below, as the brief shows it.
+              { pinnedProposalIds: pinned, superseding: true, match },
+            )
         // A lot moves to a new session: it waits unclaimed for the next group, sealed then.
         if (lotStage) {
           return restartLot(

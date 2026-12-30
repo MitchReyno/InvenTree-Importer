@@ -222,6 +222,23 @@ describe('sweep-failures', () => {
     assert.strictEqual(error.cause.code, '57P01')
   })
 
+  test('a noticed lot that failed and was then taken elsewhere is forgotten, and recorded if it fails again', async (t) => {
+    const log = captureLogs(t)
+    const runs = lotClaimRuns()
+    let noticed = [{ job_id: 'job-1', batch_id: BATCH }]
+    const pool = scriptedPool(() => ({ noticed: () => noticed }))
+    await claimLotGroups(pool, CONFIG, runs, UNPACED)
+
+    const [lot] = noticed
+    noticed = []
+    await claimLotGroups(pool, CONFIG, runs, UNPACED)
+    assert.deepEqual(events(log.records), ['finished_lot_retrying'])
+    noticed = [lot]
+    await claimLotGroups(pool, CONFIG, runs, UNPACED)
+
+    assert.deepEqual(events(log.records), ['finished_lot_retrying', 'finished_lot_retrying'])
+  })
+
   test('a failed read of the noticed lots stops no claim, and its next read recovers', async (t) => {
     const log = captureLogs(t)
     const runs = lotClaimRuns()

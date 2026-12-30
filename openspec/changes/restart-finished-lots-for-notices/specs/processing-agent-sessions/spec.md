@@ -16,6 +16,8 @@ When Match gave such a lot another outcome while its input couldn't be sealed, a
 
 Otherwise restarting SHALL be limited. When the failed session had finished the lot, and the lot's group before that failed too, with no Start fresh since, a notice that would queue the lot SHALL leave it Failed instead, whether or not the earlier group had finished it. A session started for a notice that fails before finishing the lot SHALL still get the one retry any unfinished lot gets. A lot whose input can be sealed, but whose photos and notes are over what one session can take when the notice would queue it, SHALL be marked Failed without being queued. In both cases the lot SHALL keep its last session's attempt, Start fresh SHALL be available once nothing else prevents it, and a session started that way SHALL be given the notice.
 
+Start fresh SHALL measure a lot's input as the lot's next claim would seal it for a session of its own. While that is over what one session can take, Start fresh SHALL be refused and the lot SHALL stay as it is.
+
 #### Scenario: Amendment releases one Images lot
 
 - **GIVEN** a running Images session serving lots A and B
@@ -77,6 +79,13 @@ Otherwise restarting SHALL be limited. When the failed session had finished the 
 - **GIVEN** a lot left Done by a session that finished it and then failed, whose notes have since grown past the size limit of one session's input
 - **WHEN** the operator corrects a count that its output relied on
 - **THEN** no session starts and the lot shows as Failed, with Start fresh once its input fits again.
+
+#### Scenario: Start fresh at the size limit
+
+- **GIVEN** a lot whose last session failed, whether or not it had finished the lot, and whose notes put its next claim's input just over the limit
+- **WHEN** the operator reads Processing or asks for Start fresh
+- **THEN** Start fresh is refused for the size of the input, and the lot keeps its last session's attempt
+- **AND** once the notes are short enough to fit, Start fresh is accepted and the lot gets a session.
 
 #### Scenario: The lot can't be sealed yet
 

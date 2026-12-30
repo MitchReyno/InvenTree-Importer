@@ -43,6 +43,8 @@ export interface KeyedFailureRun {
   succeeded(key: string, fields?: Fields): void
   /** Forgets a failing key without a record: its work ended for good or is no longer owed. */
   gone(key: string): void
+  /** Forgets, as `gone` does, every failing key but these. */
+  keep(keys: Iterable<string>): void
 }
 
 /**
@@ -66,6 +68,14 @@ export function keyedFailureRun(events: { failed: string; recovered: string }): 
     },
     gone(key) {
       failing.delete(key)
+    },
+    keep(keys) {
+      const kept = new Set(keys)
+      for (const key of failing) {
+        if (!kept.has(key)) {
+          failing.delete(key)
+        }
+      }
     },
   }
 }

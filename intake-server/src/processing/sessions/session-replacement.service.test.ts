@@ -1,7 +1,7 @@
 import { testId } from '@invimport/contracts/testing'
 import { assert, describe, expect, test } from 'vitest'
 import { useSystemClock } from '#test/support/clocks.ts'
-import { fakeLotClaim } from '#test/support/fake-lot-claim.ts'
+import { fakeLotClaim, longestAlone, notedPhotos } from '#test/support/fake-lot-claim.ts'
 import { BATCH, LOTS } from '#test/support/fake-lot-group.ts'
 import { replaceSession } from './session-replacement.service.ts'
 
@@ -175,6 +175,42 @@ describe('session-replacement.service', () => {
 
     assert.strictEqual(states()[0], 'unclaimed')
     assert.deepEqual(restarts(), [FIRST.job])
+  })
+
+  test('a lot its next claim would fail for its size keeps what it has', async () => {
+    const longest = await longestAlone()
+    // Finished by a session that then failed, never finished by one, and never taken by one.
+    for (const ended of ['finished', 'failed', undefined]) {
+      const photos = notedPhotos(FIRST.lot, 10, longest + 1)
+      const { claim, failUnclaimed, find, job, refusal, restarts, states } = world({
+        cap: 1,
+        batch: { photos },
+      })
+      if (ended) {
+        photos[0]!.note = 'n'
+        await claim()
+        photos[0]!.note = 'n'.repeat(longest + 1)
+        const { current_attempt_id: attempt_id } = job(FIRST.job)!
+        Object.assign(find('processing_attempt_lot', { attempt_id })[0]!, {
+          state: ended,
+          ended_at: 'now',
+        })
+        find('agent_session', { attempt_id })[0]!.session_state = 'failed'
+        job(FIRST.job)!.state = ended === 'finished' ? 'ready' : 'failed'
+      } else {
+        failUnclaimed()
+      }
+      const before = { ...job(FIRST.job)! }
+
+      assert.strictEqual(await refusal(FIRST.job), 'processing_input_capacity', ended)
+      assert.deepEqual(job(FIRST.job), before)
+      assert.deepEqual(restarts(), [])
+
+      photos[0]!.note = 'n'.repeat(longest)
+      assert.strictEqual(await refusal(FIRST.job), 'replaced', ended)
+      await claim()
+      assert.strictEqual(states()[0], 'queued', ended)
+    }
   })
 
   test('nothing is replaced, or stopped, when it is refused', async () => {

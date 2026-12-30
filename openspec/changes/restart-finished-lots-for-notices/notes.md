@@ -80,3 +80,27 @@
   - `claimGroup` always keeps the oldest lot, so each new seal has fewer lots and the loop ends.
   - 30 random orders of the sequence pass. Undoing the three answers, the record of looks, the new outcome rule, its exception to the limit or the oldest lot's place each fails a unit test.
   - What was tried: an attachment and an undecoded photo, each on a lot that fits and on one already too large; a change made during a pass; a change twice within 20 seconds; two lots too large for their group behind a small oldest one, and one of them as the oldest.
+
+**Round 5 (`9ee3d4b1d`):** the coordinator then split the change. The grouping defect is delivered in [#1661](https://github.com/MitchReyno/InvenTree-Importer/pull/1661), and this change keeps the rest.
+
+- **Fixed (Introduced for finished lots, Pre-existing for unfinished ones):** Start fresh sealed the lot without its group, so a lot within about 80 bytes of the limit was accepted and then failed unlisted. This was one more case of a size check that differs from the claim's, so there is now one rule (DA-6). It also closes two more ways they could differ: Start fresh for a lot that no session ever took was sealed without its Match outcome, and Processing's offer used the identity revision the attempt was sealed with.
+- **Fixed (Introduced, docs):** the architecture guide left out the exception for a new Match outcome.
+- **Fixed (Introduced):** a failed restart was never forgotten when something else took the lot, so a later failure of the same lot wasn't logged.
+- **Fixed (Introduced):** `lotClaimRuns` and `restartLooks` took a clock as a parameter, against the backend guidelines.
+- **Fixed (Introduced, tests only):** the sequence excused a hidden lot whenever its session had failed with the lot too large, even if recovery had finished it. It now reads how recovery ended the lot's part.
+- **Every place that decides whether a lot fits** (search: `git grep -nE "input_capacity|MAX_PROCESSING_INPUT_BYTES|MEDIA_INPUT_MAX|prepareSessionAttempt\(|sealLotAlone\(|sealClaimInput\(|instanceof MediaInputUnavailableError" -- intake-server/src`, tests left out):
+  - By the size of the sealed input:
+    - The claim (`sealGroup`): `sealClaimInput`, the shared rule.
+    - The pass for finished lots (`fitsSession`): `sealLotAlone`.
+    - The Start fresh command, for a lot with an attempt and for one with none: `sealLotAlone`, twice.
+    - Processing's offer of Start fresh (`jobEligibility`): `sealLotAlone`.
+    - `prepareSessionAttempt` itself holds the limit. Its other callers seal the batch's Examine session, which is no lot and has no group: Start fresh, its offer, and `createSessionAttempt`.
+  - By the lot's media, before anything is sealed: every one of the above reserves or reads the lot's own scope through `scopeMediaInputs`, which holds those limits. The claim also counts the combined versions of a group, which only decides who joins it.
+  - Not a decision about a lot: `model.ts` checks the media manifest inside the sealing. `brief-pages.service.ts` limits a brief's pages, also inside it. `brief-read.service.ts` answers a tool's page read. `examine-trigger.service.ts` handles the batch's Examine.
+  - Match (`settleOutcomeStages`), Processing's Start and recovery of an unfinished lot queue without asking. That is #1644.
+- **Impact check before round 6:**
+  - The claim's input is unchanged: its tests pass as they were, and a new one compares it byte for byte with what `sealLotAlone` gives.
+  - `sealLotAlone` reads Match again after its callers have. All callers hold the batch's Capture lock or a read snapshot, so the answers agree.
+  - The Start fresh command still locks the agent settings, and its offer and the pass don't.
+  - `KeyedFailureRun.keep` is new (search: `git grep "KeyedFailureRun"`): only the pass calls it, with its scan's own key kept.
+  - What was tried: the longest note Start fresh accepts, found by bisection through the real routes, then one character more, for a finished lot and for one that failed unfinished; a lot no session ever took; a retained mode under the same and an earlier identity; its own step text. Having `sealLotAlone` seal without the group, as Start fresh did, fails unit tests for the rule, the offer and the command.

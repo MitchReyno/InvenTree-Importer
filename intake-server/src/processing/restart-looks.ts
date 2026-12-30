@@ -1,4 +1,4 @@
-import type { Clock } from '#/time/clock.ts'
+import { clock } from '#/time/clock.ts'
 
 /** How long the claim pass leaves a finished lot it couldn't seal before it looks at it again. */
 export const RESTART_LOOK_MS = 20_000
@@ -22,7 +22,7 @@ export interface RestartBasis {
  * out, with no lock taken and nothing sealed, for `RESTART_LOOK_MS` and then until its batch or the
  * agent settings change.
  */
-export function restartLooks(clock: Pick<Clock, 'now'>) {
+export function restartLooks() {
   const looks = new Map<string, RestartBasis & { at: number }>()
   return {
     /** Forgets every lot but these, the ones still waiting. */

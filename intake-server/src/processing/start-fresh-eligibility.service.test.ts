@@ -2,7 +2,7 @@ import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { testId } from '@invimport/contracts/testing'
 import { assert, describe, test } from 'vitest'
 import { useSystemClock } from '#test/support/clocks.ts'
-import { fakeLotClaim } from '#test/support/fake-lot-claim.ts'
+import { fakeLotClaim, longestAlone, notedPhotos } from '#test/support/fake-lot-claim.ts'
 import { BATCH, LOTS } from '#test/support/fake-lot-group.ts'
 import {
   replaceableSession,
@@ -130,6 +130,32 @@ describe('start-fresh-eligibility.service', () => {
 
     searchAgain(FIRST.lot, {})
     assert.strictEqual((await eligibility())[0], 'match_waiting')
+  })
+
+  test('a lot its next claim would fail for its size may not start again', async () => {
+    const longest = await longestAlone()
+    // Finished by a session that then failed, never finished by one, and never taken by one.
+    for (const ended of ['finished', 'failed', undefined]) {
+      const photos = notedPhotos(FIRST.lot, 10, longest)
+      const { claim, eligibility, failUnclaimed, find, job } = world({ cap: 1, batch: { photos } })
+      if (ended) {
+        await claim()
+        const { current_attempt_id: attempt_id } = job(FIRST.job)!
+        Object.assign(find('processing_attempt_lot', { attempt_id })[0]!, {
+          state: ended,
+          ended_at: 'now',
+        })
+        find('agent_session', { attempt_id })[0]!.session_state = 'failed'
+        job(FIRST.job)!.state = ended === 'finished' ? 'ready' : 'failed'
+      } else {
+        failUnclaimed()
+      }
+      assert.strictEqual((await eligibility())[0], 'allowed', ended)
+
+      photos[0]!.note += 'n'
+
+      assert.strictEqual((await eligibility())[0], 'processing_input_capacity', ended)
+    }
   })
 
   test('nothing starts again for a retired lot or an archived batch', async () => {

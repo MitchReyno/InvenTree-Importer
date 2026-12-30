@@ -13,9 +13,9 @@ import {
   lotClaimRuns,
   type LotClaimPacing,
 } from '#/processing/lot-claim.service.ts'
+import { MAX_PROCESSING_INPUT_BYTES } from '#/processing/limits.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { sha256 } from '#/digest.ts'
-import { manualClock } from './clocks.ts'
 import { matchResult, UNBOUND } from './match-results.ts'
 import { outcomeState, outcomeWaits } from '#/processing/match/settle.service.ts'
 import { decisionModes, outcomeRecord, type MatchResult } from '#/processing/match/outcome.ts'
@@ -450,8 +450,7 @@ export function fakeLotClaim({
     channelSecret: 'c'.repeat(32),
     profileId: PROFILE,
   } as ProcessingConfig
-  const time = manualClock()
-  const runs = lotClaimRuns(time.clock)
+  const runs = lotClaimRuns()
   let made = 0
   const pacing: LotClaimPacing = {
     quietMs: 20_000,
@@ -550,6 +549,24 @@ export function fakeLotClaim({
     searchAgain,
     state,
     states,
-    time,
   }
+}
+
+/** 15 noted photos of the lot from the `from`th, the first's note `last` characters long. */
+export function notedPhotos(lot: string, from: number, last: number) {
+  return Array.from({ length: 15 }, (_, index) => ({
+    n: from + index,
+    lots: [lot],
+    note: 'n'.repeat(index ? 8000 : last),
+  }))
+}
+
+/** The longest `last` with which those photos' lot still fits a session alone. */
+export async function longestAlone() {
+  const [{ lot }] = LOTS as [(typeof LOTS)[0]]
+  const alone = fakeLotClaim({ cap: 1, batch: { photos: notedPhotos(lot, 10, 1) } })
+  await alone.claim()
+  const sizes = alone.tables.processing_input!.map((row) => (row.manifest_bytes as Buffer).length)
+  // The input holds a note twice.
+  return 1 + Math.floor((MAX_PROCESSING_INPUT_BYTES - Math.max(...sizes)) / 2)
 }

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import { useSystemClock } from '#test/support/clocks.ts'
+import { useClock, useSystemClock } from '#test/support/clocks.ts'
+import { systemClock } from '#/time/clock.ts'
 import type { Pool } from 'pg'
 import { assert, describe, test } from 'vitest'
 import type { ProcessingSnapshotDto } from '@invimport/contracts'
@@ -20,7 +21,7 @@ import { citations, result, tools } from '#test/support/stage-outputs.ts'
 import { inputOf, lotInputOf, running } from '#test/support/stage-sessions.ts'
 import { catalogue } from '#test/support/field-figures.ts'
 import { ageNotices } from '#test/support/value-notices.ts'
-import { manualClock } from '#test/support/clocks.ts'
+import { MAX_PROCESSING_INPUT_BYTES } from './limits.ts'
 import { RESTART_LOOK_MS } from './restart-looks.ts'
 import { claimLotGroups, lotClaimRuns } from './lot-claim.service.ts'
 
@@ -65,8 +66,10 @@ async function researching(t: TestHooks, { ofPart = false } = {}) {
   await grantMedia(pool, fixture.api.name, 'api')
   const media = mediaEditor(fixture.api.pool, fixture.config, batchId)
 
-  const time = manualClock()
-  const runs = lotClaimRuns(time.clock)
+  // Real time, moved on by each pass so that a lot it couldn't seal is looked at again.
+  let ahead = 0
+  useClock(t, { ...systemClock, now: () => systemClock.now() + ahead })
+  const runs = lotClaimRuns()
   const refs = ofPart ? await catalogue(batch) : undefined
   const specOf = (mpn: string) => ({
     name: 'Red LED',
@@ -254,7 +257,7 @@ async function researching(t: TestHooks, { ofPart = false } = {}) {
   }
   /** One worker pass, with `gaps` landing before each of its steps, and any left over after it. */
   const pass = async (gaps: (() => Promise<unknown>)[] = []) => {
-    time.advance(RESTART_LOOK_MS)
+    ahead += RESTART_LOOK_MS
     const failed = (_key: string, fields: { error?: unknown }) => {
       throw fields.error
     }
@@ -296,6 +299,17 @@ async function researching(t: TestHooks, { ofPart = false } = {}) {
       end,
     },
     ...{ changes, media, pass, stale },
+    /** Gives each of the lot's two growing notes this many characters. */
+    note: (length: number) => noted('n'.repeat(length)),
+    /** The bytes of the input its session has. */
+    inputSize: async () =>
+      (
+        await pool.query<{ size: number }>(
+          `SELECT length(i.manifest_bytes) AS size FROM processing_input i
+           JOIN processing_attempt_lot m ON m.input_id=i.id WHERE m.attempt_id=$1 AND m.job_id=$2`,
+          [(await now()).attempt, jobId],
+        )
+      ).rows[0].size,
     /** How the lot's part in an earlier attempt ended. */
     membershipIn: async (attempt: string) =>
       (
@@ -672,6 +686,58 @@ describe('a notice to a lot whose group finished it and then failed', () => {
     assert.strictEqual((await lot.now()).state, 'queued')
   })
 
+  // A claimed input names its group, which takes about 80 bytes more than the lot's own input.
+  test('that is just too large for a session is not started afresh, and keeps its place, finished or not', async (t) => {
+    for (const finishes of [true, false]) {
+      await cleanupScope(async (scope) => {
+        const lot = await researching(scope)
+        if (finishes) {
+          await lot.finish()
+          await lot.end('failed')
+          await lot.pass()
+        } else {
+          for (const _ of [1, 2]) {
+            await lot.end('failed')
+            await lot.pass()
+          }
+        }
+        const held = await lot.now()
+        assert.deepInclude(held, {
+          state: finishes ? 'ready' : 'failed',
+          membership: finishes ? 'finished' : 'failed',
+        })
+
+        /** Whether Processing offers Start fresh with notes of this length. */
+        const offered = async (length: number) => {
+          await lot.note(length)
+          const offer = (await lot.shown())!.start_fresh!
+          assert.ok(offer.allowed || offer.reason === 'processing_input_capacity')
+          return offer.allowed
+        }
+        let [longest, tooLong] = [1, 8000]
+        while (tooLong - longest > 1) {
+          const length = Math.floor((longest + tooLong) / 2)
+          if (await offered(length)) {
+            longest = length
+          } else {
+            tooLong = length
+          }
+        }
+        assert.isFalse(await offered(tooLong))
+        assert.strictEqual(await lot.startFresh(), 'processing_input_capacity')
+        await lot.pass()
+        assert.deepEqual(await lot.now(), held)
+
+        assert.isTrue(await offered(longest))
+        assert.strictEqual(await lot.startFresh(), 'accepted')
+        await lot.pass()
+        assert.deepInclude(await lot.now(), { state: 'queued', attempts: held.attempts + 1 })
+        // One character more in both notes, each held twice, is what was refused.
+        assert.isAbove(await lot.inputSize(), MAX_PROCESSING_INPUT_BYTES - 4)
+      }, t)
+    }
+  })
+
   type Notice = 'told' | 'value' | 'count'
   type Turn = 'deliver' | 'acknowledge' | 'publish' | 'finished' | 'failed'
   /** What stops the lot's input being sealed, or makes it too large, and what ends that. */
@@ -902,15 +968,17 @@ describe('a notice to a lot whose group finished it and then failed', () => {
         await run[step]()
       } else {
         const large = inputs.large || step.pass.includes('grow')
-        // Recovery queues unfinished work again whatever its size, output gone stale meanwhile included.
-        const unfinished = before.failed && before.membership === 'active'
-        outgrew ||= unfinished && large && (!stood || step.pass.some(isNotice))
         const still =
           sealable() &&
           !(passedOver && large) &&
           !step.pass.some((name) => name === 'attach' || name === 'add')
         await lot.pass(step.pass.map((name) => async () => name && land[name]()))
         const after = await lot.now()
+        // Recovery queues a lot it finds unfinished whatever its size, and leaves a finished one to
+        // the check of what fits.
+        if (large && before.failed && before.membership === 'active') {
+          outgrew ||= (await lot.membershipIn(before.attempt!)) === 'failed'
+        }
         if (after.attempts > before.attempts) {
           passedOver = false
           assert.isAtMost(failures, 2, 'started again past the limit')

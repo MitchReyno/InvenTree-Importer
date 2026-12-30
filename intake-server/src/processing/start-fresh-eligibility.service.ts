@@ -16,6 +16,7 @@ import { readProcessingMediaScopes, type ProcessingMediaAvailability } from './m
 import { ProcessingError } from './model.ts'
 import type { SessionProfileId } from './sessions/session-policy.ts'
 import { prepareSessionAttempt } from './sessions/session-attempts.service.ts'
+import { sealLotAlone } from './sessions/claim-input.service.ts'
 import { decodeSessionInput } from './session-input.ts'
 import { pinnedIdentityCurrent } from './stable-identity.service.ts'
 import { matchGate } from './match/gate.service.ts'
@@ -279,14 +280,16 @@ async function jobEligibility(
       job.subject_id ?? undefined,
     )
     // The lot's identity now, with the amendments merged since, as replacement seals it.
-    pinned = (
-      await restartIdentity(
-        client,
-        job.subject_id,
-        pinnedProposals(input),
-        match?.identity_revision,
-      )
-    ).pins
+    const restart = await restartIdentity(
+      client,
+      job.subject_id,
+      pinnedProposals(input),
+      match?.identity_revision,
+    )
+    pinned = restart.pins
+    if (match && restart.identityRevision) {
+      match = { ...match, identity_revision: restart.identityRevision }
+    }
     if (!(await pinnedIdentityCurrent(client, pinned))) {
       return refused('identity_waiting')
     }
@@ -306,24 +309,32 @@ async function jobEligibility(
   try {
     // Only sealing tells whether the input fits. `readTransaction` asks for the facts the jobs'
     // briefs share once.
-    await prepareSessionAttempt(
-      client,
-      config,
-      profileId,
-      inputs.snapshot,
-      { id: job.id, subject_id: job.subject_id, stage: job.stage },
-      {
-        manifest: media.inputs.bytes.toString('utf8'),
-        manifestDigest: media.inputs.digest.toString('hex'),
-      },
-      {
-        settings,
-        lockSettings: false,
-        pinnedProposalIds: pinned,
-        superseding: true,
-        match,
-      },
-    )
+    const { id, subject_id, stage } = job
+    const sealing = {
+      manifest: media.inputs.bytes.toString('utf8'),
+      manifestDigest: media.inputs.digest.toString('hex'),
+    }
+    if (subject_id !== null && (stage === 'research' || stage === 'images')) {
+      await sealLotAlone(
+        client,
+        config,
+        profileId,
+        inputs.snapshot,
+        { jobId: id, lotId: subject_id, stage, retained: match },
+        sealing,
+        { settings, lockSettings: false, holds },
+      )
+    } else {
+      await prepareSessionAttempt(
+        client,
+        config,
+        profileId,
+        inputs.snapshot,
+        { id, subject_id, stage },
+        sealing,
+        { settings, lockSettings: false, pinnedProposalIds: pinned, superseding: true, match },
+      )
+    }
   } catch (error) {
     if (error instanceof ProcessingError && REFUSALS.has(error.code)) {
       return refused(error.code as StartFreshRefusal)

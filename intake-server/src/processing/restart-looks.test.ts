@@ -1,14 +1,15 @@
 import { assert, describe, test } from 'vitest'
-import { manualClock } from '#test/support/clocks.ts'
+import { manualClock, useClock } from '#test/support/clocks.ts'
 import { RESTART_LOOK_MS, RESTART_RECHECK_MS, restartLooks } from './restart-looks.ts'
 
 describe('restart looks', () => {
   const LOT = 'lot job'
   const SEEN = { head: '7', settings: '1' }
 
-  test('a lot is due when new, then once its batch or the settings change, but not at once', () => {
+  test('a lot is due when new, then once its batch or the settings change, but not at once', (t) => {
     const time = manualClock()
-    const looks = restartLooks(time.clock)
+    useClock(t, time.clock)
+    const looks = restartLooks()
     assert.isTrue(looks.due(LOT, SEEN))
     looks.record(LOT, SEEN)
     const changes = [
@@ -28,9 +29,10 @@ describe('restart looks', () => {
     assert.isFalse(looks.due(LOT, SEEN))
   })
 
-  test('an unchanged lot is due after the longer wait, and a forgotten one at once', () => {
+  test('an unchanged lot is due after the longer wait, and a forgotten one at once', (t) => {
     const time = manualClock()
-    const looks = restartLooks(time.clock)
+    useClock(t, time.clock)
+    const looks = restartLooks()
     looks.record(LOT, SEEN)
     time.advance(RESTART_RECHECK_MS - 1)
     looks.keep([LOT])

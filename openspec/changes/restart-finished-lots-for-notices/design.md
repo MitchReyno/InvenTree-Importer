@@ -41,7 +41,7 @@ The pass asks what Start fresh asks of a lot with no session (`preclaimRestartRe
 
 ### DA-5. A lot gives up its attempt only once its input is sealed and fits
 
-The pass seals the lot's input as the claim would, with the same media, identity, mode and step instructions (`fitsSession`, which shares `sealable` with the claim), in the transaction that would queue the lot. There are three answers:
+The pass seals the lot's input as the claim would, with the same media, identity, mode and step instructions (`fitsSession`, which shares `sealable` and DA-6's rule with the claim), in the transaction that would queue the lot. There are three answers:
 
 - **It fits:** the lot is queued, or is Failed at the limit in DA-2.
 - **It is over a limit:** the job goes from `ready` to `failed` on its existing attempt, as at the limit in DA-2, so it is never queued and the operator still sees it.
@@ -55,16 +55,15 @@ So a lot whose Part has a selected attachment keeps showing its out-of-date outp
 
 **Rejected:** queueing such a lot to wait with its reason, like a lot that never had an attempt. That clears the attempt before anything has checked the size, so a lot already too large would fail unlisted once the attachment was cleared. **Rejected:** queueing the lot and restoring its last attempt when the claim finds it too large. An old attempt put back for display then also decided how Start fresh treats the lot, which refused it after a new identity and could strand a message moved by an earlier Start fresh.
 
-### DA-6. A lot too large only for its group goes alone, when it is the oldest
+### DA-6. One rule says whether a lot fits
 
-A lot's input also names every lot of its group, about 39 bytes each, so a lot that passed DA-5's check alone could still be refused in a group. When the claim refuses lots of a group for their size, it seals again (`sealGroup`):
+A claim's input names its group even for one lot, which adds about 80 bytes. Start fresh used to seal without the group, so a lot within that of the limit was accepted, gave up its attempt and then failed unlisted at its claim. The identity, mode and step text could differ from the claim's in the same way.
 
-- If the oldest lot was refused, it goes alone, as the first lot already did when the group's combined media was too much. Only a lot refused alone fails.
-- Otherwise the oldest goes with the others that weren't refused. A refused lot waits until it is the oldest.
+`sessions/claim-input.service.ts` now holds the rule. `claimTerms` says what a claim seals of the lot's Match state, and `sealClaimInput` seals one lot of a claimed group. `sealLotAlone` puts both together for a lot that isn't queued yet, as a group of one. The claim uses the first two. The pass in DA-1, the Start fresh command and Processing's offer of it use the third.
 
-So the oldest lot is in every group sealed, and newer lots can't keep it waiting however many of them are too large. The smaller group waits out the quiet period, unless its oldest lot has waited long enough.
+A lot that fits alone may still not fit in a group. The claim then seals it alone, once it is the oldest. That was [#1266](https://github.com/MitchReyno/InvenTree-Importer/issues/1266), delivered on its own in [#1661](https://github.com/MitchReyno/InvenTree-Importer/pull/1661).
 
-**Rejected:** sending the refused lot alone at once. Under a steady run of such lots the oldest lot would never be taken. **Rejected:** checking the lot in DA-5 against the largest possible group. That would mark Failed a lot that a session of its own can take, and leave the same defect for every other lot ([#1266](https://github.com/MitchReyno/InvenTree-Importer/issues/1266)).
+**Rejected:** checking the lot against the largest possible group. That would refuse a lot that a session of its own can take.
 
 ## Architecture, contracts and state
 
@@ -82,8 +81,8 @@ Nothing new is stored in the database. The existing state is read and changed as
 
 ## Verification strategy
 
-- Unit: the limit, the mode and step text kept, Start fresh for a finished lot, a pass over a noticed lot, how often a lot that can't be sealed is looked at, and the oldest lot's turn under a steady run of lots too large for their group.
-- PostgreSQL: a count correction, a value notice before and after it settles, a notice that leaves the output in force alone and before one that doesn't, a new identity, a first notice between recovery's steps, a paused batch, the limit with Start fresh, an input and media grown too large, a lot that can't be sealed yet, both when it fits and when it is already too large, and a lot whose input fits alone but not in its group.
+- Unit: the limit, the mode and step text kept, Start fresh for a finished lot, a pass over a noticed lot, how often a lot that can't be sealed is looked at, and that sealing a lot alone gives the very bytes its claim then seals.
+- PostgreSQL: a count correction, a value notice before and after it settles, a notice that leaves the output in force alone and before one that doesn't, a new identity, a first notice between recovery's steps, a paused batch, the limit with Start fresh, an input and media grown too large, a lot that can't be sealed yet, both when it fits and when it is already too large, and Start fresh at the exact size limit for a finished lot and for one that failed unfinished.
 - Sequence: `intake/finished-lot-notices` runs random orders of deliveries, acknowledgements, publishes, turn ends, failures, passes, answers that confirm the quantity, count corrections, changed quantities, new identities and Start fresh. A Part's attachment is selected and cleared, a photo is added and later decoded, and a note grows past the limit and shrinks. Notices and these changes also land between a delivery and its acknowledgement, and before each read and transaction of a pass. After every step it checks that Processing still lists the lot, unless it outgrew the limit while queued (#1644), and that every notice not explicitly acknowledged is still unread. It also checks that output in force stays on the lot's current attempt, that a notice left without a session is only ever beside such output, on a Failed lot or on one that can't be sealed yet, that an acknowledgement covers only the items the read returned, and that the limit holds.
 
 Core flows touched: None. No registered flow covers a failed group's recovery.
