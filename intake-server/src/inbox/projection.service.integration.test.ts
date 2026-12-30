@@ -1,7 +1,9 @@
 import { assert, describe, test } from 'vitest'
 import type { BatchMatchDto } from '@invimport/contracts'
 import { fieldQuestionMemory } from '#/processing/field-question-memory.ts'
+import { transaction } from '#/db/database.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
+import { captureLogs } from '#test/support/logs.ts'
 import { formedBatch, settleMatch, type Fixture } from '#test/support/lot-pipeline.ts'
 import { matchFixture, operatorLots } from '#test/support/match-lots.ts'
 import { fakeMatchReader } from '#test/support/match-reader.ts'
@@ -15,8 +17,8 @@ useSystemClock()
 const MPN = 'LTST-C191KRKT'
 
 describe('projection.service', () => {
-  /** The questions the Batches page counts for a batch, archived or not. */
-  async function countOf(fixture: Fixture, batchId: string) {
+  /** What the Batches page says of a batch's work, archived or not. */
+  async function workflowOf(fixture: Fixture, batchId: string) {
     const { batches } = await inboxProjection(
       fixture.db.pool,
       { ...fixture.config, mediaEnabled: true },
@@ -24,8 +26,26 @@ describe('projection.service', () => {
       fixture.config,
       fieldQuestionMemory(),
     )
-    return batches.find(({ id }) => id === batchId)!.workflow!.open_questions
+    return batches.find(({ id }) => id === batchId)!.workflow
   }
+
+  /** The questions it counts. */
+  const countOf = async (fixture: Fixture, batchId: string) =>
+    (await workflowOf(fixture, batchId))!.open_questions
+
+  test('a batch with a lot from before formation times were kept is listed as unreadable', async (t) => {
+    captureLogs(t)
+    const { fixture } = await matchFixture(t)
+    const old = (await operatorLots(fixture, null)).capture.batch.id
+    const other = (await operatorLots(fixture, null)).capture.batch.id
+    await transaction(fixture.db.pool, async (client) => {
+      await client.query('SET LOCAL session_replication_role = replica')
+      await client.query('UPDATE capture_lot SET formed_at=NULL WHERE batch_id=$1', [old])
+    })
+
+    assert.isNull(await workflowOf(fixture, old))
+    assert.isNotNull(await workflowOf(fixture, other))
+  })
 
   test('a batch whose only question is which match to use counts it, until it is archived', async (t) => {
     const batch = await formedBatch(t)

@@ -82,7 +82,7 @@ import {
 } from '@invimport/contracts'
 import { requireCurrentTargetContext } from './target-context.service.ts'
 import type { CreationDefaults } from './batch-defaults.service.ts'
-import { canonical, canonicalRecord } from '@invimport/contracts/json'
+import { canonical, canonicalRecord, DecodeError } from '@invimport/contracts/json'
 import { ManufacturerAmbiguousError, fail, type CaptureBinding } from './model.ts'
 import { transaction } from '#/db/database.ts'
 import type { AnsweredFields } from '#/processing/value-notices.ts'
@@ -263,6 +263,10 @@ async function snapshot(
         observation_set_version,
         ...lot
       } = l
+      // A trigger sets it on every insert, but a lot from before the column has none.
+      if (!formed_at) {
+        throw new DecodeError('lot_formed_at_missing')
+      }
       // Absence means something for the optional fields: no exclusion, and no estimate to clear.
       const forming = {
         origin,
@@ -272,8 +276,7 @@ async function snapshot(
         ...(excluded_reason && excluded_at
           ? { excluded: { reason: excluded_reason, at: excluded_at.toISOString() } }
           : {}),
-        // A trigger sets it on every insert.
-        formed_at: formed_at!.toISOString(),
+        formed_at: formed_at.toISOString(),
         ...(estimated_quantity ? { estimated_quantity } : {}),
         ...(quantity_basis ? { quantity_basis } : {}),
         evidence_observation_ids: evidence.activeByLot.get(l.id) ?? [],
