@@ -13260,13 +13260,9 @@
         "additionalProperties": false,
         "type": "object",
         "required": [
-          "quantity",
           "location"
         ],
         "properties": {
-          "quantity": {
-            "$ref": "#/components/schemas/CaptureQuantity"
-          },
           "location": {
             "$ref": "#/components/schemas/CaptureLocation"
           }
@@ -13861,48 +13857,6 @@
                 ],
                 "properties": {
                   "kind": {
-                    "const": "settings",
-                    "type": "string"
-                  },
-                  "title": {
-                    "minLength": 1,
-                    "maxLength": 256,
-                    "type": "string"
-                  },
-                  "quantity": {
-                    "$ref": "#/components/schemas/CaptureQuantity"
-                  },
-                  "location": {
-                    "$ref": "#/components/schemas/CaptureLocation"
-                  },
-                  "context": {
-                    "$ref": "#/components/schemas/CaptureContext"
-                  },
-                  "note": {
-                    "maxLength": 8192,
-                    "type": "string"
-                  },
-                  "note_subject_id": {
-                    "anyOf": [
-                      {
-                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  }
-                }
-              },
-              {
-                "additionalProperties": false,
-                "type": "object",
-                "required": [
-                  "kind"
-                ],
-                "properties": {
-                  "kind": {
                     "const": "batch",
                     "type": "string"
                   },
@@ -13913,28 +13867,6 @@
                   },
                   "archived": {
                     "type": "boolean"
-                  }
-                }
-              },
-              {
-                "additionalProperties": false,
-                "type": "object",
-                "required": [
-                  "kind"
-                ],
-                "properties": {
-                  "kind": {
-                    "const": "defaults",
-                    "type": "string"
-                  },
-                  "quantity": {
-                    "$ref": "#/components/schemas/CaptureQuantity"
-                  },
-                  "location": {
-                    "$ref": "#/components/schemas/CaptureLocation"
-                  },
-                  "stock": {
-                    "$ref": "#/components/schemas/CaptureStockDefaultsEdit"
                   }
                 }
               },

@@ -34,7 +34,7 @@ const capture: CaptureSnapshotDto = {
   updated_at: '2026-11-02T00:00:00Z',
   actor_id: scope.actorId,
   target_context_id: scope.targetContextId,
-  defaults: { quantity: { mode: 'unknown' }, location: { mode: 'clear' } },
+  defaults: { location: { mode: 'clear' } },
   parts: [],
   notes: [],
   observations: [],

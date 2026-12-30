@@ -16,6 +16,7 @@ import {
 import { buildRealServerPlan } from '#/execution/effects/stage-effects-plan.ts'
 import { linkEffectKey } from '#/execution/effects/stock-steps.ts'
 import { contributionBarcode } from '#/execution/plan.ts'
+import type { ManualMaterial } from '#/review/model.ts'
 import { id, part, SCOPE, SOURCE } from './effects-run-plan.ts'
 
 /** A batch's catalogue drafts, by what each is called below. */
@@ -125,6 +126,13 @@ export function partBinding(
 ) {
   return { subjectId, spec, specDigest: partSpecDigest(spec), prior } as PartBinding
 }
+
+/** What a lot's effect says of the new Part it is of, as Review's material holds it. */
+export const lotEffect = (lotId: string, { subjectId }: Pick<PartBinding, 'subjectId'>) =>
+  ({
+    lot_id: lotId,
+    part_operation_key: logicalEffectKey(subjectId, 'create_part'),
+  }) as ManualMaterial['effects'][number]
 
 export interface CatalogueRecords {
   /** The drafts an earlier run of the source made. */

@@ -53,7 +53,7 @@ const snapshot: CaptureSnapshotDto = {
   updated_at: '2026-11-05T00:00:00Z',
   actor_id: id(3),
   target_context_id: context,
-  defaults: { quantity: { mode: 'unset' }, location: set('1') },
+  defaults: { location: set('1') },
   parts: [
     { id: partA, label: 'Part A', revision: '1', choice: { mode: 'unset' }, location: set('2') },
     { id: partB, label: 'Part B', revision: '1', choice: { mode: 'unset' } },

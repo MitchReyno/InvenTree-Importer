@@ -68,7 +68,7 @@ const origin: CaptureOrigin = {
  */
 const created: CaptureStep[] = [
   { kind: 'create', title: 'Counted reels', note: 'Resistor reels from the bench drawer.' },
-  { kind: 'defaults', defaults: { quantity: { mode: 'unknown' }, location: { mode: 'clear' } } },
+  { kind: 'defaults', defaults: { location: { mode: 'clear' } } },
 ]
 
 /**

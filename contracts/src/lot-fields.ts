@@ -765,12 +765,9 @@ function factValue(
   }
 }
 
-/**
- * Whether the operator gave the lot's quantity: its own, or for a lot they made, a batch default it
- * inherits. An agent lot never takes the default, as approval reads it.
- */
+/** Whether the operator gave the lot's quantity. */
 function quantityGiven(context: LotContext) {
-  return heldQuantity(context.input.capture, context.lot) !== undefined
+  return heldQuantity(context.lot) !== undefined
 }
 
 /** Whether Review shows Examine's quantity for the lot, as `lotEstimate` selects it. */

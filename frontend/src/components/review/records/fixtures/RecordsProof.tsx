@@ -170,7 +170,7 @@ let current: CaptureSnapshotDto = {
   revision: '7',
   archived: false,
   updated_at: '2026-11-06T09:00:00Z',
-  defaults: { quantity: { mode: 'unknown' }, location: { mode: 'unset' } },
+  defaults: { location: { mode: 'unset' } },
   parts: [
     part(1, '10 kΩ resistor', { mode: 'create', spec: resistorSpec }),
     part(2, '100 nF capacitor', { mode: 'create', spec: capacitorSpec }),

@@ -261,7 +261,7 @@ describe('batch-defaults', () => {
       })
       assert.strictEqual(intent.shared_tags.auto, true)
       // The derived batch context is what Processing and Review fingerprints read.
-      const context = batch.context!.find((record) => record.subject_id === null)!
+      const context = batch.context.find((record) => record.subject_id === null)!
       assert.strictEqual(context.value.supplier.mode, 'set')
       const instructions = await api.db.pool.query(
         'SELECT group_id,version,text,actor_id FROM capture_instruction WHERE batch_id=$1',

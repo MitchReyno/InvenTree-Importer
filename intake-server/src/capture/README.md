@@ -33,9 +33,9 @@ Migration `0027` adds `capture_lot.formed_at`, which a `BEFORE INSERT` trigger a
 
 ## Capture settings and grouped context foundations
 
-Capture supports one transactional `settings` edit for title, quantity/location defaults, retained human supplier/date/tag context and an optional appended note.
+A `batch_settings` edit ([below](#batch-settings-intent)) sets the batch's title, default location and supplier/date/tag context. A batch has no default quantity: a lot's quantity reading `inherit` was never given.
 Per-lot context preserves explicit inheritance/clear/unknown modes. Supplier choices bind to same-batch, same-target supplier-company observations.
-Calendar dates remain date strings; no context value creates an inventory effect. Immutable `capture_context` versions are retained across legacy edit kinds.
+Calendar dates remain date strings; no context value creates an inventory effect. Immutable `capture_context` versions are retained.
 Splits copy explicit context; conflicting merged context becomes unknown rather than guessed.
 
 Group rename/retirement and per-evidence notes are append-only. `move_many` and `ungroup` serialize under the existing Capture/media locks and commit all memberships together.
@@ -68,9 +68,8 @@ A draft omitted from a complete save is retired, not deleted. A location draft c
 No draft reaches the inventory transport; supervised creation is separate work.
 
 Each intent change also writes the derived batch-level `capture_context` row, so Processing context notes, Review fingerprints and lot inheritance keep their existing inputs.
-Only fields whose intent changed are rederived; an unchanged field keeps its retained legacy mode, including `unknown` and `clear`, which the intent mapping cannot represent.
-Batches without intent map deterministically at read time through `effectiveSettingsIntent` in contracts; nothing is rewritten.
-Once intent exists, legacy `settings`/`defaults` writes of batch context or location are refused with `settings_intent_superseded`, because older clients cannot see the intent they would contradict.
+`batchContextFromIntent` in contracts gives it, and it gets a new version only when it changes.
+Before the first save, `effectiveSettingsIntent` in contracts reads the empty intent.
 A snapshot carries every batch, Part and lot field: an empty list or record when there is nothing, `settings_intent` as `null` until it is saved, and each lot's flags as `false`. Four stay optional because absence means something: a Part's `location` (no assignment set or cleared), and a lot's `excluded`, `estimated_quantity` and `quantity_basis` (none was given). An observation's `mapping`, `path`, `structural` and `same_item_as` are optional too.
 
 Location precedence: migration `0015_capture_group_location.sql` adds append-only `capture_group_location` (owned by `capture/locations.service.ts`) for evidence-group assignments; shared-Part assignments reuse `capture_selection` with `field='location'` on the Part subject.

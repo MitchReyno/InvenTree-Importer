@@ -197,7 +197,7 @@ test('a handler sees the headers the client sent', async () => {
 const editBody = {
   method: 'POST',
   headers: { 'content-type': 'application/json' },
-  body: JSON.stringify({ expected_revision: '1', change: { kind: 'settings', title: 'Renamed' } }),
+  body: JSON.stringify({ expected_revision: '1', change: { kind: 'batch', title: 'Renamed' } }),
 }
 
 test('an update-required refusal goes out as the server sends it, and never replaces its history', async () => {
@@ -656,11 +656,11 @@ test('a relative URL resolves against the page for reads and commands', async ()
   await intake.fetch(relative, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ expected_revision: '1', change: { kind: 'settings', title: 'A' } }),
+    body: JSON.stringify({ expected_revision: '1', change: { kind: 'batch', title: 'A' } }),
   })
   expect(intake.requests.at(-1)?.body).toEqual({
     expected_revision: '1',
-    change: { kind: 'settings', title: 'A' },
+    change: { kind: 'batch', title: 'A' },
   })
 })
 

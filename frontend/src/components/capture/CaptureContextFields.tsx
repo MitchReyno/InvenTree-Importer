@@ -7,7 +7,6 @@ import type { CaptureObserve } from '#/capture/types'
 
 type Props = {
   value: CaptureLotContextDto
-  defaults: boolean
   batch: Snapshot
   /** Set by the enclosing form, whose fieldset doesn't reach the picker. */
   disabled?: boolean
@@ -17,14 +16,7 @@ type Props = {
 
 type Mode = 'inherit' | 'unset' | 'unknown' | 'clear'
 
-export function CaptureContextFields({
-  value,
-  defaults,
-  batch,
-  disabled,
-  onChange,
-  observe,
-}: Props) {
+export function CaptureContextFields({ value, batch, disabled, onChange, observe }: Props) {
   const [pk, setPk] = useState('')
   const suppliers = batch.observations.filter(
     (item) => item.model === 'company' && item.mapping?.kind === 'company' && item.mapping.supplier,
@@ -38,7 +30,7 @@ export function CaptureContextFields({
           noun="suppliers"
           placeholder="Choose a supplier…"
           choices={[
-            ...(defaults ? [] : [{ value: 'inherit', label: 'Use batch default' }]),
+            { value: 'inherit', label: 'Use batch default' },
             { value: 'unset', label: 'Not selected' },
             { value: 'unknown', label: 'Explicitly unknown' },
             { value: 'clear', label: 'Explicitly clear' },
@@ -92,7 +84,7 @@ export function CaptureContextFields({
               })
             }
           >
-            {!defaults && <option value="inherit">Use batch default</option>}
+            <option value="inherit">Use batch default</option>
             <option value="unset">Not selected</option>
             <option value="unknown">Explicitly unknown</option>
             <option value="clear">Explicitly clear</option>
@@ -128,7 +120,7 @@ export function CaptureContextFields({
               })
             }
           >
-            {!defaults && <option value="inherit">Use batch default</option>}
+            <option value="inherit">Use batch default</option>
             <option value="unset">Not selected</option>
             <option value="unknown">Explicitly unknown</option>
             <option value="clear">Explicitly clear</option>

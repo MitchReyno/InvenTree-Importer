@@ -3,6 +3,7 @@ import type { TSchema } from '@sinclair/typebox'
 import { assert, describe, test } from 'vitest'
 import { StageProposal, validate, type BatchMatchDto } from './index.ts'
 import type { LotField, LotFieldValue } from './lot-fields.ts'
+import { AGENT_LOT, OPERATOR_LOT } from './testing/index.ts'
 import { valueOutcome } from './value-outcome.ts'
 import {
   id,
@@ -708,28 +709,21 @@ describe('facts', () => {
     assert.strictEqual(valueOutcome(quantity!, HOLDING).used, 'shown')
   })
 
-  test.each([
-    { maker: 'an agent', origin: 'agent', fallback: 'set', given: false },
-    { maker: 'the operator', origin: undefined, fallback: 'set', given: true },
-    { maker: 'the operator', origin: undefined, fallback: 'unset', given: false },
-  ] as const)(
-    'a lot $maker made, inheriting a $fallback default: the operator gave it is $given',
-    ({ origin, fallback, given }) => {
-      const snapshot = capture({ lot: { origin } })
-      snapshot.defaults.quantity =
-        fallback === 'set' ? { mode: 'set', value: '25' } : { mode: 'unset' }
-      const all = fields({ processing: jobs, capture: snapshot })
-      if (origin === undefined && !given) {
-        // Review never takes Examine's estimate for an operator lot, so there is no value to place.
-        assert.isFalse(all.some((field) => field.key === 'quantity'))
-        return
-      }
-      const quantity = byKey(all, 'quantity')
-      assert.strictEqual(quantity.operator, given)
-      assert.strictEqual(valueOutcome(quantity, HOLDING).used, given ? 'accepted' : 'held')
-      assert.strictEqual(valueOutcome(quantity, HOLDING).asked, !given)
-    },
-  )
+  test('a lot the operator made with no quantity has none to place', () => {
+    // Review never takes Examine's estimate for an operator lot.
+    const all = fields({ processing: jobs, capture: capture({ lot: OPERATOR_LOT }) })
+    assert.isFalse(all.some((field) => field.key === 'quantity'))
+  })
+
+  test('a lot an agent made with no quantity asks for one', () => {
+    const quantity = byKey(
+      fields({ processing: jobs, capture: capture({ lot: AGENT_LOT }) }),
+      'quantity',
+    )
+    assert.isFalse(quantity.operator)
+    assert.strictEqual(valueOutcome(quantity, HOLDING).used, 'held')
+    assert.isTrue(valueOutcome(quantity, HOLDING).asked)
+  })
 })
 
 describe('tags', () => {

@@ -991,9 +991,8 @@ function factsOf(lot: Lot, proposals: ReadonlyMap<string, StepProposal[]>) {
 }
 
 /**
- * Whether a lot takes Examine's estimate as its quantity: an agent lot inheriting it. Its count is
- * only an estimate until the operator accepts or replaces it on the lot, so it never takes the
- * batch default, as approval reads it.
+ * Whether a lot takes Examine's estimate as its quantity: an agent lot given none. Its count is only
+ * an estimate until the operator accepts or replaces it on the lot.
  */
 export const inheritsEstimate = (lot: Pick<Lot, 'origin' | 'quantity'>) =>
   lot.origin === 'agent' && lot.quantity.mode === 'inherit'

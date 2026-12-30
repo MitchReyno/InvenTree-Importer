@@ -1,4 +1,4 @@
-import type { BriefView } from '#/processing/brief-view'
+import { briefLotLabel, type BriefView } from '#/processing/brief-view'
 import { keyText, lotResult, lotRuns } from '#/processing/match-view'
 import {
   BriefHeading,
@@ -20,8 +20,7 @@ export function BriefMatch({ view, lotId }: { view: BriefView; lotId: string | n
     return null
   }
 
-  const label = (id: string) =>
-    view.lots.find((lot) => lot.lot_id === id)?.label ?? (id === lotId ? 'This lot' : 'A lot')
+  const label = briefLotLabel(view, lotId)
 
   return (
     <BriefSection>

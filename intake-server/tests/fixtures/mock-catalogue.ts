@@ -1,6 +1,6 @@
 import type { Pool } from 'pg'
 import { transaction } from '#/db/database.ts'
-import { unseededCatalogue } from './effects-fake.ts'
+import { unseededCatalogue } from './unseeded-catalogue.ts'
 
 /** What the connection probe and the detail reads already name it (`inventory-fake.ts`). */
 const PART = { pk: 29, name: 'Existing Part 29' }

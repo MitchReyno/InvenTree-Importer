@@ -27,7 +27,7 @@ The lot is held between the change and the sweep, as it is for a drifted binding
 
 When Examine's identity is stale too there is nothing to search with, so the sweep tells the sessions without a search. Examine's next identity starts without amendments.
 
-If Examine publishes a new identity, or the operator corrects the lot, before the sweep sees the stale amendment, that identity replaces it and no drop is told.
+If Examine publishes a new identity, or the operator corrects the lot, before the sweep sees the stale amendment, that identity replaces it and no drop is told. An identity from Examine replaces nothing while the operator's correction stands, so a drop is told then.
 
 ### DA-3. The value is in the brief, not the inbox item
 
@@ -39,7 +39,7 @@ The brief filters removed evidence each time it is read, so a value whose eviden
 
 Evidence is looked for in the amendment and in every output it relies on, at any depth, so the stored stale reason doesn't matter. Where a link can't be checked the value is withheld: an amendment citing a set of observations that has changed since, in a batch where an observation's evidence was deleted, since the set's earlier members aren't kept for amendments, or an amendment citing a message its session was sent, which can repeat what evidence showed. The entry then still gives the fields and the stale reason, and `withheld` says whether the evidence was deleted or couldn't be fully checked. Only evidence an output names, or that an identity kept, is said to be deleted.
 
-The links that [`link-proposal-sources`](../link-proposal-sources/) adds don't make this exact: they record a set by its lot and version, as the proposal does, and a lot's membership rows are deleted when an observation leaves. Fewer amendments would be withheld if a set's members were kept too.
+The links that [`link-proposal-sources`](../../link-proposal-sources/) adds don't make this exact: they record a set by its lot and version, as the proposal does, and a lot's membership rows are deleted when an observation leaves. Fewer amendments would be withheld if a set's members were kept too.
 
 **Rejected:** keeping each amendment's observations when it is published. That is exact, but needs a migration for a rare case.
 

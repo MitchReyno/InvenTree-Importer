@@ -1,3 +1,4 @@
+import { settingsSave } from '@invimport/contracts/testing'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, test, describe } from 'vitest'
 import { createServer } from 'node:http'
@@ -235,7 +236,9 @@ describe('dev-environment', () => {
           }
         }
         await edit({ kind: 'part', id: part, choice: await observed('part', '29') })
-        await edit({ kind: 'defaults', location: await observed('location', '43') })
+        await edit(
+          settingsSave(batch, { default_location: await observed('location', '43') } as never),
+        )
         await edit({
           kind: 'add_lot',
           label: 'Counted physical packet',

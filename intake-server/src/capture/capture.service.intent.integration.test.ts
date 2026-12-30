@@ -1,3 +1,4 @@
+import { settingsSave } from '@invimport/contracts/testing'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, expect, test, describe } from 'vitest'
 import { randomUUID, createHash } from 'node:crypto'
@@ -111,10 +112,12 @@ describe('capture-intent', () => {
     shared_tags: { manual: [], auto: false },
   }
 
-  test('batch settings retain intent, derived legacy context, distinct notes and Remove history across restart', async () => {
+  test('batch settings retain intent, derived context, distinct notes and Remove history across restart', async () => {
     const f = await fixture()
     try {
-      let saved = await checked(f.repo.create(randomUUID(), { title: 'Legacy', note: 'first' }))
+      let saved = await checked(
+        f.repo.create(randomUUID(), { title: 'Bench order', note: 'first' }),
+      )
       saved = await checked(
         f.repo.edit(saved.id, randomUUID(), {
           expected_revision: saved.revision,
@@ -122,20 +125,6 @@ describe('capture-intent', () => {
         }),
       )
       const lot = saved.lots[0].id
-      saved = await checked(
-        f.repo.edit(saved.id, randomUUID(), {
-          expected_revision: saved.revision,
-          change: {
-            kind: 'settings',
-            quantity: { mode: 'set', value: '9999999999999.999999' },
-            context: {
-              supplier: { mode: 'unset' },
-              purchase_date: { mode: 'set', value: '2026-02-28' },
-              tags: { mode: 'set', value: ['incoming', 'Bench A'] },
-            },
-          },
-        }),
-      )
       saved = await checked(
         f.repo.edit(saved.id, randomUUID(), {
           expected_revision: saved.revision,
@@ -151,13 +140,7 @@ describe('capture-intent', () => {
           },
         }),
       )
-      // Migration: legacy tags become manual intent with Auto off; nothing is rewritten.
-      assert.strictEqual(saved.settings_intent, null)
-      assert.deepEqual(effectiveSettingsIntent(saved).shared_tags, {
-        manual: ['incoming', 'Bench A'],
-        auto: false,
-      })
-      const legacyLotContext = saved.context.find((record) => record.subject_id === lot)
+      const lotContext = saved.context.find((record) => record.subject_id === lot)
 
       const supplier = observation(f.identity.context, 'company', '9007199254740993')
       const location = observation(f.identity.context, 'location', '9007199254740994')
@@ -187,7 +170,6 @@ describe('capture-intent', () => {
       assert.strictEqual(saved.settings_intent?.version, saved.revision)
       assert.strictEqual(saved.settings_intent?.actor_id, f.identity.actor)
       assert.deepEqual(saved.defaults.location, { mode: 'set', value: ref(location) })
-      assert.deepEqual(saved.defaults.quantity, { mode: 'set', value: '9999999999999.999999' })
       assert.deepEqual(
         saved.setting_notes.map((record) => [record.scope, record.text]),
         [
@@ -203,7 +185,7 @@ describe('capture-intent', () => {
       })
       assert.deepEqual(
         saved.context.find((record) => record.subject_id === lot),
-        legacyLotContext,
+        lotContext,
         'explicit lot overrides survive the batch change unchanged',
       )
       assert.strictEqual(
@@ -470,7 +452,7 @@ describe('capture-intent', () => {
     }
   })
 
-  test('legacy context writes cannot diverge from intent, and archived batches refuse settings', async () => {
+  test('archived batches and stale saves are refused, and a save with no text writes no note', async () => {
     const f = await fixture()
     try {
       let saved = await checked(f.repo.create(randomUUID(), { title: 'Guard', note: '' }))
@@ -488,26 +470,6 @@ describe('capture-intent', () => {
         ),
       )
       assert.deepEqual(saved.setting_notes, [], 'no note version without text')
-      await expect(
-        f.repo.edit(saved.id, randomUUID(), {
-          expected_revision: saved.revision,
-          change: {
-            kind: 'settings',
-            context: {
-              supplier: { mode: 'clear' },
-              purchase_date: { mode: 'unset' },
-              tags: { mode: 'unset' },
-            },
-          },
-        }),
-      ).rejects.toThrow(/settings_intent_superseded/)
-      // Legacy title/default edits without context remain compatible.
-      saved = await checked(
-        f.repo.edit(saved.id, randomUUID(), {
-          expected_revision: saved.revision,
-          change: { kind: 'settings', title: 'Renamed by legacy' },
-        }),
-      )
       saved = await checked(
         f.repo.edit(saved.id, randomUUID(), {
           expected_revision: saved.revision,
@@ -548,257 +510,45 @@ describe('capture-intent', () => {
     }
   })
 
-  test('an unrelated batch_settings save keeps legacy unknown and clear context modes', async () => {
+  test('a save that leaves the intent as it was, its keys in any order, writes no context', async () => {
     const f = await fixture()
     try {
       let saved = await checked(f.repo.create(randomUUID(), { title: 'Modes', note: '' }))
-      const legacy = {
-        supplier: { mode: 'unknown' as const },
-        purchase_date: { mode: 'unknown' as const },
-        tags: { mode: 'clear' as const },
-      }
-      saved = await checked(
-        f.repo.edit(saved.id, randomUUID(), {
-          expected_revision: saved.revision,
-          change: { kind: 'settings', context: legacy },
-        }),
-      )
-      const before = saved.context.find((record) => record.subject_id === null)
-      const mapped = effectiveSettingsIntent(saved)
-      // Same values with reordered keys, as another client could serialize them.
-      const intent: CaptureSettingsIntentDto = {
-        shared_tags: { auto: mapped.shared_tags.auto, manual: mapped.shared_tags.manual },
-        order: { purchase_date: mapped.order.purchase_date, reference: mapped.order.reference },
-        supplier: { selection: mapped.supplier.selection, absent: mapped.supplier.absent },
-      }
-      saved = await checked(
-        f.repo.edit(
-          saved.id,
-          randomUUID(),
-          settings(saved, {
-            title: 'Renamed only',
-            default_location: { mode: 'unset' },
-            intent,
-            notes: { batch: null, order: null },
-            drafts: [],
+      const save = async (title: string, intent: CaptureSettingsIntentDto) =>
+        checked(
+          f.repo.edit(saved.id, randomUUID(), {
+            expected_revision: saved.revision,
+            change: settingsSave(saved, { title, intent }),
           }),
-        ),
-      )
-      assert.deepEqual(
-        saved.context.find((record) => record.subject_id === null),
-        before,
-        'a title-only save writes no new legacy context version',
-      )
-      saved = await checked(
-        f.repo.edit(
-          saved.id,
-          randomUUID(),
-          settings(saved, {
-            title: 'Renamed only',
-            default_location: { mode: 'unset' },
-            intent: { ...intent, shared_tags: { manual: ['reel'], auto: false } },
-            notes: { batch: null, order: null },
-            drafts: [],
-          }),
-        ),
-      )
-      assert.deepEqual(saved.context.find((record) => record.subject_id === null)?.value, {
-        ...legacy,
+        )
+      saved = await save('Untouched', autoIntent)
+      assert.deepEqual(saved.context, [], 'the empty intent has no context to keep')
+
+      saved = await save('Dated', {
+        ...autoIntent,
+        order: { ...autoIntent.order, purchase_date: { mode: 'none' } },
+      })
+      const [before] = saved.context
+      assert.deepEqual(before.value.purchase_date, { mode: 'clear' })
+      const { supplier, order, shared_tags } = saved.settings_intent!.value
+      saved = await save('Renamed only', {
+        shared_tags: { auto: shared_tags.auto, manual: shared_tags.manual },
+        order: { purchase_date: order.purchase_date, reference: order.reference },
+        supplier: { selection: supplier.selection, absent: supplier.absent },
+      })
+      assert.deepEqual(saved.context, [before])
+
+      saved = await save('Tagged', {
+        ...autoIntent,
+        order,
+        shared_tags: { manual: ['reel'], auto: false },
+      })
+      assert.deepEqual(saved.context[0].value, {
+        ...before.value,
         tags: { mode: 'set', value: ['reel'] },
       })
     } finally {
       await f.dispose()
-    }
-  })
-
-  test('migration 0014 upgrades a legacy batch without rewriting choices, then retains new intent across restart', async () => {
-    const { readFile, readdir } = await import('node:fs/promises')
-    const { migrate } = await import('#/operations/migrate.service.ts')
-    const db = await isolatedDatabase({ migrate: false })
-    try {
-      await db.pool.query(
-        'CREATE TABLE schema_migration(name text PRIMARY KEY,sha256 text NOT NULL)',
-      )
-      const directory = new URL('../../migrations/', import.meta.url)
-      for (const name of (await readdir(directory))
-        .filter((name) => /^\d{4}_.*\.sql$/.test(name) && name < '0014')
-        .sort()) {
-        const sql = await readFile(new URL(name, directory), 'utf8')
-        await db.pool.query(sql)
-        await db.pool.query('INSERT INTO schema_migration VALUES($1,$2)', [
-          name,
-          createHash('sha256').update(sql).digest('hex'),
-        ])
-      }
-      const identity = await seedAuthority(db.pool)
-      const batchId = randomUUID()
-      const archivedId = randomUUID()
-      const supplier = observation(identity.context, 'company', '9223372036854775807')
-      const location = observation(identity.context, 'location', '9007199254740993')
-      for (const [id, title] of [
-        [batchId, 'Legacy batch'],
-        [archivedId, 'Archived legacy'],
-      ]) {
-        const source = randomUUID()
-        const stream = randomUUID()
-        await db.pool.query(
-          'INSERT INTO capture_source(id,namespace_key,created_by) VALUES($1,$2,$3)',
-          [source, `native_batch:${source}`, identity.actor],
-        )
-        await db.pool.query('INSERT INTO ui_stream(id,stream_key) VALUES($1,$2)', [
-          stream,
-          `capture:${id}`,
-        ])
-        await db.pool.query(
-          `INSERT INTO capture_batch(id,source_id,actor_id,target_id,target_context_id,stream_id,title,archived)
-         VALUES($1,$2,$3,$4,$5,$6,$7,$8)`,
-          [
-            id,
-            source,
-            identity.actor,
-            identity.target,
-            identity.context,
-            stream,
-            title,
-            id === archivedId,
-          ],
-        )
-      }
-      for (const o of [supplier, location]) {
-        await db.pool.query(
-          `INSERT INTO capture_observation(id,batch_id,target_id,target_context_id,model,pk,label,observed_at,mapping)
-         VALUES($1,$2,$3,$4,$5,$6,$7,$8::timestamptz,$9)`,
-          [
-            o.id,
-            batchId,
-            identity.target,
-            identity.context,
-            o.model,
-            o.pk,
-            o.label,
-            o.observed_at,
-            'mapping' in o ? o.mapping : null,
-          ],
-        )
-      }
-      const legacyContext = {
-        supplier: { mode: 'set' as const, value: ref(supplier) },
-        purchase_date: { mode: 'set' as const, value: '2024-02-29' },
-        tags: { mode: 'set' as const, value: ['Ω resistor', 'incoming'] },
-      }
-      await db.pool.query(
-        'INSERT INTO capture_context(id,batch_id,subject_id,version,value,actor_id) VALUES($1,$2,NULL,1,$3,$4)',
-        [randomUUID(), batchId, legacyContext, identity.actor],
-      )
-      await db.pool.query(
-        `INSERT INTO capture_selection(id,batch_id,subject_id,field,version,value,actor_id)
-       VALUES($1,$2,NULL,'quantity',1,$3,$4)`,
-        [randomUUID(), batchId, { mode: 'set', value: '9999999999999.999999' }, identity.actor],
-      )
-      await migrate(db.pool)
-
-      const binding = {
-        actorId: identity.actor,
-        targetId: identity.target,
-        targetContextId: identity.context,
-      }
-      let repo = captureService(db.pool, binding)
-      let saved = await checked(repo.read(batchId))
-      assert.strictEqual(saved.settings_intent, null)
-      assert.deepEqual(saved.defaults.quantity, { mode: 'set', value: '9999999999999.999999' })
-      assert.deepEqual(saved.context[0].value, legacyContext)
-      assert.deepEqual(effectiveSettingsIntent(saved), {
-        supplier: { absent: false, selection: { mode: 'existing', reference: ref(supplier) } },
-        order: {
-          reference: { mode: 'auto' },
-          purchase_date: { mode: 'manual', value: '2024-02-29' },
-        },
-        shared_tags: { manual: ['Ω resistor', 'incoming'], auto: false },
-      })
-
-      const archived = await checked(repo.read(archivedId))
-      await expect(
-        repo.edit(
-          archivedId,
-          randomUUID(),
-          settings(archived, {
-            title: 'Archived legacy',
-            default_location: { mode: 'unset' },
-            intent: autoIntent,
-            notes: { batch: null, order: null },
-            drafts: [],
-          }),
-        ),
-      ).rejects.toThrow(/batch_archived/)
-
-      const draftId = randomUUID()
-      const intent = { ...effectiveSettingsIntent(saved) }
-      saved = await checked(
-        repo.edit(
-          batchId,
-          randomUUID(),
-          settings(saved, {
-            title: 'Legacy batch',
-            default_location: { mode: 'draft', draft_id: draftId },
-            intent,
-            notes: { batch: 'Added after upgrade', order: null },
-            drafts: [
-              {
-                draft_id: draftId,
-                kind: 'location',
-                value: { name: 'Shelf 3', description: '', parent: ref(location) },
-              },
-            ],
-          }),
-        ),
-      )
-      assert.deepEqual(saved.defaults.quantity, { mode: 'set', value: '9999999999999.999999' })
-      assert.deepEqual(
-        saved.context.find((record) => record.subject_id === null)?.value,
-        legacyContext,
-        'an unchanged effective intent does not re-version legacy context',
-      )
-      const revisionBytes = await db.pool.query(
-        'SELECT revision::text,command_digest FROM capture_revision WHERE batch_id=$1 ORDER BY revision',
-        [batchId],
-      )
-
-      await db.close()
-      const reopened = database(db.url)
-      try {
-        repo = captureService(reopened.pool, binding)
-        assert.deepEqual(await repo.read(batchId), saved)
-        assert.deepEqual(
-          (
-            await reopened.pool.query(
-              'SELECT revision::text,command_digest FROM capture_revision WHERE batch_id=$1 ORDER BY revision',
-              [batchId],
-            )
-          ).rows,
-          revisionBytes.rows,
-        )
-        for (const table of [
-          'capture_settings_intent',
-          'capture_setting_note',
-          'capture_reference_draft',
-          'capture_reference_draft_identity',
-        ]) {
-          await expect(
-            reopened.pool.query(`DELETE FROM ${table} WHERE batch_id=$1`, [batchId]),
-          ).rejects.toMatchObject({
-            code: '23000',
-          })
-        }
-      } finally {
-        await reopened.close()
-      }
-    } finally {
-      const admin = database(process.env.INTAKE_TEST_ADMIN_URL!)
-      try {
-        await admin.pool.query(`DROP DATABASE IF EXISTS ${db.name} WITH (FORCE)`)
-      } finally {
-        await admin.close()
-      }
     }
   })
 })

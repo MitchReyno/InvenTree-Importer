@@ -6,7 +6,7 @@ import {
   pageOf,
   type CompanyRow,
 } from './inventree-1.5.0-catalogue-fake.ts'
-import { unseededCatalogue } from './effects-fake.ts'
+import { unseededCatalogue } from './unseeded-catalogue.ts'
 import { is, paged, queryTaken, text } from './inventree-1.5.0-front-door.ts'
 import { byName, found } from './inventree-1.5.0-search.ts'
 import {
@@ -31,6 +31,7 @@ const SEARCHED = { ordering: is('name') }
 export const LOCATIONS = paged(SEARCHED, { search: text })
 export const CATEGORIES = paged(SEARCHED, { search: text })
 export const SUPPLIERS = paged({ ...SEARCHED, is_supplier: is('true') }, { search: text })
+const NAMED_COMPANIES = paged({ ...SEARCHED, name: text })
 
 /** `location_list.json`'s row, without the counts of its stock and sub-locations. */
 const LOCATION_LISTED = without((recorded('location_list').results as Json[])[0]!, [
@@ -167,6 +168,20 @@ export async function supplierList(turn: Turn, companies?: CompanyRow[]): Promis
   return pageOf(turn, found(rows, COMPANY_SEARCHED, turn.query.get('search')).sort(byName))
 }
 
+/** `company_list_by_name.json`: the companies of exactly this name, which preparation looks for. */
+export async function companiesNamed(asked: PickerRequest): Promise<Answer> {
+  const name = asked.query.get('name')
+  if (!queryTaken(NAMED_COMPANIES, asked.query)) {
+    return unmodelledAnswer('picker_read_query')
+  }
+  if (asked.fault === 'read_unavailable') {
+    return { status: 503, body: {} }
+  }
+  const rows = (await companiesHeld(asked.client)).filter((row) => row.name === name)
+  const turn: Turn = { ...asked, pk: '', body: {}, image: null, requestId: '' }
+  return pageOf(turn, rows.map(companyRow).sort(byName))
+}
+
 /** `company_read.json`, whose fields are a list row's, or `company_read_missing.json`. */
 async function companyDetail({ client, pk }: Pick<Turn, 'client' | 'pk'>): Promise<Answer> {
   const row = (await companiesHeld(client)).find((company) => company.pk === pk)
@@ -196,6 +211,9 @@ export async function pickerRead(path: string, asked: PickerRequest): Promise<An
   const [, model, pk] = /^\/api\/(stock\/location|company)\/(?:([1-9][0-9]*)\/)?$/.exec(path) ?? []
   if (!model) {
     return null
+  }
+  if (model === 'company' && !pk && asked.query.has('name')) {
+    return companiesNamed(asked)
   }
   const location = model === 'stock/location'
   const listed = location ? LOCATIONS : SUPPLIERS

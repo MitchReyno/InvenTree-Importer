@@ -7,14 +7,15 @@
  * it names alone, or to that session's Start fresh replacement; level 7 starts Research and Images
  * alone; level 8 reads a Capture write's reply with every snapshot field present; level 9 names one of
  * the batch's new suppliers as a Part's; level 10 keeps a batch's purchase order settings, and says
- * whether a round finishes the order; level 11 sends the manufacturer name an identity answer gave;
- * level 12 chooses how an order's unknown step goes on.
+ * whether a round finishes the order; level 11 sends the manufacturer name an identity answer gave; level 12
+ * no longer sends or reads a batch's default quantity; level 13 chooses how an order's
+ * unknown step goes on.
  *
  * `contracts/tests/fixtures/client-write-levels.json` records each level with a digest of what
  * writes accept and answer. A new level needs an entry there, and the test beside this file fails
  * when that contract changes without one.
  */
-export const CLIENT_LEVEL = 12
+export const CLIENT_LEVEL = 13
 export const CLIENT_LEVEL_HEADER = 'x-intake-client-level'
 /**
  * The read contract a browser build speaks, sent with every request. An older build validates
