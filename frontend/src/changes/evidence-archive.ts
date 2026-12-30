@@ -21,7 +21,10 @@ const filed = (count: string) =>
 export function plannedArchive(archive: ManualEvidenceArchiveDto): string {
   const { chosen, held_already: held, file_count: count, byte_size: size } = archive
   if (held) {
-    return 'An earlier round already attached these files to the order, so they aren’t sent again.'
+    return PROMISES.never_again(
+      'sent',
+      'An earlier round already attached these files to the order, so they aren’t',
+    )
   }
   if (!chosen) {
     return 'The order gets only its provenance file.'
