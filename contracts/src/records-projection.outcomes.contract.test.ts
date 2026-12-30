@@ -107,7 +107,7 @@ describe('a record from a kept output', () => {
     const named = records(kept).filter((record) => record.kept_outputs)
     assert.deepEqual([...new Set(named.map((record) => record.type))], ['part'])
     assert.deepEqual(named[0].kept_outputs, [
-      { proposal_id: id(800), step: 'research', job_id: id(701), ...kept },
+      { proposal_id: id(800), step: 'research', lot_id: id(110), job_id: id(701), ...kept },
     ])
   })
 })

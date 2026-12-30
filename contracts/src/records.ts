@@ -678,6 +678,7 @@ export const RecordMapped = object({
 export const RecordKeptOutput = object({
   proposal_id: Id,
   step: choice(['research', 'images']),
+  lot_id: Id,
   /** The session job whose history holds both outputs. */
   job_id: Id,
   ...keptOutputFields,

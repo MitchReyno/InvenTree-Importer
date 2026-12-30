@@ -9345,6 +9345,7 @@ export interface components {
         RecordKeptOutput: {
             proposal_id: string;
             step: components["schemas"]["ProcessingStage"];
+            lot_id: string;
             job_id: string;
             kept_from: string;
             /** Format: int64 */

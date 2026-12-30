@@ -703,6 +703,12 @@ Checked at `6648a6699`, 186 commits after the plan's own check. Read from the co
   - The ownership map hadn't followed the first round's query, so the policy suite failed. The spec's scenario still gave the old rule. A keep that restated `relies_on` dropped it when a copy was current.
   - Impact check: every `number DESC` order in `intake-server/src` was read. Those left are on one job's own attempts (Examine's lead), already order by `joined_at` first, or are the two datasheet reads in #1690.
   - The sequence test now takes the newest output from the order it saw them stored, not from the query.
+- **2026-12-30T20:45+11:00, PR-D review round 3 (Opus 5.6, `86c7d599f`): nothing blocking; three small findings, fixed.**
+  - A kept output was said to follow an identity change, but a changed Part decision or a patch of a current output can also lead to a keep. The line now says which identity revision it holds for.
+  - A Part record shared by two lots could show two identical lines. Each now names its lot.
+  - The sequence test picked the output to keep by message sequence alone, so a tie could change what a seed did. It now uses the order it saw them stored.
+  - Records can show an earlier current output of a lot instead of its newest (#1609, pre-existing). Keeping an output whole and then patching it is one more way there.
+  - A random seed then failed: a lot moved to another Part left its session after Match had asked about it. That is the designed release. The test took Match's question for its decision, so it expected the lot to stay; it now waits for the decision. The failing seed passes.
 
 ## Open items
 

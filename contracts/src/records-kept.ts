@@ -10,10 +10,11 @@ export function keptOutputs(processing: ProcessingSnapshotDto | undefined) {
   const kept = new Map<string, RecordKeptOutputDto>()
   for (const job of processing?.jobs ?? []) {
     for (const { id, kept_from, kept_under, patched_fields } of job.proposals) {
-      if (kept_from && (job.stage === 'research' || job.stage === 'images')) {
+      if (kept_from && job.subject_id && (job.stage === 'research' || job.stage === 'images')) {
         kept.set(id, {
           proposal_id: id,
           step: job.stage,
+          lot_id: job.subject_id,
           job_id: job.id,
           kept_from,
           ...(kept_under ? { kept_under } : {}),

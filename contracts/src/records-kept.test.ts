@@ -25,7 +25,7 @@ describe('the kept outputs a record names', () => {
     test(`are those its ${part} come from`, () => {
       const kept = keptOutputs(read(KEPT))
       assert.deepEqual(withKeptOutputs(record(part, id(810)), kept).kept_outputs, [
-        { proposal_id: id(810), step: 'research', job_id: id(701), ...KEPT },
+        { proposal_id: id(810), step: 'research', lot_id: id(110), job_id: id(701), ...KEPT },
       ])
       assert.notProperty(withKeptOutputs(record(part, id(800)), kept), 'kept_outputs')
     })

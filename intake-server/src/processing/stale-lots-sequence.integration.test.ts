@@ -414,6 +414,11 @@ function underTest(batch: Batch, reader: MatchReader, trace: string[]) {
     return BigInt(found.rows[0]?.revision ?? 0)
   }
 
+  const asksAbout = async (lotId: string) =>
+    (await matchOf(fixture, batchId)).questions.some(
+      (question) => question.state === 'open' && question.lot_id === lotId,
+    )
+
   /** Lets a lot leave its sessions until Match next decides it, which can be several searches on. */
   async function excuse(lotId: string) {
     excused.set(lotId, await outcomeOf(lotId))
@@ -656,14 +661,11 @@ function underTest(batch: Batch, reader: MatchReader, trace: string[]) {
       current: boolean
     },
   ) {
-    const rows = await pool.query<{ id: string }>(
-      `SELECT p.id FROM processing_proposal p JOIN processing_message m ON m.id=p.message_id
-       WHERE processing_proposal_job(p.id)=$1
-         AND convert_from(p.value_bytes,'UTF8')::jsonb->>'schema_version'='research/1'
-       ORDER BY m.sequence`,
-      [member.jobId],
-    )
-    const earlier = rows.rows[step.pick % Math.max(rows.rows.length, 1)]?.id
+    if (member.manifest.stage !== 'research') {
+      return 'Images keeps nothing here'
+    }
+    const outputs = [...(publishedFor.get(member.lotId) ?? [])]
+    const earlier = outputs[step.pick % Math.max(outputs.length, 1)]
     if (!earlier) {
       return 'nothing to keep'
     }
@@ -692,7 +694,7 @@ function underTest(batch: Batch, reader: MatchReader, trace: string[]) {
       return 'refused as stale'
     }
     assert.isTrue(await isCurrent(String(kept.id)), `kept ${kept.id}, which is not current`)
-    const stored = !rows.rows.some((row) => row.id === kept.id)
+    const stored = !outputs.includes(String(kept.id))
     assert.strictEqual(stored, !kept.unchanged, JSON.stringify(kept))
     assert.isTrue(stored || !step.patches, 'a patched keep stored nothing')
     return stored ? `stored ${step.patches ? 'patched' : 'whole'}` : 'current already'
@@ -1320,7 +1322,8 @@ function underTest(batch: Batch, reader: MatchReader, trace: string[]) {
       await checkAll(step.kind)
       if (step.kind === 'settle') {
         for (const [lotId, since] of excused) {
-          if ((await outcomeOf(lotId)) > since) {
+          // A question is not a decision: the lot can still leave once it is answered or searched again.
+          if ((await outcomeOf(lotId)) > since && !(await asksAbout(lotId))) {
             excused.delete(lotId)
           }
         }
@@ -1349,9 +1352,7 @@ function underTest(batch: Batch, reader: MatchReader, trace: string[]) {
       for (const group of await groups()) {
         for (const member of group.members) {
           const led = await reliance(lotIds.indexOf(member.lotId))
-          const open = (await matchOf(fixture, batchId)).questions.some(
-            (question) => question.state === 'open' && question.lot_id === member.lotId,
-          )
+          const open = await asksAbout(member.lotId)
           if (led && !open) {
             assert.isTrue(
               await read((client) => lotMayRun(client, lotSessionWork(group.attemptId, member))),

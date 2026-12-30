@@ -110,7 +110,7 @@ describe('a record’s values by their outcome', () => {
     const kept = { proposal_id: id(710), kept_from: id(700), step: 'research', job_id: id(300) }
     show(lot({ kept_outputs: [kept] } as Partial<BatchRecordDto>))
     expect(screen.getByRole('note')).toHaveTextContent(
-      'Research kept these values from its earlier output',
+      'Research kept some of these values from its earlier output',
     )
   })
 
