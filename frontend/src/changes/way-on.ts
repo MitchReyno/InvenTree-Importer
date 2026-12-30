@@ -30,6 +30,29 @@ const BY_HAND = {
   order: 'Complete the order in InvenTree instead.',
 } as const
 
+/** The kind of record in InvenTree that a step done by hand is done on. */
+export type ByHand = 'part' | 'stock' | 'maker' | 'order'
+
+const DONE_ON: Record<keyof typeof BY_HAND, ByHand> = {
+  part: 'part',
+  change: 'part',
+  item: 'stock',
+  itemRecord: 'stock',
+  makerFile: 'maker',
+  orderRecord: 'order',
+  order: 'order',
+}
+
+/** Kinds confirmed in Records, where clearing one says that nothing is left to do about it. */
+const CONFIRMED_IN_RECORDS: ReadonlySet<StepKind> = new Set([
+  'parameter_fill',
+  'parameter_change',
+  'add_manufacturer_part',
+  'add_supplier_part',
+])
+
+export const clearedInRecords = ({ kind }: Pick<Effect, 'kind'>) => CONFIRMED_IN_RECORDS.has(kind)
+
 const ORDER_STEPS: ReadonlySet<StepKind> = new Set([
   'create_order',
   'order_note',
@@ -98,6 +121,8 @@ function hasTarget(effect: Effect, effects: readonly Effect[]) {
 
 /** The one way on for a step its round never made. */
 export type WayOn = Advice & {
+  /** The record it is to be done on by hand, when no round can send it. */
+  byHand?: ByHand
   /** The later round that took it up, which its text names. */
   round?: RoundRefDto
   /** The step whose page its place is, when that isn't the step itself. */
@@ -136,11 +161,16 @@ export function wayOn(
     const byHand =
       target &&
       roundOver &&
+      !effect.needs_nobody &&
       neverMade(effect) &&
       canGoInByHand(effect) &&
       hasTarget(effect, effects)
     const written = target === 'change' && !isThere(effect) ? 'part' : target
-    return byHand && written ? { text: BY_HAND[written] } : null
+    if (!byHand || !written) {
+      return null
+    }
+    const cleared = clearedInRecords(effect) ? ' Then clear it in Records.' : ''
+    return { text: `${BY_HAND[written]}${cleared}`, byHand: DONE_ON[written] }
   }
   const beside = effects.find(
     (step) =>
@@ -227,7 +257,8 @@ export function wayOnNow(
   }
   const lots = lotsOf(effect, run, batch)
   if (!open.length || open.some((lot) => !lot.excluded)) {
-    return way
+    // The lot can go in a round, but what this step was for was cleared.
+    return effect.needs_nobody ? null : way
   }
   const [{ id, label }] = open
   return { text: leftOutText(lots.length, open.length), place: 'Lots', lot: { id, label } }

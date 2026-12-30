@@ -1,6 +1,6 @@
 import type { PoolClient } from 'pg'
 import type { LotRoundDto, PlannedRoundDto, RoundRefDto } from '@invimport/contracts'
-import { confirmationTimes, retiredLots } from '#/capture/reads.service.ts'
+import { confirmationTimes, excludedLots, retiredLots } from '#/capture/reads.service.ts'
 import {
   claimsReader,
   outcomeOf,
@@ -23,8 +23,9 @@ import {
   rulingStep,
 } from '#/execution/effects/state-rules.ts'
 import type { ManualConfig } from './authority.service.ts'
-import { plannedKeys, type PlannedKey } from './earlier-rounds.service.ts'
+import { plannedField, plannedKeys, type PlannedKey } from './earlier-rounds.service.ts'
 import { lastLook, recordOutcome, type LastLook } from './last-look.service.ts'
+import { nothingLeft, wantedChanges, type StepLot } from './nothing-left.service.ts'
 import { readableRunIds } from './run-access.service.ts'
 import { selectRoundNumbers } from './runs.repository.ts'
 
@@ -126,19 +127,6 @@ export interface LotRounds {
   steps: PlannedStep[]
 }
 
-/** The field a key writes, whatever the value: its lot confirms one value for it at a time. */
-function fieldOf(key: PlannedKey) {
-  switch (key.kind) {
-    case 'parameter':
-      return `${key.part}:${key.template}`
-    case 'company':
-      return `${key.part}:${key.role}`
-    case 'datasheet':
-    case 'part_image':
-      return `${key.part}:${key.kind}`
-  }
-}
-
 function plannedValue(key: PlannedKey) {
   if (key.kind === 'parameter') {
     return { planned: key.value }
@@ -201,10 +189,10 @@ export async function batchLotRounds(
         if (!round || !state || !isEffectsPlan(plan)) {
           continue
         }
-        const at = confirmed.get(`${lotId}:${fieldOf(key)}`)
+        const at = confirmed.get(`${lotId}:${plannedField(key)}`)
         // What a round made counts as done until a confirmation given after it (`madeByEarlierRounds`).
         const since = sent.get(state.createIntentId ?? '') ?? round.approvedAt
-        steps.set(fieldOf(key), {
+        steps.set(plannedField(key), {
           key,
           round: {
             ...round.ref,
@@ -242,6 +230,32 @@ const OF_NEW_PART: ReadonlySet<string> = new Set([
 const ofNewMaker = (plan: EffectsPlan, step: SupportedState) =>
   datasheetStep(plan, step)?.part === null
 
+/** Whether a step makes a Part of its plan, or something set on it. */
+function ofNewPart(plan: EffectsPlan, step: SupportedState, partSubjectId: string) {
+  const image = plan.partImages?.find((item) => item.partSubjectId === partSubjectId)
+  return (
+    OF_NEW_PART.has(step.kind) ||
+    Boolean(step.kind === 'part_image' && image?.partOperationKey) ||
+    ofNewMaker(plan, step)
+  )
+}
+
+/**
+ * Whether what a step was for isn't in InvenTree either, given that this round didn't make it: a
+ * record of its own, or a new Part the step was to be set on.
+ */
+function recordUnmade(plan: EffectsPlan, states: readonly SupportedState[], state: SupportedState) {
+  const effect = plan.effects.find((item) => item.operationKey === state.operationKey)
+  if (state.kind !== 'part_attachment') {
+    return state.kind.startsWith('create_') || ofNewPart(plan, state, effect?.partSubjectId ?? '')
+  }
+  const creates = states.filter(
+    ({ kind, operationKey }) =>
+      kind === 'create_part' && effect?.dependencies.includes(operationKey),
+  )
+  return creates.length > 0 && creates.every(neverMade)
+}
+
 /** The claims on what a step makes, or on the new Part it is for; null when it has none. */
 async function ownClaims(
   claims: ClaimsReader,
@@ -258,12 +272,7 @@ async function ownClaims(
     const withOrder = kind === 'create_order' || kind === 'order_note'
     return withOrder ? claims.record(plan, effect.partSubjectId) : null
   }
-  const image = plan.partImages?.find((item) => item.partSubjectId === effect.partSubjectId)
-  const ofNewPart =
-    OF_NEW_PART.has(kind) ||
-    (kind === 'part_image' && image?.partOperationKey) ||
-    ofNewMaker(plan, state)
-  if (ofNewPart) {
+  if (ofNewPart(plan, state, effect.partSubjectId)) {
     return claims.part(plan, effect.partSubjectId)
   }
   if (kind === 'part_attachment') {
@@ -328,7 +337,11 @@ function plansAgain(plan: EffectsPlan, state: SupportedState, later: Claim['plan
   )
 }
 
-export type Again = { may_prepare_again?: true; prepared_again?: RoundRefDto }
+export type Again = {
+  may_prepare_again?: true
+  prepared_again?: RoundRefDto
+  needs_nobody?: true
+}
 
 /**
  * The steps never sent on a stock line its round never made. A deleted record rules out the line
@@ -351,8 +364,8 @@ function onLinesNeverMade(plan: EffectsPlan, states: readonly SupportedState[]) 
 
 /**
  * For each step a round never made: the later round approved to make it, or that a lot which needs
- * it can be prepared again. A step with neither has no other way on in the app: its Part was made,
- * its lots are in InvenTree, or a later round left it out.
+ * it can be prepared again, and whether nobody has anything left to do about it (`nothingLeft`). A
+ * step with none of these can only go in by hand.
  */
 export async function preparedAgain(
   client: PoolClient,
@@ -371,28 +384,39 @@ export async function preparedAgain(
     plan.operations.map((line) => line.contributionKey),
   )
   const retired = new Set((await retiredLots(client, batchId)).map((row) => row.lot_id))
+  const excluded = new Set((await excludedLots(client, batchId)).map((row) => row.lot_id))
+  const wanted = await wantedChanges(client, batchId, plan)
 
   const after = ({ claims: all }: ClaimChain) =>
     all.slice(all.findIndex((claim) => claim.runId === runId) + 1)
 
-  const found: { state: SupportedState; later: string[]; may: boolean }[] = []
+  const found: { state: SupportedState; later: string[]; may: boolean; settled: boolean }[] = []
   for (const state of over) {
     const own = await ownClaims(claims, plan, state)
     // No lot needs an order's note, but a round that makes the order again is one of its lots'.
     const needed = state.kind === 'order_note' ? orderCreateKey(plan) : state.operationKey
     const needing = linesNeeding(plan, needed ?? state.operationKey).flatMap((line) => {
       const chain = lots.get(line.contributionKey)
-      return chain ? [{ chain, retired: retired.has(line.operationKey) }] : []
+      const { operationKey: id } = line
+      return chain ? [{ id, chain, retired: retired.has(id), excluded: excluded.has(id) }] : []
     })
     const later = [...(own ? [own] : []), ...needing.map(({ chain }) => chain)]
       .flatMap(after)
       .filter((claim) => plansAgain(plan, state, claim.plan))
       .map((claim) => claim.runId)
-    const may =
-      !own?.live &&
-      !besideMadePages(plan, run.states, state) &&
-      needing.some((lot) => !lot.retired && !lot.chain.live)
-    found.push({ state, later, may })
+    const beside = besideMadePages(plan, run.states, state)
+    const may = !own?.live && !beside && needing.some((lot) => !lot.retired && !lot.chain.live)
+    const wanting = wanted.get(state.operationKey)
+    const settled = nothingLeft(runId, {
+      state,
+      lots: needing
+        .filter(({ id }) => !wanting || wanting.has(id))
+        .map(({ chain, ...lot }): StepLot => ({ ...lot, live: chain.live })),
+      cleared: wanting?.size === 0,
+      onlyByHand: beside || own?.live?.runId === runId,
+      recordUnmade: recordUnmade(plan, run.states, state),
+    })
+    found.push({ state, later, may, settled })
   }
 
   const rounds = await roundsOf(
@@ -401,14 +425,20 @@ export async function preparedAgain(
     found.flatMap(({ later }) => later),
   )
   return new Map(
-    found.map(({ state, later, may }): [string, Again] => {
+    found.map(({ state, later, may, settled }): [string, Again] => {
       const last = later
         .flatMap((id) => rounds.get(id) ?? [])
         .reduce<Round | null>((a, b) => (a && a.number > b.number ? a : b), null)
       if (last) {
         return [state.operationKey, { prepared_again: last.ref }]
       }
-      return [state.operationKey, may ? { may_prepare_again: true } : {}]
+      return [
+        state.operationKey,
+        {
+          ...(may ? { may_prepare_again: true } : {}),
+          ...(settled ? { needs_nobody: true } : {}),
+        },
+      ]
     }),
   )
 }

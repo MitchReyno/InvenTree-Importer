@@ -1,5 +1,5 @@
 import type { PoolClient } from 'pg'
-import { needsSomebody, type HeaderWorkDto } from '@invimport/contracts'
+import { roundNeed, type HeaderWorkDto } from '@invimport/contracts'
 import type { ManualConfig } from '#/review/authority.service.ts'
 import { importHeaderRuns } from '#/review/reads.service.ts'
 import { unreadableBatches, type UnreadableBatches } from '#/processing/unreadable-batches.ts'
@@ -28,8 +28,8 @@ export async function importHeaderWork(
     if (run.state === 'settled_complete' && row.batchId !== batchId) {
       continue
     }
-    // Later rounds took up all it fell short in, so they are the work.
-    if (run.state === 'settled_incomplete' && !needsSomebody(run)) {
+    const need = roundNeed(run)
+    if (run.state === 'settled_incomplete' && !need) {
       continue
     }
     work.push({
@@ -38,6 +38,7 @@ export async function importHeaderWork(
       batch_id: run.batch_id,
       stage: 'inventory',
       state: run.state,
+      ...(need ? { round_need: need } : {}),
       steps: [
         { name: 'approval', state: 'confirmed' },
         { name: 'dispatch', state: run.dispatch_state },

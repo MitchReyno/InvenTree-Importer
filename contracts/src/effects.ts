@@ -312,6 +312,11 @@ export const SupportedEffectResult = object({
   stock_item: Type.Optional(PositivePk),
   /** This round never made it, and a lot that needs it can be prepared and approved again. */
   may_prepare_again: Type.Optional(Type.Literal(true)),
+  /**
+   * This round never made it, and nobody has anything left to do about it: a later round left it
+   * out, its lots are excluded, it was cleared, or InvenTree had something in its place.
+   */
+  needs_nobody: Type.Optional(Type.Literal(true)),
   /** This round never made it, and this later one was approved to. */
   prepared_again: Type.Optional(RoundRef),
 })

@@ -105,6 +105,18 @@ describe('the one way on for a step a round never made', () => {
     expect(wayOn({ ...note, stock_item: '7101', target_deleted: true }, [], true)).toBeNull()
   })
 
+  it('ends at Records for a change confirmed there, and is nothing once nobody is needed', () => {
+    const refused = { ...madeBefore(PARAMETER_KEY), [PARAMETER_KEY]: refusal('data') }
+    const effects = catalogueRun(refused).supported_effects!
+    const value = effects.find((item) => item.operation_key === PARAMETER_KEY)!
+    const change = { ...value, kind: 'parameter_change' as const, inputs: { part: '144' } }
+    expect(wayOn(change, effects, true)).toEqual({
+      text: 'Change it on the Part in InvenTree instead. Then clear it in Records.',
+      byHand: 'part',
+    })
+    expect(wayOn({ ...change, needs_nobody: true }, effects, true)).toBeNull()
+  })
+
   it('is nothing for a step that was made, kept, or can still be sent', () => {
     expect(wayFor(PART_KEY, madeBefore(LOT))).toBeNull()
     expect(wayFor(PARAMETER_KEY, madeBefore(PARAMETER_KEY))).toBeNull()
@@ -141,6 +153,7 @@ describe('what was for a purchase order', () => {
     const note = { ...stopped, kind: 'order_note' as const, rejected: true as const }
     expect(wayOn(note, [made, note], true)).toEqual({
       text: 'Add it to the purchase order in InvenTree instead.',
+      byHand: 'order',
     })
     const complete = {
       ...stopped,
@@ -149,6 +162,7 @@ describe('what was for a purchase order', () => {
     }
     expect(wayOn(complete, [complete], true)).toEqual({
       text: 'Complete the order in InvenTree instead.',
+      byHand: 'order',
     })
     expect(wayOn(note, [{ ...made, certainty: 'none' }, note], true)).toBeNull()
   })

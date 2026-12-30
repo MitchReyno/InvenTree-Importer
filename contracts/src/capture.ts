@@ -1,6 +1,7 @@
 import { Type, type Static } from '@sinclair/typebox'
 import { CaptureCreationNotice } from './batch-defaults.ts'
 import { CATEGORY_PATH_MAX_CHARACTERS } from './catalogue.ts'
+import { RoundNeed } from './round-ref.ts'
 import { CursorSequence, Digest, Id, IsoTime, PositivePk, Quantity, Revision } from './scalars.ts'
 import { unicodeText } from './unicode-text.ts'
 import {
@@ -238,6 +239,8 @@ export const InboxWorkflow = object({
       round_number: Revision,
       state: Type.String({ maxLength: 64 }),
       confirmed_stock: Type.Integer({ minimum: 0 }),
+      /** What the round needs of the operator; absent when it needs nobody. */
+      round_need: Type.Optional(RoundNeed),
     }),
   ]),
   thumbnail: Type.Union([Type.Null(), object({ preview_id: Id, label })]),

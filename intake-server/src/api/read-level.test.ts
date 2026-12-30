@@ -17,6 +17,7 @@ function read() {
     datasheet_fetch: { lot_id: 'lot', url: 'https://maker.example/a.pdf' },
     last_round: { round_number: '1' },
     record_files: { state: 'ended' },
+    latest_round: { state: 'queued', round_need: 'queue' },
     record_file_counts: [{ model: 'part', count: '1' }],
     batch_archived: true,
     waiting_truncated: true,
@@ -41,7 +42,9 @@ describe('read-level', () => {
   })
 
   test('each older level loses exactly the fields added after it, at any depth', () => {
-    const { record_files: _files, record_file_counts: _counts, ...thirteen } = read()
+    const before = { ...read(), latest_round: { state: 'queued' } }
+    assert.deepEqual(forReadLevel(at('29'), read()) as unknown, before)
+    const { record_files: _files, record_file_counts: _counts, ...thirteen } = before
     assert.deepEqual(forReadLevel(at('13'), read()) as unknown, thirteen)
     const { last_round: _round, ...twelve } = thirteen
     assert.deepEqual(forReadLevel(at('12'), read()) as unknown, twelve)
@@ -69,7 +72,7 @@ describe('read-level', () => {
     const five = { ...six, removed: [{ id: 'file' }], origin: { confidence: 'high' } }
     assert.deepEqual(forReadLevel(at('5'), read()) as unknown, five)
     const { refused_tool: _added, ...four } = five
-    const { removed, origin } = five
+    const { removed, origin, latest_round } = five
     assert.deepEqual(forReadLevel(at('4'), read()) as unknown, four)
     assert.deepEqual(forReadLevel(at('3'), read()) as unknown, { ...four, details: {} })
     assert.deepEqual(forReadLevel(at('2'), read()) as unknown, {
@@ -79,6 +82,7 @@ describe('read-level', () => {
       sessions: read().sessions,
       removed,
       origin,
+      latest_round,
     })
     assert.deepEqual(forReadLevel(at('1'), read()) as unknown, {
       id: 'batch',
@@ -87,6 +91,7 @@ describe('read-level', () => {
       sessions: [{ id: 'one', continuation: null }, { id: 'two' }],
       removed,
       origin,
+      latest_round,
     })
     assert.deepEqual(forReadLevel(at('0'), read()) as unknown, {
       id: 'batch',
@@ -94,6 +99,7 @@ describe('read-level', () => {
       sessions: [{ id: 'one' }, { id: 'two' }],
       removed,
       origin,
+      latest_round,
     })
   })
 

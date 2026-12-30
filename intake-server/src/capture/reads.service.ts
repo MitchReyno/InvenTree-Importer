@@ -43,12 +43,14 @@ import {
   lockLotRow,
   lockObservationSetVersion,
   selectBatchLot,
+  selectExcludedLotIds,
   selectLotParts,
   selectMovedLot,
   selectObservationSetVersion,
 } from './lots.repository.ts'
 import { selectObservationLabels, selectTemplateLabels } from './observations.repository.ts'
 import { canReadExecutorRuns } from './privileges.repository.ts'
+import { selectLatestCompanyPartConfirmations } from './existing-part-choices.repository.ts'
 import { selectConfirmationTimes, selectLatestFillConfirmations } from './selections.repository.ts'
 import { selectSubjectDisplay, selectSubjectIds } from './subjects.repository.ts'
 
@@ -190,6 +192,10 @@ export function retiredLots(client: PoolClient, batchId: string) {
   return selectRetiredLotIds(client, batchId)
 }
 
+export function excludedLots(client: PoolClient, batchId: string) {
+  return selectExcludedLotIds(client, batchId)
+}
+
 export function lotRetirement(client: PoolClient, lotId: string) {
   return selectLotRetirement(client, lotId)
 }
@@ -260,4 +266,25 @@ export function observationLabels(client: PoolClient, batchId: string, ids: read
 export async function confirmationTimes(client: PoolClient, batchId: string, lotIds: string[]) {
   const { rows } = await selectConfirmationTimes(client, batchId, lotIds)
   return new Map(rows.map((row) => [`${row.lot_id}:${row.part_pk}:${row.field}`, row.confirmed_at]))
+}
+
+/**
+ * Whether each value and company part the operator ever decided is still confirmed, and not cleared
+ * since, by the keys of `confirmationTimes`.
+ */
+export async function confirmedValues(client: PoolClient, batchId: string, lotIds: string[]) {
+  const values = await selectLatestFillConfirmations(client, batchId, lotIds)
+  const companies = await selectLatestCompanyPartConfirmations(client, batchId, lotIds)
+  return new Map<string, boolean>([
+    ...values.rows.map(
+      (row) => [`${row.lot_id}:${row.part_pk}:${row.template_pk}`, row.value !== null] as const,
+    ),
+    ...companies.rows.map(
+      (row) =>
+        [
+          `${row.lot_id}:${row.part_pk}:${row.role}`,
+          [row.observation_id, row.draft_id, row.supplier_draft_id].some((id) => id !== null),
+        ] as const,
+    ),
+  ])
 }

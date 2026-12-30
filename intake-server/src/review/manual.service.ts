@@ -2,6 +2,7 @@ import type { ManualAttachmentRead } from './part-attachments.service.ts'
 import type { Pool, PoolClient } from 'pg'
 import {
   mappedPartSpec,
+  roundNeed,
   validate,
   type ManualPreviewDto,
   type ManualWorkspaceDto,
@@ -366,10 +367,13 @@ export async function latestInboxRound(client: PoolClient, config: ManualConfig,
     return null
   }
   const run = await manualRunSnapshot(client, config, rows[0].id)
+  // TODO(#1706): says nothing of what an earlier round still needs.
+  const need = roundNeed(run)
   return {
     run_id: run.run_id,
     round_number: run.round_number,
     state: run.state,
     confirmed_stock: run.confirmed_stock_ids.length,
+    ...(need ? { round_need: need } : {}),
   }
 }

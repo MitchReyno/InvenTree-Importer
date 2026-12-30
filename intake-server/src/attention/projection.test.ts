@@ -277,7 +277,7 @@ describe('projection', () => {
   })
 
   test('a round that only left changes out has nothing to recover, so it says that', () => {
-    const settled = (run: object) => ({
+    const manualOf = (run: object) => ({
       ...manual,
       runs: [
         {
@@ -298,7 +298,7 @@ describe('projection', () => {
         batchId: batch,
         processing,
         review,
-        manual: settled(run) as unknown as ManualWorkspaceDto,
+        manual: manualOf(run) as unknown as ManualWorkspaceDto,
         records,
       })
       const title = attention.items.find((item) => item.group === 'result')?.title
@@ -318,7 +318,9 @@ describe('projection', () => {
       assert.deepEqual(read(run), { title: 'Some changes weren’t made', failed: 1 })
     }
     const kept = effect({ certainty: 'none', conflict: 'record_kept_as_found' })
-    assert.deepEqual(read(kept), { title: 'You kept what InvenTree had', failed: 1 })
+    assert.deepEqual(read(kept), { title: undefined, failed: 0 })
+    const settled = effect({ rejected: true, needs_nobody: true })
+    assert.deepEqual(read(settled), { title: undefined, failed: 0 })
     for (const run of [
       effect({ recovery_action: 'resume_effect' }),
       effect({ recovery_action: 'resend_tags' }),

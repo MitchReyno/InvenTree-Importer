@@ -35,7 +35,9 @@ import { READ_LEVEL_HEADER } from '@invimport/contracts'
  * Processing read and the session history, and to the history what a session is told of an identity change;
  * level 27 added what was established about each suggested tag to the Processing read and the session
  * history;
- * level 28 added the zip of a batch's files for its order to the preparation and run reads.
+ * level 28 added the zip of a batch's files for its order to the preparation and run reads;
+ * level 30 added what a round needs of the operator to the header read and the inbox, and which of its
+ * unmade steps need nobody to the run reads.
  * Each name is unique to its field across every response, and the field is optional.
  */
 const FIELD_LEVEL: Readonly<Record<string, number>> = {
@@ -87,6 +89,8 @@ const FIELD_LEVEL: Readonly<Record<string, number>> = {
   tag_checks: 27,
   evidence_archive: 28,
   round_archive: 28,
+  needs_nobody: 30,
+  round_need: 30,
   // TODO(#1336): a record's `identity`, `waits_on` and `blocks` have no level.
 }
 

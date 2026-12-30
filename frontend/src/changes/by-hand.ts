@@ -1,0 +1,43 @@
+import type { ManualRunDto, SupportedEffectResultDto } from '@invimport/contracts'
+import { existingPart } from './file-effects'
+import { orderPath } from './orders'
+import type { ByHand } from './way-on'
+
+type Effect = SupportedEffectResultDto
+
+const record = (name: string, path: (pk: string) => string, pk: string | null | undefined) =>
+  pk ? { title: `${name} #${pk}`, path: path(pk) } : null
+
+/**
+ * The record in InvenTree that a step is to be done on by hand, as its web app has it. `effects` are
+ * every round's, since another may have made it. Null while its number isn't known.
+ */
+export function byHandRecord(
+  on: ByHand,
+  effect: Effect,
+  effects: readonly Effect[],
+  order: ManualRunDto['round_order'],
+) {
+  switch (on) {
+    case 'stock':
+      return record('stock item', (pk) => `web/stock/item/${pk}/`, effect.stock_item)
+    case 'order':
+      return record('purchase order', orderPath, order?.pk)
+    case 'maker': {
+      const { manufacturer_part: held, manufacturer_part_operation_key: key } = effect.inputs
+      const made = effects.find((item) => item.operation_key === key)
+      const pk = held ?? madePk(made)
+      return record('manufacturer part', (id) => `web/purchasing/manufacturer-part/${id}/`, pk)
+    }
+    case 'part': {
+      const made = effects.find(
+        ({ kind, part_subject_id: subject }) =>
+          kind === 'create_part' && subject === effect.part_subject_id,
+      )
+      return record('Part', (pk) => `web/part/${pk}/`, existingPart(effect) ?? madePk(made))
+    }
+  }
+}
+
+const madePk = (made: Effect | undefined) =>
+  made?.certainty === 'confirmed' && made.remote_pks.length === 1 ? made.remote_pks[0] : undefined

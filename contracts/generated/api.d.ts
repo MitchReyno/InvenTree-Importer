@@ -8220,6 +8220,7 @@ export interface components {
                 round_number: string;
                 state: string;
                 confirmed_stock: number;
+                round_need?: "queue" | "recover" | "check" | "not_made";
             };
             thumbnail: null | {
                 preview_id: string;
@@ -9920,6 +9921,7 @@ export interface components {
                 /** @constant */
                 stage: "inventory";
                 state: "queued" | "running" | "stopping" | "settled_complete" | "settled_incomplete" | "recovery_required";
+                round_need?: "queue" | "recover" | "check" | "not_made";
                 steps: {
                     name: "approval" | "dispatch" | "inventory";
                     state: "confirmed" | "not_requested" | "queued" | "running" | "finished" | "interrupted" | "none" | "unknown" | "mixed";
@@ -10242,6 +10244,8 @@ export interface components {
             stock_item?: string;
             /** @constant */
             may_prepare_again?: true;
+            /** @constant */
+            needs_nobody?: true;
             prepared_again?: {
                 /** Format: int64 */
                 round_number: string;

@@ -373,6 +373,8 @@ interface Props {
   targetUrl?: string | null
   /** Where what stopped it is changed. */
   fix?: Fix
+  /** The record in InvenTree to do this step on by hand. */
+  byHand?: Fix
   /** What can be done about a step this round never made. */
   way?: ReactNode
   /** Its stock line, beside this row, says why it wasn't added. */
@@ -401,6 +403,7 @@ export function EffectOutcome({
   locationName,
   targetUrl = null,
   fix,
+  byHand,
   way,
   hasLine = false,
   roundOver = true,
@@ -489,6 +492,7 @@ export function EffectOutcome({
           answer={answer}
         />
       )}
+      <FixLink fix={byHand} />
       <FixLink fix={fix} />
     </EffectRow>
   )

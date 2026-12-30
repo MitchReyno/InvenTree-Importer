@@ -1,0 +1,44 @@
+# Implementation notes
+
+PR-A delivers all four issues. PR-Z archives the change.
+
+## Changes to the plan
+
+None.
+
+## Unexpected challenges
+
+- The main spec's "Two imports in one batch" scenario said a failed import leads one at work. The code and its test already had it the other way round, as BI-043's D12 decided, so the delta corrects the scenario.
+
+## Decisions made during implementation
+
+- **2026-12-30T22:13+11:00, task 1, scope and bar:** the scope is what attention, the header, Batches and Added say of a round, for these events: settle, keep, clear, exclude, include, a later round and a retry. Non-goals are in the proposal. A finding blocks when an operator can reach it in normal use and a round that needs someone goes quiet, a write not known to be made is called made or finished, or two places disagree about the same round.
+
+- **2026-12-30T22:13+11:00, task 1, D12:** "Which rounds need somebody" in `openspec/changes/archive/2026-12-29-bi-043-import-parity-with-cli/design.md` listed a round that fell short only in records kept as found. No main spec held the rule. The `changes-commit` delta now does, and DR-3 says what changed.
+
+- **2026-12-30T22:13+11:00, task 1, readers of a round's state and outcome** (search: `git grep -nE "needsSomebody|roundNeed|unanswered\(|onlyKept|recoverable\(|neverStarted\(|settled_incomplete|recovery_required"` over the three packages' sources):
+
+| Reader                                                             | Never queued                            | Running                | Recoverable or unknown            | Left changes to do something about           | Left out, nothing to do             |
+| ------------------------------------------------------------------ | --------------------------------------- | ---------------------- | --------------------------------- | -------------------------------------------- | ----------------------------------- |
+| Attention (`attention/projection.ts`)                              | "A round is approved but not queued"    | Not listed             | "A run needs recovery"            | "Some changes weren’t made"                  | Not listed                          |
+| Header (`imports.service.ts`, `workSegments.ts`, `workSummary.ts`) | Waiting for you                         | Working                | Import failed                     | "Some import changes weren’t made"           | Not listed                          |
+| Batches (`batchState.tsx`)                                         | "Waiting to be queued"                  | "Working in InvenTree" | "Needs recovery"                  | "Some changes weren’t made"                  | What its lots say                   |
+| Added (`Added.tsx`, `RoundOutcome.tsx`)                            | Needs attention, "waiting to be queued" | "Working in InvenTree" | Needs attention, "needs checking" | Needs attention, "Some changes weren’t made" | Same words, no longer in the filter |
+
+The other matches run, settle, recover or approve rounds, or are the enum's own definitions. They read the journal's state and not whether somebody is needed, so nothing there changes.
+
+- **2026-12-30T22:13+11:00, task 1:** a retired lot settles a stock step or a record nothing made, because the lots it became ask for them. It doesn't settle a change to an existing Part, which nothing else shows.
+
+- **2026-12-30T22:13+11:00, task 1:** a refused image links only to its Part in InvenTree once no round can send it. Its Images page can no longer do anything about it.
+
+- **2026-12-30T22:26+11:00, task 1, failing first:** with the server never giving `needs_nobody`, the three tests of a cleared change and an excluded lot, and the released-sequence test of a lot left out, fail as #1505 describes. The kept record and never-queued cases failed on the old shared rule and the old Batches mapping.
+
+- **2026-12-30T22:26+11:00, before review round 1, impact and adversarial pass:**
+  - **Readers** of what changed: the table above. `needs_nobody` is read by `roundNeed` and `wayOn` only (`git grep needs_nobody`), `round_need` by Batches and the header only (`git grep round_need`).
+  - **Siblings** of the by-hand link: each of the seven by-hand sentences names its kind of record in one table, which doesn't compile with one missing. Records' own sentences for the same steps (`round-standing.ts`) sit on the page the change is cleared on, so they need no link.
+  - **Query cost:** three more reads for a run with unmade steps, whatever its number of steps. The read-count tests pass unchanged.
+  - **Order:** excluding, including, clearing and a second window's approval now happen between a round's requests and between rounds in the seeded test.
+  - **Tried:** a value cleared while another lot still wants it; a cleared value whose lot is still to be added; two lots of one new Part in different rounds; a lot excluded while a round has it (refused by the server); a split lot; a kept Part whose lot is free again (asks); a complete round whose later check found a record missing (still "may or may not"); a header read with a failed, a working and an incomplete import together; an older tab.
+  - **Found and fixed:** a by-hand step on something its own round made went quiet once its lot was in a later round. It now has a unit and a database test.
+  - **Found and fixed, Pre-existing:** a complete round whose later check couldn't find a record was listed in attention and called done in its own batch's header. The header now waits for the operator there. Other batches' complete rounds still aren't listed.
+  - **Found and left, Pre-existing:** #1706, and the deleted-record case, which was added to #1702.

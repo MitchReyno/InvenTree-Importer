@@ -28,7 +28,7 @@ const RUN_SEGMENTS: Record<ImportRun['state'], RunSegments> = {
  * builds it: always the approval, dispatch and inventory segments, the approval always confirmed.
  */
 export function importRun(
-  run: Pick<ImportRun, 'id' | 'batch_id' | 'state'>,
+  run: Pick<ImportRun, 'id' | 'batch_id' | 'state' | 'round_need'>,
   running: Partial<RunSegments> = {},
 ): ImportRun {
   const { dispatch, inventory } = { ...RUN_SEGMENTS[run.state], ...running }
@@ -38,6 +38,7 @@ export function importRun(
     batch_id: run.batch_id,
     stage: 'inventory',
     state: run.state,
+    ...(run.round_need ? { round_need: run.round_need } : {}),
     steps: [
       { name: 'approval', state: 'confirmed' },
       { name: 'dispatch', state: dispatch },

@@ -209,9 +209,20 @@ const neverQueued = (item: WorkItem) =>
   item.state === 'queued' &&
   item.steps.some((step) => stepName(step) === 'dispatch' && step.state === 'not_requested')
 
+/**
+ * A finished import with nothing left to recover: some of its changes weren't made, and the operator
+ * settles those on Added. It worked otherwise, so it hasn't failed.
+ */
+export const leftUnmade = (item: WorkItem) =>
+  item.kind === 'import' && item.state === 'settled_incomplete' && item.round_need === 'not_made'
+
+/** A complete import whose later check couldn't find what it made: complete, but not done with. */
+const uncertainSince = (item: WorkItem) =>
+  item.kind === 'import' && item.state === 'settled_complete' && item.round_need !== undefined
+
 /** A job's or an import's state, whatever slot its session holds. */
 export function jobState(item: WorkItem): WorkState {
-  if (neverQueued(item)) {
+  if (neverQueued(item) || leftUnmade(item) || uncertainSince(item)) {
     return 'waiting_for_you'
   }
   // A parked job waits for Match or its group's continuation, not for the operator.

@@ -37,6 +37,7 @@ const REFUSED = caseNamed('stock_create_currency_unsupported').response
 function batchRoutes({
   readable = [RUN.runId, LATER_RUN.runId],
   retired = [] as string[],
+  excluded = [] as string[],
   confirmed = {} as Record<string, Date>,
 } = {}): Route[] {
   return [
@@ -53,6 +54,10 @@ function batchRoutes({
     },
     { match: /from "capture_lot_retirement"/, reply: () => retired.map((id) => [id]) },
     {
+      match: /from "capture_lot" where .*"excluded_at" is not null/,
+      reply: () => excluded.map((id) => [id]),
+    },
+    {
       match: 'FROM public.capture_fill_confirmation',
       reply: ([, lots]) =>
         Object.entries(confirmed).map(([field, confirmed_at]) => ({
@@ -62,6 +67,7 @@ function batchRoutes({
           confirmed_at,
         })),
     },
+    { match: 'FROM public.capture_company_part_confirmation', reply: () => [] },
   ]
 }
 
@@ -165,7 +171,16 @@ describe('round-outcomes.service', () => {
     const retired: string[] = []
     const { again, line } = await refusedRound({ retired })
     retired.push(line.operationKey)
-    assert.deepEqual(await again(), {})
+    // The lots it became ask for its stock themselves.
+    assert.deepEqual(await again(), { needs_nobody: true })
+  })
+
+  test('a refused lot needs nobody while it is excluded, and can still go again', async () => {
+    const excluded: string[] = []
+    const { again, line } = await refusedRound({ excluded })
+    assert.deepEqual(await again(), { may_prepare_again: true })
+    excluded.push(line.operationKey)
+    assert.deepEqual(await again(), { may_prepare_again: true, needs_nobody: true })
   })
 
   test('a book whose pages were attached can’t go again, since no round adds one alone', async () => {
