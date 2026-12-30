@@ -275,6 +275,10 @@ Blocking: as for task 1, and also a link saved without its template in the batch
 
 - **2026-12-30, impact check before round 19.** The words come from one table by kind, used by the three refusals that say how to go on. The other two (no such link, unusable template) rightly don't offer the template.
 
+- **Round 19**, Codex gpt-6.3-astra on `c02647c24`: none blocking, 1 not. The same problem as round 18, in the pack: with InvenTree unavailable it still said to use no template.
+
+- **2026-12-30, impact check before round 20.** Every sentence in the pack, the guide, the tool's messages and the proposal contract about a missing template or link was searched for. They now follow one rule: use no template only when the batch has no reference for it. The pack was the only one left that didn't.
+
 ## Open items
 
 - \#1616 (Introduced: already on main, but easier to reach once Research reads companies in): "Use Research's part" can fill in one of two companies with the same name when the page hasn't loaded the other. The operator still confirms it. Its fix is next after this change.

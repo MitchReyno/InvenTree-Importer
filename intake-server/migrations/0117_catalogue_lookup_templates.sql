@@ -47,7 +47,7 @@ FROM (
     'searches InvenTree for categories, parameter templates and companies.'
   ),
     'Use the template and category mapping from the vocabulary when one exists.',
-    'Cite the template and its category mapping. When the vocabulary lacks them, list the templates InvenTree links to your category with read_vocabulary, then search it for others by name, as the parameter-templates section says; read that first. If InvenTree can''t be searched, carry on with a null template and say in config_gaps that it wasn''t checked.'
+    'Cite the template and its category mapping. When the vocabulary lacks them, list the templates InvenTree links to your category with read_vocabulary, then search it for others by name, as the parameter-templates section says; read that first. If InvenTree can''t be searched, cite the template you have a reference for, with a null category_mapping, or a null template if you have none, and say in config_gaps that it wasn''t checked.'
   ),
     'For templates the vocabulary is only what the batch has looked up, so say the record wasn''t in it, not that the inventory lacks it. For a category or company, say whether InvenTree was searched.',
     'The vocabulary is only what the batch has looked up, so say whether InvenTree was searched, and never that it lacks a record you couldn''t look for.'

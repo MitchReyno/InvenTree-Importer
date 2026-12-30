@@ -120,6 +120,11 @@ describe('the VM stage profile', () => {
     assert.match(researchPack, /search InvenTree before proposing a new one/)
     assert.match(researchPack, /If InvenTree can't be searched, carry on/)
     assert.match(researchPack, /list the templates InvenTree links to your category/)
+    // A template already in the batch is kept when its link can't be looked up.
+    assert.match(
+      researchPack,
+      /cite the template you have a reference for, with a null category_mapping/,
+    )
     assert.match(researchPack, /say whether InvenTree was searched/)
     // The same for a maker, and one that may be the same company is left to the operator.
     assert.match(researchPack, /the vocabulary lacks the maker, search InvenTree before proposing/)
