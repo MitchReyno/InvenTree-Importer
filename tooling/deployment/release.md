@@ -73,6 +73,7 @@ Guest OS packages are resolved during the build, so rebuilding the Dockerfiles c
 Keep the previous image pair and its manifest, with the launcher checkout that matches them, until the replacement has completed a turn.
 The runner's launch commands change with it, so an image-only rollback would leave bundle launchers on a runner without bundles.
 For a rollback, drain active sessions, stop the coordinator and then the relays, verify the previous pair, and check out the matching launchers.
+A runner from before BI-011 removed the credential import doesn't list sign-ins or keys saved since, so expect to save them again.
 Reprovision the provider services from that checkout (`personal-claude.sh` and `personal-codex.sh`, which replace their containers), then restart with those two references and the same pairing, session and credential directories.
 The API and the agent worker refuse, when they start, a database whose migrations differ from their own, so an older one can't start on a database a newer build migrated; rolling back across a migration, such as `0040`, needs the database backup taken before it.
 The check runs only at start: it does not stop a process that is already running.

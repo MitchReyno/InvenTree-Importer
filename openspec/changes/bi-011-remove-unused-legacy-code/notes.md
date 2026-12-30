@@ -904,14 +904,22 @@ BI-040 is archived with its task 11.1 done, and #1138 is merged, so both prerequ
 
 - **Older directories are left alone.** Nothing deletes `claude-store` or `codex-state` from a guest. The import that ran until now had moved each live credential out of them.
 
-- **RED.** Both credential processes start beside an older token store and an older Codex home: neither provider lists a version, and both stores are unchanged. It failed on the old code, which imported the token.
+- **RED.** Both credential processes start beside an older token store and an older Codex home: neither provider lists a version, and both stores are unchanged. It failed on the old code, which imported the token (that run also passed the older store paths, which the process no longer takes).
 
-- **Issues it fixes.** #644, #645, #646 and #648 all need the rollback conversion or the import after one, and neither exists now.
+- **Issues it fixes.** #644, #645, #646 and #648 all need the rollback conversion or the import after one, and neither exists now. A sign-in already imported still can't be deleted once replaced; that is now #1656.
 
 - **Before round 1.** Searched for every removed name, store path, mount and settings column across code, scripts, tests and guides. That found a unit test of the settings columns and the ownership record of the settings update. Tried a store with an imported default, a recorded import, a login recorded before a restart, a login whose home has no `auth.json` (now a test). Checked that nothing else reads the thread store through the management container: its app-server only signs in, and its homes hold their own thread directories.
 
+- **Round 1** (`0d43b50ca`, Opus 5.6): no code defect. Two sentences in the PR body were wrong, both fixed: which interrupted imports are refused (only one already recorded; one stopped earlier starts signed out), and which database files had run. Also fixed: nothing tested that a start sweeps half-made versions, now covered for both providers and checked by removing each call; `worker.md` and `release.md` missed the new refusal and the effect on a rollback; the design's wipe row. Filed #1656.
+
+- **Before round 2.** Searched the guides for the other refusals and for rollback steps that name credentials: only the two fixed. The only code change is a comment.
+
 ## Open items
 
+- [#1656](https://github.com/MitchReyno/InvenTree-Importer/issues/1656) (Pre-existing): a sign-in imported from an older image can't be deleted once it is replaced.
+
 - [#1447](https://github.com/MitchReyno/InvenTree-Importer/issues/1447) (Introduced): Records reads four catalogue fields that nothing fills. Which of them typed outputs should carry is a product choice, so this change leaves them.
+
 - [#1446](https://github.com/MitchReyno/InvenTree-Importer/issues/1446) (Pre-existing): the synthetic lead can leave a lot with no identity after an Undo.
+
 - [#1455](https://github.com/MitchReyno/InvenTree-Importer/issues/1455) (Pre-existing): most preparation and approval tests run without Match.

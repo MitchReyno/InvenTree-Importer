@@ -1,7 +1,7 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { testCleanup, type TestHooks } from '@invimport/test-kit'
 import { assert, describe, expect, test, vi } from 'vitest'
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { tmpdir } from 'node:os'
@@ -100,6 +100,26 @@ describe('shared-vm-credential-process', () => {
       // Ready once listening, naming this process's start, so a stale file can't pass for it.
       const ready = await readFile(where.readyFile, 'utf8')
       assert.strictEqual(ready, startedAt().toISOString())
+    })
+  }
+
+  for (const provider of ['claude', 'codex'] as const) {
+    test(`a ${provider} start clears what a stopped save left half made`, async (t) => {
+      const root = await scratch(t)
+      await pairedCertificates(root)
+      const where = paths(root)
+      const store =
+        provider === 'claude'
+          ? join(where.claudeVersions, 'token')
+          : join(where.codexVersions, 'signin')
+      const staged = `.incoming-${'a'.repeat(32)}`
+      await mkdir(join(store, staged), { recursive: true })
+
+      await listened(t, () =>
+        startCredentialProcess(provider, where, async () => undefined, idleKeeper, startedAt),
+      )
+
+      assert.notInclude(await readdir(store), staged)
     })
   }
 

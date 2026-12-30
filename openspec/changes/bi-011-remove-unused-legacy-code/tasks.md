@@ -129,7 +129,7 @@ Common gates for every delivery PR: `pnpm test`, `pnpm lint:readability`, `pnpm 
 
 - [x] 4.3 Remove import, rollback and the columns with their grants and migration.
 
-- [x] 4.4 Run the common gates and the files the derivation names.
+- [ ] 4.4 Run the common gates and the files the derivation names.
 
 ## 5. Frontend without `/6`
 
