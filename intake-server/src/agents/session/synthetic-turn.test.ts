@@ -191,10 +191,11 @@ describe('synthetic-turn', () => {
       return sent
     }
 
-    const refusal = (error: string) => answer({ ok: false, error, message: 'Refused.' })
+    const refusal = (error: string, issues?: { path: string; rule: string; reason: string }[]) =>
+      answer({ ok: false, error, message: 'Refused.', ...(issues ? { issues } : {}) })
 
     /** `read_lot` for the lot as sealed, or once the operator changed its quantity. */
-    const brief = (quantity: string) => {
+    const brief = (sealed: ReturnType<typeof manifest>, quantity: string) => {
       const fields = ['quantity', 'packaging', 'date_code', 'condition'] as const
       const values = fields.map((field) => {
         const value = field === 'quantity' ? quantity : null
@@ -206,11 +207,12 @@ describe('synthetic-turn', () => {
       })
       // The Capture read `lotInput` seals its input from.
       const before = manualInputFixture()
-      before.id = manifest().batch_id
+      before.id = sealed.batch_id
       before.lots[0]!.id = LOT
       before.updated_at = '2026-11-01T00:00:00.000Z'
       before.notes[0] = {
         ...before.notes[0]!,
+        id: sealed.notes[0]!.id,
         subject_id: LOT,
         actor_id: before.actor_id,
         created_at: before.updated_at,
@@ -284,7 +286,7 @@ describe('synthetic-turn', () => {
       const suggested = async (tags: SyntheticResult, given = asked) => {
         const { call, proposal } = tools({
           ...replied,
-          read_lot: () => brief(SEALED),
+          read_lot: () => brief(given, SEALED),
           read_tags: () => tags,
           propose: () => answer({ ok: true, id: testId('9', 1) }),
         })
@@ -303,13 +305,14 @@ describe('synthetic-turn', () => {
       assert.isUndefined(await suggested(answer({ ok: true, tags: known }), input))
 
       // Auto turned off and the quantity changed since: the rest is still published, once each.
-      // The server checks the tags first, so Auto turned off later is the other order.
+      // The fake checks the tags before the values relied on, as `publish` does in
+      // agents/tools/handlers.service.ts, so Auto turned off later is the other order.
       for (const autoOffAt of [1, 2]) {
         let proposed = 0
         let quantity = SEALED
         const { call, given } = tools({
           ...replied,
-          read_lot: () => brief(quantity),
+          read_lot: () => brief(asked, quantity),
           read_tags: () => {
             const read = answer({ ok: true, tags: known })
             quantity = '25'
@@ -322,7 +325,10 @@ describe('synthetic-turn', () => {
               relies_on: { values: { ref: string }[] }
             }
             if (tags && proposed >= autoOffAt) {
-              return refusal('validation_failed')
+              // The issue `suggestedTagsRefusal` gives in agents/tools/stage-outputs.ts.
+              return refusal('validation_failed', [
+                { path: '/proposal/tags', rule: 'not_allowed', reason: 'Leave tags out.' },
+              ])
             }
             return relies_on.values[0]!.ref === quantityRef(quantity)
               ? answer({ ok: true, id: testId('9', 1) })
@@ -378,27 +384,29 @@ describe('synthetic-turn', () => {
         ).relies_on
 
       test('is named by the reference its brief gives, and the new one once it has changed', async () => {
-        const first = tools({ read_lot: () => brief(SEALED) })
-        await turn(manifest(), first.call)
+        const input = manifest()
+        const first = tools({ read_lot: () => brief(input, SEALED) })
+        await turn(input, first.call)
         assert.deepInclude(named(first.proposal()), {
           fields: ['identity', 'quantity'],
           values: [{ lot_id: LOT, field: 'quantity', ref: quantityRef(SEALED) }],
         })
 
         const told = { id: testId('7', 1), seq: '1', kind: 'revision', payload: { changes: [] } }
-        const later = tools({ read_lot: () => brief('25') }, [told])
-        await turn(manifest(), later.call, { resume: 'provider-1' })
+        const later = tools({ read_lot: () => brief(input, '25') }, [told])
+        await turn(input, later.call, { resume: 'provider-1' })
         assert.strictEqual(named(later.proposal()).values?.[0].ref, quantityRef('25'))
       })
 
       test('that changed since the read is read again once', async () => {
+        const input = manifest()
         const quantities = [SEALED, '25']
         const replies = [{ ok: false, error: 'stale' }, { ok: true }]
         const { call, given } = tools({
-          read_lot: () => brief(quantities.shift()!),
+          read_lot: () => brief(input, quantities.shift()!),
           propose: () => replies.shift(),
         })
-        await turn(manifest(), call)
+        await turn(input, call)
         assert.deepEqual(
           given('propose').map(({ proposal }) => named(proposal).values?.[0].ref),
           [quantityRef(SEALED), quantityRef('25')],
@@ -408,8 +416,9 @@ describe('synthetic-turn', () => {
       test('is left out where the brief gives no values, and of an amendment', async () => {
         const without = tools()
         await turn(manifest(), without.call)
-        const identify = tools({ read_lot: () => brief(SEALED) })
-        await turn(manifest({ mode: 'identify' }), identify.call)
+        const amended = manifest({ mode: 'identify' })
+        const identify = tools({ read_lot: () => brief(amended, SEALED) })
+        await turn(amended, identify.call)
         for (const { proposal } of [without, identify]) {
           assert.deepEqual(named(proposal()).fields, ['identity'])
           assert.notProperty(named(proposal()), 'values')

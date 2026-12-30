@@ -64,6 +64,10 @@ With Auto tags on, Research suggests tags for each new Part and the operator add
 
 - **2026-12-30T19:10+11:00, round 13 on 5a84b5ad4, that commit alone (Codex):** 0 blocking, 2 not, both in the synthetic turn's test. Its briefs now come from the Capture read its input is sealed from, and its `propose` refuses by the state of Auto and the quantity, tags first as the server does, instead of by call number.
 
+- **2026-12-30T19:14+11:00, round 14 on bc46d31ab, that commit alone (Codex):** 0 blocking, 2 not, both in the same test. Each brief now carries the sealed input's own note, and the Auto refusal carries the server's `/proposal/tags` issue, with the server code each follows named beside it.
+
+- **First full CI run, on bc46d31ab:** two checks failed. The table ownership map still had the old text of the history query that now reads `tag_checks` too, on the same tables, and `stages.md` was seven words over its limit. Both are fixed. Neither is run by the unit suite, so run `pnpm docs:check` and the intake `policy` project after changing a joined query or a guide.
+
 ## Open items
 
 - \#1680, pre-existing: an accepted Part name reads as the operator's once the Research that gave it is stale.

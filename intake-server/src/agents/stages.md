@@ -31,7 +31,7 @@ The scripted profile (`synthetic-session/1`), `shared-vm-agent/4` and `native-ag
 
 ## Typed stage outputs (`bench-intake-input/7`)
 
-A session publishes its stage's typed output, offered as `propose`. A Research session that may suggest tags (`seesTags`, `tools/tags-tool.service.ts`) is given the `SessionStageProposeArgs` schema, and every other session `SessionUntaggedProposeArgs`, the same without `tags`.
+A session publishes its stage's typed output, offered as `propose`. A Research session that may suggest tags (`seesTags`, `tools/tags-tool.service.ts`) gets the `SessionStageProposeArgs` schema, and others `SessionUntaggedProposeArgs`, without `tags`.
 
 - **Kinds** (`contracts/src/processing.ts`): Examine publishes `examine-identity/2` (markings per observation, ranked candidates, maker, a visible NSN and match notes; relies on `identity`) and `examine-facts/1` (quantity, packaging, date code, condition and NOS signals; relies on `quantity`) per lot; Research `research-identity/1` (its identity amendment) and `research/1` (Part values with their sources); Images `images/1` (crop recipes on recipe `/2`, which has no marks).
   A field carries a confidence (high, medium or low) where `contracts/src/processing.ts` gives it `Confidence` or `valueEvidence`; the contract, not this guide, is the list. Other fields, such as markings, notes, match notes, conflict lists and a catalogue choice's alternative, have none. Every kind keeps `subject_id`, `summary`, `sources` and `relies_on`, which currentness, stable identities and removal read.
@@ -88,7 +88,7 @@ They grant no citation and record nothing. Each stage gets its own, as "Stage to
 
 - **Instructions** (migration `0044`): the profile row holds the base instructions shared by every stage (authority, never invent, precedence of human facts, questions and the ask picture guidance, working rules).
   Each stage's pack in `processing_stage_instructions` follows it in the system prompt. `processing/sessions/session-policy.ts` and `processing/stage-policy.service.ts` hold their digests, which the input seals and the claim checks.
-- **Opening:** the packs carry the lead's instructions, the ask guidance and the catalogue guidance, so an opening leaves those out. It keeps the brief, status-line, inbox and description-style lines, the per-session web and tag lines, and the step and group lines where they apply.
+- **Opening:** the packs carry the lead's instructions, the ask guidance and the catalogue guidance, so an opening leaves those out. It keeps the brief, status-line, inbox and description-style lines, the per-session web and tag lines, and any step and group lines.
 - **Guides** (`processing_stage_guide`, immutable): named sections per profile and stage, in order. `read_guide` (`tools/stage-reads.service.ts`, every session) lists a stage's sections with no argument and returns one by name.
   It checks each section's stored digest and the whole guide against the digest its profile records (`stageGuides` in `processing/stage-policy.service.ts`), so a section added later fails the call instead of being served; a section of another stage's guide is a correctable refusal.
   `synthetic-session/1` has one fixture section per stage.
