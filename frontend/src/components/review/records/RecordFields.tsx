@@ -1,11 +1,18 @@
 import styled from 'styled-components'
-import type { BatchRecordDto, CaptureSnapshotDto, FieldQuestionDto } from '@invimport/contracts'
+import {
+  isPlaceholderSku,
+  shownSku,
+  type BatchRecordDto,
+  type CaptureSnapshotDto,
+  type FieldQuestionDto,
+} from '@invimport/contracts'
 import { AgentValueChip } from '#/components/operator/AgentValueChip'
 import { OutcomeValue } from '#/components/operator/OutcomeValue'
 import { DataTable, Small, type DataColumn } from '#/components/ui'
 import { knownSources } from '#/operator/value-evidence'
 import { batchHref } from '#/navigation/batch-route'
 import { fieldRows, partRecordOf, type FieldRow } from '#/records/field-rows'
+import { MADE_UP } from '#/records/bought-as'
 import { STEP_LABELS } from '#/records/model'
 import { valueWhy } from '#/records/outcome-words'
 import { space } from '#/theme/generated/tokens'
@@ -84,6 +91,9 @@ export function RecordFields({
   }
 
   function below(row: FieldRow) {
+    if (isMadeUp(row)) {
+      return <Small>{MADE_UP}</Small>
+    }
     if (!row.asks) {
       return undefined
     }
@@ -142,6 +152,9 @@ export function RecordFields({
   )
 }
 
+const isMadeUp = ({ field }: FieldRow) =>
+  field?.name === 'sku' && field.value !== null && isPlaceholderSku(field.value)
+
 function valueCell({ field, waiting }: FieldRow) {
   if (waiting) {
     return {
@@ -153,7 +166,8 @@ function valueCell({ field, waiting }: FieldRow) {
       ),
     }
   }
-  const value = field?.value ?? '—'
+  const own = field?.value ?? '—'
+  const value = field?.name === 'sku' ? shownSku(own) : own
   const used = field && 'used' in field.origin ? field.origin.used : undefined
   if (used !== 'provisional') {
     return { value }

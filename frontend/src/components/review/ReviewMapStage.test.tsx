@@ -451,6 +451,211 @@ describe('ReviewMapStage', () => {
     })
   })
 
+  /**
+   * `regioned` with these regions in place of its own, as a later read of the batch. `changedAt` is
+   * the batch revision that last moved a region, marked it, or marked another the same as it.
+   */
+  const read = (
+    revision: string,
+    regions: { id: string; name: string; lot: string; sameAs?: string; changedAt?: string }[],
+  ) => {
+    const [first] = regioned.evidence_observations
+    return {
+      ...regioned,
+      revision,
+      lots: [lot('a', 'Packet A'), lot('b', 'Packet B'), lot('c', 'Packet C')],
+      evidence_observations: regions.map(({ id, name, lot: lotId, sameAs, changedAt = '1' }) => ({
+        ...first,
+        id,
+        revision: changedAt,
+        readings: { markings: [name], text: null },
+        lot_id: lotId,
+        ...(sameAs ? { same_item_as: sameAs } : {}),
+      })),
+    } as unknown as CaptureSnapshotDto
+  }
+
+  function showMap(shown: CaptureSnapshotDto, edit: (...args: never[]) => Promise<unknown>) {
+    const props = { retiredLotIds: new Set<string>(), onDirtyChange: vi.fn() }
+    const view = render(<ReviewMapStage batch={shown} {...props} />, {
+      commands: { edit: edit as never, reload: vi.fn(async () => undefined) },
+      clients: { media: versioned() },
+    })
+    return (next: CaptureSnapshotDto, retired: string[] = []) =>
+      view.rerender(<ReviewMapStage batch={next} {...props} retiredLotIds={new Set(retired)} />)
+  }
+
+  it('drops a chosen lot once another client moves the region, and says so', async () => {
+    const user = userEvent.setup()
+    const edit = vi.fn(async () => true)
+    const show = showMap(read('8', [{ id: 'o1', name: 'Bag', lot: 'a' }]), edit)
+    await screen.findByRole('combobox', { name: 'Move Bag to' })
+    await searchAndPick(user, 'Move Bag to', 'packet b', 'Packet B')
+    show(read('9', [{ id: 'o1', name: 'Bag', lot: 'c', changedAt: '9' }]))
+
+    await user.click(screen.getByRole('button', { name: 'Move Bag' }))
+    expect(edit).not.toHaveBeenCalled()
+    expect(screen.getByText('Bag changed after you chose. Choose again.')).toBeVisible()
+  })
+
+  it('drops a chosen lot once another client marks the region the same item', async () => {
+    const user = userEvent.setup()
+    const edit = vi.fn(async () => true)
+    const regions = [
+      { id: 'o1', name: 'Bag', lot: 'a' },
+      { id: 'o2', name: 'Again', lot: 'a' },
+    ]
+    const show = showMap(read('8', regions), edit)
+    await screen.findByRole('combobox', { name: 'Move Bag to' })
+    await searchAndPick(user, 'Move Bag to', 'packet b', 'Packet B')
+    show(
+      read('9', [
+        { ...regions[0], changedAt: '9' },
+        { ...regions[1], sameAs: 'o1', changedAt: '9' },
+      ]),
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Move Bag' }))
+    expect(edit).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    [
+      'the region',
+      [
+        { id: 'o3', sameAs: 'o1', changedAt: '9' },
+        { id: 'o1', changedAt: '9' },
+      ],
+    ],
+    [
+      'the chosen region',
+      [
+        { id: 'o3', sameAs: 'o2', changedAt: '9' },
+        { id: 'o2', changedAt: '9' },
+      ],
+    ],
+  ])('drops a chosen same item once another client groups %s', async (_which, marks) => {
+    const user = userEvent.setup()
+    const edit = vi.fn(async () => true)
+    const regions = [
+      { id: 'o1', name: 'Bag', lot: 'a' },
+      { id: 'o2', name: 'Again', lot: 'a' },
+      { id: 'o3', name: 'Third', lot: 'a' },
+    ]
+    const show = showMap(read('8', regions), edit)
+    await screen.findByRole('combobox', { name: 'Bag is the same item as' })
+    await searchAndPick(user, 'Bag is the same item as', 'again', /Again/)
+    show(
+      read(
+        '9',
+        regions.map((item) => ({ ...item, ...marks.find((mark) => mark.id === item.id) })),
+      ),
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Mark Bag as the same item' }))
+    expect(edit).not.toHaveBeenCalled()
+  })
+
+  it('says nothing changed once a move whose answer was lost shows as saved', async () => {
+    const user = userEvent.setup()
+    const edit = vi.fn(async () => false)
+    const show = showMap(read('8', [{ id: 'o1', name: 'Bag', lot: 'a' }]), edit)
+    await screen.findByRole('combobox', { name: 'Move Bag to' })
+    await searchAndPick(user, 'Move Bag to', 'packet b', 'Packet B')
+    await user.click(screen.getByRole('button', { name: 'Move Bag' }))
+    show(read('9', [{ id: 'o1', name: 'Bag', lot: 'b', changedAt: '9' }]))
+
+    expect(screen.queryByText(/changed after you chose/)).toBeNull()
+    // A later move by someone else is not about the choice that was saved.
+    show(read('10', [{ id: 'o1', name: 'Bag', lot: 'c', changedAt: '10' }]))
+    expect(screen.queryByText(/changed after you chose/)).toBeNull()
+  })
+
+  it('lets a new lot’s unfinished move be dismissed once that lot is retired', async () => {
+    const user = userEvent.setup()
+    const start = read('8', [{ id: 'o1', name: 'Bag', lot: 'a' }])
+    const lots = [...start.lots, lot('n', 'Bag') as never]
+    const edit = vi.fn(async (change: { kind: string }) =>
+      change.kind === 'observation_move' ? false : { ...start, revision: '9', lots },
+    )
+    const show = showMap(start, edit as never)
+    await user.click(await screen.findByRole('button', { name: 'New lot from region: Bag' }))
+    await screen.findByText(/Lot Bag was made/)
+    show({ ...start, revision: '10', lots }, ['n'])
+
+    expect(screen.queryByRole('button', { name: 'Move Bag into lot Bag' })).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Dismiss' }))
+    expect(screen.queryByText(/Lot Bag was made/)).toBeNull()
+  })
+
+  it('stops asking to finish a new lot’s move once the batch shows it there', async () => {
+    const user = userEvent.setup()
+    const start = read('8', [{ id: 'o1', name: 'Bag', lot: 'a' }])
+    const lots = [...start.lots, lot('n', 'Bag') as never]
+    const edit = vi.fn(async (change: { kind: string }) =>
+      change.kind === 'observation_move' ? false : { ...start, revision: '9', lots },
+    )
+    const show = showMap(start, edit as never)
+    await user.click(await screen.findByRole('button', { name: 'New lot from region: Bag' }))
+    await screen.findByText(/Lot Bag was made/)
+    show({ ...read('10', [{ id: 'o1', name: 'Bag', lot: 'n', changedAt: '10' }]), lots })
+
+    expect(screen.queryByText(/Lot Bag was made/)).toBeNull()
+    // Moved back on purpose, so the old step must not return.
+    show({ ...read('11', [{ id: 'o1', name: 'Bag', lot: 'a', changedAt: '11' }]), lots })
+    expect(screen.queryByText(/Lot Bag was made/)).toBeNull()
+  })
+
+  it('keeps a chosen same item when marking it is refused', async () => {
+    const user = userEvent.setup()
+    const edit = vi.fn(async () => false)
+    const regions = [
+      { id: 'o1', name: 'Bag', lot: 'a' },
+      { id: 'o2', name: 'Again', lot: 'a' },
+    ]
+    showMap(read('8', regions), edit)
+    await screen.findByRole('combobox', { name: 'Bag is the same item as' })
+    await searchAndPick(user, 'Bag is the same item as', 'again', /Again/)
+    await user.click(screen.getByRole('button', { name: 'Mark Bag as the same item' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('could not be marked')
+    expect(pickerText('Bag is the same item as')).toContain('Again')
+  })
+
+  it('keeps a chosen lot while the region is as it was, whatever else changes', async () => {
+    const user = userEvent.setup()
+    const edit = vi.fn(async () => true)
+    const regions = [
+      { id: 'o1', name: 'Bag', lot: 'a' },
+      { id: 'o2', name: 'Again', lot: 'a' },
+    ]
+    const show = showMap(read('8', regions), edit)
+    await screen.findByRole('combobox', { name: 'Move Bag to' })
+    await searchAndPick(user, 'Move Bag to', 'packet b', 'Packet B')
+    show(read('9', [regions[0], { ...regions[1], lot: 'c', changedAt: '9' }]))
+
+    await user.click(screen.getByRole('button', { name: 'Move Bag' }))
+    expect(edit).toHaveBeenCalledTimes(1)
+  })
+
+  it('stops offering to finish a new lot’s move once another client moves the region', async () => {
+    const user = userEvent.setup()
+    const withLot = read('9', [{ id: 'o1', name: 'Bag', lot: 'a' }])
+    withLot.lots.push(lot('n', 'Bag') as never)
+    const edit = vi.fn(async (change: { kind: string }) =>
+      change.kind === 'observation_move' ? false : withLot,
+    )
+    const show = showMap(read('8', [{ id: 'o1', name: 'Bag', lot: 'a' }]), edit as never)
+    await user.click(await screen.findByRole('button', { name: 'New lot from region: Bag' }))
+    await screen.findByRole('button', { name: 'Move Bag into lot Bag' })
+    const moved = read('10', [{ id: 'o1', name: 'Bag', lot: 'c', changedAt: '10' }])
+    show({ ...moved, lots: withLot.lots })
+
+    expect(screen.queryByRole('button', { name: 'Move Bag into lot Bag' })).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Dismiss' }))
+    expect(screen.queryByText(/Lot Bag was made/)).toBeNull()
+  })
+
   it('makes a lot from a region, then moves the region into it', async () => {
     const user = userEvent.setup()
     const withLot = { ...regioned, revision: '5', lots: [...regioned.lots, lot('n', '1N4148')] }

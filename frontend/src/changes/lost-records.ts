@@ -1,9 +1,9 @@
-import type {
-  CaptureSnapshotDto,
-  ManualRunDto,
-  SupportedEffectResultDto,
+import {
+  type CaptureSnapshotDto,
+  type ManualRunDto,
+  type SupportedEffectResultDto,
 } from '@invimport/contracts'
-import { inputName, quoted, written } from './catalogue-results'
+import { companyPartNumber, inputName, quoted, written } from './catalogue-results'
 import { isMakerFile } from './existing-part-results'
 
 type Effect = SupportedEffectResultDto
@@ -195,7 +195,7 @@ function sought(
     case 'manufacturer_part':
       return `the manufacturer part “${effect.inputs.MPN}” of ${partOf(effect, run).text}`
     case 'supplier_part':
-      return `the supplier part “${effect.inputs.SKU}” of ${partOf(effect, run).text}`
+      return `the supplier part “${companyPartNumber(effect)}” of ${partOf(effect, run).text}`
     case 'attachment':
       return isMakerFile(effect)
         ? makerFileSought(effect, run, named, batch)

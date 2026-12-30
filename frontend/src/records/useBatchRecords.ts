@@ -7,6 +7,7 @@ import {
   type BatchRecordsDto,
   type CaptureSnapshotDto,
   type ExistingPartHoldingsDto,
+  type LotBoughtAsDto,
   type RecordExistingLookupRequestDto,
   type RecordExistingValuesDto,
   type RecordTypeDto,
@@ -31,6 +32,8 @@ export type RecordsClient = {
   ) => Promise<RecordExistingValuesDto>
   /** What one existing Part of the batch holds in InvenTree that a change could touch. */
   existingPart?: (batchId: string, partPk: string) => Promise<ExistingPartHoldingsDto>
+  /** Which supplier part a lot on the batch's order goes on it as, and those it could. */
+  boughtAs?: (batchId: string, lotId: string) => Promise<LotBoughtAsDto>
 }
 
 export type ExistingValuesState = {
