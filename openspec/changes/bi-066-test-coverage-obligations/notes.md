@@ -11,6 +11,14 @@ The plan is written and no implementation has started. Planning was asked for on
   - Task 9 and `add-test-coverage` task 4: the integration and functional shards will set the variable themselves; there are no coverage shards to add.
   - Cost accepted: the required test jobs are slower by what measuring costs, and a test that fails only when measured now fails a required job.
 
+- **2026-12-30T13:58+11:00, the owner removes task 8 and PR-G: the Coverage job does not become a required check.** The reason is that coverage is advisory: an agent reads a failed coverage result and judges the case, as [workspace checks](../../../docs/workspace-checks.md#before-merging) now says. [#1653](https://github.com/MitchReyno/InvenTree-Importer/pull/1653) carries both that rule and this change to the plan.
+  - Removed: task 8, PR-G, the qualification step in the design's "Report first, then binding", and the fallback in BI-067's README that took task 8 over. The other tasks and bundles keep their numbers, and 8 and PR-G are not reused, so earlier entries here still read correctly.
+  - Task 8.4's open decision is settled as things stand: a test job that passed and left no report still fails the Coverage job.
+  - Task 8 owned two deferred limits in the design's risks: a rerun can gather an earlier attempt's reports, and a download that reports success is trusted. Both now have no planned owner. The plan already called the first out of proportion while the job is not required.
+  - Task 9 and BI-067 pointed to task 8's qualification as the model for making a report bind. They now point to a survey of open pull requests like task 6's, and "bind" means failing the Coverage job, which stays advisory.
+  - Checked: neither change has a spec delta (`skip_specs: true`), and no main spec asks for Coverage to be required. No code or workflow changes: the job already fails as described and was never required.
+  - Impact check: searched both changes, the guides, the workflows and `tooling/` for task 8, PR-G, qualification and "required". Older entries in this file that name them are left as history. Tried reading the plan as someone picking up task 9, archiving the change, or planning BI-067: each prerequisite now names only work that exists.
+
 ## Unexpected challenges
 
 - **2026-12-17T15:40+11:00, planning:** The intake server's unit and policy coverage is 34.5 percent of lines, against 89 to 94 percent in the other four suites. The cause is what is measured, not what is tested: its SQL and route code is run by integration and functional tests, which no coverage run sees yet. A unit floor on that code would have put about 200 data-layer files in debt and pushed later work toward unit tests that fake the database. The design leaves those files out of the coverage rule, holds them by their integration tests, and only reports their figures once the integration tier is measured (task 9).
@@ -606,5 +614,7 @@ None yet.
 - Holding old code's coverage, and making the integration-level measures bind, are BI-067's.
 
 - [#962](https://github.com/MitchReyno/InvenTree-Importer/issues/962): coverage leaves out source a test runs only in a child process, which is why functional tests are held by the flow register and not measured by default.
+
+- A rerun can gather an earlier attempt's coverage reports, and a coverage download that reports success is trusted (design, "Risks and open decisions"). No owner planned since task 8 was removed.
 
 - No Coveralls build for a push to `main` that selects neither suite group, or whose run a later push cancelled (design, "Risks and open decisions"). No owner planned.

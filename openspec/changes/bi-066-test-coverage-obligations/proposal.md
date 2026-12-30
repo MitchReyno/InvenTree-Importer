@@ -94,7 +94,7 @@ In scope:
 - A register of core flows, first drafted from the main specs, with the tests that cover each.
 - Planning rules: a plan names the flows it touches and the flow tests that prove the change.
 - Moving the tests of `contracts`, `test-kit` and `media-decoder` beside their source, with the kind in the file name as the intake server has it.
-- A required check for the test-file rules, and a required check for the written-lines rule once it has been qualified on real pull requests.
+- A required check for the test-file rules. The written-lines rule fails the `Coverage` job, which is advisory and not a required check.
 
 Non-goals:
 
@@ -140,12 +140,13 @@ None. The change declares `skip_specs: true`: it adds test tooling, guides and p
 - `openspec/schemas/bench-intake/`: the planning and apply guides, the design and tasks templates and the schema's instructions gain the flow rule.
 - Every open pull request meets the check once it is required. Sessions with active changes are told when the report-only stage starts.
 - Prerequisite for one task only: `add-test-coverage` task 4, for the integration level. Task 2 changes that change's runner and flag test, and tells its session first.
-- Tasks 6 and 8 each add a required check, which changes the repository's branch protection and needs the owner's approval at that step.
+- Task 6 adds a required check, which changes the repository's branch protection and needs the owner's approval at that step.
 
 ## Open decisions and assumptions
 
 - Assumption: the written-lines rule asks for 80 percent, with up to two uncovered lines allowed in a change of fewer than ten. The under-covered report uses 80 percent of lines and 70 percent of branches.
 - Assumption: a file that runs SQL, is a route module or defines workflow steps is left out of the written-lines rule, because the integration level is not measured yet. It is held by its test files, and task 9 reports its figures.
-- Assumption: the check reports first. The static job becomes required after the active sessions are told. The `Coverage` job becomes required after it is qualified on at least 20 runs from at least five pull requests.
+- Assumption: the check reports first. The static job becomes required after the active sessions are told.
 - Assumption: the drafted flow list in the design stands until the owner edits it. Task 5 builds the register from whatever the list then says.
 - Settled, 2026-12-18: the integration tier is measured. `add-test-coverage` task 4 merged in #1035, so task 9 is delivered here.
+- Settled, 2026-12-30: the `Coverage` job does not become a required check. The owner decided that coverage is advisory, so the task that would have qualified and required it is removed. A passed test job that left no report still fails the job.
