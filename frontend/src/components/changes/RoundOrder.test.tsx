@@ -5,7 +5,7 @@ import { render } from '#/test/render'
 import { RoundOrder } from './RoundOrder'
 
 const BASE = 'http://127.0.0.1:4320/'
-const OPEN = /is still open in InvenTree/
+const OPEN = /was still open when last read/
 
 const order = (facts: Partial<RoundOrderDto> = {}): RoundOrderDto => ({
   draft_id: 'd0000000-0000-4000-8000-000000000001',
@@ -15,8 +15,8 @@ const order = (facts: Partial<RoundOrderDto> = {}): RoundOrderDto => ({
   ...facts,
 })
 
-const show = (facts?: Partial<RoundOrderDto>, roundOver = true) =>
-  render(<RoundOrder order={order(facts)} roundOver={roundOver} targetUrl={BASE} />)
+const show = (facts?: Partial<RoundOrderDto>, final = true) =>
+  render(<RoundOrder order={order(facts)} final={final} targetUrl={BASE} />)
 
 test('the order’s number links to it, with its status and when that was read', () => {
   show()
@@ -28,7 +28,7 @@ test('the order’s number links to it, with its status and when that was read',
   expect(screen.getByText(OPEN)).toBeVisible()
 })
 
-test('only a round that is over says the order stays open', () => {
+test('only the last round to read it, once over, says the order was left open', () => {
   show({}, false)
   expect(screen.queryByText(OPEN)).toBeNull()
 })

@@ -94,7 +94,7 @@ function Host({
   workspace,
 }: {
   initial: CaptureSnapshotDto
-  workspace: ManualWorkspaceDto
+  workspace: () => ManualWorkspaceDto
 }) {
   const [current, setCurrent] = useState(initial)
   const ports: SettingsPorts = {
@@ -119,7 +119,7 @@ function Host({
       ),
     accept: setCurrent,
     read: async () => current,
-    workspace: async () => workspace,
+    workspace: async () => workspace(),
   }
   return (
     <BatchSettingsPanel
@@ -144,12 +144,19 @@ function setup(initial = batch, workspace = rounds(), purchaseOrders = true) {
       navigation_url: 'http://127.0.0.1:4320/',
     },
   })
-  render(<Host initial={initial} workspace={workspace} />, { cache })
+  let read = workspace
+  render(<Host initial={initial} workspace={() => read} />, { cache })
   const order = within(screen.getByRole('group', { name: 'Purchase order' }))
   return {
     user: userEvent.setup(),
     order,
     toggle: order.getByRole('checkbox', { name: /^Create/ }),
+    /** Another window approves a round, which the next read of the rounds shows. */
+    approve: (next: ManualWorkspaceDto) =>
+      act(async () => {
+        read = next
+        await cache.invalidateQueries({ queryKey: serverQueryKey(fixtureScope, 'manual') })
+      }),
   }
 }
 
@@ -302,6 +309,57 @@ test('an order that ended says how to start another', async () => {
   const again = (await saved(2)).change.intent.purchase_order!
   expect(again.enabled).toBe(true)
   expect(again.draft_id).not.toBe(DRAFT)
+})
+
+test('an order that ended unseen, turned off and on, is started anew once refused', async () => {
+  // Its last read says placed, as nothing has read it since it was cancelled.
+  const { user, toggle } = setup(settled({ purchase_order: ORDER }), rounds({}))
+  await user.click(toggle)
+  await user.click(toggle)
+  await accept(await saved(1))
+  const same = await saved(2)
+  expect(same.change.intent.purchase_order!.draft_id).toBe(DRAFT)
+  await act(async () => same.refuse('order_ended'))
+  const { change } = await saved(3)
+  expect(change.intent.purchase_order).toMatchObject({ enabled: true })
+  expect(change.intent.purchase_order!.draft_id).not.toBe(DRAFT)
+  expect(screen.queryByText(/Not saved/)).toBeNull()
+})
+
+test('a refused order field leaves the other choices as they were made', async () => {
+  const { user, order } = setup(settled({ purchase_order: ORDER }))
+  await user.click(screen.getByRole('checkbox', { name: 'No supplier' }))
+  const save = await saved(1)
+  await user.click(order.getByRole('radio', { name: 'Only link their stock' }))
+  await act(async () => save.refuse('order_already_made', ['supplier']))
+  expect((await saved(2)).change.intent).toMatchObject({
+    supplier: { absent: false },
+    purchase_order: { draft_id: DRAFT, receiving: 'link' },
+  })
+})
+
+test('a save the server can’t take an order in says so', async () => {
+  const { user, toggle } = setup()
+  await user.click(toggle)
+  await act(async () => (await saved(1)).refuse('purchase_order_unavailable'))
+  expect(
+    await screen.findByText(/Not saved · This server can’t make purchase orders/),
+  ).toBeVisible()
+})
+
+test('a number being typed when another window approves the round goes back', async () => {
+  const reference = { mode: 'manual' as const, value: 'R-771' }
+  const settings = { reference, purchase_date: { mode: 'auto' as const } }
+  const { user, order, approve } = setup(settled({ purchase_order: ORDER, order: settings }))
+  await user.click(order.getByRole('button', { name: /^Order number/ }))
+  await user.clear(screen.getByDisplayValue('R-771'))
+  await approve(rounds({}))
+  expect(await order.findByText('R-771')).toBeVisible()
+  await user.click(order.getByRole('radio', { name: 'Only link their stock' }))
+  expect((await saved(1)).change.intent).toMatchObject({
+    order: { reference },
+    purchase_order: { receiving: 'link' },
+  })
 })
 
 test('an order kept as InvenTree has it holds nothing', async () => {

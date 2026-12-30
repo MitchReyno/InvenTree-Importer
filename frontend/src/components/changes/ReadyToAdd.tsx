@@ -105,8 +105,10 @@ export function ReadyToAdd({
   const [grouping, setGrouping] = useState<'category' | 'location'>('category')
   // The operator's ticks; null follows the shown preparation, or `offered` before one.
   const [chosen, setChosen] = useState<string[] | null>(null)
-  // Said by unticking This finishes the order, so another choice of lots doesn't tick it again.
-  const [keepsOrderOpen, setKeepsOrderOpen] = useState(false)
+  // What the operator last said of the order, so another choice of lots doesn't tick it again; null
+  // follows the shown preparation.
+  const [orderKept, setOrderKept] = useState<boolean | null>(null)
+  const keepsOrderOpen = orderKept ?? leftOpen(preview)
   const [chosenFor, setChosenFor] = useState(preview?.id)
   if (chosenFor !== preview?.id) {
     setChosenFor(preview?.id)
@@ -179,6 +181,7 @@ export function ReadyToAdd({
 
   function prepare(lotIds: string[]) {
     if (keepsOrderOpen) {
+      setOrderKept(true)
       prepareLots(lotIds, false)
     } else {
       prepareLots(lotIds)
@@ -314,6 +317,7 @@ export function ReadyToAdd({
             onChange={(id) => {
               const value = workspace.preparations.find((item) => item.id === id)
               if (value) {
+                setOrderKept(null)
                 choose(value)
               }
             }}
@@ -425,7 +429,7 @@ export function ReadyToAdd({
                 lotLabel={lotLabel}
                 disabled={busy || waiting !== undefined || !current || !matches}
                 onFinishes={(finishes) => {
-                  setKeepsOrderOpen(!finishes)
+                  setOrderKept(!finishes)
                   prepareLots(preview.selected_lot_ids, finishes)
                 }}
               />
@@ -470,6 +474,12 @@ export function ReadyToAdd({
 }
 
 /** Left-out lots under each reason, in the order the reasons first appear. */
+/** Whether the operator left the order open though no lot is left to add to it. */
+function leftOpen(preview: ManualPreviewDto | null) {
+  const finishes = preview?.order_plan?.finishes
+  return Boolean(finishes?.offered && !finishes.chosen && !preview!.remaining_lot_ids.length)
+}
+
 function groupByReason(lots: ReturnType<typeof leftOutLots>) {
   const groups = new Map<
     string,

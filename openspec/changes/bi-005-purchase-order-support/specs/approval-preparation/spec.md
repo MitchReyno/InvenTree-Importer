@@ -212,7 +212,7 @@ Preparation SHALL read an order an earlier round made. It SHALL block with `orde
 
 ### Requirement: Warning before an order closes early
 
-When InvenTree completes orders automatically, the round would receive every line, and the batch still has lots to add, preparation SHALL warn that the order will close, that those lots then can't have lines, and which InvenTree setting to turn off. The operator MAY go on.
+When InvenTree completes orders automatically, the round would receive every line, and it doesn't finish the order itself, preparation SHALL warn that the order will close, name any lots still to add, which then can't have lines, and say which InvenTree setting to turn off. The operator MAY go on.
 
 #### Scenario: Twelve lots
 
@@ -224,7 +224,13 @@ When InvenTree completes orders automatically, the round would receive every lin
 
 - **GIVEN** automatic completion on, and every lot selected
 - **WHEN** they are prepared
-- **THEN** no such warning is shown
+- **THEN** no such warning is shown, since the round finishes the order
+
+#### Scenario: All lots, with the order to stay open
+
+- **GIVEN** automatic completion on, every lot selected, and This finishes the order unticked
+- **WHEN** they are prepared
+- **THEN** the warning says InvenTree will complete the order, and nothing says it stays open
 
 ### Requirement: Finishing the order is chosen
 

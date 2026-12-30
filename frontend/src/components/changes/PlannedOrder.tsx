@@ -39,6 +39,8 @@ export function PlannedOrder({ plan, lotLabel, disabled, onFinishes }: Props) {
   const base = useTargetNavigation()
   const outstandingId = useId()
   const { existing, finishes } = plan
+  const none = plan.lots.every(({ added }) => added === 'off_order')
+  const closesItself = plan.warnings.some(({ code }) => code === 'order_closes_early')
   // A lot's row already says why it has no line.
   const warnings = plan.warnings.filter(({ code }) => code !== 'order_lot_without_line')
 
@@ -57,21 +59,25 @@ export function PlannedOrder({ plan, lotLabel, disabled, onFinishes }: Props) {
   return (
     <Block aria-label="Purchase order">
       <Heading as="h3">Purchase order</Heading>
-      <KeyValue
-        rows={[
-          row(
-            'Order',
-            existing?.label ?? 'New',
-            existing && (
-              <TargetLink base={base} path={orderPath(existing.pk)}>
-                {existing.label}
-              </TargetLink>
+      {none ? (
+        <Small>None of these lots goes on the batch’s order, so nothing is sent for it.</Small>
+      ) : (
+        <KeyValue
+          rows={[
+            row(
+              'Order',
+              existing?.label ?? 'New',
+              existing && (
+                <TargetLink base={base} path={orderPath(existing.pk)}>
+                  {existing.label}
+                </TargetLink>
+              ),
             ),
-          ),
-          row('Supplier', plan.supplier_label),
-          ...sent,
-        ]}
-      />
+            row('Supplier', plan.supplier_label),
+            ...sent,
+          ]}
+        />
+      )}
       {about(null).map(({ code, message }) => (
         <Small key={`${code}:${message}`}>{message}</Small>
       ))}
@@ -92,14 +98,14 @@ export function PlannedOrder({ plan, lotLabel, disabled, onFinishes }: Props) {
           This finishes the order
         </CheckboxLabel>
       )}
-      {finishes.offered && (
+      {finishes.offered && !closesItself && (
         <Small>
           {finishes.chosen
             ? 'InvenTree completes the order once every lot is received, and it takes no more lines.'
             : 'The order stays open for more lots.'}
         </Small>
       )}
-      {finishes.outstanding.length > 0 && (
+      {!none && finishes.outstanding.length > 0 && (
         <div>
           <Small id={outstandingId}>
             The order stays open, because these lines on it aren’t received:

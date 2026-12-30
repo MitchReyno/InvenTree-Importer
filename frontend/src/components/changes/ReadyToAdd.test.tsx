@@ -167,6 +167,32 @@ function setup(
   return { ...view, props, prepareLots, approve }
 }
 
+type OrderPlan = NonNullable<ManualPreviewDto['order_plan']>
+
+const openOrder = (finishes: OrderPlan['finishes']): OrderPlan => ({
+  existing: null,
+  supplier_label: 'Mouser',
+  number: 'SO-77',
+  purchase_date: null,
+  description: 'Bench Intake: Two packets',
+  currency: null,
+  note: null,
+  receiving: 'receive',
+  lots: lots.map((lot_id) => ({
+    lot_id,
+    added: 'received',
+    line: {
+      state: 'new',
+      supplier_part: { pk: '7101', number: 'M-144', placeholder: false },
+      packs: '10',
+      pack_size: '1',
+      price: null,
+    },
+  })),
+  finishes,
+  warnings: [],
+})
+
 describe('ReadyToAdd', () => {
   it('marks a lot an earlier round never added, with why, and still prepares it', () => {
     const { props, rerender } = setup()
@@ -188,19 +214,7 @@ describe('ReadyToAdd', () => {
   })
 
   it('prepares the order open or finished as ticked, and keeps it open for other lots', async () => {
-    const order_plan = {
-      existing: null,
-      supplier_label: 'Mouser',
-      number: 'SO-77',
-      purchase_date: null,
-      description: 'Bench Intake: Two packets',
-      currency: null,
-      note: null,
-      receiving: 'receive',
-      lots: lots.map((lot_id) => ({ lot_id, added: 'received', line: null })),
-      finishes: { offered: true, chosen: true, outstanding: [] },
-      warnings: [],
-    } satisfies ManualPreviewDto['order_plan']
+    const order_plan = openOrder({ offered: true, chosen: true, outstanding: [] })
     const user = userEvent.setup()
     const { prepareLots } = setup({ shown: { ...preview(lots), order_plan } })
     const box = screen.getByRole('checkbox', { name: 'This finishes the order' })
@@ -210,6 +224,14 @@ describe('ReadyToAdd', () => {
     expect(prepareLots).toHaveBeenLastCalledWith(lots.slice(0, 2), false)
     // What is shown is no longer the lots ticked.
     expect(box).toHaveAttribute('aria-disabled', 'true')
+  })
+
+  it('keeps an order open that was left so before the page was opened again', async () => {
+    const left = { offered: true, chosen: false, outstanding: [] }
+    const shown = { ...preview(lots), order_plan: openOrder(left) }
+    const { prepareLots } = setup({ shown })
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Packet C' }))
+    expect(prepareLots).toHaveBeenLastCalledWith(lots.slice(0, 2), false)
   })
 
   it('says that provenance files are attached, in one line and no row', async () => {

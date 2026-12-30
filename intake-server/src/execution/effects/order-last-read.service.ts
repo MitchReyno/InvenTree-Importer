@@ -2,6 +2,7 @@ import type { Pool, PoolClient } from 'pg'
 import type { RoundOrderDto } from '@invimport/contracts'
 import { strictJson } from '@invimport/contracts/json'
 import { heldOrderOf } from '#/inventory/order-replies.ts'
+import { recordGone } from '#/execution/response.ts'
 import { selectRunIntents } from './supported-journal.repository.ts'
 
 type Intent = Awaited<ReturnType<typeof selectRunIntents>>[number]
@@ -14,7 +15,7 @@ function readOrder({ requestBytes, status, responseBytes }: Intent, pk: string) 
   if (!ORDER_REPLIES.has(request.kind)) {
     return null
   }
-  if (status === 404 && request.pk === pk) {
+  if (responseBytes && request.pk === pk && recordGone(status!, responseBytes, 'PurchaseOrder')) {
     return { status: 'deleted' as const, reference: null }
   }
   return (status === 200 || status === 201) && responseBytes ? heldOrderOf(responseBytes, pk) : null

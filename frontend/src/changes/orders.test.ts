@@ -1,6 +1,14 @@
 import type { RoundOrderDto } from '@invimport/contracts'
 import { expect, test } from 'vitest'
-import { batchOrder, holdsSettings, orderEnded, orderName, orderOpen, orderSpent } from './orders'
+import {
+  batchOrder,
+  holdsSettings,
+  orderEnded,
+  orderName,
+  orderOpen,
+  orderSpent,
+  readLatest,
+} from './orders'
 
 const DRAFT = 'd0000000-0000-4000-8000-000000000001'
 
@@ -72,6 +80,21 @@ test('an order nothing more goes on is spent, as is one kept as InvenTree has it
   expect(orderSpent({ made: 'made', last_read: read('cancelled', 1) })).toBe(true)
   expect(orderSpent({ made: 'kept', last_read: placed })).toBe(true)
   expect(orderSpent({ made: 'gone', last_read: null })).toBe(true)
+})
+
+test('only the round that read the order last says how it stands', () => {
+  const rounds = [
+    round(1, { last_read: read('placed', 1) }),
+    round(2, { last_read: read('complete', 2) }),
+    // Another order of the batch, read later.
+    round(3, { draft_id: 'd0000000-0000-4000-8000-000000000009', last_read: read('placed', 3) }),
+    round(4),
+  ]
+
+  const latest = (n: number, among = rounds) => readLatest(among[n]!.round_order!, among)
+
+  expect([latest(0), latest(1), latest(2)]).toEqual([false, true, true])
+  expect(latest(0, rounds.slice(0, 1))).toBe(true)
 })
 
 test('an order is named by its number, else its record', () => {

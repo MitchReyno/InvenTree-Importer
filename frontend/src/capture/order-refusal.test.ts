@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import type { BatchOrder } from '#/changes/orders'
 import type { CommandFailure } from '#/operator/command-failure'
-import { orderRefusal } from './order-refusal'
+import { orderRefusal, orderWords } from './order-refusal'
 
 const MADE = { pk: '12', number: 'PO-0012' } as BatchOrder
 
@@ -30,7 +30,14 @@ test('an order that can’t be left says how to leave it, or why that isn’t kn
   )
 })
 
-test('any other refusal is not about the order', () => {
+test('a change that stays as entered says what to do about it', () => {
+  expect(orderWords(refused('order_number_too_long'))).toMatch(/64 characters.*Shorten it/)
+  expect(orderWords(refused('purchase_order_unavailable'))).toMatch(/can’t make purchase orders/)
+  expect(orderWords(refused('batch_archived'))).toBeUndefined()
+  expect(orderWords(null)).toBeUndefined()
+})
+
+test('any other refusal puts nothing of the order back', () => {
   expect(orderRefusal(null, MADE)).toBeNull()
   expect(orderRefusal(refused('order_number_too_long'), MADE)).toBeNull()
   expect(orderRefusal(refused('batch_archived'), MADE)).toBeNull()

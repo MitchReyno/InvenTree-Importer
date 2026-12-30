@@ -71,11 +71,9 @@ describe('order-tree', () => {
     assert.isTrue(complete)
   })
 
-  test('an order an earlier round made exists, with only its new lines counted', () => {
+  test('an order an earlier round made exists without the settings’ number and date, and only its new lines count', () => {
     const shown = orderPreview({
       existing: { pk: MADE_ORDER.pk, label: 'PO-0012' },
-      number: null,
-      purchase_date: null,
       lots: [
         { lot_id: FIRST, added: 'linked', line: null, no_line_because: 'no_supplier_part' },
         {

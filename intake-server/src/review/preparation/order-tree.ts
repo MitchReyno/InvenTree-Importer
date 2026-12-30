@@ -74,8 +74,9 @@ export function orderNodes(plan: ExecutablePlan, preview: ManualPreviewDto): Ord
       detail:
         joined([
           shown.existing && shown.supplier_label,
-          shown.number,
-          shown.purchase_date,
+          // InvenTree's own may have been changed since it was made with these.
+          !shown.existing && shown.number,
+          !shown.existing && shown.purchase_date,
           order.finishes && 'This round finishes it',
         ]) || null,
     },

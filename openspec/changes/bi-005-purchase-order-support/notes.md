@@ -93,7 +93,7 @@ Recorded on 2026-12-29 from the local InvenTree 1.7.8, on records made for it an
 
 - **A round's page says what it last read of the order**, with the time, from its own journal. It never asks InvenTree when a page opens.
 
-- **An order that is on can always be turned off**, even where the app can't make one.
+- **Batch settings shows an order that is on wherever the app writes**, so it can be turned off. The server takes that save only with the order settings hook, which reads whether the order ended. Without it, every save with an order is refused, and no batch can have one. PR-H passes the hook always, whatever the switch says.
 
 ## Open items
 
@@ -260,3 +260,19 @@ My own pass read each page against the server's rules for the same setting, look
 - the round's order read the execution journal's tables from Review. Execution now has a service for it (`effects/order-last-read.service.ts`);
 - ticking a lot or This finishes the order by keyboard lost the focus, since the box was disabled while the page prepared again. The lots' boxes did so before this change;
 - a doubled comma in what a lot says when its order was deleted.
+
+**PR-F, round 1** (`6f5ad8beb`, a fresh Claude Opus 5.6 reviewer). Four blocking findings and seven minor ones, all right. All introduced here, apart from the parts marked #1611. All fixed:
+
+- **Blocking:** a round that left its order open went on saying so after a later round finished it. Only the round that read the order last says how it was left, and in the past tense.
+- **Blocking:** a round with none of its lots on the order was shown making a new one. The preview always describes an order (#1611), so the page now looks at its lots.
+- **Blocking:** an order that InvenTree completes by itself was said to stay open. The warning was also missing when no lots remain (#1611).
+- **Blocking:** an order cancelled in InvenTree, which no round had read since, was refused with no reason when turned off and on quickly. That refusal now starts another order. This is the second case of the class my own pass found, a decision made on what the page last read. The rule is now that the server's answer decides, and the page's read only saves a trip.
+- Any 404 was read as a deletion. Only InvenTree's own reply is, by the rule every other step uses.
+- A refused order setting also put back the choices beside it. Only what was refused goes back.
+- Text being typed when another window approved the round was shown as what the order was made with. It goes back to the saved value.
+- What will change gave an order InvenTree has the number and date from the settings.
+- The choice to leave an order open was lost on a reload, and followed the operator to another selection.
+- The feature test's replies weren't ones the server sends. They now follow a real round's.
+- The note above said an order can always be turned off. It now says what that needs, and task 8.3 does it.
+
+**My own pass before round 2.** Searched each rule's other readers: every place that turns a 404 into a deletion, every use of an order's last read and of `order_plan`, and every sentence that says an order is or stays open. Then followed the new settings code through a save already on its way when the round is approved elsewhere, a refusal that arrives after another change, and an order that hasn't ended. The server's answer settles each. Found and fixed: a round with none of its lots on the order still listed the order's outstanding lines.

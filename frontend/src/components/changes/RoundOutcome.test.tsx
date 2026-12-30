@@ -121,6 +121,7 @@ function show(
     files = new Map(),
     batch: shown = batch,
     claimed = [],
+    later = [],
   }: Shown = {},
 ) {
   const command = vi.fn()
@@ -128,7 +129,7 @@ function show(
     <RoundOutcome
       batch={shown}
       run={run}
-      runs={[run]}
+      runs={[run, ...later]}
       claimed={new Set(claimed)}
       files={files}
       busy={busy}
@@ -142,6 +143,7 @@ function show(
 }
 
 type Shown = {
+  later?: ManualRunDto[]
   claimed?: readonly string[]
   busy?: boolean
   writesTo?: ApprovalTarget
@@ -848,6 +850,25 @@ test('a filled value kept as it is leads to Records, only while a lot of its rou
 
   show(run, { claimed: [LOT] })
   expect(row()).toBe(keptWords)
+})
+
+test('a round that left its order open stops saying so once a later one finishes it', () => {
+  const orderRead = (status: 'placed' | 'complete', hour: number) => ({
+    draft_id: id(30),
+    pk: '12',
+    number: 'PO-0012',
+    last_read: { status, read_at: `2026-12-30T0${hour}:00:00.000Z` },
+  })
+
+  const first = round({ round_order: orderRead('placed', 1) })
+  show(first)
+  expect(screen.getByText(/It was still open when last read/)).toBeVisible()
+  cleanup()
+
+  const last = { run_id: id(501), round_number: '2', round_order: orderRead('complete', 2) }
+  show(first, { later: [round(last)] })
+  expect(screen.getByText(/^Placed when last read/)).toBeVisible()
+  expect(screen.queryByText(/still open/)).toBeNull()
 })
 
 test('a round’s order is named, and so is one InvenTree deleted under stock only linked to it', () => {

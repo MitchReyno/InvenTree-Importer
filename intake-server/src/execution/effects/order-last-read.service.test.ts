@@ -27,4 +27,20 @@ describe('order-last-read.service', () => {
     // Nothing of another order is taken for this one's.
     assert.deepEqual(await read('99999'), { read: null, number: null })
   })
+
+  test('a 404 that isn’t InvenTree’s own says nothing of the order', async () => {
+    const page = { status: 404, body: { detail: 'Not found.' } }
+    let lost = false
+    const run = await orderRun({ finishes: true }, ([method, asked]) =>
+      lost && method === 'readOrders' && (asked as { kind: string }).kind === 'get_order'
+        ? page
+        : undefined,
+    )
+    run.inventory.refuse('sendOrderAction', 'drop')
+    await run.apply()
+    lost = true
+    await run.recovered(run.keys.issue, 'verify_effect')
+    const { read } = await orderLastRead(run.pool as unknown as PoolClient, RUN.runId, MADE)
+    assert.strictEqual(read!.status, 'pending')
+  })
 })

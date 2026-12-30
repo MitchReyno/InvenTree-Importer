@@ -101,6 +101,32 @@ test('each lot says how it is added, and why it has no line', () => {
   expect(order.getByText('It has no number.')).toBeVisible()
 })
 
+test('a round with none of its lots on the order says nothing is sent for it', () => {
+  const other = { code: 'order_other_supplier' as const, message: 'Not from Mouser.' }
+  const { order } = setup({
+    lots: [{ ...A, added: 'off_order', line: null }],
+    finishes: { offered: false, chosen: false, outstanding: ['5 × M-200'] },
+    warnings: [{ ...other, lot_id: A.lot_id }],
+  })
+  expect(order.getByText(/None of these lots goes on the batch’s order/)).toBeVisible()
+  expect(order.getByText('Not from Mouser.')).toBeVisible()
+  for (const sent of ['New', 'SO-77', '2026-11-02', '5 × M-200']) {
+    expect(order.queryByText(sent), sent).toBeNull()
+  }
+})
+
+test('an order InvenTree will complete by itself isn’t said to stay open', () => {
+  const finishes = { offered: true, chosen: false, outstanding: [] }
+  const message = 'InvenTree will complete the order after this round.'
+  const { order } = setup({
+    finishes,
+    warnings: [{ code: 'order_closes_early', message, lot_id: null }],
+  })
+  expect(order.getByText(message)).toBeVisible()
+  expect(order.queryByText(/stays open/)).toBeNull()
+  expect(order.getByRole('checkbox', { name: 'This finishes the order' })).not.toBeChecked()
+})
+
 test('a lot has no line on an order already complete', () => {
   const { order } = setup({
     lots: [{ ...A, added: 'linked', line: null, no_line_because: 'order_complete' }],

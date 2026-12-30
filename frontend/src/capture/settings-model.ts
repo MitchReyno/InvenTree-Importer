@@ -15,6 +15,7 @@ import {
   type CaptureReferenceDraftDto,
   type CaptureSettingsIntentDto,
 } from '@invimport/contracts'
+import { canonical } from '@invimport/contracts/json'
 import type { Snapshot } from './types'
 import {
   CHANGED_SINCE,
@@ -281,6 +282,35 @@ export function withOrder(
       draft_id: enabled ? draftId : (intent.purchase_order?.draft_id ?? draftId),
       enabled,
     },
+  }
+}
+
+const orderMadeWith = ({ supplier, order }: CaptureSettingsIntentDto) =>
+  canonical({ supplier, order })
+
+/** Whether anything an order is made with was changed here and isn't saved. */
+export const changesOrder = ({ intent }: SettingsValues, batch: Snapshot) =>
+  orderMadeWith(intent) !== orderMadeWith(settingsValues(batch).intent)
+
+/** Puts back the settings named, of those an order is made with, as they are saved. */
+export function withSavedOrder(
+  { intent, drafts }: SettingsValues,
+  batch: Snapshot,
+  fields: { supplier: boolean; order_number: boolean; purchase_date: boolean },
+): Pick<SettingsValues, 'intent' | 'drafts'> {
+  const saved = settingsValues(batch)
+  const known = new Set(drafts.map((draft) => draft.draft_id))
+  const { reference, purchase_date: date } = saved.intent.order
+  return {
+    intent: {
+      ...intent,
+      supplier: fields.supplier ? saved.intent.supplier : intent.supplier,
+      order: {
+        reference: fields.order_number ? reference : intent.order.reference,
+        purchase_date: fields.purchase_date ? date : intent.order.purchase_date,
+      },
+    },
+    drafts: [...drafts, ...saved.drafts.filter((draft) => !known.has(draft.draft_id))],
   }
 }
 

@@ -6,13 +6,13 @@ import { color, space } from '#/theme/generated/tokens'
 
 type Props = {
   order: RoundOrderDto
-  /** The round sends nothing more, so what it left open stays open. */
-  roundOver: boolean
+  /** The round is over, and no later one has read the order since. */
+  final: boolean
   targetUrl: string | null
 }
 
 /** The order a round makes or adds to, as InvenTree had it when the round last read it. */
-export function RoundOrder({ order, roundOver, targetUrl }: Props) {
+export function RoundOrder({ order, final, targetUrl }: Props) {
   const { pk, last_read: read } = order
   if (!pk) {
     return null
@@ -30,8 +30,8 @@ export function RoundOrder({ order, roundOver, targetUrl }: Props) {
           {ORDER_STATUS_LABELS[read.status]} when last read, <EventTime at={read.read_at} />
         </Paragraph>
       )}
-      {roundOver && orderOpen(order) && (
-        <Small>This round didn’t finish the order, so it is still open in InvenTree.</Small>
+      {final && orderOpen(order) && (
+        <Small>This round didn’t finish the order. It was still open when last read.</Small>
       )}
     </Row>
   )

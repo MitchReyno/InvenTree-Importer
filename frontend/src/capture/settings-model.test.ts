@@ -4,12 +4,14 @@ import { IntakeRequestError } from '@invimport/contracts/client'
 import { describe, expect, it } from 'vitest'
 import { classifyFailure, failureMessage } from '#/operator/command-failure'
 import {
+  changesOrder,
   orderProblems,
   settingsChange,
   settingsValues,
   supplierUnset,
   unsavableSettings,
   withOrder,
+  withSavedOrder,
 } from './settings-model'
 
 const batch = {
@@ -131,6 +133,20 @@ describe('the order in a batch’s settings', () => {
       purchase_date: { mode: 'none' },
     })
     expect(settingsChange(off, had)).not.toBeNull()
+  })
+
+  it('puts back only the settings named, of those the order was made with', () => {
+    const had = saved(true, 'R-771')
+    const now = numbered('R-9', had)
+    now.intent.order.purchase_date = { mode: 'none' }
+    now.intent.purchase_order!.receiving = 'receive'
+    expect(changesOrder(now, had)).toBe(true)
+    const only = { supplier: false, order_number: true, purchase_date: false }
+    const back = withSavedOrder(now, had, only).intent
+    expect(back.order.reference).toEqual({ mode: 'manual', value: 'R-771' })
+    expect(back.order.purchase_date).toEqual({ mode: 'none' })
+    expect(back.purchase_order!.receiving).toBe('receive')
+    expect(changesOrder(settingsValues(had), had)).toBe(false)
   })
 
   it('needs a supplier the batch names', () => {

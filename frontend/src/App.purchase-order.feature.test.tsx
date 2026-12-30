@@ -7,6 +7,7 @@ import {
   type ManualPreviewDto,
   type ManualRunDto,
   type PreparationNodeDto,
+  type SupportedEffectResultDto,
 } from '@invimport/contracts'
 import { testId } from '@invimport/contracts/testing'
 import App from './App'
@@ -67,8 +68,8 @@ const prepared = (n: number, finishes: boolean): ManualPreviewDto => ({
       lot_label: lot.label,
       part_label: 'Shared resistor',
       quantity: '10',
-      location_id: null,
-      location_label: '',
+      location_id: '43',
+      location_label: 'Location 43',
       contribution_key: lot.contribution_key,
       barcode: '',
       part_id: '29',
@@ -89,17 +90,60 @@ const node = (
   ...value,
 })
 
+const ORDER_NODE = `order:${DRAFT}`
+
+/** As `orderNodes` and `preparationTree` in intake-server/src/review/preparation build them. */
 const nodes = [
-  node({ key: 'order:1', kind: 'purchase_order', label: 'SO-77' }),
+  node({ key: 'location:43', kind: 'location', label: 'Location 43', state: 'exists' }),
+  node({ key: 'part:pk:29', kind: 'part', label: 'Shared resistor', state: 'exists' }),
   node({
-    key: 'line:1',
+    key: `stock:${lot.id}`,
+    kind: 'stock_item',
+    label: `${lot.label} · 10`,
+    parent_key: 'part:pk:29',
+    location_key: 'location:43',
+    lot_id: lot.id,
+  }),
+  node({
+    key: ORDER_NODE,
+    kind: 'purchase_order',
+    label: 'Order from Mouser',
+    detail: 'SO-77 · 2026-11-02',
+  }),
+  node({
+    key: `order_line:${lot.id}`,
     kind: 'order_line',
-    label: '10 × M-144',
-    parent_key: 'order:1',
+    label: `${lot.label} · M-144`,
+    detail: '10 pcs · 0.35 AUD each',
+    parent_key: ORDER_NODE,
     lot_id: lot.id,
   }),
 ]
 
+const [ORDER_STEP, LINE_STEP, ISSUE_STEP] = [1, 2, 3].map((n) => testId('c', n)) as [
+  string,
+  string,
+  string,
+]
+
+const step = (
+  value: Pick<SupportedEffectResultDto, 'operation_key' | 'kind' | 'label' | 'inputs'> & {
+    pk: string
+  } & Partial<SupportedEffectResultDto>,
+): SupportedEffectResultDto => {
+  const { pk, ...rest } = value
+  return {
+    part_subject_id: lot.id,
+    dependencies: [],
+    certainty: 'confirmed',
+    remote_pks: [pk],
+    verification: null,
+    recovery_action: 'verify_effect',
+    ...rest,
+  }
+}
+
+/** One lot received on a new order that stays open, as an apply of it leaves the round. */
 const round: ManualRunDto = {
   run_id: RUN,
   approval_id: testId('e', 2),
@@ -107,13 +151,71 @@ const round: ManualRunDto = {
   batch_id: batchId,
   revision: '3',
   round_number: '1',
+  capability: 'owned-fake-effects/5',
   state: 'settled_complete',
-  effect_certainty: 'none',
-  confirmed_stock_ids: [],
-  attributed_stock_ids: [],
+  effect_certainty: 'confirmed',
+  confirmed_stock_ids: ['9101'],
+  attributed_stock_ids: ['9101'],
   cancellation_requested: false,
   dispatch_state: 'finished',
-  operations: [],
+  operations: [
+    {
+      operation_key: lot.id,
+      lot_id: lot.id,
+      lot_label: lot.label,
+      quantity: '10',
+      certainty: 'confirmed',
+      remote_pk: '9101',
+      part_label: 'Shared resistor',
+      location_label: 'Location 43',
+      recovery_allowed: false,
+    },
+  ],
+  supported_effects: [
+    step({
+      operation_key: ORDER_STEP,
+      part_subject_id: DRAFT,
+      kind: 'create_order',
+      label: 'Create the purchase order',
+      inputs: {
+        description: 'Bench Intake: Separate packets',
+        supplier: '7002',
+        supplier_reference: 'SO-77',
+        tag: 'bench-order-1',
+      },
+      pk: '12',
+    }),
+    step({
+      operation_key: LINE_STEP,
+      kind: 'create_order_line',
+      label: 'Add the lot’s line to the order',
+      dependencies: [ORDER_STEP],
+      inputs: {
+        order_operation_key: ORDER_STEP,
+        part: '7101',
+        quantity: '10',
+        reference: 'bench-line-1',
+      },
+      pk: '17',
+    }),
+    step({
+      operation_key: ISSUE_STEP,
+      part_subject_id: DRAFT,
+      kind: 'issue_order',
+      label: 'Issue the order',
+      dependencies: [ORDER_STEP, LINE_STEP],
+      inputs: { order_operation_key: ORDER_STEP },
+      verification: 'matches',
+      pk: '12',
+    }),
+    step({
+      operation_key: lot.id,
+      kind: 'create_stock',
+      label: lot.label,
+      inputs: {},
+      pk: '9101',
+    }),
+  ],
   round_order: {
     draft_id: DRAFT,
     pk: '12',
@@ -159,7 +261,7 @@ function orderServer() {
   })
   server.on('GET /api/v1/preparations/{id}/tree', (request) => ({
     preparation_id: request.params.id,
-    plan_version: 'bench-stock-plan/5',
+    plan_version: 'bench-effects-plan/5',
     nodes,
     complete: true,
   }))
@@ -180,7 +282,7 @@ test('an order is prepared to stay open, approved, and shown with its status onc
 
   const order = await screen.findByRole('region', { name: 'Purchase order' })
   expect(within(order).getByText('SO-77')).toBeVisible()
-  expect(await screen.findByText('10 × M-144')).toBeVisible()
+  expect(await screen.findByText(`${lot.label} · M-144`)).toBeVisible()
   await user.click(within(order).getByRole('checkbox', { name: 'This finishes the order' }))
   await waitFor(() =>
     expect(asked).toEqual([
@@ -199,5 +301,5 @@ test('an order is prepared to stay open, approved, and shown with its status onc
     'http://127.0.0.1:4320/web/purchasing/purchase-order/12/',
   )
   expect(screen.getByText(/^Placed when last read/)).toBeVisible()
-  expect(screen.getByText(/is still open in InvenTree/)).toBeVisible()
+  expect(screen.getByText(/It was still open when last read/)).toBeVisible()
 })

@@ -45,6 +45,13 @@ export const orderName = ({ pk, number }: Named, unnamed = 'this batch’s order
 const latest = (a: RoundOrderDto, b: RoundOrderDto) =>
   (a.last_read?.read_at ?? '').localeCompare(b.last_read?.read_at ?? '')
 
+/** Whether no other round of the same order has read it since this one did. */
+export const readLatest = (order: RoundOrderDto, rounds: readonly Round[]) =>
+  rounds.every(
+    ({ round_order: other }) =>
+      other?.draft_id !== order.draft_id || other.pk !== order.pk || latest(other, order) <= 0,
+  )
+
 /** The order the settings' `draft_id` names, or null while no round makes or made it. */
 export function batchOrder(rounds: readonly Round[], draftId: string): BatchOrder | null {
   const sharing = rounds.filter(({ round_order: order }) => order?.draft_id === draftId)

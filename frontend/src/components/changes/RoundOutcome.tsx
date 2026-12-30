@@ -21,6 +21,7 @@ import { changedPart, isMakerFile, isPartChange, neededPart } from '#/changes/ex
 import { heldRecords, waitingText } from '#/changes/catalogue-holds'
 import { lostRecord, stockSought } from '#/changes/lost-records'
 import { placeHref } from '#/changes/fix-place'
+import { readLatest } from '#/changes/orders'
 import { receiptUnknown } from '#/changes/receipts'
 import { PROMISES } from '#/changes/promises'
 import { waitingFor, waitReason } from '#/changes/runner-waits'
@@ -465,7 +466,11 @@ export function RoundOutcome({
         </Banner>
       )}
       {run.round_order && (
-        <RoundOrder order={run.round_order} roundOver={over} targetUrl={targetUrl} />
+        <RoundOrder
+          order={run.round_order}
+          final={over && readLatest(run.round_order, runs)}
+          targetUrl={targetUrl}
+        />
       )}
       {run.part_outputs?.map((output) => (
         <Row key={output.operation_key}>
