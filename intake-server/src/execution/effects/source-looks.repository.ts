@@ -3,9 +3,9 @@ import type { Pool, PoolClient } from 'pg'
 /**
  * How InvenTree answered the reads and checks of single records by every run of a source, and by the
  * pass that attaches each run's provenance files, oldest first. Only replies with one of these
- * statuses, and only about these PKs when given. A check of an ID the operator named is left out:
- * InvenTree says the same of one it hasn't used yet. So are the reads that `/1` to `/3` plans keep
- * with their attachments, since only an owned fake runs those.
+ * statuses, and only about these PKs when given. A check that didn't find an ID the operator named is
+ * left out: InvenTree says the same of one it hasn't used yet. So are the reads that `/1` to `/3`
+ * plans keep with their attachments, since only an owned fake runs those.
  */
 export async function selectSourceLooks(
   client: Pool | PoolClient,
@@ -28,7 +28,7 @@ export async function selectSourceLooks(
            FROM executor_supported_intent i
            JOIN executor_supported_result r ON r.intent_id=i.id
            LEFT JOIN executor_supported_recovery c ON c.id=i.recovery_id
-          WHERE i.kind IN ('read','verify') AND c.kind IS DISTINCT FROM 'name_record'
+          WHERE i.kind IN ('read','verify') AND (r.status=200 OR c.kind IS DISTINCT FROM 'name_record')
          UNION ALL
          SELECT i.run_id, i.request_bytes, i.request_digest, i.created_at, i.sequence,
                 r.status, r.response_bytes, r.response_digest

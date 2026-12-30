@@ -3,6 +3,7 @@ import { testCleanup } from '@invimport/test-kit'
 import { sha256 } from '#/digest.ts'
 import { responseObject } from '#/execution/response.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
+import { answerEffect } from '#test/support/create-answers.ts'
 import { fifthEffectsFixture } from '#test/support/fourth-effects.ts'
 import { reserveWithFiles } from '#test/support/record-files-sent.ts'
 import { selectSourceLooks } from './source-looks.repository.ts'
@@ -48,10 +49,20 @@ describe('source-looks.repository', () => {
 
     const read = await looks([200], [part!])
     const later = await f.reserve({ operations: [f.stock('b')] })
+    await f.fixture.fake.fault('drop_response')
     await f.apply(later.runId)
+    await f.fixture.fake.fault('none')
     assert.isAbove((await looks([200], [part!])).length, read.length, 'a later run’s too')
 
+    // An ID the operator names is evidence only when InvenTree has it.
+    const made = String((await f.fixture.fake.items()).at(-1)!.pk)
+    const [{ operationKey: lost }] = later.plan.operations
+    for (const remotePk of ['999999', made]) {
+      await answerEffect(f, later.runId, lost, { kind: 'name_record', remotePk })
+    }
     assert.isEmpty(await looks([200, 404], ['999999']))
+    assert.deepInclude(await looks([200, 404], [made]), [200, 'create_stock', made])
+
     assert.isEmpty(await looks([200, 404], null, { ...source, originalKey: first.runId }))
   })
 })

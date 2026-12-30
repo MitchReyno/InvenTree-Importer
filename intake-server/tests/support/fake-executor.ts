@@ -334,14 +334,19 @@ function sourceLooks(
     .executor_supported_intent!.filter(
       (row) =>
         row.kind !== 'create' &&
-        has('executor_run', row.run_id, { target_id: targetId, original_key: originalKey }) &&
-        !has('executor_supported_recovery', row.recovery_id, { kind: 'name_record' }),
+        has('executor_run', row.run_id, { target_id: targetId, original_key: originalKey }),
     )
     .sort((a, b) => Number(a.sequence) - Number(b.sequence))
     .flatMap((row) => {
       const result = tables.executor_supported_result!.find((item) => item.intent_id === row.id)
       const { pk } = JSON.parse(String(row.request_bytes)) as { pk?: string }
-      return result && statuses.includes(Number(result.status)) && (!pks || pks.includes(pk!))
+      const unused =
+        result?.status !== 200 &&
+        has('executor_supported_recovery', row.recovery_id, { kind: 'name_record' })
+      return result &&
+        !unused &&
+        statuses.includes(Number(result.status)) &&
+        (!pks || pks.includes(pk!))
         ? [
             {
               requestBytes: row.request_bytes,
