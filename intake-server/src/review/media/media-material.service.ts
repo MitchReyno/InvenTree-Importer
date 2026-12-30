@@ -19,7 +19,9 @@ import {
   type MediaInputs,
   type MediaInputVersion,
 } from '#/media/inputs.service.ts'
-import type { MediaSnapshotDto } from '@invimport/contracts'
+import { MediaInputUnavailableError } from '#/media/input-errors.ts'
+import type { ManualIssueDto, MediaSnapshotDto } from '@invimport/contracts'
+import { quotedLabel } from '#/review/issue.ts'
 import { materialize, issue, type LotStageInputs, type ManualMaterial } from '#/review/model.ts'
 import { currentImageSelections } from '#/media/image-selections/image-selections.service.ts'
 import { fillsOf, parameterConfirmations, partAttachmentModes } from '#/records/fills.service.ts'
@@ -216,6 +218,12 @@ interface BatchReads {
   stageState: () => ReturnType<typeof batchStageState>
 }
 
+/**
+ * Stands for the media of a Part or lot that is over the limit. No digest reads this way, so a
+ * review of the media it held before never counts as a review of it now.
+ */
+const OVER_LIMIT = 'over_limit'
+
 /** Scope media per subject so lot-only edits do not invalidate unrelated lots. */
 async function materialOf(
   snapshot: CaptureSnapshotDto,
@@ -262,6 +270,7 @@ async function materialOf(
   const media = await reads.batchMedia()
   const inputsBySubject = new Map<string, MediaInputs>()
   const digests = new Map<string, string>()
+  const limits: ManualIssueDto[] = []
   for (const subject of base.subjects) {
     let inputs: MediaInputs
     try {
@@ -276,8 +285,12 @@ async function materialOf(
         )
         return base
       }
-      // TODO(#1262): one subject over the media limit fails the whole read.
-      throw error
+      if (!(error instanceof MediaInputUnavailableError) || error.reason !== 'capacity') {
+        throw error
+      }
+      limits.push(subjectLimit(snapshot, subject.subjectId))
+      digests.set(subject.subjectId, OVER_LIMIT)
+      continue
     }
     if (inputs.versions.length || inputs.attachments.length) {
       inputsBySubject.set(subject.subjectId, inputs)
@@ -286,6 +299,7 @@ async function materialOf(
   }
   if (!requireBoundedClosure(inputsBySubject)) {
     base.issues.push(
+      ...limits,
       issue(
         'media_scope_limit',
         'Choose a smaller scope: one preparation supports at most 64 media versions and 256 MiB of exact retained bytes.',
@@ -306,6 +320,7 @@ async function materialOf(
     stage.blocks,
     createsCatalogue,
   )
+  material.issues.push(...limits)
   material.mediaConfigured = true
   material.mediaInputs = inputsBySubject
   material.partAttachments = partAttachmentModes(media)
@@ -330,6 +345,17 @@ async function materialOf(
     )
   }
   return material
+}
+
+/** Names the Part or lot whose own media is over what one takes, and the way back under it. */
+function subjectLimit(snapshot: CaptureSnapshotDto, subjectId: string) {
+  const isLot = snapshot.lots.some((lot) => lot.id === subjectId)
+  const { label } = [...snapshot.lots, ...snapshot.parts].find((item) => item.id === subjectId)!
+  return issue(
+    'media_scope_limit',
+    `${isLot ? 'Lot' : 'The shared Part'} “${quotedLabel(label)}” has too many photos and documents linked or attached, or too much text in their notes. Remove some of them, or shorten the notes.`,
+    isLot ? subjectId : null,
+  )
 }
 
 function logoUnavailable() {

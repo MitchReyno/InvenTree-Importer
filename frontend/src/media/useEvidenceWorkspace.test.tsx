@@ -78,3 +78,25 @@ test('a selection taken at another revision keeps it after a confirmed delete', 
 
   expect(vi.mocked(media.edit).mock.calls[1][1]).toMatchObject({ expected_revision: '3' })
 })
+
+test('a selection never takes in a change made between a delete and its retry', async () => {
+  const media = client()
+  // The delete was saved at 5 and its answer lost; another change made the batch 6 before the retry.
+  vi.mocked(media.edit).mockRejectedValueOnce(new Error('lost'))
+  vi.mocked(media.edit).mockImplementation(async () => snapshot('6'))
+  const { result } = await mount(media)
+  act(() => result.current.select([front, back], '4'))
+
+  await act(async () => {
+    await result.current.send({ kind: 'remove', evidence_ids: [front] })
+  })
+  await act(async () => {
+    await result.current.retry()
+  })
+  expect(result.current.selected).toEqual([back])
+  await act(async () => {
+    await result.current.move([back], front)
+  })
+
+  expect(vi.mocked(media.edit).mock.calls[2][1]).toMatchObject({ expected_revision: '5' })
+})

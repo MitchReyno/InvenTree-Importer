@@ -108,9 +108,10 @@ export function useEvidenceWorkspace(
   /**
    * A remove or restore leaves the membership the operator selected as it was, apart from the
    * files removed. When it was sent at the selection's own revision, the selection carries on at
-   * the confirmed one; otherwise it keeps its revision, so it never takes in another change.
+   * the one the change made; otherwise it keeps its revision, so it never takes in another change.
+   * The answer's own revision can be later: a retry is answered with the batch as it is by then.
    */
-  function rebaseSelection(input: MediaEditDto | null, revision: string) {
+  function rebaseSelection(input: MediaEditDto | null) {
     const change = input?.change
     if (change?.kind !== 'remove' && change?.kind !== 'restore') {
       return
@@ -121,7 +122,7 @@ export function useEvidenceWorkspace(
     if (!kept.length) {
       selectionRevision.current = null
     } else if (input?.expected_revision === selectionRevision.current) {
-      selectionRevision.current = revision
+      selectionRevision.current = String(BigInt(input.expected_revision) + 1n)
     }
     drafts.forSource('selection')(kept.length > 0)
   }
@@ -135,7 +136,7 @@ export function useEvidenceWorkspace(
       return false
     }
     accept(value)
-    rebaseSelection(input, value.revision)
+    rebaseSelection(input)
     const close = onRetainedConfirmed.current
     onRetainedConfirmed.current = null
     close?.()

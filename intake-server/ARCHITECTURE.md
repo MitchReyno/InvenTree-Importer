@@ -50,6 +50,7 @@ Use reviewed SQL migrations and the existing transaction client throughout a com
 The runner records migrations by file name, so never rename an applied one. Two open branches can each pass with the same new number: run the migration file test against the updated base after the first merges, because rerunning an old workflow checks the earlier merge commit.
 
 `db/authority.ts` exposes payload-bound idempotency inside the caller-owned transaction, byte verification and commit-ordered event allocation.
+A command answered with the state it leaves, such as a media edit, retains only a receipt (`db/answered-by-read.ts`), because a retained answer holds at most 256 KiB. Its replay changes nothing and is answered with the state as it is by then.
 Idempotency serializes absent as well as present keys using a transaction advisory lock; exact canonical bytes are compared as well as their digest.
 Different property order is equivalent; changed semantic payload conflicts. Domain writes and dedup result must commit together.
 A lost commit acknowledgement is **not automatically retried**; consuming features must inspect stable keys read-only and retain uncertainty.
@@ -137,6 +138,7 @@ Those four writes, and the review-context reads, use Drizzle on the caller-owned
 `GET /api/v1/batches/:id/operator-review` is a repeatable-read projection. It returns each active lot's review state (`unreviewed`, `reviewed`, `changed_after_review`), typed blocking issues and warnings with any current dismissal, lineage, retired lots, the last round each lot was approved in and what became of it there (`last_round`), and the latest instructions.
 This read and `GET /api/v1/batches/:id/manual` build each lot's material from one shared read of the batch (`batchMaterials` in `review/media/media-material.service.ts`), so their cost barely grows with its lots. Nothing may write to the batch between two materials from one `batchMaterials`, so a command that changes the batch makes another after its write.
 Review state uses the same exact-bytes rule as preparation.
+A Part or lot whose own media is over what one takes gets a blocking issue that names it (`media_scope_limit`), and every other lot reads as usual. The review itself has no size limit: its contract bounds each list, and nothing retains it.
 
 Warnings are deterministic: `no_supporting_evidence` and `possible_duplicate_part`. A dismissal needs a reason and binds to the subject's fact digest, so it stops counting once those facts change.
 A subject's review bytes are a `manual-subject-review/3` document: its facts, its current dismissals and its predecessor lots, with an empty list where there are none.
