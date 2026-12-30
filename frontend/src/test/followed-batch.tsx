@@ -26,6 +26,7 @@ import {
   operatorClient,
   operatorLot,
   operatorReview,
+  workspace,
 } from '#/test/operator-review'
 import { waitingHistory } from '#/test/processing-workspace'
 import { fixtureScope, render } from '#/test/render'
@@ -219,6 +220,13 @@ export function mountFollowed(
   }
 
   const manual = manualClient()
+  // Every lot of the batch, at its revision (`intake-server/src/review/manual.service.ts`).
+  vi.mocked(manual.workspace).mockImplementation(async () => ({
+    ...workspace,
+    revision: current.revision,
+    cursor: current.cursor,
+    lots: current.lots.map((lot) => ({ lot_id: lot.id, reviewed: false, issues: [] })),
+  }))
 
   const page = (route: string) => (
     <WriteGateContext.Provider value={gate}>

@@ -110,7 +110,8 @@ export function withEditParam(hash: string, subjectId: string | null) {
 
 function initialEditor(batch: CaptureSnapshotDto) {
   const value = editParam(location.hash)
-  const known = [...batch.lots, ...batch.parts].some((subject) => subject.id === value)
+  const lots = batch.lots.filter((lot) => !lot.retired)
+  const known = [...lots, ...batch.parts].some((subject) => subject.id === value)
   return value && (known || value === ADD_LOT || value === ADD_PART) ? value : null
 }
 

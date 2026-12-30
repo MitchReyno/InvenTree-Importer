@@ -31,7 +31,7 @@ interface FieldEdit {
  */
 export function useFieldEdit({ batch, read, entered, change }: FieldEdit) {
   // The values the draft is over: those the form opened on, or last saved.
-  const [before, setBefore] = useState<EditFields>(() => read(batch) ?? {})
+  const [before, setBefore] = useState<EditFields>(() => read(batch) ?? entered)
 
   /** The fields that would be saved differently, for what is entered or is just being entered. */
   const differing = (fields: EditFields) =>

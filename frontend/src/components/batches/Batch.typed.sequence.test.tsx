@@ -1,10 +1,10 @@
 import { act, cleanup, fireEvent, screen } from '@testing-library/react'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { executedTuples, fullCorpus, runs } from '@invimport/test-kit'
-import { afterEach, expect, test, vi } from 'vitest'
+import { afterEach, expect, test } from 'vitest'
 import { createWriteGate } from '#/lifecycle/write-gate'
 import { applied, mountFollowed, observedBatch } from '#/test/followed-batch'
-import { a, installOperatorReviewTest, workspace } from '#/test/operator-review'
+import { a, installOperatorReviewTest } from '#/test/operator-review'
 
 /*
  * One typed edit, over random orders of others' changes to the same value, to another value of the
@@ -169,11 +169,6 @@ async function sequence(seed: number, seen: Record<string, number>) {
   const editor = EDITORS[kind]
   const gate = createWriteGate()
   const page = mountFollowed(editor.tab, observedBatch, undefined, gate)
-  vi.mocked(page.manual.workspace).mockImplementation(async () => ({
-    ...workspace,
-    revision: page.saved().revision,
-    cursor: page.saved().cursor,
-  }))
   let count = 0
   let typed: string | null = null
   /** The values the operator has seen under this edit. */

@@ -10,10 +10,10 @@ import {
   a,
   batch,
   batchId,
+  c,
   installOperatorReviewTest,
   manualClient,
   operatorClient,
-  workspace,
 } from '#/test/operator-review'
 import { mountFollowed, observedBatch } from '#/test/followed-batch'
 import { render } from '#/test/render'
@@ -151,11 +151,6 @@ const theirQuantity = (page: ReturnType<typeof mountFollowed>, value: string) =>
 /** Review on the first lot, whose list of lots follows the batch. */
 async function openLot(gate?: WriteGate) {
   const page = mountFollowed(`review/lots/${a}`, undefined, undefined, gate)
-  vi.mocked(page.manual.workspace).mockImplementation(async () => ({
-    ...workspace,
-    revision: page.saved().revision,
-    cursor: page.saved().cursor,
-  }))
   const user = userEvent.setup()
   await user.click(await screen.findByRole('button', { name: 'Edit lot values' }))
   const quantity = await screen.findByLabelText('Exact pieces')
@@ -275,6 +270,15 @@ test('a value typed for a lot split since is kept, and says the lot is gone', as
   await save()
   expect(await screen.findByText(/no longer in the batch/)).toBeVisible()
   expect(quantity).toHaveValue('40')
+})
+
+test('the editor of a lot split since is not opened again from the address', async () => {
+  const page = mountFollowed(`review/lots/${c}?edit=${c}`)
+  expect(
+    await screen.findByRole('button', { name: 'Prepare exact selected effects' }),
+  ).toBeVisible()
+  expect(page.saved().lots.find((lot) => lot.id === c)?.retired).toBe(true)
+  expect(screen.queryByLabelText('Lot label')).toBeNull()
 })
 
 test('Review stays locked while its lots can’t be read', async () => {

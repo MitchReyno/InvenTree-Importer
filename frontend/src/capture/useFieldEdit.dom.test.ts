@@ -15,11 +15,11 @@ const withLot = (next: Partial<CaptureSnapshotDto['lots'][number]>): CaptureSnap
   lots: batch.lots.map((lot) => (lot.id === a ? { ...lot, ...next } : lot)),
 })
 
-const edits = () =>
+const edits = (opened = batch) =>
   renderHook(
     (entered: typeof saved) =>
       useFieldEdit({
-        batch,
+        batch: opened,
         read(from) {
           const lot = lotOf(from)
           return lot ? { label: lot.label, part_subject_id: lot.part_subject_id } : null
@@ -82,4 +82,11 @@ test('what is typed is reported during its own event, not after the form renders
     result.current.setValue('label', 'Mine')
     expect(report).toHaveBeenLastCalledWith({ label: 'Mine' })
   })
+})
+
+test('a form opened on something already gone has nothing to save until it is changed', () => {
+  const { result, rerender } = edits({ ...batch, lots: [] })
+  expect(result.current.unsaved).toBe(false)
+  rerender({ ...saved, label: 'Mine' })
+  expect(result.current.changed).toEqual(['label'])
 })
