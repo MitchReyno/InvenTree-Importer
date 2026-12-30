@@ -217,10 +217,12 @@ interface BatchReads {
 }
 
 /**
- * Stands for the media of a Part or lot that can't be read into its review yet. No digest reads
- * this way, so a review of the media it held before never counts as a review of it now.
+ * The digest of media that can't be used yet. No usable media reads this way, so a review of it
+ * never counts, and it still changes with the media, so a dismissed warning doesn't outlive it.
  */
-const UNAVAILABLE = 'unavailable'
+function unusableDigest(inputs: MediaInputs) {
+  return `unavailable:${inputs.digest.toString('hex')}`
+}
 
 /** Scope media per subject so lot-only edits do not invalidate unrelated lots. */
 async function materialOf(
@@ -281,7 +283,7 @@ async function materialOf(
       unready.push(...inputs.versions)
     }
     if (overLimit || preparing) {
-      digests.set(subjectId, UNAVAILABLE)
+      digests.set(subjectId, unusableDigest(inputs))
     } else if (inputs.versions.length || inputs.attachments.length) {
       inputsBySubject.set(subjectId, inputs)
       digests.set(subjectId, inputs.digest.toString('hex'))

@@ -339,6 +339,7 @@ export function MediaWorkspace({
   const restoreReason = waitReason('Restore')
   const restoreDisabled = restoreReason !== null || command.busy
 
+  // TODO(#1678): files deleted elsewhere can stay selected, and Delete then does nothing.
   const selectedItems = (snapshot?.evidence ?? []).filter((item) =>
     state.selected.includes(item.id),
   )
@@ -389,7 +390,7 @@ export function MediaWorkspace({
       return null
     }
     if (snapshot && snapshot.revision !== pending.revision) {
-      return pending.selection && state.selected.length ? SELECTION_CHANGED : EVIDENCE_CHANGED
+      return pending.selection ? SELECTION_CHANGED : EVIDENCE_CHANGED
     }
     return waitReason('Delete')
   }

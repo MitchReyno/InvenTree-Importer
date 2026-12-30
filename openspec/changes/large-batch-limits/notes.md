@@ -29,15 +29,25 @@ None.
 
 - **2026-12-30T18:15+11:00, review round 2 (`f317bec39`), all Introduced:** two met the bar, and both were classes round 1 had found, so patching case by case stopped. The coordinating agent agreed a rule for each.
   - A file still being prepared hid the limit of its own subject. Rule: one assessment reports every reason. Applying it found another case, a lot and its Part over the limit only together.
-  - Delete stayed enabled for selected files that had been deleted elsewhere. Rule: the selection holds only files in the batch, and one function writes it.
+  - Delete stayed enabled for selected files that had been deleted elsewhere. Rule: the selection holds only files in the batch, and one function writes it. Round 3 took this back out.
   - Also fixed: a test that moved a file to a group the batch lacked, and two claims in the plan.
 
 - **2026-12-30T18:15+11:00, before review round 3, impact and adversarial pass:**
-  - **Readers** of the assessment (search: `git grep "scopeMediaInputs("`, `git grep "MediaInputUnavailableError"`): Start fresh and a lot's claim now meet the limit before the wait. A claim over the limit fails instead of waiting for a decode that can't help. The batch scope skips files still being prepared, so the lead is unchanged.
-  - **Writers** of the selection (search: `git grep "setSelected\|selectionRevision" frontend/src/media`): all go through `hold`.
-  - **Tried:** 1,000 seeded sequences pass. Putting back the answer's revision, a selection that isn't pruned, and one that always takes the new revision each fail within the CI count, in three runs out of three. The first generator missed two of them until it modelled an upload finishing while files are selected.
+  - **Readers** of the assessment (search: `git grep "scopeMediaInputs("`, `git grep "MediaInputUnavailableError"`): Start fresh and a lot's claim now meet the limit before the wait. A claim over the limit fails instead of waiting for a decode that can't help, except that one with a selected Part attachment still waits. The batch scope skips files still being prepared, so the lead is unchanged.
+  - **Tried:** 66 files with one unready, and a lot over the limit only together with its Part.
+
+- **2026-12-30T19:00+11:00, review round 3 (`49fee0601`), Introduced:** the selection class came back, so the loop stopped again. A reload gave its revision to whatever was selected when its read finished.
+  - The coordinating agent agreed to split. This change keeps the round 1 rule, which a replay's later answer needs, and drops the selection rewrite. A follow-up change ties each selection to the read or command it started from.
+  - Also met the bar, another class: a dismissed warning outlived a change to the media of a Part over its limit, because every such Part had the same marker. The marker now carries the digest.
+  - Also fixed: an older test that moved a file to a group the batch lacked, and the claim about a lot's claim above.
+
+- **2026-12-30T19:00+11:00, before review round 4, impact and adversarial pass:**
+  - **Readers** of the marker (search: `git grep "mediaDigest" intake-server/src`): the Part's and lot's review facts only. A digest behind the prefix never equals a usable one, and it is worked out from every linked file, so a file becoming ready or unlinked changes the facts.
+  - **Selection:** the browser code is again as it was in round 2, where the open case is #1678.
 
 ## Open items
 
 - [#1672](https://github.com/MitchReyno/InvenTree-Importer/issues/1672) (Low, Pre-existing): one lot over the media limit stops Start, and the work its answers queue, for every lot sent with it. Both callers reserved the lots' media together before this change.
 - [#1675](https://github.com/MitchReyno/InvenTree-Importer/issues/1675) (Medium, Pre-existing, from #206): Undo of a file move overwrites a later move made elsewhere. This change touches neither the toast nor the revision Undo uses.
+- [#1678](https://github.com/MitchReyno/InvenTree-Importer/issues/1678) (Medium, Introduced): Delete does nothing for selected files that were deleted elsewhere. Left because nothing is lost, a reload clears it, and the fix belongs with the selection's lifetime in the follow-up change.
+- [#1679](https://github.com/MitchReyno/InvenTree-Importer/issues/1679) (Medium, Pre-existing, from #78): files selected while a move's read finishes are cleared.

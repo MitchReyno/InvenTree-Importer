@@ -12,7 +12,7 @@ See the [proposal](proposal.md). A repeated command must never apply twice, a da
 
 ### DL-1. A subject over its media limit becomes a blocking issue
 
-`assessMediaInputs` works out in one place whether a subject's media is over the limit and whether some of it is still being prepared, counting every linked file towards the limit. `materialOf` turns both facts into issues, a limit once for each selected lot it affects, and carries on, so no problem hides another. Files still being prepared count towards what lots take together too. `scopeMediaInputs`, which sessions and Start use, throws from the same assessment and names the limit first, because waiting doesn't clear it. Blocking issues already stop review, preparation and approval. The subject's facts carry the marker `unavailable` in place of a media digest, so a review made while it had no media never counts as current.
+`assessMediaInputs` works out in one place whether a subject's media is over the limit and whether some of it is still being prepared, counting every linked file towards the limit. `materialOf` turns both facts into issues, a limit once for each selected lot it affects, and carries on, so no problem hides another. Files still being prepared count towards what lots take together too. `scopeMediaInputs`, which sessions and Start use, throws from the same assessment and names the limit first, because waiting doesn't clear it. Blocking issues already stop review, preparation and approval. The subject's facts carry its media's digest behind the marker `unavailable:`, so no review of usable media counts as current, and a dismissed warning lapses when the media changes.
 
 ### DL-2. Commands answered with a large state retain a receipt
 
@@ -22,7 +22,7 @@ Rejected: raising the limit moves the problem, and retaining a compressed snapsh
 
 ### DL-3. What a replay returns
 
-The batch as it is by then, at the receipt's revision or later. That is what the client would read next anyway. A client that keeps a draft waiting behind the command must not take the answer's revision for it, or the draft would overwrite a change made in between. `revisionAfter` in the browser works the revision out from the request instead, for a held file selection and for the settings panel's queue. A selection older than what is on screen is refused by the delete dialog, which says how to reload it. A selected file that is no longer in the batch leaves the selection as soon as an answer shows that, so the count, Move and Delete always mean the same files. One function, `hold`, writes the selection. An unconfirmed request is still sent again unchanged, whatever has left the selection since.
+The batch as it is by then, at the receipt's revision or later. That is what the client would read next anyway. A client that keeps a draft waiting behind the command must not take the answer's revision for it, or the draft would overwrite a change made in between. `revisionAfter` in the browser works the revision out from the request instead, for a held file selection and for the settings panel's queue. A selection older than what is on screen is refused by the delete dialog, which says how to reload it. A selected file deleted elsewhere can still stay selected ([#1678](https://github.com/MitchReyno/InvenTree-Importer/issues/1678)); a follow-up change owns the selection's whole lifetime.
 
 ### DL-4. Review has no byte limit
 
@@ -47,9 +47,7 @@ Core flows touched:
 - `review-lots-records`: Review opens with a lot over the limit. Evidence: `media-material.service.over-limit.integration.test.ts`.
 - `approval-prepare`: that lot can't be prepared and the others can. Evidence: the same test.
 - `review-dismiss-warning`: the retained answer changes. Evidence: `operator-review.integration.test.ts` and the 99-lot case in `operator-review.service.test.ts`.
-- `capture-add-evidence` and `capture-remove-restore`: the retained answer of an edit changes. Evidence: `edit.service.large-batch.integration.test.ts`, `useEvidenceWorkspace.test.tsx` and the seeded sequences in `useEvidenceWorkspace.sequence.test.tsx`.
-
-The sequences mix the operator's selections, deletes and moves, lost answers, retries and finished uploads with edits made elsewhere, also between an answer and the read after it. They check that the selection holds only files in the batch, never acts over someone else's change, and that a retry is unchanged.
+- `capture-add-evidence` and `capture-remove-restore`: the retained answer of an edit changes. Evidence: `edit.service.large-batch.integration.test.ts` and `useEvidenceWorkspace.test.tsx`.
 
 ## Migration, rollout and recovery
 

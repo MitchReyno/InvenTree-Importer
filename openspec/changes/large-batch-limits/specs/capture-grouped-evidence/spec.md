@@ -42,18 +42,12 @@ A media edit SHALL be saved however large the batch's media snapshot is, so an e
 - **WHEN** the first request is sent again unchanged
 - **THEN** nothing is saved again, and the answer shows both edits
 
-### Requirement: A file selection follows the batch
+### Requirement: A file selection stays at its own edit's revision
 
-A selection of files kept on screen across a retried delete or restore SHALL stay at the revision that edit made, so it never takes in a change made by someone else. A selected file that the batch no longer has SHALL leave the selection.
+A selection of files kept on screen across a retried delete or restore SHALL stay at the revision that edit made, so it never takes in a change made by someone else.
 
 #### Scenario: Delete a selection made before another change
 
 - **GIVEN** two selected files, one of them deleted by a request whose answer was lost, and a change made elsewhere since
 - **WHEN** the operator retries the delete and then deletes the rest of the selection
 - **THEN** the second delete waits until the operator reloads the selection
-
-#### Scenario: A selected file is deleted elsewhere
-
-- **GIVEN** two selected files, one of them deleted by a request whose answer was lost, and the other deleted elsewhere since
-- **WHEN** the operator retries the delete
-- **THEN** the same request is sent again, and nothing is left selected

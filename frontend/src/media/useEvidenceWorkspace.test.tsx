@@ -68,6 +68,8 @@ test('a change refused because another change is unconfirmed is not reported as 
 
 test('a selection taken at another revision keeps it after a confirmed delete', async () => {
   const media = client()
+  vi.mocked(media.edit).mockResolvedValueOnce(snapshot('5'))
+  vi.mocked(media.edit).mockRejectedValueOnce(new IntakeRequestError(412, 'revision_conflict'))
   const { result } = await mount(media)
   act(() => result.current.select([back], '3'))
 
@@ -76,33 +78,10 @@ test('a selection taken at another revision keeps it after a confirmed delete', 
   })
   expect(result.current.selected).toEqual([back])
   await act(async () => {
-    await result.current.move([back], front)
+    await result.current.move([back], group)
   })
 
   expect(vi.mocked(media.edit).mock.calls[1][1]).toMatchObject({ expected_revision: '3' })
-})
-
-test('a selected file deleted elsewhere leaves the selection, and the retry is unchanged', async () => {
-  const media = client()
-  vi.mocked(media.edit).mockRejectedValueOnce(new Error('lost'))
-  const { result } = await mount(media)
-  act(() => result.current.select([front, back], '4'))
-  await act(async () => {
-    await result.current.send({ kind: 'remove', evidence_ids: [front] })
-  })
-  // The delete made revision 5; the other file was deleted elsewhere at 6.
-  const emptied = { ...snapshot('6'), evidence: [] }
-  vi.mocked(media.edit).mockResolvedValueOnce(emptied)
-  vi.mocked(media.snapshot).mockResolvedValue(emptied)
-
-  await act(async () => {
-    await result.current.retry()
-  })
-
-  expect(result.current.selected).toEqual([])
-  expect(result.current.drafts.isDirty('selection')).toBe(false)
-  const [sent, retried] = vi.mocked(media.edit).mock.calls
-  expect(retried).toEqual(sent)
 })
 
 test('a selection never takes in a change made between a delete and its retry', async () => {

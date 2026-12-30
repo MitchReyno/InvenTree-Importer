@@ -4,7 +4,9 @@ import { randomUUID } from 'node:crypto'
 import { assert, describe, test } from 'vitest'
 import { editMedia } from '#/media/edit.service.ts'
 import { mediaService } from '#/media/media.service.ts'
-import { prepare } from '#test/support/batch-routes.ts'
+import { transaction } from '#/db/database.ts'
+import { materializeWithMedia } from './media-material.service.ts'
+import { prepare, snapshotOf } from '#test/support/batch-routes.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { manualFixture } from '#test/support/manual.ts'
 import { seedLinkedPhotos } from '#test/support/stage-images.ts'
@@ -109,6 +111,27 @@ describe('a Part or lot with more media than one takes', () => {
       [lots.a.review_state, lots.b.review_state],
       ['changed_after_review', 'changed_after_review'],
     )
+  })
+
+  test('a change to the media of a Part over the limit changes what a dismissal was made on', async (t) => {
+    const { fixture, batchId, partId, a, unlink } = await seeded(t)
+    const [photo] = await seedLinkedPhotos(fixture, batchId, partId, ONE_TOO_MANY + 1)
+    const { pool } = fixture.api
+    const capture = await snapshotOf(fixture, batchId)
+
+    async function facts() {
+      const { subjects } = await transaction(pool, (client) =>
+        materializeWithMedia(client, fixture.config, capture, [a.id], false),
+      )
+      return subjects.find((subject) => subject.subjectId === partId)!.factDigest.toString('hex')
+    }
+
+    const before = await facts()
+    assert.strictEqual(await facts(), before)
+
+    await unlink(photo!, partId)
+
+    assert.notStrictEqual(await facts(), before)
   })
 
   test('a lot too much only together with its Part is told while one photo is prepared', async (t) => {
