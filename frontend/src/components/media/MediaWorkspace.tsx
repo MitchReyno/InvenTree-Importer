@@ -389,7 +389,7 @@ export function MediaWorkspace({
       return null
     }
     if (snapshot && snapshot.revision !== pending.revision) {
-      return pending.selection ? SELECTION_CHANGED : EVIDENCE_CHANGED
+      return pending.selection && state.selected.length ? SELECTION_CHANGED : EVIDENCE_CHANGED
     }
     return waitReason('Delete')
   }

@@ -14,11 +14,10 @@ import { lockMediaRevision } from '#/media/batches.service.ts'
 import { mediaSnapshot } from '#/media/read.service.ts'
 import { mediaSupportedSubjects } from '#/media/supported-subjects.ts'
 import {
-  scopeMediaInputs,
+  assessMediaInputs,
   type MediaInputs,
   type MediaInputVersion,
 } from '#/media/inputs.service.ts'
-import { MediaInputUnavailableError } from '#/media/input-errors.ts'
 import type { ManualIssueDto, MediaSnapshotDto } from '@invimport/contracts'
 import { quotedLabel } from '#/review/issue.ts'
 import { materialize, issue, type LotStageInputs, type ManualMaterial } from '#/review/model.ts'
@@ -270,24 +269,20 @@ async function materialOf(
   const inputsBySubject = new Map<string, MediaInputs>()
   const digests = new Map<string, string>()
   const mediaIssues: ManualIssueDto[] = []
+  // Media still being prepared counts towards the scope's limit too.
+  const unready: MediaInputVersion[] = []
   let waiting = false
   for (const { subjectId } of base.subjects) {
-    let inputs: MediaInputs
-    try {
-      inputs = scopeMediaInputs(media, [subjectId])
-    } catch (error) {
-      if (!(error instanceof MediaInputUnavailableError)) {
-        throw error
-      }
-      digests.set(subjectId, UNAVAILABLE)
-      if (error.reason === 'capacity') {
-        mediaIssues.push(...subjectLimits(snapshot, selectedIds, subjectId))
-      } else {
-        waiting = true
-      }
-      continue
+    const { inputs, preparing, overLimit } = assessMediaInputs(media, [subjectId])
+    waiting ||= preparing
+    if (overLimit) {
+      mediaIssues.push(...subjectLimits(snapshot, selectedIds, subjectId))
+    } else if (preparing) {
+      unready.push(...inputs.versions)
     }
-    if (inputs.versions.length || inputs.attachments.length) {
+    if (overLimit || preparing) {
+      digests.set(subjectId, UNAVAILABLE)
+    } else if (inputs.versions.length || inputs.attachments.length) {
       inputsBySubject.set(subjectId, inputs)
       digests.set(subjectId, inputs.digest.toString('hex'))
     }
@@ -300,7 +295,7 @@ async function materialOf(
       ),
     )
   }
-  const bounded = requireBoundedClosure(inputsBySubject)
+  const bounded = requireBoundedClosure(inputsBySubject, unready)
   if (!bounded) {
     mediaIssues.push(scopeLimit())
   }
@@ -333,7 +328,7 @@ async function materialOf(
   }
   // The approved closure includes a new supplier logo and its original.
   const logos = material.companies.flatMap((company) => company.logoVersions ?? [])
-  if (bounded && logos.length && !requireBoundedClosure(inputsBySubject, logos)) {
+  if (bounded && logos.length && !requireBoundedClosure(inputsBySubject, [...unready, ...logos])) {
     material.issues.push(scopeLimit())
   }
   return material

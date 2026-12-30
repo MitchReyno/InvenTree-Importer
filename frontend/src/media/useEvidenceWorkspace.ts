@@ -71,6 +71,9 @@ export function useEvidenceWorkspace(
   // The editor waiting on the retained request, closed once it is confirmed.
   const onRetainedConfirmed = useRef<(() => void) | null>(null)
   const [error, setError] = useState('')
+  // `hold` alone writes these: the files selected, for handlers and for rendering, and the revision
+  // they were selected on.
+  const selection = useRef<string[]>([])
   const [selected, setSelected] = useState<string[]>([])
   const selectionRevision = useRef<string | null>(null)
   // The request behind the retained intent, so its exact retry can update the selection as the
@@ -82,7 +85,32 @@ export function useEvidenceWorkspace(
   const readFailed = mediaRead.phase === 'failed'
   const unavailable = readFailed || !query.isFetchedAfterMount || !verifiedOnce
   // The sources live in a ref, so whether any draft is dirty is what reruns the adoption below.
-  const { dirty: anyDraft, hasOtherSources } = drafts
+  const { dirty: anyDraft, forSource, hasOtherSources } = drafts
+
+  /** Selects the files among these that are in the batch; with none left, nothing is held. */
+  const hold = useCallback(
+    (ids: string[], revision: string | null) => {
+      const present = new Set(accepted.current?.evidence.map((item) => item.id))
+      const held = ids.filter((id) => present.has(id))
+      selection.current = held
+      selectionRevision.current = held.length ? revision : null
+      setSelected(held)
+      forSource('selection')(held.length > 0)
+    },
+    [forSource],
+  )
+
+  /** Shows a snapshot; a selected file it no longer has leaves the selection for good. */
+  const adopt = useCallback(
+    (value: MediaSnapshotDto) => {
+      accepted.current = value
+      setSnapshot(value)
+      if (selection.current.length) {
+        hold(selection.current, selectionRevision.current)
+      }
+    },
+    [hold],
+  )
 
   useEffect(() => {
     const behindReceipt =
@@ -90,14 +118,12 @@ export function useEvidenceWorkspace(
       query.data &&
       BigInt(query.data.revision) < BigInt(accepted.current.revision)
     if (!unavailable && query.data && !behindReceipt && !hasOtherSources('crop')) {
-      accepted.current = query.data
-      setSnapshot(query.data)
+      adopt(query.data)
     }
-  }, [query.data, unavailable, anyDraft, hasOtherSources])
+  }, [query.data, unavailable, anyDraft, hasOtherSources, adopt])
 
   function accept(value: MediaSnapshotDto) {
-    accepted.current = value
-    setSnapshot(value)
+    adopt(value)
     cache.setQueryData(key, value)
   }
 
@@ -118,14 +144,9 @@ export function useEvidenceWorkspace(
       return
     }
     const removed = change.kind === 'remove' ? change.evidence_ids : []
-    const kept = selected.filter((id) => !removed.includes(id))
-    setSelected(kept)
-    if (!kept.length) {
-      selectionRevision.current = null
-    } else if (input?.expected_revision === selectionRevision.current) {
-      selectionRevision.current = revisionAfter(input.expected_revision)
-    }
-    drafts.forSource('selection')(kept.length > 0)
+    const kept = selection.current.filter((id) => !removed.includes(id))
+    const own = input?.expected_revision === selectionRevision.current
+    hold(kept, own ? revisionAfter(input!.expected_revision) : selectionRevision.current)
   }
 
   async function confirmed(value: MediaSnapshotDto | null, input: MediaEditDto | null) {
@@ -194,14 +215,7 @@ export function useEvidenceWorkspace(
   }
 
   function select(ids: string[], revision = snapshot?.revision) {
-    if (!selected.length) {
-      selectionRevision.current = revision ?? null
-    }
-    setSelected(ids)
-    drafts.forSource('selection')(ids.length > 0)
-    if (!ids.length) {
-      selectionRevision.current = null
-    }
+    hold(ids, selection.current.length ? selectionRevision.current : (revision ?? null))
   }
 
   async function move(
@@ -241,10 +255,7 @@ export function useEvidenceWorkspace(
     try {
       const value = await fresh()
       accept(value)
-      const retained = selected.filter((id) => value.evidence.some((item) => item.id === id))
-      setSelected(retained)
-      selectionRevision.current = value.revision
-      drafts.forSource('selection')(retained.length > 0)
+      hold(selection.current, value.revision)
       setError('')
     } catch {
       setError('Could not reload current membership. Selection and revision are preserved.')

@@ -24,11 +24,21 @@ When a Part or lot has more photos, documents or note text than one can take, Re
 - **WHEN** the operator opens Review
 - **THEN** both lots show a problem that names the Part
 
+### Requirement: A file being prepared never hides a limit
+
+Files still being prepared SHALL count towards the media limits, and Review SHALL show both that a limit is passed and that it waits for a file.
+
 #### Scenario: Another file is still being prepared
 
 - **GIVEN** a shared Part with 65 photos, and a photo of one of its lots that isn't decoded yet
 - **WHEN** the operator opens Review
 - **THEN** that lot shows both problems, and the Part's other lot shows only the Part's
+
+#### Scenario: One of too many photos is still being prepared
+
+- **GIVEN** a lot with 66 photos, one of which isn't decoded yet
+- **WHEN** the operator opens Review
+- **THEN** the lot shows that it has too many files and that one is still being prepared
 
 ### Requirement: Review opens at any size a batch allows
 

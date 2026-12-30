@@ -98,15 +98,28 @@ describe('a Part or lot with more media than one takes', () => {
     await prepare(fixture, batchId, [a.id, b.id])
     assert.strictEqual((await review()).a.review_state, 'reviewed')
     await seedLinkedPhotos(fixture, batchId, partId, ONE_TOO_MANY)
+    await seedLinkedPhotos(fixture, batchId, partId, 1, { decoded: false })
     await seedLinkedPhotos(fixture, batchId, a.id, 1, { decoded: false })
 
     const lots = await review()
 
     assert.deepEqual(codes(lots.a), ['media_scope_limit', 'media_not_ready'])
-    assert.deepEqual(codes(lots.b), ['media_scope_limit'])
+    assert.deepEqual(codes(lots.b), ['media_scope_limit', 'media_not_ready'])
     assert.deepEqual(
       [lots.a.review_state, lots.b.review_state],
       ['changed_after_review', 'changed_after_review'],
     )
+  })
+
+  test('a lot too much only together with its Part is told while one photo is prepared', async (t) => {
+    const { fixture, batchId, partId, a, b, review } = await seeded(t)
+    await seedLinkedPhotos(fixture, batchId, partId, 40)
+    await seedLinkedPhotos(fixture, batchId, a.id, 24)
+    await seedLinkedPhotos(fixture, batchId, a.id, 1, { decoded: false })
+
+    const lots = await review()
+
+    assert.deepEqual(codes(lots.a), ['media_not_ready', 'media_scope_limit'])
+    assert.isEmpty(codes(lots.b), b.label)
   })
 })

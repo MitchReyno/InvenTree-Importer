@@ -18,7 +18,7 @@ function snapshot(revision: string): MediaSnapshotDto {
   return {
     batch_id: batchId,
     revision,
-    groups: [],
+    groups: [{ id: group, label: 'Packet A' }],
     evidence: [
       { id: front, label: 'Front label', group_id: null, linked_subject_ids: [], versions: [] },
       { id: back, label: 'Back marking', group_id: null, linked_subject_ids: [], versions: [] },
@@ -80,6 +80,29 @@ test('a selection taken at another revision keeps it after a confirmed delete', 
   })
 
   expect(vi.mocked(media.edit).mock.calls[1][1]).toMatchObject({ expected_revision: '3' })
+})
+
+test('a selected file deleted elsewhere leaves the selection, and the retry is unchanged', async () => {
+  const media = client()
+  vi.mocked(media.edit).mockRejectedValueOnce(new Error('lost'))
+  const { result } = await mount(media)
+  act(() => result.current.select([front, back], '4'))
+  await act(async () => {
+    await result.current.send({ kind: 'remove', evidence_ids: [front] })
+  })
+  // The delete made revision 5; the other file was deleted elsewhere at 6.
+  const emptied = { ...snapshot('6'), evidence: [] }
+  vi.mocked(media.edit).mockResolvedValueOnce(emptied)
+  vi.mocked(media.snapshot).mockResolvedValue(emptied)
+
+  await act(async () => {
+    await result.current.retry()
+  })
+
+  expect(result.current.selected).toEqual([])
+  expect(result.current.drafts.isDirty('selection')).toBe(false)
+  const [sent, retried] = vi.mocked(media.edit).mock.calls
+  expect(retried).toEqual(sent)
 })
 
 test('a selection never takes in a change made between a delete and its retry', async () => {

@@ -28,7 +28,7 @@ Each photo or document SHALL offer Delete from its actions menu, and a multi-sel
 
 ### Requirement: Media edits have no size limit of their own
 
-A media edit SHALL be saved however large the batch's media snapshot is, so an edit that brings a Part or lot back under a limit is never refused for the batch's size. A replay of a saved edit SHALL change nothing and SHALL return the batch's media as it is by then, and the same request key with a different edit SHALL be refused. A selection of files kept on screen across a retried delete or restore SHALL stay at the revision that edit made, so it never takes in a change made by someone else.
+A media edit SHALL be saved however large the batch's media snapshot is, so an edit that brings a Part or lot back under a limit is never refused for the batch's size. A replay of a saved edit SHALL change nothing and SHALL return the batch's media as it is by then, and the same request key with a different edit SHALL be refused.
 
 #### Scenario: Shorten a note in a batch full of long notes
 
@@ -42,8 +42,18 @@ A media edit SHALL be saved however large the batch's media snapshot is, so an e
 - **WHEN** the first request is sent again unchanged
 - **THEN** nothing is saved again, and the answer shows both edits
 
+### Requirement: A file selection follows the batch
+
+A selection of files kept on screen across a retried delete or restore SHALL stay at the revision that edit made, so it never takes in a change made by someone else. A selected file that the batch no longer has SHALL leave the selection.
+
 #### Scenario: Delete a selection made before another change
 
 - **GIVEN** two selected files, one of them deleted by a request whose answer was lost, and a change made elsewhere since
 - **WHEN** the operator retries the delete and then deletes the rest of the selection
 - **THEN** the second delete waits until the operator reloads the selection
+
+#### Scenario: A selected file is deleted elsewhere
+
+- **GIVEN** two selected files, one of them deleted by a request whose answer was lost, and the other deleted elsewhere since
+- **WHEN** the operator retries the delete
+- **THEN** the same request is sent again, and nothing is left selected
