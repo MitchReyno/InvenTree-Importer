@@ -351,7 +351,7 @@ A batch whose saved records can't be read SHALL stay on the Batches page, marked
 
 - **GIVEN** two batches, one with a stored record that no longer decodes
 - **WHEN** the Batches page is opened
-- **THEN** that batch says "Can't be read" and opens as usual, and the other shows its counts.
+- **THEN** that batch says "Can't be read" and keeps its link, and the other shows its counts.
 
 #### Scenario: The database fails
 
