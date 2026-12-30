@@ -1015,13 +1015,13 @@ function creditedIdentity(
       return named('mpn') === held.mpn && (!maker || isHeldMaker(maker))
     })
     const maker = ordered.find(({ named }) => isHeldMaker(named('manufacturer')))
-    if (!mpn || !maker) {
+    if (!maker) {
       return []
     }
 
     const credited = (
       field: IdentityField,
-      { current, id, named, step }: typeof mpn,
+      { current, id, named, step }: typeof maker,
     ): CreditedValue => {
       const value = named(field)!
       const shown = identityEvidence(input, id, field, value) ?? { entries: [] }
@@ -1035,7 +1035,7 @@ function creditedIdentity(
       }
     }
 
-    return [credited('mpn', mpn), credited('manufacturer', maker)]
+    return [...(mpn ? [credited('mpn', mpn)] : []), credited('manufacturer', maker)]
   })
   return currentFirst(found)
 }

@@ -679,6 +679,11 @@ describe('an accepted MPN and manufacturer', () => {
     const vishay = { mpn: held, maker: 'Vishay', stale: true as const }
 
     assert.deepEqual(read({ identities: [vishay] }).origins, ['operator', 'operator'])
+    // The operator corrected the MPN and kept the maker.
+    assert.deepEqual(read({ identities: [{ mpn: 'BAV99', maker, stale: true }] }).origins, [
+      'operator',
+      [id(711), 'high'],
+    ])
     assert.deepEqual(read({ identities: [{ mpn: 'BAV99', maker }, vishay] }).origins, [
       'operator',
       [id(711), 'high'],

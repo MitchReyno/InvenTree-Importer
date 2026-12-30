@@ -972,6 +972,21 @@ function projected(drawn: World, spec: Record<string, unknown>) {
   })
 }
 
+/** The outputs that give the Part's own MPN, under its maker, or its maker. */
+function giving(drawn: World, field: 'mpn' | 'manufacturer') {
+  const held = drawn.spec.manufacturer
+  const gives = (company: number | null | undefined, mpn: number | null | undefined) =>
+    held !== null && company === held.company && (field === 'manufacturer' || mpn === held.mpn)
+  const { examine, replaced, research: now } = drawn
+  return {
+    current: [
+      ...(gives(now?.manufacturer?.company, now?.manufacturer?.mpn) ? [id(720)] : []),
+      ...(gives(examine.maker, examine.mpn) ? [id(600)] : []),
+    ],
+    stale: now && gives(replaced?.company, replaced?.mpn) ? [id(722)] : [],
+  }
+}
+
 test('a confirmed field credits a stage only with the level and summary its proposed value shows', async () => {
   const credited = new Set<string>()
   const reasoned = new Set<string>()
@@ -1001,25 +1016,28 @@ test('a confirmed field credits a stage only with the level and summary its prop
     for (const [field, key, name, without] of fields) {
       const record = held.find((item) => item.key === key)
       const origin = record?.fields.find((item) => item.name === name)?.origin
+      if (d.manufacturer && (field === 'mpn' || field === 'manufacturer')) {
+        // Credited to a current output that gives it, or else to a stale one, or to none.
+        const { current, stale } = giving(drawn, field)
+        const from = origin?.kind === 'step' ? origin.proposal_id : undefined
+        const expected = current.length ? current : stale
+        assert.ok(
+          from ? expected.includes(from) : !expected.length,
+          `${field}: credited to ${from}`,
+        )
+      }
       // One marked as used is the agent's accepted value filling a blank, not a confirmed one.
       if (origin?.kind !== 'step' || origin.used) {
         continue
       }
       if (origin.proposal_id === id(722)) {
-        const { manufacturer: held } = d
-        const { examine, replaced, research: now } = drawn
-        assert.strictEqual(origin.confidence, replaced!.level, `${field}: a replaced level`)
-        // A stale output is credited only with what no current one gives.
-        const company = now?.manufacturer?.company === held!.company
-        assert.notOk(
-          company && (field === 'manufacturer' || now?.manufacturer?.mpn === held!.mpn),
-          `${field}: Research gives it now`,
-        )
-        assert.notOk(
-          examine.mpn === held!.mpn && examine.maker === held!.company,
-          `${field}: Examine gives it now`,
-        )
+        assert.strictEqual(origin.confidence, drawn.replaced!.level, `${field}: a replaced level`)
         replacedCredits.add(field)
+        continue
+      }
+      if (field === 'manufacturer' && origin.step === 'examine' && drawn.examine.mpn === null) {
+        // A maker alone is never proposed, so it has only its own level to show.
+        assert.strictEqual(origin.confidence, drawn.examine.level, `${field}: a lone maker's level`)
         continue
       }
       // Research's value is proposed over Examine's, which is credited as it was proposed alone.
