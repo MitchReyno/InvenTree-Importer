@@ -174,15 +174,20 @@ describe('synthetic-turn', () => {
   })
 
   describe('Research', () => {
-    /** A brief whose quantity has this reference. */
-    const brief = (ref: string) => ({
-      ok: true,
-      brief: {
-        revision: '7',
-        entries: [{ kind: 'values', values: [{ field: 'quantity', ref: ref.repeat(64) }] }],
-        next_page_token: null,
-      },
-    })
+    /** A brief whose quantity has this reference, for a lot nobody has given any fact of. */
+    const brief = (ref: string) => {
+      const values = ['quantity', 'packaging', 'date_code', 'condition'].map((field) => ({
+        field,
+        value: null,
+        from: null,
+        used: 'blank',
+        ref: (field === 'quantity' ? ref : 'f').repeat(64),
+      }))
+      const entries = [{ kind: 'values', lot_id: LOT, values }]
+      const page = { schema_version: 'bench-intake-brief-page/1', index: 1, entries }
+      assert.isTrue(conforms('BriefPage', page))
+      return { ok: true, brief: { revision: '7', entries, next_page_token: null } }
+    }
 
     test('suggests one tag when the batch asked for some, as InvenTree spells it', async () => {
       const input = manifest()
@@ -217,8 +222,9 @@ describe('synthetic-turn', () => {
         ['stale', 'validation_failed'],
       ]) {
         const replies = [...errors.map((error) => ({ ok: false, error })), { ok: true }]
+        const refs = ['a', 'b']
         const { call, given } = tools({
-          read_lot: () => brief('a'),
+          read_lot: () => brief(refs.shift()!),
           read_tags: () => ({ ok: true, tags: known }),
           propose: () => replies.shift(),
         })
@@ -227,6 +233,9 @@ describe('synthetic-turn', () => {
         assert.lengthOf(proposals, 3)
         assert.property(proposals[0], 'tags')
         assert.notProperty(proposals[2], 'tags')
+        assert.deepNestedInclude(proposals[2], {
+          'relies_on.values': [{ lot_id: LOT, field: 'quantity', ref: 'b'.repeat(64) }],
+        })
         assert.property(proposals[2], 'category')
       }
     })

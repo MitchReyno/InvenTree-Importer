@@ -30,6 +30,8 @@ With Auto tags on, Research suggests tags for each new Part and the operator add
 
 - **2026-12-30T17:12+11:00, round 2 on 0ace318e7 (Codex):** 0 blocking, 3 not. All fixed: the synthetic session recovers from a changed quantity and from Auto turned off in either order; `searchWords` has its own module below both tools; and the tag tool's test returns a tag its search can find.
 
+- **2026-12-30T17:19+11:00, round 3 on f49062860 (Codex):** 0 blocking, 2 not, both about fixtures. Fixed: the retry test uses a full brief entry and checks that the newer quantity is named, and the fake's tag list holds orders' tags. A search of the fake's tables found no other with tags.
+
 ## Open items
 
 None.

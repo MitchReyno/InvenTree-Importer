@@ -668,6 +668,10 @@ describe('inventree-1.5.0-fifth-fake', () => {
   test('the tag list holds every record’s tags by name, or those a search finds', async () => {
     await fake.holdTag('Listed one')
     await fake.holdTag('LISTED two')
+    const seller = { pk: 4590, name: 'Tagged seller', is_manufacturer: false, is_supplier: true }
+    await fake.seedCatalogue({ companies: [seller] })
+    const ordered = await send('POST', '/api/order/po/', { supplier: 4590, tags: ['Procured'] })
+    assert.strictEqual(ordered.status, 201)
     const list = async (query: string) => {
       const reply = await send('GET', `/api/tag/?${query}ordering=name&limit=1&offset=0`)
       const { count, results } = reply.body as { count: number; results: Json[] }
@@ -675,7 +679,8 @@ describe('inventree-1.5.0-fifth-fake', () => {
     }
     assert.deepEqual(await list('search=listed&'), [2, ['Listed one']])
     assert.deepEqual(await list('search=two+LISTED&'), [1, ['LISTED two']])
-    assert.isAtLeast((await list(''))[0] as number, 2)
+    assert.deepEqual(await list('search=procured&'), [1, ['Procured']])
+    assert.isAtLeast((await list(''))[0] as number, 3)
   })
 
   test('a stock or Part tag keeps the spelling another record holds', async () => {

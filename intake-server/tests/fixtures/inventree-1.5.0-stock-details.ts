@@ -255,6 +255,7 @@ const KNOWN_TAGS = `
   SELECT name, held_elsewhere AS held FROM fake_tag
   UNION ALL SELECT name, true FROM fake_stock_tag
   UNION ALL SELECT unnest(tags), true FROM fake_match_stock
+  UNION ALL SELECT unnest(tags), true FROM fake_order
   UNION ALL SELECT jsonb_array_elements_text(body->'tags'), false
     FROM fake_part WHERE jsonb_typeof(body->'tags') = 'array'`
 
