@@ -47,17 +47,17 @@ Branch names follow the repository convention, or the branch a hosted session is
 
 - Risks and decisions: fixtures that insert proposals with SQL ([design.md](design.md#risks-and-open-decisions)).
 
-- [ ] 1.1 Confirm the source kinds, the places each schema names one, and every insert of a proposal against current `main`.
+- [x] 1.1 Confirm the source kinds, the places each schema names one, and every insert of a proposal against current `main`.
 
-- [ ] 1.2 RED: add the unit tests of `proposalLinks`, the check that fixtures fill every place in the contract, and the agreement test.
+- [x] 1.2 RED: add the unit tests of `proposalLinks`, the check that fixtures fill every place in the contract, and the agreement test.
 
-- [ ] 1.3 GREEN: add the migration, schema, grants, `proposalLinks` and the combined insert. Have `handlers.service.ts` use the same marking source.
+- [x] 1.3 GREEN: add the migration, schema, grants, `proposalLinks` and the combined insert. Have `handlers.service.ts` use the same marking source.
 
-- [ ] 1.4 Move `research-datasheet.ts` to the shared insert, and stop the `0111` migration test at the new migration.
+- [x] 1.4 Move `research-datasheet.ts` to the shared insert, and stop the `0111` migration test at the new migration.
 
-- [ ] 1.5 Update `intake-server/ARCHITECTURE.md` where it describes what a proposal keeps.
+- [x] 1.5 Update `intake-server/src/processing/ARCHITECTURE.md` where it describes what a proposal keeps, and the ownership map.
 
-- [ ] 1.6 Run the owning checks and the migration on an empty and on a refused database.
+- [x] 1.6 Run the owning checks and the migration on an empty and on a refused database.
 
 ## 2. Read the links in every staleness query
 

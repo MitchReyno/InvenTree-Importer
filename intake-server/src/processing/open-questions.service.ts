@@ -34,7 +34,9 @@ export async function fieldQuestionCount(
   memory: FieldQuestionMemory,
 ) {
   const known = memory.recall(batch.capture.id, batch.capture.cursor.sequence)
-  return known && !known.due ? known.count : workOutFieldQuestions(client, config, batch, memory)
+  return known?.count !== undefined && !known.due
+    ? known.count
+    : workOutFieldQuestions(client, config, batch, memory)
 }
 
 /**

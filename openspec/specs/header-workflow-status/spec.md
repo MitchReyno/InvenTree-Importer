@@ -292,6 +292,35 @@ Whether a batch has a field question, and how many, SHALL be what the batch's ow
 - **WHEN** the operator answers it, or sets the value in Review
 - **THEN** the header no longer lists the batch.
 
+### Requirement: One unreadable batch never stops the header
+
+When a batch's own retained records can't be read, because they are over a limit or no longer decode, the header's read SHALL leave out what it can't read of that batch, answer for every other batch, and log the batch. It SHALL NOT guess the batch's counts. Any other failure, such as a database error, SHALL fail the whole read.
+
+The workflow details SHALL then say what is missing:
+
+- A batch whose jobs or import can't be read, or the open batch when it can't be read: that work coverage is partial.
+- An agent session that can't be read: that active-session coverage is partial.
+- A batch only waiting for the operator or an agent: that more batches have work waiting than are listed, with the link to Batches.
+- A batch still listed as at work or paused: the state of its listed jobs and how many are in it, with no step or question counts.
+
+#### Scenario: Another batch can't be read
+
+- **GIVEN** two batches that each ask about a field, one with a record that no longer decodes
+- **WHEN** the operator opens the workflow details on the Batches page
+- **THEN** the readable batch shows with its question, and the details say more batches have work waiting and link to Batches
+
+#### Scenario: The open batch can't be read
+
+- **GIVEN** the operator is in a batch whose records can't be read, while another batch works
+- **WHEN** the masthead renders
+- **THEN** the other batch's work is still listed, and nothing says that no agents are working in the open batch or shows counts from an earlier read
+
+#### Scenario: The database fails
+
+- **GIVEN** a query for one batch's records that times out
+- **WHEN** the header is read
+- **THEN** the whole read fails, and the header says its status is unavailable or stale
+
 ### Requirement: The Batches page counts every question
 
 The Batches page's count of questions for a batch, and Continue's, SHALL cover each open question an agent asked, each open match question and each field asked about, as the batch's own page lists them. An archived batch takes no answer to a match or field question, so it SHALL count neither. In the list, a batch whose last round needs recovery, or whose lots are all approved, SHALL say so rather than that it needs an answer.

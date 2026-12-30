@@ -1,6 +1,6 @@
 import type { PoolClient } from 'pg'
 import { canonicalRecord } from '@invimport/contracts/json'
-import { sha256 } from '#/db/authority.ts'
+import { decodeStored, sha256 } from '#/digest.ts'
 import { fail } from '#/capture/model.ts'
 import type { MatchReadReceipt } from '#/review/model.ts'
 import { selectListReadReceipts, selectValidationManifest } from './match-validations.repository.ts'
@@ -36,7 +36,7 @@ export async function matchValidationDigest(
     ) {
       fail('retained_preparation_corrupt', 409)
     }
-    const expected = JSON.parse(findings_bytes.toString('utf8')).read_digest
+    const expected = decodeStored(() => JSON.parse(findings_bytes.toString('utf8')).read_digest)
     if (expected !== matchReadDigest(byLot.get(validation.lot_id) ?? [])) {
       fail('retained_preparation_corrupt', 409)
     }

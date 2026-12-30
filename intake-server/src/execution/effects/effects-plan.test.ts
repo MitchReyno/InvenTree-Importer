@@ -2,7 +2,7 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { SUPPORTED_EFFECTS_MANIFEST } from '#/execution/effects/effects-capability.ts'
 import { assert, expect, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
-import { canonical } from '@invimport/contracts/json'
+import { canonical, DecodeError } from '@invimport/contracts/json'
 import {
   validate,
   type CaptureObservationDto,
@@ -103,7 +103,7 @@ describe('effects-plan', () => {
       },
     ]
     for (const changed of invalid) {
-      assert.throws(() => decode(changed))
+      assert.throws(() => decode(changed), DecodeError)
     }
   })
 

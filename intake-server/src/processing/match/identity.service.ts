@@ -1,5 +1,5 @@
 import type { PoolClient } from 'pg'
-import { canonicalRecord, strictJson } from '@invimport/contracts/json'
+import { DecodeError, canonicalRecord, strictJson } from '@invimport/contracts/json'
 import {
   MAX_MATCH_KEYS,
   validate,
@@ -47,7 +47,7 @@ export interface IdentityProposals {
 async function proposalValue(client: PoolClient, id: string): Promise<unknown> {
   const rows = await proposalValueBytes(client, id)
   if (!rows.rows[0]) {
-    throw new Error('match_identity_proposal_missing')
+    throw new DecodeError('match_identity_proposal_missing')
   }
   return strictJson(rows.rows[0].value_bytes.toString('utf8'))
 }

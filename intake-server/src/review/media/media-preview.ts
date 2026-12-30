@@ -1,3 +1,4 @@
+import { DecodeError } from '@invimport/contracts/json'
 import type {
   CaptureSnapshotDto,
   ManualAttachmentDto,
@@ -33,7 +34,7 @@ export function mediaPreview(
     const lot = capture.lots.find((candidate) => candidate.id === attachment.stockOperationKey)
     const evidenceLabel = evidenceLabels.get(attachment.evidenceId)
     if (!lot || !evidenceLabel) {
-      throw new Error('media_preview_context_missing')
+      throw new DecodeError('media_preview_context_missing')
     }
     return {
       ...evidencePreview(attachment),
