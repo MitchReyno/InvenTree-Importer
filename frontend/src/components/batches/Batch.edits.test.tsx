@@ -5,7 +5,7 @@ import type { CaptureEditDto } from '@invimport/contracts'
 import { IntakeRequestError } from '@invimport/contracts/client'
 import type { Client } from '#/capture/client'
 import { Batch } from '#/components/batches/Batch'
-import { WritesBlocked } from '#/lifecycle/write-gate'
+import { createWriteGate, WritesBlocked } from '#/lifecycle/write-gate'
 import {
   a,
   batch,
@@ -14,6 +14,7 @@ import {
   manualClient,
   operatorClient,
 } from '#/test/operator-review'
+import { mountFollowed, observedBatch } from '#/test/followed-batch'
 import { render } from '#/test/render'
 
 installOperatorReviewTest()
@@ -133,4 +134,100 @@ test('an exclusion changed after another client saved first is sent as a new sav
   expect(await screen.findByText(/Another client saved first/)).toBeVisible()
   expect(screen.queryByText(/An earlier save is unconfirmed/)).toBeNull()
   expect(reason).toHaveValue('Damaged leads')
+})
+
+/** Processing with the first lot's marking typed as `Mine`, over an agent's `LM358`. */
+async function typeReading() {
+  const gate = createWriteGate()
+  const page = mountFollowed('processing/examine', observedBatch, undefined, gate)
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('button', { name: 'Edit readings' }))
+  const marking = await screen.findByLabelText(/^Marking 1 for/)
+
+  const type = async () => {
+    await user.clear(marking)
+    await user.type(marking, 'Mine')
+  }
+
+  await type()
+
+  return {
+    page,
+    gate,
+    user,
+    marking,
+    type,
+    saved: () => page.saved().evidence_observations[0].readings,
+    save: () => user.click(screen.getByRole('button', { name: /^Save readings for/ })),
+    agentReads: (markings: string[]) =>
+      page.change((read) => ({
+        ...read,
+        evidence_observations: read.evidence_observations.map((item) => ({
+          ...item,
+          revision: read.revision,
+          readings: { markings },
+        })),
+      })),
+  }
+}
+
+const TOLD = /The reading changed since you began editing/
+
+test('a reading is saved after an agent published something else', async () => {
+  const { page, save, saved } = await typeReading()
+  page.addLotUnread()
+  await save()
+  await waitFor(() => expect(saved()).toEqual({ markings: ['Mine'] }))
+})
+
+test('a reading an agent changed since is named, and replaced on the next save', async () => {
+  const { marking, save, saved, agentReads } = await typeReading()
+  agentReads(['LM324'])
+  await save()
+  expect(await screen.findByText(TOLD)).toBeVisible()
+  expect([saved().markings, (marking as HTMLInputElement).value]).toEqual([['LM324'], 'Mine'])
+  await save()
+  await waitFor(() => expect(saved()).toEqual({ markings: ['Mine'] }))
+})
+
+test('discarding after the warning shows the changed reading', async () => {
+  const { user, save, agentReads } = await typeReading()
+  agentReads(['LM324'])
+  await save()
+  expect(await screen.findByText(TOLD)).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Discard' }))
+  expect(await screen.findByDisplayValue('LM324')).toBeVisible()
+  expect(screen.queryByText(TOLD)).toBeNull()
+})
+
+test('a reading typed after discarding is told of the change again', async () => {
+  const { page, user, type, save, saved, agentReads } = await typeReading()
+  agentReads(['LM324'])
+  // The save reads what changed, but the page's own read fails, so discarding shows the old one.
+  page.client.read
+    .mockImplementationOnce(async () => page.saved())
+    .mockRejectedValueOnce(new IntakeRequestError(500, 'internal_error'))
+  await save()
+  expect(await screen.findByText(TOLD)).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Discard' }))
+  await type()
+  await save()
+  await waitFor(() => expect(page.client.edit).toHaveBeenCalledTimes(2))
+  expect(await screen.findByText(TOLD)).toBeVisible()
+  expect(saved().markings).toEqual(['LM324'])
+})
+
+test('a change found while access was lost is told on the next save', async () => {
+  const { page, gate, save, saved, agentReads } = await typeReading()
+  agentReads(['LM324'])
+  page.client.read.mockImplementationOnce(async () => {
+    gate.setAccess(false)
+    gate.setAccess(true)
+    return page.saved()
+  })
+  await save()
+  expect(await screen.findByText(/can’t confirm your access/)).toBeVisible()
+  await save()
+  expect(await screen.findByText(TOLD)).toBeVisible()
+  expect(saved().markings).toEqual(['LM324'])
 })
