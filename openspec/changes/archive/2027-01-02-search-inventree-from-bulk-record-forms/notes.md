@@ -26,3 +26,11 @@
   - Found while fixing it: a reload begun before a save can land during it and clear the kept intent, so the save holds its own result, which is unknown unless the refusal is definite.
   - Fixture faults, fixed: the sequence test's page takes what its save stored, the dropped-record regression uses a batch whose Parts stopped using the record, and the shared fixture's observations are in the server's order.
 - 2027-01-02T14:20:00+11:00 Impact check before round 5. `commit` has two callers, `editOrUnknown` and `answerField`. `edit` and `answerField` give what they did before. Only `RecordsStage` reads the new command. Its early exits send nothing, so they give `false`.
+- 2027-01-02T16:10:00+11:00 Review round 5 (Codex, `847846e14`): nothing blocking, four Low. Filed as #1900 and #1901. Round 6 covered the merge of main and one line of the plan on `5b8068aca`, which merged, and found nothing.
+- 2027-01-02T16:10:00+11:00 Sync and archive. The delta gains the rule from round 3 that a refused save isn't the form's own. The main spec also gains the half-sentence the previous change's archive left for this one: typing an ID InvenTree doesn't have doesn't hide a company that is already chosen.
+- 2027-01-02T16:10:00+11:00 Open items and their owners:
+  - \#1427: Records closes a form with unsaved work when its record can no longer be edited, these two forms included. Next to be fixed.
+  - \#1849: the category parameter mapping pickers list only what the batch has read.
+  - \#1850: a lot's own pickers in Capture.
+  - \#1900: Records can ask to discard an edit that another tab's matching save already made.
+  - \#1901: three test fixtures give states the server would not.

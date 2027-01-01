@@ -4,7 +4,12 @@ x-planning:
   type: Fix
   priority: Medium
   size: M
-  decision: In progress
+  decision: Done
+  delivery:
+    mergedImplementation: "#1887"
+    acceptance: Every CI job, including the PostgreSQL, functional and end-to-end
+      tiers, passed on 5b8068aca, the head that merged, and its last review found
+      nothing. One coverage status fell 0.02 points and is advisory.
   prerequisites: []
   conditions: None.
   intent: The two forms that change a company or template on several Parts can't

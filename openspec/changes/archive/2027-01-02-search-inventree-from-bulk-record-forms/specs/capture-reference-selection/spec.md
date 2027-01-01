@@ -41,3 +41,13 @@ Once the page has read that another Part joined, or that another category or par
 - **GIVEN** a form with nothing chosen, and a pick being read
 - **WHEN** another Part joins, and the read then fails
 - **THEN** the form has nothing to save and asks nothing, and the next pick is made over the Parts listed by then
+
+### Requirement: A refused value isn't the form's own
+
+A Records form SHALL take a value saved elsewhere for its own only when its own save of that value may have gone through. It SHALL ask about one it tried to save and was refused, as about any other.
+
+#### Scenario: Another operator saves what was refused here
+
+- **GIVEN** the operator's move to "Capacitors" was refused, and they then chose "Fuses" instead
+- **WHEN** the page reads that the Part is now in "Capacitors"
+- **THEN** the form says the category is now "Capacitors", and saves "Fuses" only if the operator keeps it

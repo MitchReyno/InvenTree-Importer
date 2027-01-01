@@ -160,7 +160,7 @@ A category that InvenTree marks as holding only subcategories SHALL be listed bu
 
 ### Requirement: Company and template pickers search InvenTree
 
-Every control that chooses an existing manufacturer, supplier or parameter template for one Part, other than the one that asks which of several manufacturers with the same name was meant, SHALL list the batch's own that fit, other than one whose ID is typed and which InvenTree says it can't offer, and its drafts where the control takes them. It SHALL search the configured InvenTree by name or exact ID, within the bounds of the category pickers. An InvenTree record SHALL be offered only if the picker or the batch has read it as one that fits: a company with the role asked for, or a template that is enabled and applies to Parts. What is offered can therefore be out of date, and one the batch doesn't hold is checked again when it is chosen. The batch's own SHALL stay on offer when InvenTree can't be searched.
+Every control that chooses an existing manufacturer, supplier or parameter template for one Part, other than the one that asks which of several manufacturers with the same name was meant, SHALL list the batch's own that fit, other than one whose ID is typed and which InvenTree says it can't offer, unless it is a company already chosen, and its drafts where the control takes them. It SHALL search the configured InvenTree by name or exact ID, within the bounds of the category pickers. An InvenTree record SHALL be offered only if the picker or the batch has read it as one that fits: a company with the role asked for, or a template that is enabled and applies to Parts. What is offered can therefore be out of date, and one the batch doesn't hold is checked again when it is chosen. The batch's own SHALL stay on offer when InvenTree can't be searched.
 
 #### Scenario: First manufacturer in a new batch
 
@@ -213,3 +213,53 @@ Choosing an InvenTree company or template the batch doesn't hold SHALL read it i
 - **GIVEN** a Part whose supplier someone else changes while the operator's pick is being read
 - **WHEN** the pick becomes the choice, and the page has read the change
 - **THEN** the form shows the operator's pick and the newly saved supplier, and saves the pick only if the operator keeps it over the new one
+
+### Requirement: Forms that change several Parts search InvenTree
+
+The forms that replace a company, or a parameter template, on the Parts using it SHALL search InvenTree as the pickers for one Part do. They SHALL NOT offer the record being replaced.
+
+#### Scenario: Replacing a supplier in a new batch
+
+- **GIVEN** a batch that has read one supplier, used by two Parts, and InvenTree has the supplier "Mouser"
+- **WHEN** the operator searches for "mouser" in the supplier's "Use another supplier" picker, picks it and saves
+- **THEN** it is read into the batch, and both Parts use it
+
+#### Scenario: Replacing a template
+
+- **GIVEN** a batch that has read one parameter template, and InvenTree has an enabled template "Tolerance" for Parts
+- **WHEN** the operator picks "Tolerance" in the template's "Use another template" picker
+- **THEN** it is read into the batch and becomes the choice, and the form offers a mapping in each category its Parts use
+
+### Requirement: A pick replaces only what was on screen
+
+In the Records forms that replace a company or template on several Parts, a Part's category, or a new category's parent, a pick SHALL be taken to replace what the form showed when it was made, however long its read takes. For several Parts, that is the Parts the record listed.
+
+Once the page has read that another Part joined, or that another category or parent was saved, and the pick's read has ended, the form SHALL show it. It SHALL NOT save over it until the operator keeps their change.
+
+#### Scenario: Part joins during the read
+
+- **GIVEN** a supplier listed as applying to two Parts, and the operator's pick of another being read
+- **WHEN** the page reads that a third Part now uses the first supplier, and then the pick becomes the choice
+- **THEN** the form names the third Part, and saves only if the operator keeps the change for it too
+
+#### Scenario: Category changed during the read
+
+- **GIVEN** a Part in "Resistors", and the operator's pick of "Fuses" being read
+- **WHEN** the page reads that the Part is now in "Capacitors", and then the pick becomes the choice
+- **THEN** the form says the category is now "Capacitors", and saves the pick only if the operator keeps it
+
+#### Scenario: Read fails after a change
+
+- **GIVEN** a form with nothing chosen, and a pick being read
+- **WHEN** another Part joins, and the read then fails
+- **THEN** the form has nothing to save and asks nothing, and the next pick is made over the Parts listed by then
+
+### Requirement: A refused value isn't the form's own
+
+A Records form SHALL take a value saved elsewhere for its own only when its own save of that value may have gone through. It SHALL ask about one it tried to save and was refused, as about any other.
+
+#### Scenario: Another operator saves what was refused here
+
+- **GIVEN** the operator's move to "Capacitors" was refused, and they then chose "Fuses" instead
+- **WHEN** the page reads that the Part is now in "Capacitors"
+- **THEN** the form says the category is now "Capacitors", and saves "Fuses" only if the operator keeps it
