@@ -229,11 +229,12 @@ function setup(
   runs: ManualRunDto[],
   preparations: ManualPreviewDto[] = [],
   writesTo: ApprovalTarget = OWNED,
+  captured: CaptureSnapshotDto = batch,
 ) {
   const command = vi.fn()
   const view = render(
     <Added
-      batch={batch}
+      batch={captured}
       workspace={workspace(runs, preparations)}
       busy={false}
       command={command}
@@ -1232,17 +1233,13 @@ describe('Added', () => {
         needs_nobody: true as const,
       })),
     }
-    const other = fourthRound(5, {
-      stock: { certainty: 'confirmed', pk: '7104' },
-      link: { certainty: 'confirmed', pk: '7104' },
-      dispatch: 'finished',
-    })
-
-    setup([settled, other])
+    const excluded = { reason: 'Damaged', at: '2026-12-27T00:00:00Z' }
+    const lots = batch.lots.map((lot) => (lot.id === lotD ? { ...lot, excluded } : lot))
+    setup([confirmed, settled], [], OWNED, { ...batch, lots })
 
     const strip = screen.getByRole('region', { name: 'Outcome' })
     expect(strip).toHaveTextContent('1 refused by InvenTree')
-    expect(strip).not.toHaveTextContent('0 not made')
+    expect(strip).toHaveTextContent('2 not made')
     expect(screen.getByRole('button', { name: 'Needs attention, 0' })).toBeVisible()
     const round = screen.getByRole('region', { name: 'Round 4' })
     expect(within(round).getByRole('heading', { name: /weren’t made/ })).toBeVisible()

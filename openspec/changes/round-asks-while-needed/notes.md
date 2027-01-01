@@ -112,3 +112,5 @@ The other matches run, settle, recover or approve rounds, or are the enum's own 
   - Added's strip said "0 not made" over a round whose heading said some changes weren’t made, once nobody was needed for them. The strip used the operator's need to count what happened. It again counts what wasn't made, as on main; the need decides only the strip's warning colour, the filter and the order.
   - Siblings, from `grep -rnE "unanswered\(|notMade\(|needsSomebody"`: the strip was the only count of what happened that read the need. A step a later round took up stays out of it, as on main, because that round answers for it.
   - Not blocking, fixed: `needsSomebody` took its type from another function's parameters.
+
+- **2027-01-01, review round 12 (`bd032fc1f`, Codex `gpt-6.3-astra`), none blocking and one not, introduced:** round 11's regression had a later round add the same lot the operator had left out, which the server would report as taken up. The other round now adds another lot, the refused one is excluded in the batch, and the test asserts the exact counts.
