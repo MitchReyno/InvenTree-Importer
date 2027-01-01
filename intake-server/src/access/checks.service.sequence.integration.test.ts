@@ -10,8 +10,9 @@ import {
   signInWorld,
   type SignInWorld,
 } from '#test/support/sign-in-world.ts'
+import { FRESH_MS } from './access-rule.ts'
 import { accessChecks, type Access } from './checks.service.ts'
-import { stored } from './context.ts'
+import { stored, type AccessContext } from './context.ts'
 import { neededRoles } from './manifest.ts'
 import { endSession } from './sessions.service.ts'
 
@@ -37,13 +38,15 @@ describe('access checks in any order', () => {
 
   /**
    * Requests, fresh checks, role changes, error answers, outages, waits, sign-out, sign-in and
-   * restarts in any order, with some landing while a roles request is at InvenTree. The test keeps
-   * its own record of every answer, and after each step holds the server to it:
+   * restarts in any order, with some landing while a roles request is at InvenTree, or just before
+   * either read a request makes of its session. The test keeps its own record of every answer, and
+   * after each step holds the server to it:
    * - access is allowed only on a granting answer from the last fifteen minutes, with no denial or
    *   error from a check that started later;
    * - access is denied only after a denial, and until a later check grants it;
    * - a fresh check allows only when its own answer granted;
-   * - a session that has ended gives no access.
+   * - a session that has ended gives no access;
+   * - a request asks nothing when a fresh grant was stored before its last read.
    */
   async function run(seed: number, clock: { offset: number }, trace: string[]) {
     let random = seed
@@ -56,8 +59,40 @@ describe('access checks in any order', () => {
     world.issuer.pairs.length = 0
     await world.db.pool.query('DELETE FROM access_session')
 
+    let meanwhile: (() => Promise<void> | void) | undefined
+    /** Whether a roles request now would come from the one request under way. */
+    let asksAlone = false
+    const land = async () => {
+      const during = meanwhile
+      const outer = asksAlone
+      meanwhile = undefined
+      asksAlone = false
+      await during?.()
+      asksAlone = outer
+    }
+    /** What lands does so before this many queries from now, or at InvenTree when it is 0. */
+    let landsBefore = 0
+    const checksFor = (access: AccessContext) => {
+      const query = async (...args: Parameters<typeof access.pool.query>) => {
+        if (landsBefore > 0) {
+          landsBefore -= 1
+          if (landsBefore === 0) {
+            await land()
+          }
+        }
+        return access.pool.query(...args)
+      }
+      const pool = new Proxy(access.pool, {
+        get: (target, name) => {
+          const value: unknown = name === 'query' ? query : Reflect.get(target, name, target)
+          return typeof value === 'function' ? value.bind(target) : value
+        },
+      })
+      return accessChecks({ ...access, pool }, neededRoles(true))
+    }
+
     let context = world.context()
-    let checks = accessChecks(context, neededRoles(true))
+    let checks = checksFor(context)
     let says: Said = 'grants'
     let ended = false
     /** Answers that say something about the user, by the time their request arrived. */
@@ -75,19 +110,22 @@ describe('access checks in any order', () => {
     }
     const restart = () => {
       context = world.context()
-      checks = accessChecks(context, neededRoles(true))
+      checks = checksFor(context)
     }
 
-    let meanwhile: (() => Promise<void> | void) | undefined
+    /** Whether a check was made while a grant that needed none was stored. */
+    let neededNone = false
     const answer: NonNullable<SignInWorld['issuer']['faults']['intercept']> = async (path, res) => {
       if (path !== ROLES) {
         return false
       }
       const said = says
       const mine = (order += 1)
-      const during = meanwhile
-      meanwhile = undefined
-      await during?.()
+      const { result, ageMs } = model()
+      neededNone ||= asksAlone && result === 'granted' && ageMs < FRESH_MS
+      if (landsBefore === 0) {
+        await land()
+      }
       if (said === 'away') {
         res.destroy()
         return true
@@ -157,7 +195,12 @@ describe('access checks in any order', () => {
             'restart',
           ])
       const lands = pick(['nothing', 'nothing', 'says', 'overtaken', 'overtaken', 'sign_out'])
-      trace.push(`${event}/${lands}/${says}`)
+      const asks = event === 'ask' || event === 'ask_together'
+      // A request reads its session, then reads it again before it asks.
+      landsBefore = asks ? pick([0, 1, 2]) : 0
+      // The last step's own request left nothing due, so time passes before some requests.
+      clock.offset += asks ? pick([0, MINUTE_MS]) : 0
+      trace.push(`${event}/${lands}@${landsBefore}/${says}`)
       const signOut = async () => {
         ended = true
         await endSession(context, id)
@@ -177,6 +220,7 @@ describe('access checks in any order', () => {
 
       switch (event) {
         case 'ask':
+          asksAlone = true
           await checks.access(id)
           break
         case 'ask_together':
@@ -207,7 +251,7 @@ describe('access checks in any order', () => {
           await signOut()
           heard = []
           context = world.context()
-          checks = accessChecks(context, neededRoles(true))
+          checks = checksFor(context)
           id = await signIn()
           break
         case 'restart':
@@ -215,7 +259,11 @@ describe('access checks in any order', () => {
           break
       }
       meanwhile = undefined
+      landsBefore = 0
+      asksAlone = true
       hold(await checks.access(id))
+      asksAlone = false
+      assert.isFalse(neededNone, 'asked although a fresh grant was stored')
       // The idle limit ends a long-lived session, which the test must know about.
       ended ||= (await world.db.pool.query('SELECT 1 FROM access_session')).rows.length === 0
     }

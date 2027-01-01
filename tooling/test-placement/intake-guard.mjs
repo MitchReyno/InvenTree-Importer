@@ -16,6 +16,7 @@ function canonical(value) {
   if (typeof value !== 'string' || !value) {
     return null
   }
+  // TODO(#1876): this drops `link/..` before any link is followed, so the write can land elsewhere.
   let current = path.resolve(value)
   const tail = []
   while (true) {
