@@ -243,6 +243,7 @@ export function CompareMatches({
             </div>
           )}
           <span>
+            {/* TODO(#1766): a failed review read disables this without saying so here. */}
             <Button disabled={disabled || saving} onClick={() => void confirm(pending)}>
               Use #{pending.pk} for {affectedLotIds.length} lot
               {affectedLotIds.length === 1 ? '' : 's'}
