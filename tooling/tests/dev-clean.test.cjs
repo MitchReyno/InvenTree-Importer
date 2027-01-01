@@ -22,6 +22,10 @@ function harness(statuses = []) {
         return statuses[commands.length - 1] ?? 0
       },
       log: (text) => lines.push(text),
+      pause: async () => {
+        steps.push('pause')
+        return async () => steps.push('resume')
+      },
       clearWitnesses: async () => steps.push('witnesses'),
     },
   }
@@ -31,9 +35,11 @@ test('a write wipes the batches, then their witnesses, then InvenTree, keeping t
   const h = harness()
   assert.equal(await clean(h.options), 0)
   assert.deepEqual(h.steps, [
+    'pause',
     [WIPE, '--write'],
     'witnesses',
     [INVENTREE, 'reset', '--keep-app', '--write'],
+    'resume',
   ])
 })
 
@@ -48,7 +54,7 @@ test('a refused wipe leaves InvenTree alone and passes its status on', async () 
   for (const write of [true, false]) {
     const h = harness([3])
     assert.equal(await clean({ ...h.options, write }), 3)
-    assert.equal(h.steps.length, 1)
+    assert.deepEqual(h.steps, write ? ['pause', [WIPE, '--write'], 'resume'] : [[WIPE]])
     assert.equal(h.output(), '')
   }
 })
@@ -65,7 +71,7 @@ test('witnesses that cannot be removed stop it before the reset, and it says how
     throw new Error('development_app_running')
   }
   await assert.rejects(clean({ ...h.options, clearWitnesses }), /development_app_running/)
-  assert.deepEqual(h.steps, [[WIPE, '--write']])
+  assert.deepEqual(h.steps, ['pause', [WIPE, '--write'], 'resume'])
   assert.match(h.output(), /batches are gone/)
 })
 

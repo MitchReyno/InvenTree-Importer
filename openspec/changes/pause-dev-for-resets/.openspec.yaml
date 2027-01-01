@@ -1,0 +1,12 @@
+schema: bench-intake
+created: 2027-01-01
+x-planning:
+  # Sizing: S — one new launcher module, a loop around the supervisor and three commands.
+  type: Improvement
+  priority: Medium
+  size: S
+  decision: In progress
+  prerequisites: []
+  intent: The commands that wipe development data refuse while pnpm dev runs, so each
+    use means stopping it, running the command and starting it again. Let them pause
+    the running app, work while it is stopped, and have it start again by itself.

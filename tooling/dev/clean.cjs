@@ -8,7 +8,7 @@ const { join, resolve } = require('node:path')
 const { appStateRoot, developmentTargetFor } = require('./app-state.cjs')
 const { developmentEnvironment } = require('./environment.cjs')
 const { DevelopmentSettingsError, settingsRefusalLines } = require('./settings.cjs')
-const { holdDevelopmentApp, parseWipeArgs } = require('./wipe-batches.cjs')
+const { holdDevelopmentApp, parseWipeArgs, pauseRunningApp } = require('./wipe-batches.cjs')
 
 const repository = resolve(__dirname, '../..')
 const WIPE = join(__dirname, 'wipe-batches.cjs')
@@ -17,8 +17,8 @@ const INVENTREE = join(repository, 'tooling/inventree-dev/cli.cjs')
 const USAGE = `pnpm dev:clean
     Print what would be removed.
 pnpm dev:clean --write
-    Remove every batch, then wipe the local InvenTree and seed it again. Stop pnpm dev first.
-    Settings and saved agents stay.
+    Remove every batch, then wipe the local InvenTree and seed it again.
+    A running pnpm dev pauses meanwhile. Settings and saved agents stay.
 `
 
 const NOTHING_CHANGED = '\nNothing was changed. To do both, run: pnpm dev:clean --write\n'
@@ -57,7 +57,7 @@ async function removeWitnesses(root) {
 }
 
 /** `run` takes a command's arguments and returns its exit status, which this passes on. */
-async function clean({ target, appState, write, run, log, clearWitnesses }) {
+async function clean({ target, appState, write, run, log, pause, clearWitnesses }) {
   // Batches read from another server, such as a live one, have nothing to do with this InvenTree.
   if (target.kind !== 'local-inventree') {
     throw new Error('clean_needs_local_inventree')
@@ -66,6 +66,16 @@ async function clean({ target, appState, write, run, log, clearWitnesses }) {
   if (appState) {
     throw new Error('clean_refused_explicit_app_state')
   }
+  // One pause for both commands, which then find no app running.
+  const resume = write ? await pause() : async () => {}
+  try {
+    return await wipeThenReset({ write, run, log, clearWitnesses })
+  } finally {
+    await resume()
+  }
+}
+
+async function wipeThenReset({ write, run, log, clearWitnesses }) {
   const flags = write ? ['--write'] : []
   const wiped = run([WIPE, ...flags])
   if (wiped !== 0) {
@@ -102,6 +112,7 @@ async function main() {
     write,
     run: (args) => spawnSync(process.execPath, args, { stdio: 'inherit' }).status ?? 1,
     log: (text) => process.stdout.write(text),
+    pause: async () => pauseRunningApp(await appStateRoot(settings)),
     clearWitnesses: async () => removeWitnesses(await appStateRoot(settings)),
   })
 }
