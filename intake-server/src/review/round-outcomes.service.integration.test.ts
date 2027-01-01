@@ -1,22 +1,26 @@
 import { snapshotOf } from '#test/support/batch-routes.ts'
 import { settingsSave } from '@invimport/contracts/testing'
 import { assert, describe, test, type TestContext } from 'vitest'
-import type {
-  BatchAttentionDto,
-  BatchRecordsDto,
-  ManualRunDto,
-  ManualWorkspaceDto,
-  OperatorReviewDto,
-  SupportedEffectResultDto,
+import {
+  roundNeed,
+  type BatchAttentionDto,
+  type BatchRecordsDto,
+  type ManualRunDto,
+  type ManualWorkspaceDto,
+  type OperatorReviewDto,
+  type SupportedEffectResultDto,
 } from '@invimport/contracts'
+import { settleRun } from '#/execution/apply.service.ts'
+import { loadRun } from '#/execution/authority.service.ts'
 import { headerWork, type HeaderReadConfig } from '#/header/work.service.ts'
 import { catalogueBatch } from '#test/support/catalogue-batch.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { answerEffect } from '#test/support/create-answers.ts'
 import { PART_144 } from '#test/support/existing-part-batch.ts'
-import { finishRound } from '#test/support/losing-rounds.ts'
+import { finishRound, loseSends } from '#test/support/losing-rounds.ts'
+import { splitLot } from '#test/support/lot-flags.ts'
 import { releasedBatch } from '#test/support/released-batch.ts'
-import { readRun, startRun } from '#test/support/manual-dispatch.ts'
+import { chooseEffect, readRun, startRun } from '#test/support/manual-dispatch.ts'
 import { applyDispatched, sendFiles } from '#test/support/record-files-pass.ts'
 import type { manualFixture } from '#test/support/manual.ts'
 import { importRounds, REFUSED_PRICE, TAKEN_PRICE } from '#test/support/rounds.ts'
@@ -32,7 +36,9 @@ function pages(fixture: Awaited<ReturnType<typeof manualFixture>>, batchId: stri
     assert.strictEqual(status, 200, JSON.stringify(value))
     return value as T
   }
+  const run = (runId: string) => read<ManualRunDto>(`/runs/${runId}`)
   return {
+    run,
     lot: async () => {
       const { lots } = await read<OperatorReviewDto>(`/batches/${batchId}/operator-review`)
       return lots.find(({ lot_id }) => lot_id === lotId)!
@@ -51,16 +57,28 @@ function pages(fixture: Awaited<ReturnType<typeof manualFixture>>, batchId: stri
         uncertain: changes.uncertain,
         listed: items.filter(({ group }) => group === 'result').map(({ route }) => route),
         header: work
-          .filter(({ kind, state }) => kind === 'import' && state !== 'settled_complete')
+          .filter((item) => item.kind === 'import' && item.round_need !== undefined)
           .map(({ id }) => id),
       }
+    },
+    /** How far the header says the batch's one round has got with InvenTree. */
+    inventory: async () => {
+      const config = fixture.config as unknown as HeaderReadConfig
+      const { work } = await headerWork(fixture.api.pool, config, batchId)
+      const [run] = work.filter(({ kind }) => kind === 'import')
+      return run!.steps.find((step) => 'name' in step && step.name === 'inventory')!.state
+    },
+    /** What the header says every round needs, read outside any batch. */
+    elsewhere: async () => {
+      const config = fixture.config as unknown as HeaderReadConfig
+      const { work } = await headerWork(fixture.api.pool, config)
+      return work.flatMap((item) => (item.kind === 'import' ? [[item.id, item.round_need]] : []))
     },
     blocking: async () => {
       const { lots } = await read<ManualWorkspaceDto>(`/batches/${batchId}/manual`)
       return lots.find(({ lot_id }) => lot_id === lotId)!.issues.map(({ code }) => code)
     },
-    effects: async (runId: string) =>
-      (await read<ManualRunDto>(`/runs/${runId}`)).supported_effects!,
+    effects: async (runId: string) => (await run(runId)).supported_effects!,
   }
 }
 
@@ -253,6 +271,96 @@ describe('round-outcomes.service', () => {
   })
 })
 
+describe('when a round stops asking for somebody', () => {
+  /** Round 1, whose value change stops because someone set the value first. */
+  async function stoppedChange(t: TestContext, price: typeof REFUSED_PRICE | typeof TAKEN_PRICE) {
+    const batch = await releasedBatch(t)
+    const page = pages(batch.fixture, batch.batchId, batch.a)
+    await batch.accepted(batch.valueChange(tolerance, '1%'))
+    await batch.price(price)
+    const runId = await batch.approved(await batch.prepared())
+    await batch.setValue(tolerance, '2%')
+    await batch.apply(runId)
+    await finishRound(batch.fixture.db.pool, batch, runId)
+    const change = async () =>
+      (await page.effects(runId)).find(({ kind }) => kind === 'parameter_change')!
+    assert.strictEqual((await change()).conflict, 'existing_value_changed')
+    const asks = async () => (await page.needing()).header.includes(runId)
+    const clear = () => batch.accepted(batch.valueChange(tolerance, null, { base: '1%' }))
+    return { ...batch, change, asks, clear }
+  }
+
+  test('a change no round made still asks once it is cleared, or its lot is added', async (t) => {
+    const { price, change, asks, clear, round } = await stoppedChange(t, REFUSED_PRICE)
+    assert.isTrue(await asks())
+    await clear()
+    await price(TAKEN_PRICE)
+    await round()
+    assert.notProperty(await change(), 'needs_nobody')
+    assert.isTrue(await asks())
+  })
+
+  test('a value of a Part its round made asks after a later round adds the lot, since it goes in by hand', async (t) => {
+    const batch = await catalogueBatch(t)
+    const { batch: snapshot, a } = batch.capture
+    const page = pages(batch.fixture, snapshot.id, a.id)
+    const rounds = importRounds(batch.fixture, batch)
+    const first = await rounds.approved(await batch.prepared([a.id]))
+    await loseSends(batch.fixture.db.pool, rounds, first, (kind) =>
+      ['parameter', 'create_stock'].includes(kind),
+    )
+    const { runId } = await rounds.round([a.id])
+
+    assert.strictEqual((await page.lot()).last_round!.run_id, runId)
+    const values = (await page.effects(first)).filter(({ kind }) => kind === 'parameter')
+    assert.isNotEmpty(values)
+    for (const value of values) {
+      assert.strictEqual(value.conflict, 'create_not_made')
+      assert.notProperty(value, 'prepared_again')
+      assert.notProperty(value, 'needs_nobody')
+    }
+    assert.strictEqual(roundNeed(await page.run(first)), 'not_made')
+  })
+
+  test('a change asks until every lot of its Part is excluded, whichever asked for it', async (t) => {
+    const batch = await releasedBatch(t)
+    const page = pages(batch.fixture, batch.batchId, batch.a)
+    await batch.accepted(batch.valueChange(tolerance, '1%'))
+    await batch.price(REFUSED_PRICE)
+    await batch.price(REFUSED_PRICE, batch.b)
+    const runId = await batch.approved(await batch.prepared([batch.a, batch.b]))
+    await batch.setValue(tolerance, '2%')
+    await batch.apply(runId)
+    await finishRound(batch.fixture.db.pool, batch, runId)
+
+    const need = async (excluded: string) => {
+      await batch.accepted({ kind: 'lot_exclusion', lot_id: excluded, reason: 'Counted twice' })
+      return roundNeed(await page.run(runId))
+    }
+    assert.strictEqual(await need(batch.a), 'not_made')
+    assert.isNull(await need(batch.b))
+  })
+
+  test('a refused lot stops asking while it is excluded', async (t) => {
+    const batch = await releasedBatch(t)
+    const { needing } = pages(batch.fixture, batch.batchId, batch.a)
+    await batch.price(REFUSED_PRICE)
+    const { runId } = await batch.round()
+    const exclude = (reason: string | null) =>
+      batch.accepted({ kind: 'lot_exclusion', lot_id: batch.a, reason })
+    assert.deepEqual((await needing()).header, [runId])
+    await exclude('Counted twice')
+    assert.deepEqual((await needing()).header, [])
+    await exclude(null)
+    assert.deepEqual((await needing()).header, [runId])
+
+    // Split while excluded, the lots it becomes are still to be added.
+    await exclude('Counted twice')
+    await splitLot(batch, batch.a)
+    assert.deepEqual((await needing()).header, [runId])
+  })
+})
+
 describe('a round’s provenance files', () => {
   test('never make the round need somebody, whether they wait, are sent, stopped or done', async (t) => {
     const batch = await releasedBatch(t)
@@ -323,6 +431,48 @@ describe('a stock note, on every page', () => {
     return { ...batch, page, note, assertOver }
   }
 
+  test('one found gone from a finished round asks on every page, not only its batch’s', async (t) => {
+    const batch = await noted(t)
+    const { fixture, fake, round, page, note, recover, apply } = batch
+    const { runId } = await round()
+    await finishRound(fixture.db.pool, batch, runId)
+    assert.deepEqual(await page.needing(), { failed: 0, uncertain: 0, listed: [], header: [] })
+    assert.isEmpty(await page.elsewhere())
+
+    const made = await note(runId)
+    await fake.deleteNote(made.remote_pks[0]!)
+    await apply(runId, { recoveryIds: [await recover(runId, made.operation_key, 'verify_effect')] })
+    assert.strictEqual((await page.run(runId)).state, 'settled_complete')
+    assert.deepEqual((await page.needing()).header, [runId])
+    assert.deepEqual(await page.elsewhere(), [[runId, 'recover']])
+  })
+
+  test('one never sent keeps the header’s Inventory unfinished, also once its recovery is queued', async (t) => {
+    const batch = await noted(t)
+    const { fixture, page, note } = batch
+    const { pool } = fixture.db
+    const runId = await batch.approved(await batch.prepared([batch.a]))
+    const made = async (kind: string) =>
+      (await batch.states(runId)).some((s) => s.kind === kind && s.certainty === 'confirmed')
+    // The runner stops at the first read or write after the item has its barcode.
+    const stops = async () => {
+      if (await made('link_stock_barcode')) {
+        throw new Error('stopped')
+      }
+    }
+    await batch.apply(runId, { checkpoint: stops }).catch(async (error: Error) => {
+      assert.strictEqual(error.message, 'stopped')
+      await settleRun(pool, await loadRun(pool, runId))
+    })
+    assert.isTrue(await made('create_stock'))
+    assert.deepInclude(await note(runId), { certainty: 'none', recovery_action: 'resume_effect' })
+    assert.strictEqual(await page.inventory(), 'mixed')
+
+    await chooseEffect(fixture, runId, await note(runId))
+    assert.strictEqual((await page.run(runId)).dispatch_state, 'queued')
+    assert.strictEqual(await page.inventory(), 'mixed')
+  })
+
   test('one InvenTree refused isn’t prepared again, since its item was made', async (t) => {
     const { fake, round, page, assertOver } = await noted(t)
     await fake.fault('reject_stock_note')
@@ -331,6 +481,8 @@ describe('a stock note, on every page', () => {
 
     assert.strictEqual((await page.lot()).last_round!.outcome, 'made')
     assert.strictEqual((await page.needing()).failed, 1)
+    // Its stock is there, but not all the round was to add.
+    assert.strictEqual(await page.inventory(), 'mixed')
     await assertOver(runId, { certainty: 'none', rejected: true, refused_fields: ['content'] })
     assert.isEmpty(await fake.notes())
   })
@@ -345,6 +497,7 @@ describe('a stock note, on every page', () => {
       const lost = await note(runId)
       assert.deepInclude(lost, { certainty: 'unknown', remote_pks: [] })
       assert.exists(lost.effect_answers?.lost)
+      assert.strictEqual(await page.inventory(), 'mixed')
       const [stored] = await fake.notes()
       const remotePk = String(stored!.pk)
       const give = (given: Parameters<typeof answerEffect>[3]) =>
@@ -363,8 +516,10 @@ describe('a stock note, on every page', () => {
         await give({ kind: 'keep_as_found', remotePk })
         await assertOver(runId, { certainty: 'none', conflict: 'record_kept_as_found' })
       }
-      // A round that fell short stays listed, even only in a record kept as found.
-      assert.strictEqual((await page.needing()).failed, answer === 'named' ? 0 : 1)
+      // What the operator kept is their answer. A note that was never made can still go in by hand.
+      const asks = answer === 'not_made' ? 1 : 0
+      const { failed, listed, header } = await page.needing()
+      assert.deepEqual([failed, listed.length, header.length], [asks, asks, asks])
       assert.lengthOf(await fake.notes(), answer === 'not_made' ? 0 : 1)
     }
   })

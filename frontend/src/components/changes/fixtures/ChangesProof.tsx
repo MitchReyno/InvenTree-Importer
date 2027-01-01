@@ -545,6 +545,7 @@ const attention = async (): Promise<BatchAttentionDto> => ({
     ready: preparations.length ? preparations[0].selected_lot_ids.length : 0,
     failed: 0,
     uncertain: runs.filter((run) => run.effect_certainty === 'unknown').length,
+    to_queue: 0,
     runs: runs.length,
   },
   items: [],

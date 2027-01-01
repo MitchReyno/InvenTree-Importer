@@ -2,11 +2,11 @@ import {
   MAX_ATTENTION_ITEMS,
   oldestQuestionFirst,
   needsSomebody,
-  neverStarted,
-  onlyKept,
   questionView,
-  recoverable,
+  neverStarted,
+  roundNeed,
   type QuestionViewStep,
+  type RoundNeedDto,
   type AttentionItemDto,
   type BatchAttentionDto,
   type BatchRecordsDto,
@@ -221,28 +221,34 @@ function decisionItems({ batchId, records }: AttentionSources): AttentionItemDto
     }))
 }
 
-function runTitle(run: ManualWorkspaceDto['runs'][number]) {
-  if (neverStarted(run)) {
-    return 'A round is approved but not queued'
-  }
-  if (!FAILED_RUN_STATES.has(run.state)) {
-    return 'Some changes may or may not have been applied'
-  }
-  if (recoverable(run)) {
-    return 'A run needs recovery'
-  }
-  return onlyKept(run) ? 'You kept what InvenTree had' : 'Some changes weren’t made'
+const ROUND_TITLES: Record<RoundNeedDto, string> = {
+  queue: 'A round is approved but not queued',
+  check: 'Some changes may or may not have been applied',
+  recover: 'A run needs recovery',
+  not_made: 'Some changes weren’t made',
+}
+
+function runTitle(run: ManualWorkspaceDto['runs'][number], need: RoundNeedDto) {
+  // A complete round has nothing to recover; a later check couldn't confirm one of its records.
+  const unconfirmed = need === 'recover' && !FAILED_RUN_STATES.has(run.state)
+  return ROUND_TITLES[unconfirmed ? 'check' : need]
 }
 
 function resultItems({ batchId, manual }: AttentionSources): AttentionItemDto[] {
-  return manual.runs.filter(needsSomebody).map((run) => ({
-    key: `result:${run.run_id}`,
-    group: 'result' as const,
-    tab: 'changes' as const,
-    title: runTitle(run),
-    detail: null,
-    route: `${batchId}/changes/added/${run.run_id}`,
-  }))
+  return manual.runs.flatMap((run) => {
+    const need = roundNeed(run)
+    if (!need) {
+      return []
+    }
+    return {
+      key: `result:${run.run_id}`,
+      group: 'result' as const,
+      tab: 'changes' as const,
+      title: runTitle(run, need),
+      detail: null,
+      route: `${batchId}/changes/added/${run.run_id}`,
+    }
+  })
 }
 
 /** Each step's work over the jobs of the batch's lead and active subjects. */
@@ -299,6 +305,7 @@ export function projectAttention(sources: AttentionSources): BatchAttentionDto {
   const failed = sources.manual.runs.filter(
     (run) => needsSomebody(run) && FAILED_RUN_STATES.has(run.state),
   ).length
+  const toQueue = sources.manual.runs.filter(neverStarted).length
 
   return {
     batch_id: sources.batchId,
@@ -334,7 +341,8 @@ export function projectAttention(sources: AttentionSources): BatchAttentionDto {
         (lot) => lot.reviewed && lot.issues.length === 0 && !approved.has(lot.lot_id),
       ).length,
       failed,
-      uncertain: results.length - failed - sources.manual.runs.filter(neverStarted).length,
+      uncertain: results.length - failed - toQueue,
+      to_queue: toQueue,
       runs: sources.manual.runs.length,
     },
     items,

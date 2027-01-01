@@ -12803,6 +12803,26 @@
                   "confirmed_stock": {
                     "minimum": 0,
                     "type": "integer"
+                  },
+                  "round_need": {
+                    "anyOf": [
+                      {
+                        "const": "queue",
+                        "type": "string"
+                      },
+                      {
+                        "const": "recover",
+                        "type": "string"
+                      },
+                      {
+                        "const": "check",
+                        "type": "string"
+                      },
+                      {
+                        "const": "not_made",
+                        "type": "string"
+                      }
+                    ]
                   }
                 }
               }
@@ -22524,6 +22544,26 @@
                         }
                       ]
                     },
+                    "round_need": {
+                      "anyOf": [
+                        {
+                          "const": "queue",
+                          "type": "string"
+                        },
+                        {
+                          "const": "recover",
+                          "type": "string"
+                        },
+                        {
+                          "const": "check",
+                          "type": "string"
+                        },
+                        {
+                          "const": "not_made",
+                          "type": "string"
+                        }
+                      ]
+                    },
                     "steps": {
                       "maxItems": 3,
                       "type": "array",
@@ -23457,6 +23497,7 @@
               "ready",
               "failed",
               "uncertain",
+              "to_queue",
               "runs"
             ],
             "properties": {
@@ -23471,6 +23512,11 @@
                 "type": "integer"
               },
               "uncertain": {
+                "minimum": 0,
+                "maximum": 100000,
+                "type": "integer"
+              },
+              "to_queue": {
                 "minimum": 0,
                 "maximum": 100000,
                 "type": "integer"
@@ -24638,6 +24684,10 @@
             "type": "string"
           },
           "may_prepare_again": {
+            "const": true,
+            "type": "boolean"
+          },
+          "needs_nobody": {
             "const": true,
             "type": "boolean"
           },

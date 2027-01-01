@@ -237,7 +237,7 @@ describe('projection', () => {
       to_decide: 2,
       records: 3,
     })
-    assert.deepEqual(attention.changes, { ready: 2, failed: 1, uncertain: 1, runs: 3 })
+    assert.deepEqual(attention.changes, { ready: 2, failed: 1, uncertain: 1, to_queue: 0, runs: 3 })
     assert.strictEqual(attention.revision, '7')
   })
 
@@ -277,7 +277,7 @@ describe('projection', () => {
   })
 
   test('a round that only left changes out has nothing to recover, so it says that', () => {
-    const settled = (run: object) => ({
+    const manualOf = (run: object) => ({
       ...manual,
       runs: [
         {
@@ -298,7 +298,7 @@ describe('projection', () => {
         batchId: batch,
         processing,
         review,
-        manual: settled(run) as unknown as ManualWorkspaceDto,
+        manual: manualOf(run) as unknown as ManualWorkspaceDto,
         records,
       })
       const title = attention.items.find((item) => item.group === 'result')?.title
@@ -317,7 +317,9 @@ describe('projection', () => {
       assert.deepEqual(read(run), { title: 'Some changes weren’t made', failed: 1 })
     }
     const kept = effect({ certainty: 'none', conflict: 'record_kept_as_found' })
-    assert.deepEqual(read(kept), { title: 'You kept what InvenTree had', failed: 1 })
+    assert.deepEqual(read(kept), { title: undefined, failed: 0 })
+    const settled = effect({ rejected: true, needs_nobody: true })
+    assert.deepEqual(read(settled), { title: undefined, failed: 0 })
     for (const run of [
       effect({ recovery_action: 'resume_effect' }),
       effect({ recovery_action: 'resend_tags' }),
@@ -430,7 +432,7 @@ describe('projection', () => {
         manual: { ...manual, runs } as unknown as ManualWorkspaceDto,
         records,
       })
-      assert.deepEqual([changes.failed, changes.uncertain], [0, 0])
+      assert.deepEqual([changes.failed, changes.uncertain, changes.to_queue], [0, 0, 1])
       const listed = items.filter((item) => item.group === 'result')
       assert.deepEqual(
         listed.map(({ title, route }) => [title, route]),

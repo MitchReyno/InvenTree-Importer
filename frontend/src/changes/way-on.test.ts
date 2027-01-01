@@ -105,6 +105,17 @@ describe('the one way on for a step a round never made', () => {
     expect(wayOn({ ...note, stock_item: '7101', target_deleted: true }, [], true)).toBeNull()
   })
 
+  it('is a change to the value for one the Part has, and is nothing once nobody is needed', () => {
+    const refused = { ...madeBefore(PARAMETER_KEY), [PARAMETER_KEY]: refusal('data') }
+    const effects = catalogueRun(refused).supported_effects!
+    const value = effects.find((item) => item.operation_key === PARAMETER_KEY)!
+    const change = { ...value, kind: 'parameter_change' as const, inputs: { part: '144' } }
+    expect(wayOn(change, effects, true)).toEqual({
+      text: 'Change it on the Part in InvenTree instead.',
+    })
+    expect(wayOn({ ...change, needs_nobody: true }, effects, true)).toBeNull()
+  })
+
   it('is nothing for a step that was made, kept, or can still be sent', () => {
     expect(wayFor(PART_KEY, madeBefore(LOT))).toBeNull()
     expect(wayFor(PARAMETER_KEY, madeBefore(PARAMETER_KEY))).toBeNull()
