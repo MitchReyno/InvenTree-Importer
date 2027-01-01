@@ -5,8 +5,9 @@ import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { IntakeRequestError } from '@invimport/contracts/client'
 import { createWriteGate, type WriteGate } from '#/lifecycle/write-gate'
 import { deferred } from '#/test/deferred'
-import { mountFollowed, observedBatch } from '#/test/followed-batch'
-import { a, b, installOperatorReviewTest } from '#/test/operator-review'
+import { mountFollowed, observedBatch, observedPhoto } from '#/test/followed-batch'
+import { mediaClient } from '#/test/media-evidence'
+import { a, b, batchId, installOperatorReviewTest } from '#/test/operator-review'
 
 installOperatorReviewTest()
 
@@ -147,6 +148,30 @@ test('a merge of lots chosen in the Table says when the review can’t be read',
   await user.click(dialog.getByRole('button', { name: 'Try now' }))
   await waitFor(() => expect(dialog.getByRole('button', { name: 'Preview impact' })).toBeEnabled())
   expect(label).toHaveValue('Both')
+})
+
+test('a split opened from the Map says when the review can’t be read, and waits for it', async () => {
+  const page = mountFollowed(
+    'review/map',
+    observedBatch,
+    undefined,
+    undefined,
+    mediaClient(batchId, [observedPhoto]),
+  )
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('button', { name: 'Split Packet A' }))
+  const dialog = within(screen.getByRole('dialog'))
+  const quantity = dialog.getByLabelText('New lot 1 quantity')
+  await user.clear(quantity)
+  await user.type(quantity, '3')
+  vi.mocked(page.operator.read).mockRejectedValueOnce(new IntakeRequestError(500, 'internal_error'))
+  await page.readAgain('operator-review')
+  expect(await dialog.findByText(/review can’t be read right now/)).toBeVisible()
+  expect(dialog.getByRole('button', { name: 'Preview impact' })).toBeDisabled()
+
+  await user.click(dialog.getByRole('button', { name: 'Try now' }))
+  await waitFor(() => expect(dialog.getByRole('button', { name: 'Preview impact' })).toBeEnabled())
+  expect(quantity).toHaveValue('3')
 })
 
 test('a move that wasn’t applied stays open to say so when the page reads the newer batch', async () => {
