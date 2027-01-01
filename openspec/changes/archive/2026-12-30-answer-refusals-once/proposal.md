@@ -15,7 +15,7 @@ This is the server half of [#1214](https://github.com/MitchReyno/InvenTree-Impor
 ## Change identity and linked items
 
 - Canonical change name: `answer-refusals-once`.
-- Related changes: [`bi-056-structured-intake-logging`](../archive/2026-12-14-bi-056-structured-intake-logging/proposal.md) added `IntakeError` and the logging rule this change amends. No active change owns this area.
+- Related changes: [`bi-056-structured-intake-logging`](../2026-12-14-bi-056-structured-intake-logging/proposal.md) added `IntakeError` and the logging rule this change amends. No active change owns this area.
 
 ## Current behavior and evidence
 
@@ -23,7 +23,7 @@ Paths are under `intake-server/src/`. Read at `91a3b99c`.
 
 - **Two unrelated classes mean "refused".** `CaptureError` (`capture/model.ts`) and `ProcessingError` (`processing/model.ts`) each hold a code and a status. `CommandPayloadConflict` (`db/authority.ts`) is a third, with no status.
 - **Ten route modules decide which they know, with seven handlers.** `agents`, `capture`, `media`, `operator-review`, `processing` and `review` each write their own; `attention`, `header`, `inventory` and `records` share `readModelError` (`api/errors.ts`). Agents doesn't know `CaptureError`; Capture, Media, Operator Review and Review don't know `ProcessingError`. The other's refusal reaches the root handler (`api/server.ts`), which keeps its 4xx status but answers `invalid_request`, with no log record. The operator sees neither the reason nor a failure anyone can look up. `CommandPayloadConflict` has no status, so it answers 500 wherever a handler doesn't know it.
-- **Two match on message text**, which the [shared guidelines](../../../CODE_GUIDELINES.md#patterns-to-avoid) forbid. Capture matches `payload_conflict`. Review matches ten codes in `safeCodes` and answers them all 409.
+- **Two match on message text**, which the [shared guidelines](../../../../CODE_GUIDELINES.md#patterns-to-avoid) forbid. Capture matches `payload_conflict`. Review matches ten codes in `safeCodes` and answers them all 409.
 - **At least four of those ten are damaged or missing records, not refusals:** `retained_bytes_corrupt`, `command_authority_mismatch`, `run_authority_missing` and `original_source_authority_missing`. None reaches the log.
 - **41 more places in Review do the same** with `fail('retained_preparation_corrupt', 409)`, most of them in `review/runs.service.ts`.
 - **Processing and Capture do it too, in about 18 places,** with codes such as `retained_proposal_binding_invalid` and `processing_input_page_corrupt`. `processing/unreadable-batches.ts` already keeps a list of most of them, so that one damaged batch doesn't stop a read of them all.
@@ -37,10 +37,10 @@ In scope: the server's refusal classes, its route error handlers, the log record
 
 Out of scope:
 
-- The browser's own lists. `DEFINITE_REFUSALS` went with [#1544](https://github.com/MitchReyno/InvenTree-Importer/pull/1544), and the rest stay under [#1214](https://github.com/MitchReyno/InvenTree-Importer/issues/1214).
+- The browser's own lists. `DEFINITE_REFUSALS` went with [#1544](https://github.com/MitchReyno/InvenTree-Importer/pull/1544), and what it left is tracked by [#1729](https://github.com/MitchReyno/InvenTree-Importer/issues/1729) and [#1730](https://github.com/MitchReyno/InvenTree-Importer/issues/1730).
 - The other plain `Error('code')` values in `execution/`, about 240. No route answers them as refusals today, so they are already logged as 500s. Only the ones Review recognises are typed.
 - Repairing damaged data, or finding it before a request does.
-- The credential commands. They act in the VM before they record anything, and `credentialReceipt` gives them answers of their own.
+- The credential commands. They act in the VM before they record anything, and `credentialReceipt` gives them answers of their own. Damage they meet is logged.
 - Commands that keep no receipt: operator chat, agent settings, batch defaults, and previews of bulk edits and restructures. Damaged data there answers 500, which is safe.
 
 ## Reuse and dependency assessment

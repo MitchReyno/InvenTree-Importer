@@ -1,8 +1,10 @@
 import type { Pool } from 'pg'
+import { DecodeError } from '@invimport/contracts/json'
 import { deferred } from '@invimport/test-kit'
 import { fakePool } from '@invimport/test-kit/fake-pool'
 import { assert, describe, expect, test } from 'vitest'
 import { CommandPayloadConflict } from '#/db/authority.ts'
+import { StoredDataRefusal } from '#/errors/stored-data-fault.ts'
 import { ProcessingError } from '#/processing/model.ts'
 import { manualClock, useClock } from '#test/support/clocks.ts'
 import { beforeCredentialDeadline, credentialReceipt } from './credential-receipt.service.ts'
@@ -81,6 +83,21 @@ describe('credential-receipt.service', () => {
       await expect(credentialReceipt(pool, DEADLINE, phase, work)).rejects.toMatchObject(expected)
       assert.deepEqual(statements(), ['BEGIN'])
       assert.isOk(releases[0]!.discarded)
+    }
+  })
+
+  test('a damaged receipt keeps its fault as the cause, so the answer is logged', async (t) => {
+    const fault = new DecodeError('retained_bytes_corrupt')
+    for (const phase of ['lookup', 'local', 'acknowledged'] as const) {
+      // `idempotent` has turned a fault in a command's work into a refusal already.
+      for (const thrown of [fault, new StoredDataRefusal(fault)]) {
+        const { pool } = database(t)
+        const failed = credentialReceipt(pool, DEADLINE, phase, () => Promise.reject(thrown))
+        await expect(failed).rejects.toMatchObject({
+          statusCode: 503,
+          cause: { code: 'stored_data_damaged', cause: fault },
+        })
+      }
     }
   })
 

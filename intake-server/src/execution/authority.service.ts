@@ -48,6 +48,8 @@ import { selectFirstStockIntent, selectStockCreates } from './stock-journal.repo
 import { journalledStock, stockOf, type StockOutcome } from './stock-outcome.service.ts'
 import { selectFirstSupportedIntent } from './effects/supported-journal.repository.ts'
 import type { Reservation, RunAuthority } from './model.ts'
+import { Refusal } from '#/errors/refusal.ts'
+import { StoredDataDamaged } from '#/errors/stored-data-fault.ts'
 /** The command an approved run queues, as the worker checks it. */
 const APPLY_KIND = 'apply'
 const APPLY_QUEUE = 'bench-apply'
@@ -90,7 +92,7 @@ export async function checkDeployment(client: Pick<PoolClient, 'query'>, plan: E
     row.continuity !== plan.continuity ||
     row.capability !== plan.capability
   ) {
-    throw new Error('deployment_binding_mismatch')
+    throw new Refusal(409, 'deployment_binding_mismatch')
   }
   return row as { origin: string; epoch: string; id: string; profile: string }
 }
@@ -130,7 +132,7 @@ export async function reserveApprovedStock(
   await checkDeployment(client, plan)
   const source = await selectApprovedSource(client, plan)
   if (!source.length) {
-    throw new Error('original_source_authority_missing')
+    throw new StoredDataDamaged('original_source_authority_missing')
   }
   await insertPlanGuard(client, plan)
   const guardRows = await lockPlanGuard(client, plan)
@@ -146,14 +148,14 @@ export async function reserveApprovedStock(
     return { runId: row.run_id, commandId: row.command_id, approvalId: row.id }
   }
   if (guard.active_run) {
-    throw new Error('source_reserved')
+    throw new Refusal(409, 'source_reserved')
   }
   // Never infer a clean source merely from its current guard pointer.
   const previousRuns = await selectSourceRuns(client, plan)
   for (const previous of previousRuns) {
     const state = (await snapshot(client, previous.id)).state
     if (state === 'recovery_required' || state === 'queued') {
-      throw new Error('source_history_unsettled')
+      throw new Refusal(409, 'source_history_unsettled')
     }
   }
   // An approved contribution blocks even when its stock no longer exists, until its run is over
@@ -164,7 +166,7 @@ export async function reserveApprovedStock(
     plan.operations.map((operation) => operation.contributionKey),
   )
   if ([...lots.values()].some((chain) => chain.live)) {
-    throw new Error('original_contribution_already_approved')
+    throw new Refusal(409, 'original_contribution_already_approved')
   }
   const mediaBatchId =
     plan.version === 'bench-media-plan/1' || (isEffectsPlan(plan) && plan.mediaConfigured)
@@ -219,7 +221,7 @@ export async function loadRun(client: Pool | PoolClient, runId: string): Promise
   const result = await selectRunAuthority(client, runId)
   const row = result[0]
   if (!row) {
-    throw new Error('run_authority_missing')
+    throw new StoredDataDamaged('run_authority_missing')
   }
   const plan = decodeExecutablePlan(row.plan_bytes, row.plan_digest)
   await checkDeployment(client, plan)
@@ -289,7 +291,7 @@ export async function lockRun(client: PoolClient, runId: string): Promise<RunAut
     throw new Error('source_guard_missing')
   }
   if (guard.active_run && guard.active_run !== runId) {
-    throw new Error('source_reserved')
+    throw new Refusal(409, 'source_reserved')
   }
   await lockRunRow(client, runId)
   await loadRun(client, runId)
@@ -320,11 +322,11 @@ export async function selectRecovery(
   // Unknown sibling creates retain the SAME guard too; selecting another untouched
   // operation cannot be used to sneak additional creates past unresolved history.
   if ((await snapshot(client, runId)).state === 'recovery_required') {
-    throw new Error('create_not_recoverable')
+    throw new Refusal(409, 'create_not_recoverable')
   }
   const intents = await selectStockCreates(client, runId, operationKey)
   if (intents.some((row) => row.outcome !== 'proven_not_sent' || row.certainty !== 'none')) {
-    throw new Error('create_not_recoverable')
+    throw new Refusal(409, 'create_not_recoverable')
   }
   const recoveryId = randomUUID()
   const cancelVersion = await cancellationVersion(client, runId)

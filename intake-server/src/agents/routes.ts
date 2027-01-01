@@ -1,6 +1,5 @@
 import { requestCleanup } from './credentials/credential-cleanup.service.ts'
 import { readReadiness } from './agent-readiness.service.ts'
-import { InvalidAgentPage } from './agent-page.service.ts'
 import { readSessionFailure } from './failures/failures.service.ts'
 import { readRawOutputList, readRawOutputTurn } from './raw-output/reads.service.ts'
 import type { FastifyInstance } from 'fastify'
@@ -32,6 +31,7 @@ import {
 } from './providers/provider-status.service.ts'
 import { registerCredentialRoutes } from './credentials/credential-routes.ts'
 import type { CredentialCommandContext } from './credentials/credential-commands.service.ts'
+import { answerRefusals } from '#/api/errors.ts'
 
 /** Refusals a reload of what is saved resolves: a conflict, or a save whose outcome is unknown. */
 const RELOAD_RECOVERY = new Set([
@@ -52,18 +52,12 @@ export function registerAgents(
   credentials?: Pick<CredentialCommandContext, 'worker' | 'locks'>,
 ) {
   app.register(async (scope) => {
-    scope.setErrorHandler((error, request, reply) => {
-      if (!(error instanceof ProcessingError) && !(error instanceof InvalidAgentPage)) {
-        throw error
-      }
-      reply.code(error.statusCode).send({
-        code: error.code,
-        ...(error instanceof InvalidAgentPage ? { problems: error.problems } : {}),
-        message: 'Agent request could not be accepted.',
-        recovery: RELOAD_RECOVERY.has(error.code) ? 'refresh' : 'none',
-        correlation_id: request.id,
-      })
-    })
+    scope.setErrorHandler(
+      answerRefusals({
+        message: () => 'Agent request could not be accepted.',
+        recovery: (code) => (RELOAD_RECOVERY.has(code) ? 'refresh' : 'none'),
+      }),
+    )
     scope.get(
       '/api/v1/agent-settings',
       { schema: { response: { 200: schemas.AgentSettings } } },

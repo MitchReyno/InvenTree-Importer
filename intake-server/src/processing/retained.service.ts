@@ -8,7 +8,7 @@ import {
 } from '@invimport/contracts'
 import { deliveredSourceCheck, proposalCitations } from './provenance.ts'
 import { canonicalRecord } from '@invimport/contracts/json'
-import { fail, unseal } from './model.ts'
+import { failDamaged, unseal } from './model.ts'
 interface MessageSeal {
   attemptId: string
   jobId: string
@@ -33,7 +33,7 @@ function acceptedSessionMessage(seal: MessageSeal): SessionEnvelopeDto {
     envelope.command_id === seal.commandId &&
     envelope.input_sha256 === seal.manifestDigest.toString('hex')
   if (!parentMatches || seal.disposition !== 'accepted') {
-    fail('retained_message_binding_invalid')
+    failDamaged('retained_message_binding_invalid')
   }
   return envelope
 }
@@ -72,7 +72,7 @@ export function retainedSessionProposal(
     canonicalRecord(envelope.payload) !== canonicalRecord(proposal) ||
     (subjectId === null ? !batchLots.has(proposal.subject_id) : proposal.subject_id !== subjectId)
   ) {
-    fail('retained_proposal_binding_invalid')
+    failDamaged('retained_proposal_binding_invalid')
   }
   const delivered = deliveredSourceCheck(
     { batchId: manifest.batch_id, notes: manifest.notes, media: manifest.media },
@@ -84,7 +84,7 @@ export function retainedSessionProposal(
     source.kind === 'web_page' ? webPageUrlAccepted(source.url) : delivered(source),
   )
   if (!citationsHold) {
-    fail('retained_proposal_binding_invalid')
+    failDamaged('retained_proposal_binding_invalid')
   }
   return proposal
 }
@@ -106,7 +106,7 @@ export function retainedSessionQuestion(
       ? ask.subject_id !== null && !batchSubjects.has(ask.subject_id)
       : ask.subject_id !== subjectId)
   ) {
-    fail('retained_question_binding_invalid')
+    failDamaged('retained_question_binding_invalid')
   }
   return ask
 }

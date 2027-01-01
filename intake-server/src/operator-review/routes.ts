@@ -1,4 +1,4 @@
-import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
+import type { FastifyInstance } from 'fastify'
 import type { Pool } from 'pg'
 import {
   schemas,
@@ -9,44 +9,33 @@ import {
 } from '@invimport/contracts'
 import { pathId, commandKey } from '#/api/request.ts'
 import { bootstrap } from '#/config.ts'
-import { CommandPayloadConflict } from '#/db/authority.ts'
-import { CaptureError, fail } from '#/capture/model.ts'
+import { fail } from '#/capture/model.ts'
 import type { ManualConfig } from '#/review/authority.service.ts'
 import { operatorReviewService } from './operator-review.service.ts'
 import { deliverInstructions } from '#/agents/instructions.service.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
-import { routeIdContext, wrapForeign } from '#/errors/foreign.ts'
+import { routeIdContext } from '#/errors/foreign.ts'
 import { log } from '#/events/log.ts'
+import { answerRefusals } from '#/api/errors.ts'
 
-function safeError(error: unknown, request: FastifyRequest, reply: FastifyReply) {
-  if (error instanceof CommandPayloadConflict) {
-    return reply.code(409).send({
-      code: 'payload_conflict',
-      message: 'This request key was already used for a different command.',
-      recovery: 'none',
-      correlation_id: request.id,
-    })
-  }
-  if (!(error instanceof CaptureError)) {
-    throw wrapForeign(
-      error,
-      (cause) =>
-        new OperatorReviewFailed('operator_review_failed', {
-          cause,
-          context: routeIdContext(request),
-        }),
-    )
-  }
-  const conflict = error.code === 'revision_conflict'
-  return reply.code(error.statusCode).send({
-    code: error.code,
-    message: conflict
+const answerRefusal = answerRefusals({
+  message: (code) => {
+    if (code === 'payload_conflict') {
+      return 'This request key was already used for a different command.'
+    }
+    return code === 'revision_conflict'
       ? 'Another client saved first. Your unsaved input has not been applied.'
-      : 'This review command could not be accepted; inspect the current review state.',
-    recovery: conflict ? 'refresh' : 'review',
-    correlation_id: request.id,
-  })
-}
+      : 'This review command could not be accepted; inspect the current review state.'
+  },
+  recovery: (code) => {
+    if (code === 'payload_conflict') {
+      return 'none'
+    }
+    return code === 'revision_conflict' ? 'refresh' : 'review'
+  },
+  wrap: (cause, request) =>
+    new OperatorReviewFailed('operator_review_failed', { cause, context: routeIdContext(request) }),
+})
 
 /** An unexpected failure inside Operator Review's routes; the original error is its cause. */
 class OperatorReviewFailed extends IntakeError {
@@ -63,7 +52,7 @@ export function registerOperatorReview(app: FastifyInstance, pool: Pool, config:
         fail('setup_required', 503)
       }
     })
-    scope.setErrorHandler(safeError)
+    scope.setErrorHandler(answerRefusal)
 
     scope.get(
       '/api/v1/batches/:id/operator-review',

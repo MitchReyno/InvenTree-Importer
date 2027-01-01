@@ -228,6 +228,12 @@ test('the deep contract comparison has its own deadline and keeps the optimiser 
   assert.equal(byName.get('unit').execArgv.includes('--max-opt=1'), false)
 })
 
+test('the deep workflow compares the whole corpus, not the sample', () => {
+  const workflow = readFileSync(join(root, '.github/workflows/deep.yml'), 'utf8')
+  assert.deepEqual(workflow.match(/^ *TEST_PROFILE: .*$/gm), ['  TEST_PROFILE: deep'])
+  assert.match(workflow, /@invimport\/contracts test:deep/)
+})
+
 test('a project outside the guard may write', () => {
   const { status, report, output } = runProbe(
     'test-kit',

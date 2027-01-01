@@ -41,7 +41,7 @@ import {
 import { canonical, strictJson } from '@invimport/contracts/json'
 import { verifyBytes } from '#/db/authority.ts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
-import { fail } from '#/capture/model.ts'
+import { fail, failDamaged } from '#/capture/model.ts'
 import { selectionRevoked } from '#/execution/cancellation.service.ts'
 import { usesLocationDraft } from './model.ts'
 import { partSpecReferences } from '#/capture/part-spec.ts'
@@ -120,7 +120,7 @@ export async function retainedPreparation(
   const outcomeResult = await selectPreparationOutcome(client, row)
   const outcome = outcomeResult[0]
   if (!outcome || outcome.command_id !== row.prepare_command_id) {
-    fail('retained_preparation_corrupt', 409)
+    failDamaged('retained_preparation_corrupt')
   }
   verifyBytes(outcome.response_bytes, outcome.response_digest)
   const sealed: unknown = strictJson(outcome.response_bytes.toString('utf8'))
@@ -131,7 +131,7 @@ export async function retainedPreparation(
     canonical(response) !== outcome.response_bytes.toString('utf8') ||
     canonical(response.preparation) !== row.preview_bytes.toString('utf8')
   ) {
-    fail('retained_preparation_corrupt', 409)
+    failDamaged('retained_preparation_corrupt')
   }
   const checked = response.preparation
   if (
@@ -142,10 +142,10 @@ export async function retainedPreparation(
       canonical(checked.record_file_counts ?? null) !==
         canonical(recordFileCountsPreview(plan) ?? null))
   ) {
-    fail('retained_preparation_corrupt', 409)
+    failDamaged('retained_preparation_corrupt')
   }
   if (checked.capability !== plan.capability) {
-    fail('retained_preparation_corrupt', 409)
+    failDamaged('retained_preparation_corrupt')
   }
   if (plan.version !== 'bench-stock-plan/1') {
     const evidence = plan.evidence.map(evidencePreview)
@@ -155,7 +155,7 @@ export async function retainedPreparation(
       !checked.attachments ||
       checked.attachments.length !== plan.attachments.length
     ) {
-      fail('retained_preparation_corrupt', 409)
+      failDamaged('retained_preparation_corrupt')
     }
     const labels = await labelBatchEvidence(
       client,
@@ -177,11 +177,11 @@ export async function retainedPreparation(
         destination: attachment.destination,
       }
       if (!shown || !lot || canonical(shown) !== canonical(expected)) {
-        fail('retained_preparation_corrupt', 409)
+        failDamaged('retained_preparation_corrupt')
       }
     }
   } else if (checked.attachments || checked.evidence || checked.media_inputs_sha256) {
-    fail('retained_preparation_corrupt', 409)
+    failDamaged('retained_preparation_corrupt')
   }
   if (
     checked.id !== row.id ||
@@ -191,7 +191,7 @@ export async function retainedPreparation(
     checked.target_revision !== row.target_revision ||
     checked.effects.length !== plan.operations.length
   ) {
-    fail('retained_preparation_corrupt', 409)
+    failDamaged('retained_preparation_corrupt')
   }
   for (const effect of checked.effects) {
     const operation = plan.operations.find((value) => value.operationKey === effect.lot_id)
@@ -210,7 +210,7 @@ export async function retainedPreparation(
         undefined) !== effect.location_operation_key ||
       operation.barcode !== effect.barcode
     ) {
-      fail('retained_preparation_corrupt', 409)
+      failDamaged('retained_preparation_corrupt')
     }
   }
   const operationIds = plan.operations.map((value) => value.operationKey).sort()
@@ -218,7 +218,7 @@ export async function retainedPreparation(
     canonical([...checked.selected_lot_ids].sort()) !== canonical(operationIds) ||
     canonical(checked.effects.map((value) => value.lot_id).sort()) !== canonical(operationIds)
   ) {
-    fail('retained_preparation_corrupt', 409)
+    failDamaged('retained_preparation_corrupt')
   }
   const parsedReviews = strictJson(row.review_bytes.toString('utf8'))
   if (
@@ -228,7 +228,7 @@ export async function retainedPreparation(
     !parsedReviews.every(isReviewBinding) ||
     new Set(parsedReviews.map((value) => value.subjectId)).size !== parsedReviews.length
   ) {
-    fail('retained_preparation_corrupt', 409)
+    failDamaged('retained_preparation_corrupt')
   }
   const reviews = parsedReviews
   if (
@@ -238,11 +238,11 @@ export async function retainedPreparation(
         (transfer) => !reviews.some((review) => review.subjectId === transfer.partSubjectId),
       ))
   ) {
-    fail('retained_preparation_corrupt', 409)
+    failDamaged('retained_preparation_corrupt')
   }
   const indexedReviews = await selectPreparationReviews(client, row)
   if (indexedReviews.length !== reviews.length) {
-    fail('retained_preparation_corrupt', 409)
+    failDamaged('retained_preparation_corrupt')
   }
   // Lots whose reviewed facts inherit a new-location draft; explicit selections never do.
   const draftLocationLots = new Set<string>()
@@ -251,11 +251,11 @@ export async function retainedPreparation(
       (value) => value.subject_id === binding.subjectId && value.review_id === binding.reviewId,
     )
     if (!indexed || indexed.actor_id !== config.actorId) {
-      fail('retained_preparation_corrupt', 409)
+      failDamaged('retained_preparation_corrupt')
     }
     verifyBytes(indexed.dependency_bytes, indexed.dependency_digest)
     if (indexed.dependency_digest.toString('hex') !== binding.digest) {
-      fail('retained_preparation_corrupt', 409)
+      failDamaged('retained_preparation_corrupt')
     }
     if (usesLocationDraft(indexed.dependency_bytes)) {
       draftLocationLots.add(binding.subjectId)
@@ -277,7 +277,7 @@ export async function retainedPreparation(
         ),
     )
   ) {
-    fail('retained_preparation_corrupt', 409)
+    failDamaged('retained_preparation_corrupt')
   }
   await requirePreparationMedia(
     client,
@@ -296,7 +296,7 @@ export async function retainedPreparation(
     !command.dependency_bytes.equals(row.dependency_bytes) ||
     !command.review_bytes.equals(row.review_bytes)
   ) {
-    fail('retained_preparation_corrupt', 409)
+    failDamaged('retained_preparation_corrupt')
   }
   verifyBytes(command.dependency_bytes, command.dependency_digest)
   verifyBytes(command.review_bytes, command.review_digest)
@@ -375,7 +375,7 @@ export async function retainedPreparation(
             item.target_context_id === plan.contextId,
         )
         if (!observation?.mapping) {
-          fail('retained_preparation_corrupt', 409)
+          failDamaged('retained_preparation_corrupt')
         }
         expectedReads.set(`${reference.model}:${reference.pk}`, {
           model: reference.model,
@@ -400,7 +400,7 @@ export async function retainedPreparation(
     }
   }
   if (reads.length !== expectedReads.size) {
-    fail('retained_preparation_corrupt', 409)
+    failDamaged('retained_preparation_corrupt')
   }
   for (const receipt of reads) {
     const expected = expectedReads.get(`${receipt.model}:${receipt.pk}`)
@@ -410,7 +410,7 @@ export async function retainedPreparation(
       !receipt.receipt_bytes ||
       !receipt.receipt_digest
     ) {
-      fail('retained_preparation_corrupt', 409)
+      failDamaged('retained_preparation_corrupt')
     }
     verifyBytes(receipt.receipt_bytes, receipt.receipt_digest)
     let expectedReceipt: unknown = expected
@@ -425,12 +425,12 @@ export async function retainedPreparation(
         !('partIdentity' in value) ||
         !partIdentitySatisfies(value.partIdentity, expected.partIdentity)
       ) {
-        fail('retained_preparation_corrupt', 409)
+        failDamaged('retained_preparation_corrupt')
       }
       expectedReceipt = { ...expected, partIdentity: value.partIdentity }
     }
     if (receipt.receipt_bytes.toString('utf8') !== canonical(expectedReceipt)) {
-      fail('retained_preparation_corrupt', 409)
+      failDamaged('retained_preparation_corrupt')
     }
   }
   if (isEffectsPlan(plan)) {
@@ -453,7 +453,7 @@ export async function retainedPreparation(
       await matchValidationDigest(client, row.batch_id, row.prepare_command_id),
     )
   ) {
-    fail('retained_preparation_corrupt', 409)
+    failDamaged('retained_preparation_corrupt')
   }
   return { row, plan, preview: checked }
 }
@@ -482,7 +482,7 @@ async function revokedDispatch(
   }
   const recovery: unknown = strictJson(latest.recoveryBytes.toString('utf8'))
   if (!Array.isArray(recovery) || recovery.some((value) => typeof value !== 'string')) {
-    fail('retained_preparation_corrupt', 409)
+    failDamaged('retained_preparation_corrupt')
   }
   return selectionRevoked(client, runId, recovery as string[])
 }
@@ -516,7 +516,7 @@ export async function manualRunSnapshot(
       (value) => value.lot_id === operation.operationKey,
     )
     if (!effect) {
-      fail('retained_preparation_corrupt', 409)
+      failDamaged('retained_preparation_corrupt')
     }
     const location = placed.get(operation.operationKey)
     return {
@@ -545,7 +545,7 @@ export async function manualRunSnapshot(
       (value) => value.lot_id === attachment.stockOperationKey,
     )
     if (!effect) {
-      fail('retained_preparation_corrupt', 409)
+      failDamaged('retained_preparation_corrupt')
     }
     const stock = journal.operations.find(
       (value) => value.operationKey === attachment.stockOperationKey,

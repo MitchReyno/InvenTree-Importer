@@ -25,10 +25,8 @@ const {
   setupWriterEnvironment,
   applyRunnerConfigPath,
   startsApplyRunner,
-  developmentNeedsDocker,
   startSupervision,
   supervisedEnv,
-  recoverOnlyEnv,
 } = require('./dev/stack.cjs')
 const { readTailnetIdentity, tailscaleOption } = require('./dev/tailnet.cjs')
 const {
@@ -204,7 +202,7 @@ for (const stream of [process.stdout, process.stderr]) {
 async function main() {
   if (process.argv.includes('--help')) {
     process.stdout.write(
-      'pnpm dev — retained local app on http://127.0.0.1:4330; Ctrl-C or closing the terminal stops app processes and keeps data/PostgreSQL. --tailscale also serves it over HTTPS on your tailnet. --reap-agents (pnpm agents:reap) only checks agent slots a stopped run left held, releasing those confirmed gone. --designate (pnpm dev:designate) lets a live app write to the external InvenTree its settings name. See docs/development.md.\n',
+      'pnpm dev — retained local app on http://127.0.0.1:4330; Ctrl-C or closing the terminal stops app processes and keeps data/PostgreSQL. --tailscale also serves it over HTTPS on your tailnet. --designate (pnpm dev:designate) lets a live app write to the external InvenTree its settings name. See docs/development.md.\n',
     )
     return
   }
@@ -212,7 +210,6 @@ async function main() {
   if (major !== 24) {
     throw new Error('pinned_node_24_required')
   }
-  const reapAgents = process.argv.includes('--reap-agents')
   const settings = await developmentEnvironment(repository)
   registerEnvironmentSecrets(settings)
   // The same state directory rule as the database identity; it holds the default VM pairing.
@@ -251,15 +248,8 @@ async function main() {
   process.stdout.write(startupSummary(target.kind, resolved, { commit: live?.commit }))
   // The same PATH and HOME the service child gets. A shell DOCKER_HOST that the child never
   // receives must not make this check pass while startup then fails.
-  if (
-    developmentNeedsDocker(settings, target, {
-      reapAgents,
-      managedVm: Boolean(managedVm),
-    })
-  ) {
-    const docker = await dockerPath(baseEnv)
-    requireDockerDaemon(docker, baseEnv)
-  }
+  const docker = await dockerPath(baseEnv)
+  requireDockerDaemon(docker, baseEnv)
   if (managedVm) {
     // A missing pairing is refused before any service starts or the VM boots.
     await checkPairing(resolved.vm.pair)
@@ -419,7 +409,7 @@ async function main() {
       // Recorded now, so a run killed during the long setup below still has them reclaimed.
       await publishRunning(root, publicOrigin, children)
     }
-    // The local read key exists only once `inventree:dev up` has run.
+    // The local read key exists only once `dev:inventree up` has run.
     const readKey = target.kind === 'local-inventree' ? prepared.key : targetKey
     const env = { ...serviceEnv, INTAKE_APP_STATE: root }
     const setupEnv = {
@@ -437,7 +427,6 @@ async function main() {
         publicOrigin,
         readKey,
         designation,
-        reapAgents,
       }),
       ...(settings.INTAKE_DEV_ADMIN_URL
         ? { INTAKE_DEV_ADMIN_URL: settings.INTAKE_DEV_ADMIN_URL }
@@ -467,8 +456,7 @@ async function main() {
     const decoderRoots = [join(repository, 'media-decoder/src'), join(repository, 'contracts/src')]
     let decoderDigest = (await Promise.all(decoderRoots.map(snapshot))).join(':')
     let image = settings.INTAKE_MEDIA_DECODER_IMAGE
-    // The reap check starts no media child, so it needs no decoder image.
-    if (!image && !reapAgents) {
+    if (!image) {
       const file = join(root, `decoder-${randomUUID()}.txt`)
       await run(
         process.execPath,
@@ -479,7 +467,7 @@ async function main() {
       )
       image = (await readFile(file, 'utf8')).trim()
     }
-    if (!reapAgents && !/^sha256:[a-f0-9]{64}$/.test(image)) {
+    if (!/^sha256:[a-f0-9]{64}$/.test(image)) {
       throw new Error('immutable_decoder_required')
     }
     const apiPort = await freePort()
@@ -500,41 +488,6 @@ async function main() {
     if (!writerUrl) {
       throw new Error('agent_writer_required')
     }
-    if (reapAgents) {
-      const agentEnv = agentChildEnvironment({
-        resolved,
-        settings,
-        profile,
-        root,
-        state,
-        writerUrl,
-        publicOrigin,
-        tailnet,
-        targetEnv: apiTargetEnv(target, state, readKey, { readOnly: resolved.readOnly }),
-      })
-      const checker = launchSaved(
-        'agents',
-        process.execPath,
-        applicationArgs(SESSION_WORKER.entry),
-        {
-          cwd: intake,
-          env: recoverOnlyEnv(env, scope, agentEnv),
-        },
-        () => false,
-      )
-      children.push(checker)
-      const { code } = await checker.exited
-      if (code !== 0) {
-        process.exitCode = 1
-      }
-      process.stdout.write(
-        code === 0
-          ? 'Agent slots checked: nothing is left held.\n'
-          : 'Agent slots checked: some stay held; see the lines above.\n',
-      )
-      return
-    }
-
     let starting = false
     async function start() {
       if (closing) {
