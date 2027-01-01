@@ -14,9 +14,9 @@ const { TEST_PG } = require('./test-pg.cjs')
 const BESIDE = 'bench-intake-test-beside'
 const PROCESS_SPACE = 'b000000000001'
 /** The host's settings that choose how much a test does, so a file runs the same cases here. */
-const TEST_SETTINGS = ['CI', 'TEST_PROFILE', 'INTAKE_TEST_FAST_CLOCK_SPEED']
-/** Where a new file is copied from. One elsewhere, or a dotfile, may hold a credential. */
-const NEW_SOURCE = /^(?!.*(^|\/)\.)[a-z-]+\/(migrations|scripts|src|tests)\//
+const TEST_SETTING = /^CI$|(^|_)(CASES|FIRST|PROFILE|REPLAY|SEEDS?|STEPS|TRACE)$/
+/** The new files that are copied: code. Any other may hold a credential, so it has to be staged. */
+const NEW_CODE = /^[^.].*\.(cjs|mjs|js|ts|tsx|sql)$/
 /** `docker run` could not start the container, as when its name is in use. */
 const NOT_STARTED = 125
 /** A checkout's copy is dropped once no run has used it for this long. */
@@ -54,7 +54,7 @@ function copyName(checkout) {
 }
 
 /** The `docker run` arguments. The admin URL holds a secret, so it is passed by name alone. */
-function besideArguments(checkout, files, nodeVersion) {
+function besideArguments(checkout, files, nodeVersion, env) {
   const copy = copyName(checkout)
   return [
     'run',
@@ -73,7 +73,9 @@ function besideArguments(checkout, files, nodeVersion) {
     'COREPACK_HOME=/cache/corepack',
     '--env',
     `INTAKE_TEST_PROCESS_SPACE=${PROCESS_SPACE}`,
-    ...TEST_SETTINGS.flatMap((name) => ['--env', name]),
+    ...Object.keys(env)
+      .filter((name) => TEST_SETTING.test(name))
+      .flatMap((name) => ['--env', name]),
     '--env',
     'INTAKE_TEST_ADMIN_URL',
     '--env',
@@ -97,7 +99,7 @@ function insideUrl(adminUrl) {
 }
 
 /**
- * The checkout's tracked files as they are now, and its new source files, NUL-separated. Ignored
+ * The checkout's tracked files as they are now, and its new code files, NUL-separated. Ignored
  * files, such as a root `.env`, are left out.
  */
 function checkoutFiles(checkout) {
@@ -111,7 +113,7 @@ function checkoutFiles(checkout) {
     }
     return result.stdout.split('\0')
   }
-  const added = listed('--others', '--exclude-standard').filter((file) => NEW_SOURCE.test(file))
+  const added = listed('--others', '--exclude-standard').filter((file) => NEW_CODE.test(file))
   const present = (file) =>
     file && lstatSync(resolve(checkout, file), { throwIfNoEntry: false })?.isDirectory() === false
   return [...new Set([...listed('--cached'), ...added])].filter(present).join('\0')
@@ -123,22 +125,23 @@ const exited = (child) =>
     child.once('exit', (code) => done(code ?? 1))
   })
 
-/** The copy must stay on this machine, so Docker has to be reached through a local socket. */
+/**
+ * The copy must stay on this machine, so Docker has to be reached through a local socket. Docker
+ * names the endpoint it would use, since a context, a variable or its configuration can set it.
+ */
 function requireLocalDocker(docker, env) {
   const context = spawnSync(
     docker,
     ['context', 'inspect', '--format', '{{.Endpoints.docker.Host}}'],
     { encoding: 'utf8', env },
   )
-  const host = env.DOCKER_HOST || (context.status === 0 ? context.stdout.trim() : '')
-  if (!/^(unix|npipe):\/\//.test(host)) {
+  if (context.status !== 0 || !/^(unix|npipe):\/\//.test(context.stdout)) {
     throw new Error('beside_pg_needs_local_docker')
   }
 }
 
 /** Runs the files and returns the launcher's exit status. */
 async function runBeside(docker, files, env, checkout = resolve(__dirname, '../..')) {
-  requireLocalDocker(docker, env)
   const nodeVersion = readFileSync(resolve(checkout, '.node-version'), 'utf8').trim()
   const list = checkoutFiles(checkout)
   // Without this, macOS tar adds a `._` file beside each one that has extended attributes.
@@ -147,7 +150,7 @@ async function runBeside(docker, files, env, checkout = resolve(__dirname, '../.
     env: { ...process.env, COPYFILE_DISABLE: '1' },
     stdio: ['pipe', 'pipe', 'inherit'],
   })
-  const container = spawn(docker, besideArguments(checkout, files, nodeVersion), {
+  const container = spawn(docker, besideArguments(checkout, files, nodeVersion, env), {
     env: { ...env, INTAKE_TEST_ADMIN_URL: insideUrl(env.INTAKE_TEST_ADMIN_URL) },
     stdio: [tar.stdout, 'inherit', 'inherit'],
   })
@@ -171,4 +174,5 @@ module.exports = {
   insideUrl,
   requireLocalDocker,
   runBeside,
+  TEST_SETTING,
 }

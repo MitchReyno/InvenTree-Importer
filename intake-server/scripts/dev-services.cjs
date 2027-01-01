@@ -30,7 +30,7 @@ const {
   DOCKER_NOT_RUNNING_MESSAGE,
   DOCKER_NOT_RUNNING_STATUS,
 } = require('#/dev/docker-cli.ts')
-const { besideFiles, runBeside } = require('./beside-test-pg.cjs')
+const { besideFiles, requireLocalDocker, runBeside } = require('./beside-test-pg.cjs')
 const { ensureServerLogin, WEB_CONNECTION_LIMIT } = require('#/dev/connection-limit.ts')
 const { ensureTestPg, TEST_PG } = require('./test-pg.cjs')
 
@@ -122,6 +122,9 @@ function besideOption(argv) {
 }
 
 async function runTestFiles(files, beside, env, docker, run) {
+  if (beside) {
+    requireLocalDocker(docker, env)
+  }
   const adminUrl = await ensureTestPg(env, docker, run)
   process.stdout.write('Test PostgreSQL ready: bench-intake-test-pg; secrets retained privately.\n')
   if (beside) {
