@@ -408,7 +408,7 @@ describe('lot-claim.service', () => {
     assert.deepEqual(states(), ['queued', 'ready', 'ready'])
   })
 
-  test('a noticed lot Match has since given another outcome starts whatever failed before, once it fits', async (t) => {
+  test('a noticed lot whose Match state moved since its input was sealed starts whatever failed before, once it fits', async (t) => {
     const photos = Array.from({ length: MEDIA_INPUT_MAX_VERSIONS + 1 }, (_, index) => ({
       n: index + 1,
       lots: [FIRST.lot],

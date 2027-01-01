@@ -4,7 +4,7 @@
 
 ### Requirement: A finished lot starts again for a notice once its output is out of force
 
-A lot that a failed session had finished SHALL stay Done and keep its output. Once the newest output that session published for it is no longer in force, and it has an unread notice that would wake a session, whenever that came, the system SHALL queue the lot's stage again when Match lets it start. Its next session SHALL be given every unread notice. A notice that would wake no session yet, such as a value notice still settling, SHALL NOT queue it.
+A lot that a failed session had finished SHALL stay Done and keep its output. Once the newest output that session published for it is no longer in force, and it has an unread notice that would wake a session, the system SHALL queue the lot's stage again, unless its batch is paused, Match doesn't let it start, or a limit below applies. Its next session SHALL be given every unread notice. A notice that would wake no session yet SHALL NOT queue it.
 
 #### Scenario: A notice after the group failed
 
@@ -20,8 +20,8 @@ A lot that a failed session had finished SHALL stay Done and keep its output. On
 
 #### Scenario: A new identity after the failure
 
-- **GIVEN** a lot left Done by a session that finished it and then failed
-- **WHEN** Examine names the lot as something else
+- **GIVEN** a lot left Done by its first session, which finished it and then failed
+- **WHEN** Examine names the lot as something else, and its photos can be used
 - **THEN** Match queues its stages under the new identity as for any finished lot, once, and the session that starts reads every notice waiting for the lot.
 
 ### Requirement: A finished lot's output is in force until Processing shows it as stale
@@ -30,14 +30,14 @@ An output SHALL count as in force until it is marked stale, a note it rests on i
 
 #### Scenario: A note the output cites is replaced
 
-- **GIVEN** a finished lot whose session failed, with an unread notice beside its output in force
+- **GIVEN** a finished lot whose first session failed, with an unread notice beside its output in force
 - **WHEN** the operator replaces a photo note the output cites
 - **THEN** Processing shows the output as stale and the lot's stage is queued again
 - **AND** its next session is given the notice.
 
 #### Scenario: A notice that leaves the output in force
 
-- **GIVEN** a lot left Done by a session that finished it and then failed
+- **GIVEN** a lot left Done by its first session, which finished it and then failed
 - **WHEN** its Research is told that an amendment was dropped, which stales nothing in the output
 - **THEN** no session starts for the notice alone, and the lot stays Done with its output shown and Start fresh available
 - **AND** its next session, from Start fresh, Match or a later notice that stales the output, is given the notice.
@@ -48,21 +48,21 @@ For a notice, the system SHALL take a finished lot from its last session's attem
 
 #### Scenario: The lot can't be sealed yet
 
-- **GIVEN** a lot left Done by a session that finished it and then failed, whose Part has a selected attachment
+- **GIVEN** a lot left Done by its first session, which finished it and then failed, whose Part has a selected attachment
 - **WHEN** the operator corrects a count that its output relied on
 - **THEN** the lot stays Done with its out-of-date output, and Start fresh is refused because of the attachment
 - **AND** once the operator clears the attachment, the lot is queued again, or shows as Failed if its photos and notes no longer fit a session.
 
 #### Scenario: A photo is still being decoded
 
-- **GIVEN** a lot left Done by a session that finished it and then failed, with a photo still being decoded
+- **GIVEN** a lot left Done by its first session, which finished it and then failed, with a photo still being decoded
 - **WHEN** the operator corrects a count that its output relied on
 - **THEN** the lot's job stays Done, and Processing shows it as superseded, as it does any job whose photos can't be used, with its out-of-date output
 - **AND** once the photo is decoded, the lot is queued again.
 
 ### Requirement: Restarting a finished lot for notices is limited
 
-When the failed session had finished the lot, and the lot's group before that failed too, with no Start fresh since, a notice that would queue the lot SHALL leave it Failed instead. A session started for a notice that fails before finishing the lot SHALL still get the one retry any unfinished lot gets. A Failed lot SHALL keep its last attempt, and a session that Start fresh gives it SHALL be given the notice.
+When the failed session had finished the lot, and the lot's group before that failed too, with no Start fresh since, a notice that would queue the lot under an unchanged Match outcome SHALL leave it Failed instead. A session started for a notice that fails before finishing the lot SHALL still get the one retry any unfinished lot gets. A lot left Failed this way SHALL keep its last attempt, and a session that Start fresh gives it SHALL be given the notice.
 
 #### Scenario: The sessions keep failing
 
@@ -84,7 +84,7 @@ When a notice would queue a finished lot whose input can be sealed but is over w
 
 #### Scenario: The lot no longer fits a session
 
-- **GIVEN** a lot left Done by a session that finished it and then failed, whose notes have since grown past the size limit of one session's input
+- **GIVEN** a lot left Done by its first session, which finished it and then failed, whose notes have since grown past the size limit of one session's input
 - **WHEN** the operator corrects a count that its output relied on
 - **THEN** no session starts and the lot shows as Failed, with Start fresh once its input fits again.
 
@@ -97,7 +97,7 @@ The rules on notices to a finished lot SHALL NOT limit Match, Start or Start fre
 - **GIVEN** a finished lot with a notice waiting, whose Part has a selected attachment
 - **WHEN** the operator says that the lot is something else
 - **THEN** Match queues its stage for the new identity at once, and it waits without an attempt, with its out-of-date output still listed
-- **AND** once the operator clears the attachment, a session starts and is given the notice.
+- **AND** once the operator clears the attachment, a session starts if the input fits, and is given the notice.
 
 ### Requirement: Start fresh measures a lot as its next claim would
 
@@ -112,7 +112,7 @@ Start fresh SHALL measure a lot's input as the lot's next claim would seal it fo
 
 ### Requirement: A lot its session kept isn't started again for the same notice
 
-A lot that a live session keeps through an identity change SHALL NOT be started again for the notice of that change. If that session fails before it publishes under the new identity, the lot is unfinished and SHALL get the one retry any unfinished lot gets.
+A lot that a live session keeps through an identity change SHALL NOT be given another session for the notice of that change. If that session fails before it publishes under the new identity, the lot is unfinished. It SHALL then be queued once more, unless its group before also failed without finishing it, with no Start fresh since.
 
 #### Scenario: A live session keeps the lot through a new identity
 

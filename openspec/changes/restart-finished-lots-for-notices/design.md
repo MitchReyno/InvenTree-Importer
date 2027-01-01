@@ -6,7 +6,7 @@ The session worker's claim pass (`claimLotGroups`, `lot-claim.service.ts`) first
 
 ## Goals and constraints
 
-- A finished lot whose output is no longer in force must not be left with an unread notice and no session, whenever the notice comes.
+- A finished lot whose output is no longer in force must not be left with an unread notice and no session, whenever the notice comes, unless it shows as Failed or can't start yet.
 - Output still in force must stay visible.
 - One rule for every kind of notice, since a fix for each would miss the next kind.
 - A lot whose sessions keep failing must stop, and the operator must see it.
@@ -15,7 +15,7 @@ The session worker's claim pass (`claimLotGroups`, `lot-claim.service.ts`) first
 
 ### DA-1. The claim pass looks for the lots, whenever the notice came
 
-After settling failed groups, each pass finds the lots that are `ready`, were `finished` by a failed attempt that is still their current one, whose newest output from that attempt, if any, is no longer in force, and have an unread item that would wake a session (`selectNoticedFinishedLots`). It queues each again as recovery queues unfinished lots, keeping the mode and step instructions. The next pass sees what this one missed, so a notice before, during or after the failure, or during recovery, needs no case of its own. In force means that Processing shows the output as current. `readsStaleSql` gives in SQL what `proposalCurrentnessFacts` gives that read, and Match's check of stale amendments uses the same SQL. A stale row alone isn't enough: a replaced note writes none.
+After settling failed groups, each pass finds the lots that are `ready`, were `finished` by a failed attempt that is still their current one, whose newest output from that attempt, if any, is no longer in force, and have an unread item that would wake a session (`selectNoticedFinishedLots`). Within DA-2, DA-4 and DA-5 it queues each again as recovery queues unfinished lots, keeping the mode and step instructions. The next pass sees what this one missed, so a notice before, during or after the failure, or during recovery, needs no case of its own. In force means that Processing shows the output as current. `readsStaleSql` gives in SQL what `proposalCurrentnessFacts` gives that read, and Match's check of stale amendments uses the same SQL. A stale row alone isn't enough: a replaced note writes none.
 
 Only the newest output the session published for the lot is asked about, by the query `finishedIn` uses (`newestStageOutputSql`). An older one was replaced, so it can't keep the lot Done. Settling a failed group asks the same question.
 
@@ -23,13 +23,13 @@ Each lot is read again under the batch's Capture lock, which every notice shares
 
 **Rejected:** deciding in `settleFailedGroup`. It would miss every later notice, which the issue is mainly about. **Rejected:** requeueing where a notice is sent. Every sender, now and later, would have to do it.
 
-A lot queued again loses nothing it showed. Processing shows each lot's newest outputs whichever session published them (`show-outputs-that-still-count`), so an amendment that still stands stays current, and the stale output stays listed until a newer one replaces it. This also holds when the wait ends before a claim.
+A lot queued again keeps showing the outputs that count. An older output that the failed session had replaced is listed only while that attempt is current. Processing shows each lot's newest outputs whichever session published them (`show-outputs-that-still-count`), so an amendment that still stands stays current, and the stale output stays listed until a newer one replaces it. This also holds when the wait ends before a claim.
 
 **Rejected for now:** starting the lot for notices that leave the output in force. It would repeat work that stands. Nothing shows that such a notice waits ([#1638](https://github.com/MitchReyno/InvenTree-Importer/issues/1638)).
 
 ### DA-2. The limit is the one unfinished lots have
 
-If the lot's group before this one failed too, with no Start fresh since, the notice leaves the lot Failed (`previousGroupFailed`). Here a failed group counts even if it had finished the lot. For unfinished work the rule is unchanged, so a lot started again for a notice still gets its one retry: at most three sessions run in a row without the operator.
+If the lot's group before this one failed too, with no Start fresh since and the Match outcome unchanged, the notice leaves the lot Failed (`previousGroupFailed`). Here a failed group counts even if it had finished the lot. For unfinished work the rule is unchanged, so a lot started again for a notice still gets its one retry: at most three sessions run in a row for one Match outcome without the operator, apart from the case in #1637 below.
 
 At the limit the job goes from `ready` to `failed` and keeps its attempt. Processing and Needs you then show it as failed. A notice that comes later waits with the others.
 
@@ -75,11 +75,11 @@ A lot that fits alone may still not fit in a group. The claim then seals it alon
 
 Nothing new is stored in the database. The existing state is read and changed as follows.
 
-| Field                                     | Meaning                                               | Set by                                                         | Cleared by                                                            | Read by                                               | Invariant                                                                                                                                              |
-| ----------------------------------------- | ----------------------------------------------------- | -------------------------------------------------------------- | --------------------------------------------------------------------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `processing_job.state` of a finished lot  | `ready` is Done; `failed` waits for the operator      | `settleFailedGroup` (`ready`); `restartFinishedLot` (`failed`) | `restartFinishedLot`, Match or Start fresh, which queue the lot again | The pass, Match, Processing and Needs you             | After a pass, a lot is not `ready` with a failed session, no output in force and an unread notice that would wake one, unless DA-4 or DA-5 has it wait |
-| `processing_attempt_lot.state` `finished` | The lot's part in that group ended with its work done | `settleFailedGroup`; Match when it skips the stage             | Never                                                                 | The pass, `previousGroupFailed`, `replaceableSession` | Final once set                                                                                                                                         |
-| `processing_lot_restart`                  | The operator started the lot fresh                    | Start fresh                                                    | Never                                                                 | `previousGroupFailed`                                 | Failures before it don't count towards the limit                                                                                                       |
+| Field                                     | Meaning                                               | Set by                                                         | Cleared by                                                        | Read by                                               | Invariant                                                                                                                                              |
+| ----------------------------------------- | ----------------------------------------------------- | -------------------------------------------------------------- | ----------------------------------------------------------------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `processing_job.state` of a finished lot  | `ready` is Done; `failed` waits for the operator      | `settleFailedGroup` (`ready`); `restartFinishedLot` (`failed`) | `restartFinishedLot`, Match, Start or Start fresh, which queue it | The pass, Match, Processing and Needs you             | After a pass, a lot is not `ready` with a failed session, no output in force and an unread notice that would wake one, unless DA-4 or DA-5 has it wait |
+| `processing_attempt_lot.state` `finished` | The lot's part in that group ended with its work done | `settleFailedGroup`; Match when it skips the stage             | Never                                                             | The pass, `previousGroupFailed`, `replaceableSession` | Final once set                                                                                                                                         |
+| `processing_lot_restart`                  | The operator started the lot fresh                    | Start fresh                                                    | Never                                                             | `previousGroupFailed`                                 | Failures before it don't count towards the limit                                                                                                       |
 
 - **Concurrency:** the batch's Capture lock orders the pass against Start, cancel, regroup and Match. If Match queued the lot first, the read under the lock finds nothing.
 - **Slot:** a queued lot waits until its failed worker's slot is released, as `selectClaimableJobs` already requires.
@@ -103,7 +103,7 @@ None needed. The first pass starts lots that are already waiting this way.
 - A lot over the media limit is Failed, but reads as superseded until its media fits ([#1639](https://github.com/MitchReyno/InvenTree-Importer/issues/1639)).
 - A finished lot whose Part has a selected attachment keeps its out-of-date output, and its notice waits, until the attachment is cleared, whether the lot stays Done or Match has queued it. This is chosen (DA-5).
 - A lot already Failed when a new outcome came while its media couldn't be used still gets no new session from Match, and nor does a Done lot without a notice. Start fresh and Start queue them ([#1652](https://github.com/MitchReyno/InvenTree-Importer/issues/1652)).
-- A lot that fits when it is queued and grows too large before its claim fails with no reason shown, as any queued lot does ([#1644](https://github.com/MitchReyno/InvenTree-Importer/issues/1644)). Start queues it again. So does an unfinished lot that is requeued after a failure.
-- A session that acted on a notice and failed before acknowledging it leaves the notice unread, so the lot is started once more. That repeats work and loses none.
+- A lot that fits when it is queued and grows too large before its claim fails with no reason shown, as any queued lot does, an unfinished one requeued after a failure included ([#1644](https://github.com/MitchReyno/InvenTree-Importer/issues/1644)). Start queues it again.
+- A session that acted on a notice and failed before acknowledging it leaves the notice unread. If its output isn't in force and DA-2 allows it, the lot is started once more, which repeats work and loses none. If it published an output that stands, the notice waits beside it.
 - Match can start such a lot once more past the limit when a search settles, with the decision unchanged, before the next pass ([#1637](https://github.com/MitchReyno/InvenTree-Importer/issues/1637)).
 - Two failures count as in a row even when Match queued the lot for a new identity between them. The lot is then Failed one session early, and Start fresh starts it.

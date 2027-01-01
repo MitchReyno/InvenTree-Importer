@@ -213,3 +213,5 @@
 - Also what others do: Start fresh (DA-3, DA-6), the kept lot (Match) and the state table, which lists each of them.
 
 A PostgreSQL case covers the combination the round named.
+
+**Round 23 (Codex), on `d354242e7`:** asked for every remaining mismatch of that class at once, it found three, and two low points, all Introduced and fixed. Each text stated an outcome and left out a condition that the code checks. Every requirement, scenario, decision and risk was then reread against the code's conditions: a paused batch, Match's gate, sealing, size, the failure limit, Start fresh since, an unchanged outcome, and the output in force. That added the missing conditions to the first, the limit and the kept-lot requirements, DA-1, DA-2, the goals, two risks and the state table. Scenarios now say that the failed session was the lot's first.
