@@ -13,7 +13,7 @@ import type { ProcessingConfig } from './processing/attempts/attempts.service.ts
 import { targetReads } from './target-reads.ts'
 import { registerWeb } from './web-routes.ts'
 import { webAccess } from './processing/sessions/session-policy.ts'
-import { database } from './db/database.ts'
+import { database, HTTP_CONNECTIONS } from './db/database.ts'
 import type { Pool } from 'pg'
 import { readMediaStoreIdentity } from './media/blobs/store-identity.service.ts'
 import { clock } from './time/clock.ts'
@@ -96,11 +96,11 @@ function startupFailureCode(error: unknown) {
 
 /** The database connections the web process holds, and the credential commands two of them carry. */
 function webDatabase(url: string, processing: ProcessingConfig) {
-  // Six of the API's eight connections (`WEB_CONNECTION_LIMIT`): two for HTTP, one for live
+  // All of the API's connections (`WEB_CONNECTION_LIMIT`) but two: those for HTTP, one for live
   // projections and one for status fences, so neither a stalled projection nor a fence waits
   // behind the other's work; then one for credential command replies and one holding their
   // in-flight locks. The Match sweep's pool holds the other two.
-  const db = database(url, 2)
+  const db = database(url, HTTP_CONNECTIONS)
   const projection = database(url, 1, LIVE_PROJECTION_APPLICATION)
   const health = database(url, 1)
   const commandReply = database(url, 1)

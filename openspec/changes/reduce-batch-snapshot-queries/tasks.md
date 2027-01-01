@@ -93,7 +93,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Outcome: a snapshot takes two round trips, plus those for active groups when a group has a location.
 
-- Scope and approach: `pg` 8.23.1 in `intake-server` and `e2e`; `pipeline: true` in `database()`; `Promise.all` in `snapshot()`; `cancelRunningStatement` without the deprecated property.
+- Scope and approach: `pg` 8.23.1 in `intake-server` and `e2e`; `pipeline: true` in `database()`; `allAnswered` in `snapshot()`; `cancelRunningStatement` without the deprecated property.
 
 - Prerequisites: PR-B merged.
 
@@ -131,9 +131,9 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: D4.
 
-- [ ] 4.1 Measure waiting and use time at two connections.
+- [x] 4.1 Measure waiting and use time at two connections.
 
-- [ ] 4.2 Raise the limit, or record why not.
+- [x] 4.2 Raise the limit, or record why not.
 
 ## 5. Cheaper test database clones
 
