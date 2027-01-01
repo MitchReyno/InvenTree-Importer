@@ -42,7 +42,11 @@ Code and tests clean. Two sentences corrected, in these notes and in design D8.
 - The tests that replay recordings through the mock are `mock-inventree*.integration.test.ts`. The `*-recordings.test.ts` files test the recordings, so they keep the version in their names.
 - Script-driven: every specifier was resolved from the file's old path and written from its new one. Comments and the guide were matched by file name.
 
-Pre-review impact check: no old name is left outside archived changes and this one. Order: on import the modules only read recordings, and none depends on another having loaded first. State: none.
+Pre-review impact check: no old name is left outside archived changes and this one. Order: every file's imports are in the order they were, so the modules load as before, and none imports another in a cycle. State: none.
+
+## PR-B review round 1 (same reviewer, at `ad744764`)
+
+Code, paths, config and the guide clean. One sentence above and two in the PR body were wrong, and are corrected.
 
 ## Open items
 
