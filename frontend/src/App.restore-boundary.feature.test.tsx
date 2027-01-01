@@ -351,6 +351,7 @@ test('a hard reload shows nothing restored until bootstrap, then the open tab fe
     // The synthetic profile with its channel secret set (`configuredRunnerStatus` in
     // `processing/read.service.ts`).
     runner_status: 'fixture_only',
+    archived: false,
     cursor: restored.cursor,
     jobs: [
       {
