@@ -299,6 +299,7 @@ export function ReviewMap({
                                   regionOf(other.id),
                               )}
                               disabled={disabled || !shown}
+                              describedBy={shown?.describedBy}
                               placeOf={placeOf}
                               isSameItem={(other) =>
                                 isSameItem(batch.evidence_observations, region.id, other)
@@ -560,6 +561,7 @@ function SameItem({
   region,
   others,
   disabled,
+  describedBy,
   placeOf,
   isSameItem,
   mark,
@@ -567,6 +569,8 @@ function SameItem({
   region: { id: string; name: string; sameItemAs?: string }
   others: { id: string; name: string; file: string }[]
   disabled: boolean
+  /** The text naming what the region is the same item as, for the control that ends it. */
+  describedBy: string | undefined
   placeOf: (observationId: string) => string
   isSameItem: (other: string) => boolean
   mark: (sameAs: string | null) => Promise<unknown>
@@ -582,6 +586,7 @@ function SameItem({
           variant="ghost"
           disabled={disabled}
           aria-label={`${region.name} is not the same item`}
+          aria-describedby={describedBy}
           onClick={() => void mark(null)}
         >
           Not the same item
