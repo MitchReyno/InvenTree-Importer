@@ -1,9 +1,5 @@
-import type {
-  MatchBindingDto,
-  MatchIdentityDto,
-  MatchOutcomeDto,
-  MatchPartCandidateDto,
-} from '@invimport/contracts'
+import type { MatchBindingDto, MatchOutcomeDto, MatchPartCandidateDto } from '@invimport/contracts'
+import type { MatchRequest } from '#/processing/match/state.service.ts'
 import { canonicalRecord } from '@invimport/contracts/json'
 import { examineIdentity } from '@invimport/contracts/testing'
 import type { Route } from '@invimport/test-kit/fake-pool'
@@ -157,6 +153,15 @@ export function fakeLotClaim({
       ...routes,
       // `selectSearchedAmendments`: Research never amended these lots
       { match: 'SELECT m.lot_id, merged.id FROM public.processing_match m', reply: () => [] },
+      // `searchedForExamine`
+      {
+        match: 'SELECT 1 FROM public.processing_match_search',
+        reply: ([lot_id]) =>
+          work.find('processing_match_search', { lot_id }).filter(({ request_bytes }) => {
+            const { identity } = JSON.parse(String(request_bytes)) as MatchRequest
+            return identity.kind === 'examine'
+          }),
+      },
       // `selectLeadJobOfBatch`
       {
         match: "SELECT id FROM public.processing_job WHERE batch_id=$1 AND stage='examine' LIMIT 1",
@@ -288,15 +293,17 @@ export function fakeLotClaim({
       },
       // `selectRequestOf`, `selectRequestBytes` and `selectSearchResult`
       {
-        match: "::jsonb->'identity')-'notes'=$2::jsonb",
+        match: "(request.value->'identity')-'notes'-'amendments'=$2::jsonb",
         reply: ([lot_id, identity]) =>
           work
             .find('processing_match_search', { lot_id })
             .filter(({ request_bytes }) => {
-              const { notes: _notes, ...searched } = (
-                JSON.parse(String(request_bytes)) as { identity: MatchIdentityDto }
-              ).identity
-              return canonicalRecord(searched) === canonicalRecord(JSON.parse(String(identity)))
+              const request = JSON.parse(String(request_bytes)) as MatchRequest
+              const { notes: _notes, amendments, ...searched } = request.identity
+              return (
+                (!amendments || request.operator_keys !== undefined) &&
+                canonicalRecord(searched) === canonicalRecord(JSON.parse(String(identity)))
+              )
             })
             .slice(-1),
       },

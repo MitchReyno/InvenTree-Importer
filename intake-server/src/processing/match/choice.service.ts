@@ -95,6 +95,7 @@ export async function recordOperatorChoice(
     identity: MatchIdentityDto
     keys: readonly MatchKeyDto[]
     coreKeys: readonly MatchKeyDto[]
+    operatorKeys?: readonly MatchKeyDto[]
   },
 ) {
   const requested = await requestSearch(client, {
@@ -103,6 +104,7 @@ export async function recordOperatorChoice(
     identity: input.identity,
     keys: input.keys,
     coreKeys: input.coreKeys,
+    operatorKeys: input.operatorKeys,
     reason: 'operator_choice',
     chosenPartPk: input.partPk,
   })
