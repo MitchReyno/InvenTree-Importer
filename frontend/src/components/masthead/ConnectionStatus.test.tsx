@@ -13,6 +13,7 @@ const target: Props['target'] = {
   observed_at: '2026-11-06T09:00:00.000Z',
   failure_code: null,
   navigation_url: 'https://inventory.example.test/',
+  kind: 'configured',
   label: 'Bench target',
 }
 

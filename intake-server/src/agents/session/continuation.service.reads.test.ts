@@ -1,7 +1,11 @@
 import { testId } from '@invimport/contracts/testing'
 import { fakePool } from '@invimport/test-kit/fake-pool'
 import { assert, describe, test } from 'vitest'
-import { readContinuations, viewKey } from '#/agents/session/continuation.service.ts'
+import {
+  continuationOf,
+  readContinuations,
+  viewKey,
+} from '#/agents/session/continuation.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 
 describe('readContinuations', () => {
@@ -94,5 +98,20 @@ describe('readContinuations', () => {
     const { pool, queries } = fakePool([])
     assert.strictEqual((await readContinuations(await pool.connect(), config, [])).size, 0)
     assert.isEmpty(queries)
+  })
+})
+
+describe('continuationOf', () => {
+  const view = { attemptId: testId('a', 1), jobId: testId('2', 1) }
+
+  test('a view’s continuation is found, and one nobody read is an error, not left out', () => {
+    const read = new Map([[viewKey(view), { action: 'message' as const, needs: [] }]])
+
+    assert.deepEqual(continuationOf(read, view), { action: 'message', needs: [] })
+    // The same attempt seen from another job is another view.
+    assert.throws(
+      () => continuationOf(read, { ...view, jobId: testId('2', 2) }),
+      'session_continuation_missing',
+    )
   })
 })

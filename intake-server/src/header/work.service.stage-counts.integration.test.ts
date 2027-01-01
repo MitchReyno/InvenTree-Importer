@@ -153,7 +153,7 @@ describe('stage counts in the header and attention reads', () => {
   }
 
   function counted(result: HeaderRead, batchId: string) {
-    return result.batch_steps?.find((entry) => entry.batch_id === batchId)
+    return result.batch_steps.find((entry) => entry.batch_id === batchId)
   }
 
   function attention(fixture: Fixture) {
@@ -299,7 +299,7 @@ describe('stage counts in the header and attention reads', () => {
       const seven = await headerWork(fixture.api.pool, headerConfig(fixture), open.batch.id)
       validate('HeaderWork', seven)
       // Five batches fill the step counts, yet every paused batch is listed for Resume.
-      assert.strictEqual(seven.batch_steps?.length, 5)
+      assert.strictEqual(seven.batch_steps.length, 5)
       assert.strictEqual(counted(seven, empty.batch.id), undefined)
       assert.strictEqual(seven.paused_batches.length, 7)
       assert.strictEqual(seven.paused_truncated, false)

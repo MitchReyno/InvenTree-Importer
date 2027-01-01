@@ -3,7 +3,7 @@
 ## Plan context
 
 - Change name: `restart-finished-lots-for-notices`.
-- Related changes: [`show-outputs-that-still-count`](../show-outputs-that-still-count/) merges first, as a restarted lot relies on it to keep showing its outputs.
+- Related changes: [`show-outputs-that-still-count`](../2027-01-01-show-outputs-that-still-count/) merges first, as a restarted lot relies on it to keep showing its outputs.
 - Artifacts: [proposal](proposal.md), [design](design.md) and the delta specs under `specs/`.
 - Reuse decision: the claim sweep, the failed group's requeue, `wakingInboxItem` and Start fresh.
 
@@ -73,11 +73,11 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Verification: `pnpm openspec:overlap --change restart-finished-lots-for-notices`, strict validation and no unchecked box.
 
-- [ ] 2.1 Reconcile `tasks.md` so every box outside this task is checked.
+- [x] 2.1 Reconcile `tasks.md` so every box outside this task is checked.
 
-- [ ] 2.2 Run `pnpm openspec:overlap --change restart-finished-lots-for-notices`, then sync the delta specs into the main specs.
+- [x] 2.2 Run `pnpm openspec:overlap --change restart-finished-lots-for-notices`, then sync the delta specs into the main specs.
 
-- [ ] 2.3 Record final open items in `notes.md`, archive the change and repair active links to its new path.
+- [x] 2.3 Record final open items in `notes.md`, archive the change and repair active links to its new path.
 
 After PR-Z merges into `main`, follow `openspec/schemas/bench-intake/guides/archive.md#post-merge-checkout-cleanup`.
 

@@ -21,14 +21,12 @@ import { wakePendingSessions } from '#/agents/session/session-execution.service.
 import { submitSessionInbox } from '#/agents/tools/inbox.service.ts'
 import { ResearchReapPendingError } from '#/agents/reap-pending.ts'
 import {
-  READ_LEVEL_HEADER,
   type SessionFailureDto,
   type SessionHistoryDto,
   type AgentSessionListDto,
 } from '@invimport/contracts'
 import { codexRequestRefused } from '#/agents/session/codex-items.ts'
 import { captureLogs } from '#test/support/logs.ts'
-import { clientLevel } from '#test/support/client-level.ts'
 
 useSystemClock()
 
@@ -270,13 +268,6 @@ describe('session-failures', () => {
         server: null,
         tool: null,
       })
-      const older = await fixture.http(path, undefined, undefined, {
-        ...clientLevel,
-        [READ_LEVEL_HEADER]: '4',
-      })
-      const { refused_tool: _added, ...rest } = current
-      assert.strictEqual(older.status, 200)
-      assert.deepEqual(older.value, rest)
     } finally {
       await fixture.dispose()
     }

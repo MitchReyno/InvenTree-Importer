@@ -130,6 +130,7 @@ test('a failed session whose lots wait for another claim opens its page, having 
         stage: 'images',
         revision: '3',
         state: 'unclaimed',
+        can_cancel: true,
         proposals: [],
         questions: [],
       },

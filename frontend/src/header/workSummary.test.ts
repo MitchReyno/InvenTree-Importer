@@ -61,6 +61,7 @@ function read(overrides: Partial<HeaderWorkDto> = {}): HeaderWorkDto {
     active_sessions: [],
     work_truncated: false,
     sessions_truncated: false,
+    batch_steps: [],
     paused_batches: [],
     paused_truncated: false,
     ...overrides,

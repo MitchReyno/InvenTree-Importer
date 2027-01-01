@@ -1048,6 +1048,75 @@ BI-042 and BI-043 are archived, so the specs they held are free for this change 
 
 - **Round 5** (`143229df0`): nothing blocking. One more count in the same file could include a file the runner sends after a round settles. It now counts only the chosen attachment.
 
+## PR-O derivation (task 14.1)
+
+BI-032, BI-040 and BI-077 are archived, so nothing else holds the requirements this change touches. It writes four deltas: the two the design gave it, and the two read-level rows it had left to PR-Z.
+
+- **Goes.** `api/read-level.ts` with its 29 levels, `READ_LEVEL` and its header, every browser fallback for a field an older server left out, the `inventory` model selection with its saved values, and the synthetic lead's older checkpoint shapes.
+
+- **The rule for each optional field (D9).** It becomes required when the server sends it in every read and its absence could only mean an older server or a lower read level.
+
+  - **Required now.**
+    - Agents: a catalogue's `read_underway`, and a session list's `paused_batch_ids`.
+    - Sessions: `continuation` on a listed session, a group's lot and a history attempt, and `stream_cursor` on a history and on batch activity.
+    - History entries: an observation's `authorship`, a proposal's `cited_observations`, and a revision's `revision_source` and `change_kinds`.
+    - Header and inbox: `batch_steps` with its `match_work`, and `possible_duplicates`.
+    - Runs: `approved_at`, `capability`, and an operation's `part_label` and `location_label`.
+    - Processing and files: a job's `can_cancel`, and deleted evidence's `removed_versions`.
+  - **Optional still, as absence says something.** A Processing job's `continuation` (the job has no session), the attention read's `match_work`, the connection's write fields (the app isn't set up yet) and every flag sent only when true.
+  - **Optional still, as the plan decides.** `supported_effects`, `part_outputs`, `part_attachments` and a preview's `attachments`, `evidence` and `media_inputs_sha256`. No read level withheld them.
+  - **Optional still, as no server sends them yet.** The fields BI-028 added ahead of use, such as a batch's `paused` and a decision's `settings_revision`. Their comments said an older server left them out, and now say they aren't sent yet.
+
+- **Issues.** An interrupted job's card no longer advises a new attempt when it has no continuation, which fixes [#544](https://github.com/MitchReyno/InvenTree-Importer/issues/544). [#1336](https://github.com/MitchReyno/InvenTree-Importer/issues/1336) asked for some fields to get a read level. There are none now, and D9 accepts that an older tab must reload, so it closes as not planned.
+
+- **Open tabs.** The settings write loses a field, so the client write level moves to 20. A tab open from before refuses reads that hold fields it doesn't know until it reloads (D9).
+
+- **Wipe.** None. Migration `0131` removes only the `inventory` key from the saved step models.
+
+- **Fixtures.** Shared builders fill what the server always sends. A session's continuation comes from `CONTINUATION_VECTORS`, which the server's own rule checks. That showed two fixtures pairing a running attempt with a queued session, which are corrected, and one real pair with no vector, which is added.
+
+### Before round 1
+
+- **Producers.** Read the server code behind each field made required. Each is set on every path its read returns, so no reply can fail the browser's check.
+
+- **Siblings.** Searched the repository for the header, the constant, the deleted files, each fallback and "older server". Searched the main specs for the behaviour too, which found the two extra deltas. No open task in another plan tells someone to add a read level.
+
+- **Migration.** Ran it on a row with an Inventory model beside another step's, which keeps its revision and its other columns. With the statement taken out, the test fails.
+
+- **Tried to break it.** A Processing job with no session, a history's older page, a batch with no agents, a cancelled session that still holds its slot, and the feature tests that run on a `legacy` server. Those pass unchanged, though one of their files now gives the activity read its `stream_cursor`.
+
+- **Accepted.** A tab rolled back to a server older than these fields refuses the reads that lack them (D9).
+
+- **Round 1** (Opus 5.6, `21919edf7`): no fault in the product code. Two red checks and five smaller points, all fixed.
+  - An archived note still held a `TODO` for #544, which the closing check refuses. `main` also had a link to a plan that has since been archived.
+  - **Two more fields are required:** a failure summary's `failed_at` and the connection target's `kind`. The server always sends both. My search had gone by the read levels, and no level ever held these two.
+  - **A second trim of the same kind is gone:** the connection reads left `root_responded` out unless the request sent `x-intake-health-format: 2`, for older clients. The field stays optional, as there is none before the first probe.
+  - Comments, a test name and two guides that still spoke of older reads, and three deleted-file fixtures with no version.
+
+### Before round 2
+
+- **Siblings.** Searched all code and guides for any other request header or comment that serves an older client, browser, tab or build. What is left is the write level, the history header and the raw-output limit, which bounds stored rows.
+
+- **`failed_at` and `kind`.** Followed each to its one producer and each of its branches, including a target that isn't configured or hasn't been probed.
+
+- **Round 2** (`ca1e7c828`): nothing blocking. Nine fixtures that a cast or an untyped mock hid now carry the required fields. A comment gave the wrong reason for the connection's write fields being absent: a running app always sends them, as `none` when nothing can be written. They are absent only from the answer of an app that isn't set up (`header/routes.ts`), so they stay optional.
+
+### Before round 3
+
+- Read every place that builds a connection answer, and checked each corrected fixture against the contract. Only a comment, notes and fixtures change.
+
+- **Round 3** (`57c5ca0b9`): one blocking, which CI on `ca1e7c828` found too. A hand-written run in `stage-effects-plan.test.ts` had no `approved_at` or `capability`, and a wider run of the contract tests found two more such fixtures. One fixture also gave the wrong `can_cancel` for three states. All fixed.
+
+- **Round 4** (`fc2a36e79`): one blocking, the same kind again, in `sessions.notices.contract.test.ts`. Three rounds had each found a hand-written reply that a search missed, so the full contracts and frontend suites now run in CI on the draft, by starting `ci.yml` on the branch, before another round.
+
+- **Full CI on the draft** (`55f3da387`): every suite passed but one, so no incomplete reply is left. The stale-lots sequence test failed on a random seed. The same replay fails on `main`, so it is pre-existing, and is filed as [#1801](https://github.com/MitchReyno/InvenTree-Importer/issues/1801).
+
+### Before round 5
+
+- Merged `main` and searched the result for read levels: none. The tests where both sides changed the same file pass.
+
+- **Round 5** (`a14f59049`): nothing blocking. Task 14.4 said the three `legacy`-mode files were unchanged. Their `legacy` tests are, but another test in `App.restore-boundary.feature.test.tsx` lost its health-format branch and gained `stream_cursor`, so the task now says tests.
+
 ## Open items
 
 - [#1756](https://github.com/MitchReyno/InvenTree-Importer/issues/1756) (Pre-existing): only tests run effects plan `/4` now, so each executor change still keeps two versions right.

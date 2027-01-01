@@ -27,7 +27,7 @@ const show = (authorship: Observation['authorship'], confidence?: ConfidenceDto)
         visible_count: 2,
         status: 'active',
         lot_id: null,
-        ...(authorship ? { authorship } : {}),
+        authorship,
       }}
     />,
   )
