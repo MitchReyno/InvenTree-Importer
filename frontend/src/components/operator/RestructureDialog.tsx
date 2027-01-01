@@ -255,8 +255,12 @@ export function RestructureDialog({
   }
 
   return (
-    <Dialog title={TITLES[kind]} onClose={onClose} closeDisabled={locked || isDirty}>
-      <ReviewUnread failure={reviewUnread} />
+    <Dialog
+      title={TITLES[kind]}
+      onClose={onClose}
+      closeDisabled={locked || isDirty}
+      notice={reviewUnread && <ReviewUnread failure={reviewUnread} />}
+    >
       <Paragraph>
         {kind === 'split' &&
           `Split ${lotLabels(batch, lotIds)[0]} into separate physical lots. The original is retired and kept as history.`}

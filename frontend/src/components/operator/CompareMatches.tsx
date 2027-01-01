@@ -129,8 +129,8 @@ export function CompareMatches({
       title={`Compare matches · ${part.label}`}
       onClose={onClose}
       closeDisabled={pending !== null || saving}
+      notice={reviewUnread && <ReviewUnread failure={reviewUnread} />}
     >
-      <ReviewUnread failure={reviewUnread} />
       <Paragraph>≠ marks a candidate another Part proposal in this batch already uses.</Paragraph>
       <DebugDetails label="Match candidates">
         <p>Candidates are existing Parts read from the fixed target.</p>
