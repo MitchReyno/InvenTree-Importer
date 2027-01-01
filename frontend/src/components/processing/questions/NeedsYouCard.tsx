@@ -2,8 +2,9 @@ import type { BatchAttentionDto } from '@invimport/contracts'
 import styled from 'styled-components'
 import { batchHref } from '#/navigation/batch-route'
 import type { ProcessingSource } from '#/processing/source'
+import { worstStanding, type Standing } from '#/queries/standing'
 import { space } from '#/theme/generated/tokens'
-import { NeedsYou } from '#/components/ui'
+import { NeedsYou, StandingNote } from '#/components/ui'
 import { NeedsYouList } from '#/components/batches/NeedsYouList'
 import { Muted, STEP_LABEL } from '#/components/processing/ProcessingParts'
 
@@ -15,35 +16,49 @@ import { Muted, STEP_LABEL } from '#/components/processing/ProcessingParts'
 export function NeedsYouCard({
   batchId,
   attention,
-  unavailable,
+  standing,
   source,
+  sourceStanding,
 }: {
   batchId: string
   attention?: BatchAttentionDto
-  unavailable: boolean
+  /** How the attention read stands, whether or not its counts are shown. */
+  standing: Standing
   source: ProcessingSource
+  /** How the Processing read behind `source` stands. */
+  sourceStanding: Standing
 }) {
   if (attention) {
+    if (attention.items.length === 0 && standing !== 'current') {
+      return <StandingNote standing={standing} />
+    }
     return (
-      <Inset>
-        <NeedsYouList attention={attention} />
-      </Inset>
+      <>
+        <StandingNote standing={standing} />
+        <Inset>
+          <NeedsYouList attention={attention} />
+        </Inset>
+      </>
     )
   }
+  const unavailable = standing === 'unavailable'
   const partial = unavailable && (
     <Muted role="status">
       Needs you is unavailable, so Review and Changes items are not listed.
       {source.questions.length > 0 && ' Agent questions are shown.'}
     </Muted>
   )
+  // Without the counts' read the list is still to be completed, even when its questions are current.
+  const listed = unavailable ? sourceStanding : worstStanding([sourceStanding, 'updating'])
   if (source.questions.length === 0) {
-    return partial || <Muted>Updating…</Muted>
+    return partial || <StandingNote standing={listed} />
   }
 
   // The Processing read's own agent questions, oldest first.
   return (
     <>
       {partial}
+      <StandingNote standing={listed} />
       <NeedsYou
         items={source.questions.map((question) => ({
           id: question.id,

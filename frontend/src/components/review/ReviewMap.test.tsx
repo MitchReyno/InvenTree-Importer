@@ -47,7 +47,7 @@ function map(overrides: Partial<Parameters<typeof ReviewMap>[0]> = {}) {
     loading: false,
     ...overrides,
   }
-  render(<ReviewMap {...props} />)
+  render(<ReviewMap standing="current" {...props} />)
   return props
 }
 
@@ -56,6 +56,7 @@ describe('ReviewMap', () => {
     const user = userEvent.setup()
     const { container } = render(
       <ReviewMap
+        standing="current"
         batch={batch}
         evidence={evidence}
         retiredLotIds={new Set()}
@@ -116,6 +117,7 @@ describe('ReviewMap', () => {
     } as unknown as CaptureSnapshotDto
     render(
       <ReviewMap
+        standing="current"
         batch={observed}
         evidence={
           evidence.map((item) =>
@@ -139,6 +141,7 @@ describe('ReviewMap', () => {
     const user = userEvent.setup()
     const { container } = render(
       <ReviewMap
+        standing="current"
         batch={batch}
         evidence={evidence}
         retiredLotIds={new Set()}
@@ -315,7 +318,7 @@ describe('ReviewMap', () => {
       approvedLotIds: new Set<string>(),
       loading: false,
     }
-    const view = render(<ReviewMap {...props} />)
+    const view = render(<ReviewMap standing="current" {...props} />)
 
     const stray = () => screen.getByRole('listitem', { name: /Stray photo/ })
 
@@ -323,7 +326,7 @@ describe('ReviewMap', () => {
     await user.click(within(stray()).getByRole('button', { name: 'Link' }))
 
     const linked = [...evidence.slice(0, 3), file('f4', 'Stray photo', ['c'])]
-    view.rerender(<ReviewMap {...props} evidence={linked as never} />)
+    view.rerender(<ReviewMap standing="current" {...props} evidence={linked as never} />)
 
     expect(pickerText('Link Stray photo to a lot', stray())).toBe('Link to a lot…')
     expect(within(stray()).getByRole('button', { name: 'Link' })).toBeDisabled()
@@ -416,6 +419,7 @@ it('redraws the connectors when a column changes size and the canvas does not', 
   try {
     const { container } = render(
       <ReviewMap
+        standing="current"
         batch={batch}
         evidence={evidence}
         disabled={false}
@@ -463,13 +467,13 @@ it('measuring the same layout again adds no render', () => {
   }
   const view = render(
     <Profiler id="map" onRender={commits}>
-      <ReviewMap {...props} retiredLotIds={new Set()} />
+      <ReviewMap standing="current" {...props} retiredLotIds={new Set()} />
     </Profiler>,
   )
   const settled = commits.mock.calls.length
   view.rerender(
     <Profiler id="map" onRender={commits}>
-      <ReviewMap {...props} retiredLotIds={new Set()} />
+      <ReviewMap standing="current" {...props} retiredLotIds={new Set()} />
     </Profiler>,
   )
   expect(commits.mock.calls.length - settled).toBe(1)

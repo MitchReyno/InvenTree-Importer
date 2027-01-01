@@ -14,7 +14,7 @@ import { useBatchRecords } from '#/records/useBatchRecords'
 import { useFieldQuestions } from '#/processing/useFieldQuestions'
 import { readAfterHint } from '#/queries/useReadAfterHint'
 import { isLaterRead } from '#/capture/later-read'
-import { batchStanding, useReadFailed } from '#/queries/standing'
+import { batchStanding, useReadFailed, type Standing } from '#/queries/standing'
 import { useCachedData } from '#/queries/useCachedData'
 import { useFreshRead } from '#/queries/useFreshRead'
 import { freshReads, readReplacingCancels } from '#/queries/fresh-reads'
@@ -168,8 +168,8 @@ interface Props {
   focusLotId?: string | null
   /** The batch attention read the header counts from, for the Overview's Needs you. */
   attention?: BatchAttentionDto
-  /** The attention read failed or paused; Needs you says so rather than waiting. */
-  attentionUnavailable?: boolean
+  /** How the attention read stands; Needs you says so once it fails, rather than waiting. */
+  attentionStanding?: Standing
   navigate: (view: ProcessingView, questionId?: string) => void
   onDirtyChange: (dirty: boolean) => void
   onSaved: () => Promise<void>
@@ -209,7 +209,7 @@ export function ProcessingWorkspace({
   questionId: routeQuestionId,
   focusLotId = null,
   attention,
-  attentionUnavailable = false,
+  attentionStanding = 'updating',
   navigate,
   onDirtyChange,
   onSaved,
@@ -1587,7 +1587,7 @@ export function ProcessingWorkspace({
                     activity={activity}
                     queue={queue}
                     attention={attention}
-                    attentionUnavailable={attentionUnavailable}
+                    attentionStanding={attentionStanding}
                     lots={lotRows}
                     startedAt={started}
                     lotsFormed={lotsFormed(shownBatch.lots)}

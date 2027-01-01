@@ -4,7 +4,7 @@ import styled from 'styled-components'
 import { sessionPageHref, batchHref } from '#/navigation/batch-route'
 import type { ProcessingSource, SourceSession, StepProgress } from '#/processing/source'
 import type { LotSteps } from '#/processing/lot-steps'
-import type { Standing } from '#/queries/standing'
+import { worstStanding, type Standing } from '#/queries/standing'
 import { color, space, type, typeVar } from '#/theme/generated/tokens'
 import {
   AiMark,
@@ -42,8 +42,8 @@ type Props = {
   queue?: ReactNode
   /** The batch attention read the header counts from; absent while it loads or has failed. */
   attention?: BatchAttentionDto
-  /** The attention read failed or paused, so Needs you cannot list everything. */
-  attentionUnavailable?: boolean
+  /** How the attention read stands; once it fails, Needs you cannot list everything. */
+  attentionStanding?: Standing
   /** Each live lot's Research and Images state. */
   lots: LotSteps[]
   /** When this batch's first agent session started. */
@@ -107,7 +107,7 @@ export function ProcessingOverview({
   activity,
   queue,
   attention,
-  attentionUnavailable = false,
+  attentionStanding = 'updating',
   lots,
   matchQuestions,
   startedAt,
@@ -135,7 +135,12 @@ export function ProcessingOverview({
         <Card aria-label="Progress">
           <TitleRow>
             <CardTitle>{headline(working, standing)}</CardTitle>
-            <StandingNote standing={standing} />
+            {/* Match's questions come from the attention read. */}
+            <StandingNote
+              standing={
+                matchQuestions > 0 ? worstStanding([standing, attentionStanding]) : standing
+              }
+            />
             <HelpButton
               label="About Processing"
               explanation="Agents work on the server. Closing this browser does not cancel saved work."
@@ -184,8 +189,9 @@ export function ProcessingOverview({
           <NeedsYouCard
             batchId={batchId}
             attention={attention}
-            unavailable={attentionUnavailable}
+            standing={attentionStanding}
             source={source}
+            sourceStanding={standing}
           />
         </Card>
 

@@ -17,7 +17,6 @@ import {
 } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { serverQueryKey } from '#/queries/scope'
-import { useCachedData } from '#/queries/useCachedData'
 import { freshReads, readReplacingCancels } from '#/queries/fresh-reads'
 import { useFreshRead, useRecoveryInterval } from '#/queries/useFreshRead'
 import type { DirtyReport, UnsavedChange } from '#/navigation/unsaved-changes'
@@ -36,7 +35,6 @@ import type {
   FieldAnswerDto,
   CaptureSnapshotDto,
   CaptureObservationDto,
-  MediaSnapshotDto,
 } from '@invimport/contracts'
 import { withKeptReads } from '#/capture/kept-reads'
 import type { Client } from '#/capture/client'
@@ -45,6 +43,7 @@ import { useApplicationAvailable } from '#/capture/useApplicationAvailable'
 import { askedFor } from '#/capture/asked-for'
 import { captureCommandRefusal } from '#/capture/command-refusal'
 import { isLaterRead } from '#/capture/later-read'
+import { batchStanding, worstStanding } from '#/queries/standing'
 import { CaptureWorkspace } from '#/components/capture/CaptureWorkspace'
 import styled from 'styled-components'
 import { typeVar } from '#/theme/generated/tokens'
@@ -68,7 +67,6 @@ import {
   useServerScope,
   useRetainedPollInterval,
   useReportRefreshing,
-  useUpdateHealth,
   useWriteGate,
   BatchCommandsProvider,
   ReloadContext,
@@ -194,7 +192,6 @@ export function Batch({
   )
 
   const pollInterval = useRetainedPollInterval()
-  const updateHealth = useUpdateHealth()
   const scope = useServerScope()
   const queryClient = useQueryClient()
   const gate = useWriteGate()
@@ -793,46 +790,54 @@ export function Batch({
     [batch, retired],
   )
 
-  const attentionQuery = useBatchAttention(attention, id, batch?.revision)
+  const readUnavailable =
+    captureQuery.isError ||
+    captureQuery.fetchStatus === 'paused' ||
+    registry.unavailableSinceRead(queryKey)
+  // A draft holds `batch` at an older read, so the header counts the newest one's lots.
+  const newest =
+    batch && captureQuery.data && isLaterRead(captureQuery.data, batch) ? captureQuery.data : batch
+  const gone = useMemo(
+    () =>
+      new Set([
+        ...retired,
+        ...(newest?.lots ?? []).flatMap((lot) => (lot.retired ? [lot.id] : [])),
+      ]),
+    [retired, newest],
+  )
+
+  const attentionFresh = useBatchAttention(attention, id, batch?.revision)
   // A refresh that failed keeps the old data; it is withheld, so nothing old reads as current.
-  const attentionUnavailable = attentionQuery.isError || attentionQuery.fetchStatus === 'paused'
-  const attentionCurrent = attentionUnavailable ? undefined : attentionQuery.data
-  // The Overview lists items as current, so it takes only a read of this batch at the revision on
-  // screen: never the previous revision's carried over, nor a newer one read under this key.
-  const attentionForRevision =
-    !attentionQuery.isPlaceholderData &&
-    attentionCurrent?.batch_id === id &&
-    attentionCurrent.revision === batch?.revision
-      ? attentionCurrent
+  const attentionUnavailable = attentionFresh.standing === 'unavailable'
+  const attentionShown =
+    !attentionUnavailable && attentionFresh.data?.batch_id === id ? attentionFresh.data : undefined
+  // An older revision's items can hold a question answered since, so the Overview lists none.
+  const attentionListed =
+    attentionShown &&
+    newest &&
+    !attentionFresh.query.isPlaceholderData &&
+    BigInt(attentionShown.revision) >= BigInt(newest.revision)
+      ? attentionShown
       : undefined
-  // Capture, the Map, Lots and Images own the media read and its polling on untruncated channels.
-  // On a truncated channel an older batch receives no live hints, so keep this shared observer
-  // active at the retained interval whenever a media client is present so the Map badge stays fresh
-  // across tabs such as Records that do not mount their own media reader.
-  const mediaKey = serverQueryKey(scope, 'media', id)
-  const pollMedia = updateHealth.truncated && media !== undefined
-  useFreshRead({
-    queryKey: mediaKey,
+  // The Map tab counts unused files from any Review view. Live hints refresh this read there.
+  const mediaFresh = useFreshRead({
+    queryKey: serverQueryKey(scope, 'media', id),
     queryFn: () => media!.snapshot(id),
-    enabled: pollMedia,
-    refetchInterval: pollMedia ? pollInterval : false,
+    enabled: media !== undefined && reviewing,
+    refetchInterval: pollInterval,
   })
-  const mediaCurrent = useCachedData<MediaSnapshotDto>(mediaKey)
+  const mediaShown = mediaFresh.standing === 'unavailable' ? undefined : mediaFresh.data
   const lineageReview = currentOperatorReview ?? acceptedOperatorReview
   const predecessors = useMemo(() => predecessorLotIds(lineageReview), [lineageReview])
   const rounds = useMemo(() => lastRounds(lineageReview), [lineageReview])
   // While lineage is unknown, inherited files would read as unused, as the Map also holds.
   const unusedFiles = useMemo(
     () =>
-      batch && mediaCurrent && !(operatorUnavailable && retired.size > 0)
-        ? unusedEvidenceCount(batch, mediaCurrent.evidence, retired, predecessors)
+      reviewing && newest && mediaShown && !(operatorUnavailable && gone.size > 0)
+        ? unusedEvidenceCount(newest, mediaShown.evidence, gone, predecessors)
         : undefined,
-    [batch, mediaCurrent, retired, predecessors, operatorUnavailable],
+    [reviewing, newest, mediaShown, gone, predecessors, operatorUnavailable],
   )
-  const readUnavailable =
-    captureQuery.isError ||
-    captureQuery.fetchStatus === 'paused' ||
-    registry.unavailableSinceRead(queryKey)
   const applicationAvailable = useApplicationAvailable(captureQuery.dataUpdatedAt, readUnavailable)
   // Values are shown but can't be read now: only a network read started since clears this.
   const savedValuesUnavailable = accepted !== null && registry.unavailableSinceRead(queryKey)
@@ -881,8 +886,8 @@ export function Batch({
           }
           sessionId={parsed.kind === 'route' ? sessionFromQuery(parsed.query) : null}
           focusLotId={parsed.kind === 'route' ? lotFromQuery(parsed.query) : null}
-          attention={attentionForRevision}
-          attentionUnavailable={attentionUnavailable}
+          attention={attentionListed}
+          attentionStanding={attentionFresh.standing}
           drawerRestore={drawerRestore}
           answerOutcomes={answerOutcomes}
           savedStatus={savedStatus}
@@ -1011,18 +1016,39 @@ export function Batch({
   const headerBatch =
     batch ?? (content && !visibleError && shownBeforeRead ? shownBeforeRead : null)
   const restoredHeader = !batch && headerBatch !== null
+  const activeLots = restoredHeader
+    ? headerBatch.lots.filter((lot) => !lot.retired)
+    : (newest?.lots.filter((lot) => !gone.has(lot.id)) ?? [])
+  // Everything the header counts, by the reads it is shown from.
+  const headerStanding =
+    newest && !restoredHeader
+      ? worstStanding([
+          batchStanding([
+            { revision: newest.revision, standing: readUnavailable ? 'unavailable' : 'current' },
+            ...(attentionShown
+              ? [{ revision: attentionShown.revision, standing: attentionFresh.standing }]
+              : []),
+          ]),
+          // A missing count reads as none, so a read still to come is said too. The header names a
+          // failed attention read itself.
+          attention && !attentionShown && !attentionUnavailable ? 'updating' : 'current',
+          reviewing && media ? mediaFresh.standing : 'current',
+        ])
+      : 'updating'
 
   return (
     <>
       {headerBatch && batchRoute && (
         <BatchHeader
-          batch={headerBatch}
+          batch={(!restoredHeader && newest) || headerBatch}
           route={batchRoute}
-          attention={restoredHeader ? undefined : attentionCurrent}
+          attention={restoredHeader ? undefined : attentionShown}
           attentionUnavailable={restoredHeader ? false : attentionUnavailable}
           unusedFiles={restoredHeader ? undefined : unusedFiles}
-          activeLotCount={headerBatch.lots.length - retired.size}
+          standing={headerStanding}
+          activeLotCount={activeLots.length}
           busy={restoredHeader || readOrCommandBusy || readUnavailable || draftDirty}
+          archived={headerBatch.archived}
           onArchive={() => void edit({ kind: 'batch', archived: !headerBatch.archived })}
         />
       )}

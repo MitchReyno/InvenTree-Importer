@@ -381,6 +381,7 @@ export function ReviewMapStage({
         <ReviewMap
           batch={batch}
           evidence={query.data?.evidence}
+          standing={fresh.standing}
           removed={query.data?.removed}
           loading={fresh.phase === 'empty'}
           approvedLotIds={approvedLotIds}

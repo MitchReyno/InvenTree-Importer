@@ -1,8 +1,9 @@
-import { act, screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
 import {
   validate,
+  type BatchAttentionDto,
   type CaptureSnapshotDto,
   type MediaSnapshotDto,
   type OperatorReviewDto,
@@ -10,6 +11,8 @@ import {
 import { IntakeRequestError } from '@invimport/contracts/client'
 import type { Client } from '#/capture/client'
 import type { MediaClient } from '#/media/types'
+import { createServerQueryClient } from '#/queries/client'
+import { serverQueryKey } from '#/queries/scope'
 import { deferred } from '#/test/deferred'
 import {
   b,
@@ -23,7 +26,7 @@ import {
 } from '#/test/operator-review'
 import { mountFollowed, splitBatch } from '#/test/followed-batch'
 import { photoEvidence } from '#/test/media-evidence'
-import { render } from '#/test/render'
+import { fixtureScope, render } from '#/test/render'
 import { Batch } from './Batch'
 
 installOperatorReviewTest()
@@ -86,7 +89,8 @@ test('unsaved instructions hold the batch, which says to save or discard, and fo
   expect(field).toHaveValue('Keep packets apart.')
   expect(field).toBeEnabled()
   expect(screen.getByRole('button', { name: 'Save instructions' })).toBeEnabled()
-  expect((await lots(3)).length).toBeGreaterThan(0)
+  // The header counts the newest read's lots, whatever the draft holds.
+  expect((await lots(4)).length).toBeGreaterThan(0)
 
   await user.click(screen.getByRole('button', { name: 'Discard changes' }))
   expect((await lots(4)).length).toBeGreaterThan(0)
@@ -133,7 +137,7 @@ test('a newer batch waits for a save with no answer, which is sent again as it w
   await user.click(await screen.findByRole('button', { name: 'Archive batch' }))
 
   await page.agentAddsLot()
-  expect((await lots(3)).length).toBeGreaterThan(0)
+  expect((await lots(4)).length).toBeGreaterThan(0)
   await act(async () => reply.reject(new Error('offline')))
   expect(await screen.findByText(/Save not confirmed/)).toBeVisible()
 
@@ -214,6 +218,76 @@ test('Capture gives no count for a photo of a split lot until the review says wh
 
   await act(async () => review.resolve(splitInTwo))
   expect((await screen.findAllByText(/\b2 lots\b/)).length).toBeGreaterThan(0)
+})
+
+const countsAt = (revision: string): BatchAttentionDto => {
+  const step = {
+    questions: 0,
+    failed: 0,
+    jobs: 0,
+    ready: 0,
+    running: 0,
+    waiting: 0,
+    queued: 0,
+    ready_lots: 0,
+  }
+  const counts: BatchAttentionDto = {
+    batch_id: batchId,
+    revision,
+    processing: {
+      questions: 0,
+      failed: 0,
+      running: 0,
+      lots: 3,
+      paused: false,
+      steps: { examine: step, research: step, images: step },
+    },
+    review: { to_check: 3, changed_after_review: 0, needs_answer: 0, to_decide: 0, records: 3 },
+    changes: { ready: 0, failed: 0, uncertain: 0, to_queue: 0, runs: 0 },
+    items: [],
+    items_truncated: false,
+  }
+  validate('BatchAttention', counts)
+  return counts
+}
+
+test('the Review header reads unused files itself, and says when they or the counts can’t be read', async () => {
+  const files: MediaSnapshotDto = {
+    batch_id: batchId,
+    revision: splitBatch.revision,
+    groups: [],
+    evidence: [photoEvidence(1, 'Spare photo')],
+    attachments: [],
+    derivations: [],
+  }
+  validate('MediaSnapshot', files)
+  const media = { snapshot: vi.fn(async () => files) }
+  const attention = { read: vi.fn(async () => countsAt(splitBatch.revision)) }
+  const cache = createServerQueryClient()
+  history.replaceState(null, '', `#${batchId}/review/records`)
+  render(
+    <Batch
+      id={batchId}
+      route={`${batchId}/review/records`}
+      client={{ read: vi.fn(async () => splitBatch) } as unknown as Client}
+      manual={manualClient()}
+      onDirtyChange={vi.fn()}
+    />,
+    {
+      cache,
+      clients: { media: media as unknown as MediaClient, operator: operatorClient(), attention },
+    },
+  )
+  const header = within(await screen.findByRole('banner'))
+  expect(await header.findByRole('link', { name: 'Map, 1 unused file' })).toBeVisible()
+  expect(await header.findByText('Nothing needs you')).toBeVisible()
+  await waitFor(() => expect(header.queryByText('Updating…')).toBeNull())
+
+  media.snapshot.mockRejectedValue(new Error('offline'))
+  await act(() => cache.invalidateQueries({ queryKey: serverQueryKey(fixtureScope, 'media') }))
+  expect(await header.findByText('Status unavailable', {}, { timeout: 5000 })).toBeVisible()
+  expect(header.queryByRole('link', { name: 'Map, 1 unused file' })).toBeNull()
+  expect(header.queryByText('Nothing needs you')).toBeNull()
 })
 
 test('a read that recovers after a move to Processing leaves its drawer open', async () => {
