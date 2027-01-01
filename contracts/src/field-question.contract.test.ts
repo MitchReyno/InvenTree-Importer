@@ -347,6 +347,34 @@ describe('fieldQuestions', () => {
       assert.match(mpn.read_as![0], /^manufacturer N+…$/)
     })
 
+    test('is named however many were read, on either question', () => {
+      const name = (index: number) => `${index} ${long}`
+      const given = {
+        candidates: Array.from({ length: 8 }, (_, index) => candidate(name(index), 'LM317T')),
+        maker: {
+          name: name(8),
+          method: 'text' as const,
+          confidence: 'low' as const,
+          sources: [photo],
+        },
+      }
+      const numbers = (texts: string[]) => texts.map((text) => text.match(/\d(?= N)/)?.[0]).sort()
+      const all = Array.from({ length: 9 }, (_, index) => String(index))
+
+      const { maker } = shown(PROVISIONAL, { identity: examineIdentity({ ...given, questions }) })
+      assert.deepEqual(numbers(maker.read_as!), all)
+
+      const { mpn } = shown(PROVISIONAL, {
+        identity: examineIdentity({
+          ...given,
+          maker: { ...given.maker, confidence: 'high' },
+          questions: { mpn: questions.mpn },
+        }),
+      })
+      assert.include(mpn.read_as!, 'LM317T')
+      assert.deepEqual(numbers(mpn.read_as!.filter((text) => text !== 'LM317T')), all)
+    })
+
     test('is offered at the limit, and however it is written when it names a catalogue company', () => {
       const split = 'Lite\u0007On'
       for (const [name, makers] of [

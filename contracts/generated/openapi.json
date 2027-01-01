@@ -40696,7 +40696,7 @@
           },
           "read_as": {
             "minItems": 1,
-            "maxItems": 8,
+            "maxItems": 11,
             "type": "array",
             "items": {
               "minLength": 1,
