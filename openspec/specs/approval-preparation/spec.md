@@ -1112,7 +1112,7 @@ Preparation SHALL block with `order_supplier_missing` when the batch asks for an
 
 ### Requirement: The supplier part on a line
 
-A line SHALL use the supplier part chosen for the lot, else the one with the lot's number, among those the lot's Part has with the order's supplier and the one this plan makes for it. A lot with no number SHALL use the only one there. Otherwise, or when a planned one shared by several lots has another number than the lot, preparation SHALL block with `order_supplier_part_unclear`, and Records SHALL offer the choice.
+A line SHALL use the supplier part chosen for the lot, else the one with the lot's number, among those the lot's Part has with the order's supplier and the one this plan makes for it. A chosen one that is no longer there SHALL be asked about again, whatever the number matches. A lot with no number SHALL use the only one there. Otherwise, or when a planned one shared by several lots has another number than the lot, preparation SHALL block with `order_supplier_part_unclear`, and Records SHALL offer the choice.
 
 #### Scenario: Several supplier parts
 

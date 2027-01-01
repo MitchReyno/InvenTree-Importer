@@ -119,7 +119,8 @@ Recorded on 2026-12-29 from the local InvenTree 1.7.8, on records made for it an
 
 ## Open items
 
-- **Introduced:** #1895, Batch settings doesn't say that a read-only app can't make an order that is already on. Left because preparation stops and says so, and it takes a change of the app's setup. #1666 introduced it.
+- **Introduced:** #1895, Batch settings doesn't say that a read-only app can't make an order that is already on. Left because such an app can't add anything, so preparation stops for every batch, and it takes a change of the app's setup. #1666 introduced it.
+- **Pre-existing:** #1896, the `order_unavailable` message can no longer be shown to anyone. #1854 removed the case it was for.
 
 \#1378 and #1603, listed here earlier, are fixed.
 
@@ -489,3 +490,9 @@ My own pass read each page against the server's rules for the same setting, look
 - **Smaller:** the order lines' own group, which supplier part comes first, several numbers on a Part with none, and two accepted decisions missing from the list above.
 - **Left:** the formatting hook re-aligned tables in two older archived plans. The meaning is the same, and the hook would do it again.
 - **Own pass.** Read `orderRecovery`, `chooseSupplierPart`, `stockSteps` and the panel against each new sentence. That found one more gap: the recovery list also left out settling a receive as not received. A script compared every added and modified delta with its main spec, and all are equal.
+
+**PR-Z, review round 2 (`77b927c8d`, Claude Opus 5.6).** One blocking finding, introduced by the fixes of round 1, and three smaller ones.
+
+- **Preparation never stops with `order_unavailable`.** The reviewer had proposed that sentence and I kept it without tracing its callers. An app with no writer stops earlier, with `unsupported_capability`, for any batch. Corrected in the spec, the guide, the list above and #1895. Earlier rounds in these notes describe the message as it was before #1854. The unused message is #1896.
+- **Smaller:** a chosen supplier part that is gone is asked about again, and By type names the order lines.
+- **Own pass.** Followed every caller that passes `deployed`, and searched source, docs and specs for the code.

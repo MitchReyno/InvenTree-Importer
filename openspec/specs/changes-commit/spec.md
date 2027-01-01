@@ -30,7 +30,7 @@ Changes › Ready to add SHALL list reviewed lots, each with a tick (the shown p
 
 ### Requirement: By type view
 
-“What will change” SHALL offer a By type view of the preparation, grouped as stock items, Parts, categories, companies, manufacturer parts, supplier parts, parameters, images and attachments, purchase order, and changes to existing records, each with counts and a New, Update or Exists state per row.
+“What will change” SHALL offer a By type view of the preparation, grouped as stock items, Parts, categories, companies, manufacturer parts, supplier parts, parameters, images and attachments, purchase order, order lines, and changes to existing records, each with counts and a New, Update or Exists state per row.
 
 #### Scenario: Counts match the preparation
 
