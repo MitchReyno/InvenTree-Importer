@@ -440,7 +440,7 @@ Each value lists at most eight sources and says how many it left out. A file tha
 
 ### D8. No import archive
 
-**Status.** Decided by the maintainer on 2026-12-27: the app doesn't build the CLI's zip of an import's evidence in this change. It is planned with purchase orders ([BI-005](../../bi-005-purchase-order-support/)). This is a known departure from parity with the CLI.
+**Status.** Decided by the maintainer on 2026-12-27: the app doesn't build the CLI's zip of an import's evidence in this change. It is planned with purchase orders ([BI-005](../2027-01-02-bi-005-purchase-order-support/)). This is a known departure from parity with the CLI.
 
 **Why:**
 

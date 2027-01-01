@@ -115,11 +115,17 @@ Recorded on 2026-12-29 from the local InvenTree 1.7.8, on records made for it an
 
 - **A lot in a round isn't asked about,** since its line is already planned or made.
 
-- **Older effects versions, 2027-01-02.** [BI-011](../archive/2027-01-02-bi-011-remove-unused-legacy-code/), as it was archived, took the removed effects versions and the media plan out of three requirements here: "Target effect capability gating", "Target semantic read allowlist" and "Apply unknown outcomes block further creates". The purchase order wording is unchanged.
+- **Older effects versions, 2027-01-02.** [BI-011](../2027-01-02-bi-011-remove-unused-legacy-code/), as it was archived, took the removed effects versions and the media plan out of three requirements here: "Target effect capability gating", "Target semantic read allowlist" and "Apply unknown outcomes block further creates". The purchase order wording is unchanged.
 
 ## Open items
 
 None. #1378 and #1603, listed here earlier, are fixed.
+
+Limits that stay, each by decision and none a defect:
+
+- An order made outside the app can't be added to. Owner: [receive-against-existing-orders](../../receive-against-existing-orders/README.md).
+- Extra costs aren't on the order (design, risks).
+- An order line's price, more than one currency and packs haven't been tried on a real InvenTree. The [execution architecture](../../../../intake-server/src/execution/ARCHITECTURE.md) lists them as not qualified.
 
 ## Review rounds
 
@@ -466,3 +472,7 @@ My own pass read each page against the server's rules for the same setting, look
 - **The rest of the code follows `main`.** The sentence for an app that can't make orders keeps this PR's words.
 - **The qualification's result still stands for `/5`,** whose plan bytes #1854 left unchanged and pinned. It names the commit it ran on.
 - **Own pass.** Searched source, tests and docs for both switches, the old table names and plan `/4`. Two tests still expected orders off, one of them functional, and were corrected. A read-only app still gets no offer, and preparation refuses a kept setting there.
+
+**PR-H, review round 6 (`463874e9a`, Claude Opus 5.6).** Clean. Three wording nits are fixed in PR-Z: a seeding sentence in the development guide, introduced by PR-H, and the design's `CAPABILITY_GATES` and a test comment, both pre-existing. #1721 merged as `972512e74`. Its Test speed check named two files it doesn't touch, tracked by #1879 and #1888, both pre-existing.
+
+**PR-Z, before syncing.** Compared each modified requirement with the main spec. Three changes that archived first had already rebased these deltas, and only this change's additions differ. The settings delta didn't say what an app that can't make orders shows, so that is added from the delivered behaviour.

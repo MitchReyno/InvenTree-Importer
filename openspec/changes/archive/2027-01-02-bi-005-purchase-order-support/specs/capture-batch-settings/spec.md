@@ -4,7 +4,7 @@
 
 ### Requirement: Purchase order settings
 
-Batch settings SHALL offer **Create a purchase order** directly below the supplier, off in a new batch. On, it SHALL show the order number, purchase date and order notes, and two choices: **Receiving** (receive the lots, or only link their stock) and **Lots without a supplier part number** (link without a line, ask for a number, or use a placeholder). A new choice SHALL start as receive and link without a line. Turning it off SHALL keep every value.
+Batch settings SHALL offer **Create a purchase order** directly below the supplier, off in a new batch. On, it SHALL show the order number, purchase date and order notes, and two choices: **Receiving** (receive the lots, or only link their stock) and **Lots without a supplier part number** (link without a line, ask for a number, or use a placeholder). A new choice SHALL start as receive and link without a line. Turning it off SHALL keep every value. An app that can't make orders SHALL show the values kept with the batch, disabled, and say that it isn't set up to make them. An order that is already on SHALL still be possible to turn off there.
 
 #### Scenario: Turn it on
 
@@ -23,6 +23,12 @@ Batch settings SHALL offer **Create a purchase order** directly below the suppli
 - **GIVEN** an order set to link only, with a number and notes
 - **WHEN** the operator turns the setting off and on again before any round
 - **THEN** the same number, notes and choices show
+
+#### Scenario: App that can't make orders
+
+- **GIVEN** an app that only reads InvenTree
+- **WHEN** the panel shows a batch with no order on
+- **THEN** the setting can't be turned on, and the panel says that the app isn't set up to make purchase orders
 
 ### Requirement: Order number and date choices
 

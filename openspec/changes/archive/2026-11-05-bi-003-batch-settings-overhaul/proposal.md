@@ -6,7 +6,7 @@ Batch settings exposes internal selection modes, record-ID reads and explicit sa
 
 ## Change identity and linked items
 
-Canonical name: `bi-003-batch-settings-overhaul`; linked [BI-003](./). Delivering branches contain this name and subjects use `type(bi-003-batch-settings-overhaul): description`. The index owns current metadata. [Automatic supplier logos](../../bi-004-automatic-supplier-logos/) and [purchase-order support](../../bi-005-purchase-order-support/) are separate brief placeholders, not implementation prerequisites.
+Canonical name: `bi-003-batch-settings-overhaul`; linked [BI-003](./). Delivering branches contain this name and subjects use `type(bi-003-batch-settings-overhaul): description`. The index owns current metadata. [Automatic supplier logos](../../bi-004-automatic-supplier-logos/) and [purchase-order support](../2027-01-02-bi-005-purchase-order-support/) are separate brief placeholders, not implementation prerequisites.
 
 ## Current behavior and evidence
 
