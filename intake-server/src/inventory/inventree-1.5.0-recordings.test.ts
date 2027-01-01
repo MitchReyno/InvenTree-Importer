@@ -14,7 +14,7 @@ import {
 } from '#test/support/inventree-recordings.ts'
 
 describe('inventree-1.5.0-recordings', () => {
-  // Recorded replies from the local InvenTree 1.5.0 that the /4 executor and fake are built on.
+  // Recorded replies from the local InvenTree 1.5.0 that the executor and its fake are built on.
   // Each single request in the folder is checked to be a schema operation whose success status the
   // schema declares, or a listed deviation; reply bodies are not validated against the schema. The
   // facts later work depends on are pinned case by case below, so a re-recording that changes

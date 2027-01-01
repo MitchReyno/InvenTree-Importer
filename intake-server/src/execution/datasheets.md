@@ -1,6 +1,6 @@
 # Datasheets
 
-**Purpose** — Check where a `/5` plan puts a lot's datasheet, and what stops or settles each file.
+**Purpose** — Check where a plan puts a lot's datasheet, and what stops or settles each file.
 
 **Include** — Files on a new Part and on a manufacturer part, the list read before an upload and how each upload settles.
 
@@ -8,9 +8,9 @@
 
 ## Files
 
-A `/5` plan attaches a lot's datasheet as the importer does, to a new Part and to the lot's manufacturer part. Pages cut from a longer PDF are `Datasheet`, with the whole PDF beside them as `Datasheet (full document)`, unless it is over 10 MiB (`wholeDocument`).
+A plan attaches a lot's datasheet as the importer does, to a new Part and to the lot's manufacturer part. Pages cut from a longer PDF are `Datasheet`, with the whole PDF beside them as `Datasheet (full document)`, unless it is over 10 MiB (`wholeDocument`).
 
-**On a new Part** they are `part_attachment` transfers, which `/5` gives a `comment`, null for any other file. The transfer's key leaves it out, so an upload an earlier run made is used again and checked against the comment that run gave it (`priorTransferComment`).
+**On a new Part** they are `part_attachment` transfers, which hold a `comment`, null for any other file. The transfer's key leaves it out, so an upload an earlier run made is used again and checked against the comment that run gave it (`priorTransferComment`).
 
 **On a manufacturer part** each is a `manufacturer_datasheet` step (`effects/manufacturer-datasheets.ts`). Preparation (`review/datasheet-placement.ts`) plans one datasheet for each manufacturer part:
 

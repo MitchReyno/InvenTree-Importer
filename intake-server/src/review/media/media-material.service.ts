@@ -26,7 +26,7 @@ import { fillsOf, parameterConfirmations, partAttachmentModes } from '#/records/
 import { companyPartChoices, snapshotTargets } from '#/capture/existing-part-choices.service.ts'
 import { lotPartChanges } from '#/review/lot-part-changes.ts'
 import { loadReviewContext } from '#/capture/review-context.service.ts'
-import { createsCatalogueDrafts, type ManualConfig } from '#/review/authority.service.ts'
+import { effectsDeployed, type ManualConfig } from '#/review/authority.service.ts'
 
 const MAX_APPROVED_MEDIA_VERSIONS = 64
 const MAX_APPROVED_MEDIA_BYTES = 256n * 1024n * 1024n
@@ -162,9 +162,7 @@ export function batchMaterials(
   const drafted =
     snapshot.catalogue_drafts.length > 0 ||
     snapshot.reference_drafts.some((draft) => draft.kind === 'company')
-  const catalogueDrafts = once(
-    async () => drafted && (await createsCatalogueDrafts(client, config)),
-  )
+  const catalogueDrafts = once(async () => drafted && (await effectsDeployed(config)(client)))
   // A deployment that never had media has none to miss.
   const mediaMissing = once(
     async () =>

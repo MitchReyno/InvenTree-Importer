@@ -14,9 +14,9 @@ import { claimsReader, saidNotMade, uploadClaimKey } from './claims.service.ts'
 
 useSystemClock()
 
-/** A `/5` run of two stock lines, whose creates InvenTree refuses or takes. */
+/** A run of two stock lines, whose creates InvenTree refuses or takes. */
 async function stockRun({ refused = false } = {}) {
-  const run = await newRecordsRun({ version: 5, makes: 'stock' }, ([method, kind]) =>
+  const run = await newRecordsRun({ makes: 'stock' }, ([method, kind]) =>
     method === 'sendSupported' && refused && kind === 'create_stock'
       ? caseNamed('stock_create_currency_unsupported').response
       : undefined,
@@ -29,7 +29,7 @@ async function stockRun({ refused = false } = {}) {
   const lot = async () => (await claimsReader(run.client).lots(targetId, [key])).get(key)!
   /** The lot's claim by a second run, which follows the first's unless `replaces` says otherwise. */
   const claimAgain = async (replaces: string | null = RUN.runId) => {
-    await run.approveLater(newRecordsPlan({ version: 5, makes: 'stock' }).plan)
+    await run.approveLater(newRecordsPlan({ makes: 'stock' }).plan)
     for (const row of run.tables.executor_operation!) {
       if (row.run_id === LATER_RUN.runId) {
         row.replaces_run_id = replaces
@@ -122,7 +122,7 @@ describe('claims.service', () => {
   })
 
   test('a Part and its file are claimed by their own steps', async () => {
-    const run = await newRecordsRun({ version: 5, makes: 'file' })
+    const run = await newRecordsRun({ makes: 'file' })
     await run.apply()
     run.tables.executor_guard![0]!.active_run = null
     const claims = claimsReader(run.client)

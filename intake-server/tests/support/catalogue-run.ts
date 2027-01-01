@@ -6,11 +6,11 @@ import {
   type DraftName,
 } from './catalogue-plan.ts'
 import { observeRecord } from './created-part.ts'
-import { fifthEffectsFixture, type FourthEffects } from './fourth-effects.ts'
+import { effectsFixture, type Effects } from './effects-fixture.ts'
 
-/** A `/5` fixture whose InvenTree has the records `DRAFTS` and its Part name. */
+/** A fixture whose InvenTree has the records `DRAFTS` and its Part name. */
 export async function catalogueRunFixture() {
-  const f = await fifthEffectsFixture()
+  const f = await effectsFixture()
   await f.fixture.fake.seedMatch({ categories: EXISTING.categories })
   await f.fixture.fake.seedCatalogue({
     templates: EXISTING.templates,
@@ -20,7 +20,7 @@ export async function catalogueRunFixture() {
 }
 
 /** The Part of `records` with each existing record it names observed by the fixture's batch. */
-async function observedSpec(f: FourthEffects, records: CatalogueRecords) {
+async function observedSpec(f: Effects, records: CatalogueRecords) {
   const { spec } = draftedPart(records).binding
   const observed = async <T extends object>(reference: T): Promise<T> =>
     'observation_id' in reference && 'model' in reference && 'pk' in reference
@@ -45,11 +45,7 @@ async function observedSpec(f: FourthEffects, records: CatalogueRecords) {
 }
 
 /** What a run of the drafts reserves: their Part and one stock line on it. */
-export async function draftedRun(
-  f: FourthEffects,
-  records: CatalogueRecords = {},
-  lot: 'a' | 'b' = 'a',
-) {
+export async function draftedRun(f: Effects, records: CatalogueRecords = {}, lot: 'a' | 'b' = 'a') {
   const spec = { ...records.spec, ...(await observedSpec(f, records)) }
   const { binding, catalogue, part, partOperationKey } = draftedPart({ ...records, spec })
   return {

@@ -331,10 +331,10 @@ describe('Added', () => {
     expect(round(3)).not.toHaveTextContent(/provenance/)
   })
 
-  // A `/4` stock line whose create reply was lost, as the run reports it (`review/runs.service.ts`).
-  const lostFourth = (n: number) =>
+  // A stock line whose create reply was lost, as the run reports it (`review/runs.service.ts`).
+  const lostStock = (n: number) =>
     run(n, {
-      capability: 'inventree-effects/1',
+      capability: 'inventree-effects/2',
       state: 'recovery_required',
       effect_certainty: 'unknown',
       operations: [
@@ -348,7 +348,7 @@ describe('Added', () => {
     })
 
   it('a lost create on a designated server names the Part and location to inspect', () => {
-    setup([lostFourth(6)], [], WORKSHOP)
+    setup([lostStock(6)], [], WORKSHOP)
     const round = screen.getByRole('region', { name: 'Round 6' })
     expect(round).toHaveTextContent(
       'It isn’t known whether Packet C was added to Workshop InvenTree. Look there for a stock item of RES-0144 10k resistor in Drawer 3. This round never creates it again.',
@@ -374,11 +374,11 @@ describe('Added', () => {
       } as ApprovalTarget,
     ],
     ['before the connection is read', undefined],
-  ])('a /4 round keeps its own wording %s', (_, writesTo) => {
+  ])('a round keeps its own wording %s', (_, writesTo) => {
     render(
       <Added
         batch={batch}
-        workspace={workspace([lostFourth(6)])}
+        workspace={workspace([lostStock(6)])}
         busy={false}
         command={vi.fn()}
         targetUrl={null}
@@ -447,7 +447,7 @@ describe('Added', () => {
   const NONE: EffectFacts = { certainty: 'none' }
 
   /**
-   * A `/4` round on a designated server, derived from its effects' journal states as the server
+   * A round on a designated server, derived from its effects' journal states as the server
    * derives it, so no test can set a field the server would not:
    * - the journal holds one unknown effect at most and sends nothing after it
    *   (`execution/effects/link-recovery.ts`); a stock create is sent only on a confirmed Part
@@ -468,7 +468,7 @@ describe('Added', () => {
    *   (`effects/create-answers.ts` `recordLost`);
    * - the result passes the `ManualRun` contract, as `runs.service.ts` validates it.
    */
-  function fourthRound(n: number, facts: RoundFacts): ManualRunDto {
+  function designatedRound(n: number, facts: RoundFacts): ManualRunDto {
     const effects: Step[] = [
       ...(facts.part
         ? [{ kind: 'create_part' as const, key: partKey, after: null, ...facts.part }]
@@ -557,7 +557,7 @@ describe('Added', () => {
 
     const part = facts.part
     const round = run(n, {
-      capability: 'inventree-effects/1',
+      capability: 'inventree-effects/2',
       approved_at: '2026-12-21T09:00:00.000Z',
       part_attachments: [],
       state,
@@ -640,8 +640,12 @@ describe('Added', () => {
   it('a waiting round says why the runner has not started it, and that nothing is sent', () => {
     setup(
       [
-        fourthRound(7, { ...UNSENT, dispatch: 'queued', waiting: 'writer_identity_changed' }),
-        fourthRound(8, { ...UNSENT, dispatch: 'queued', waiting: 'writer_identity_unreadable' }),
+        designatedRound(7, { ...UNSENT, dispatch: 'queued', waiting: 'writer_identity_changed' }),
+        designatedRound(8, {
+          ...UNSENT,
+          dispatch: 'queued',
+          waiting: 'writer_identity_unreadable',
+        }),
       ],
       [],
       WORKSHOP,
@@ -663,7 +667,13 @@ describe('Added', () => {
 
   it('a round held by the server’s version names that check, in the round and in the strip', () => {
     setup(
-      [fourthRound(7, { ...UNSENT, dispatch: 'queued', waiting: 'server_version_unsupported' })],
+      [
+        designatedRound(7, {
+          ...UNSENT,
+          dispatch: 'queued',
+          waiting: 'server_version_unsupported',
+        }),
+      ],
       [],
       WORKSHOP,
     )
@@ -678,7 +688,7 @@ describe('Added', () => {
   it('a waiting round cancelled before the runner settles it shows it stopping, not waiting', () => {
     setup(
       [
-        fourthRound(7, {
+        designatedRound(7, {
           ...UNSENT,
           dispatch: 'queued',
           waiting: 'writer_identity_changed',
@@ -701,7 +711,7 @@ describe('Added', () => {
   })
 
   it('control: a queued round the runner has not refused gives no reason', () => {
-    setup([fourthRound(9, { ...UNSENT, dispatch: 'queued' })], [], WORKSHOP)
+    setup([designatedRound(9, { ...UNSENT, dispatch: 'queued' })], [], WORKSHOP)
     const round = screen.getByRole('region', { name: 'Round 9' })
     expect(round).toHaveTextContent('Round 9 · Queued for the supervised runner')
     expect(round).toHaveTextContent('Waiting for the supervised runner.')
@@ -709,7 +719,7 @@ describe('Added', () => {
     expect(screen.getByRole('region', { name: 'Outcome' })).toHaveTextContent('Queued')
   })
 
-  // One row per refusal in `fourthRound`, so each rule is shown to hold.
+  // One row per refusal in `designatedRound`, so each rule is shown to hold.
   it.each([
     [
       'a second unknown effect',
@@ -762,7 +772,7 @@ describe('Added', () => {
   ] satisfies [string, RoundFacts, string][])(
     'the round builder refuses %s',
     (_, facts, reason) => {
-      expect(() => fourthRound(7, facts)).toThrow(reason)
+      expect(() => designatedRound(7, facts)).toThrow(reason)
     },
   )
 
@@ -771,15 +781,18 @@ describe('Added', () => {
   const CHECK_WORDING = /Check queued|Checking/
 
   it.each([
-    ['a queued check', fourthRound(7, { ...CHECK, dispatch: 'queued' })],
+    ['a queued check', designatedRound(7, { ...CHECK, dispatch: 'queued' })],
     [
       'a check waiting for the writer',
-      fourthRound(7, { ...CHECK, dispatch: 'queued', waiting: 'writer_identity_changed' }),
+      designatedRound(7, { ...CHECK, dispatch: 'queued', waiting: 'writer_identity_changed' }),
     ],
-    ['a queued resend', fourthRound(7, { ...RESEND, dispatch: 'queued' })],
-    ['a running check', fourthRound(7, { ...CHECK, dispatch: 'running' })],
-    ['an apply with a reply outstanding', fourthRound(7, { ...PART_CREATE, dispatch: 'running' })],
-    ['a cancelled request', fourthRound(7, { ...CHECK, dispatch: 'queued', cancelled: true })],
+    ['a queued resend', designatedRound(7, { ...RESEND, dispatch: 'queued' })],
+    ['a running check', designatedRound(7, { ...CHECK, dispatch: 'running' })],
+    [
+      'an apply with a reply outstanding',
+      designatedRound(7, { ...PART_CREATE, dispatch: 'running' }),
+    ],
+    ['a cancelled request', designatedRound(7, { ...CHECK, dispatch: 'queued', cancelled: true })],
   ])('the whole page never says more than is known about %s', (_, snapshot) => {
     const { container } = setup([snapshot], [], WORKSHOP)
     expect(screen.getByRole('region', { name: 'Outcome' })).toBeVisible()
@@ -797,7 +810,7 @@ describe('Added', () => {
   })
 
   it('a request waiting for the writer says so, keeps its warning and can be cancelled', async () => {
-    const waiting = fourthRound(7, {
+    const waiting = designatedRound(7, {
       ...CHECK,
       dispatch: 'queued',
       waiting: 'writer_identity_changed',
@@ -822,7 +835,7 @@ describe('Added', () => {
     ['a check', CHECK],
     ['a barcode resend', RESEND],
   ] as const)('%s queued for the runner is a queued request and can be cancelled', (_, request) => {
-    setup([fourthRound(7, { ...request, dispatch: 'queued' })], [], WORKSHOP)
+    setup([designatedRound(7, { ...request, dispatch: 'queued' })], [], WORKSHOP)
     const round = screen.getByRole('region', { name: 'Round 7' })
     expect(round).toHaveTextContent('Round 7 · Request queued for the supervised runner')
     expect(round).toHaveTextContent(UNKNOWN_WARNING)
@@ -839,7 +852,7 @@ describe('Added', () => {
   ] as const)(
     '%s is work in InvenTree, which needs nobody yet and offers no cancellation',
     (_, request) => {
-      setup([fourthRound(7, { ...request, dispatch: 'running' })], [], WORKSHOP)
+      setup([designatedRound(7, { ...request, dispatch: 'running' })], [], WORKSHOP)
       const round = screen.getByRole('region', { name: 'Round 7' })
       expect(round).toHaveTextContent('Round 7 · Working in InvenTree')
       expect(round).not.toHaveTextContent(UNKNOWN_WARNING)
@@ -854,7 +867,7 @@ describe('Added', () => {
   )
 
   it('an apply with a Part create outstanding says the Part’s result isn’t known yet', () => {
-    setup([fourthRound(7, { ...PART_CREATE, dispatch: 'running' })], [], WORKSHOP)
+    setup([designatedRound(7, { ...PART_CREATE, dispatch: 'running' })], [], WORKSHOP)
     expect(screen.getByRole('region', { name: 'Round 7' })).toHaveTextContent(
       'Its result isn’t known yet; this round never creates it again.',
     )
@@ -862,7 +875,7 @@ describe('Added', () => {
 
   it('a Part the runner has not sent yet says it is not created yet', () => {
     // An apply under way before its Part create is sent: nothing is unknown.
-    setup([fourthRound(7, { part: NONE, ...UNSENT, dispatch: 'running' })], [], WORKSHOP)
+    setup([designatedRound(7, { part: NONE, ...UNSENT, dispatch: 'running' })], [], WORKSHOP)
     const round = screen.getByRole('region', { name: 'Round 7' })
     expect(round).toHaveTextContent('Round 7 · Working in InvenTree')
     expect(round).toHaveTextContent('Not created yet')
@@ -870,7 +883,7 @@ describe('Added', () => {
     expect(round).not.toHaveTextContent(UNKNOWN_WARNING)
   })
 
-  // Every Part output a `/4` round can report, each with its own line.
+  // Every Part output a round can report, each with its own line.
   const LOST = 'Its result isn’t known yet; this round never creates it again.'
   it.each([
     [
@@ -951,7 +964,7 @@ describe('Added', () => {
   ] satisfies [string, RoundFacts, string][])(
     'a Part output %s says exactly what is known',
     (_, facts, line) => {
-      setup([fourthRound(7, facts)], [], WORKSHOP)
+      setup([designatedRound(7, facts)], [], WORKSHOP)
       const paragraphs = within(screen.getByRole('region', { name: 'Round 7' })).getAllByText(
         (_, element) => element?.tagName === 'P' && element.textContent === line,
       )
@@ -962,7 +975,7 @@ describe('Added', () => {
   it('a Part deleted before its stock is created offers no resume for that stock', () => {
     setup(
       [
-        fourthRound(7, {
+        designatedRound(7, {
           part: { certainty: 'confirmed', pk: '77', deleted: true },
           ...UNSENT,
           dispatch: 'finished',
@@ -980,7 +993,7 @@ describe('Added', () => {
 
   it('a cancelled request shows it stopping and keeps its warning', () => {
     // A queued request a newer cancellation revoked, which the server reports as stopping.
-    setup([fourthRound(7, { ...CHECK, dispatch: 'queued', cancelled: true })], [], WORKSHOP)
+    setup([designatedRound(7, { ...CHECK, dispatch: 'queued', cancelled: true })], [], WORKSHOP)
     const round = screen.getByRole('region', { name: 'Round 7' })
     expect(round).toHaveTextContent('Round 7 · Cancelling; nothing more is sent')
     expect(round).toHaveTextContent(UNKNOWN_WARNING)
@@ -990,7 +1003,7 @@ describe('Added', () => {
   })
 
   it('control: a check settled after its cancellation is offered again, and nothing is cancellable', () => {
-    setup([fourthRound(7, { ...CHECK, dispatch: 'finished', cancelled: true })], [], WORKSHOP)
+    setup([designatedRound(7, { ...CHECK, dispatch: 'finished', cancelled: true })], [], WORKSHOP)
     const round = screen.getByRole('region', { name: 'Round 7' })
     expect(round).toHaveTextContent('Round 7 · Needs checking')
     expect(round).toHaveTextContent(UNKNOWN_WARNING)
@@ -1006,8 +1019,8 @@ describe('Added', () => {
   it('control: a running round is told ahead of a queued request', () => {
     setup(
       [
-        fourthRound(6, { ...UNSENT, dispatch: 'running' }),
-        fourthRound(7, { ...CHECK, dispatch: 'queued' }),
+        designatedRound(6, { ...UNSENT, dispatch: 'running' }),
+        designatedRound(7, { ...CHECK, dispatch: 'queued' }),
       ],
       [],
       WORKSHOP,
@@ -1020,8 +1033,8 @@ describe('Added', () => {
     expect(strip).not.toHaveTextContent('Queued')
   })
 
-  it('a /4 round on the owned test inventory says where to look', () => {
-    setup([{ ...lostFourth(7), capability: 'owned-fake-effects/4' }], [], OWNED)
+  it('a round on the owned test inventory says where to look', () => {
+    setup([{ ...lostStock(7), capability: 'owned-fake-effects/5' }], [], OWNED)
     const round = screen.getByRole('region', { name: 'Round 7' })
     expect(round).toHaveTextContent(
       'It isn’t known whether Packet C was added to InvenTree. Look there for a stock item of RES-0144 10k resistor in Drawer 3.',
@@ -1123,7 +1136,7 @@ describe('Added', () => {
 
   it('a round whose only failure is a refusal has stopped, and counts nothing as uncertain', () => {
     const refusedLine = { certainty: 'none', rejected: true } as const
-    setup([fourthRound(4, { stock: refusedLine, link: NONE, dispatch: 'finished' })])
+    setup([designatedRound(4, { stock: refusedLine, link: NONE, dispatch: 'finished' })])
     const round = screen.getByRole('region', { name: 'Round 4' })
     expect(round).toHaveTextContent('Round 4 · Some changes weren’t made')
     expect(round).not.toHaveTextContent(/isn’t known|hasn’t confirmed|stays open/)
@@ -1146,7 +1159,7 @@ describe('Added', () => {
   })
 
   it('a refused stock line gives one way on, in its step and in its line, and links its later round', () => {
-    const refused = fourthRound(4, {
+    const refused = designatedRound(4, {
       stock: { certainty: 'none', rejected: true },
       link: NONE,
       dispatch: 'finished',
@@ -1187,12 +1200,12 @@ describe('Added', () => {
   })
 
   it('a round whose unmade steps a later one took is counted nowhere, and still says what it did', () => {
-    const refused = fourthRound(4, {
+    const refused = designatedRound(4, {
       stock: { certainty: 'none', rejected: true },
       link: NONE,
       dispatch: 'finished',
     })
-    const next = fourthRound(5, {
+    const next = designatedRound(5, {
       stock: { certainty: 'confirmed', pk: '7104' },
       link: { certainty: 'confirmed', pk: '7104' },
       dispatch: 'finished',
@@ -1227,7 +1240,7 @@ describe('Added', () => {
 
   /** A round whose one lot InvenTree refused, with what the server marks its two steps with. */
   function refusedRound(n: number, marks: Partial<SupportedEffectResultDto>) {
-    const refused = fourthRound(n, {
+    const refused = designatedRound(n, {
       stock: { certainty: 'none', rejected: true },
       link: NONE,
       dispatch: 'finished',
@@ -1310,7 +1323,7 @@ describe('Added', () => {
   it('a refused barcode link leads to its item in InvenTree, which is still added', () => {
     const stock = { certainty: 'confirmed', pk: '7104' } as const
     const link = { certainty: 'none', rejected: true, pk: '7104' } as const
-    setup([fourthRound(4, { stock, link, dispatch: 'finished' })])
+    setup([designatedRound(4, { stock, link, dispatch: 'finished' })])
     const round = screen.getByRole('region', { name: 'Round 4' })
     expect(round).toHaveTextContent('Stock item 7104 added')
     expect(round).toHaveTextContent(
@@ -1328,10 +1341,15 @@ describe('Added', () => {
     const stock = { certainty: 'confirmed', pk: '7104' } as const
     const link = { certainty: 'none', rejected: true, pk: '7104' } as const
     for (const archived of [false, true]) {
-      setup([fourthRound(4, { part: made, stock, link, dispatch: 'finished' })], [], undefined, {
-        ...batch,
-        archived,
-      })
+      setup(
+        [designatedRound(4, { part: made, stock, link, dispatch: 'finished' })],
+        [],
+        undefined,
+        {
+          ...batch,
+          archived,
+        },
+      )
       const round = screen.getByRole('region', { name: 'Round 4' })
       expect(round).toHaveTextContent(
         'Stock item #7104 was deleted in InvenTree, so it can’t be done there either.',
@@ -1375,7 +1393,7 @@ describe('Added', () => {
 
   it('a refused new Part links where it is set, and promises none of its stock', () => {
     setup([
-      fourthRound(5, {
+      designatedRound(5, {
         part: { certainty: 'none', rejected: true },
         ...UNSENT,
         dispatch: 'finished',
@@ -1715,7 +1733,6 @@ describe('Added for a round that creates catalogue records', () => {
       ['owned-fake-effects/5', PART_KEY, 'its category, or another record it needs,'],
       ['owned-fake-effects/5', PARAMETER_KEY, 'the Part, or the parameter template it names,'],
       ['inventree-effects/2', PARAMETER_KEY, 'the Part, or the parameter template it names,'],
-      ['owned-fake-effects/4', PARAMETER_KEY, 'the Part'],
     ] as const) {
       const round = show({}, catalogueBatch, { capability, supported_effects: only(key) })
       expect(round.getByText(/^Not sent, and never/), capability).toHaveTextContent(

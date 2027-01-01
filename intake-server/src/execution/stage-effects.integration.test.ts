@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { logicalEffectKey, partSpecDigest } from '#/execution/effects/effects-plan.ts'
 import { gapsFillKey, partImageKey } from '#/execution/effects/stage-effects-plan.ts'
 import { supportedEffectResultState } from '#/review/supported-effect-result.ts'
-import { fifthEffectsFixture } from '#test/support/fourth-effects.ts'
+import { effectsFixture } from '#test/support/effects-fixture.ts'
 import { pngOf } from '#test/support/part-effects.ts'
 import type { MediaPlanEvidence } from '#/execution/media-plan.ts'
 
@@ -22,7 +22,7 @@ describe('stage-effects', () => {
     'POST /api/barcode/',
   ]
 
-  type Stage = Awaited<ReturnType<typeof fifthEffectsFixture>>
+  type Stage = Awaited<ReturnType<typeof effectsFixture>>
 
   /** The templates the fills name, and what the fixture's existing Part already has. */
   async function existingPart(stage: Stage, fields: { image?: string; link?: string } = {}) {
@@ -52,7 +52,7 @@ describe('stage-effects', () => {
     'an existing Part without an image gets one, then its stock and stock image',
     { timeout: 120000 },
     async () => {
-      const stage = await fifthEffectsFixture()
+      const stage = await effectsFixture()
       try {
         await existingPart(stage)
         const partVersion = await stage.seedVersion('image/png', image('part'))
@@ -111,7 +111,7 @@ describe('stage-effects', () => {
     'a Part created in the run gets its image after the create',
     { timeout: 120000 },
     async () => {
-      const stage = await fifthEffectsFixture()
+      const stage = await effectsFixture()
       try {
         const version = await stage.seedVersion('image/png', image('created'))
         const observed = await stage.fixture.http(
@@ -172,7 +172,7 @@ describe('stage-effects', () => {
     'an image added to the existing Part after approval refuses the image effect as a conflict; stock still runs',
     { timeout: 120000 },
     async () => {
-      const stage = await fifthEffectsFixture()
+      const stage = await effectsFixture()
       try {
         await existingPart(stage)
         const version = await stage.seedVersion('image/png', image('part'))
@@ -225,7 +225,7 @@ describe('stage-effects', () => {
     'gaps fills on an existing Part add the datasheet, create a missing row and fill an empty one, leaving the link',
     { timeout: 120000 },
     async () => {
-      const stage = await fifthEffectsFixture()
+      const stage = await effectsFixture()
       try {
         await existingPart(stage, {
           image: '/media/part_images/res-0144.png',
@@ -300,7 +300,7 @@ describe('stage-effects', () => {
     'gaps fills are refused as conflicts when the field was filled meanwhile; the read-to-write race is documented, not prevented',
     { timeout: 120000 },
     async () => {
-      const stage = await fifthEffectsFixture()
+      const stage = await effectsFixture()
       try {
         await existingPart(stage)
         await stage.fixture.fake.seedMatch({
@@ -383,7 +383,7 @@ describe('stage-effects', () => {
     { timeout: 180000 },
     async () => {
       for (const kind of ['datasheet', 'parameter'] as const) {
-        const stage = await fifthEffectsFixture()
+        const stage = await effectsFixture()
         try {
           await existingPart(stage)
           // The Part already has the field; a malformed page repeats an unrelated row over it.
@@ -469,7 +469,7 @@ describe('stage-effects', () => {
     { timeout: 180000 },
     async () => {
       for (const kind of ['datasheet', 'parameter'] as const) {
-        const stage = await fifthEffectsFixture()
+        const stage = await effectsFixture()
         try {
           await existingPart(stage)
           // One unrelated row each: the page holds it but counts one more.
@@ -540,7 +540,7 @@ describe('stage-effects', () => {
     { timeout: 180000 },
     async () => {
       for (const kind of ['datasheet', 'parameter'] as const) {
-        const stage = await fifthEffectsFixture()
+        const stage = await effectsFixture()
         try {
           await existingPart(stage)
           // 101 unrelated rows: no datasheet and no row for template 201, over more than one page.
@@ -607,7 +607,7 @@ describe('stage-effects', () => {
     { timeout: 180000 },
     async () => {
       for (const other of ['10 kΩ', ''] as const) {
-        const stage = await fifthEffectsFixture()
+        const stage = await effectsFixture()
         try {
           await existingPart(stage)
           await stage.fixture.fake.seedMatch({
@@ -652,7 +652,7 @@ describe('stage-effects', () => {
     'a parameter update is confirmed and verified only on its own Part, template and row',
     { timeout: 120000 },
     async () => {
-      const stage = await fifthEffectsFixture()
+      const stage = await effectsFixture()
       try {
         await existingPart(stage)
         await stage.fixture.fake.seedMatch({
@@ -696,7 +696,7 @@ describe('stage-effects', () => {
     "a re-read row of another model never counts as the Part's empty field; no PATCH is sent",
     { timeout: 120000 },
     async () => {
-      const stage = await fifthEffectsFixture()
+      const stage = await effectsFixture()
       try {
         await existingPart(stage)
         await stage.fixture.fake.seedMatch({
@@ -734,7 +734,7 @@ describe('stage-effects', () => {
     'a datasheet upload interrupted after its PK is retained settles through attachment verification',
     { timeout: 120000 },
     async () => {
-      const stage = await fifthEffectsFixture()
+      const stage = await effectsFixture()
       try {
         await existingPart(stage)
         const datasheet = await stage.seedVersion('application/pdf', pdf('MCU-0012'))
@@ -784,7 +784,7 @@ describe('stage-effects', () => {
     'a datasheet whose response is lost before its PK is retained stays unknown with manual inspection, never uploaded again',
     { timeout: 120000 },
     async () => {
-      const stage = await fifthEffectsFixture()
+      const stage = await effectsFixture()
       try {
         await existingPart(stage)
         const datasheet = await stage.seedVersion('application/pdf', pdf('MCU-0012'))
@@ -839,7 +839,7 @@ describe('stage-effects', () => {
     'uncertain Part image and parameter fills are never replayed; an attributed one is verified',
     { timeout: 120000 },
     async () => {
-      const stage = await fifthEffectsFixture()
+      const stage = await effectsFixture()
       try {
         await existingPart(stage)
         const version = await stage.seedVersion('image/png', image('part'))
@@ -867,7 +867,7 @@ describe('stage-effects', () => {
       } finally {
         await stage.dispose()
       }
-      const second = await fifthEffectsFixture()
+      const second = await effectsFixture()
       try {
         await existingPart(second)
         const fill = {
@@ -903,7 +903,7 @@ describe('stage-effects', () => {
     'stock images become stock attachments: two on one stock, and twelve across two stocks',
     { timeout: 180000 },
     async () => {
-      const stage = await fifthEffectsFixture()
+      const stage = await effectsFixture()
       try {
         const images: MediaPlanEvidence[] = []
         for (let index = 0; index < 2; index += 1) {
@@ -928,7 +928,7 @@ describe('stage-effects', () => {
       } finally {
         await stage.dispose()
       }
-      const wide = await fifthEffectsFixture()
+      const wide = await effectsFixture()
       try {
         const images: MediaPlanEvidence[] = []
         for (let index = 0; index < 6; index += 1) {
@@ -963,7 +963,7 @@ describe('stage-effects', () => {
     'a Part image is confirmed only by its downloaded bytes; wrong bytes stay unknown and are never resent',
     { timeout: 120000 },
     async () => {
-      const stage = await fifthEffectsFixture()
+      const stage = await effectsFixture()
       try {
         await existingPart(stage)
         const version = await stage.seedVersion('image/png', image('approved'))

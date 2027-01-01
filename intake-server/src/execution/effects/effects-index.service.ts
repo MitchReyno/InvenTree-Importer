@@ -259,7 +259,7 @@ const orderBinding = ({ draftId, specDigest, prior }: PurchaseOrderPlan) => ({
 function recordBindings(plan: EffectsPlan) {
   return [
     ...referenceBindings(plan),
-    ...(plan.catalogue ?? []).map((binding) => ({ ...binding, key: catalogueCreateKey(binding) })),
+    ...plan.catalogue.map((binding) => ({ ...binding, key: catalogueCreateKey(binding) })),
     ...(plan.purchaseOrder ? [orderBinding(plan.purchaseOrder)] : []),
   ]
 }

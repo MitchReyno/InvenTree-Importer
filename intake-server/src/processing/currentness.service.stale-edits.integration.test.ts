@@ -472,8 +472,7 @@ describe('what an edit makes stale', () => {
       (published.issues ?? []).map((issue) => issue.path),
       ['/proposal/relies_on/sources/2'],
     )
-    // A correction and a first assignment in one save still reach the lead.
-    const crystal = await batch.lot('16 mhz crystal')
+    // A correction reaches the lead while the observation is still in no lot.
     await edit(fixture, batchId, {
       kind: 'observation',
       observation_id: String(loose.id),
@@ -481,7 +480,6 @@ describe('what an edit makes stale', () => {
       page: sample.page,
       region: sample.region,
       readings: { markings: ['LED 0603 red, loose'] },
-      lot_id: crystal.id,
     })
     const told = (await revisions(fixture, batch.leadJob)).flatMap((item) => item.changes ?? [])
     assert.ok(

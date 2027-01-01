@@ -4,7 +4,7 @@ import type { SupportedState } from '#/execution/effects/effects-state.service.t
 import { decodeEffectsPlan, type EffectsPlan } from '#/execution/effects/effects-plan.ts'
 import { neverMade } from '#/execution/effects/state-rules.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
-import { BATCHES, kindsOf, VERSIONS, type KindsBatch } from '#test/support/every-kind-batches.ts'
+import { BATCHES, kindsOf, type KindsBatch } from '#test/support/every-kind-batches.ts'
 import { loseSends } from '#test/support/losing-rounds.ts'
 import { approveOf, importRounds } from '#test/support/rounds.ts'
 
@@ -91,64 +91,60 @@ const EXISTING_PART = [
 ]
 
 describe('what each kind of step does after its round is over', () => {
-  for (const version of VERSIONS) {
-    for (const name of ['existing', 'created'] as const) {
-      test(`${name} Part, on the ${version} version`, async (t) => {
-        const batch = await BATCHES[name](t, version)
-        const { approve, effects, first, losing, next, planned, planOf } = roundsOf(batch)
-        const kinds = kindsOf(name, version)
+  for (const name of ['existing', 'created'] as const) {
+    test(`${name} Part`, async (t) => {
+      const batch = await BATCHES[name](t)
+      const { approve, effects, first, losing, next, planned, planOf } = roundsOf(batch)
+      const kinds = kindsOf(name)
 
-        /** Prepares and approves the next round, which every reader of the last one must agree on. */
-        const agree = async (runId: string, states: SupportedState[]) => {
-          const never = over(states)
-          const said = await effects(runId)
-          const facts = (fact: 'may_prepare_again' | 'prepared_again', all = said) =>
-            Object.fromEntries(
-              all.map((item) => [`${item.kind} ${item.operation_key}`, Boolean(item[fact])]),
-            )
-          assert.deepEqual(facts('may_prepare_again'), never)
-          const outcomes = await planned()
-          const result = await next()
-          assert(result.status === 'prepared', JSON.stringify(result))
-          const { status, value } = await approve(result.preparation)
-          assert.strictEqual(status, 200, JSON.stringify(value))
-          const later = value.run_id as string
-          const [plan, earlier] = [await planOf(later), await planOf(runId)]
-          const again = Object.fromEntries(
-            states.map(({ kind, operationKey: key }) => [
-              `${kind} ${key}`,
-              plans(plan, earlier, key),
-            ]),
+      /** Prepares and approves the next round, which every reader of the last one must agree on. */
+      const agree = async (runId: string, states: SupportedState[]) => {
+        const never = over(states)
+        const said = await effects(runId)
+        const facts = (fact: 'may_prepare_again' | 'prepared_again', all = said) =>
+          Object.fromEntries(
+            all.map((item) => [`${item.kind} ${item.operation_key}`, Boolean(item[fact])]),
           )
-          assert.deepEqual(again, never)
-          assert.deepEqual(facts('prepared_again', await effects(runId)), never)
-          const own = states.filter(
-            ({ kind }) => name === 'existing' && EXISTING_PART.includes(kind),
-          )
-          assert.deepEqual(
-            outcomes.sort(),
-            own.map((state) => (neverMade(state) ? 'not_made' : 'made')).sort(),
-          )
-          return later
-        }
-
-        const one = await first()
-        await batch.taken?.(true)
-        const lost = await losing(one, () => true)
-        await batch.taken?.(false)
-        assert.deepEqual(lost.map(({ kind }) => kind as string).sort(), kinds)
+        assert.deepEqual(facts('may_prepare_again'), never)
+        const outcomes = await planned()
+        const result = await next()
+        assert(result.status === 'prepared', JSON.stringify(result))
+        const { status, value } = await approve(result.preparation)
+        assert.strictEqual(status, 200, JSON.stringify(value))
+        const later = value.run_id as string
+        const [plan, earlier] = [await planOf(later), await planOf(runId)]
+        const again = Object.fromEntries(
+          states.map(({ kind, operationKey: key }) => [
+            `${kind} ${key}`,
+            plans(plan, earlier, key),
+          ]),
+        )
+        assert.deepEqual(again, never)
+        assert.deepEqual(facts('prepared_again', await effects(runId)), never)
+        const own = states.filter(({ kind }) => name === 'existing' && EXISTING_PART.includes(kind))
         assert.deepEqual(
-          lost.filter((state) => !neverMade(state)).map(({ kind }) => kind),
-          [],
+          outcomes.sort(),
+          own.map((state) => (neverMade(state) ? 'not_made' : 'made')).sort(),
         )
-        const two = await agree(one, lost)
-        const made = await losing(two, (kind) => kind === 'create_stock')
-        assert.sameMembers(
-          made.filter(neverMade).map(({ kind }) => kind as string),
-          kinds.filter((kind) => OF_STOCK.includes(kind)),
-        )
-        await agree(two, made)
-      })
-    }
+        return later
+      }
+
+      const one = await first()
+      await batch.taken?.(true)
+      const lost = await losing(one, () => true)
+      await batch.taken?.(false)
+      assert.deepEqual(lost.map(({ kind }) => kind as string).sort(), kinds)
+      assert.deepEqual(
+        lost.filter((state) => !neverMade(state)).map(({ kind }) => kind),
+        [],
+      )
+      const two = await agree(one, lost)
+      const made = await losing(two, (kind) => kind === 'create_stock')
+      assert.sameMembers(
+        made.filter(neverMade).map(({ kind }) => kind as string),
+        kinds.filter((kind) => OF_STOCK.includes(kind)),
+      )
+      await agree(two, made)
+    })
   }
 })

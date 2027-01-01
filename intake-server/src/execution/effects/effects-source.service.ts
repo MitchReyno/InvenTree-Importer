@@ -1,7 +1,7 @@
 import type { PoolClient } from 'pg'
 import { selectDeploymentWithTarget } from '#/execution/deployments.repository.ts'
 import { capabilityHeldBy } from './effects-capability.ts'
-import { effectsBuildFor, type EffectsBuild, type EffectsCapability } from './effects-plan.ts'
+import { EFFECTS_BUILD, type EffectsBuild, type EffectsCapability } from './effects-plan.ts'
 
 export interface EffectsDeployment {
   deploymentId: string
@@ -26,7 +26,7 @@ export async function effectsDeployment(
     row.origin !== input.origin ||
     row.current_context_id !== input.contextId ||
     !capabilityHeldBy(row.capability, row.profile) ||
-    effectsBuildFor(row.capability) !== row.build
+    row.build !== EFFECTS_BUILD
   ) {
     return null
   }

@@ -76,7 +76,7 @@ describe('evidence-archive.service', () => {
 
   test('one left out is only offered, and a round without an order or evidence has none', async () => {
     const { client } = await database()
-    const unordered = named(newRecordsPlan({ version: 5, makes: 'stock' }).plan)
+    const unordered = named(newRecordsPlan({ makes: 'stock' }).plan)
     const plan = ordering()
 
     const left = await planWithArchive(client, plan, FILES, false)

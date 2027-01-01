@@ -58,6 +58,8 @@ export type SearchablePickerProps<O> = {
   onMenuClose?: () => void
   /** A line below the picker, which also describes it. */
   status?: string
+  /** The id of text elsewhere that also describes the picker. */
+  describedBy?: string
   /** The label names the picker for assistive technology but isn't drawn, as in a table row. */
   labelHidden?: boolean
   /** Control height for a row of small buttons; phones keep the touch height. */
@@ -97,6 +99,7 @@ export function SearchablePicker<O>({
   onMenuOpen,
   onMenuClose,
   status,
+  describedBy,
   labelHidden = false,
   compact = false,
   required = false,
@@ -106,7 +109,7 @@ export function SearchablePicker<O>({
   className,
 }: SearchablePickerProps<O>) {
   const id = useId()
-  const describedBy = `${id}-status`
+  const statusId = `${id}-status`
   // Stable for the picker's life: a new Input component would remount the field and lose focus.
   const parts = useMemo(() => ({ Input: DescribedInput<O> }), [])
   const styles = useMemo(() => pickerStyles<O>(compact), [compact])
@@ -164,7 +167,7 @@ export function SearchablePicker<O>({
         inputId={id}
         components={parts}
         {...{
-          statusId: status ? describedBy : undefined,
+          statusId: [status && statusId, describedBy].filter(Boolean).join(' ') || undefined,
           searchRef: inputRef,
           announceRequired: required,
         }}
@@ -221,7 +224,7 @@ export function SearchablePicker<O>({
         // A layered menu doesn't follow the page, so scrolling the page closes it.
         closeMenuOnScroll={menuInLayer}
       />
-      {status && <Status id={describedBy}>{status}</Status>}
+      {status && <Status id={statusId}>{status}</Status>}
     </Label>
   )
 }

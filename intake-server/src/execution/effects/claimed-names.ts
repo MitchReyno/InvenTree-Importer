@@ -51,7 +51,7 @@ function plannedRecord(plan: EffectsPlan, id: string): NamedRecord | undefined {
     (location && { kind: 'location', spec: location.spec }) ??
     (company && { kind: 'company', spec: company.spec }) ??
     (order && { kind: 'purchase_order', spec: order.spec }) ??
-    plan.catalogue?.find((item) => item.draftId === id)
+    plan.catalogue.find((item) => item.draftId === id)
   )
 }
 

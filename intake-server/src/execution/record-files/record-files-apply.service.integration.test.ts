@@ -4,24 +4,24 @@ import { catalogueRunFixture, draftedRun } from '#test/support/catalogue-run.ts'
 import type { GivenAnswer } from '#/execution/effects/create-answers.ts'
 import { answerEffect } from '#test/support/create-answers.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
-import { fifthEffectsFixture, type FourthEffects } from '#test/support/fourth-effects.ts'
+import { effectsFixture, type Effects } from '#test/support/effects-fixture.ts'
 import { reserveWithFiles } from '#test/support/record-files-sent.ts'
 
 useSystemClock()
 
 /** One settled round of lot A's line, whose files are due. */
 async function settled(t: TestContext, known: Parameters<typeof reserveWithFiles>[2] = {}) {
-  const f = await fifthEffectsFixture()
+  const f = await effectsFixture()
   testCleanup(t).after(() => f.dispose())
   const run = await reserveWithFiles(f, {}, known)
   assert.strictEqual((await f.apply(run.runId)).state, 'settled_complete')
   return { f, ...run, uploads: () => uploads(f) }
 }
 
-const uploads = (f: FourthEffects) => f.requests('POST', '/api/attachment/')
+const uploads = (f: Effects) => f.requests('POST', '/api/attachment/')
 
 /** Sets a fault once, before the first request of `kind`. */
-const faultBefore = (f: FourthEffects, fault: string, kind: string) => {
+const faultBefore = (f: Effects, fault: string, kind: string) => {
   let set = false
   return async (at: string, of: string) => {
     if (!set && at === 'before_authorize' && of === kind) {
@@ -92,7 +92,7 @@ describe('record-files-apply.service', () => {
     ['stored with its reply lost', 'attachment_drop_stockitem', 'not_known'],
   ] as const) {
     test(`a file ${name} is found, not sent again`, async () => {
-      const f = await fifthEffectsFixture()
+      const f = await effectsFixture()
       try {
         const run = await reserveWithFiles(f)
         await f.apply(run.runId)
@@ -120,7 +120,7 @@ describe('record-files-apply.service', () => {
     ['unknown_route', 'not_sent'],
   ] as const) {
     test(`a record’s read answered ${answer} sends nothing`, async () => {
-      const f = await fifthEffectsFixture()
+      const f = await effectsFixture()
       try {
         const run = await reserveWithFiles(f)
         await f.apply(run.runId)
@@ -159,7 +159,7 @@ describe('record-files-apply.service', () => {
     ['the result', 'result_committed', 1, 1],
   ] as const) {
     test(`a child that dies after ${name} sends the file once`, async () => {
-      const f = await fifthEffectsFixture()
+      const f = await effectsFixture()
       try {
         const run = await reserveWithFiles(f)
         await f.apply(run.runId)
@@ -185,7 +185,7 @@ describe('record-files-apply.service', () => {
     })
 
     test('a stop between two files leaves the rest for the next request', async (t) => {
-      const f = await fifthEffectsFixture()
+      const f = await effectsFixture()
       testCleanup(t).after(() => f.dispose())
       const run = await reserveWithFiles(f, { operations: [f.stock('a'), f.stock('b')] })
       await f.apply(run.runId)
@@ -209,7 +209,7 @@ describe('record-files-apply.service', () => {
   }
 
   test('an unsettled round has no files, and has them once it is resumed', async (t) => {
-    const f = await fifthEffectsFixture()
+    const f = await effectsFixture()
     testCleanup(t).after(() => f.dispose())
     const run = await reserveWithFiles(f, { operations: [f.stock('a', { tags: ['NOS'] })] })
     await f.fixture.fake.fault('stock_tags_deferred')
@@ -231,7 +231,7 @@ describe('record-files-apply.service', () => {
     const { f, runId, send, files, uploads } = await settled(t)
     const before = await f.states(runId)
 
-    const ended = await send({ profile: { effectsCapability: 'owned-fake-effects/4' } })
+    const ended = await send({ profile: { effectsCapability: 'inventree-effects/2' } })
 
     assert.deepEqual(ended, { ended: 'unavailable' })
     assert.deepEqual(await files(), [])
@@ -252,7 +252,7 @@ describe('record-files-apply.service', () => {
   })
 
   test('a round the operator answered for says so, and only a record that is its own gets a file', async (t) => {
-    const f = await fifthEffectsFixture()
+    const f = await effectsFixture()
     testCleanup(t).after(() => f.dispose())
     /** One round of a line whose create was lost, answered by `answers` in turn. */
     const answered = async (lot: 'a' | 'b', answers: (pk: string) => GivenAnswer[]) => {
@@ -283,7 +283,7 @@ describe('record-files-apply.service', () => {
   })
 
   test('a record kept as it was found gets no file', async (t) => {
-    const f = await fifthEffectsFixture()
+    const f = await effectsFixture()
     testCleanup(t).after(() => f.dispose())
     const run = await reserveWithFiles(f)
     await f.fixture.fake.fault('drop_response')

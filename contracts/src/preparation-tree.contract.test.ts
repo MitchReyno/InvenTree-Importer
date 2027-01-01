@@ -36,17 +36,17 @@ describe('preparation-tree', () => {
     assert.isFalse(node({ changes: Array.from({ length: 61 }, () => change) }))
   })
 
-  test('a tree has its nodes, or none for a plan it cannot place', () => {
+  test('a tree lists its nodes', () => {
     const tree = (nodes: unknown) =>
       conforms('PreparationTree', {
         preparation_id: TEST_IDS.job,
-        plan_version: 'bench-intake-plan/5',
+        plan_version: 'bench-effects-plan/5',
         nodes,
         complete: false,
       })
 
     assert.isTrue(tree([NODE]))
-    assert.isTrue(tree(null))
+    assert.isFalse(tree(null))
     assert.isFalse(tree([{ ...NODE, parent_key: undefined }]))
     assert.isFalse(tree([{ ...NODE, extra: 1 }]))
     assert.isFalse(tree(undefined))

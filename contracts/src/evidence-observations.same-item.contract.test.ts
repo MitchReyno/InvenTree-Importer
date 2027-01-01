@@ -2,6 +2,8 @@ import { assert, test } from 'vitest'
 import {
   lotItemCount,
   possibleDuplicates,
+  sameShownRegion,
+  shownRegion,
   validate,
   type CaptureEvidenceObservationDto,
 } from './index.ts'
@@ -35,27 +37,73 @@ const observation = (n: number, visible_count: number | null, extra = {}) =>
     ...extra,
   }) as CaptureEvidenceObservationDto
 
-test('an observation is marked as the same item as another, and the mark is cleared with null', () => {
+test('a move or a mark says what the region was shown with', () => {
   const edit = (change: unknown) => ({ expected_revision: '1', change })
-  validate(
-    'CaptureEdit',
-    edit({ kind: 'observation_same_item', observation_id: id(2), same_as: id(1) }),
-  )
-  validate(
-    'CaptureEdit',
-    edit({ kind: 'observation_same_item', observation_id: id(2), same_as: null }),
-  )
+  const shown = { lot_id: lot, group: [id(2)] }
+  const same_as_shown = { lot_id: lot, group: [id(1), id(3)] }
+  const mark = { kind: 'observation_same_item', observation_id: id(2), same_as: id(1) }
+  const move = { kind: 'observation_move', observation_id: id(2), lot_id: null }
+  const accept = {
+    kind: 'observation_suggestion',
+    observation_id: id(2),
+    lot_id: lot,
+    decision: 'accept',
+  }
   for (const change of [
-    { kind: 'observation_same_item', observation_id: id(2) },
-    { kind: 'observation_same_item', observation_id: 'x', same_as: id(1) },
+    { ...mark, shown, same_as_shown },
+    { ...mark, same_as: null, shown, same_as_shown: null },
+    { ...move, shown: { ...shown, lot_id: null } },
+    { ...accept, shown },
+    // A suggested revision is no move, and neither is turning one down.
+    { ...accept, lot_id: undefined },
+    { ...accept, decision: 'dismiss' },
+    { ...accept, lot_id: undefined, decision: 'dismiss' },
+  ]) {
+    validate('CaptureEdit', edit(JSON.parse(JSON.stringify(change))))
+  }
+  for (const change of [
+    mark,
+    { ...mark, shown },
+    { ...mark, same_as: undefined, shown, same_as_shown },
+    { ...mark, observation_id: 'x', shown, same_as_shown },
+    move,
+    { ...move, shown: { ...shown, group: [] } },
+    { ...move, shown: { ...shown, group: [id(2), id(2)] } },
+    accept,
   ]) {
     assert.throws(
-      () => validate('CaptureEdit', edit(change)),
+      () => validate('CaptureEdit', edit(JSON.parse(JSON.stringify(change)))),
       undefined,
       undefined,
       JSON.stringify(change),
     )
   }
+})
+
+test('what a region is shown with is its lot and every active region of its item', () => {
+  const regions = [
+    observation(1, 1),
+    observation(3, 1, { same_item_as: id(1) }),
+    observation(2, 1, { same_item_as: id(1) }),
+    observation(4, 1, { lot_id: null }),
+    observation(5, 1, { status: 'superseded', same_item_as: id(1) }),
+  ]
+  const group = [id(1), id(2), id(3)]
+  for (const member of group) {
+    assert.deepEqual(shownRegion(regions, member), { lot_id: lot, group })
+  }
+  assert.deepEqual(shownRegion(regions, id(4)), { lot_id: null, group: [id(4)] })
+  assert.isNull(shownRegion(regions, id(5)))
+  assert.isNull(shownRegion(regions, id(6)))
+})
+
+test('a region is as it was shown only in the same lot with the same regions', () => {
+  const was = { lot_id: lot, group: [id(1), id(2)] }
+  assert.isTrue(sameShownRegion(was, { lot_id: lot, group: [id(2), id(1)] }))
+  assert.isFalse(sameShownRegion(was, { ...was, lot_id: null }))
+  assert.isFalse(sameShownRegion(was, { ...was, group: [id(1)] }))
+  assert.isFalse(sameShownRegion(was, { ...was, group: [id(1), id(3)] }))
+  assert.isFalse(sameShownRegion(was, { ...was, group: [id(1), id(2), id(3)] }))
 })
 
 test('an observation may name the item it shows again, and older observations without it stay valid', () => {

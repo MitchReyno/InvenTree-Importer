@@ -2,14 +2,14 @@ import { randomUUID } from 'node:crypto'
 import { assert, describe, test } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
 import { useSystemClock } from '#test/support/clocks.ts'
-import { fifthEffectsFixture } from '#test/support/fourth-effects.ts'
+import { effectsFixture } from '#test/support/effects-fixture.ts'
 import { selectLotClaims } from './claims.repository.ts'
 
 useSystemClock()
 
 describe('claims.repository', () => {
   test('the database keeps one first claim on a lot, and one that follows each', async (t) => {
-    const f = await fifthEffectsFixture()
+    const f = await effectsFixture()
     testCleanup(t).after(() => f.dispose())
     const { pool } = f.fixture.db
     const { targetId } = f.input({})

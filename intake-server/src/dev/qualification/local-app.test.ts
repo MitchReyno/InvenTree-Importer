@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ConnectionStatusDto } from '@invimport/contracts'
-import { DESIGNATED_FIFTH_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
+import { DESIGNATED_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
 import type { ManualRunnerConfig } from '#/review/runner/runner.service.ts'
 import type { LocalDevState, ReadOnlyDevState } from '../state.ts'
 import { localCredentials, requireLocalApp, requireLocalWrites } from './local-app.ts'
@@ -57,7 +57,7 @@ describe('local-app', () => {
       origin: 'http://127.0.0.1:4320',
       credential: 'inv-2-writer',
       protectedOrigins: ['http://127.0.0.1:4330'],
-      effectsCapability: DESIGNATED_FIFTH_EFFECTS_CAPABILITY,
+      effectsCapability: DESIGNATED_EFFECTS_CAPABILITY,
       ...profile,
     },
     mediaBlobRoot: join(root, 'retained/blobs'),
@@ -128,11 +128,6 @@ describe('local-app', () => {
       'has a runner for another server',
       { runner: { origin: 'https://inventory.example' } },
       'qualification_refused_not_the_local_stack',
-    ],
-    [
-      'writes on an earlier version',
-      { runner: { effectsCapability: 'inventree-effects/1' } },
-      'qualification_refused_not_on_the_fifth_effects_version',
     ],
     ['isn’t running', { running: null }, 'qualification_needs_a_running_writable_app'],
     ['has no runner', { running: { children: [] } }, 'qualification_needs_a_running_writable_app'],

@@ -142,10 +142,6 @@ function database(target: Record<string, unknown> | null = {}, claims: object = 
     wrote,
     identity: () => recorded!.identity,
     capability: () => recorded!.capability,
-    /** The same designation, as an earlier build recorded it. */
-    madeBefore: () => {
-      recorded!.capability = 'inventree-effects/1'
-    },
   }
 }
 
@@ -245,24 +241,6 @@ describe('designate.service', () => {
     await expect(designate(db.pool, input, server().send)).rejects.toMatchObject({
       code: 'designation_exists',
     })
-  })
-
-  test('a target designated on the fourth effects version is refused, activated or not', async () => {
-    const db = database()
-    await designate(db.pool, input, server().send)
-    db.madeBefore()
-    for (const activated of [true, false]) {
-      if (!activated) {
-        rmSync(join(input.gateRoot, 'activation.json'))
-      }
-      const { send, paths } = server()
-      await expect(designate(db.pool, input, send)).rejects.toMatchObject({
-        code: 'designation_exists',
-      })
-      assert.deepEqual(paths, [], 'refused before any read')
-      assert.strictEqual(existsSync(join(input.gateRoot, 'activation.json')), activated)
-      assert.strictEqual(db.capability(), 'inventree-effects/1', 'and not moved')
-    }
   })
 
   test('a request that is not exact is refused before any read', async () => {

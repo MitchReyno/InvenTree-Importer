@@ -345,11 +345,14 @@ function connectedCache() {
 /** The tree of a preparation the fake knows: its stock, Parts and locations, all of its writes. */
 function treeOf(previews: readonly ManualPreviewDto[], preparationId: string) {
   const known = previews.find((value) => value.id === preparationId)
+  if (!known) {
+    throw new Error('preparation_not_found')
+  }
   return {
     preparation_id: preparationId,
     plan_version: 'bench-effects-plan/5',
-    nodes: known ? previewNodes(known) : null,
-    complete: known !== undefined,
+    nodes: previewNodes(known),
+    complete: true,
   }
 }
 
@@ -567,7 +570,7 @@ test('unknown results retain uncertainty without create retry', async () => {
 const lostRound = (lost: Parameters<typeof lostAnswers>[0] = {}) =>
   ({
     ...run,
-    capability: 'inventree-effects/1',
+    capability: 'inventree-effects/2',
     state: 'recovery_required',
     dispatch_state: 'finished',
     part_outputs: [],

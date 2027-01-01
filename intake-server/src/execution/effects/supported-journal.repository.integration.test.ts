@@ -12,7 +12,7 @@ describe('supported-journal.repository', () => {
     'missing replies are one run’s reads and checks answered 404, each with the request it kept',
     { timeout: 60000 },
     async () => {
-      const f = await partEffectsFixture(4)
+      const f = await partEffectsFixture()
       try {
         /** Each missing reply's request, once its bytes and digests are shown to belong together. */
         const missing = async (runId: string) => {

@@ -112,13 +112,13 @@ describe('record-basis', () => {
 
   test('a new Part with no tags says nobody gave any', () => {
     assert.isUndefined(valueOf(basisOf(plan, {}), keys.createPart, 'tags'))
-    const tagged = newRecordsPlan({ version: 5, makes: 'file', tags: ['Passive'] })
+    const tagged = newRecordsPlan({ makes: 'file', tags: ['Passive'] })
     const basis = basisOf(tagged.plan, {})
     assert.strictEqual(valueOf(basis, tagged.keys.createPart, 'tags')?.given_by, 'operator')
   })
 
   test('a field Records shows with no value credits nobody', () => {
-    const described = newRecordsPlan({ version: 5, makes: 'file', description: 'A resistor' })
+    const described = newRecordsPlan({ makes: 'file', description: 'A resistor' })
     const records = planRecords(described.plan)
     for (const field of records.records.flatMap((record) => record.fields)) {
       if (field.name === 'description') {
@@ -132,7 +132,7 @@ describe('record-basis', () => {
   })
 
   test('what only the operator can choose is the operator’s', () => {
-    const chosen = newRecordsPlan({ version: 5, logo: true })
+    const chosen = newRecordsPlan({ logo: true })
     const basis = basisOf(chosen.plan, NOTHING)
     const given = (key: string, field: string) => valueOf(basis, key, field)
 
@@ -180,7 +180,6 @@ describe('record-basis', () => {
 
   test('stock details and tags are credited by the names Records gives them', () => {
     const { plan: stock } = newRecordsPlan({
-      version: 5,
       makes: 'stock',
       details: {
         batch: '9402',
@@ -221,7 +220,6 @@ describe('record-basis', () => {
 
   test('a note that only says the count is approximate is as the operator marked it', () => {
     const { plan: stock } = newRecordsPlan({
-      version: 5,
       makes: 'stock',
       details: { notes: 'Approximate count' },
     })
@@ -425,7 +423,7 @@ describe('record-basis', () => {
       url: `https://x.example/${'a'.repeat(length)}`,
       title: '😀'.repeat(length / 2),
     })
-    const { plan: large } = newRecordsPlan({ version: 5, makes: 'stock' })
+    const { plan: large } = newRecordsPlan({ makes: 'stock' })
     /** As many lines as the plan needs to be too large, each value resting on `pages`. */
     const read = (lines: number, pages: Entry[]) => {
       const origin = step({ used: 'accepted' }, pages)

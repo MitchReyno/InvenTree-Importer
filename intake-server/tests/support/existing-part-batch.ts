@@ -22,7 +22,6 @@ export const PART_144 = {
 interface Options {
   /** The lots' decision for Part 144. */
   option?: 'add_stock_1' | 'fill_gaps_1'
-  version?: 'fourth' | 'fifth'
   /** Lots beside `a` and `b`. */
   extraLots?: number
   reader?: (reader: MatchReader) => MatchReader
@@ -46,7 +45,7 @@ async function seedPart(fixture: ManualFixture) {
 /** Two lots of a batch, both decided as stock for Part 144, each with its stock photo. */
 export async function existingPartBatch(
   t: TestContext,
-  { option = 'add_stock_1', version = 'fifth', extraLots, reader }: Options = {},
+  { option = 'add_stock_1', extraLots, reader }: Options = {},
 ) {
   const { tolerance, grade, power } = PART_144
   const fixture = await stageFixture(
@@ -58,12 +57,9 @@ export async function existingPartBatch(
         ? { categoryParameters: [{ pk: 311, category: 90, template: power }] }
         : {}),
     },
-    version,
     reader,
   )
-  if (version === 'fifth') {
-    await seedPart(fixture)
-  }
+  await seedPart(fixture)
   const { capture, batchId, lots } = await decided(fixture, option, extraLots)
   for (const lotId of lots) {
     await confirmImages(fixture, batchId, lotId, null, await crops(fixture, batchId, lotId, 1))
