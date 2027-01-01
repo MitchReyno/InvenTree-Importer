@@ -1,6 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, test, type TestContext, describe } from 'vitest'
-import { testCleanup } from '@invimport/test-kit'
+import { selectedProfile, testCleanup } from '@invimport/test-kit'
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -108,8 +108,13 @@ describe('send-gate-sequence', () => {
     'a VM turn sends only when, at the send, its attempt runs and Match allows it',
     { timeout: 600000 },
     async (t) => {
+      // Singles in quick/ci; full event-pair cross-product nightly in Deep.
+      const pairs = selectedProfile() === 'deep'
       for (const beforeChild of EVENTS) {
         for (const beforeSend of EVENTS) {
+          if (!pairs && beforeChild !== 'none' && beforeSend !== 'none') {
+            continue
+          }
           const sequence = `beforeChild=${beforeChild} beforeSend=${beforeSend}`
           const { sent, settled, attempt } = await gatedTurn(t, beforeChild, beforeSend)
           const landed = [beforeChild, beforeSend].filter((event) => event !== 'none')
@@ -196,8 +201,12 @@ describe('send-gate-sequence', () => {
   }
 
   test('a lead turn cancelled before its send sends nothing', { timeout: 300000 }, async (t) => {
+    const pairs = selectedProfile() === 'deep'
     for (const beforeChild of ['none', 'cancel'] as const) {
       for (const beforeSend of ['none', 'cancel'] as const) {
+        if (!pairs && beforeChild !== 'none' && beforeSend !== 'none') {
+          continue
+        }
         const { sent, attempt } = await gatedLeadTurn(t, beforeChild, beforeSend)
         const detail = `beforeChild=${beforeChild} beforeSend=${beforeSend}: sent=${sent} attempt=${attempt}`
         if (beforeChild === 'none' && beforeSend === 'none') {

@@ -452,3 +452,25 @@ Review round 2 (GPT-6.2 Sol on `74164b121`): 1 blocking, fixed: this section rec
 - **Finding 8 (non-blocking) — `notes.md` / PR body count and process list (`29` stop-report cases, `openssl` for `stale-slots`):**
   - **Fix:** Corrected both in `notes.md` and PR `#1399`.
 - **Pre-round-2 impact check:** Checked every reference to `INTAKE_TEST_REAP_CHECK_MS` and `reapCheckMsFromTestEnv` (zero remaining in `intake-server/` and docs, while `HeldCapacityChecks.reapCheckMs` stays intact for integration tests), checked `register.json` for `examine-lead.media-removal.integration.test.ts`, checked zero `#993` to-do markers remain anywhere in the repo, and re-ran `held-capacity.service.integration.test.ts`, `examine-lead.media-removal.integration.test.ts`, `stop-report.functional.test.ts`, `pnpm typecheck:intake`, `pnpm lint:tests`, `pnpm lint:readability`, `pnpm test:obligations`, Prettier, and `remark`.
+
+## PR-H implementation notes (Task 8 — size seeded tests by run profile, 2027-01-01)
+
+### Departures and confirmations
+
+- **`vm-agent-drain-sequence`:** Already deleted on `main` in `be2221dbe` ([#1063](https://github.com/MitchReyno/InvenTree-Importer/pull/1063), PR-I of `remove-retired-processing-paths`), leaving 3 env-counted harnesses (`fourth-effects-sequence`, `capture-stock-details`, `capture-catalogue-drafts`) to add to `CI_COUNTS` and `deep.yml`.
+- **Reach-check CI floors (Acceptance rule):** Tested every lowered harness locally at `TEST_PROFILE=ci`:
+  - `intake/continuation`: `30 → 10` (Deep `300`) — 16/16 passed at `ci`.
+  - `intake/continuation-groups`: `4 → 2` (Deep `40`) — 14/14 passed at `ci`.
+  - `intake/fresh-batch-start`: `16 → 5` (Deep `160`) — 4/4 passed at `ci`.
+  - `intake/fourth-effects-sequence`: `12 → 4` (Deep `120`) — 1/1 passed at `ci`, `FOURTH_SEQUENCE_SEEDS` still overrides.
+  - `intake/capture-catalogue-drafts`: `300 → 150` (Deep `3000`) — at `100` steps `staleDraftUpdate > 1` failed; `150` is the lowest CI count that passes all reach checks (`3@150`, 7/7 passed), `DRAFT_SEQUENCE_STEPS` still overrides.
+  - `intake/capture-stock-details`: `300 → 250` (Deep `3000`) — at `100`, `150`, and `200` steps `afterOthers > 1` failed (`afterOthers` was 1 at 200); `250` is the lowest CI count that passes all reach checks (`20261211@250`, 11/11 passed), `STOCK_SEQUENCE_STEPS` still overrides.
+- **`session-runner.service.send-gate`:** Runs singles (`beforeChild === 'none' || beforeSend === 'none'`) in `quick`/`ci`, and all event pairs (`16` VM + `4` lead) in `deep` (`TEST_PROFILE=deep` verified locally: 6/6 passed in 24.8 s). Added to `.github/workflows/deep.yml`.
+- **Task 8.4 (nightly Deep `report` job):** Skipped for now per maintainer decision on 2027-01-01.
+- **`test-kit/src/profile.ts`:** Added `DEEP_COUNTS` overrides (exported from `test-kit/src/index.ts`, tested in `profile.test.ts`, documented in `test-kit/README.md`) so `runs(harness)` returns the original `ci * 10` Deep floor for all 6 lowered harnesses while keeping `scaled(CI_COUNTS[harness], profile)` for `quick` and `ci`.
+
+### Pre-review impact check and self-pass (2027-01-01)
+
+- **Readers & siblings:** Checked every caller of `runs()`, `CI_COUNTS`, and `seedsFrom()` across `test-kit/` and `intake-server/`. None of the 6 lowered harnesses uses `seedsFrom()`. Env-variable overrides (`FOURTH_SEQUENCE_SEEDS`, `STOCK_SEQUENCE_STEPS`, `DRAFT_SEQUENCE_STEPS`, `CONTINUATION_CASES`, `CONTINUATION_GROUP_CASES`) remain intact, and reach checks in `capture-stock-details` and `capture-catalogue-drafts` are gated on `fullCorpus()` and absence of explicit seed/step overrides.
+- **Executed tuples:** Added `executedTuples(...)` reporting in `finally` to `apply.service.fourth-effects-sequence.integration.test.ts`, `capture-stock-details.integration.test.ts`, and `capture-catalogue-drafts.integration.test.ts`.
+- **Local verification:** `pnpm --filter @invimport/test-kit test`, `pnpm --filter @invimport/intake-server typecheck`, `pnpm lint:readability`, `pnpm lint:tests`, all 7 harnesses at `TEST_PROFILE=ci`, and `send-gate` at `TEST_PROFILE=deep` passed.

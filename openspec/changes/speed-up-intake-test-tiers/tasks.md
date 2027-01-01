@@ -334,13 +334,13 @@ PR-A to PR-H are independent of each other and may merge in any order; PR-I come
 
 - Risks and decisions: accepted on 2026-12-19. A rare ordering bug may surface nightly rather than on the pull request.
 
-- [ ] 8.1 Add the harnesses to `CI_COUNTS`, with `deep` overrides where needed, and their profile tests.
+- [x] 8.1 Add the harnesses to `CI_COUNTS`, with `deep` overrides where needed, and their profile tests.
 
-- [ ] 8.2 Switch the four env-counted harnesses to `runs()`, and add them and send-gate to `deep.yml`'s matrix.
+- [x] 8.2 Switch the four env-counted harnesses to `runs()`, and add them and send-gate to `deep.yml`'s matrix.
 
-- [ ] 8.3 Lower the CI counts and split send-gate's pairs into Deep.
+- [x] 8.3 Lower the CI counts and split send-gate's pairs into Deep.
 
-- [ ] 8.4 Add the Deep `report` job, and check it on a manual dispatch with one deliberately failing matrix entry.
+- [ ] 8.4 Add the Deep `report` job, and check it on a manual dispatch with one deliberately failing matrix entry. *(Skipped for now per maintainer decision on 2027-01-01.)*
 
 - [ ] 8.5 Run each harness at `deep` locally, then the shared verification.
 

@@ -1,4 +1,5 @@
 import { DEFAULT_DECISION_SETTINGS } from '@invimport/contracts'
+import { executedTuples, fullCorpus, runs } from '@invimport/test-kit'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, expect, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
@@ -1132,7 +1133,9 @@ describe('capture-stock-details', () => {
     const views: Model[] = [model]
     const pending: Pending[] = []
     const accepted = { afterOthers: 0, refusedByField: 0, fullTags: 0, tooMany: 0 }
-    const steps = Number(process.env.STOCK_SEQUENCE_STEPS ?? 300)
+    const steps = Number(process.env.STOCK_SEQUENCE_STEPS ?? runs('intake/capture-stock-details'))
+    const executed = executedTuples('intake/capture-stock-details', 'stock')
+    let reached = 0
 
     const viewFor = (stale: boolean) => (stale ? pick(random, views) : model)
 
@@ -1210,6 +1213,7 @@ describe('capture-stock-details', () => {
 
     try {
       for (let index = 0; index < steps; index += 1) {
+        reached = index + 1
         const event = nextEvent(random)
         const lotId = pick(random, model.active)
         trace.push({ event, lotId })
@@ -1384,7 +1388,11 @@ describe('capture-stock-details', () => {
       }
       process.stdout.write(`stock sequence seed ${seed}: ${JSON.stringify(accepted)}\n`)
       // The sequence must reach the cases it is for, not only stale refusals.
-      if (process.env.STOCK_SEQUENCE_SEED === undefined) {
+      if (
+        fullCorpus() &&
+        process.env.STOCK_SEQUENCE_SEED === undefined &&
+        process.env.STOCK_SEQUENCE_STEPS === undefined
+      ) {
         // Each case is reached more than once, so one lucky step doesn't stand for it.
         assert.ok(accepted.afterOthers > 1, 'no draft was accepted after other writes')
         assert.ok(accepted.refusedByField > 1, 'no write was refused by a changed field')
@@ -1395,6 +1403,7 @@ describe('capture-stock-details', () => {
       console.error(`stock sequence seed ${seed}: ${JSON.stringify(trace)}`)
       throw error
     } finally {
+      executed.add(seed, reached).report()
       await db.dispose()
     }
   })

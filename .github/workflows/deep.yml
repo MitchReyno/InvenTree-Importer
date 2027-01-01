@@ -162,6 +162,14 @@ jobs:
             kind: integration
           - file: src/agents/raw-output/storage.service.integration.test.ts
             kind: integration
+          - file: src/execution/apply.service.fourth-effects-sequence.integration.test.ts
+            kind: integration
+          - file: src/capture/capture-stock-details.integration.test.ts
+            kind: integration
+          - file: src/capture/capture-catalogue-drafts.integration.test.ts
+            kind: integration
+          - file: src/agents/session/session-runner.service.send-gate.integration.test.ts
+            kind: integration
           - file: src/agents/child/child-differential.functional.test.ts
             timeout: 120000
             kind: functional

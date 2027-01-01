@@ -1,4 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
+import { executedTuples, fullCorpus, runs } from '@invimport/test-kit'
 import { assert, expect, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import {
@@ -782,7 +783,11 @@ describe('capture-catalogue-drafts', () => {
 
   test('seeded sequences of draft edits, choices, Confirms, splits and merges never overwrite a value their writer didn’t read', async () => {
     const seed = Number(process.env.DRAFT_SEQUENCE_SEED ?? 3)
-    const steps = Number(process.env.DRAFT_SEQUENCE_STEPS ?? 300)
+    const steps = Number(
+      process.env.DRAFT_SEQUENCE_STEPS ?? runs('intake/capture-catalogue-drafts'),
+    )
+    const executed = executedTuples('intake/capture-catalogue-drafts', 'drafts')
+    let reached = 0
     const random = generator(seed)
     const { db, binding, repo, batch, partId, refs } = await setup()
     const trace: unknown[] = []
@@ -812,6 +817,7 @@ describe('capture-catalogue-drafts', () => {
       const retiredIds = new Set<string>()
       const versions = new Map<string, bigint>()
       for (let index = 0; index < steps; index += 1) {
+        reached = index + 1
         const event = nextEvent(random)
         const editor = Math.floor(random() * 3)
         const read = reads[editor]
@@ -1234,7 +1240,11 @@ describe('capture-catalogue-drafts', () => {
       }
       process.stdout.write(`draft sequence seed ${seed}: ${JSON.stringify(seen)}\n`)
       process.stdout.write(`draft sequence outcomes: ${JSON.stringify([...tally].sort())}\n`)
-      if (process.env.DRAFT_SEQUENCE_SEED === undefined) {
+      if (
+        fullCorpus() &&
+        process.env.DRAFT_SEQUENCE_SEED === undefined &&
+        process.env.DRAFT_SEQUENCE_STEPS === undefined
+      ) {
         assert.ok(seen.refusedByField > 1, 'no write was refused by a changed field')
         assert.ok(seen.staleDraftUpdate > 1, 'no draft update was sent from a stale base')
         assert.ok(seen.refusedInUse > 1, 'no retire was refused for a draft in use')
@@ -1250,6 +1260,7 @@ describe('capture-catalogue-drafts', () => {
       console.error(`draft sequence seed ${seed}: ${JSON.stringify(trace)}`)
       throw error
     } finally {
+      executed.add(seed, reached).report()
       await db.dispose()
     }
   })

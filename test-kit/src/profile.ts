@@ -11,15 +11,18 @@ export type Profile = (typeof PROFILES)[number]
 export const CI_COUNTS = {
   'intake/raw-output-property': 400,
   'intake/raw-output-property-fc': 400,
-  'intake/fresh-batch-start': 16,
+  'intake/fresh-batch-start': 5,
   'intake/turn-error': 3000,
   'intake/child-lifecycle': 2000,
   'intake/child-differential': 600,
   'intake/child-differential-production': 30,
   'intake/synthetic-lead': 150,
   'intake/synthetic-lead-fc': 150,
-  'intake/continuation': 30,
-  'intake/continuation-groups': 4,
+  'intake/continuation': 10,
+  'intake/continuation-groups': 2,
+  'intake/fourth-effects-sequence': 4,
+  'intake/capture-stock-details': 250,
+  'intake/capture-catalogue-drafts': 150,
   'intake/crashed-turns': 6,
   'intake/raw-output-storage': 1,
   'intake/raw-output-connection': 3,
@@ -58,6 +61,19 @@ export const CI_COUNTS = {
 
 export type Harness = keyof typeof CI_COUNTS
 
+/**
+ * Per-harness `deep` overrides for harnesses whose `ci` count was lowered below their original
+ * corpus, keeping Deep at least at the original `ci * 10` floor.
+ */
+export const DEEP_COUNTS = {
+  'intake/fresh-batch-start': 160,
+  'intake/continuation': 300,
+  'intake/continuation-groups': 40,
+  'intake/fourth-effects-sequence': 120,
+  'intake/capture-stock-details': 3000,
+  'intake/capture-catalogue-drafts': 3000,
+} as const satisfies Partial<Record<Harness, number>>
+
 type Env = Record<string, string | undefined>
 
 /** `TEST_PROFILE`, or `ci` under `CI` and `quick` otherwise. An unknown value fails the run. */
@@ -89,7 +105,11 @@ export function scaled(ci: number, profile: Profile): number {
 
 /** The count a harness runs under the selected profile. */
 export function runs(harness: Harness, env: Env = process.env): number {
-  return scaled(CI_COUNTS[harness], selectedProfile(env))
+  const profile = selectedProfile(env)
+  if (profile === 'deep' && harness in DEEP_COUNTS) {
+    return DEEP_COUNTS[harness as keyof typeof DEEP_COUNTS]
+  }
+  return scaled(CI_COUNTS[harness], profile)
 }
 
 /**
