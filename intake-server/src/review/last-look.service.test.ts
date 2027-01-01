@@ -42,13 +42,14 @@ describe('last-look.service', () => {
     const marked = { ...made, parentDeleted: true }
     const shown = async (state: SupportedState) => {
       const looks = await roundLooks(client, run.plan, [state])
-      const { parentDeleted, movedToPart } = asLastFound(run.plan, [state], looks)[0]!
-      return { parentDeleted, movedToPart }
+      const last = asLastFound(run.plan, [state], looks)[0]!
+      const { recordDeleted, parentDeleted, movedToPart } = last
+      return { recordDeleted, parentDeleted, movedToPart }
     }
-    const THERE = { parentDeleted: false, movedToPart: null }
+    const THERE = { recordDeleted: false, parentDeleted: false, movedToPart: null }
     const part = { kind: 'get_part', pk: line.part! }
     journalRead(run.tables, LATER_RUN.runId, part, deletedReply('create_part'))
-    assert.deepEqual(await shown(marked), { parentDeleted: true, movedToPart: null })
+    assert.deepEqual(await shown(marked), { ...THERE, parentDeleted: true })
 
     const item = { kind: 'get_stock', pk: made.remotePks[0]! }
     const moved = { status: 200, body: { pk: Number(item.pk), part: 9001 } }
@@ -63,9 +64,14 @@ describe('last-look.service', () => {
 
     const next = { kind: 'get_part', pk: '9001' }
     journalRead(run.tables, LATER_RUN.runId, next, deletedReply('create_part'))
-    const gone = { parentDeleted: true, movedToPart: '9001' }
+    const gone = { ...THERE, parentDeleted: true, movedToPart: '9001' }
     assert.deepEqual(await shown(made), gone, 'a later round found the Part it went to deleted')
     assert.deepEqual(await shown({ ...made, certainty: 'unknown' }), THERE, 'only what was made')
+
+    journalRead(run.tables, LATER_RUN.runId, item, deletedReply('create_stock'))
+    assert.isTrue((await shown(made)).recordDeleted, 'a later round found the item deleted')
+    journalRead(run.tables, LATER_RUN.runId, item, moved)
+    assert.isFalse((await shown({ ...made, recordDeleted: true })).recordDeleted, 'restored')
   })
 
   const MADE = {

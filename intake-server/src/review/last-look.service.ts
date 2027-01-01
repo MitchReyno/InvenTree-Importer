@@ -43,8 +43,9 @@ export function roundLooks(
 }
 
 /**
- * A round's steps as its own page shows them: whether what each was made on is gone is what its
- * source last found, as Records says it. What the round still sends goes by its own marks.
+ * A round's steps as its own page shows them: whether what each made, or was made on, is gone is
+ * what its source last found, as Records says it. What the round still sends, and what it offers,
+ * goes by its own marks.
  */
 export function asLastFound(
   plan: EffectsPlan,
@@ -52,8 +53,9 @@ export function asLastFound(
   looks: LastLooks,
 ): SupportedState[] {
   return states.map((state) => {
-    const { parentDeleted, movedToPart } = withDeletions(plan, states, state, looks)
-    return state.certainty === 'confirmed' ? { ...state, parentDeleted, movedToPart } : state
+    const found = withDeletions(plan, states, state, looks)
+    const { recordDeleted } = found
+    return state.certainty === 'confirmed' ? found : { ...state, recordDeleted }
   })
 }
 

@@ -21,7 +21,7 @@ Only the last claim of a chain can be live. It is released once both hold:
 
 Nothing about a release is stored. What was made, kept or deleted since stays claimed, and so does a step that waits to be resumed. The operator resumes that one in its own round. Runs from before effects plans keep every claim.
 
-Review shows a claimed record as gone once any run of the source, or the pass that attaches a run's provenance files, found it deleted, unless a later one has read it again (`lastFoundDeleted`). Only a request for that record by its PK counts, and a barcode or list that names it doesn't. InvenTree deletes an item, a manufacturer part or a supplier part with its Part, so each counts as gone once the Part it was last seen on is, unless it was seen after that. A round's own rows say from the same looks whether what each step was made on is gone. That is only shown: no run settles a step, or releases a claim, by another's journal.
+Review shows a claimed record as gone once any run of the source, or the pass that attaches a run's provenance files, found it deleted, unless a later one has read it again (`lastFoundDeleted`). Only a request for that record by its PK counts, and a barcode or list that names it doesn't. InvenTree deletes an item, a manufacturer part or a supplier part with its Part, so each counts as gone once the Part it was last seen on is, unless it was seen after that. Everything a round's own page says of a deleted record comes from the same looks: its Parts, its rows and where its stock is. That is only shown: no run settles a step, or releases a claim, by another's journal.
 
 ## What guards a released claim
 
