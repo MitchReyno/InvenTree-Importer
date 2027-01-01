@@ -216,6 +216,10 @@ Search, before task 2's round 8: `git grep` in `intake-server/src`, `intake-serv
 
 - **2027-01-02, task 3, round 26, own attempt to break it:** listed the moves that leave a binding as it was: own draft to no Part, and back. Taking a lot off ends its correction. Putting it back after Examine read something else must make one, which a Review move would also have missed. Both are tested through an edit and through Review on PostgreSQL, and the sequence has the move back. 4,000 orders pass.
 
+- **2027-01-02, task 3, round 27, impact:** `recordIdentityCorrections` has two callers, an edit and a Review command. Only the second compares each lot alone, so the edit's rule for a shared draft is as before. `amendmentsKept` is used only where Examine's identity becomes the operator's. A later revision of theirs keeps the rule for its amendments (`operatorIdentity`), which goes by the part Research named last. Main is merged in, with #1898's cheaper sequence.
+
+- **2027-01-02, task 3, round 27, own attempt to break it:** listed who else is on a draft when a lot moves onto it, and what each has: agreeing, differing, corrected before. Only the one that differs is searched again. Amendments were tried as agreeing, naming another part, and giving only an IPN. The sequence now lets Research amend during a search. Its first failures were the tests' own: an amendment that goes stale during a search is left out by the next edit or sweep, whichever comes first. 4,000 orders pass.
+
 ## Review findings
 
 - **Round 1 (`7663fc473`), Codex, three blocking and two others, all fixed:**
@@ -348,3 +352,7 @@ Search, before task 2's round 8: `git grep` in `intake-server/src`, `intake-serv
 - **Task 3, round 25 (`683aa02fb`), Codex, one blocking, four others, all fixed:**
   - Introduced: Review's Move lots to no Part left the correction in force, as it runs no edit hook. The same class as round 24's first. The rule is now in the design: whatever moves a lot runs the same steps.
   - Introduced, tests only: an amendment's question didn't keep the binding it was asked under, a search found stock with a batch code no key had, the fixed orders passed when a decision was refused, and two types were taken by argument position.
+- **Task 3, round 26 (`6b624cb1b`), Codex, two blocking, four others, all fixed:**
+  - Introduced: a lot that Review moved onto another's draft corrected that other lot too, which lost Research's findings though nothing of its own had changed.
+  - Introduced: when a stale reading brought up a correction, one earlier reading of another part took every current finding with it.
+  - Introduced, tests only: the store refused amendments during a search, lost which question an amendment had opened when it was decided again, and searched again for an identity published twice. A fixture's snapshots weren't ones Capture can produce.

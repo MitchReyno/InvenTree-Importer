@@ -62,7 +62,8 @@ const coreOf = ({ notes: _notes, ...core }: MatchIdentityDto) => canonicalRecord
  */
 export function examinedLotMatch(lot: Kept) {
   /** The latest outcome, and the identity revision and keys it is pinned to. */
-  let recorded: (Outcome & { revision: bigint; keys: string }) | undefined
+  let recorded:
+    (Outcome & { revision: bigint; keys: string; binding: MatchRow['binding'] }) | undefined
   /** The open question: an amendment's keeps the binding it was asked under. */
   let question:
     | {
@@ -105,14 +106,17 @@ export function examinedLotMatch(lot: Kept) {
       ...{ outcome: outcomeRecord(LOT, 1n, basis, modes), covered, targetPartPk },
       revision: lot.row().identityRevision,
       keys: digestOf(requestAt(lot.row().settledGeneration)),
+      binding: lot.row().binding,
     }
     const states = { clear: 'clear', identify: 'identifying', decision: 'decided' } as const
     lot.change({ state: states[basis.kind] })
   }
 
-  const open = (kind: MatchQuestionKindDto, amendment = false) => {
+  const open = (kind: MatchQuestionKindDto) => {
     const { settledGeneration } = lot.row()
     const content = matchQuestion(kind, 'A resistor', found!)
+    // `askedByAmendment`, which Decide again finds too.
+    const amendment = requestAt(settledGeneration).reason === 'amendment_question'
     const { binding } = lot.row()
     question = { content, generation: settledGeneration, amendment, binding }
     lot.change({ state: 'question' })
@@ -188,12 +192,16 @@ export function examinedLotMatch(lot: Kept) {
     asksOfAmendment: () => question?.amendment === true,
     /** Whether an outcome for what the lot is now is in force, on the Part it was made for. */
     stands: () => !pending() && bound() && outcome() !== undefined,
-    /** `matchGate`, and the hold a question puts on the lot. */
-    researches: () =>
-      !pending() &&
-      bound() &&
-      outcome() !== undefined &&
-      outcome()!.outcome.research.mode !== 'skipped',
+    /**
+     * Whether a Research session can amend the identity (`refuseHeldLot`, `recordIdentityWork`): one
+     * the last outcome started, on the lot's Part now, unless the lot asks. A search may be pending.
+     */
+    amends: () =>
+      !question &&
+      recorded !== undefined &&
+      recorded.outcome.research.mode !== 'skipped' &&
+      sameBinding(recorded.binding, lot.binding()) &&
+      (pending() || outcome() !== undefined),
     settle: (finds: Finds) => {
       if (!pending()) {
         return
@@ -222,7 +230,7 @@ export function examinedLotMatch(lot: Kept) {
       const { searchGeneration } = lot.row()
       found = resultOf(requestAt(searchGeneration).keys, 'nothing')
       lot.change({ settledGeneration: searchGeneration })
-      open(kind, true)
+      open(kind)
     },
     /** `reopenMatch`: Decide again, from the latest settled search. */
     decideAgain: () => {

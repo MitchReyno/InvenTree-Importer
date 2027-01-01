@@ -363,7 +363,7 @@ async function undecidedChoices(
  */
 export async function matchFollowsReview(client: PoolClient, after: CaptureSnapshotDto) {
   if (await readsMatch(client)) {
-    await recordIdentityCorrections(client, after)
+    await recordIdentityCorrections(client, after, 'each alone')
     await followCorrections(client, after)
   }
 }

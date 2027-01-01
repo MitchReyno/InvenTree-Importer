@@ -104,6 +104,7 @@ async function run(events: readonly Event[]) {
   for (const event of events) {
     const existing = lot.onExistingPart()
     const before = await held(lot)
+    const hadStale = lot.hasStale()
     switch (event.kind) {
       case 'draft':
       case 'empty': {
@@ -174,7 +175,7 @@ async function run(events: readonly Event[]) {
         kept = event.kind === 'newPart' && (existing || kept)
       }
     }
-    if (event.kind === 'edit') {
+    if (event.kind === 'edit' && !hadStale) {
       assert.deepEqual(await held(lot), before, 'an edit of something else changes nothing')
     }
     if (before.identity.kind === 'operator' && given.length) {
@@ -195,7 +196,9 @@ async function run(events: readonly Event[]) {
     assert.isTrue(lot.goesOn(), 'its question takes an answer, or something else moves it on')
     kinds.push(lot.identity().kind)
     assert.isFalse(await lot.sweep(), 'the sweep searches nothing again with nothing changed')
-    assert.isFalse(await lot.follow(), 'nor does an edit of something else')
+    if (!lot.hasStale()) {
+      assert.isFalse(await lot.follow(), 'nor does an edit of something else')
+    }
   }
   return { kinds, reads, refused }
 }

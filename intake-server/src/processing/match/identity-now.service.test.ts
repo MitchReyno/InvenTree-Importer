@@ -1,9 +1,10 @@
 import type { PoolClient } from 'pg'
-import { validate, type CaptureSnapshotDto, type MatchIdentityDto } from '@invimport/contracts'
+import type { CaptureSnapshotDto, MatchIdentityDto } from '@invimport/contracts'
 import { canonicalRecord } from '@invimport/contracts/json'
 import {
   AGENT_LOT,
-  EMPTY_CAPTURE,
+  captureLot,
+  captureSnapshot,
   examineIdentity,
   OPERATOR_LOT,
   testId,
@@ -11,12 +12,14 @@ import {
 import { fakePool } from '@invimport/test-kit/fake-pool'
 import { assert, describe, test } from 'vitest'
 import { LOT, matchRow, PROPOSAL } from '#test/support/match-results.ts'
+import { validatePartSpec } from '#/capture/part-spec.ts'
 import { sha256 } from '#/digest.ts'
 import { identityNow } from './identity-now.service.ts'
 import { identityContent, identityProposals, searchKeysOf } from './identity.service.ts'
 import type { MatchRow } from './state.service.ts'
 
 const [STALE, CURRENT] = [testId('7', 1), testId('7', 2)]
+const CREATED_AT = '2026-11-02T00:00:00.000Z'
 const sources = [examineIdentity().sources[0]!]
 const AMENDMENT = {
   schema_version: 'research-identity/1',
@@ -27,12 +30,8 @@ const AMENDMENT = {
   resolution: 'resolved',
 }
 
-const snapshotOf = (...lots: object[]) =>
-  ({
-    ...EMPTY_CAPTURE,
-    parts: [],
-    lots: lots.map((lot) => ({ ...lot, id: LOT })),
-  }) as unknown as CaptureSnapshotDto
+const snapshotOf = (...lots: Partial<CaptureSnapshotDto['lots'][number]>[]) =>
+  captureSnapshot({ revision: '2', lots: lots.map((lot) => captureLot({ ...lot, id: LOT })) })
 
 /** A database where Examine's identity of the lot is `stable`, or none is current. */
 function client(stable?: string, said: Record<string, object> = {}, row?: MatchRow) {
@@ -110,28 +109,42 @@ describe('identity-now.service', () => {
   describe('on a draft', () => {
     /** The lot on a draft that gives this MPN by a manufacturer drafted for it, or only a name. */
     const drafted = (mpn?: string, sku?: string) => {
-      const company = { draft_id: testId('7', 9), kind: 'manufacturer' }
-      const reference = (at: number, model: string) => ({
-        ...{ observation_id: testId('8', at), target_context_id: testId('d', 1), model },
+      const [part, draft_id, target] = [testId('9', 1), testId('7', 9), testId('d', 1)]
+      const reference = <M extends 'category' | 'company'>(at: number, model: M) => ({
+        ...{ observation_id: testId('8', at), target_context_id: target, model },
         pk: String(at),
       })
+      const [category, shop] = [reference(1, 'category'), reference(9, 'company')]
+      const company = { draft_id, kind: 'manufacturer' as const }
       const spec = {
-        ...{ name: 'Diode', category: reference(1, 'category'), parameters: [], tags: [] },
+        ...{ name: 'Diode', category, parameters: [], tags: [] },
         manufacturer: mpn ? { mpn, company } : null,
-        supplier: sku ? { sku, company: reference(9, 'company') } : null,
+        supplier: sku ? { sku, company: shop } : null,
       }
-      validate('CapturePartSpec', spec)
-      return {
-        ...snapshotOf({ ...AGENT_LOT, part_subject_id: 'part' }),
-        parts: [
+      const observed = ({ observation_id, ...rest }: typeof category | typeof shop) => ({
+        ...{ id: observation_id, observed_at: CREATED_AT, ...rest },
+      })
+      const snapshot = captureSnapshot({
+        revision: '2',
+        lots: [captureLot({ ...AGENT_LOT, id: LOT, part_subject_id: part })],
+        parts: [{ id: part, label: 'Diode', revision: '1', choice: { mode: 'create', spec } }],
+        catalogue_drafts: [
           {
-            id: 'part',
-            choice: { mode: 'create', spec },
+            ...company,
+            ...{ value: { name: 'Diodes Incorporated' }, version: '1' },
+            ...{ actor_id: testId('e', 1), created_at: CREATED_AT },
           },
         ],
-        catalogue_drafts: [{ ...company, value: { name: 'Diodes Incorporated' } }],
-        observations: [{ id: testId('8', 9), label: 'Shop' }],
-      } as unknown as CaptureSnapshotDto
+        observations: [
+          { ...observed(category), label: 'Diodes', mapping: { kind: 'category' } },
+          {
+            ...{ ...observed(shop), label: 'Shop' },
+            mapping: { kind: 'company', manufacturer: false, supplier: true },
+          },
+        ],
+      })
+      validatePartSpec(spec, target, snapshot.observations, snapshot.catalogue_drafts)
+      return snapshot
     }
     const examined: MatchIdentityDto = { kind: 'examine', proposal_id: PROPOSAL }
 
@@ -158,6 +171,20 @@ describe('identity-now.service', () => {
       const database = client(PROPOSAL, { [CURRENT]: other })
       const now = await identityNow(database, drafted('1N4148W'), LOT, row)
       assert.deepEqual(now?.identity, { kind: 'operator', revision: '1' })
+    })
+
+    test('an amendment that names another part takes no other with it', async () => {
+      const evidence = { confidence: 'high', sources }
+      const [OTHER, IPN] = [testId('7', 5), testId('7', 6)]
+      const database = client(PROPOSAL, {
+        [OTHER]: { ...AMENDMENT, mpn: 'BC547B', mpn_evidence: evidence },
+        [IPN]: { ...AMENDMENT, aliases: [{ value: 'IPN-9', kind: 'ipn', ...evidence }] },
+      })
+      // The reading the draft agreed with has gone stale.
+      const row = matchRow({ ...examined, amendments: [OTHER, IPN, STALE] })
+      const now = await identityNow(database, drafted('1N4148W'), LOT, row)
+      assert.deepEqual(now?.identity, { kind: 'operator', revision: '1', amendments: [IPN] })
+      assert.include(JSON.stringify(now?.keys), 'IPN-9')
     })
 
     test('it corrects an identity as an edit would: one with another part first, or no maker', async () => {

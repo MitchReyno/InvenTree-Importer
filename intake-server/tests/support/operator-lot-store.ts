@@ -517,21 +517,24 @@ export function operatorLotStore(
     },
     /** As `onLeadIdentity` does: Examine identifies the lot, unless a correction of it stands. */
     examine: async (mpn: string, manufacturer = 'Yageo') => {
+      const read = examineIdentity({
+        subject_id: LOT,
+        relies_on: {
+          fields: ['identity'],
+          sources: [source!, { kind: 'observation_set', lot_id: LOT, version: '1' }],
+        },
+        candidates: [{ mpn, manufacturer, confidence: 'high', sources: examinedBy }],
+      })
+      // `identicalIdentity`: the same words as the current identity's publish nothing.
+      const current = stable && !stale.has(stable) ? proposals.get(stable) : undefined
+      if (current && canonicalRecord(current) === canonicalRecord(read)) {
+        return
+      }
       if (stable) {
         stale.add(stable)
       }
       stable = testId('b', proposals.size + 1)
-      proposals.set(
-        stable,
-        examineIdentity({
-          subject_id: LOT,
-          relies_on: {
-            fields: ['identity'],
-            sources: [source!, { kind: 'observation_set', lot_id: LOT, version: '1' }],
-          },
-          candidates: [{ mpn, manufacturer, confidence: 'high', sources: examinedBy }],
-        }),
-      )
+      proposals.set(stable, read)
       // `leadSearch`
       const capture = snapshot()
       const lot = capture.lots[0]!
@@ -576,7 +579,7 @@ export function operatorLotStore(
     /** As `applyAmendment` does: one that names another part is asked about, and never merged. */
     research: async ({ mpn, maker, ipn, alias }: Reading) => {
       // `refuseHeldLot` and `matchGate`
-      if (byExamine ? !match.researches() : skipsResearch || row!.state === 'question') {
+      if (byExamine ? !match.amends() : skipsResearch || row!.state === 'question') {
         return { outcome: 'refused' as const }
       }
       const evidence = { confidence: 'high' as const, sources: [source!] }
@@ -603,6 +606,7 @@ export function operatorLotStore(
         const keys = await rules.operatorKeysOf(client, LOT, known)
         await request(known, keys, undefined, 'amendment_question')
         match.askOfAmendment('conflict')
+        await after()
         return { outcome: 'asks' as const }
       }
       if (kind === 'replacing') {
@@ -673,6 +677,8 @@ export function operatorLotStore(
       return { mpn: value('mpn'), maker: value('manufacturer') }
     },
     amendments: () => decodeIdentity(row!).amendments ?? [],
+    /** Whether one went stale during a search, which the next edit or sweep leaves out. */
+    hasStale: () => (decodeIdentity(row!).amendments ?? []).some((id) => stale.has(id)),
     /** Whether the New Part decision is for the lot's identity and keys now. */
     stands: () => decidedFor === pins(),
   }

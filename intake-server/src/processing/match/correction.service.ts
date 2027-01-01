@@ -11,6 +11,7 @@ import {
   identityProposals,
   mergeIdentity,
   searchKeysOf,
+  type IdentityProposals,
 } from './identity.service.ts'
 import { keptIdentifiers } from './kept-identifiers.service.ts'
 import { operatorIdentity } from './operator-identity.service.ts'
@@ -180,6 +181,21 @@ export async function operatorSearch(
 }
 
 /**
+ * Research's amendments that stay with a correction: all of them when what they say together is
+ * nothing else than the operator does, otherwise each that says nothing else by itself.
+ */
+function amendmentsKept(
+  amendments: IdentityProposals['amendments'],
+  confirmed: readonly MatchKeyDto[],
+) {
+  const stands = (some: IdentityProposals['amendments']) =>
+    amendmentsStand({ amendments: some, notes: [] }, confirmed, confirmed)
+
+  const kept = stands(amendments) ? amendments : amendments.filter((item) => stands([item]))
+  return kept.map(({ id }) => id)
+}
+
+/**
  * What a lot is searched with under this identity of Examine's: that identity or, when the lot's
  * draft confirms otherwise, the operator's correction of it. An edit records a correction, but
  * Examine's side also changes without one: it publishes again, or an amendment goes stale.
@@ -203,12 +219,11 @@ export async function examineSearch(
     return { identity, ...found }
   }
   const corrected: MatchIdentityDto = { kind: 'operator', revision: '1' }
-  // Research's amendments stay as far as they say nothing else than the operator.
-  const alone = { ...proposals, base: undefined }
-  if (!identity.amendments?.length || !amendmentsStand(alone, confirmed, confirmed)) {
+  const amendments = amendmentsKept(proposals.amendments, confirmed)
+  if (!amendments.length) {
     return { identity: corrected, ...(await searchKeysOf(client, corrected, confirmed)) }
   }
-  const amended = { ...corrected, amendments: identity.amendments }
+  const amended = { ...corrected, amendments }
   return {
     identity: amended,
     ...(await searchKeysOf(client, amended, confirmed)),
@@ -227,10 +242,15 @@ async function requestedKeys(client: PoolClient, row: MatchRow): Promise<MatchKe
  * contradict the merged identity of any Examine lot on it, or add a key its search didn't use,
  * every Examine lot on that Part subject records an operator identity correction. Each lot's
  * identity becomes the operator's, its revision advances, and a new interactive search is
- * committed, which the API's sweep runs after commit. A correction that stands follows later edits of those identifiers. Caller holds the
- * capture lock, in the edit's transaction.
+ * committed, which the API's sweep runs after commit. A correction that stands follows later edits of
+ * those identifiers. A Review command moves lots and changes no draft, so there each lot is compared
+ * by itself. Caller holds the capture lock, in the edit's transaction.
  */
-export async function recordIdentityCorrections(client: PoolClient, after: CaptureSnapshotDto) {
+export async function recordIdentityCorrections(
+  client: PoolClient,
+  after: CaptureSnapshotDto,
+  compared: 'together' | 'each alone' = 'together',
+) {
   const corrected: string[] = []
   const examineLots = after.lots.filter((item) => !item.retired && !operatorLot(item))
   const subjects = [
@@ -255,19 +275,20 @@ export async function recordIdentityCorrections(client: PoolClient, after: Captu
     // search the confirmed identifiers would change is corrected itself. A correction that
     // stands follows them.
     let contradicted = false
-    const unsearched = new Set<string>()
+    const differs = new Set<string>()
     for (const [lotId, row] of rows) {
       const merged = await examineMerged(client, row)
       if (merged && contradicts(confirmed, merged)) {
-        contradicted = true
+        contradicted ||= compared === 'together'
+        differs.add(lotId)
       }
       if (!confirmedSearched(confirmed, await requestedKeys(client, row))) {
-        unsearched.add(lotId)
+        differs.add(lotId)
       }
     }
     for (const lot of lots) {
       const row = rows.get(lot.id)
-      if (!row || !(contradicted || unsearched.has(lot.id))) {
+      if (!row || !(contradicted || differs.has(lot.id))) {
         continue
       }
       const next = await correctedIdentity(client, after, lot, row)

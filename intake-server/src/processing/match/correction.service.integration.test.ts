@@ -980,6 +980,46 @@ describe('the operator correcting an identity in Records', () => {
     }
   })
 
+  test('a lot Review moves onto another’s draft is corrected by it, and the lot already there is left alone', async (t) => {
+    const batch = await formedBatch(t)
+    const { fixture, batchId } = batch
+    const refs = await catalogue(batch)
+    const led = await ledLot(batch)
+    const other = await ledLot(batch, '16 mhz crystal')
+    for (const [lot, mpn] of [
+      [led, 'LTST-C191KRKT'],
+      [other, 'LTST-C191KGKT'],
+    ] as const) {
+      await publishIdentity(batch, lot, { mpn, manufacturer: 'Lite-On' })
+    }
+    await settleClear(fixture)
+    await edit(fixture, batchId, {
+      kind: 'start_part',
+      label: 'Red LED',
+      lot_ids: [led.lot.id],
+      spec: {
+        ...{ name: 'Red LED', category: refs.category, parameters: [], tags: [] },
+        ...{ manufacturer: { company: refs.company, mpn: 'LTST-C191KRKT' }, supplier: null },
+      },
+    })
+    const before = await lotWork(fixture, led.lot.id)
+    const snapshot = await snapshotOf(fixture, batchId)
+    const draft = snapshot.lots.find((lot) => lot.id === led.lot.id)!.part_subject_id
+    const moved = await applyPreviewed(fixture.http, `/batches/${batchId}/restructures`, {
+      expected_revision: snapshot.revision,
+      change: {
+        kind: 'move_lots',
+        lot_ids: [other.lot.id],
+        destination: { kind: 'existing', part_subject_id: draft },
+      },
+    })
+    assert.strictEqual(moved.status, 200, JSON.stringify(moved.value))
+    const { identity, keys } = revisionOf(await matchOf(fixture, batchId), other.lot.id)
+    assert.strictEqual(identity.kind, 'operator')
+    assert.include(JSON.stringify(keys), 'LTST-C191KRKT')
+    assert.deepEqual(await lotWork(fixture, led.lot.id), before)
+  })
+
   test('a correction stands once its lot is on an existing Part, when checked again and when Examine republishes', async (t) => {
     const batch = await formedBatch(t)
     const { fixture, batchId } = batch
