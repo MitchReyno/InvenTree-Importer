@@ -177,20 +177,17 @@ class WorkflowStepTests(unittest.TestCase):
         workflows = CI.parent
         suites = workflows.joinpath("test.yml").read_text(encoding="utf-8")
         # Backend, frontend other, frontend component, the frontend rollup, packages and
-        # tooling, and end-to-end.
-        self.assertEqual(suites.count("!inputs.draft"), 6)
+        # tooling's tests and rollup, contracts deep, and end-to-end.
+        self.assertEqual(suites.count("!inputs.draft"), 8)
         intake = workflows.joinpath("intake-tests.yml").read_text(encoding="utf-8")
-        # Unit, policy, the integration and functional shards, and their two rollups.
-        self.assertEqual(intake.count("!inputs.draft"), 6)
+        # Unit, policy, each tier's shards and deep jobs, and the tiers' rollups.
+        self.assertEqual(intake.count("!inputs.draft"), 8)
         for name in ("lint.yml", "closing-references.yml"):
             text = workflows.joinpath(name).read_text(encoding="utf-8")
             self.assertNotIn("draft", text, name)
-        for name in ("ci.yml", "deep.yml"):
-            self.assertIn(
-                "ready_for_review",
-                workflows.joinpath(name).read_text(encoding="utf-8"),
-                name,
-            )
+        self.assertIn(
+            "ready_for_review", workflows.joinpath("ci.yml").read_text(encoding="utf-8")
+        )
 
 
 def pull_request_types(workflow: str) -> set[str]:

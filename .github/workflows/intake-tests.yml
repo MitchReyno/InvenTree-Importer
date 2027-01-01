@@ -9,6 +9,12 @@ on:
       intake:
         type: boolean
         required: true
+      # Runs the seeded tests at ten times their usual counts. Unit tests do so in their own job;
+      # the files in intake-server/tests/deep-files.json leave their shards for the deep jobs.
+      deep:
+        type: boolean
+        required: false
+        default: false
       # A commit to test instead of the triggering ref; tier-baseline.yml measures a chosen one.
       ref:
         type: string
@@ -53,9 +59,9 @@ jobs:
       contents: read
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    # Sequence and property tests run the pinned ci counts.
+    # Sequence and property tests run the pinned ci counts, or ten times them in a deep run.
     env:
-      TEST_PROFILE: ci
+      TEST_PROFILE: ${{ inputs.deep && 'deep' || 'ci' }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v6
@@ -68,12 +74,29 @@ jobs:
         run: mkdir -p "$RUNNER_TEMP/test-reports"
       - name: Run intake unit tests
         timeout-minutes: 20
-        run: node tooling/test-budgets/time-runs.cjs "$RUNNER_TEMP/test-reports/elapsed.json" "intake-server test:unit=pnpm --filter @invimport/intake-server test:unit"
         # With its kind switched on, the run also measures coverage into coverage/, which the
         # Coverage job gathers. An empty directory name measures nothing.
         env:
           TEST_VITEST_JSON: ${{ runner.temp }}/test-reports/intake-unit.json
           TEST_COVERAGE_DIR: ${{ contains(fromJSON(inputs.coverage-kinds), 'unit') && format('{0}/coverage/intake-server/unit/tests', github.workspace) || '' }}
+        # Named, so that a failure before the pipe fails the step.
+        shell: bash
+        run: node tooling/test-budgets/time-runs.cjs "$RUNNER_TEMP/test-reports/elapsed.json" "intake-server test:unit=pnpm --filter @invimport/intake-server test:unit" 2>&1 | tee "$RUNNER_TEMP/tests.log"
+      # The seeds and steps each harness ran, so a deep run's corpus can be compared with another's.
+      - name: Executed tuples
+        if: ${{ !cancelled() && inputs.deep }}
+        continue-on-error: true
+        run: node test-kit/scripts/executed-summary.cjs --jsonl "$RUNNER_TEMP/executed.jsonl" "$RUNNER_TEMP/tests.log" >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep the executed tuples
+        if: ${{ !cancelled() && inputs.deep }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v6
+        with:
+          name: executed-intake-unit
+          path: ${{ runner.temp }}/executed.jsonl
+          if-no-files-found: warn
+          overwrite: true
+          retention-days: 14
       # Best effort, as is keeping them: only the Test speed job reads the timings, and it fails
       # when a job left none.
       - name: Test timings
@@ -186,6 +209,8 @@ jobs:
       INTAKE_TEST_ADMIN_URL: postgresql://postgres:ci-owned-disposable-only@127.0.0.1:5432/postgres
       INTAKE_TEST_ALLOW_CREATE_DATABASE: owned-sandbox
       TEST_PROFILE: ci
+      # Set, a shard leaves out the files the deep jobs run.
+      INTAKE_TEST_DEEP_ELSEWHERE: ${{ inputs.deep && '1' || '' }}
     steps: &intake-shard-steps
       - uses: actions/checkout@v5
         with:
@@ -323,13 +348,85 @@ jobs:
     env: *intake-shard-env
     steps: *intake-shard-steps
 
+  # The tiers' seeded files at ten times their ci counts, one job each, since some run for many
+  # minutes. intake-server/tests/deep-files.json lists the same files, to take them out of the shards.
+  # Each tier's rollup requires its deep jobs too, so a test that moved here still blocks a merge.
+  integration-deep:
+    name: Integration deep (${{ matrix.file }})
+    if: ${{ inputs.intake && inputs.deep && !inputs.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        file:
+          - src/agents/session/session-continuation.integration.test.ts
+          - src/agents/session-continuation-groups.integration.test.ts
+          - src/processing/match/start.service.integration.test.ts
+          - src/processing/facts-identity-sequence.integration.test.ts
+          - src/processing/stale-lots-sequence.integration.test.ts
+          - src/agents/catalogue-lookup/serve.service.sequence.integration.test.ts
+          - src/agents/raw-output/storage.service.connection.integration.test.ts
+          - src/agents/raw-output/storage.service.integration.test.ts
+    env: &intake-deep-env
+      INTAKE_TEST_ADMIN_URL: postgresql://postgres:ci-owned-disposable-only@127.0.0.1:5432/postgres
+      INTAKE_TEST_ALLOW_CREATE_DATABASE: owned-sandbox
+      TEST_PROFILE: deep
+    steps: &intake-deep-steps
+      - uses: actions/checkout@v5
+      - name: Start the disposable test database
+        run: sh tooling/intake-test-pg/start-ci.sh
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+      - uses: pnpm/action-setup@v5
+      - name: Frozen workspace install
+        run: pnpm install --frozen-lockfile
+      # No limit for a case: one seeded sequence can take most of the job.
+      - name: Test the file
+        timeout-minutes: 50
+        working-directory: intake-server
+        env:
+          FILE: ${{ matrix.file }}
+        # Named, so that a failure before the pipe fails the step.
+        shell: bash
+        run: node scripts/run-test-files.cjs --timeout=none "$FILE" 2>&1 | tee "$RUNNER_TEMP/tests.log"
+      # The seeds and steps each harness ran, so a deep run's corpus can be compared with another's.
+      - name: Executed tuples
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: node test-kit/scripts/executed-summary.cjs --jsonl "$RUNNER_TEMP/executed.jsonl" "$RUNNER_TEMP/tests.log" >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep the executed tuples
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v6
+        with:
+          name: executed-${{ github.job }}-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/executed.jsonl
+          if-no-files-found: warn
+          overwrite: true
+          retention-days: 14
+
+  functional-deep:
+    name: Functional deep (${{ matrix.file }})
+    if: ${{ inputs.intake && inputs.deep && !inputs.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        file:
+          - src/agents/child/child-differential.functional.test.ts
+    env: *intake-deep-env
+    steps: *intake-deep-steps
+
   # Require "Intake Tests / Integration". A skipped required check does not block a
   # merge, so this skips only on the condition that skips the shards. Otherwise it
   # runs whatever happened to them, a cancelled run included, and the report step
   # fails unless every shard passed and uploaded its report.
   integration-report:
     name: Integration
-    needs: integration
+    needs: [integration, integration-deep]
     if: ${{ always() && inputs.intake && !inputs.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -353,7 +450,16 @@ jobs:
           EXPECTED_SHARDS: 4
           TIER_KINDS: integration
           BASELINE: ${{ inputs.baseline }}
+          FILES_RUN_ELSEWHERE: ${{ inputs.deep && 'intake-server/tests/deep-files.json' || '' }}
         run: python3 .github/scripts/shard_report.py
+      - name: Require the deep jobs
+        if: ${{ always() && inputs.deep }}
+        run: |
+          deep='${{ needs.integration-deep.result }}'
+          echo "Integration deep: $deep"
+          if [ "$deep" != success ]; then
+            exit 1
+          fi
       - uses: actions/setup-node@v6
         if: ${{ !cancelled() }}
         with:
@@ -389,7 +495,7 @@ jobs:
   # Require "Intake Tests / Functional". Same skip and failure rules as above.
   functional-report:
     name: Functional
-    needs: functional
+    needs: [functional, functional-deep]
     if: ${{ always() && inputs.intake && !inputs.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -412,7 +518,16 @@ jobs:
           EXPECTED_SHARDS: 5
           TIER_KINDS: functional serial
           BASELINE: ${{ inputs.baseline }}
+          FILES_RUN_ELSEWHERE: ${{ inputs.deep && 'intake-server/tests/deep-files.json' || '' }}
         run: python3 .github/scripts/shard_report.py
+      - name: Require the deep jobs
+        if: ${{ always() && inputs.deep }}
+        run: |
+          deep='${{ needs.functional-deep.result }}'
+          echo "Functional deep: $deep"
+          if [ "$deep" != success ]; then
+            exit 1
+          fi
       - uses: actions/setup-node@v6
         if: ${{ !cancelled() }}
         with:

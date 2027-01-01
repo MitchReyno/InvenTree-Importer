@@ -111,7 +111,7 @@ The time limits inside the test jobs only stop a run that is stuck. These defaul
 - A case that needs longer than two minutes, such as a long seeded sequence, sets its own `timeout`. Do not set a shorter one to keep a test fast: that is a budget's work, and a slow runner would fail a required check. Some intake tests still set a shorter one from before this rule.
 - Contracts' deep project has 18 minutes a case, since one large contract's case can run for minutes in the `deep` profile. The step's limit covers every case together, so it can stop the run first.
 - `pytest` has no limit for one case, and the end-to-end fixture's own tests have five minutes. `pnpm test:tooling` stops a file after five minutes.
-- `deep.yml` does ten times the work of each seeded harness, and the whole contract comparison, and sets its own limits.
+- In a [deep run](#deep-runs-in-ci) a Node package's case has 5 minutes. The jobs that do only deep work have longer limits: 40 minutes for the Contracts deep step and 50 for an integration or functional deep job's, where a case has none.
 
 ## Run profiles and the test kit
 
@@ -120,19 +120,34 @@ The time limits inside the test jobs only stop a run that is stuck. These defaul
 The seeded harnesses registered in `CI_COUNTS` (`test-kit/src/profile.ts`) read their counts from a run profile, which `TEST_PROFILE` selects.
 Other seeded tests, such as those added after the profiles' plan, keep fixed counts until they are registered. Unset, it is `ci` when `CI` is set and `quick` otherwise; any other value fails the run.
 
-| Profile | When                                                                                                                                                                                                                                       | Counts                                               |
-| ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------- |
-| `quick` | Local default                                                                                                                                                                                                                              | A tenth of `ci`, at least 5 and never more than `ci` |
-| `ci`    | `test.yml`'s Frontend and Packages and tooling jobs, and `intake-tests.yml`; `deep.yml` uses `deep`                                                                                                                                        | The pinned table in `test-kit/src/profile.ts`        |
-| `deep`  | `deep.yml`: nightly, on demand, and on a ready pull request that changes the kit, the workflow, or the contracts' schema rewriter, validation corpus, deep test or `package.json`. A draft skips it until the pull request is marked ready | Ten times `ci`                                       |
+| Profile | When                                 | Counts                                               |
+| ------- | ------------------------------------ | ---------------------------------------------------- |
+| `quick` | Local default                        | A tenth of `ci`, at least 5 and never more than `ci` |
+| `ci`    | CI's test jobs, except in a deep run | The pinned table in `test-kit/src/profile.ts`        |
+| `deep`  | CI's [deep runs](#deep-runs-in-ci)   | Ten times `ci`                                       |
 
 - Only the count a harness scales (seeds, steps or cases) changes; step bounds, variants and pinned seeds stay fixed, and a `deep` run extends a pinned seed list with derived seeds.
-- A seeded case does ten times its `ci` work in a `deep` run, so `deep.yml` gives the frontend and the intake unit run a longer case deadline than their projects set.
+- A seeded case does ten times its `ci` work in a `deep` run, so `node-projects.cjs` gives the Node packages' cases a longer deadline in that profile.
 - Checks that a run reached every case (the `saw…` flags, a required-reach set) run only outside `quick`, which has too few seeds to reach them all.
 - Each harness prints one `test-kit executed {…}` line per variant: its profile and the (seed, steps) tuples it ran. A harness prints it even when it fails, naming exactly the tuples whose run started.
-  CI logs carry these lines, and each `deep.yml` job tables them in its summary with a SHA-256 of each tuple list and keeps them whole as an `executed-…` artifact, so a run's corpus can be compared with an earlier one.
+  CI logs carry these lines, and each job of a deep run tables them in its summary with a SHA-256 of each tuple list and keeps them whole as an `executed-…` artifact, so a run's corpus can be compared with an earlier one.
 - A harness's own environment knobs still override the profile, for a wider search. `SEQUENCE_SEED` replays one seed of the synthetic lead's sequence in every variant.
 - A fast-check failure prints `replay: SEQUENCE_REPLAY='{"harness":…,"variant":…,"seed":…,"path":"…"}'`; set it to rerun only that case. Other checks in the run ignore it. Shrinking stops starting new attempts after 20 s, waits for the one in flight, and reports the smallest case found.
+
+### Deep runs in CI
+
+`ci.yml` decides with two flags from `.github/scripts/ci_paths.py`. No test runs twice in one run: a flag either moves a test to the `deep` profile in its usual job, or moves it out of that job.
+
+| Flag             | Set by a ready pull request that changes                                                             | Effect                                                                                                                                                                                                  |
+| ---------------- | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `deep`           | `test-kit/`, `intake-server/tests/deep-files.json`, `ci.yml`, `test.yml`, `intake-tests.yml`         | The frontend jobs, **Intake Tests / Unit** and the unit step of **Packages and tooling** use the `deep` profile. Each file in `deep-files.json` leaves its shard for an **Integration deep** or **Functional deep** job |
+| `deep-contracts` | The contracts' schema rewriter, its corpus or comparison, their `package.json`, `ci.yml`, `test.yml` | **Test / Contracts deep** compares the whole corpus, and **Packages and tooling** leaves out its sample                                                                                                 |
+
+- A nightly run, and a manual one (`gh workflow run ci.yml --ref <branch>`), set both flags and run every suite. They skip Lint and Coverage, which that commit's push already ran. A failed nightly run opens nothing; read its summary.
+- A push to `main` never runs deep, and neither does a draft.
+- The required checks still cover every test that moved. **Integration** and **Functional** fail unless their deep jobs passed, and **Packages and tooling** fails unless **Contracts deep** did.
+- A deep run does not measure coverage for the integration and functional tiers, since its deep jobs take some of their files. **Test speed** is skipped when `deep` is set, because ten times the work would read as slow tests.
+- To add a tier file, list it in `deep-files.json` and in the matrix of its tier's deep job in `intake-tests.yml`. A test holds the two equal.
 
 ## Coverage
 

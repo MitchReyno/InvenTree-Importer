@@ -315,7 +315,7 @@ PR-A to PR-H are independent of each other and may merge in any order; PR-I come
 
 - Outcome: Seeded harnesses take their CI count from the run profile, Deep runs at least today's corpus, and CI runs the lower counts in design D7.
 
-- Scope and approach: `test-kit/src/profile.ts`, `TESTING.md`'s run-profile section and `test-kit/README.md` (for the per-harness `deep` overrides), the four env-counted harnesses, the continuation and fresh-batch-start counts, `.github/workflows/deep.yml` (new matrix entries, and the `report` job in design D7), and `session-runner.service.send-gate`'s pair combinations (singles in CI, pairs in Deep, with send-gate added to the Deep matrix).
+- Scope and approach: `test-kit/src/profile.ts`, `TESTING.md`'s run-profile section and `test-kit/README.md` (for the per-harness `deep` overrides), the four env-counted harnesses, the continuation and fresh-batch-start counts, CI's Deep jobs (new entries in `intake-server/tests/deep-files.json` and its tier's deep matrix in `.github/workflows/intake-tests.yml`, and the `report` job in design D7, in `.github/workflows/ci.yml`), and `session-runner.service.send-gate`'s pair combinations (singles in CI, pairs in Deep, with send-gate added to the Deep matrix).
 
 - Prerequisites: None.
 
@@ -330,13 +330,13 @@ PR-A to PR-H are independent of each other and may merge in any order; PR-I come
 
 - TDD approach: `test-kit/src/profile.test.ts` covers the counts and any `deep` override; each harness runs locally at `quick`, `ci` and `deep`.
 
-- Verification: shared rules; `pnpm --filter @invimport/test-kit test`; each changed harness at `TEST_PROFILE=deep` locally before ready; the PR's own Deep run (it changes `deep.yml`) at the new counts. The first nightly Deep run after merge is checked in task 9.4.
+- Verification: shared rules; `pnpm --filter @invimport/test-kit test`; each changed harness at `TEST_PROFILE=deep` locally before ready; the PR's own deep run (it changes `deep-files.json`) at the new counts. The first nightly Deep run after merge is checked in task 9.4.
 
 - Risks and decisions: accepted on 2026-12-19. A rare ordering bug may surface nightly rather than on the pull request.
 
 - [ ] 8.1 Add the harnesses to `CI_COUNTS`, with `deep` overrides where needed, and their profile tests.
 
-- [ ] 8.2 Switch the four env-counted harnesses to `runs()`, and add them and send-gate to `deep.yml`'s matrix.
+- [ ] 8.2 Switch the four env-counted harnesses to `runs()`, and add them and send-gate to the Deep jobs (`deep-files.json` and the matrix in `intake-tests.yml`).
 
 - [ ] 8.3 Lower the CI counts and split send-gate's pairs into Deep.
 
