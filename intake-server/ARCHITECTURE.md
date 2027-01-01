@@ -8,7 +8,7 @@
 
 ## Public boundaries and process ownership
 
-`api/server.ts` assembles the API. The web process never starts an apply worker, decoder or provider. Review the [development launcher](../docs/development.md) before changing supervision. Keep migrations explicit and separate from restricted runtime credentials.
+`api/server.ts` creates the API server and `web-routes.ts` registers everything it serves. `main.ts` gives `registerWeb` the real pools, target reads and stores, and the test fixtures give it theirs, so a new route or hook is added there once. The web process never starts an apply worker, decoder or provider. Review the [development launcher](../docs/development.md) before changing supervision. Keep migrations explicit and separate from restricted runtime credentials.
 Use configured actor, target and context. Validate Host, Origin, CSRF, content and exact scalars before commands. Never let request input select an origin, role, credential or deployment.
 
 A request the app declines is a `Refusal` (`errors/refusal.ts`), whichever module declines it, and every route module answers one through `api/errors.ts`. Any other error is left to `api/server.ts`: a request Fastify rejects keeps its 4xx, and anything else is a logged 500.
