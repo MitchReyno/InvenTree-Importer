@@ -1,7 +1,23 @@
-import { assert, describe, test } from 'vitest'
+import { assert, describe, test, vi } from 'vitest'
 import { sameCompanyName } from '@invimport/contracts'
 import { check, fc } from '@invimport/test-kit/sequence'
 import { operatorLotStore, type Draft, type Reading } from '#test/support/operator-lot-store.ts'
+
+// Each step reads the same stored text many times, and checking it is most of a step. It is checked
+// in full once, and then only parsed.
+vi.mock('@invimport/contracts/json', async (original) => {
+  const json = await original<typeof import('@invimport/contracts/json')>()
+  const checked = new Set<string>()
+  const strictJson = (text: string, maxBytes?: number) => {
+    if (maxBytes === undefined && checked.has(text)) {
+      return JSON.parse(text) as unknown
+    }
+    const value = json.strictJson(text, maxBytes)
+    checked.add(text)
+    return value
+  }
+  return { ...json, strictJson }
+})
 
 /** A part number, a closer one, one Research also gives as its alias, and another part's. */
 const MPNS = ['AA-10K', 'AA-10K-T5', 'ALT-10K', 'OTHER-1']
@@ -90,7 +106,8 @@ async function run([kept, events]: readonly [boolean, readonly Event[]]) {
   const sameAsRead = () =>
     !own.sku && (!own.mpn || (own.mpn === reading?.mpn && own.maker === reading.maker))
 
-  const act = async (event: Event) => {
+  /** Whether the event could change the lot. */
+  const act = async (event: Event): Promise<boolean> => {
     if (event.kind === 'read') {
       const applied = await lot.research(event)
       if (applied.outcome !== 'refused' && own.mpn && event.mpn && event.mpn !== own.mpn) {
@@ -103,22 +120,25 @@ async function run([kept, events]: readonly [boolean, readonly Event[]]) {
       if (applied.outcome === 'merges') {
         reading = { ...event, id: applied.id }
       }
-      return
+      return applied.outcome !== 'refused'
     }
     if (event.kind === 'stale') {
       const id = lot.amendments()[event.at]
       if (id) {
         await lot.goesStale(id)
       }
-      return
+      return id !== undefined
     }
     const existing = lot.onExistingPart()
     if (event.kind === 'draft' || event.kind === 'empty') {
       // An existing Part has no draft to fill in.
       await (existing ? undefined : gives(event.kind === 'draft' ? event : undefined))
-    } else if (event.kind === 'edit') {
-      await lot.follow()
-    } else if (event.kind === 'settle') {
+      return !existing
+    }
+    if (event.kind === 'edit') {
+      return lot.follow()
+    }
+    if (event.kind === 'settle') {
       await lot.settle()
     } else {
       if (event.kind === 'move') {
@@ -127,11 +147,18 @@ async function run([kept, events]: readonly [boolean, readonly Event[]]) {
       given = event.kind === 'newPart' && !existing && given
       await lot[event.kind]()
     }
+    return true
   }
 
+  let checked = false
   for (const event of events) {
     const held = reading && lot.amendments().includes(reading.id) && sameAsRead()
-    await act(event)
+    const changed = await act(event)
+    if (checked && !changed) {
+      // The checks below passed on the lot as it still is.
+      continue
+    }
+    checked = true
     const theirs = [...(own.mpn ? [`${own.maker} ${own.mpn}`] : []), ...(own.sku ? [own.sku] : [])]
     assert.deepEqual(await lot.own(), theirs, 'the operator’s are the last they gave')
     if (own.mpn) {

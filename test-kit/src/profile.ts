@@ -54,7 +54,7 @@ export const CI_COUNTS = {
   'intake/answerable-questions': 6,
   'intake/operator-lot-questions': 6,
   'intake/operator-identifiers': 3,
-  'intake/operator-identity': 400,
+  'intake/operator-identity': 250,
   'intake/kept-reads': 3000,
   'intake/dropped-finished-work': 4,
   'intake/finished-lot-notices': 4,
@@ -102,6 +102,7 @@ export const DEEP_COUNTS = {
   'intake/stock-line-sequence': 120,
   'intake/capture-stock-details': 3000,
   'intake/capture-catalogue-drafts': 3000,
+  'intake/operator-identity': 4000,
 } as const satisfies Partial<Record<Harness, number>>
 
 type Env = Record<string, string | undefined>
