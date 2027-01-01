@@ -226,6 +226,8 @@ A PostgreSQL case covers the combination the round named.
 
 **Archive PR, round 4 (Codex), on `8a7e554ca`:** the rule on confirmed fills called an output that was only replaced "not stale", though Processing shows it as stale. Introduced and fixed. Every other "stale" in both deltas was checked: one in the kept-output scenario had the same fault, and the rest mean what Processing shows.
 
+**Archive PR, round 5 (Codex), on `f43a977ce`:** the main spec's list of what a Research or Images output is pinned to left out the Capture binding (Pre-existing), which the synced rule on outputs in force names. Added there. `revalidate-stale-lots-in-session` has a copy of that requirement, which it copies again from the main specs when it is archived.
+
 ## Final open items
 
 None belongs to this change. Each has its own issue, and all are Pre-existing:
