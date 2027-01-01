@@ -3,11 +3,12 @@
 // A run with no flags only prints the plan. Removal needs --write.
 
 const { spawnSync } = require('node:child_process')
+const { readdir, realpath, unlink } = require('node:fs/promises')
 const { join, resolve } = require('node:path')
-const { developmentTargetFor } = require('./app-state.cjs')
+const { appStateRoot, developmentTargetFor } = require('./app-state.cjs')
 const { developmentEnvironment } = require('./environment.cjs')
 const { DevelopmentSettingsError, settingsRefusalLines } = require('./settings.cjs')
-const { parseWipeArgs } = require('./wipe-batches.cjs')
+const { holdDevelopmentApp, parseWipeArgs } = require('./wipe-batches.cjs')
 
 const repository = resolve(__dirname, '../..')
 const WIPE = join(__dirname, 'wipe-batches.cjs')
@@ -20,20 +21,42 @@ pnpm dev:clean --write
     Settings and saved agents stay.
 `
 
-const PLAN = `
-It would then wipe the local InvenTree, with every part, stock item, order and user, and seed it
-again with new passwords and API tokens.
-
-Nothing was changed. To do both, run: pnpm dev:clean --write
-`
+const NOTHING_CHANGED = '\nNothing was changed. To do both, run: pnpm dev:clean --write\n'
 
 const RESET_FAILED = `
 The batches are gone, but the InvenTree reset did not finish.
 Run pnpm dev:inventree up, then pnpm dev:clean --write again.
 `
 
+const WITNESS = /^[a-f0-9-]{36}\.json$/
+
+/**
+ * Removes the record each InvenTree write left beside the app. The apply runner refuses to write
+ * while one names a write the database no longer has, and both the batches and the InvenTree
+ * these belong to are going. The activation stays.
+ */
+async function removeWitnesses(root) {
+  const release = await holdDevelopmentApp(root)
+  try {
+    const directory = join(await realpath(root), 'retained/gate/witnesses')
+    const names = await readdir(directory).catch((error) => {
+      if (error.code === 'ENOENT') return []
+      throw error
+    })
+    if (names.length === 0) return
+    if ((await realpath(directory)) !== directory || !names.every((name) => WITNESS.test(name))) {
+      throw new Error('unexpected_gate_contents')
+    }
+    for (const name of names) {
+      await unlink(join(directory, name))
+    }
+  } finally {
+    await release()
+  }
+}
+
 /** `run` takes a command's arguments and returns its exit status, which this passes on. */
-function clean({ target, appState, write, run, log }) {
+async function clean({ target, appState, write, run, log, clearWitnesses }) {
   // Batches read from another server, such as a live one, have nothing to do with this InvenTree.
   if (target.kind !== 'local-inventree') {
     throw new Error('clean_needs_local_inventree')
@@ -42,16 +65,20 @@ function clean({ target, appState, write, run, log }) {
   if (appState) {
     throw new Error('clean_refused_explicit_app_state')
   }
-  const wiped = run([WIPE, ...(write ? ['--write'] : [])])
+  const flags = write ? ['--write'] : []
+  const wiped = run([WIPE, ...flags])
   if (wiped !== 0) {
     return wiped
   }
-  if (!write) {
-    log(PLAN)
-    return 0
+  if (write) {
+    await clearWitnesses()
+  } else {
+    log('\n')
   }
-  const reset = run([INVENTREE, 'reset', '--yes', '--keep-app'])
-  if (reset !== 0) {
+  const reset = run([INVENTREE, 'reset', '--keep-app', ...flags])
+  if (!write) {
+    log(NOTHING_CHANGED)
+  } else if (reset !== 0) {
     log(RESET_FAILED)
   }
   return reset
@@ -65,12 +92,13 @@ async function main() {
   }
   const settings = await developmentEnvironment(repository)
   const { target } = await developmentTargetFor(settings)
-  process.exitCode = clean({
+  process.exitCode = await clean({
     target,
     appState: settings.INTAKE_APP_STATE,
     write,
     run: (args) => spawnSync(process.execPath, args, { stdio: 'inherit' }).status ?? 1,
     log: (text) => process.stdout.write(text),
+    clearWitnesses: async () => removeWitnesses(await appStateRoot(settings)),
   })
 }
 
@@ -85,4 +113,4 @@ if (require.main === module) {
   })
 }
 
-module.exports = { INVENTREE, WIPE, clean }
+module.exports = { INVENTREE, WIPE, clean, removeWitnesses }

@@ -1,12 +1,16 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { INVENTREE, WIPE, clean } = require('../dev/clean.cjs')
+const { mkdtemp, mkdir, readdir, realpath, rm, writeFile } = require('node:fs/promises')
+const { tmpdir } = require('node:os')
+const { join } = require('node:path')
+const { INVENTREE, WIPE, clean, removeWitnesses } = require('../dev/clean.cjs')
 
 function harness(statuses = []) {
   const commands = []
+  const steps = []
   const lines = []
   return {
-    commands,
+    steps,
     output: () => lines.join(''),
     options: {
       target: { kind: 'local-inventree' },
@@ -14,51 +18,76 @@ function harness(statuses = []) {
       write: true,
       run: (args) => {
         commands.push(args)
+        steps.push(args)
         return statuses[commands.length - 1] ?? 0
       },
       log: (text) => lines.push(text),
+      clearWitnesses: async () => steps.push('witnesses'),
     },
   }
 }
 
-const RESET = [INVENTREE, 'reset', '--yes', '--keep-app']
-
-test('a write wipes the batches, then resets InvenTree keeping the app', () => {
+test('a write wipes the batches, then their witnesses, then InvenTree, keeping the app', async () => {
   const h = harness()
-  assert.equal(clean(h.options), 0)
-  assert.deepEqual(h.commands, [[WIPE, '--write'], RESET])
+  assert.equal(await clean(h.options), 0)
+  assert.deepEqual(h.steps, [
+    [WIPE, '--write'],
+    'witnesses',
+    [INVENTREE, 'reset', '--keep-app', '--write'],
+  ])
 })
 
-test('a run without --write only prints the plan and ends by saying nothing changed', () => {
+test('a run without --write only prints both plans and ends by saying nothing changed', async () => {
   const h = harness()
-  assert.equal(clean({ ...h.options, write: false }), 0)
-  assert.deepEqual(h.commands, [[WIPE]])
+  assert.equal(await clean({ ...h.options, write: false }), 0)
+  assert.deepEqual(h.steps, [[WIPE], [INVENTREE, 'reset', '--keep-app']])
   assert.match(h.output(), /Nothing was changed\. To do both, run: pnpm dev:clean --write\n$/)
 })
 
-test('a refused wipe leaves InvenTree alone and passes its status on', () => {
+test('a refused wipe leaves InvenTree alone and passes its status on', async () => {
   for (const write of [true, false]) {
     const h = harness([3])
-    assert.equal(clean({ ...h.options, write }), 3)
-    assert.equal(h.commands.length, 1)
+    assert.equal(await clean({ ...h.options, write }), 3)
+    assert.equal(h.steps.length, 1)
     assert.equal(h.output(), '')
   }
 })
 
-test('a failed reset says the batches are gone and how to finish', () => {
+test('a failed reset says the batches are gone and how to finish', async () => {
   const h = harness([0, 1])
-  assert.equal(clean(h.options), 1)
+  assert.equal(await clean(h.options), 1)
   assert.match(h.output(), /batches are gone.*\nRun pnpm dev:inventree up, then pnpm dev:clean/)
 })
 
-test('nothing runs for another server or an explicit app state', () => {
+test('nothing runs for another server or an explicit app state', async () => {
   const h = harness()
   for (const kind of ['fake', 'read-only']) {
-    assert.throws(() => clean({ ...h.options, target: { kind } }), /clean_needs_local_inventree/)
+    await assert.rejects(clean({ ...h.options, target: { kind } }), /clean_needs_local_inventree/)
   }
-  assert.throws(
-    () => clean({ ...h.options, appState: '/explicit' }),
+  await assert.rejects(
+    clean({ ...h.options, appState: '/explicit' }),
     /clean_refused_explicit_app_state/,
   )
-  assert.deepEqual(h.commands, [])
+  assert.deepEqual(h.steps, [])
+})
+
+test('witnesses go and the activation stays; anything unexpected is left alone', async (t) => {
+  const root = await mkdtemp(join(await realpath(tmpdir()), 'dev-clean-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  // An app that never wrote has no gate.
+  await removeWitnesses(root)
+  const gate = join(root, 'retained/gate')
+  const witnesses = join(gate, 'witnesses')
+  await mkdir(witnesses, { recursive: true })
+  await writeFile(join(gate, 'activation.json'), '{}')
+  const names = ['1', '2'].map((digit) => `${digit.repeat(8)}-1111-4111-8111-111111111111.json`)
+  for (const name of [...names, 'notes.txt']) {
+    await writeFile(join(witnesses, name), '{}')
+  }
+  await assert.rejects(removeWitnesses(root), /unexpected_gate_contents/)
+  assert.equal((await readdir(witnesses)).length, 3)
+  await rm(join(witnesses, 'notes.txt'))
+  await removeWitnesses(root)
+  assert.deepEqual(await readdir(witnesses), [])
+  assert.deepEqual((await readdir(gate)).sort(), ['activation.json', 'witnesses'])
 })
