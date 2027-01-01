@@ -15,6 +15,7 @@ import {
   stageJob,
   tools,
 } from '#test/support/stage-outputs.ts'
+import { photoNote } from '#test/support/photo-note.ts'
 import { fakeMatchReader } from '#test/support/match-reader.ts'
 import { jobRevision } from '#test/support/continuation.ts'
 import { running } from '#test/support/stage-sessions.ts'
@@ -322,14 +323,17 @@ describe('keeping an earlier output', () => {
   })
 
   test('one replaced by an output now stale is decided on again, and counts once kept', async (t) => {
-    const { batch, id, value, propose, keep, outputs, research } = await published(t)
-    const { api, db } = batch.fixture
-    const newer = await propose({ ...value, summary: 'Read from the photo too.' })
-    // As removing a photo only the newer one cites leaves it.
-    await db.pool.query(
-      "INSERT INTO processing_proposal_stale(proposal_id,reason) VALUES($1,'evidence_removed')",
-      [newer.id],
-    )
+    const { batch, id, note, value, propose, keep, outputs, research } = await published(t)
+    const { api } = batch.fixture
+    const photo = await photoNote(batch)
+    const newer = await propose({
+      ...value,
+      summary: 'Read from the photo too.',
+      sources: [note, photo.source],
+    })
+    assert.strictEqual(newer.ok, true, JSON.stringify(newer))
+    // Only the newer one cites the photo's note.
+    await photo.rewrite('LED 0603 red, 20 mA')
     const current = async () =>
       (await shownJobs(batch))
         .get(research.jobId)!

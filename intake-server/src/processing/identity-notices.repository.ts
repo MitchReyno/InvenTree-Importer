@@ -34,8 +34,8 @@ export function selectHeldLots(client: PoolClient, where: { batchId: string } | 
 
 /**
  * The lot job's outputs its session must decide on: for each kind, the newest it published for the
- * lot, when it doesn't hold under the lot's outcome and identity revision now. One nothing
- * marked stale was published under an identity or outcome replaced since.
+ * lot, when it reads as stale. One with no stale row was published under an identity, outcome or Part
+ * replaced since, or cites a note rewritten since.
  */
 export function selectOutputsToDecide(client: PoolClient, jobId: string, lotId: string) {
   return client.query<{ id: string; kind: string; reason: StaleReason }>(

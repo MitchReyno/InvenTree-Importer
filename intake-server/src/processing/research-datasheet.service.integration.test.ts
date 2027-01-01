@@ -52,6 +52,9 @@ describe('research-datasheet.service', () => {
     const lot = await researchingLot(t)
     const { pool } = lot.batch.fixture.db
     const url = 'https://maker.example/led'
+    // Another output going stale says nothing of this one.
+    const earlier = await lot.publish('LED', 'https://maker.example/earlier')
+    await lot.count(20)
     const id = await lot.publish('LED', url, { citesPhoto: true })
     const attempt = (await lot.now())!.attempt!
     const decides = () =>
@@ -61,15 +64,19 @@ describe('research-datasheet.service', () => {
           (row) => row.id,
         ),
       }))
+    const markedStale = async () =>
+      (
+        await pool.query<{ id: string }>(
+          'SELECT proposal_id AS id FROM processing_proposal_stale WHERE proposal_id = ANY($1)',
+          [[earlier, id]],
+        )
+      ).rows.map((row) => row.id)
+    assert.deepEqual(await markedStale(), [earlier])
     assert.deepEqual(await datasheetsOf(lot), [url, url])
     assert.deepEqual(await decides(), { finished: true, asked: [] })
 
     await lot.replaceNote('LED 0805 green ×500')
-    const marked = await pool.query(
-      'SELECT 1 FROM processing_proposal_stale WHERE proposal_id=$1',
-      [id],
-    )
-    assert.lengthOf(marked.rows, 0)
+    assert.deepEqual(await markedStale(), [earlier])
     assert.deepEqual(await datasheetsOf(lot), [undefined, undefined])
     assert.deepEqual(await decides(), { finished: false, asked: [id] })
   })
