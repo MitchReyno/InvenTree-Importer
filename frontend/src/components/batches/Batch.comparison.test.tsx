@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
 import { IntakeRequestError } from '@invimport/contracts/client'
 import { a, b, installOperatorReviewTest, otherPart, partId } from '#/test/operator-review'
 import { mountFollowed, splitBatch } from '#/test/followed-batch'
@@ -118,6 +118,20 @@ test('a Part choice that others save ahead of every time is kept, and the dialog
   expect(chosen()).toBe('29')
 
   page.client.edit.mockImplementation(send)
+  await use()
+  await waitFor(() => expect(chosen()).toBe('31'))
+})
+
+test('a Part comparison says when the review can’t be read, and reads it again', async () => {
+  const { page, user, use, chosen } = await choosePart()
+  vi.mocked(page.operator.read).mockRejectedValueOnce(new IntakeRequestError(500, 'internal_error'))
+  await page.readAgain('operator-review')
+  const dialog = within(screen.getByRole('dialog'))
+  expect(await dialog.findByText(/review can’t be read right now/)).toBeVisible()
+  expect(dialog.getByRole('button', { name: /^Use #31 for/ })).toBeDisabled()
+
+  await user.click(dialog.getByRole('button', { name: 'Try now' }))
+  await waitFor(() => expect(dialog.queryByText(/can’t be read/)).not.toBeInTheDocument())
   await use()
   await waitFor(() => expect(chosen()).toBe('31'))
 })

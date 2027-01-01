@@ -9,6 +9,7 @@ import type {
 } from '@invimport/contracts'
 import {
   approvedLotIds,
+  canSelect,
   lastRounds,
   FILTER_LABELS,
   GROUP_LABELS,
@@ -299,5 +300,28 @@ describe('where a lot’s quantity came from', () => {
     [{ mode: 'unknown' }, 'unknown'],
   ] as const)('reads %o as %s', (quantity, provenance) => {
     expect(quantityProvenance(quantity)).toBe(provenance)
+  })
+})
+
+describe('canSelect', () => {
+  const lot = (...codes: string[]) => ({
+    lots: [
+      {
+        lot_id: 'a',
+        reviewed: false,
+        issues: codes.map((code) => ({ code, message: '', lot_id: 'a', run_id: null })),
+      },
+    ],
+  })
+
+  it('takes a lot with problems to fix, or none', () => {
+    expect(canSelect(lot(), 'a')).toBe(true)
+    expect(canSelect(lot('quantity_required', 'lot_excluded'), 'a')).toBe(true)
+  })
+
+  it('refuses one approved, split or merged, or not in the workspace', () => {
+    expect(canSelect(lot('original_contribution_already_approved'), 'a')).toBe(false)
+    expect(canSelect(lot('batch_archived', 'lot_retired'), 'a')).toBe(false)
+    expect(canSelect(lot(), 'b')).toBe(false)
   })
 })

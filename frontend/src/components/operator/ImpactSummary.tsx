@@ -1,5 +1,5 @@
 import styled from 'styled-components'
-import { DebugDetails, media, Paragraph } from '#/components/ui'
+import { Banner, DebugDetails, media, Paragraph } from '#/components/ui'
 import { color, space, typeVar } from '#/theme/generated/tokens'
 import type { CaptureSnapshotDto, OperatorImpactDto } from '@invimport/contracts'
 
@@ -8,8 +8,10 @@ interface Props {
   impact: OperatorImpactDto
   /** Exact lots named by the command, shown before anything else. */
   selectedLotIds: string[]
-  /** Active lots left out of the command. */
-  excludedLotIds?: string[]
+  /** What the operator should know before applying it. */
+  note?: string
+  /** It was sent, and may have been saved. */
+  unconfirmed?: boolean
 }
 
 function lotLabel(batch: CaptureSnapshotDto, id: string) {
@@ -36,19 +38,28 @@ function Names({ title, names }: { title: string; names: string[] }) {
   )
 }
 
-/** Server dry-run result: nothing below has been saved yet. */
-export function ImpactSummary({ batch, impact, selectedLotIds, excludedLotIds = [] }: Props) {
+/** Server dry-run result. */
+export function ImpactSummary({ batch, impact, selectedLotIds, note, unconfirmed }: Props) {
+  const excluded = batch.lots.filter((lot) => !lot.retired && !selectedLotIds.includes(lot.id))
+
   return (
     <section aria-label="Impact preview">
-      <Paragraph>
-        <strong>Preview only.</strong> Nothing has been saved.
-      </Paragraph>
+      {note && (
+        <div role="alert">
+          <Banner tone="warn">{note}</Banner>
+        </div>
+      )}
+      {!unconfirmed && (
+        <Paragraph>
+          <strong>Preview only.</strong> Nothing has been saved.
+        </Paragraph>
+      )}
       <List>
         <Names
           title="Lots in this change"
           names={selectedLotIds.map((id) => lotLabel(batch, id))}
         />
-        <Names title="Not included" names={excludedLotIds.map((id) => lotLabel(batch, id))} />
+        <Names title="Not included" names={excluded.map((lot) => lot.label)} />
         <Names
           title="Shared Parts affected"
           names={impact.affected_part_ids.map((id) => partLabel(batch, id))}
