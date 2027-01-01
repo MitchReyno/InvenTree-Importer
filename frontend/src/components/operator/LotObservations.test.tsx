@@ -89,6 +89,54 @@ it('shows the lot’s observations as crops and resolves suggestions as operator
   expect(edit).toHaveBeenLastCalledWith(expect.objectContaining({ decision: 'dismiss' }))
 })
 
+const other = { ...lot, id: 'l2', label: 'Spare reels' } as CaptureSnapshotDto['lots'][number]
+
+// `moveByOperator` in evidence-observations.service.ts leaves suggestions for other lots in place.
+const LEAVES = 'Now in Spare reels. Adding it moves it here.'
+
+it.each([
+  {
+    of: 'a region in another lot',
+    observations: [observation('o2', 'Reel back', 'l2', ['l1'])],
+    says: LEAVES,
+  },
+  {
+    of: 'a marked region in another lot',
+    observations: [
+      observation('o2', 'Reel back', 'l2', ['l1']),
+      { ...observation('o3', 'Reel side', 'l2'), same_item_as: 'o2' },
+    ],
+    says: `${LEAVES} Same item as Reel side. Moving it ends that.`,
+  },
+  {
+    of: 'a region in no lot',
+    observations: [observation('o2', 'Reel back', null, ['l1'])],
+    says: '',
+  },
+  {
+    of: 'a region left on a retired lot',
+    observations: [observation('o2', 'Reel back', 'l2', ['l1'])],
+    retired: true,
+    says: '',
+  },
+])('says what accepting $of takes it from', ({ observations, retired = false, says }) => {
+  const shown = {
+    ...batch,
+    lots: [lot, { ...other, retired }],
+    evidence_observations: observations,
+  } as unknown as CaptureSnapshotDto
+  render(<LotObservations batch={shown} lot={lot} edit={vi.fn()} disabled={false} />)
+
+  const suggestion = screen.getByRole('listitem', { name: 'Suggested observation' })
+  const add = within(suggestion).getByRole('button', { name: 'Add Reel back to LED 0603 red' })
+  expect(add).toHaveAccessibleDescription(says)
+  if (says) {
+    expect(within(suggestion).getByText(LEAVES)).toBeVisible()
+  } else {
+    expect(suggestion).not.toHaveTextContent('Now in')
+  }
+})
+
 it('fences suggestion decisions while a draft is open', () => {
   render(<LotObservations batch={batch} lot={lot} edit={vi.fn()} disabled />)
   expect(screen.getByRole('button', { name: /^Add Reel back/ })).toBeDisabled()

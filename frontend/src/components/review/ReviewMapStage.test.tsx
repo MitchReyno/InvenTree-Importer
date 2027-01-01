@@ -688,7 +688,7 @@ describe('ReviewMapStage', () => {
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
-  it('says on both regions of a pair, and to each control that moves one, what it is the same item as', async () => {
+  it('says on both regions of a pair, and to each control that moves or parts one, what it is the same item as', async () => {
     showMap(
       read('8', [...grouped, { id: 'o3', name: 'Third', lot: 'a' }]),
       vi.fn(async () => true),
@@ -707,6 +707,9 @@ describe('ReviewMapStage', () => {
         )
       }
     }
+    expect(
+      screen.getByRole('button', { name: 'Again is not the same item' }),
+    ).toHaveAccessibleDescription(expect.stringContaining('same item as Bag'))
     expect(picker('Move Third to')).not.toHaveAccessibleDescription(
       expect.stringContaining('same item as'),
     )

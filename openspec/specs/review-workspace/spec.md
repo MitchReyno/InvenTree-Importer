@@ -256,7 +256,7 @@ Observations marked as one item SHALL still show and count as one item when the 
 
 ### Requirement: A move says which mark it ends
 
-Wherever the operator can move an observation away from another it is marked the same item as, Review SHALL say which one, also to assistive technology at that control. This covers a move, an accepted suggestion, a new lot, the offer to finish a new lot's move that failed, and a split that sends them to different lots.
+Wherever the operator can move an observation away from another it is marked the same item as, Review SHALL say which one, also to assistive technology at that control. This covers a move, an accepted suggestion, a new lot, the offer to finish a new lot's move that failed, and a split that sends them to different lots. The control that removes the mark SHALL tell assistive technology which one too.
 
 #### Scenario: A suggested lot for a marked region
 
@@ -269,6 +269,28 @@ Wherever the operator can move an observation away from another it is marked the
 - **GIVEN** region A is marked the same item as region B, and B's photo is deleted
 - **WHEN** the operator looks at A
 - **THEN** nothing says that moving A ends a mark
+
+#### Scenario: The mark itself is removed
+
+- **GIVEN** region A is marked the same item as region B, and both show
+- **WHEN** someone using a screen reader reaches A's "Not the same item" on the Map
+- **THEN** it is described as being about B
+
+### Requirement: An accepted suggestion says which lot it takes from
+
+When Examine suggests an observation for a lot and the observation is in another current lot, the suggestion SHALL say which lot that is and that adding it moves it, also to assistive technology at that control.
+
+#### Scenario: A suggested region was moved elsewhere
+
+- **GIVEN** Examine suggests a region for lot B, and the region was moved to lot C
+- **WHEN** the operator opens lot B
+- **THEN** the suggestion says the region is now in C and that adding it moves it to B
+
+#### Scenario: A suggested region in no lot
+
+- **GIVEN** Examine suggests a region for lot B, and the region is in no lot
+- **WHEN** the operator opens lot B
+- **THEN** the suggestion names no other lot
 
 ### Requirement: Observations of one item are told apart and all in view
 

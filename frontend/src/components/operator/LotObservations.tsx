@@ -96,6 +96,10 @@ export function LotObservations({ batch, lot, edit, disabled }: Props) {
       members.some((member) => member.id === observation.supersedes_observation_id),
   )
 
+  /** The current lot a suggested region is in, which it leaves when it is added to this one. */
+  const lotItLeaves = (region: ShownRegion | null) =>
+    batch.lots.find((other) => other.id === region?.shown.lot_id && !other.retired)
+
   const describe = (observation: Observation) => names.get(observation.id) ?? 'unread item'
 
   const crop = (observation: Observation) =>
@@ -187,16 +191,23 @@ export function LotObservations({ batch, lot, edit, disabled }: Props) {
           <List>
             {suggested.map((observation) => {
               const region = regionOf(observation.id)
+              const leaves = lotItLeaves(region)
+              const leavesId = `${region?.noteId}-lot`
               return (
                 <li key={observation.id} aria-label="Suggested observation">
                   {crop(observation)}
                   <Reading observation={observation} evidence={crop(observation)} />
+                  {leaves && (
+                    <Small id={leavesId}>Now in {leaves.label}. Adding it moves it here.</Small>
+                  )}
                   <SameItemNote region={region} />
-                  {/* TODO(#1851): nothing says which lot a region already in one leaves. */}
                   <Button
                     type="button"
                     aria-label={`Add ${describe(observation)} to ${lot.label}`}
-                    aria-describedby={region?.describedBy}
+                    aria-describedby={
+                      [leaves && leavesId, region?.describedBy].filter(Boolean).join(' ') ||
+                      undefined
+                    }
                     disabled={disabled || !edit || !region}
                     onClick={() => region && addToLot(region)}
                   >

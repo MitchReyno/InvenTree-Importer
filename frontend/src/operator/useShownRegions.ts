@@ -6,11 +6,11 @@ export interface ShownRegion {
   id: string
   /** What a move, a mark or an accepted suggestion sends. */
   shown: ShownRegionDto
-  /** The names of the regions whose same-item mark with this one ends if it moves. */
+  /** The names of the regions whose same-item mark with this one ends if it moves or is unmarked. */
   others: string[]
   /** The id of the text that says so. */
   noteId: string
-  /** `noteId` when there is something to say, for the control that moves it. */
+  /** `noteId` when there is something to say, for the control that moves or unmarks it. */
   describedBy: string | undefined
 }
 
