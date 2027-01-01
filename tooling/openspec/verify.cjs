@@ -14,15 +14,14 @@ function git(args) {
 function revision(ref) {
   return git(['rev-parse', '--verify', ref]).trim()
 }
-// GitHub leaves `pr.base.sha` behind when it rebuilds the merge on a newer main, so the merge's own
-// first parent is the base. `verify` checks that it is a commit of main.
-function checkTarget(pr, base, head, merge, parents, liveMerge) {
+// Neither `pr.base.sha`, which GitHub leaves behind, nor the live merge, which it rebuilds whenever
+// main moves, is compared. The base is the merge's own parent, and `verify` requires it on main.
+function checkTarget(pr, { base, head, parents }) {
   if (
     pr.state !== 'open' ||
     pr.base?.repo?.full_name !== repo ||
     pr.base.ref !== 'main' ||
     pr.head?.sha !== head ||
-    liveMerge !== merge ||
     parents !== base + ' ' + head
   ) {
     throw Error('Stale or unrelated merge')
@@ -35,19 +34,10 @@ class Superseded extends Error {
   }
 }
 function confirmTarget(number, target, ciHead, get = api) {
-  const { base, head, merge, parents } = target
   const pr = get('pulls/' + number)
   if (ciHead && pr.head?.sha !== ciHead) throw new Superseded(ciHead)
-  if (ciHead !== undefined && ciHead !== head) throw Error('Stale CI head')
-  const live = get('git/ref/pull/' + number + '/merge')
-  checkTarget(
-    pr,
-    base,
-    head,
-    merge,
-    parents,
-    live.object?.type === 'commit' ? live.object.sha : undefined,
-  )
+  if (ciHead !== undefined && ciHead !== target.head) throw Error('Stale CI head')
+  checkTarget(pr, target)
 }
 function filesAt(ref) {
   const files = new Map()
@@ -198,13 +188,23 @@ function preserved(anchor, files) {
   }
 }
 // The verifier and its workflow may change through review. A pull request is still judged by main's
-// copy and a push by the copy before it, so neither can weaken its own check, only remove it.
+// copy and a push by the copy before it. A push runs its own workflow though, and its success is later
+// taken as proof, so that workflow must still run the copy before it.
+const invocation = [
+  "          ref: ${{ github.event_name == 'push' && github.event.before || 'refs/heads/main' }}\n",
+  '      - name: Check merge objects with trusted main\n',
+  '\n          node tooling/openspec/verify.cjs\n',
+]
 function keepsVerifier(files) {
   for (const path of [entry, verifier]) {
     const file = files.get(path)
     if (file?.mode !== '100644' || file.type !== 'blob') {
       throw Error('Restore ' + path)
     }
+  }
+  const text = blob(files, entry)
+  if (!invocation.every((part) => text.includes(part))) {
+    throw Error('Restore the verifier call in ' + entry)
   }
 }
 class MissingEvidence extends Error {}
@@ -305,7 +305,7 @@ function replayStart(first, base, anchor, get) {
   if (!verifiedPush(first, get)) throw Error('Missing verified import push')
   return first
 }
-function verifyHistory(base, merge, get = api) {
+function verifyHistory(base, merge, get = api, tip = base) {
   // Walk first-parent metadata changes, retaining the last intact owner set
   // through a damaged tip. A lost name must be restored before it can move.
   const history = git(['log', '--first-parent', '--reverse', '--format=%H', base, '--', policy])
@@ -392,6 +392,8 @@ function verifyHistory(base, merge, get = api) {
   }
   compare(previous, current, prove)
   if (!isDeepStrictEqual(lastCheckpoint, candidate.get(checkpoint))) {
+    // Its push is compared with main as it is then, and a stale checkpoint there has to be restored.
+    if (base !== tip) throw Error('Refresh the checkpoint from main')
     checkAdvance(base, merge, candidate)
   }
   return 'Verified ownership'
@@ -404,9 +406,10 @@ function verify(number) {
   ) {
     throw Error('Need PR number and full history')
   }
-  const trusted = revision('HEAD')
+  // Fetched with the merge, so a main that moved after the checkout is still ahead of its base.
+  const main = revision(push ? 'HEAD' : 'refs/remotes/origin/main')
   const merge = revision('FETCH_HEAD')
-  const base = push ? trusted : revision('FETCH_HEAD^1')
+  const base = push ? main : revision('FETCH_HEAD^1')
   if (
     push &&
     (merge !== process.env.GITHUB_SHA || git(['merge-base', base, merge]).trim() !== base)
@@ -414,7 +417,7 @@ function verify(number) {
     throw Error('Invalid push comparison')
   }
   // A merge can be behind main. What landed since is checked again by the push that merges it.
-  if (!push && git(['merge-base', trusted, base]).trim() !== base) {
+  if (!push && git(['merge-base', main, base]).trim() !== base) {
     throw Error('Merge base is not on main')
   }
   const head = push ? merge : revision('FETCH_HEAD^2')
@@ -423,13 +426,13 @@ function verify(number) {
   const confirm = () =>
     confirmTarget(
       number,
-      { base, head, merge, parents: git(['show', '-s', '--format=%P', merge]).trim() },
+      { base, head, parents: git(['show', '-s', '--format=%P', merge]).trim() },
       ciHead,
     )
   if (!push) {
     confirm()
   }
-  const result = verifyHistory(base, merge)
+  const result = verifyHistory(base, merge, api, main)
   if (!push) {
     confirm()
   }

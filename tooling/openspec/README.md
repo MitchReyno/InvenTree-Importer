@@ -7,9 +7,9 @@
 **Exclude** — See [OpenSpec planning](../../docs/openspec.md) for creation and assessment.
 
 The main branch workflow in `.github/workflows/verify-bi.yml` checks merge objects without executing candidate code.
-When PR CI completes, the verifier requires one associated PR and checks its head against the CI run. For missing or ambiguous associations, including fork runs, use the manual refresh. Both routes check the live Git merge ref and both parents before and after verification.
+When PR CI completes, the verifier requires one associated PR and checks its head against the CI run. For missing or ambiguous associations, including fork runs, use the manual refresh. Both routes check the merge’s parents against the PR before and after verification.
 The merge may sit on an older commit of main, because GitHub rebuilds it in its own time. The push that lands the change checks it again against everything merged since.
-Cancelled CI runs and stacked pull requests are skipped. When a newer commit has replaced the one CI tested, the run passes with the notice “Nothing verified”, and the newer commit’s run does the check.
+Cancelled CI runs and stacked pull requests are skipped. Retargeting a stacked PR to main starts no check, so push a commit or run the workflow manually. When a newer commit has replaced the one CI tested, the run passes with the notice “Nothing verified”, and the newer commit’s run does the check.
 Before merging, verify that the exact workflow from main ran successfully. Check the verification step and its PR number, base, head, merge and tree against the current candidate.
 Reject a missing, skipped, stale or same-named substitute, and a run that verified nothing. Refresh with **Run workflow** on main using the PR number. After merging the import or a checkpoint, confirm that the push verification succeeded on the exact integrated commit.
 
@@ -19,7 +19,7 @@ Stop issuance if the workflow changes or proof is unavailable. Preserve unmerged
 ## Change the verifier
 
 `verify.cjs` and `verify-bi.yml` may change through a reviewed PR. The allocator, its workflow, `sequence.json` and the shared parsers may not.
-Main’s copy judges the PR and the previous copy judges its push, so neither change can weaken its own check. Run the new copy against the repository’s real history before merging.
+Main’s copy judges the PR and the previous copy judges its push, so neither change can weaken its own check. The workflow must keep the lines in `invocation`, which run that previous copy. Run the new copy against the repository’s real history before merging.
 
 ## Review a checkpoint
 

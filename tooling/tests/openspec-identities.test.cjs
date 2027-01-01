@@ -274,48 +274,33 @@ test('only an intact main invocation may verify a fresh merge', () => {
     base: { repo: { full_name: repo }, ref: 'main', sha: 'base' },
     head: { sha: 'head' },
   }
-  const target = { base: 'base', head: 'head', merge: 'merge', parents: 'base head' }
-  const refs = []
-  let live = 'merge'
+  const target = { base: 'base', head: 'head', parents: 'base head' }
   const get = (path) => {
-    refs.push(path)
-    if (path === 'pulls/1124') return pr
-    assert.equal(path, 'git/ref/pull/1124/merge')
-    return { object: { type: 'commit', sha: live } }
+    assert.equal(path, 'pulls/1124')
+    return pr
   }
   confirmTarget('1124', target, 'head', get)
   confirmTarget('1124', target, undefined, get)
-  assert.equal(refs.length, 4)
   // GitHub leaves the base it reports behind main, and the merge's own parent counts.
   pr.base.sha = 'older'
   confirmTarget('1124', target, 'head', get)
   // A CI run of an older commit is left to the newer one's run.
   assert.throws(() => confirmTarget('1124', target, 'old', get), Superseded)
   // With the pull request at that commit, it is the merge that is out of date, or the run is unknown.
-  const behind = { ...target, head: 'old', parents: 'base old' }
+  const behind = { base: 'base', head: 'old', parents: 'base old' }
   assert.throws(() => confirmTarget('1124', behind, 'head', get), /Stale CI head/)
   assert.throws(() => confirmTarget('1124', target, '', get), /Stale CI head/)
-  live = 'updated'
-  assert.throws(() => confirmTarget('1124', target, 'head', get), /Stale/)
-  assert.throws(
-    () => confirmTarget('1124', target, 'head', (path) => (path === 'pulls/1124' ? pr : {})),
-    /Stale/,
-  )
+  // A manual run has no CI head, and still refuses a merge of another commit.
+  assert.throws(() => confirmTarget('1124', behind, undefined, get), /Stale or unrelated/)
   for (const other of [
     { state: 'closed' },
     { base: { ...pr.base, ref: 'feature' } },
     { base: { ...pr.base, repo: { full_name: 'other/repo' } } },
   ]) {
-    assert.throws(() =>
-      checkTarget({ ...pr, ...other }, 'base', 'head', 'merge', 'base head', 'merge'),
-    )
+    assert.throws(() => checkTarget({ ...pr, ...other }, target))
   }
-  for (const values of [
-    ['old', 'head', 'merge', 'base head'],
-    ['base', 'head', 'other', 'base head'],
-    ['base', 'head', 'merge', 'head base'],
-  ]) {
-    assert.throws(() => checkTarget(pr, ...values, 'merge'))
+  for (const parents of ['old head', 'base old', 'head base', 'base head extra']) {
+    assert.throws(() => checkTarget(pr, { ...target, parents }))
   }
   const yaml = require('yaml').parse(fs.readFileSync(entry, 'utf8'))
   assert.equal(yaml.on.pull_request_target, undefined)
@@ -330,7 +315,13 @@ test('only an intact main invocation may verify a fresh merge', () => {
   assert.match(yaml.jobs.verify.steps[0].with.ref, /refs\/heads\/main/)
   assert.ok(yaml.on.workflow_dispatch.inputs.pr.required)
   assert.equal(yaml.jobs.verify.steps.at(-1).if, undefined)
-  assert.match(yaml.jobs.verify.steps.at(-1).run, /node tooling\/openspec\/verify.cjs/)
+  const { run } = yaml.jobs.verify.steps.at(-1)
+  assert.match(run, /node tooling\/openspec\/verify.cjs/)
+  // One fetch, so main is never older than the merge's base. The merge is first, as FETCH_HEAD.
+  assert.match(
+    run,
+    /origin "refs\/pull\/\$PR_NUMBER\/merge" \+refs\/heads\/main:refs\/remotes\/origin\/main\n/,
+  )
   assert.deepEqual(Object.values(yaml.permissions), ['read', 'read', 'read'])
 })
 test('failed staging releases its claim and a known run can be resumed', async (t) => {
