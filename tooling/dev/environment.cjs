@@ -6,6 +6,8 @@ class DevelopmentEnvError extends Error {}
 
 const MAX_ENV_BYTES = 64 * 1024
 const SETTINGS = new Set([
+  // A server `pnpm dev:connect` saved, by name.
+  'INTAKE_SERVER',
   // How browsers get access. `pnpm dev` refuses the last, which it works out itself.
   'INTAKE_ACCESS_MODE',
   'INTAKE_SIGN_IN_ISSUER',

@@ -69,9 +69,9 @@ Rejected: one file with everything. The server and the designation already read 
 
 In this order:
 
-1. `--server <name>`, or `INTAKE_SERVER` for the other commands.
+1. `--server <name>`, or `INTAKE_SERVER`, which the other commands read too.
 2. Any setting that chooses an inventory: the mock or local switch set to true, or an address. A switch set to false chooses nothing.
-3. The checkout's default server, from `<state>/servers/defaults.json`, which maps a checkout's real path to a name.
+3. The checkout's default server, from `<state>/servers/defaults.json`, which maps a checkout's real path to a name. It also records when the checkout's folder was made, so a new checkout at the same path doesn't inherit the server.
 4. The mock.
 
 A named server that isn't saved is refused. So is a default whose folder is missing or damaged, rather than falling back to the mock. When step 2 hides a default server, the launcher says so. It always names the saved server it uses.
@@ -98,7 +98,7 @@ Running it again for a saved name offers the current address and client ID, and 
 
 The secrets folder starts empty apart from the client secret. Reconnecting therefore signs everyone out, and drops a read token replaced in Settings, which would otherwise win over the one just entered. A designation belongs to one writer account. `server.json` keeps that account's ID, and a token for another one is accepted only after the command says that the app's state must be discarded before it can write.
 
-Each saved server has a lock beside its folder. The launcher holds it from reading the server until it exits, including for a designation. Connect holds it from its first question until the server is saved, and refuses when the launcher has it. It lets go before designating, which takes the lock itself. A lock whose holder has died can be taken over, but connect also refuses while an API still claims the server's secrets folder, since one can outlive a killed launcher. Without this, a server reconnected during a start could send one server's token to another.
+Each saved server has a lock beside its folder. The launcher holds it from reading the server until that run ends, including for a designation. A run resumed after a pause reads the server and takes the lock again. Connect holds it from its first question until the server is saved, and refuses when the launcher has it. It lets go before designating, which takes the lock itself. A lock whose holder has died can be taken over, but connect also refuses while an API still claims the server's secrets folder, since one can outlive a killed launcher. Without this, a server reconnected during a start could send one server's token to another.
 
 It ends by saying how to start the server. If settings in this checkout choose another inventory, it names them and says that plain `pnpm dev` won't use the server until they are removed.
 
@@ -142,22 +142,22 @@ Rejected:
 
 ## Verification strategy
 
-| Claim                                                              | Evidence                                                                                                                                         |
-| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Any user with the permissions gets in, and others don't            | Integration tests against the fake provider, with two users                                                                                      |
-| Sessions from before end when the server, client or target changes | The existing integration table, without the owner row                                                                                            |
-| The owner setting is refused                                       | Unit tests for both settings parsers                                                                                                             |
-| Local sign-in from one setting                                     | Unit tests, and one real start against the local InvenTree                                                                                       |
-| Each saved server gives the settings an env file would             | Unit tests comparing both through `resolveDevelopmentSettings`                                                                                   |
-| A real server never starts by accident                             | Unit tests for the order in S5, other checkouts and damaged files                                                                                |
-| Logging in leads to the authorise prompt                           | A headless browser starts signed out, presses the button once, logs in, accepts, and ends signed in to Bench Intake through the real local proxy |
-| Connect checks, hides and saves                                    | The real command on a terminal against a stand-in HTTPS server                                                                                   |
-| No secret is shown                                                 | The same test searches all output and arguments                                                                                                  |
+| Claim                                                              | Evidence                                                                                                                                                                                        |
+| ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Any user with the permissions gets in, and others don't            | Integration tests against the fake provider, with two users                                                                                                                                     |
+| Sessions from before end when the server, client or target changes | The existing integration table, without the owner row                                                                                                                                           |
+| The owner setting is refused                                       | Unit tests for both settings parsers                                                                                                                                                            |
+| Local sign-in from one setting                                     | Unit tests, and one real start against the local InvenTree                                                                                                                                      |
+| Each saved server gives the settings an env file would             | Unit tests comparing both through `resolveDevelopmentSettings`                                                                                                                                  |
+| A real server never starts by accident                             | Unit tests for the order in S5, other checkouts and damaged files                                                                                                                               |
+| Logging in leads to the authorise prompt                           | A headless browser starts signed out, presses the button once, logs in, accepts, and ends signed in to Bench Intake through the real local proxy                                                |
+| Connect checks, hides and saves                                    | Unit tests of the questions, the hidden input and each check against a loopback server. By hand, the real command on a terminal against the local InvenTree, then `pnpm dev` from what it saved |
+| No secret is shown                                                 | The same test searches all output and arguments                                                                                                                                                 |
 
 Core flows touched:
 
 - `access-sign-in`: changed, and renamed in the register, since it names the owner. Evidence: `intake-server/src/access/routes.integration.test.ts` and `frontend/src/App.access.feature.test.tsx`.
-- `dev-launcher`: extended with saved servers. Evidence: a functional test of connect followed by a start with its settings.
+- `dev-launcher`: extended with saved servers. Evidence: `intake-server/tests/dev/live-app.functional.serial.test.ts` starts the launcher with a live app's settings, and a unit test shows that a saved server gives those settings.
 - `target-protection`: unchanged. A saved live server still needs its designation.
 
 ## Migration, rollout and recovery

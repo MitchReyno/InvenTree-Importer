@@ -22,7 +22,7 @@ export interface WorkerInput {
   recoveryIds: string[]
   /** Set to send the settled round's provenance files instead of its effects. */
   recordFiles?: RecordFilesInput
-  /** The supervisor's validated level: the child's environment holds only `PATH`. */
+  /** The supervisor's validated level: `applyChildEnvironment` doesn't pass it on. */
   logLevel: Level
 }
 export type SupervisorInput = Omit<WorkerInput, 'claimToken' | 'recoveryIds' | 'logLevel'> & {
@@ -40,13 +40,20 @@ export const startRecordFiles = (
   input: Omit<SupervisorInput, 'recoveryIds'> & { recordFiles: RecordFilesInput },
 ) => startChild<RecordFilesResult>(input)
 
+/** What the apply child gets of the runner's environment: nothing secret. */
+export function applyChildEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const { PATH, NODE_EXTRA_CA_CERTS } = env
+  // Without the second, writes to an InvenTree with a private certificate authority would fail.
+  return { PATH, ...(NODE_EXTRA_CA_CERTS ? { NODE_EXTRA_CA_CERTS } : {}) }
+}
+
 async function startChild<Result>(input: SupervisorInput) {
   const logLevel = parseLogLevel(process.env.INTAKE_LOG_LEVEL)
   const gate = new ExternalGate(input.gateRoot)
   const claim = await gate.claim()
   const child = fork(fileURLToPath(new URL('./worker-main.ts', import.meta.url)), [], {
     execArgv: ['--import', 'tsx'],
-    env: { PATH: process.env.PATH },
+    env: applyChildEnvironment(process.env),
     stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
   })
   // The child's lines are already redacted records, so each is relayed unchanged. As with the
