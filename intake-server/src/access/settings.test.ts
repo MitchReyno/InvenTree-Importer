@@ -63,10 +63,10 @@ describe('access settings', () => {
         'invalid_sign_in_issuer',
       ]),
       [{ INTAKE_SIGN_IN_CLIENT_ID: 'two words' }, 'invalid_sign_in_client'],
-      [{ INTAKE_OWNER_USER_ID: '7' }, 'owner_setting_retired'],
+      [{ INTAKE_OWNER_USER_ID: '7' }, 'retired_setting_INTAKE_OWNER_USER_ID'],
       [
         { INTAKE_OWNER_USER_ID: '7', INTAKE_ACCESS_MODE: 'development-key' },
-        'owner_setting_retired',
+        'retired_setting_INTAKE_OWNER_USER_ID',
       ],
       ...['http://bench.example', 'https://bench.example/', 'bench.example', 'null'].map(
         (origin): [NodeJS.ProcessEnv, string] => [

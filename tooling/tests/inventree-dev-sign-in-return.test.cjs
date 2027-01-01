@@ -10,7 +10,7 @@ const settled = () => new Promise((done) => setImmediate(done))
 
 /** Opens the page with this `next`. InvenTree answers as `server` says; `tick` runs its timer. */
 async function open(next, server = {}) {
-  const page = { went: [], asked: 0, shown: undefined, timer: undefined }
+  const page = { went: [], asked: 0, shown: undefined, timer: undefined, now: 0 }
   const location = {
     search: `?${new URLSearchParams({ next })}`,
     pathname: '/accounts/login/',
@@ -18,6 +18,7 @@ async function open(next, server = {}) {
   }
   vm.runInNewContext(SCRIPT, {
     URLSearchParams,
+    Date: { now: () => page.now },
     location,
     history: {
       replaceState: (_state, _title, path) => {
@@ -47,7 +48,9 @@ async function open(next, server = {}) {
     page,
     location,
     async tick() {
-      page.timer()
+      const run = page.timer
+      page.timer = undefined
+      run()
       await settled()
     },
   }
@@ -69,6 +72,17 @@ test('after a login, and a second factor if asked, the user goes on to the reque
   location.pathname = '/web/home'
   await tick()
   assert.deepEqual(page.went, [REQUEST])
+})
+
+test('a tab left on another InvenTree page stops asking after ten minutes', async () => {
+  const { page, location, tick } = await open(REQUEST)
+  location.pathname = '/web/mfa'
+  await tick()
+  assert.ok(page.timer)
+  page.now = 10 * 60 * 1000
+  await tick()
+  assert.equal(page.timer, undefined)
+  assert.deepEqual(page.went, [])
 })
 
 test('it leads nowhere but the authorization page', async () => {

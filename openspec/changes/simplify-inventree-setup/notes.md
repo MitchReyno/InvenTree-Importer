@@ -16,7 +16,7 @@ PR-A delivers sign-in by permission, local sign-in from one setting and the way 
 
 ## Open items
 
-None.
+- **Introduced:** [#1754](https://github.com/MitchReyno/InvenTree-Importer/issues/1754), everyone signed in shares eight live connections.
 
 ## Review rounds
 
@@ -26,3 +26,7 @@ None.
 - **Tried to break it:** two users at once, a user with no permissions, tokens naming different users, an owner left in either access mode, a reset local InvenTree, an operator's secrets directory, other return addresses, a repeated `next`, a second factor, and InvenTree's login page failing.
 - **Found and fixed:** repeated warnings in InvenTree's log while its login page showed.
 - **Known limit:** a user who logs in to InvenTree from another tab must press **Sign in with InvenTree** again, as before.
+
+### PR-A, round 1 (`44c3df8f8`, Claude Opus 5.6)
+
+Nothing blocking. Fixed: the server on its own now names the retired setting, the return page asks less often and stops after ten minutes, and the sign-in check recognises that page. Deferred: #1754.

@@ -43,6 +43,8 @@ function decodeHtml(text) {
 }
 
 /** The hidden fields of InvenTree's consent form, or undefined when the page isn't that form. */
+const RETURN_PAGE = /<meta name="bench-intake" content="sign-in-return"/
+
 function consentFields(html) {
   if (!CONSENT_FIELD.test(html)) return undefined
   const fields = {}
@@ -145,7 +147,10 @@ async function authorize(browser, client, { prompt, allow = true } = {}) {
   let consented = false
   for (let hop = 0; hop < MAX_REDIRECTS; hop++) {
     if (response.status === 200) {
-      const fields = consentFields(await response.text())
+      const html = await response.text()
+      // The stack's proxy answered, to bring the user back after a login.
+      if (RETURN_PAGE.test(html)) return { ...attempt, end: 'return page', consented }
+      const fields = consentFields(html)
       if (!fields || consented) return { ...attempt, end: 'page', consented }
       if (!allow) return { ...attempt, end: 'consent', consented }
       consented = true
@@ -169,7 +174,7 @@ async function authorize(browser, client, { prompt, allow = true } = {}) {
       }
     }
     if (target.pathname === '/web' || target.pathname.startsWith('/web/')) {
-      return { ...attempt, end: 'web app', wayBack: target.search, consented }
+      return { ...attempt, end: 'web app', consented }
     }
     response = await browser.request(location)
   }

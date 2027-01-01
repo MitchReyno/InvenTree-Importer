@@ -2,11 +2,14 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <meta name="bench-intake" content="sign-in-return" />
     <title>InvenTree</title>
     <script>
       // InvenTree forgets `next` when it asks for a login. This page shows InvenTree's own login
       // page in place, and goes to `next` once the user is logged in. It never reads what they type.
       const LOGIN_PAGE = '/web/login'
+      // The app forgets a sign-in after ten minutes, so an abandoned tab stops asking.
+      const giveUpAt = Date.now() + 10 * 60 * 1000
       const next = new URLSearchParams(location.search).get('next') ?? ''
 
       async function loggedIn() {
@@ -19,8 +22,8 @@
         const movedOn = location.pathname !== LOGIN_PAGE
         if (movedOn && (await loggedIn().catch(() => false))) {
           location.replace(next)
-        } else {
-          setTimeout(goOnceLoggedIn, 500)
+        } else if (Date.now() < giveUpAt) {
+          setTimeout(goOnceLoggedIn, 1000)
         }
       }
 

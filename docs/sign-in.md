@@ -70,6 +70,8 @@ With the local development InvenTree, `INTAKE_ACCESS_MODE=inventree-login` is en
 
    A server started without `pnpm dev` also needs `INTAKE_SIGN_IN_ISSUER`, the InvenTree address followed by `/o`, and `INTAKE_PUBLIC_ORIGINS`, a comma-separated list of any other addresses browsers use.
 
+Remove `INTAKE_OWNER_USER_ID` if an earlier version's settings have it. Nothing starts while it is set.
+
 If anything is missing, the page says sign-in isn't set up and the server's `sign_in_setup_required` log line names it. The server never falls back to the development key.
 
 The server makes a `session-key` file beside the client secret on its first start. Keep it private and out of backups. Deleting it signs everyone out.

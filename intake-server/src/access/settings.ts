@@ -58,7 +58,7 @@ function parsedPublicOrigins(value: string | undefined, own: string) {
 export function accessSettings(env: NodeJS.ProcessEnv, config: DevConfig): AccessSettings {
   // It kept everyone else out, so ignoring it would let people in.
   if (env.INTAKE_OWNER_USER_ID) {
-    throw new Error('owner_setting_retired')
+    throw new Error('retired_setting_INTAKE_OWNER_USER_ID')
   }
   const mode = env.INTAKE_ACCESS_MODE || 'development-key'
   if (mode === 'development-key') {
