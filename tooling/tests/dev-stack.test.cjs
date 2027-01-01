@@ -473,12 +473,10 @@ test('a requested sign-in mode reaches the API whole, and is never started as an
   const signIn = {
     INTAKE_ACCESS_MODE: 'inventree-login',
     INTAKE_SIGN_IN_CLIENT_ID: 'bench-intake',
-    INTAKE_OWNER_USER_ID: '7',
   }
   const complete = {
     issuer: 'http://127.0.0.1:4320/o',
     clientId: 'bench-intake',
-    ownerUserId: '7',
     publicOrigins: ['http://127.0.0.1:4330', tailnet.origin],
   }
   assert.deepEqual(launch(signIn), { mode: 'inventree-login', signIn: complete, missing: [] })
@@ -488,7 +486,7 @@ test('a requested sign-in mode reaches the API whole, and is never started as an
   assert.deepEqual(launch({ INTAKE_ACCESS_MODE: 'inventree-login' }), {
     mode: 'inventree-login',
     signIn: undefined,
-    missing: ['INTAKE_SIGN_IN_CLIENT_ID', 'INTAKE_OWNER_USER_ID'],
+    missing: ['INTAKE_SIGN_IN_CLIENT_ID'],
   })
   const { INTAKE_ACCESS_MODE: _mode, ...valuesOnly } = signIn
   assert.deepEqual(launch(valuesOnly), { mode: 'development-key' })

@@ -106,7 +106,7 @@ Rejected: checking the client by signing in. That needs a browser, a listening p
 
 ### S7. InvenTree's proxy brings the user back
 
-The rule answers `/accounts/login/` itself when `next` starts with `/o/authorize/?`. Every other login request passes through. It serves a short page that loads InvenTree's own login page in place, then asks `/api/user/me/` once a second. Once InvenTree says the user is logged in, the page goes to `next`.
+The rule answers `/accounts/login/` itself when `next` starts with `/o/authorize/?`. Every other login request passes through. It serves a short page that loads InvenTree's own login page in place, then waits for InvenTree to leave it. From then on it asks `/api/user/me/` once a second, for at most the ten minutes a sign-in lasts. Once InvenTree says the user is logged in, the page goes to `next`.
 
 - The address must start with `/o/authorize/?` in both the rule and the page, so it can't lead to another site.
 - The password is typed into InvenTree's own page, on InvenTree's own origin. The added script never reads it.

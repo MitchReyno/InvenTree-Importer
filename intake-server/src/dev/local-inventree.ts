@@ -58,3 +58,27 @@ export async function readLocalWriter(
   }
   return { writerToken, readerToken }
 }
+
+/** The client `pnpm dev:inventree up` registered for signing in to the app. */
+export async function readLocalSignInClient(
+  env: Record<string, string | undefined> = process.env,
+): Promise<{ clientId: string; clientSecret: string }> {
+  const text = await readPrivateFile(join(stateDirectory(env), LOCAL_STATE_FILE))
+  let client: { client_id?: unknown; client_secret?: unknown } | null | undefined
+  try {
+    client = text === undefined ? undefined : JSON.parse(text).sign_in
+  } catch {
+    throw new Error('invalid_local_inventree_state')
+  }
+  const clientId = client?.client_id
+  const clientSecret = client?.client_secret
+  if (
+    typeof clientId !== 'string' ||
+    !/^[a-f0-9]{40}$/.test(clientId) ||
+    typeof clientSecret !== 'string' ||
+    !/^[a-f0-9]{64}$/.test(clientSecret)
+  ) {
+    throw new Error('local_inventree_not_ready_run_up')
+  }
+  return { clientId, clientSecret }
+}

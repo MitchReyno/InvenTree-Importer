@@ -15,6 +15,7 @@ const { basename, join } = require('node:path')
 const { createHmac } = require('node:crypto')
 const { tmpdir } = require('node:os')
 const lib = require('../inventree-dev/lib.cjs')
+const { processStartedAt } = require('../dev/supervisor-lock.cjs')
 
 const COMPOSE_DIR = join(__dirname, '../inventree-dev')
 const serverState = {
@@ -615,6 +616,30 @@ test('up refuses an unlabelled data volume even when state exists', async () => 
     })
     await assert.rejects(lib.up(h.ctx), /service_not_owned/)
     assert(!h.calls.some((call) => call[0] === 'compose'))
+  } finally {
+    await rm(h.root, { recursive: true })
+  }
+})
+
+test('locks left by a process whose pid another one now has are taken over', async () => {
+  const h = await harness({})
+  try {
+    const reused = { pid: process.pid, nonce: 'x', startedAt: 'Thu Jan  1 00:00:00 1998' }
+    const app = join(h.ctx.home, '.local/state/bench-intake/local-inventree-abc')
+    await mkdir(app, { recursive: true })
+    await writeFile(join(app, 'supervisor.lock'), JSON.stringify(reused))
+    await mkdir(h.stateDir, { recursive: true, mode: 0o700 })
+    await writeFile(join(h.stateDir, lib.FILES.lock), JSON.stringify(reused))
+    const { docker } = h.ctx
+    let written
+    h.ctx.docker = async (...args) => {
+      written ??= JSON.parse(await readFile(join(h.stateDir, lib.FILES.lock), 'utf8'))
+      return docker(...args)
+    }
+    await lib.reset(h.ctx, { write: true, restart: false })
+    assert(h.calls.some((call) => call[0] === 'compose' && call.includes('rm')))
+    // What the next run needs to tell this one from another process with its pid.
+    assert.equal(written.startedAt, processStartedAt(process.pid))
   } finally {
     await rm(h.root, { recursive: true })
   }

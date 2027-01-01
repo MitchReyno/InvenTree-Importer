@@ -116,6 +116,7 @@ export async function completeSignIn(
   const callback = new URL(`${login.publicOrigin}${CALLBACK_PATH}?${parameters}`)
   let tokens: IssuedTokens | undefined
   let sessionId: string
+  let subject: string
   const deadline = timeoutSignal(CALLBACK_LIMIT_MS)
   try {
     const exchanged = await context.provider.exchange(
@@ -125,11 +126,12 @@ export async function completeSignIn(
     )
     tokens = exchanged.tokens
     const userId = await context.provider.userId(tokens.accessToken, deadline.signal)
-    if (exchanged.subject !== context.owner.subject || userId !== context.owner.subject) {
+    if (userId !== exchanged.subject) {
       revokeLater(tokens.refreshToken)
-      return refused('access_denied', 'not_the_owner')
+      return refused('failed', 'different_users')
     }
-    sessionId = await ownerSession(context, tokens)
+    subject = exchanged.subject
+    sessionId = await userSession(context, subject, tokens)
   } catch (error) {
     if (tokens) {
       revokeLater(tokens.refreshToken)
@@ -140,7 +142,7 @@ export async function completeSignIn(
   }
 
   await endPrevious(context, request.sessionId, revokeLater)
-  log.info({ event: 'signed_in' })
+  log.info({ event: 'signed_in', inventree_user_id: subject })
   return { kind: 'signed_in', sessionId, returnPath: login.returnPath }
 }
 
@@ -177,15 +179,16 @@ async function usedLogin(
   return login
 }
 
-/** Binds the owner on their first sign-in, and gives them a session. */
-async function ownerSession(context: AccessContext, tokens: IssuedTokens) {
+/** Binds the user on their first sign-in, and gives them a session. Their permissions decide the rest. */
+async function userSession(context: AccessContext, subject: string, tokens: IssuedTokens) {
+  const binding = { ...context.binding, subject }
   return transaction(context.pool, async (client) => {
     await insertIdentity(client, {
       id: randomUUID(),
-      ...context.owner,
+      ...binding,
       createdAt: clock.wallNow(),
     })
-    const [identity] = await findIdentity(client, context.owner)
+    const [identity] = await findIdentity(client, binding)
     return createSession(client, context, identity!.id, tokens)
   })
 }

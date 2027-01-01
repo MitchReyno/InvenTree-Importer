@@ -133,7 +133,7 @@ function startupFailureCode(error: unknown) {
     'invalid_access_mode',
     'invalid_sign_in_issuer',
     'invalid_sign_in_client',
-    'invalid_owner_user',
+    'retired_setting_INTAKE_OWNER_USER_ID',
     'invalid_public_origin',
     'unsupported_processing_profile',
   ]

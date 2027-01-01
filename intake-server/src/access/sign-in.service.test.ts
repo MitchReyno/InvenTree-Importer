@@ -19,11 +19,10 @@ describe('sign-in', () => {
     provider: provider as IdentityProvider,
     keys: sessionKeys(randomBytes(32)),
     publicOrigins: [origin],
-    owner: {
+    binding: {
       operatorId: 'operator',
       issuer: 'https://inventree.example/o',
       clientId: 'c',
-      subject: '7',
       targetId: 'target',
       targetContextId: 'context',
     },

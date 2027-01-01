@@ -496,6 +496,10 @@ async function main(carried, turn) {
     const apiPort = await freePort()
     // Replacement read tokens live beside this state; the API creates and checks the directory.
     const secretsDir = resolved.secretsDir ?? join(root, 'secrets')
+    if (resolved.access.localClient) {
+      const { provideLocalSignIn } = intakeRequire('#/dev/local-sign-in.ts')
+      resolved.access.clientId = await provideLocalSignIn(settings, secretsDir)
+    }
     const scope = {
       INTAKE_ACTOR_ID: state.identity.actor,
       INTAKE_TARGET_ID: state.identity.target,

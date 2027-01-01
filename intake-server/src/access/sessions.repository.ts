@@ -2,7 +2,7 @@ import type { Pool, PoolClient } from 'pg'
 import { and, eq, gt, isNull, lte, ne, notInArray, or } from 'drizzle-orm'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import type { CheckResult } from './access-rule.ts'
-import type { IdentityBinding } from './identities.repository.ts'
+import type { ServerBinding } from './identities.repository.ts'
 import { accessSessions, operatorIdentities, type SessionRow } from './schema.ts'
 
 /** A session has ended when it was last used, or made, at or before these times. */
@@ -157,7 +157,7 @@ export async function deleteUnusableSessions(
   pool: Pool,
   { usedAfter, createdAfter }: SessionCutoffs,
   keyId: Buffer,
-  binding: IdentityBinding,
+  binding: ServerBinding,
 ) {
   const db = queryDatabase(pool)
   const current = db
@@ -168,7 +168,6 @@ export async function deleteUnusableSessions(
         eq(operatorIdentities.operatorId, binding.operatorId),
         eq(operatorIdentities.issuer, binding.issuer),
         eq(operatorIdentities.clientId, binding.clientId),
-        eq(operatorIdentities.subject, binding.subject),
         eq(operatorIdentities.targetId, binding.targetId),
         eq(operatorIdentities.targetContextId, binding.targetContextId),
       ),
