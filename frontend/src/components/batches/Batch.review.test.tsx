@@ -387,8 +387,12 @@ const crystal: CaptureEvidenceObservationDto = {
   suggested_lot_ids: [],
 }
 
-/** One photo for each of these versions. */
-function crystalPhotos(versions: string[], revision = '9'): MediaSnapshotDto {
+/** One photo for each of these versions. A `deleted` one comes after them, listed apart. */
+function crystalPhotos(
+  versions: string[],
+  { revision = '9', deleted }: { revision?: string; deleted?: string } = {},
+): MediaSnapshotDto {
+  const position = versions.length
   const files: MediaSnapshotDto = {
     batch_id: batchId,
     revision,
@@ -404,6 +408,21 @@ function crystalPhotos(versions: string[], revision = '9'): MediaSnapshotDto {
         ],
       }),
     ),
+    ...(deleted
+      ? {
+          removed: [
+            {
+              id: mediaId(position + 1),
+              label: `Label ${position + 1}`,
+              preview_id: mediaId(position + 0x200),
+              removed_revision: revision,
+              removed_at: batch.updated_at,
+              position,
+              removed_versions: [{ id: deleted, kind: 'original', media_type: 'image/jpeg' }],
+            },
+          ],
+        }
+      : {}),
     attachments: [],
     derivations: [],
   }
@@ -554,6 +573,10 @@ test('a move refused because another photo was restored shows that region, and c
       .mockRejectedValueOnce(new IntakeRequestError(409, 'region_changed')),
   } as unknown as Client
   const media = crystalMedia()
+  const deleted = again.evidence_version_id
+  vi.mocked(media.snapshot).mockResolvedValue(
+    crystalPhotos([crystal.evidence_version_id], { deleted }),
+  )
   const cache = createServerQueryClient()
   render(
     <ApiClientsProvider value={{ media }}>
@@ -588,7 +611,7 @@ test('a move refused because another photo was restored shows that region, and c
   expect(screen.getByRole('combobox', { name: 'Move 16 MHz crystal to' })).toBeDisabled()
   const both = [crystal.evidence_version_id, again.evidence_version_id]
   // Restoring raises the media revision.
-  vi.mocked(media.snapshot).mockResolvedValue(crystalPhotos(both, '10'))
+  vi.mocked(media.snapshot).mockResolvedValue(crystalPhotos(both, { revision: '10' }))
   await act(() =>
     cache.invalidateQueries({ queryKey: serverQueryKey(fixtureScope, 'media', batchId) }),
   )
