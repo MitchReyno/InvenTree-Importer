@@ -272,3 +272,32 @@ it('a move with no Part proposal chosen names the error on the picker', async ()
   expect(part).toHaveAccessibleDescription(/Choose a Part proposal\./)
   expect(restructure).not.toHaveBeenCalled()
 })
+
+it('a lot that leaves the selection behind the dialog is still shown in the change it applies', async () => {
+  const user = userEvent.setup()
+  const restructure = previewOnly()
+  const lots = [
+    ...batch.lots,
+    { id: 'l2', label: 'Tubes', evidence_observation_ids: [], retired: false },
+  ]
+
+  const dialog = (lotIds: string[]) => (
+    <RestructureDialog
+      kind="move"
+      batch={{ ...twoParts, lots } as unknown as CaptureSnapshotDto}
+      lotIds={lotIds}
+      client={{ restructure } as unknown as OperatorReviewClient}
+      disabled={false}
+      read={async () => batch}
+      reload={vi.fn()}
+      onClose={vi.fn()}
+    />
+  )
+
+  const { rerender } = render(dialog(['l1', 'l2']))
+  rerender(dialog(['l1']))
+  await user.click(screen.getByRole('button', { name: 'Preview impact' }))
+  const preview = await screen.findByRole('region', { name: 'Impact preview' })
+  expect(preview).toHaveTextContent('Lots in this changeReels, Tubes')
+  expect(restructure.mock.calls[0][1].change.lot_ids).toEqual(['l1', 'l2'])
+})

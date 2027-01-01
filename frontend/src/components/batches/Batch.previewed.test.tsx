@@ -206,22 +206,27 @@ test('an observation read since a split was typed is given a new lot before it i
     }),
     a,
   )
-  await user.selectOptions(dialog.getByLabelText('Observation: LM358'), 'New lot 2: Packet A · 2')
+  // Without the lot first offered as its first.
+  await user.click(dialog.getByRole('button', { name: 'Add another new lot' }))
+  await user.type(dialog.getByLabelText('New lot 3 label'), 'Third')
+  await user.type(dialog.getByLabelText('New lot 3 quantity'), '2')
+  await user.click(dialog.getByRole('button', { name: 'Remove new lot 1' }))
+  await user.selectOptions(dialog.getByLabelText('Observation: LM358'), 'New lot 2: Third')
   await preview()
   expect(await dialog.findByText(/observations changed since you began/)).toBeVisible()
   expect(dialog.queryByRole('button', { name: 'Apply split lot' })).not.toBeInTheDocument()
-  expect(dialog.getByLabelText('New lot 1 quantity')).toHaveValue('3')
+  expect(dialog.getByLabelText('New lot 1 quantity')).toHaveValue('5')
 
-  expect(dialog.getByLabelText('Observation: LM358')).toHaveDisplayValue('New lot 2: Packet A · 2')
-  expect(dialog.getByLabelText('Observation: NE555')).toHaveDisplayValue('New lot 1: Packet A · 1')
+  expect(dialog.getByLabelText('Observation: LM358')).toHaveDisplayValue('New lot 2: Third')
+  expect(dialog.getByLabelText('Observation: NE555')).toHaveDisplayValue('New lot 1: Packet A · 2')
   await preview()
   await apply()
 
   const held = (label: string) =>
     page.saved().lots.find((lot) => lot.label === label)?.evidence_observation_ids
 
-  await waitFor(() => expect(held('Packet A · 1')).toEqual([found]))
-  expect(held('Packet A · 2')).toEqual([observedBatch.evidence_observations[0].id])
+  await waitFor(() => expect(held('Packet A · 2')).toEqual([found]))
+  expect(held('Third')).toEqual([observedBatch.evidence_observations[0].id])
   expect(held('Packet A')).toEqual([])
 })
 

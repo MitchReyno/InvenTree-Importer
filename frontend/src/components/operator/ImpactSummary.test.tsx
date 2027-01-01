@@ -2,7 +2,7 @@ import { screen } from '@testing-library/react'
 import { expect, test } from 'vitest'
 import type { OperatorImpactDto } from '@invimport/contracts'
 import { splitBatch } from '#/test/followed-batch'
-import { a, b, c, d, impact, partId } from '#/test/operator-review'
+import { a, b, d, impact, partId } from '#/test/operator-review'
 import { render } from '#/test/render'
 import { ImpactSummary } from './ImpactSummary'
 
@@ -29,7 +29,7 @@ test('everything the change touches is named, by number once its name is gone', 
     affected_part_ids: [partId, GONE],
     invalidated_review_subject_ids: [partId, a],
     affected_lot_ids: [a, b],
-    retired_lot_ids: [c],
+    retired_lot_ids: [b],
     created_lots: [{ lot_id: GONE, label: 'New half' }] as OperatorImpactDto['created_lots'],
     created_part: { part_subject_id: GONE, label: 'New Part' } as unknown as NonNullable<
       OperatorImpactDto['created_part']
@@ -46,7 +46,7 @@ test('everything the change touches is named, by number once its name is gone', 
     'Shared Parts affected': 'Shared resistor, Part proposal 3f000000',
     'Reviews invalidated': 'Shared resistor (shared Part), Packet A',
     'Lots whose review facts change': 'Packet A, Packet B',
-    'Lots retired': 'Original bag',
+    'Lots retired': 'Packet B',
     'Lots created': 'New half',
     'Part proposal created': 'New Part',
     'Unapproved preparations made stale': '1',

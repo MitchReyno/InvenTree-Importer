@@ -149,7 +149,7 @@ function moveDestination(
 export function RestructureDialog({
   kind,
   batch,
-  lotIds,
+  lotIds: asked,
   client,
   disabled,
   read,
@@ -158,6 +158,8 @@ export function RestructureDialog({
   onDirtyChange,
 }: Props) {
   // The dialog's baseline, compared with the form on every change the operator makes.
+  // The lots it was opened for: the selection behind it can lose one that is approved meanwhile.
+  const [lotIds] = useState(asked)
   const [opened] = useState(batch)
   const closed = useRef(false)
   useEffect(() => {
@@ -213,7 +215,8 @@ export function RestructureDialog({
       return ''
     }
     const held = getValues('observations')
-    const now = defaults(on, lotIds).observations
+    const [first] = getValues('children')
+    const now = defaults(on, lotIds).observations.map(({ id }) => ({ id, child: first.key }))
     if (now.length === held.length && now.every(({ id }) => held.some((item) => item.id === id))) {
       return ''
     }
