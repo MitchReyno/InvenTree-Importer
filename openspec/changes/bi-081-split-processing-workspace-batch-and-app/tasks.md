@@ -3,7 +3,7 @@
 ## Plan context
 
 - Change name: `bi-081-split-processing-workspace-batch-and-app` (appears in every delivering branch and commit/PR subject).
-- Related changes: `bi-028-push-agent-activity-live` (its frontend bundles land first), `bi-040-save-agent-settings-together`, `load-inventory-details-on-demand`, `speed-up-page-component-tests`, `bi-011-remove-unused-legacy-code` (PR-E touches the drawer and Batch routing; whichever lands second rebases).
+- Related changes: `bi-028-push-agent-activity-live` (its remaining frontend bundles rebase onto this change), `bi-040-save-agent-settings-together`, `load-inventory-details-on-demand`, `speed-up-page-component-tests`, `bi-011-remove-unused-legacy-code` (its PR-E has merged).
 - Artifacts: [proposal](proposal.md), [design](design.md); `skip_specs: true` (behaviour-preserving refactor).
 - Reuse decision: plain functions and hooks over contiguous hook runs only (design); no new dependency.
 
@@ -13,21 +13,21 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 ## Task map and dependencies
 
-| Task | Type             | Outcome                                                         | Prerequisites                         |
-| ---- | ---------------- | --------------------------------------------------------------- | ------------------------------------- |
-| 1    | Refactor         | ProcessingWorkspace's plain decisions in `workspace-rules.ts`   | BI-028 PR-B3 to PR-B5 and PR-C merged |
-| 2    | Refactor         | Batch's stores hook, retry hook and route decisions moved       | BI-028 PR-B3 to PR-B5 and PR-C merged |
-| 3    | Refactor         | App's bootstrap and feature-client hooks; one update-required rule | BI-028 PR-B3 to PR-B5 and PR-C merged |
-| 4    | Sync and archive | Change archived                                                 | Every other PR merged                 |
+| Task | Type             | Outcome                                                            | Prerequisites         |
+| ---- | ---------------- | ------------------------------------------------------------------ | --------------------- |
+| 1    | Refactor         | ProcessingWorkspace's plain decisions in `workspace-rules.ts`      | None                  |
+| 2    | Refactor         | Batch's stores hook, retry hook and route decisions moved          | None                  |
+| 3    | Refactor         | App's bootstrap and feature-client hooks; one update-required rule | None                  |
+| 4    | Sync and archive | Change archived                                                    | Every other PR merged |
 
 ## PR delivery map
 
-| Bundle | Outcome and included work | Task/checklist coverage | Why this boundary is sensible | Prerequisites and merge order | Base, branch and subject | Verification and merge gates |
-| ------ | ------------------------- | ----------------------- | ----------------------------- | ----------------------------- | ------------------------ | ---------------------------- |
-| PR-A | ProcessingWorkspace | Task 1 | One page and its six suites | Task 1's prerequisites; coordinate with BI-011 PR-E | Base `main`; branch `refactor/bi-081-split-processing-workspace-batch-and-app-processing`; subject `refactor(bi-081-split-processing-workspace-batch-and-app): move the Processing workspace's decisions into plain functions` | Typecheck, frontend lint, `pnpm test:frontend`, build, `pnpm test:obligations`, request-target check, no-change screenshot diff; review; green CI |
-| PR-B | Batch | Task 2 | One page; independent of PR-A | Task 2's prerequisites; coordinate with BI-011 PR-E; any order with PR-A | Base `main`; branch `refactor/bi-081-split-processing-workspace-batch-and-app-batch`; subject `refactor(bi-081-split-processing-workspace-batch-and-app): move the batch page's stores and route decisions out` | As PR-A |
-| PR-C | App and `updateRequired()` | Task 3 | The shell, reviewed with the lifecycle rules | Task 3's prerequisites; any order | Base `main`; branch `refactor/bi-081-split-processing-workspace-batch-and-app-shell`; subject `refactor(bi-081-split-processing-workspace-batch-and-app): move the app shell's bootstrap lifecycle and feature clients into hooks` | As PR-A, plus `pnpm docs:check` |
-| PR-Z | Sync delta specs into main specs and archive the change. Fully archived only after merge and post-merge checkout cleanup. | Task 4 | Closes the change once all delivered work has merged | Every other bundle merged | Base `main`; branch `docs/bi-081-split-processing-workspace-batch-and-app-archive`; subject `docs(bi-081-split-processing-workspace-batch-and-app): sync specs and archive` | Overlap check, strict validation, no unchecked box in `tasks.md`, review, CI green; post-merge checkout cleanup after merge |
+| Bundle | Outcome and included work                                                                                                 | Task/checklist coverage | Why this boundary is sensible                        | Prerequisites and merge order | Base, branch and subject                                                                                                                                                                                                           | Verification and merge gates                                                                                                                                                         |
+| ------ | ------------------------------------------------------------------------------------------------------------------------- | ----------------------- | ---------------------------------------------------- | ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| PR-A   | ProcessingWorkspace                                                                                                       | Task 1                  | One page and its six suites                          | None                          | Base `main`; branch `refactor/bi-081-split-processing-workspace-batch-and-app-processing`; subject `refactor(bi-081-split-processing-workspace-batch-and-app): move the Processing workspace's decisions into plain functions`     | Typecheck, frontend lint, the reaching suites (all of `pnpm test:frontend` in CI), build, `pnpm test:obligations`, request-target check, no-change screenshot diff; review; green CI |
+| PR-B   | Batch                                                                                                                     | Task 2                  | One page; independent of PR-A                        | Any order with PR-A           | Base `main`; branch `refactor/bi-081-split-processing-workspace-batch-and-app-batch`; subject `refactor(bi-081-split-processing-workspace-batch-and-app): move the batch page's stores and route decisions out`                    | As PR-A                                                                                                                                                                              |
+| PR-C   | App and `updateRequired()`                                                                                                | Task 3                  | The shell, reviewed with the lifecycle rules         | Any order                     | Base `main`; branch `refactor/bi-081-split-processing-workspace-batch-and-app-shell`; subject `refactor(bi-081-split-processing-workspace-batch-and-app): move the app shell's bootstrap lifecycle and feature clients into hooks` | As PR-A, plus `pnpm docs:check`                                                                                                                                                      |
+| PR-Z   | Sync delta specs into main specs and archive the change. Fully archived only after merge and post-merge checkout cleanup. | Task 4                  | Closes the change once all delivered work has merged | Every other bundle merged     | Base `main`; branch `docs/bi-081-split-processing-workspace-batch-and-app-archive`; subject `docs(bi-081-split-processing-workspace-batch-and-app): sync specs and archive`                                                        | Overlap check, strict validation, no unchecked box in `tasks.md`, review, CI green; post-merge checkout cleanup after merge                                                          |
 
 ## 1. ProcessingWorkspace
 
@@ -37,31 +37,31 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Scope and approach: move module-level functions unchanged; turn each inner decision into a function taking the values it reads, as the derivation lists them. JSX-returning helpers, `sessionRecovery` and DOM helpers stay.
 
-- Prerequisites: BI-028 PR-B3 to PR-B5 and PR-C merged.
+- Prerequisites: none.
 
 - Acceptance: the ProcessingWorkspace suites pass unchanged; `workspace-rules.test.ts` covers each function; the screenshot diff shows no change.
 
 - TDD approach: write `workspace-rules.test.ts` against the extracted functions with hand-written expected values; show one case discriminates by flipping a condition, then restore it from a backup.
 
-- Verification: `pnpm typecheck`, `pnpm lint:frontend`, `pnpm test:frontend`, `pnpm build`, `pnpm test:obligations`, `pnpm --filter @invimport/frontend check:request-targets`, the screenshot diff.
+- Verification: `pnpm typecheck`, `pnpm lint:frontend`, the reaching suites (all of `pnpm test:frontend` in CI), `pnpm build`, `pnpm test:obligations`, `pnpm --filter @invimport/frontend check:request-targets`, the screenshot diff.
 
-- Risks and decisions: if BI-028 or BI-011 PR-E changed a function's inputs, the derivation records it.
+- Risks and decisions: none beyond the design's.
 
-- [ ] 1.1 Confirm the prerequisites have merged. Derive the moved code's boundaries, free variables, values used afterwards, imports, dependency lists and reaching tests with the tools in the design's "Derived, not planned"; record them in `notes.md`, compare them with the invariants, and record any departure. Stop and return to design on any stop condition there.
+- [x] 1.1 Derive the moved code's boundaries, free variables, values used afterwards, imports, dependency lists and reaching tests with the tools in the design's "Derived, not planned"; record them in `notes.md`, compare them with the invariants, and record any departure. Stop and return to design on any stop condition there.
 
-- [ ] 1.2 Write `workspace-rules.test.ts`; move the functions.
+- [x] 1.2 Write `workspace-rules.test.ts`; move the functions.
 
-- [ ] 1.3 Run every check in the verification list and put the results on the PR.
+- [x] 1.3 Run every check in the verification list and put the results on the PR.
 
 ## 2. Batch
 
 - PR delivery: PR-B.
 
-- Outcome: `useBatchStores` replaces the memo run at 143–149; `useSavedValuesRetry` lives in its own file; `manualStage` and `stageRoute` live in `batchState.tsx`.
+- Outcome: `useBatchStores` replaces the run of four store memos; `useSavedValuesRetry` lives in its own file; `manualStage` and `stageRoute` live in `stage-route.ts`.
 
 - Scope and approach: verbatim moves; the hook is called where the run was.
 
-- Prerequisites: BI-028 PR-B3 to PR-B5 and PR-C merged.
+- Prerequisites: none.
 
 - Acceptance: the Batch tests in the design pass unchanged; the new tests pass; the screenshot diff shows no change.
 
@@ -71,7 +71,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: none beyond the design's.
 
-- [ ] 2.1 Confirm the prerequisites have merged. Derive the moved code's boundaries, free variables, values used afterwards, imports, dependency lists and reaching tests with the tools in the design's "Derived, not planned"; record them in `notes.md`, compare them with the invariants, and record any departure. Stop and return to design on any stop condition there.
+- [ ] 2.1 Derive the moved code's boundaries, free variables, values used afterwards, imports, dependency lists and reaching tests with the tools in the design's "Derived, not planned"; record them in `notes.md`, compare them with the invariants, and record any departure. Stop and return to design on any stop condition there.
 
 - [ ] 2.2 Write the tests; move the code.
 
@@ -81,14 +81,14 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - PR delivery: PR-C.
 
-- Outcome: `useBootstrapLifecycle` replaces the run at 155–428 and `useFeatureClients` the run at 429–536, each called there. `writeGate.updateRequired()` exposes the existing rule; the render-time and live-read sites use the design's two forms.
+- Outcome: `useBootstrapLifecycle` replaces the run from `refetchBootstrapRef` to `bootstrap` and `useFeatureClients` the run from `scope` to `apiClients`, each called there. `writeGate.updateRequired()` exposes the existing rule; the render-time and live-read sites use the design's two forms.
 
-- Scope and approach: verbatim moves with the derived inputs as arguments, keeping the design's invariants: `prepared` inside the hook, both refetch options, `HistoryChanged` propagation, and the hook's imports from `processing/` and `lifecycle/`. Update `frontend/src/lifecycle/README.md` and `frontend/ARCHITECTURE.md` where they name moved code. The change clears [#1193](https://github.com/MitchReyno/InvenTree-Importer/issues/1193).
+- Scope and approach: verbatim moves with the derived inputs as arguments, keeping the design's invariants: `prepared` inside the hook, both refetch options and `HistoryChanged` propagation. Update `frontend/src/lifecycle/README.md` and `frontend/ARCHITECTURE.md` where they name moved code. The change clears [#1193](https://github.com/MitchReyno/InvenTree-Importer/issues/1193).
 
-- Prerequisites: BI-028 PR-B3 to PR-B5 and PR-C merged.
+- Prerequisites: none.
 
 - Acceptance:
-  - The nine `App.*.feature` suites and `write-gate.dom.test.ts` pass unchanged.
+  - The twelve `App.*.feature` suites and `write-gate.dom.test.ts` pass unchanged.
   - The new hook tests and the latch regression the design describes pass.
   - The screenshot diff shows no change.
 
@@ -98,7 +98,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: re-trace the run's inputs and outputs first; if anything now sits inside the run that is not part of the lifecycle, split the hook there or stop and record why.
 
-- [ ] 3.1 Confirm the prerequisites have merged. Derive the moved code's boundaries, free variables, values used afterwards, imports, dependency lists and reaching tests with the tools in the design's "Derived, not planned"; record them in `notes.md`, compare them with the invariants, and record any departure. Stop and return to design on any stop condition there.
+- [ ] 3.1 Derive the moved code's boundaries, free variables, values used afterwards, imports, dependency lists and reaching tests with the tools in the design's "Derived, not planned"; record them in `notes.md`, compare them with the invariants, and record any departure. Stop and return to design on any stop condition there.
 
 - [ ] 3.2 Write the `blocked()` case and the latch regression on today's code; add the `requiresUpdate` predicate and `updateRequired()`, with their agreement cases.
 

@@ -1,6 +1,6 @@
 # Implementation notes
 
-Planning only; no PR has been delivered yet.
+Implementation started on 2027-01-01.
 
 ## Changes to the plan
 
@@ -16,18 +16,29 @@ Planning only; no PR has been delivered yet.
   - Replaced the latch regression with one matching today's behaviour (B8).
   - Named the hook's imports and the `HistoryChanged` propagation as invariants (B9).
   - Dependency lists follow `updateRequired`; `SAVED_VALUES_RETRY_MS` moves with its hook; the `blocked()` case comes before `updateRequired()`'s (N8).
+- **2027-01-01T18:46+11:00, before PR-A:** Refreshed the plan against `main` at `e52955ec7`.
+  - Dropped the prerequisite on BI-028's PR-B4, PR-B5 and PR-C. It was there to avoid conflicts, and none of them has started. Mitch asked for this change now. BI-011 PR-E has merged.
+  - App's first run now starts at `refetchBootstrapRef`, not `bootstrapSeq`, and so includes the write gate and `useAccess`. #1394 had put sign-in access between them. The shorter run needs 15 inputs and would change dependency lists; the longer one needs 2 and changes none.
+  - Batch's route decisions go to `stage-route.ts` instead of `batchState.tsx`, which holds the Batches list's pills.
+  - The whole frontend suite runs in CI rather than locally.
 
 ## Unexpected challenges
 
-None.
+- **2027-01-01T19:05+11:00, PR-A:** A full screenshot check can't finish: the `header-disclosure` fixture page throws on `main` too. Filed as #1782. The other 13 pages are compared, in groups with `--only`.
+- **2027-01-01T19:05+11:00, PR-A:** The `changes` pages can differ by up to 28 pixels between captures of one commit on a busy machine. A difference there counts only when captures of the base never show it.
 
 ## Decisions made during implementation
 
-None yet.
+- **2027-01-01T19:05+11:00, PR-A, derivation at `e52955ec7`:**
+  - Moved as they were: `isAgentStage`, `lotStage`, `onStep`, `liveRead`, `refusedFrom`, `refusalAfterLeaving`, `unreadAfterFailureMessage`, `RECOVERABLE`, `NOT_CONFIRMED` and the `CommandRefusal` type. None read anything from the component.
+  - `freshUnavailable` read `client.replaceSession`, `batch.archived`, `offline`, `runnerDisabled` and `waitReason`, now passed as one `StartFreshContext` built once all five exist. `lastingRefusal` also takes the retired lots.
+  - `nextFocusAfter` read `view`, `sessionPageJobId` and the listed questions, now arguments read when the answer is sent, as before.
+  - No hook or dependency list changed. The new file imports nothing from a component.
+  - Reaching tests: the six `ProcessingWorkspace.*` suites, `ProcessingStage`, `AnsweredQuestions`, `OperatorSurfaces`, `ProcessingSessionRows`, `ProcessingShell.feature`, and through `Batch` the `Batch.*` and `App.*.feature` suites.
 
 ## Open items
 
-None.
+- Pre-existing: #1782, the `header-disclosure` fixture page (from #194).
 
 ## Pre-review adversarial pass
 
@@ -44,6 +55,10 @@ None.
 - **2026-12-23T00:29+11:00, adversarial pass against the invariants:**
   - `hasInvalidConfiguredHistory` and the bootstrap types are used only inside the run and by App's `useState` types, so moving them to `lifecycle/` creates no import from App.
   - Hook order: both runs are contiguous at `765e9c8a`, and the derivation rechecks this at each PR's base.
+- **2027-01-01T19:05+11:00, PR-A, before review:**
+  - Readers: the component was the only reader of every moved name. Siblings: no other file holds a copy of these rules.
+  - Order: `StartFreshContext` is built after `runnerDisabled`, and every caller runs after that in the render or in a handler.
+  - Tried flipping four conditions (session page, archive, attempt-only refusal, unclaimed attempt). Each failed a new test.
 
 ## Review rounds
 
