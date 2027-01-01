@@ -9,7 +9,7 @@ A notice that takes the lot's output out of force should start the lot's stage a
 ## Change identity and linked items
 
 - Canonical change name: `restart-finished-lots-for-notices`.
-- Related changes: [`drop-stale-amendments`](../archive/2026-12-30-drop-stale-amendments/) found the issue. [`revalidate-stale-lots-in-session`](../revalidate-stale-lots-in-session/) changes when an output counts as finished work in the same file, and queues a lot again for a new identity revision. [`show-outputs-that-still-count`](../show-outputs-that-still-count/) came first: a lot queued again keeps showing the outputs that still count.
+- Related changes: [`drop-stale-amendments`](../2026-12-30-drop-stale-amendments/) found the issue. [`revalidate-stale-lots-in-session`](../../revalidate-stale-lots-in-session/) changes when an output counts as finished work in the same file, and queues a lot again for a new identity revision. [`show-outputs-that-still-count`](../2027-01-01-show-outputs-that-still-count/) came first: a lot queued again keeps showing the outputs that still count.
 
 ## Current behavior and evidence
 
