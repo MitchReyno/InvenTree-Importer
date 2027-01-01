@@ -755,7 +755,7 @@ describe('ReviewMapStage', () => {
           source_height: 9,
         },
       },
-      undefined,
+      regioned.revision,
       undefined,
       expect.any(Function),
     )
@@ -879,7 +879,7 @@ describe('ReviewMapStage', () => {
           source_height: 600,
         },
       },
-      undefined,
+      regioned.revision,
       undefined,
       expect.any(Function),
     )

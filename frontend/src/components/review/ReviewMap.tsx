@@ -41,10 +41,7 @@ type Props = {
   /** Adjusts or adds a region on the selected photo (the capture edit `kind: 'observation'`). */
   editRegion?: CaptureEdit
   onRegionDirtyChange?: (dirty: boolean) => void
-  /**
-   * An unsaved region draft holds the selected photo, and the batch it was opened on, until it is
-   * saved or discarded. Restructuring can read a newer batch, so it waits.
-   */
+  /** An unsaved region draft holds the selected photo until it is saved or discarded. */
   selectionLocked?: boolean
   /** Counts discards of the batch's local edits. */
   discarded?: number
@@ -144,7 +141,7 @@ export function ReviewMap({
   const lotLabel = new Map(map.lots.map((lot) => [lot.id, lot.label]))
   // A merge or split retires lots; only active, unadded lots stay chosen.
   const chosen = merging.filter((id) => lotLabel.has(id) && !approvedLotIds.has(id))
-  const restructureLocked = disabled || restructureUnavailable || selectionLocked
+  const restructureLocked = disabled || restructureUnavailable
 
   // Lots a file can still be linked to directly; a choice that has since left the list is no choice.
   const linkOptions = (file: (typeof map.files)[number]) =>
@@ -205,10 +202,9 @@ export function ReviewMap({
             <RegionStage
               // A discard of the batch's local edits drops the region draft too.
               key={`${selectedFile}:${discarded}`}
-              batchId={batch.id}
+              batch={batch}
               evidence={evidence.find((file) => file.id === selectedFile)!}
               label={fileLabel.get(selectedFile) ?? 'Selected file'}
-              observations={batch.evidence_observations}
               disabled={disabled}
               save={editRegion}
               onDirtyChange={onRegionDirtyChange}

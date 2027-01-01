@@ -58,12 +58,17 @@ const observations = [
   },
 ] as never
 
+const batch = {
+  id: 'b',
+  revision: '4',
+  evidence_observations: observations,
+} as unknown as CaptureSnapshotDto
+
 const stage = (pages: ReturnType<typeof page>[]) => (
   <RegionStage
-    batchId="b"
+    batch={batch}
     evidence={evidence(pages)}
     label="Front"
-    observations={observations}
     disabled={false}
     save={async () => true}
   />
@@ -93,10 +98,9 @@ it('will not send a region that leaves the photo, and saves it once it fits', as
   const save = vi.fn(async () => true)
   render(
     <RegionStage
-      batchId="b"
+      batch={batch}
       evidence={evidence([page(1)])}
       label="Front"
-      observations={observations}
       disabled={false}
       save={save}
     />,
@@ -112,7 +116,7 @@ it('will not send a region that leaves the photo, and saves it once it fits', as
   await user.click(screen.getByRole('button', { name: 'Save region' }))
   expect(save).toHaveBeenCalledWith(
     expect.objectContaining({ region: expect.objectContaining({ x: 600, width: 200 }) }),
-    undefined,
+    '4',
     undefined,
     expect.any(Function),
   )
@@ -137,10 +141,9 @@ it.each([
   const save = vi.fn<CaptureEdit>(async () => false)
   render(
     <RegionStage
-      batchId="b"
+      batch={batch}
       evidence={evidence([page(1)])}
       label="Front"
-      observations={observations}
       disabled={false}
       save={save}
     />,
@@ -159,10 +162,9 @@ function renderDirty(save = vi.fn(async () => true as boolean)) {
   const onDirtyChange = vi.fn()
   const view = render(
     <RegionStage
-      batchId="b"
+      batch={batch}
       evidence={evidence([page(1)])}
       label="Front"
-      observations={observations}
       disabled={false}
       save={save}
       onDirtyChange={onDirtyChange}

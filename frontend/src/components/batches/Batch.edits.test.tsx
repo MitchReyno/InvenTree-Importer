@@ -16,7 +16,8 @@ import {
   operatorClient,
 } from '#/test/operator-review'
 import { deferred } from '#/test/deferred'
-import { applied, mountFollowed, observedBatch } from '#/test/followed-batch'
+import { applied, mountFollowed, observedBatch, observedPhoto } from '#/test/followed-batch'
+import { mediaClient } from '#/test/media-evidence'
 import { render } from '#/test/render'
 
 installOperatorReviewTest()
@@ -332,6 +333,46 @@ test('Review stays locked while its lots can’t be read', async () => {
   await page.readAgain('manual')
   await waitFor(() => expect(quantity).toBeDisabled())
   expect(quantity).toHaveValue('40')
+})
+
+test('a region on the Map moved by another client says so, though the Map already shows it', async () => {
+  const [reading] = observedBatch.evidence_observations
+  const page = mountFollowed(
+    'review/map',
+    observedBatch,
+    undefined,
+    undefined,
+    mediaClient(batchId, [observedPhoto]),
+  )
+
+  const left = () => {
+    const { region } = page.saved().evidence_observations[0]
+    return region.kind === 'pixels' ? region.x : undefined
+  }
+
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('button', { name: 'Show links for Packet photo' }))
+  await user.click(await screen.findByRole('button', { name: 'Adjust LM358' }))
+  await user.clear(screen.getByLabelText('Left'))
+  await user.type(screen.getByLabelText('Left'), '40')
+  page.change((read) =>
+    applied(read, {
+      kind: 'observation',
+      observation_id: reading.id,
+      evidence_version_id: reading.evidence_version_id,
+      region: { ...reading.region, x: 25 } as typeof reading.region,
+    }),
+  )
+  await page.readAgain('capture')
+  await shown()
+
+  const save = () => user.click(screen.getByRole('button', { name: 'Save region' }))
+
+  await save()
+  expect(await screen.findByText(/The region changed since you began editing/)).toBeVisible()
+  expect(left()).toBe(25)
+  await save()
+  await waitFor(() => expect(left()).toBe(40))
 })
 
 /** Processing with the first lot's marking typed as `Mine`, over an agent's `LM358`. */

@@ -3,8 +3,8 @@ import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { executedTuples, fullCorpus, runs } from '@invimport/test-kit'
 import { afterEach, expect, test } from 'vitest'
 import { createWriteGate } from '#/lifecycle/write-gate'
-import { applied, mountFollowed, observedBatch } from '#/test/followed-batch'
-import { mediaClient, mediaId, photoEvidence, photoVersion } from '#/test/media-evidence'
+import { applied, mountFollowed, observedBatch, observedPhoto } from '#/test/followed-batch'
+import { mediaClient } from '#/test/media-evidence'
 import { a, batchId, installOperatorReviewTest } from '#/test/operator-review'
 
 /*
@@ -132,6 +132,21 @@ interface Editor {
   names?: string
 }
 
+/** A region's place, which both the Map and Examine adjust in the same form. */
+const REGION: Omit<Editor, 'tab' | 'open'> = {
+  field: () => screen.queryByLabelText('Left'),
+  save: /^Save region$/,
+  drafts: true,
+  discard: /^Discard$/,
+  typed: (n) => String(1 + n),
+  value: regionLeft,
+  theirs: (batch, n) => moved(batch, 1 + n),
+  beside: (batch, n) => corrected(batch, [`LM${500 + n}`]),
+  besideValue: marking,
+}
+
+const ADJUST = /^Adjust (?!regions)/
+
 const EDITORS: Record<string, Editor> = {
   quantity: {
     tab: `review/lots/${a}`,
@@ -177,31 +192,10 @@ const EDITORS: Record<string, Editor> = {
         : revised(batch, { source_kind: n % 2 ? 'handwriting' : 'label' }),
     besideValue: sourceKind,
   },
-  region: {
-    tab: 'processing/examine',
-    open: [/^Adjust regions$/, /^Adjust (?!regions)/],
-    field: () => screen.queryByLabelText('Left'),
-    save: /^Save region$/,
-    drafts: true,
-    discard: /^Discard$/,
-    typed: (n) => String(1 + n),
-    value: regionLeft,
-    theirs: (batch, n) => moved(batch, 1 + n),
-    beside: (batch, n) => corrected(batch, [`LM${500 + n}`]),
-    besideValue: marking,
-  },
+  region: { ...REGION, tab: 'processing/examine', open: [/^Adjust regions$/, ADJUST] },
+  // The Map shows newer batches even while a region is being adjusted.
+  'map region': { ...REGION, tab: 'review/map', open: [/^Show links for/, ADJUST] },
 }
-
-/** The photo the reading is on. */
-const photo = photoEvidence(1, 'Packet photo', {
-  versions: [
-    // As large as its region says, or the server refuses the region (`requireEvidenceRegion`).
-    photoVersion(0x101, 1, {
-      id: observedBatch.evidence_observations[0].evidence_version_id,
-      pages: [{ page: 1, width: 100, height: 100, preview_id: mediaId(0x1101) }],
-    }),
-  ],
-})
 
 async function sequence(seed: number, seen: Record<string, number>) {
   const random = generator(seed)
@@ -217,7 +211,7 @@ async function sequence(seed: number, seen: Record<string, number>) {
     observedBatch,
     undefined,
     gate,
-    mediaClient(batchId, [photo]),
+    mediaClient(batchId, [observedPhoto]),
   )
   let count = 0
   let typed: string | null = null
@@ -423,8 +417,8 @@ test(
       executed.report()
     }
     if (fullCorpus()) {
-      // Ten events, four editors, access lost mid-save, and an operator told of someone's change.
-      expect(Object.keys(seen)).toHaveLength(16)
+      // Ten events, five editors, access lost mid-save, and an operator told of someone's change.
+      expect(Object.keys(seen)).toHaveLength(17)
     }
   },
 )

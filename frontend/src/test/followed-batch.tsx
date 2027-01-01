@@ -16,6 +16,7 @@ import { Batch } from '#/components/batches/Batch'
 import { WriteGateContext } from '#/context'
 import type { WriteGate } from '#/lifecycle/write-gate'
 import type { MediaClient } from '#/media/types'
+import { mediaId, photoEvidence, photoVersion } from '#/test/media-evidence'
 import type { ProcessingClient } from '#/processing/types'
 import { createServerQueryClient } from '#/queries/client'
 import { serverQueryKey } from '#/queries/scope'
@@ -81,6 +82,17 @@ export const observedBatch: CaptureSnapshotDto = {
     },
   ],
 }
+
+/** The photo the reading is on. */
+export const observedPhoto = photoEvidence(1, 'Packet photo', {
+  versions: [
+    // As large as its region says, or the server refuses the region (`requireEvidenceRegion`).
+    photoVersion(0x101, 1, {
+      id: observedBatch.evidence_observations[0].evidence_version_id,
+      pages: [{ page: 1, width: 100, height: 100, preview_id: mediaId(0x1101) }],
+    }),
+  ],
+})
 
 /**
  * A batch server that an agent or the operator changes, and the reads a live hint asks for. A
