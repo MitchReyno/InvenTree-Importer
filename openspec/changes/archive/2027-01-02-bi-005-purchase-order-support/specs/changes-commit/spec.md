@@ -10,7 +10,7 @@ What will change SHALL show the order with its supplier, number and date, each l
 
 - **GIVEN** a preparation with a new order and three lines
 - **WHEN** By type shows
-- **THEN** the purchase order group has one new order and three new lines, counted in the approve button's total
+- **THEN** the purchase order group has one new order and the order lines group three new lines, all counted in the approve button's total
 
 #### Scenario: Second round
 
@@ -63,3 +63,13 @@ Ready to add SHALL say in one line how many records can get a provenance file, a
 - **GIVEN** a round whose archive left out one file of 6 MiB
 - **WHEN** Added renders
 - **THEN** the archive's line says it is attached and names the file it left out.
+
+### Requirement: By type view
+
+“What will change” SHALL offer a By type view of the preparation, grouped as stock items, Parts, categories, companies, manufacturer parts, supplier parts, parameters, images and attachments, purchase order, order lines, and changes to existing records, each with counts and a New, Update or Exists state per row.
+
+#### Scenario: Counts match the preparation
+
+- **GIVEN** a preparation creating 15 records and updating 1
+- **WHEN** By type renders
+- **THEN** the group counts total 15 new and 1 update, matching the approve button's summary.

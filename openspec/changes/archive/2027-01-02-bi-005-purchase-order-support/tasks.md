@@ -3,7 +3,7 @@
 ## Plan context
 
 - Change name: `bi-005-purchase-order-support` (appears in every delivering branch and commit/PR subject).
-- Related changes: [`bi-043-import-parity-with-cli`](../archive/2026-12-29-bi-043-import-parity-with-cli/proposal.md), [`bi-085-write-to-inventree-1-7`](../archive/2026-12-29-bi-085-write-to-inventree-1-7/proposal.md), [`bi-086-write-to-external-inventree-from-dev`](../archive/2026-12-29-bi-086-write-to-external-inventree-from-dev/proposal.md) and [`bi-084-write-as-signed-in-user`](../bi-084-write-as-signed-in-user/README.md).
+- Related changes: [`bi-043-import-parity-with-cli`](../2026-12-29-bi-043-import-parity-with-cli/proposal.md), [`bi-085-write-to-inventree-1-7`](../2026-12-29-bi-085-write-to-inventree-1-7/proposal.md), [`bi-086-write-to-external-inventree-from-dev`](../2026-12-29-bi-086-write-to-external-inventree-from-dev/proposal.md) and [`bi-084-write-as-signed-in-user`](../../bi-084-write-as-signed-in-user/README.md).
 - Artifacts: [proposal](proposal.md), [design](design.md) and the deltas under [`specs/`](specs/).
 - Reuse decision: extend the app's own executor and plan version 5. The import archive's zip writer is chosen in task 7.
 - Mitch agreed to the plan on 2026-12-29 and asked for task 1 to run on the existing local InvenTree. Task 8 still needs a yes before it writes there.
@@ -300,11 +300,11 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Verification: `pnpm openspec:overlap --change bi-005-purchase-order-support`, strict validation, no unchecked box in the PR head's `tasks.md`, then post-merge checkout cleanup after PR-Z merges into `main`.
 
-- [ ] 10.1 Reconcile `tasks.md` so every box outside this task is checked (check already-done lines in this PR; never check undone work).
+- [x] 10.1 Reconcile `tasks.md` so every box outside this task is checked (check already-done lines in this PR; never check undone work).
 
-- [ ] 10.2 Run `pnpm openspec:overlap --change bi-005-purchase-order-support`, then sync the delta specs into the main specs.
+- [x] 10.2 Run `pnpm openspec:overlap --change bi-005-purchase-order-support`, then sync the delta specs into the main specs.
 
-- [ ] 10.3 Record final open items in `notes.md`, archive the change and repair active links to its new path.
+- [x] 10.3 Record final open items in `notes.md`, archive the change and repair active links to its new path.
 
 After PR-Z merges into `main`, read and follow `openspec/schemas/bench-intake/guides/archive.md#post-merge-checkout-cleanup` to remove this change's safe worktrees and local branches and report any unsafe or ambiguous checkout.
 
