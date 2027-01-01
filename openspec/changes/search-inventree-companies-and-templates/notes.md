@@ -84,3 +84,5 @@ Two blocking, three not. Both blocking ones were the class of rounds 3 and 4, a 
 - The fixtures named were corrected: the page tests now start from a whole batch (`readBatch`), and the server's search tests answer with rows the search finds, in name order.
 
 Checked each part by switching it off: the hold, for the bulk form and the category; the save's wait. Each failed a test.
+
+Merging main (#1843, #1852) joined without a text conflict but not in meaning: main now takes a read that is later at the same revision (`isLaterRead`), which this branch's guard in `followBatch` refused. Both guards use main's rule. `Batch.review.test.tsx` fails without that.

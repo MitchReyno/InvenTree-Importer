@@ -293,7 +293,7 @@ export function Batch({
     const shownAt = Date.now()
     // One that waited for a read may be older than what landed meanwhile.
     setAccepted((current) => {
-      const newest = current && isNewer(current.batch, value) ? current.batch : value
+      const newest = current && isLaterRead(current.batch, value) ? current.batch : value
       return { batch: withKeptReads(newest, current?.batch), shownAt, loaded: newest.revision }
     })
   }
@@ -301,7 +301,7 @@ export function Batch({
   /** Takes a newer batch without remounting Processing, so what is open there stays open. */
   function followBatch(value: CaptureSnapshotDto, shownAt: number) {
     setAccepted((current) =>
-      current && isNewer(value, current.batch)
+      current && isLaterRead(value, current.batch)
         ? { ...current, batch: withKeptReads(value, current.batch), shownAt }
         : current,
     )
