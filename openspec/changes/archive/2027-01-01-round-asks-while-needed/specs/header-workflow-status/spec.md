@@ -54,7 +54,7 @@ The masthead chip SHALL be about one subject: one batch's Processing, or one imp
 
 ### Requirement: The Batches page counts every question
 
-The Batches page's count of questions for a batch, and Continue's, SHALL cover each open question an agent asked, each open match question and each field asked about, as the batch's own page lists them. An archived batch takes no answer to a match or field question, so it SHALL count neither. In the list, a batch whose last round needs recovery or left changes out that the operator can still do something about, or whose lots are all approved, SHALL say so rather than that it needs an answer. A batch whose last round nobody has queued SHALL never say that InvenTree is being worked in. It SHALL say it waits to be queued, unless agents are at work in it, or it has an open question and a lot still to approve, which it says first.
+The Batches page's count of questions for a batch, and Continue's, SHALL cover each open question an agent asked, each open match question and each field asked about, as the batch's own page lists them. An archived batch takes no answer to a match or field question, so it SHALL count neither. In the list, a batch whose last round needs recovery or left changes out that the operator can still do something about, or whose lots are all approved, SHALL say so rather than that it needs an answer. A batch whose last round nobody has queued SHALL never say that InvenTree is being worked in. It SHALL say it waits to be queued, unless it has Processing jobs queued or running, or it has an open question and a lot still to approve, which it says first.
 
 #### Scenario: Only a match question
 
@@ -70,7 +70,7 @@ The Batches page's count of questions for a batch, and Continue's, SHALL cover e
 
 #### Scenario: Round never queued
 
-- **GIVEN** a batch with no agent at work and no question open, whose last round is approved and nobody has queued it
+- **GIVEN** a batch with no Processing job queued or running and no question open, whose last round is approved and nobody has queued it
 - **WHEN** the Batches page is opened
 - **THEN** the batch says "Waiting to be queued".
 

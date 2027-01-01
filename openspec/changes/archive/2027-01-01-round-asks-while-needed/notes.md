@@ -151,6 +151,8 @@ The other matches run, settle, recover or approve rounds, or are the enum's own 
 
 - **2027-01-01, review of the archive (`e004fae25`, Codex `gpt-6.3-astra`), four blocking and one not, all in the wording:** the synced rules said more than the code does. They now leave out a round the runner is working on, tell a kept record from what it ruled out, limit the Batches page to the latest round (#1706), and say what comes before "Waiting to be queued". Round 20's origin above is corrected to pre-existing.
 
+- **2027-01-01, second review of the archive (`4ab027de3`, Codex `gpt-6.3-astra`), two blocking and one not, in the wording again:** the link to every round and its count have conditions, and a queued job outranks "Waiting to be queued" as a running one does. Two rounds found the same kind of fault, so every sentence of the new rules was then read against `roundNeed`, `nothingLeft`, `BatchState` and Added. That found one more: an excluded lot accounts for a step only while no round has it.
+
 ## Final open items
 
 All pre-existing:
@@ -158,5 +160,5 @@ All pre-existing:
 - \#1505: a change that was cleared or that a later round left out still asks, as does a step for a lot split or merged since, and an order left as it is. Owner: the follow-up `same-change-per-step`.
 - \#1717: a later round with another value for the same parameter silences a change nobody made. Same owner.
 - \#1518: a step to do by hand links to Records. Owner: `by-hand-step-record`.
-- \#1702: nothing records that a step was done by hand in InvenTree.
+- \#1702: nothing records that a step was done by hand in InvenTree, or settles one whose record was deleted there, so its round keeps asking.
 - \#1706: Batches says a batch is complete while an earlier round still needs somebody.
