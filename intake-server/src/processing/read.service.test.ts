@@ -160,7 +160,7 @@ describe('read.service', () => {
         proposals: proposals.map((proposal) => ({ ...proposal, lot: FIRST.lot })),
         questions: [{ id: ASKED, lot: FIRST.lot }],
       })
-      Object.assign(setup.job(FIRST.job)!, { state, current_attempt_id: null })
+      setup.letGo(FIRST.job, state)
       return setup
     }
 
@@ -246,11 +246,7 @@ describe('read.service', () => {
 
     test('that never had a session is listed only when it failed', async () => {
       const setup = await fakeProcessingRead()
-      Object.assign(setup.job(THIRD.job)!, {
-        state: 'cancelled',
-        current_attempt_id: null,
-        unclaimed_since: null,
-      })
+      setup.letGo(THIRD.job, 'cancelled')
       setup.tables.processing_attempt_lot = setup
         .find('processing_attempt_lot', {})
         .filter(({ job_id }) => job_id !== THIRD.job)
@@ -278,7 +274,7 @@ describe('read.service', () => {
         session_history: true,
       })
 
-      Object.assign(setup.job(FIRST.job)!, { state: 'unclaimed', current_attempt_id: null })
+      setup.letGo(FIRST.job, 'unclaimed')
       assert.strictEqual((await question()).state, 'superseded')
     })
 

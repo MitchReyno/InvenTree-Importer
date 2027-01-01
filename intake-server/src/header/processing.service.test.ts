@@ -241,8 +241,8 @@ describe('processing.service', () => {
   })
 
   test('a lot whose wait ended without a session counts as failed in its step', async () => {
-    const { job, work } = await world()
-    Object.assign(job(FIRST.job)!, { state: 'failed', current_attempt_id: null })
+    const { letGo, work } = await world()
+    letGo(FIRST.job, 'failed')
 
     const [{ steps }] = (await work()).batchSteps
 

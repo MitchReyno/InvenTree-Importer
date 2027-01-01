@@ -63,5 +63,10 @@
 
 **Round 9 (Codex), on `46144c248`:** one blocking finding and one lesser, both Introduced. No further case of round 8's class.
 
-- The requirement promised the reason for any lot too large for a session, but the read checks only the media limits. Kept the behaviour, since such a lot still fails with the reason when a session is due, and narrowed the requirement. The design lists the gap between the two limits.
+- The requirement promised the reason for any lot too large for a session, but the read checks only the media limits. Kept the behaviour, since such a lot still fails with the reason when a session is due, and narrowed the requirement. The design lists the gap.
 - Two tests ended a wait without clearing when it began, which the database refuses.
+
+**Round 10 (Codex), on `6a52fd3ae`:** one blocking finding, on the design's text, and one lesser. No runtime finding.
+
+- Introduced: the design said that the whole-input limit takes about 240 KiB of notes. An input holds each photo's note twice, so about 120 KiB can reach it.
+- Two tests took a lot from its session and left it a member, one Introduced and one Pre-existing. One helper now does this for every such test.
