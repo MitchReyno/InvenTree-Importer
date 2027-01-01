@@ -512,7 +512,10 @@ describe('projection', () => {
   })
 
   test('a lot that failed before a session took it is not called a failed attempt', () => {
-    const waited = processingJob({ stage: 'research', state: 'failed' }, { ended: true })
+    const waited = processingJob(
+      { subject_id: lot(1), stage: 'research', state: 'failed' },
+      { ended: true },
+    )
     const attention = projectAttention({
       batchId: batch,
       processing: { ...processing, jobs: [waited] } as ProcessingSnapshotDto,

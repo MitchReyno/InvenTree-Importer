@@ -59,7 +59,7 @@ const blockerLabels: Record<NonNullable<Job['blocked_code']>, string> = {
 
 /** Since its wait failed, the lot may have been cut down, or Match may have skipped this step. */
 const TOO_LARGE_TO_START =
-  'This lot had more photos, documents and notes than one session can take, so none started. If it still needs this step, remove some or shorten its notes, unless you already have, then queue it again.'
+  'This lot had more photos, documents and notes than one session can take, so none started. If it still needs this step, remove some or shorten its notes, unless you already have, then queue it again. That starts both its Research and its Images over, where Match lets them run.'
 
 function blockerAdvice(job: Job) {
   if (!job.blocked_code) {

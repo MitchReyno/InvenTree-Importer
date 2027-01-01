@@ -43,3 +43,8 @@
 - A failed wait's advice was wrong once the lot had been cut down or Match skipped the step. It is now conditional on both.
 - Introduced: a comment said that only Start queues such a lot again. Removed.
 - Pre-existing, low: a waiting lot's button says "Cancel this attempt", though it has none. Fixed here, since this change puts a reason beside it.
+
+**Round 6 (Codex), on `4fb6b36b5`:** one blocking finding and one lesser, both Introduced and fixed.
+
+- Queueing a lot again starts both its stages over, so the card's advice could cost the other stage's work. It now says so.
+- A test's job named a lot outside its batch.
