@@ -63,6 +63,10 @@ None.
 
 - **2027-01-01, round 6, impact and own attempt to break it:** only a comment and a test changed in the code. Traced each order of a round's end and an answer: before the check (refused), between the check and the save, and after the save, which both leave the same rows. A lot answered during its round was then checked and decided again.
 
+- **2027-01-01, round 7, impact:** only a search request and an accepted answer write Match's binding. The answer closes the question in the same transaction, so a kept question's binding stays Match's until the next request. `answerRefusal`'s reasons were gone through again, each against what settlement keeps and what the sweep finds; design DA-4 lists them.
+
+- **2027-01-01, round 7, own attempt to break it:** the draft renamed before the request, between the request and the settlement, and after it, in each combination, with InvenTree there and away, for a question asked first and one asked again. The old comparison fails the new regression and the sequence.
+
 ## Review findings
 
 - **Round 1 (`7663fc473`), Codex, three blocking and two others, all fixed:**
@@ -90,3 +94,5 @@ None.
   - Not a defect: an answer that a lot was already imported is checked without the source's guard, so its round can end between the check and the save. The round's end doesn't read the answer and the answer makes no claim, so the lot ends as it would had the answer come just before, which no lock prevents. DA-2 says so.
   - Pre-existing, left as #1764: such a lot stays left out when its round then adds nothing. Reproduced. The operator can get it back by Check again, and Decide again after it. This change is about open questions.
   - Introduced, fixed: the operator sequence passed over an unexpected refusal of Check again. Every command in it must now be taken or refused for a known reason.
+- **Round 6 (`7d592a619`), Codex, one blocking, fixed. It agreed with round 5's decision about the guard:**
+  - Pre-existing, and made reachable through Decide again by this change: a draft renamed, named back while its lot was being searched and renamed again left a question no answer was taken for, which no sweep found. Settlement compared the question with Capture, and the sweep compared Capture with Match. Both now compare with the binding Match searched under. The operator sequence now renames the draft while a search runs.

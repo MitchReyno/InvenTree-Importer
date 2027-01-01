@@ -178,10 +178,11 @@ describe('identity-work.service', () => {
         return id
       }
       const open = async () => openQuestion(await matchOf(fixture, batchId), a.id)
-      /** The lots one sweep finds, once their searches have settled. */
-      const sweep = async () => {
+      /** The lots one sweep finds, once their searches have settled after `meanwhile`. */
+      const sweep = async (meanwhile?: () => Promise<unknown>) => {
         const { pool } = fixture.api
         const { searched } = await requestDriftedSearches(pool, fixture.config)
+        await meanwhile?.()
         const search = matchSearch(pool, fixture.config, reader)
         await settlePendingSearches(pool, fixture.config, search)
         return searched
@@ -200,9 +201,21 @@ describe('identity-work.service', () => {
         (await matchOf(fixture, batchId)).lots.find((item) => item.lot_id === a.id)!
       const gate = (stage: 'research' | 'images') =>
         transaction(fixture.runner.pool, (client) => matchGate(client, a.id, stage))
+      /** The operator renames the lot's draft, or gives it its first name back. */
+      const rename = async () => {
+        const { lots, parts } = await snapshotOf(fixture, batchId)
+        const bound = lots.find(({ id }) => id === a.id)!.part_subject_id
+        const { id, choice } = parts.find((item) => item.id === bound)!
+        assert.ok(choice.mode === 'create')
+        const { name } = choice.spec
+        const suffix = ' (renamed)'
+        const next = name.endsWith(suffix) ? name.slice(0, -suffix.length) : name + suffix
+        const spec = { ...choice.spec, name: next }
+        await edit(fixture, batchId, { kind: 'part', id, choice: { ...choice, spec } })
+      }
       return {
         ...{ fixture, fake, batchId, part, a, settle, decide, note, checkAgain, now, gate },
-        ...{ conflict, decideAgain, open, sweep },
+        ...{ conflict, decideAgain, open, sweep, rename },
       }
     }
 
@@ -226,28 +239,35 @@ describe('identity-work.service', () => {
       await lot.conflict('BC547B')
       await lot.decide('new_part')
       const asked = await lot.decideAgain()
-      const { parts } = await snapshotOf(lot.fixture, lot.batchId)
-      const { choice } = parts.find(({ id }) => id === lot.part.id)!
-      assert.ok(choice.mode === 'create')
-      const renameOffline = async (name: string) => {
-        await edit(lot.fixture, lot.batchId, {
-          kind: 'part',
-          id: lot.part.id,
-          choice: { ...choice, spec: { ...choice.spec, name } },
-        })
+      const renameOffline = async () => {
+        await lot.rename()
         await settleMatch(lot.fixture)
         assert.strictEqual((await lot.now()).state, 'unavailable')
       }
-      await renameOffline('Renamed resistor')
+      await renameOffline()
       // Named as before, the lot holds all its question was asked with, and still can't take an answer.
-      await renameOffline(choice.spec.name)
+      await renameOffline()
       await lot.checkAgain()
       assert.strictEqual((await lot.open())?.id, asked.id)
       assert.strictEqual((await lot.now()).state, 'question')
-      await renameOffline('Renamed resistor')
+      await renameOffline()
       await lot.checkAgain()
       assert.notStrictEqual((await lot.open())?.id, asked.id)
       assert.notStrictEqual((await lot.now()).state, 'unavailable')
+    })
+
+    test('a conflict whose draft is renamed while its lot is searched is not left unanswerable', async (t) => {
+      const lot = await withResearch(t, 'HOUSE-10K', 'clear')
+      await lot.conflict('BC547B')
+      await lot.rename()
+      // Named back while the search runs, then renamed again before the next sweep.
+      assert.include(await lot.sweep(lot.rename), lot.a.id)
+      await lot.rename()
+      await lot.settle()
+      if (await lot.open()) {
+        await lot.decide('new_part')
+      }
+      assert.notInclude(['question', 'unavailable'], (await lot.now()).state)
     })
 
     // Random orders of what makes an amendment's question on an operator lot take no answer: a
@@ -265,6 +285,7 @@ describe('identity-work.service', () => {
           'answer',
           'decideAgain',
           'check',
+          'renameDuring',
         ] as const
         await check(
           'intake/operator-lot-questions',
@@ -276,6 +297,7 @@ describe('identity-work.service', () => {
                 named: true,
                 first: ['rename', 'away', 'rename', 'away', 'check'] as const,
               },
+              { named: true, first: ['rename', 'renameDuring', 'rename'] as const },
               { named: false, first: ['answer', 'decideAgain', 'stale', 'sweep'] as const },
             ),
             fc.array(fc.constantFrom(...events), { minLength: 3, maxLength: 8 }),
@@ -301,21 +323,8 @@ describe('identity-work.service', () => {
                   : undefined
               }
               const steps = {
-                rename: async () => {
-                  const { lots, parts } = await snapshotOf(lot.fixture, lot.batchId)
-                  const bound = lots.find(({ id }) => id === lot.a.id)!.part_subject_id
-                  const { id, choice } = parts.find((part) => part.id === bound)!
-                  assert.ok(choice.mode === 'create')
-                  const { name } = choice.spec
-                  const suffix = ' (renamed)'
-                  const next = name.endsWith(suffix) ? name.slice(0, -suffix.length) : name + suffix
-                  const spec = { ...choice.spec, name: next }
-                  await edit(lot.fixture, lot.batchId, {
-                    kind: 'part',
-                    id,
-                    choice: { ...choice, spec },
-                  })
-                },
+                rename: lot.rename,
+                renameDuring: () => lot.sweep(lot.rename),
                 stale: async () => {
                   await lot.fixture.db.pool.query(
                     `INSERT INTO processing_proposal_stale(proposal_id,reason)
@@ -326,7 +335,7 @@ describe('identity-work.service', () => {
                 away: async () => {
                   await settleMatch(lot.fixture)
                 },
-                sweep: lot.sweep,
+                sweep: () => lot.sweep(),
                 answer: answered,
                 // Refused while the lot has a question open.
                 decideAgain: () => post(`lots/${lot.a.id}/question`, {}),
@@ -347,19 +356,21 @@ describe('identity-work.service', () => {
                 }
                 assert.deepEqual(await lot.sweep(), [], 'a settled lot was searched again')
               }
-              for (const name of [...first, ...rest]) {
-                await steps[name]()
-              }
-              await drained()
-              if ((await lot.now()).state === 'unavailable') {
-                await steps.check()
+              for (const events of [first, rest]) {
+                for (const name of events) {
+                  await steps[name]()
+                }
                 await drained()
+                if ((await lot.now()).state === 'unavailable') {
+                  await steps.check()
+                  await drained()
+                }
+                assert.notStrictEqual((await lot.now()).state, 'unavailable')
+                const last = await answered()
+                assert.strictEqual(last?.status ?? 200, 200, JSON.stringify(last?.value))
+                await drained()
+                assert.isUndefined(await lot.open())
               }
-              assert.notStrictEqual((await lot.now()).state, 'unavailable')
-              const last = await answered()
-              assert.strictEqual(last?.status ?? 200, 200, JSON.stringify(last?.value))
-              await drained()
-              assert.isUndefined(await lot.open())
             }, t),
         )
       },

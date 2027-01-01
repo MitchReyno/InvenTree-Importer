@@ -32,7 +32,6 @@ import { queuePlannedStages, reconcileOutcomeStages, stageSettings } from './que
 import {
   requestKeysDigest,
   outcomePinned,
-  currentBinding,
   currentOutcome,
   decodeIdentity,
   latestOutcome,
@@ -125,9 +124,9 @@ export async function standingOf(
             covered: questionCoveredOf(content),
             identity: await requestIdentity(client, row.lotId, question.generation),
             pinned: await questionPinned(client, row, question.generation, row.searchGeneration),
-            bindingCurrent:
-              question.binding === null ||
-              sameBinding(question.binding, await currentBinding(client, row.lotId)),
+            // Compared with the binding Match holds, as the sweep compares Capture with it: one kept
+            // under any other would take no answer, and no sweep would find it.
+            bindingHeld: question.binding === null || sameBinding(question.binding, row.binding),
             ...((await askedByAmendment(client, row.lotId, question.generation))
               ? {
                   amendment: (await staleOpening(client, question.id)).length

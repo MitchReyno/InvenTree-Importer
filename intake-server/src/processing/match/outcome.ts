@@ -222,8 +222,8 @@ export interface MatchStanding {
      * amendment still holds.
      */
     amendment?: 'current' | 'stale'
-    /** Whether Capture still binds the lot as it did when the question was asked. */
-    bindingCurrent?: boolean
+    /** Whether the search settling was for the Capture binding the question was asked under. */
+    bindingHeld?: boolean
     /** Whether it was asked for the lot's current identity revision and key set. */
     pinned?: boolean
   }
@@ -325,7 +325,7 @@ export function nextStep(result: MatchResult, standing: MatchStanding): MatchSte
       standing.openQuestion?.kind === questionKind &&
       standing.openQuestion.covered === shown &&
       standing.openQuestion.pinned !== false &&
-      standing.openQuestion.bindingCurrent !== false
+      standing.openQuestion.bindingHeld !== false
     ) {
       return { kind: 'keep_question' }
     }
@@ -337,7 +337,7 @@ export function nextStep(result: MatchResult, standing: MatchStanding): MatchSte
   // searched afresh.
   if (
     standing.openQuestion?.amendment === 'current' &&
-    standing.openQuestion.bindingCurrent !== false &&
+    standing.openQuestion.bindingHeld !== false &&
     standing.openQuestion.pinned !== false &&
     canonicalRecord(standing.openQuestion.identity ?? null) === canonicalRecord(standing.identity)
   ) {

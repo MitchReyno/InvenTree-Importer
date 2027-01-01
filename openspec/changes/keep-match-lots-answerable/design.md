@@ -33,6 +33,10 @@ A question also stops taking answers when Capture binds its lot elsewhere, until
 - One a search asked from what it found stays when the new search finds the same. Its candidates have just been checked for the new Part, so an answer to it is current, and the operator keeps the question they were reading.
 - One an amendment opened was never found by a search. `openMatchQuestion` stores the binding it is asked under, for Decide again as for the first time, and it is asked anew or closed under another.
 
+Settlement compares the stored binding with the one Match searched under, not with Capture's at that moment. The sweep compares Capture with Match's binding, so a question kept under that one is found as soon as Capture differs from it. Compared with Capture, a draft named back while its lot was being searched kept a question that took no answer once it was renamed again, and no sweep found it.
+
+So each reason an answer is refused has something that moves the lot on. Settlement keeps no question with another pin, another binding or a stale amendment. The sweep finds a lot whose binding, amendment or round has changed since. A pending search settles. Check again covers an unavailable InvenTree, and Examine's next identity a stale one.
+
 Settlement never keeps a question whose amendment is stale (`asking` in `outcome.ts`), even when the search would ask the same. Answers refuse it and the sweep finds it, so keeping it would search the lot for ever. With that, every search the sweep requests for a stale amendment ends with the question replaced or closed, and its sessions told.
 
 Check again is refused for an amendment's question only while that question takes an answer, and it asks `answerRefusal`, as the answer command does. So for every such question either an answer is taken or Check again is, unless Examine's identity is stale and the lot waits for the next one. A list of its own missed a reason each time one was added.
