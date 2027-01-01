@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, isInaccessible, screen } from '@testing-library/react'
 import { IntakeRequestError } from '@invimport/contracts/client'
 import {
   validate,
@@ -43,18 +43,34 @@ const generator = (seed: number) => {
 
 const lost = () => new TypeError('Failed to fetch')
 
-const field = () => screen.getByLabelText<HTMLTextAreaElement>('Instructions for the whole batch')
+// Role queries work out every control's styles and name, too slow at each step. These find the one
+// control, and what acts on it or checks it also checks that it isn't hidden.
+let found: HTMLTextAreaElement | null = null
 
-// Found by their text: a role query works out every button's styles and name, at each step.
-const button = (name: string) => screen.queryByText<HTMLButtonElement>(name, { selector: 'button' })
+const field = () => {
+  if (!found?.isConnected) {
+    found = screen.getByLabelText<HTMLTextAreaElement>('Instructions for the whole batch')
+  }
+  return found
+}
+
+const button = (name: string) =>
+  screen.queryByText<HTMLButtonElement>((_, element) => element?.textContent === name, {
+    selector: 'button',
+  })
 
 const usable = (control: HTMLElement | null) =>
   control !== null &&
   !control.hasAttribute('disabled') &&
-  control.getAttribute('aria-disabled') !== 'true'
+  control.getAttribute('aria-disabled') !== 'true' &&
+  !isInaccessible(control)
 
-const box = (label: string) =>
-  screen.queryByLabelText<HTMLInputElement>(label, { selector: 'input[type="checkbox"]' })
+const box = (label: string) => {
+  const choice = screen.queryByLabelText<HTMLInputElement>(label, {
+    selector: 'input[type="checkbox"]',
+  })
+  return choice && !isInaccessible(choice) ? choice : null
+}
 
 const settle = () => act(async () => new Promise((resolve) => setTimeout(resolve, 0)))
 
