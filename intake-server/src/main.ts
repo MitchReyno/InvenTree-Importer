@@ -175,7 +175,7 @@ async function main(configure: typeof processingConfig) {
       signIn?.gate,
     )
     server.addHook('onClose', releaseStore)
-    // Hooks run last first, so the pools outlive everything registered after this.
+    // Close hooks run last first, so the pools outlive everything registered after this.
     server.addHook('onClose', async () => db?.close())
     // Only reads cross this boundary. No browser-supplied origin/key.
     const readTarget = db ? configureReadTarget(config, readOrigin, saved) : undefined
@@ -188,7 +188,12 @@ async function main(configure: typeof processingConfig) {
     await registerWeb(server, {
       config,
       processing,
-      database: db && { ...db, historyId },
+      database: db && {
+        pool: db.pool,
+        projection: db.projection,
+        health: db.health,
+        historyId,
+      },
       signIn,
       deploymentId: process.env.INTAKE_DEPLOYMENT_ID,
       readOrigin,

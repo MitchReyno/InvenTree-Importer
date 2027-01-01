@@ -61,13 +61,14 @@ export interface ProcessingWebOptions {
   mediaStore?: BlobStore
 }
 
-/** Each role carries this fixture's own pool, and what the process a test starts holds with it. */
+/** Each role carries this fixture's own pool, and what a process that a test starts holds with it. */
 const CONNECTION_LIMITS = {
   // The app's Match sweep, or a `main.ts` child.
   api: DEFAULT_POOL_CONNECTIONS + WEB_CONNECTION_LIMIT,
-  // As dev setup makes it, with the worker's raw output connection.
-  runner: PROCESSING_CONNECTION_LIMIT,
-  scheduler: DEFAULT_POOL_CONNECTIONS,
+  // A session worker, with its raw output connection.
+  runner: DEFAULT_POOL_CONNECTIONS + PROCESSING_CONNECTION_LIMIT,
+  // A session worker's own pool, and DBOS's.
+  scheduler: 2 * DEFAULT_POOL_CONNECTIONS,
   // A session worker's writer pool.
   agent_writer: 2 * DEFAULT_POOL_CONNECTIONS,
 }

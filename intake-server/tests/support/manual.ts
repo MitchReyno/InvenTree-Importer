@@ -1,3 +1,5 @@
+import { credentialCommandClient } from '#/agents/credentials/credential-command-channel.ts'
+import { commandLocks } from '#/agents/credentials/credential-commands.service.ts'
 import { settingsSave } from '@invimport/contracts/testing'
 import { manualSignIn } from './manual-sign-in.ts'
 import { WEB_CONNECTION_LIMIT } from '#/dev/connection-limit.ts'
@@ -216,6 +218,12 @@ export async function manualFixture(
     profileId: options.match ? config.profileId : (undefined as unknown as SessionProfileId),
   }
   const reads = targetReads(transport, { targetId: identity.target, contextId: identity.context })
+  /** As `main.ts` makes them. Neither connects until a credential command is sent. */
+  const credentialCommands = () => ({
+    worker: credentialCommandClient(api.pool, api.pool, processing),
+    locks: commandLocks(api.pool),
+  })
+  let credentials: ReturnType<typeof credentialCommands> | undefined
   const signIn = options.signIn ? await manualSignIn(config, api.pool) : undefined
   own?.(async () => signIn?.issuer.close())
   /** Every route the app registered, for tests that walk them. */
@@ -227,6 +235,7 @@ export async function manualFixture(
     // Read as the web role, as `main.ts` does.
     historyId = await readHistoryId(api.pool)
     const served = signIn?.serve()
+    credentials = credentialCommands()
     app = createServer(config, { mediaEnabled: Boolean(store), historyId }, served?.gate)
     routes.length = 0
     app.addHook('onRoute', ({ method, url }) => {
@@ -242,7 +251,7 @@ export async function manualFixture(
       media: store && { store, datasheets: options.datasheets },
       reads: { ...reads, match: { ...reads.match, ...options.wrapMatchReader?.(reads.match) } },
       readToken: undefined,
-      credentials: undefined,
+      credentials,
       // Tests run each of these themselves, when they mean to.
       background: undefined,
       orders: options.orders ?? false,
@@ -259,6 +268,9 @@ export async function manualFixture(
   async function stop() {
     await app?.close()
     app = undefined
+    await credentials?.worker.close()
+    await credentials?.locks.close()
+    credentials = undefined
   }
   async function http(
     path: string,

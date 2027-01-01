@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto'
 import { testCleanup } from '@invimport/test-kit'
 import { assert, describe, test } from 'vitest'
 import { createServer } from '#/api/server.ts'
@@ -80,7 +79,8 @@ describe('web-routes', () => {
     const work = await fixture.http('/header-work')
     assert.deepEqual([work.status, work.value.work], [200, []])
 
-    const attention = await fixture.http(`/batches/${randomUUID()}/attention`)
-    assert.strictEqual(attention.status, 404)
+    const { batch } = await fixture.seedCapture()
+    const attention = await fixture.http(`/batches/${batch.id}/attention`)
+    assert.strictEqual(attention.status, 200, JSON.stringify(attention.value))
   })
 })
