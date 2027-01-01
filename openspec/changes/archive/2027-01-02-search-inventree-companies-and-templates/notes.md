@@ -18,6 +18,8 @@
 
 - **#1863** (pre-existing, Medium): a category picked while it is changed elsewhere is saved over that change without asking.
 
+- **#1873** (introduced, Low): two test fixtures give states the server wouldn't.
+
 - **#1849** (pre-existing, Medium): the category parameter mapping pickers are empty in a new batch until a mapping is read by its ID.
 
 - **#1850** (pre-existing, Low): a lot's own Part, location and supplier pickers in Capture list only records read by ID.
@@ -135,3 +137,12 @@ Nothing blocking, two not. CI then failed two tests, so the two were fixed in th
 - `readBatch` belongs to the signed-in operator and has its lots' notes. `recordCatalogue` checks its requests and replies against the contracts.
 - The reload test gave its prepared read to the page's poll on a slow run, so it turns the poll off. Waiting past a poll made it fail before, and pass now.
 - The contract test of the catalogue route's path names the two new models.
+
+## Round 12 (Codex, on 671322b6f)
+
+Nothing blocking, two not. Both are fixtures, and are #1873.
+
+## Sync and archive
+
+- The "Target semantic read allowlist" names the two new reads. `bi-005-purchase-order-support` restates that requirement, so its delta names them too and its own sync won't drop them.
+- `load-inventory-details-on-demand` only adds another requirement to `capture-reference-selection`, so the order of the two syncs doesn't matter.

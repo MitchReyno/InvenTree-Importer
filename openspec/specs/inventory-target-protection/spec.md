@@ -93,7 +93,7 @@ Each transport call SHALL emit at most one HTTP request, with no proxy discovery
 The transport SHALL accept only named semantic reads. A read by primary key SHALL take a validated positive key no larger than the signed 64-bit maximum. Those reads are Part, tagged Part, location, stock, tagged stock, category, parameter template, category parameter, parameter, company, manufacturer part, supplier part, and attachment metadata for a Part, stock item, manufacturer part, supplier part or company. It SHALL also accept:
 
 - an attachment's file under same-origin `/media/attachments/`, and a Part's image under same-origin `/media/part_images/`;
-- the `list_locations`, `list_supplier_companies` and `list_categories` list reads;
+- the `list_locations`, `list_supplier_companies`, `list_manufacturer_companies`, `list_categories` and `list_parameter_templates` list reads;
 - the manufacturer part and supplier part list reads for one Part, the attachment list read for one Part, stock item, manufacturer part, supplier part or company, the category list read for one parent or the top level, the parameter template search read, and the company list read by name without a role filter, each bounded like the other list reads;
 - one Part's stock created since a given day, newest first, in pages of at most 25;
 - the Match search reads in "Match search reads";
@@ -543,3 +543,25 @@ The launcher SHALL treat an external target as read-only, starting no apply work
 - **GIVEN** a designated external server whose gate directory was deleted
 - **WHEN** `pnpm dev` starts with complete live app settings
 - **THEN** it refuses, makes no new gate, and sends the server nothing.
+
+### Requirement: Manufacturer and parameter template list reads
+
+The transport SHALL accept a `list_manufacturer_companies` read and a `list_parameter_templates` read with the bounds of the other catalogue list reads: a fixed path, `ordering=name`, an always-present `limit` of 1–100, an `offset` of at most 10,000 and an optional search of at most 100 characters without control characters. The first SHALL always ask for manufacturers only, and the second for enabled templates that apply to Parts. Neither SHALL take any other filter.
+
+#### Scenario: Searching manufacturers
+
+- **GIVEN** a `list_manufacturer_companies` read with a limit of 50 and the search "nexp"
+- **WHEN** it is sent
+- **THEN** the request is a `GET` of the fixed company path with `is_manufacturer=true` and exactly the limit, offset, ordering and search
+
+#### Scenario: Searching templates
+
+- **GIVEN** a `list_parameter_templates` read with a limit of 50
+- **WHEN** it is sent
+- **THEN** the request is a `GET` of the fixed template path with `enabled=true`, `for_model=part.part` and exactly the limit, offset and ordering
+
+#### Scenario: Malformed read
+
+- **GIVEN** either read without a limit, or carrying a control character in its search
+- **WHEN** it is requested
+- **THEN** it is refused before any request is sent

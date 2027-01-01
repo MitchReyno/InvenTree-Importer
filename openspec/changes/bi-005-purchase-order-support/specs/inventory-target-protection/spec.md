@@ -25,7 +25,7 @@ An order's sends SHALL be only: create one order, create one line, add one note,
 The transport SHALL accept only named semantic reads. A read by primary key SHALL take a validated positive key no larger than the signed 64-bit maximum. Those reads are Part, tagged Part, location, stock, tagged stock, category, parameter template, category parameter, parameter, company, manufacturer part, supplier part, and attachment metadata for a Part, stock item, manufacturer part, supplier part, company or purchase order. It SHALL also accept:
 
 - an attachment's file under same-origin `/media/attachments/`, and a Part's image under same-origin `/media/part_images/`;
-- the `list_locations`, `list_supplier_companies` and `list_categories` list reads;
+- the `list_locations`, `list_supplier_companies`, `list_manufacturer_companies`, `list_categories` and `list_parameter_templates` list reads;
 - the manufacturer part and supplier part list reads for one Part, the attachment list read for one Part, stock item, manufacturer part, supplier part, company or purchase order, the category list read for one parent or the top level, the parameter template search read, and the company list read by name without a role filter, each bounded like the other list reads;
 - one Part's stock created since a given day, newest first, in pages of at most 25;
 - the Match search reads in "Match search reads";
