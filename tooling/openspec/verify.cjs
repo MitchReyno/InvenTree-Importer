@@ -191,7 +191,7 @@ function preserved(anchor, files) {
 // exact versions count, newest last. Add one only after checking that it runs the previous verifier.
 const invocations = [
   '921aaf32ef1f8bd508cefc9401c88f2ab95694ad',
-  '4faf966d80f8cfd07c6f2a2bdf1c27ac09d84c10',
+  '9c65cd814abe0e68676e3a969c7bfe3e6ccdb802',
 ]
 function keepsVerifier(before, files) {
   for (const path of [entry, verifier]) {
@@ -241,8 +241,8 @@ function checkAdvance(base, revisionToCheck, files) {
 }
 // A successful PR check alone does not identify what actually landed. Pin the
 // installed workflow and require its verification step on the integrated SHA.
-function verifiedPush(sha, get) {
-  if (!invocations.includes(filesAt(sha).get(entry)?.oid)) return false
+function verifiedPush(sha, get, accepted) {
+  if (!accepted.includes(filesAt(sha).get(entry)?.oid)) return false
   const { workflow_runs: runs } = get(
     'actions/workflows/verify-bi.yml/runs?event=push&head_sha=' + sha,
   )
@@ -301,9 +301,10 @@ function replayStart(first, base, anchor, get) {
       !prs.some((pr) => pr.merged_at && pr.base?.ref === 'main' && pr.base.repo?.full_name === repo)
     )
       continue
-    if (verifiedPush(commit, get)) return commit
+    // The first version could succeed without a verifier, so it proves the import only.
+    if (verifiedPush(commit, get, invocations.slice(1))) return commit
   }
-  if (!verifiedPush(first, get)) throw Error('Missing verified import push')
+  if (!verifiedPush(first, get, invocations)) throw Error('Missing verified import push')
   return first
 }
 function verifyHistory(base, merge, get = api) {

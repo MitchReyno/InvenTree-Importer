@@ -340,7 +340,7 @@ test('only an intact main invocation may verify a fresh merge', () => {
   // One fetch, so main is never older than the merge's base. The merge is first, as FETCH_HEAD.
   assert.match(
     run,
-    /origin "refs\/pull\/\$PR_NUMBER\/merge" \+refs\/heads\/main:refs\/remotes\/origin\/main\n/,
+    /origin "refs\/pull\/\$PR_NUMBER\/merge" \+refs\/heads\/main:refs\/remotes\/origin\/main; then\n/,
   )
   assert.deepEqual(Object.values(yaml.permissions), ['read', 'read', 'read'])
 })

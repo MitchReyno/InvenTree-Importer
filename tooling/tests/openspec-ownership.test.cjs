@@ -288,19 +288,21 @@ test('first-parent history rejects damaged ownership until restoration and suppo
   assert.equal(replay(accepted, accepted, 0), 'Verified ownership')
   assert.throws(() => replay(accepted, accepted, 3, accepted), /checkpoint/)
   assert.equal(replay(accepted, accepted, 0, base), 'Verified ownership')
-  // Landed with an unlisted workflow, a checkpoint's successful push proves nothing, so the replay
-  // starts at the import again and needs the evidence that the checkpoint would have replaced.
-  git('switch', '-q', '--detach', introduction)
-  write('.github/workflows/verify-bi.yml', workflow + '# changed\n')
-  const swapped = commit()
-  write(checkpoint, pin(swapped))
-  const unproven = commit()
-  write('.github/workflows/verify-bi.yml', workflow)
-  git('rm', '-q', '--cached', checkpoint)
-  fs.rmSync(join(cwd, checkpoint))
-  const undone = commit()
-  assert.throws(() => replay(unproven, undone, 0), /Missing evidence/)
-  assert.equal(replay(unproven, undone, 3), 'Verified ownership')
+  // Landed with an unlisted workflow, or the first one, a checkpoint's successful push proves nothing.
+  // The replay starts at the import again and needs the evidence the checkpoint would have replaced.
+  for (const text of [workflow + '# changed\n', olderWorkflow]) {
+    git('switch', '-q', '--detach', introduction)
+    write('.github/workflows/verify-bi.yml', text)
+    const swapped = commit()
+    write(checkpoint, pin(swapped))
+    const unproven = commit()
+    write('.github/workflows/verify-bi.yml', workflow)
+    git('rm', '-q', '--cached', checkpoint)
+    fs.rmSync(join(cwd, checkpoint))
+    const undone = commit()
+    assert.throws(() => replay(unproven, undone, 0), /Missing evidence/)
+    assert.equal(replay(unproven, undone, 3), 'Verified ownership')
+  }
   git('switch', '-q', '--detach', accepted)
   write(checkpoint, pin(accepted))
   const newer = commit()

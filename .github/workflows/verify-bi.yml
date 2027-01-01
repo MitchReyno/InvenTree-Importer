@@ -58,11 +58,12 @@ jobs:
               echo "Need exactly one PR. Run manually on main with its number."
               exit 1
             fi
-            # Its merge ref goes when it closes, and the push that merged it is checked.
-            if [[ "$GITHUB_EVENT_NAME" == workflow_run && "$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq .state)" == closed ]]; then
+            if ! git fetch --no-tags origin "refs/pull/$PR_NUMBER/merge" +refs/heads/main:refs/remotes/origin/main; then
+              # Its merge ref goes when it closes, and the push that merged it is checked.
+              [[ "$GITHUB_EVENT_NAME" == workflow_run ]]
+              [[ "$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq .state)" == closed ]]
               echo "::notice::Nothing verified. The pull request is closed."
               exit 0
             fi
-            git fetch --no-tags origin "refs/pull/$PR_NUMBER/merge" +refs/heads/main:refs/remotes/origin/main
           fi
           node tooling/openspec/verify.cjs
