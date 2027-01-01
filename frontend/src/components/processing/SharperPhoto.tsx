@@ -60,6 +60,9 @@ export function SharperOutcome({ storeKey, sharper }: Props) {
   const queued = usePendingQueued(storeKey)
   if (queued && !asked) {
     setAsked(true)
+  } else if (request.held && asked) {
+    // The last request's answer says nothing of this one.
+    setAsked(false)
   }
   useEffect(() => {
     if (queued) {

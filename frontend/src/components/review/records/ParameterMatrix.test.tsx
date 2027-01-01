@@ -261,6 +261,40 @@ describe('ParameterMatrix', () => {
     expect(within(conflict).getByRole('button', { name: 'Ask Research' })).toBeVisible()
   })
 
+  it('offers Ask again once the sources disagree about something else', async () => {
+    const user = userEvent.setup()
+
+    const matrix = (shown: typeof records) => (
+      <ParameterMatrix
+        batch={batch}
+        records={shown}
+        open={vi.fn()}
+        ask={(record) => (record.key === 'parameter:c:5' ? recordAsk() : undefined)}
+      />
+    )
+
+    const view = render(matrix(records))
+
+    const conflict = () =>
+      within(screen.getByRole('group', { name: 'CAP-0101 Voltage: sources disagree' }))
+
+    await user.click(conflict().getByRole('button', { name: 'Ask Research' }))
+    await user.click(conflict().getByRole('button', { name: 'Send to Research' }))
+    await conflict().findByText('Asked Research')
+    view.rerender(
+      matrix(
+        JSON.parse(
+          JSON.stringify(records).replace(
+            '"value":"35 V","source_kind":"datasheet"',
+            '"value":"50 V","source_kind":"datasheet"',
+          ),
+        ),
+      ),
+    )
+    expect(conflict().queryByText('Asked Research')).toBeNull()
+    expect(conflict().getByRole('button', { name: 'Ask Research' })).toBeVisible()
+  })
+
   it('saves nothing while records cannot be edited, and guards an unsent question', async () => {
     const user = userEvent.setup()
     const reports = new Map<string, boolean>()

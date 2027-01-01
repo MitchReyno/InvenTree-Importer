@@ -69,6 +69,18 @@ test('a refused request says why, and can be asked again or dismissed', async ()
   expect(screen.queryByRole('alert')).toBeNull()
 })
 
+test('a later refusal leaves nothing of the earlier success', async () => {
+  const user = userEvent.setup()
+  const send = vi.fn<SharperAsk['send']>().mockResolvedValueOnce('receipt')
+  send.mockRejectedValueOnce(new IntakeRequestError(409, 'session_not_reading'))
+  render(photo(send))
+  await user.click(screen.getByRole('button', { name: ASK }))
+  await screen.findByText('Asked Examine for a sharper photo.')
+  await user.click(screen.getByRole('button', { name: ASK }))
+  await user.click(await screen.findByRole('button', { name: 'Dismiss' }))
+  expect(screen.queryByRole('status')).toBeNull()
+})
+
 test('asking waits for the read that names the session', async () => {
   const send = vi.fn<SharperAsk['send']>()
   render(photo(send, { reason: 'Updating…' }))

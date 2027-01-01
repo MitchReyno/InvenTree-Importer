@@ -201,7 +201,8 @@ export function ParameterMatrix({
                   {recordAsk && record && (
                     <AskControl
                       step={step}
-                      value={cell.value ?? null}
+                      // Another disagreement about the same value is another question.
+                      value={JSON.stringify([cell.value, conflict.alternatives])}
                       prefill={`The sources disagree on the ${template.label.toLowerCase()} of ${row.label}; please check which is right.`}
                       ask={recordAsk}
                       storeKey={`${batch.id}:ask:${record.key}:conflict`}
