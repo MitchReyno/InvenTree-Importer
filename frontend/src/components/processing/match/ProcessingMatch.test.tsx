@@ -223,6 +223,13 @@ test.each([
   },
 )
 
+test('while the lots can’t be read and Match has moved on, the page says some may be missing', async () => {
+  cache.setQueryData(captureKey, batch)
+  await cache.fetchQuery({ queryKey: captureKey, queryFn: failing }).catch(() => {})
+  await show({ captureRevision: '8', lots: [matchLot(), matchLot({ lot_id: LOT_B })] })
+  expect(screen.getByRole('alert')).toHaveTextContent(/lots can’t be read now/)
+})
+
 test('a lot added while Match can’t be read isn’t called unsearched', async () => {
   const { server } = await show()
   server.fails = true

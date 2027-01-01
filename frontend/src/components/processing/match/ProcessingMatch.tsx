@@ -90,6 +90,7 @@ export function ProcessingMatch({
   const [busy, setBusy] = useState<Busy>(null)
   const [error, setError] = useState('')
   // A command's key is kept until it is confirmed or refused, so a retry can't apply it twice.
+  // TODO(#1855): leaving the step loses it.
   const sends = useRef(new Map<string, { key: string; unanswered: boolean }>())
 
   const routed = questionId ? match?.questions.find((item) => item.id === questionId) : undefined
@@ -392,6 +393,14 @@ export function ProcessingMatch({
       >
         {match && (
           <>
+            {!failed && standing === 'unavailable' && (
+              <div role="alert">
+                <Banner tone="bad">
+                  This batch’s lots can’t be read now, so some may be missing here or shown as they
+                  were.
+                </Banner>
+              </div>
+            )}
             {questionArea()}
             {!questionId && batchQuestions.length >= 2 && client.answerMatches && (
               <MatchBatchAnswer
