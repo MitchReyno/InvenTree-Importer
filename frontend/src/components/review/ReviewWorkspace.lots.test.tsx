@@ -547,6 +547,7 @@ test.each([
     } satisfies ProcessingQuestionV2Dto
     const snapshot = {
       runner_status: 'native_unverified',
+      archived: false,
       batch_id: batchId,
       capture_revision: batch.revision,
       jobs: [

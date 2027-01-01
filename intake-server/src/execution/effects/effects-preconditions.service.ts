@@ -6,7 +6,7 @@ import type {
 } from '@invimport/contracts'
 import { decodeInventoryObservation, readKind } from '#/capture/read.ts'
 import { partSpecReferences, validatePartSpec } from '#/capture/part-spec.ts'
-import { approvedTagsPresent } from '#/inventory/tags.ts'
+import { partIdentitySatisfies } from '#/inventory/part-identity.ts'
 import type { ReadOperation } from '#/inventory/transport.ts'
 import {
   attributedCreatePks,
@@ -302,8 +302,12 @@ function mappingAllowsCreate(
     )
     return (
       identity.label === stocked.name &&
-      identity.partIdentity?.category_id === stocked.category &&
-      approvedTagsPresent(stocked.tags, identity.partIdentity?.tags)
+      // Null here is a drafted category with no record yet, not a Part that needs none.
+      stocked.category !== null &&
+      partIdentitySatisfies(identity.partIdentity, {
+        category_id: stocked.category,
+        tags: stocked.tags,
+      })
     )
   }
   if (part.spec) {

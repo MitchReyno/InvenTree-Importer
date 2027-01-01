@@ -40493,7 +40493,8 @@
           "batch_id",
           "capture_revision",
           "jobs",
-          "cursor"
+          "cursor",
+          "archived"
         ],
         "properties": {
           "runner_status": {
@@ -40704,7 +40705,7 @@
           },
           "read_as": {
             "minItems": 1,
-            "maxItems": 8,
+            "maxItems": 11,
             "type": "array",
             "items": {
               "minLength": 1,

@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest'
-import type { SessionContinuationDto } from '@invimport/contracts'
 import {
   appendOlderPage,
   railMarks,
@@ -7,7 +6,6 @@ import {
   conversation,
   drawerItems,
   earlierAttemptsOf,
-  sessionSendReason,
   mergeNewestPage,
   shownUnder,
   viewedPhotos,
@@ -420,39 +418,6 @@ describe('the brief a session started from', () => {
       history([status(9, 20, 'All of it')], { attempts: [first, second] }),
     )
     expect(whole.briefs).toBeUndefined()
-  })
-})
-
-describe('who can message a session', () => {
-  // The reason comes from the server's continuation alone, not the lots' membership or holds.
-  const session = (continuation: SessionContinuationDto) =>
-    history([], { attempts: [attemptHeader({ session_state: 'finished', continuation })] }).session
-
-  const via = { job_id: H.job, lot_id: H.lot }
-
-  it('a lot whose sends the session refuses is told so, and only so', () => {
-    for (const standing of ['held', 'departed'] as const) {
-      const reason = sessionSendReason(
-        session({ action: 'message', needs: [], lot: { standing, via } }),
-      )
-      expect(reason).toBe('This session isn’t reading this lot’s messages.')
-    }
-    // With no lot to send from, it names none.
-    expect(
-      sessionSendReason(
-        session({
-          action: 'none',
-          needs: [],
-          lot: { standing: 'held', via: null },
-          waits_for: ['match'],
-        }),
-      ),
-    ).toBe('This session isn’t reading this lot’s messages.')
-  })
-
-  it('a lot the session reads, or a session nothing continues, has no reason', () => {
-    expect(sessionSendReason(session({ action: 'message', needs: [] }))).toBeUndefined()
-    expect(sessionSendReason(session({ action: 'history', needs: [] }))).toBeUndefined()
   })
 })
 

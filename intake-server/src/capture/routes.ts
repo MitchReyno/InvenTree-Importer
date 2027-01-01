@@ -22,6 +22,7 @@ import {
 import { pathId, commandKey } from '#/api/request.ts'
 import { bootstrap, type DevConfig } from '#/config.ts'
 import type { TemplateValues } from '#/inventory/parameter-values.ts'
+import type { ObservedPartIdentity } from '#/inventory/part-identity.ts'
 import { captureService, type CaptureHooks } from './capture.service.ts'
 import { CaptureFailed, fail } from './model.ts'
 import type { CatalogueReader } from './catalogue.ts'
@@ -35,7 +36,7 @@ export type CaptureRead = (operation: CaptureReadOperation) => Promise<{
   /** A category's place in InvenTree's tree, and whether it holds only subcategories. */
   path?: string
   structural?: boolean
-  partIdentity?: { category_id: string; tags?: string[] }
+  partIdentity?: ObservedPartIdentity
   /** What a parameter template restricts its values to, when InvenTree said. */
   templateValues?: TemplateValues
 }>

@@ -96,7 +96,13 @@ test('the copy holds the working tree: new and changed files, not deleted or ign
 })
 
 test('a run gets the host settings its tests read, and nothing else of the host', () => {
-  const env = { CI: '1', TEST_PROFILE: 'deep', SEQUENCE_REPLAY: '{}', STOCK_SEQUENCE_SEED: '4' }
+  const env = {
+    CI: '1',
+    TEST_PROFILE: 'deep',
+    SEQUENCE_REPLAY: '{}',
+    SEQUENCE_NEW_SEEDS: '1',
+    STOCK_SEQUENCE_SEED: '4',
+  }
   const other = { ANTHROPIC_API_KEY: 'x', HOME: '/home/me', WALLET_SEED: 'words' }
   const settings = testSettings(ROOT, checkoutFiles(ROOT), { ...env, ...other })
 
