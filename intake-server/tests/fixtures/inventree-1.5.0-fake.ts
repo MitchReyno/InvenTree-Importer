@@ -46,7 +46,7 @@ import {
 import { deleteItemNotes } from './inventree-1.7.8-notes.ts'
 import { ORDER_LINK_FIELDS, stockLinks } from './inventree-1.7.8-order-links.ts'
 import { parseAttachmentMultipart } from './part-attachment-fake.ts'
-import { FAKE_READER_TOKEN, FAKE_WRITER_TOKEN } from './inventree-1.5.0-tokens.ts'
+import { FAKE_READER_TOKEN, FAKE_WRITER_TOKEN } from '#/dev/fake-tokens.ts'
 
 /** `sequence_invalid_token.json`: an unknown token gets this 401 on every identity read. */
 const INVALID_TOKEN = recorded('sequence_invalid_token', 0)

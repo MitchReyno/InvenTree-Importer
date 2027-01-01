@@ -1,6 +1,6 @@
 import { prepareMediaTransaction } from './transaction.ts'
 import type { Pool } from 'pg'
-import { captureInTransaction } from '#/capture/capture.service.ts'
+import { scopedBatchInTransaction } from '#/capture/capture.service.ts'
 import { fail, type CaptureBinding } from '#/capture/model.ts'
 import { transaction } from '#/db/database.ts'
 import { selectVersionDigest, selectVersionRemoved } from './evidence.repository.ts'
@@ -29,7 +29,7 @@ export function mediaContent(pool: Pool, binding: CaptureBinding, store: BlobSto
   async function lookup(batchId: string, resourceId: string, kind: 'version' | 'preview') {
     const digest = await transaction(pool, async (client) => {
       await prepareMediaTransaction(client)
-      await captureInTransaction(client, binding, batchId)
+      await scopedBatchInTransaction(client, binding, batchId)
       const rows =
         kind === 'version'
           ? await selectVersionDigest(client, batchId, resourceId)
@@ -56,7 +56,7 @@ export function mediaContent(pool: Pool, binding: CaptureBinding, store: BlobSto
   ) {
     return transaction(pool, async (client) => {
       await prepareMediaTransaction(client)
-      await captureInTransaction(client, binding, batchId)
+      await scopedBatchInTransaction(client, binding, batchId)
       const rows = await selectSessionPhotoView(client, binding, batchId, view)
       if (!rows.rows[0]) {
         fail('not_found', 404)
@@ -85,7 +85,7 @@ export function mediaContent(pool: Pool, binding: CaptureBinding, store: BlobSto
     async previewMeta(batchId: string, previewId: string, size: MediaRenditionSize | 'full') {
       const found = await transaction(pool, async (client) => {
         await prepareMediaTransaction(client)
-        await captureInTransaction(client, binding, batchId)
+        await scopedBatchInTransaction(client, binding, batchId)
         const pages = await selectPreview(client, batchId, previewId)
         if (!pages.length) {
           fail('not_found', 404)
@@ -179,7 +179,7 @@ export function mediaContent(pool: Pool, binding: CaptureBinding, store: BlobSto
     ) {
       const digest = await transaction(pool, async (client) => {
         await prepareMediaTransaction(client)
-        await captureInTransaction(client, binding, batchId)
+        await scopedBatchInTransaction(client, binding, batchId)
         const rows = await selectQuestionFigureRender(client, binding, batchId, figure, size)
         const found = rows.rows[0]
         if (!found || found.removed) {
@@ -205,7 +205,7 @@ export function mediaContent(pool: Pool, binding: CaptureBinding, store: BlobSto
     ) {
       const digest = await transaction(pool, async (client) => {
         await prepareMediaTransaction(client)
-        await captureInTransaction(client, binding, batchId)
+        await scopedBatchInTransaction(client, binding, batchId)
         const rows = await selectProposalImageRender(client, batchId, crop, size)
         const found = rows.rows[0]
         if (!found || found.removed) {
@@ -230,7 +230,7 @@ export function mediaContent(pool: Pool, binding: CaptureBinding, store: BlobSto
     ) {
       const digest = await transaction(pool, async (client) => {
         await prepareMediaTransaction(client)
-        await captureInTransaction(client, binding, batchId)
+        await scopedBatchInTransaction(client, binding, batchId)
         const rows = await selectProposalFigureRender(client, batchId, figure, size)
         const found = rows.rows[0]
         if (!found || found.removed) {
@@ -260,7 +260,7 @@ export function mediaContent(pool: Pool, binding: CaptureBinding, store: BlobSto
     ) {
       const found = await transaction(pool, async (client) => {
         await prepareMediaTransaction(client)
-        await captureInTransaction(client, binding, batchId)
+        await scopedBatchInTransaction(client, binding, batchId)
         const rows = await selectObservationRegion(client, batchId, observationId)
         const observation = rows.rows[0]
         if (observation) {

@@ -188,6 +188,12 @@ const FILES = {
     TEST_SUPPORT,
     'export const fakeTimer = setTimeout(() => {}, 10)',
   ],
+  'dev/fake-inventory.ts': [
+    "import { systemClock } from '#/time/clock.ts'",
+    "import { helper } from '#test/support/clocks.ts'",
+    "import { inventory } from '../../tests/fixtures/inventory-fake.ts'",
+    TEST_SUPPORT,
+  ],
   'dev/helper.ts': ["import { systemClock } from '../time/clock.ts'"],
 }
 
@@ -204,7 +210,8 @@ const REFUSED = {
   'agents/exempt.ts': [...READ_LINES, 10],
   'agents/slicer.ts': [3],
   'main.ts': [...READ_LINES, 12, 15],
-  'dev/fake-main.ts': [...READ_LINES, 13],
+  'dev/fake-main.ts': [...READ_LINES, 11, 12, 13],
+  'dev/fake-inventory.ts': [1],
   'dev/helper.ts': [1],
 }
 

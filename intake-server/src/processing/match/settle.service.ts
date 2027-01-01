@@ -6,7 +6,11 @@ import { DecodeError, canonicalRecord } from '@invimport/contracts/json'
 import type { CaptureSnapshotDto, MatchIdentityDto, MatchOutcomeDto } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
 import { appendEvent, sha256 } from '#/db/authority.ts'
-import { captureInTransaction, lockCaptureForInputs } from '#/capture/capture.service.ts'
+import {
+  captureInTransaction,
+  lockCaptureForInputs,
+  scopedBatchInTransaction,
+} from '#/capture/capture.service.ts'
 import { prepareMediaTransaction } from '#/media/transaction.ts'
 import type { LockedMediaInputs } from '#/media/locked-inputs.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
@@ -518,9 +522,9 @@ export async function settleInTransaction(
   request: MatchRequest,
   result: MatchResult,
 ) {
-  const peek = await captureInTransaction(client, config, request.batch_id, true)
-  const capture = peek.snapshot.archived
-    ? peek
+  const batch = await scopedBatchInTransaction(client, config, request.batch_id, true)
+  const capture = batch.archived
+    ? await captureInTransaction(client, config, request.batch_id)
     : await lockCaptureForInputs(client, config, request.batch_id)
   const snapshot = capture.snapshot
   const live = snapshot.lots.some((lot) => lot.id === request.lot_id && !lot.retired)

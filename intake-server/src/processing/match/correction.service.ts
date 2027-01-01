@@ -125,8 +125,9 @@ export async function confirmsMergedIdentity(
 
 /**
  * The identifiers an Examine lot's correction rests on: those its draft confirms or, on an existing
- * Part or one a New Part decision made, those the correction was searched with. A lot last searched without
- * evidence corrected nothing: what it was given then was never set against Examine's reading.
+ * Part or one a New Part decision made, those the correction was searched with. A lot last searched
+ * without evidence corrected nothing: what it was given then was never set against Examine's
+ * reading.
  */
 async function correctionKeys(
   client: PoolClient,

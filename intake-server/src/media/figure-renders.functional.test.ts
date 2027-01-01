@@ -12,7 +12,8 @@ import sharp from 'sharp'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { processingFixture } from '#test/support/processing.ts'
 import { processingCheckpoint } from '#test/support/processing-process.ts'
-import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
+import { createRetainedDatabase, type RetainedDatabase } from '#/dev/retained-database.ts'
+import { seedAuthority, testAdminUrl } from '#test/support/database.ts'
 import { lotSession } from '#test/support/sessions.ts'
 import {
   expectedLayout,
@@ -325,7 +326,7 @@ describe('figure-renders', () => {
 
   /** Creates a role on `db` with the given grants, as the dev setup provisions it. */
   async function devRole(
-    db: Awaited<ReturnType<typeof isolatedDatabase>>,
+    db: Pick<RetainedDatabase, 'pool' | 'url'>,
     grant: (name: string) => Promise<void>,
   ) {
     const name = `intake_${randomUUID().replaceAll('-', '')}`
@@ -345,7 +346,7 @@ describe('figure-renders', () => {
     'the dev media child renders a preview through the local launcher',
     { skip, timeout: 180000 },
     async () => {
-      const db = await isolatedDatabase({ retainedDev: true })
+      const db = await createRetainedDatabase(testAdminUrl())
       const root = await realpath(await mkdtemp(join(tmpdir(), 'figure-dev-media-')))
       const roles: string[] = []
       const pools: { close: () => Promise<void> }[] = []
@@ -500,7 +501,7 @@ describe('figure-renders', () => {
         for (const name of roles) {
           await db.pool.query(`DROP OWNED BY ${name}`)
         }
-        await db.dispose()
+        await db.drop()
         for (const name of roles) {
           const admin = database(process.env.INTAKE_TEST_ADMIN_URL!)
           await admin.pool.query(`DROP ROLE IF EXISTS ${name}`)
