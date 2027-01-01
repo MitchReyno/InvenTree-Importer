@@ -1285,16 +1285,17 @@ export function ProcessingWorkspace({
     </div>
   )
 
-  const { query: activityRead, current: activityCurrent } = useBatchActivity(
-    client.batchActivity,
-    batch.id,
-  )
+  const {
+    query: activityRead,
+    current: activityCurrent,
+    failed: activityFailed,
+  } = useBatchActivity(client.batchActivity, batch.id)
   // Without a session read the batch has no session activity to show.
   const activity = (
     <RecentActivity
       batchId={batch.id}
       entries={client.batchActivity ? activityRead.data?.entries : []}
-      failed={activityRead.isError || activityRead.fetchStatus === 'paused'}
+      failed={activityFailed}
       updating={client.batchActivity !== undefined && !activityCurrent}
       onRetry={client.batchActivity ? () => void activityRead.refetch() : undefined}
     />
@@ -1786,9 +1787,7 @@ export function ProcessingWorkspace({
           {view === 'overview' &&
             !snapshot &&
             client.batchActivity &&
-            (activityRead.data !== undefined ||
-              activityRead.isError ||
-              activityRead.fetchStatus === 'paused') && (
+            (activityRead.data !== undefined || activityFailed) && (
               <Panel aria-label="Recent activity">
                 <h3>Recent activity</h3>
                 {activity}

@@ -23,8 +23,8 @@ A display says how current its value is through [`standing.ts`](standing.ts). Co
 - A read's `standing` is `unavailable` once it failed, paused or ran out of time, `current` while its non-status fields are, and otherwise `updating`.
 - A value from several reads has the worst of their standings. For reads of one batch use `batchStanding`. The newest Capture revision any of them names is the batch now, so a value shown from an older one is at best updating.
 - Show the newest read's values. The page's own batch can be older, because a draft pins it.
-- Show the standing once for a group of values from the same reads, with `StandingNote` beside the group's heading.
-- Where a row says that something is absent, such as "Not searched yet", say the standing instead unless it is current.
+- Show the standing once for a group of values from the same reads, with `StandingNote` beside the group's heading. It covers every state pill and count in the group, "Not started" and zero included, so they stay as last read.
+- Where text says that something is absent, such as "Not searched yet" or "No work yet", leave it out or say the standing instead unless it is current.
 
 ## Which reads a hint affects
 
