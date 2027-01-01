@@ -3,6 +3,7 @@ import { testId } from '@invimport/contracts/testing'
 import { assert, describe, expect, test } from 'vitest'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { BATCH, LOTS } from '#test/support/fake-lot-group.ts'
+import type { FakePhoto } from '#test/support/fake-media-batch.ts'
 import { fakeProcessingRead, type FakePublished } from '#test/support/fake-processing-read.ts'
 import { captureLogs } from '#test/support/logs.ts'
 import { MAX_JOB_RESULTS } from './limits.ts'
@@ -320,6 +321,28 @@ describe('read.service', () => {
         [
           ['superseded', 0],
           ['superseded', 0],
+        ],
+      )
+    })
+
+    test('a lot that reads as superseded has no open questions, though its group goes on', async () => {
+      const decoding: FakePhoto = { n: 3, lots: [THIRD.lot], state: null }
+      const setup = await fakeProcessingRead({
+        batch: { photos: [{ n: 1, lots: [FIRST.lot] }, { n: 2, lots: [SECOND.lot] }, decoding] },
+        questions: [
+          { id: ASKED, lot: FIRST.lot },
+          { id: SETTLED, lot: SECOND.lot },
+        ],
+      })
+      decoding.lots = [SECOND.lot, THIRD.lot]
+
+      const { jobs } = await processingSummary(setup.client, setup.config, setup.snapshot)
+
+      assert.deepEqual(
+        jobs.map(({ id, open_questions, state }) => [id, state, open_questions]),
+        [
+          [FIRST.job, 'running', 1],
+          [SECOND.job, 'superseded', 0],
         ],
       )
     })

@@ -49,3 +49,8 @@
 - Queueing a lot again starts both its stages over, so the card's advice could cost the other stage's work. It now says so.
 - A test's job named a lot outside its batch.
 - A second reading of the same commit: shortening notes can't help a lot over the limit of 64 media versions. Each text now says to remove photos or documents, and that shortening long notes may be enough.
+
+**Round 7 (Codex), on `e7a55431f`:** one blocking finding and two lesser, all fixed.
+
+- The header and inbox counted the open question of a lot that reads as superseded while another lot of its group is current. Pre-existing for a group with one lot's photo still being decoded. Introduced where the other lot is over the limit, since that lot is now current.
+- Two card fixtures named a lot outside their batch, one of them Introduced, and one gave a lot two Research jobs (Pre-existing).

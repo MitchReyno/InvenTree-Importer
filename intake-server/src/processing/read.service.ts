@@ -748,7 +748,8 @@ export async function processingSummary(
       ...(interruptedSessions.get(job.attemptId)
         ? { session_state: interruptedSessions.get(job.attemptId)! }
         : {}),
-      open_questions: openCountByJob.get(job.id) ?? 0,
+      // The counts are by attempt, and a group's other lots may still be current.
+      open_questions: state === 'superseded' ? 0 : (openCountByJob.get(job.id) ?? 0),
     })),
   }
 }

@@ -42,7 +42,8 @@ it('names the batch for the Examine lead session and the lot otherwise', () => {
 })
 
 it('says a job ended with no session, beside what its earlier one found', () => {
-  const props = { batch, disabled: false, cancel: vi.fn(), chooseQuestion: vi.fn() }
+  const capture = captureSnapshot({ revision: '2', lots: [captureLot()] })
+  const props = { batch: capture, disabled: false, cancel: vi.fn(), chooseQuestion: vi.fn() }
   const photo = {
     kind: 'media_version' as const,
     evidence_id: TEST_IDS.evidence,
@@ -82,7 +83,8 @@ it('says a job ended with no session, beside what its earlier one found', () => 
 })
 
 it('offers to cancel the wait of a lot no session has, rather than an attempt', () => {
-  const props = { batch, disabled: false, cancel: vi.fn(), chooseQuestion: vi.fn() }
+  const capture = captureSnapshot({ revision: '2', lots: [captureLot()] })
+  const props = { batch: capture, disabled: false, cancel: vi.fn(), chooseQuestion: vi.fn() }
   const waiting = processingJob({ state: 'unclaimed', blocked_code: 'media_input_capacity' })
   render(<ProcessingJobCard job={waiting} {...props} />)
 
@@ -356,6 +358,7 @@ it.each([
       jobs: [
         processingJob({
           id: testId('9', 1),
+          stage: 'images',
           state: 'unclaimed',
           blocked_code: code,
         }),
