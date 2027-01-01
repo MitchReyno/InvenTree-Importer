@@ -103,13 +103,21 @@ export function mountFollowed(
       { events: 1, batch: 1, ...(lot ? { lots: { [lot]: 1 } } : {}) },
       next,
     )
-    const labels = new Map(current.lots.map((lot) => [lot.id, lot.label]))
+    const labels = new Map(current.lots.map(({ id, label }) => [id, label]))
     review = {
       ...review,
       revision: current.revision,
       cursor: current.cursor,
-      // From the lots as they now are (`intake-server/src/operator-review/projection.service.ts`).
-      lots: review.lots.map((lot) => ({ ...lot, label: labels.get(lot.lot_id) ?? lot.label })),
+      // The lots as they now are (`intake-server/src/operator-review/projection.service.ts`). An
+      // edited one was reviewed as it was before (`review-state.service.ts` beside it).
+      lots: review.lots.map((item) => ({
+        ...item,
+        label: labels.get(item.lot_id) ?? item.label,
+        review_state:
+          item.lot_id === lot && item.review_state === 'reviewed'
+            ? ('changed_after_review' as const)
+            : item.review_state,
+      })),
     }
     return current
   }
@@ -227,12 +235,26 @@ export function mountFollowed(
   }
 
   const manual = manualClient()
-  // Every lot of the batch, at its revision (`intake-server/src/review/manual.service.ts`).
+  // Every lot of the batch, at its revision (`intake-server/src/review/manual.service.ts`), with
+  // what stops a retired one (`model.ts` beside it).
   vi.mocked(manual.workspace).mockImplementation(async () => ({
     ...workspace,
     revision: current.revision,
     cursor: current.cursor,
-    lots: current.lots.map((lot) => ({ lot_id: lot.id, reviewed: false, issues: [] })),
+    lots: current.lots.map((lot) => ({
+      lot_id: lot.id,
+      reviewed: false,
+      issues: lot.retired
+        ? [
+            {
+              code: 'lot_retired' as const,
+              message: 'This lot was split or merged; review its successor lots.',
+              lot_id: lot.id,
+              run_id: null,
+            },
+          ]
+        : [],
+    })),
   }))
 
   const page = (route: string) => (

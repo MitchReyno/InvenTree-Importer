@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react'
+import { fireEvent, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
 import type { CaptureObservationDto } from '@invimport/contracts'
@@ -146,7 +146,7 @@ test('while a save is sent, nothing can be changed or discarded', async () => {
   await vi.waitFor(() => expect(field('Lot label')).toBeEnabled())
 })
 
-test('Save waits while a chosen category is read, as the form still holds the earlier one', async () => {
+test('a chosen category is unsaved, and Save waits, until it is read', async () => {
   const slow = deferred<CaptureObservationDto | null>()
   const category = {
     observation_id: 'e0000000-0000-4000-8000-0000000000c1',
@@ -166,12 +166,13 @@ test('Save waits while a chosen category is read, as the form still holds the ea
     ...batch,
     parts: [{ ...part, choice: { mode: 'create' as const, spec } }],
   } as Snapshot
+  const onDirty = vi.fn()
   render(
     <CaptureEditor
       batch={proposed}
       selected={part.id}
       frozen={false}
-      onDirty={vi.fn()}
+      onDirty={onDirty}
       edit={vi.fn()}
     />,
     {
@@ -184,10 +185,13 @@ test('Save waits while a chosen category is read, as the form still holds the ea
       commands: { observe: () => slow.promise },
     },
   )
-  await userEvent.type(field('New Part name'), ' 1k')
+  fireEvent.change(field('New Part name'), { target: { value: 'Resistor 1k' } })
   expect(save()).toBeEnabled()
   await pickOption(userEvent.setup(), 'Existing category', /^Memory/)
   expect(save()).toBeDisabled()
+  // The name put back leaves only the choice being read.
+  fireEvent.change(field('New Part name'), { target: { value: 'Resistor' } })
+  expect(onDirty).toHaveBeenLastCalledWith(true)
   slow.resolve(null)
-  await vi.waitFor(() => expect(save()).toBeEnabled())
+  await vi.waitFor(() => expect(onDirty).toHaveBeenLastCalledWith(false))
 })

@@ -51,7 +51,8 @@ export function CaptureEditor({ batch, selected, frozen, onDirty, edit }: Editor
   // The fieldset disables native inputs; the pickers take it as a prop.
   const locked = frozen || formState.isSubmitting
 
-  // Until a chosen category is read, the form still holds the earlier one.
+  // Until a chosen category is read, the form still holds the earlier one: it can't be saved, and
+  // the choice is unsaved.
   const [reading, setReading] = useState(false)
   const adding = selected.startsWith('add_')
   const values = watch()
@@ -69,11 +70,11 @@ export function CaptureEditor({ batch, selected, frozen, onDirty, edit }: Editor
     entered: captureEditorFields(batch, selected, values),
     change: (on, names) => captureEditorChange(on, selected, values, names),
   })
-  const dirty = draft.unsaved
+  const dirty = reading || draft.unsaved
   useReportDirty(dirty, onDirty)
 
   const report = (entered: CaptureEditorValues) =>
-    onDirty(draft.differing(captureEditorFields(batch, selected, entered)).length > 0)
+    onDirty(reading || draft.differing(captureEditorFields(batch, selected, entered)).length > 0)
 
   useInputReport(watch, report, dirty)
 
