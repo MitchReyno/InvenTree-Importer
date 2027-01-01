@@ -56,11 +56,21 @@ export function pendingMessage(storeKey: string): PendingMessage {
  */
 export function editPending(storeKey: string, text: string, problem?: string) {
   if (text) {
-    pending.set(storeKey, { text, request: null, ...(problem ? { problem } : {}) })
+    pending.set(storeKey, {
+      text,
+      request: null,
+      ...(problem ? { problem } : {}),
+    })
   } else {
     pending.delete(storeKey)
   }
   refreshHeldSnapshot()
+}
+
+/** Puts text ahead of a kept draft, so neither is lost. */
+export function prependPending(storeKey: string, text: string, problem?: string) {
+  const typed = pendingMessage(storeKey).text
+  editPending(storeKey, typed.trim() === '' ? text : `${text}\n\n${typed}`, problem)
 }
 
 /** Keeps what was sent, from before its request starts until it is confirmed or let go. */
@@ -85,6 +95,12 @@ export function releaseRequest(storeKey: string, problem?: string) {
   if (current?.request) {
     editPending(storeKey, current.text, problem)
   }
+}
+
+/** Keeps that this message arrived, where no kept request held it. */
+export function noteQueued(storeKey: string, text: string) {
+  pending.set(storeKey, { text: '', request: null, queued: text })
+  refreshHeldSnapshot()
 }
 
 /** Keeps only that a message arrived, until whichever form is on screen has said so. */
@@ -149,6 +165,15 @@ export function useShowsRequest(storeKey: string) {
     changeShown(storeKey, 1)
     return () => changeShown(storeKey, -1)
   }, [storeKey])
+}
+
+/** The unsent drafts under `prefix`, with why the last attempt at each failed. */
+export function useDraftsUnder(prefix: string) {
+  useSyncExternalStore(subscribePendingMessages, () => version)
+
+  return [...pending].flatMap(([id, { text, request, problem }]) =>
+    id.startsWith(prefix) && !request && text.trim() !== '' ? [{ id, text, problem }] : [],
+  )
 }
 
 /** The messages under `prefix` whose outcome no mounted control shows, by store key. */

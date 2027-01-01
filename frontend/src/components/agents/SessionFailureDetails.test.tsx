@@ -1,6 +1,7 @@
 import { act, screen, fireEvent, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, test, expect, vi } from 'vitest'
+import { composerGate } from '#/test/composer'
 import { render } from '#/test/render'
 import {
   CLAUDE_ERROR_KINDS,
@@ -199,7 +200,7 @@ test('opening Processing details preserves the chat draft and never retries or s
       batchId="batch"
       job={{ id: H.job, stage: 'research', attempt_id: H.attempt } as never}
       client={client}
-      startFresh={fresh}
+      composer={composerGate({ startFresh: fresh })}
     />,
   )
   const input = await screen.findByRole('textbox')

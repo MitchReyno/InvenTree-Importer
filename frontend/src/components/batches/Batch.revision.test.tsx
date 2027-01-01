@@ -187,6 +187,7 @@ const asking: ProcessingSnapshotDto = {
   // A native agent profile with its channel secret set (`configuredRunnerStatus` in
   // `processing/read.service.ts`).
   runner_status: 'native_unverified',
+  archived: false,
   cursor: reviewedBatch.cursor,
   jobs: [
     {
@@ -411,6 +412,7 @@ const researched: ProcessingSnapshotDto = {
   batch_id: batchId,
   capture_revision: twoReels.revision,
   runner_status: 'native_unverified',
+  archived: false,
   cursor: twoReels.cursor,
   jobs: [
     { ...jobBase, ...finished, input_sha256: INPUT.researchedA },

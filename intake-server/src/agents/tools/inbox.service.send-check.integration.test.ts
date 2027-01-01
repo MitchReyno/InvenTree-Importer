@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import type { ProcessingSnapshotDto } from '@invimport/contracts'
 import { assert, describe, test } from 'vitest'
 import { captureRevision, edit } from '#test/support/batch-routes.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
@@ -31,6 +32,14 @@ describe('sending a session a message', () => {
     }
   }
 
+  /** Whether the Processing read says the job's session takes a message. */
+  const eligible = async (fixture: Fixture, batchId: string, job: string) => {
+    const { value } = await fixture.http(`/batches/${batchId}/processing`)
+    const { jobs } = value as ProcessingSnapshotDto
+
+    return jobs.find(({ id }) => id === job)!.chat_eligible
+  }
+
   const stored = async (fixture: Fixture, job: string) => {
     const { rows } = await fixture.db.pool.query<{ items: string; events: string }>(
       `SELECT (SELECT count(*) FROM agent_session_inbox WHERE session_lineage_id=$1) AS items,
@@ -46,6 +55,7 @@ describe('sending a session a message', () => {
       const send = sender(fixture, batchId, a)
       const key = randomUUID()
       const receipt = await send(key)
+      assert.isTrue(await eligible(fixture, batchId, a.job))
       await cancelProcessing(fixture.api.pool, fixture.config, batchId, a.job, randomUUID(), {
         expected_revision: await jobRevision(fixture, a.job),
         attempt_id: a.attempt,
@@ -58,6 +68,7 @@ describe('sending a session a message', () => {
       )
       assert.deepEqual(rows, [{ session_state: 'running', current_attempt_id: a.attempt }])
       const before = await stored(fixture, a.job)
+      assert.isFalse(await eligible(fixture, batchId, a.job))
       assert.strictEqual(await send(randomUUID()), 'session_not_reading')
       assert.strictEqual(await send(key), receipt)
       assert.strictEqual(await send(key, '?receipt_only=true'), receipt)
@@ -74,12 +85,31 @@ describe('sending a session a message', () => {
       const send = sender(fixture, capture.batch.id, queued)
       const key = randomUUID()
       const receipt = await send(key)
+      assert.isTrue(await eligible(fixture, capture.batch.id, queued.job))
       const regrouped = await transaction(fixture.db.pool, (client) =>
         lotRegrouped(client, capture.packetA.id),
       )
       assert.include(regrouped.superseded, queued.job)
+      assert.isFalse(await eligible(fixture, capture.batch.id, queued.job))
       assert.strictEqual(await send(randomUUID()), 'session_not_reading')
       assert.strictEqual(await send(key), receipt)
+    })
+  })
+
+  test('a finished session takes a message until its batch is archived, as Processing says', async () => {
+    await withSessions(async ({ fixture, capture, a }) => {
+      const batchId = capture.batch.id
+      const send = sender(fixture, batchId, a)
+      await fixture.db.pool.query(
+        "UPDATE agent_session SET session_state='finished' WHERE attempt_id=$1",
+        [a.attempt],
+      )
+      assert.isTrue(await eligible(fixture, batchId, a.job))
+      assert.match(String(await send(randomUUID())), /^[0-9a-f-]{36}$/)
+
+      await edit(fixture, batchId, { kind: 'batch', archived: true })
+      assert.isFalse(await eligible(fixture, batchId, a.job))
+      assert.strictEqual(await send(randomUUID()), 'batch_archived')
     })
   })
 

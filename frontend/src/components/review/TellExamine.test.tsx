@@ -21,7 +21,9 @@ const snapshot = (state: string | null) => ({
       attempt_id: 'lead-attempt',
       stage: 'examine',
       subject_id: null,
-      ...(state ? { session_state: state } : {}),
+      ...(state
+        ? { session_state: state, chat_eligible: state !== 'cancelled' && state !== 'cancelling' }
+        : {}),
     },
   ],
 })

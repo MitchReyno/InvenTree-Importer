@@ -15,7 +15,7 @@ test('a status line decodes with its outbox sequence, and without it', () => {
   assert.throws(() => validate('SessionLatestStatus', { text: 'x', at, seq: 'seven' }))
 })
 
-test('a Processing snapshot decodes with archive state, per-job chat eligibility and a settings revision', () => {
+test('a Processing snapshot decodes with and without per-job chat eligibility and a settings revision', () => {
   const job = {
     id: id(2),
     subject_id: null,
@@ -46,9 +46,8 @@ test('a Processing snapshot decodes with archive state, per-job chat eligibility
     ...snapshot,
     jobs: [{ ...job, start_fresh: { allowed: true, settings_revision: '12' } }],
   })
-  const { archived: _archived, ...older } = snapshot
   const { chat_eligible: _chat, latest_status: _status, start_fresh: _fresh, ...olderJob } = job
-  validate('ProcessingSnapshot', { ...older, jobs: [olderJob] })
+  validate('ProcessingSnapshot', { ...snapshot, jobs: [olderJob] })
 })
 
 test('history and Recent activity decode with their bottom cursor and full-page flag, and without them', () => {

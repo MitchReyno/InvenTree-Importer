@@ -75,6 +75,7 @@ function snapshot(sessionState: SessionStateDto): ProcessingSnapshotDto {
     batch_id: H.batch,
     capture_revision: '8',
     runner_status: 'native_unverified',
+    archived: false,
     cursor: { stream_id: 'f3000000-0000-4000-8000-00000000000f', sequence: '8' },
     jobs: [job(H.job, H.lot), job(jobB, lotB)],
   }

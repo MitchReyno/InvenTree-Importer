@@ -58,6 +58,7 @@ const processing: ProcessingSnapshotDto = {
   batch_id: batchId,
   capture_revision: '8',
   runner_status: 'fixture_only',
+  archived: false,
   cursor,
   jobs: [],
   paused: true,

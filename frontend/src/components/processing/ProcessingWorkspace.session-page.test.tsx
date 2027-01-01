@@ -1,4 +1,4 @@
-import { EMPTY_CAPTURE, OPERATOR_LOT } from '@invimport/contracts/testing'
+import { continuationFor, EMPTY_CAPTURE, OPERATOR_LOT } from '@invimport/contracts/testing'
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest'
@@ -79,6 +79,7 @@ const snapshot: ProcessingSnapshotDto = {
   batch_id: H.batch,
   capture_revision: '8',
   runner_status: 'native_unverified',
+  archived: false,
   cursor: batch.cursor,
   jobs: [
     {
@@ -88,6 +89,7 @@ const snapshot: ProcessingSnapshotDto = {
       revision: '2',
       state: 'running',
       session_state: 'running',
+      chat_eligible: true,
       attempt_id: H.attempt,
       input_sha256: 'a'.repeat(64),
       attempt_number: '1',
@@ -289,6 +291,14 @@ test('a lot group’s page names the lots its session serves and where each stan
   ).toEqual(['ATmega328P⟳Working', expect.stringMatching(/…Waiting on Match$/)])
 })
 
+/** The read of a lot whose session doesn't read its messages (`jobsTakingMessages`). */
+function unreadLot(continuation: SessionContinuationDto) {
+  const read = structuredClone(snapshot)
+  Object.assign(read.jobs[0], { session_state: 'finished', chat_eligible: false, continuation })
+  validate('ProcessingSnapshot', read)
+  return read
+}
+
 test('a lot that left a still-running group can’t message it from its page, and says why', async () => {
   const other = 'f6000000-0000-4000-8000-00000000000f'
   const lots = [
@@ -320,6 +330,7 @@ test('a lot that left a still-running group can’t message it from its page, an
       attempts: [attemptHeader({ lots, session_state: 'finished', continuation })],
     }),
   )
+  processing.read.mockResolvedValue(unreadLot(continuation))
   mount(processing)
 
   const composer = await screen.findByRole('textbox', { name: /^Message/ })
@@ -347,6 +358,7 @@ test('with every lot of its group held, a lot’s page says no lot can message i
       attempts: [attemptHeader({ lots, session_state: 'finished', continuation: ALL_HELD })],
     }),
   )
+  processing.read.mockResolvedValue(unreadLot(ALL_HELD))
   mount(processing)
 
   const composer = await screen.findByRole('textbox', { name: /^Message/ })
@@ -653,7 +665,7 @@ test('a refused message stays shown when the next read names a newer session', a
   )
 
   expect(await screen.findByText(/^Attempt 2/)).toBeVisible()
-  expect(screen.getByText(/“Check the reel” is back in the message box/)).toBeVisible()
+  expect(screen.getByText(/The refused message is back in the message box/)).toBeVisible()
 })
 
 test('a refused message isn’t shown on another session’s page', async () => {
@@ -672,12 +684,12 @@ test('a refused message isn’t shown on another session’s page', async () => 
     await screen.findByRole('textbox', { name: 'Message Research' }),
     'Check the reel{Enter}',
   )
-  await screen.findByText(/“Check the reel” is back in the message box/)
+  await screen.findByText(/The refused message is back in the message box/)
 
   show(H.attempt2)
 
   expect(screen.getByRole('textbox', { name: 'Message Research' })).toHaveValue('')
-  expect(screen.queryByText(/“Check the reel” is back in the message box/)).toBeNull()
+  expect(screen.queryByText(/The refused message is back in the message box/)).toBeNull()
 
   // The notice was the page's; the text is still in the first session's box.
   show(H.attempt)
@@ -1176,6 +1188,12 @@ test('after Start fresh, reopening the replaced session shows it as history with
   Object.assign(before.jobs[0], {
     state: 'interrupted',
     session_state: 'interrupted',
+    chat_eligible: true,
+    continuation: continuationFor({
+      session_state: 'interrupted',
+      attempt_state: 'interrupted',
+      current: true,
+    }),
     questions: [],
   })
   validate('ProcessingSnapshot', before)
@@ -1201,9 +1219,15 @@ test('after Start fresh, reopening the replaced session shows it as history with
   Object.assign(after.jobs[0], {
     state: 'queued',
     session_state: 'queued',
+    chat_eligible: true,
     attempt_id: H.attempt2,
     attempt_number: '2',
     revision: '3',
+    continuation: continuationFor({
+      session_state: 'queued',
+      attempt_state: 'queued',
+      current: true,
+    }),
   })
   validate('ProcessingSnapshot', after)
   processing.read.mockResolvedValue(after)

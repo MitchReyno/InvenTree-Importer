@@ -40484,7 +40484,8 @@
           "batch_id",
           "capture_revision",
           "jobs",
-          "cursor"
+          "cursor",
+          "archived"
         ],
         "properties": {
           "runner_status": {
