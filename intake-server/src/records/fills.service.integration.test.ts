@@ -329,10 +329,25 @@ describe('confirming fills', () => {
       { templatePk: '205', value: '16 MHz', source: { kind: 'proposal', proposal_id: current } },
     ])
 
+    // A newer output that gives the same value leaves it standing, and one that differs doesn't.
+    await researchProposal(fixture, batchId, reel.id, '16 MHz')
+    assert.lengthOf((await fills(fixture, batchId, [reel.id]))[0].parameters, 1)
+    const differs = await researchProposal(fixture, batchId, reel.id, '20 MHz')
+    assert.deepEqual((await fills(fixture, batchId, [reel.id]))[0].parameters, [])
+    await refused(current, '16 MHz')
+    // The one it replaced doesn't count again once it goes stale.
+    await fixture.db.pool.query(
+      "INSERT INTO processing_proposal_stale(proposal_id,reason) VALUES($1,'source_superseded')",
+      [differs],
+    )
+    assert.deepEqual((await fills(fixture, batchId, [reel.id]))[0].parameters, [])
+    const latest = await researchProposal(fixture, batchId, reel.id, '16 MHz')
+    assert.lengthOf((await fills(fixture, batchId, [reel.id]))[0].parameters, 1)
+
     // Once that proposal goes stale, its confirmation no longer plans a fill or reads as ready.
     await fixture.db.pool.query(
       "INSERT INTO processing_proposal_stale(proposal_id,reason) VALUES($1,'source_superseded')",
-      [current],
+      [latest],
     )
     assert.deepEqual((await fills(fixture, batchId, [reel.id]))[0].parameters, [])
     // Review's read of confirmations leaves it out too, so the fill waits for the operator.
