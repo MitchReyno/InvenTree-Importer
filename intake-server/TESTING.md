@@ -81,8 +81,8 @@ Shared helpers that are not particular to this server come from [`@invimport/tes
 **Each helper has one definition.** Before writing one in a test or a support module, search `tests/support/` for the route, table or service it would use, not only for its name. Import what you find, or widen it to take your fixture.
 
 - **Never copy a helper**, even a three-line one, and even when splitting a test file. When a second file needs it, move it to the support module that owns its subject, delete the original and import it in both.
-- **One name, one job.** Do not export a name another support module exports. If your helper does something different, name the difference: `processingOf` reads Processing, `snapshotOf` reads Capture.
-  Some older exports still share a name but not a job, such as `observe`, and are listed in [#1555](https://github.com/MitchReyno/InvenTree-Importer/issues/1555). Check which module you import from, and add no more.
+- **One name, one job.** Do not export a name another support module exports. If yours differs, name the difference: `processingOf` reads Processing, `snapshotOf` reads Capture.
+  Some older exports still share a name but not a job, such as `observe`, and are listed in [#1555](https://github.com/MitchReyno/InvenTree-Importer/issues/1555). Check which module you import from.
 - **A name clash is a reason to share or rename**, never to split a suite or keep a private copy.
 - **Keep Vitest out of a module a `vm-mounted` test loads**, directly or through another: that image has none. Assert with `node:assert/strict` there.
 
@@ -95,7 +95,7 @@ Shared helpers that are not particular to this server come from [`@invimport/tes
 | The Review fixture and its type                                 | `manual.ts`                        |
 | Part numbers and labels several fakes agree on                  | `known-parts.ts`                   |
 
-`pnpm lint:tests` fails when two files hold functions with one body. Share the helper; don't reword the copy or add it to `copied-helpers.json`, the list of older copies.
+`pnpm lint:tests` refuses a body that two files hold. Share the helper; never add it to `copied-helpers.json`, the list of older copies. Reviewers catch what the check misses: short, reworded and method copies.
 
 ### Time in tests
 
