@@ -1,5 +1,5 @@
 import type { Pool } from 'pg'
-import { FIRST_PKS, type Client, type Json } from './inventree-1.5.0-shared.ts'
+import { FIRST_PKS, type Client, type Json } from './shared.ts'
 
 // The mock's records: one table for each kind, which a test seeds and a create adds to. A seed
 // gives its PK, below the first one of its kind (`FIRST_PKS`). A create leaves it to the table.

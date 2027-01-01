@@ -75,7 +75,7 @@ All branches target `main`. This session's branch is used for each PR in turn.
 
 - Risks and decisions: conflicts with open PRs that edit the same files.
 
-- [ ] 2.1 Move the files and update every path.
+- [x] 2.1 Move the files and update every path.
 
 ## 3. Archive
 

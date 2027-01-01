@@ -36,6 +36,14 @@ Impact check of the fixes: every reader of an attachment list's order is `newest
 
 Code and tests clean. Two sentences corrected, in these notes and in design D8.
 
+## PR-B
+
+- The mock's modules are in `tests/fixtures/mock-inventree/`. `inventory-fake.ts` and `mock-catalogue.ts` stay where they are: tests and `src/dev/fake-inventory.ts` enter through them, and neither is named for a version.
+- The tests that replay recordings through the mock are `mock-inventree*.integration.test.ts`. The `*-recordings.test.ts` files test the recordings, so they keep the version in their names.
+- Script-driven: every specifier was resolved from the file's old path and written from its new one. Comments and the guide were matched by file name.
+
+Pre-review impact check: no old name is left outside archived changes and this one. Order: no module runs work on import. State: none.
+
 ## Open items
 
 - \#1329 (Pre-existing): a category whose parent isn't held reads as top level. This change keeps it.

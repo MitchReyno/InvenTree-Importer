@@ -1,4 +1,4 @@
-import { FIRST_PKS } from '#test/fixtures/inventree-1.5.0-shared.ts'
+import { FIRST_PKS } from '#test/fixtures/mock-inventree/shared.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, describe, expect, test, type TestContext } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'

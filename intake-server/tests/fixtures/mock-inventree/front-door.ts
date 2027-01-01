@@ -6,11 +6,11 @@ import {
   type Answer,
   type Json,
   type Turn,
-} from './inventree-1.5.0-shared.ts'
-import { readUpload, imageForm } from './inventree-1.5.0-uploads.ts'
+} from './shared.ts'
+import { readUpload, imageForm } from './uploads.ts'
 
 // How the fake decides whether it answers a request at all. A request is admitted only
-// when one row of the table (`FRONT_DOOR`, inventree-1.7.8-fake.ts) describes all of it.
+// when one row of the table (`FRONT_DOOR`, requests.ts) describes all of it.
 
 type Check = (value: string) => boolean
 type Checks = Record<string, Check>

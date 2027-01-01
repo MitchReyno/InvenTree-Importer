@@ -1,5 +1,5 @@
 import type { Pool } from 'pg'
-import { missingPk, relatedPk, type Client, type Json } from './inventree-1.5.0-shared.ts'
+import { missingPk, relatedPk, type Client, type Json } from './shared.ts'
 
 // The tables of purchase orders, and how a stock item names an order and a supplier part.
 

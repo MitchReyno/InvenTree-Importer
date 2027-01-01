@@ -7,11 +7,11 @@ import {
   templateMissing,
   templateRow,
   type TemplateRow,
-} from './inventree-1.5.0-catalogue-fake.ts'
-import { insertRecord } from './effects-fake.ts'
-import { partLocked, recordReply } from './inventree-1.5.0-records.ts'
-import { found } from './inventree-1.5.0-search.ts'
-import { matchRows } from './inventory-match-lists.ts'
+} from './catalogue.ts'
+import { insertRecord } from './record-tables.ts'
+import { partLocked, recordReply } from './records.ts'
+import { found } from './search.ts'
+import { matchRows } from './match-lists.ts'
 import {
   hasFields,
   missingPk,
@@ -24,7 +24,7 @@ import {
   type Client,
   type Json,
   type Turn,
-} from './inventree-1.5.0-shared.ts'
+} from './shared.ts'
 
 // A Part's parameters: which values InvenTree would store, and another person's edit.
 

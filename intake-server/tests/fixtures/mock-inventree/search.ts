@@ -1,5 +1,5 @@
 import { tagKey } from '@invimport/contracts'
-import type { Json } from './inventree-1.5.0-shared.ts'
+import type { Json } from './shared.ts'
 
 // A list's text search and name order, as 1.5.0 does them.
 

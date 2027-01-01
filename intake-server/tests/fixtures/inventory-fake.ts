@@ -1,4 +1,4 @@
-import { initializeRecordTables, insertRecord } from './effects-fake.ts'
+import { initializeRecordTables, insertRecord } from './mock-inventree/record-tables.ts'
 import {
   commitDeferredLinks,
   addItem,
@@ -13,8 +13,8 @@ import {
   editAttachment,
   ownRecordExists,
   type OwnRecordModel,
-} from './inventree-1.5.0-fake.ts'
-import { deleteCatalogueRecord } from './inventree-1.5.0-catalogue-delete.ts'
+} from './mock-inventree/stock-and-files.ts'
+import { deleteCatalogueRecord } from './mock-inventree/catalogue-delete.ts'
 import {
   categoryPath,
   renameCatalogueRecord,
@@ -22,11 +22,11 @@ import {
   setCompanyRoles,
   type CatalogueModel,
   type CatalogueRecords,
-} from './inventree-1.5.0-catalogue-fake.ts'
-import { answerRequest, inTurn } from './inventree-1.7.8-fake.ts'
-import { editParameter } from './inventree-1.5.0-parameters.ts'
-import { lockPart, setPurchaseable } from './inventree-1.5.0-records.ts'
-import { FIRST_PKS, reply, type FakeBehaviour } from './inventree-1.5.0-shared.ts'
+} from './mock-inventree/catalogue.ts'
+import { answerRequest, inTurn } from './mock-inventree/requests.ts'
+import { editParameter } from './mock-inventree/parameters.ts'
+import { lockPart, setPurchaseable } from './mock-inventree/records.ts'
+import { FIRST_PKS, reply, type FakeBehaviour } from './mock-inventree/shared.ts'
 import {
   commitDeferredTags,
   dropDeferredTags,
@@ -34,10 +34,10 @@ import {
   initializeTags,
   itemTags,
   tagItem,
-} from './inventree-1.5.0-stock-details.ts'
-import { deleteNote, editNote, initializeNotes, storedNotes } from './inventree-1.7.8-notes.ts'
-import { initializeOrders } from './inventree-1.7.8-order-links.ts'
-import { receiveByHand, type HandReceipt } from './inventree-1.7.8-receive.ts'
+} from './mock-inventree/stock-details.ts'
+import { deleteNote, editNote, initializeNotes, storedNotes } from './mock-inventree/notes.ts'
+import { initializeOrders } from './mock-inventree/order-links.ts'
+import { receiveByHand, type HandReceipt } from './mock-inventree/receive.ts'
 import {
   addToOrders,
   changeOrder,
@@ -51,14 +51,14 @@ import {
   storedOrders,
   type FakeOrderSetting,
   type OrderAction,
-} from './inventree-1.7.8-orders.ts'
+} from './mock-inventree/orders.ts'
 import {
   FakeBadRequest,
   fullPart,
   unpurchaseablePart,
   listsMatch,
   matchList,
-} from './inventory-match-lists.ts'
+} from './mock-inventree/match-lists.ts'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import type { Pool } from 'pg'
 import { transaction } from '#/db/database.ts'

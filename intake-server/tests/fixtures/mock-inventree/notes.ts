@@ -9,7 +9,7 @@ import {
   type Client,
   type Json,
   type Turn,
-} from './inventree-1.5.0-shared.ts'
+} from './shared.ts'
 
 // The notes a plan puts on a stock item or a purchase order, as the recorded 1.7.8 server stored them.
 

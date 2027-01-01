@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Pool } from 'pg'
-import { recordingsOf } from '../support/inventree-recordings.ts'
+import { recordingsOf } from '../../support/inventree-recordings.ts'
 
 // What the InvenTree fakes share: replies built from the recordings, request parsing, paging
 // and the refusal of anything the recordings don't cover.

@@ -11,14 +11,14 @@ import {
   createLink,
   createTemplate,
   templateList,
-} from './inventree-1.5.0-catalogue-fake.ts'
+} from './catalogue.ts'
 import {
   detailed,
   detailReadFault,
   inventreeFakeRequest,
   stockPatched,
   stockRow,
-} from './inventree-1.5.0-fake.ts'
+} from './stock-and-files.ts'
 import {
   admit,
   day,
@@ -31,7 +31,7 @@ import {
   text,
   type FrontDoorRow,
   type QueryRule,
-} from './inventree-1.5.0-front-door.ts'
+} from './front-door.ts'
 import {
   createParameter,
   PARAMETER_FILTER,
@@ -40,7 +40,7 @@ import {
   patchParameter,
   selectionEntries,
   templateValues,
-} from './inventree-1.5.0-parameters.ts'
+} from './parameters.ts'
 import {
   LOCATIONS,
   locationDetail,
@@ -48,7 +48,7 @@ import {
   locationList,
   SUPPLIERS,
   supplierList,
-} from './inventree-1.5.0-pickers.ts'
+} from './pickers.ts'
 import {
   choiceRefusal,
   companyPartDetail,
@@ -57,7 +57,7 @@ import {
   createPart,
   partDetail,
   patchPartImage,
-} from './inventree-1.5.0-records.ts'
+} from './records.ts'
 import {
   answer,
   notFoundAnswer,
@@ -68,7 +68,7 @@ import {
   type Answer,
   type Json,
   type Turn,
-} from './inventree-1.5.0-shared.ts'
+} from './shared.ts'
 import {
   patchedStockDetails,
   patchStockTags,
@@ -76,8 +76,8 @@ import {
   stockTags,
   storeStockDetails,
   tagList,
-} from './inventree-1.5.0-stock-details.ts'
-import { createNote, noteDetail } from './inventree-1.7.8-notes.ts'
+} from './stock-details.ts'
+import { createNote, noteDetail } from './notes.ts'
 import {
   createOrder,
   createOrderLine,
@@ -87,10 +87,10 @@ import {
   orderDetail,
   orderList,
   settingDetail,
-} from './inventree-1.7.8-orders.ts'
-import { receiveOrder } from './inventree-1.7.8-receive.ts'
-import { ATTACHMENT_FILE, PART_IMAGE_FILE } from './inventree-1.5.0-uploads.ts'
-import { matchList } from './inventory-match-lists.ts'
+} from './orders.ts'
+import { receiveOrder } from './receive.ts'
+import { ATTACHMENT_FILE, PART_IMAGE_FILE } from './uploads.ts'
+import { matchList } from './match-lists.ts'
 
 // The fake as InvenTree 1.7.8: every request it takes, one at a time.
 

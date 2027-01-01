@@ -1,7 +1,7 @@
 import type { Pool } from 'pg'
 import { transaction } from '#/db/database.ts'
-import { companyChoice, companyWithRole, pageOf } from './inventree-1.5.0-catalogue-fake.ts'
-import { found } from './inventree-1.5.0-search.ts'
+import { companyChoice, companyWithRole, pageOf } from './catalogue.ts'
+import { found } from './search.ts'
 import {
   hasFields,
   INVALID_CHOICE,
@@ -17,14 +17,14 @@ import {
   type Client,
   type Json,
   type Turn,
-} from './inventree-1.5.0-shared.ts'
+} from './shared.ts'
 import {
   currencyOffered,
   sentTags,
   spelledTags,
   stockDetails,
-} from './inventree-1.5.0-stock-details.ts'
-import { orderReference, supplierPartRow } from './inventree-1.7.8-order-links.ts'
+} from './stock-details.ts'
+import { orderReference, supplierPartRow } from './order-links.ts'
 
 // Purchase orders and their lines, as the recorded 1.7.8 server answered them.
 

@@ -5,8 +5,8 @@ import {
   type inventoryTransport,
 } from '#/inventory/transport.ts'
 import { clock } from '#/time/clock.ts'
-import { parseAttachmentMultipart } from '#test/fixtures/part-attachment-fake.ts'
-import { INVALID_CHOICE } from '#test/fixtures/inventree-1.5.0-shared.ts'
+import { parseAttachmentMultipart } from '#test/fixtures/mock-inventree/multipart.ts'
+import { INVALID_CHOICE } from '#test/fixtures/mock-inventree/shared.ts'
 import { fakeOrders } from './fake-orders.ts'
 import { caseNamed, recordingsOf } from './inventree-recordings.ts'
 
@@ -356,7 +356,7 @@ export function fakeInventory(instead: Instead = () => undefined) {
     refuse: (kind: string, reply: Reply | 'drop') => refusals.set(kind, reply),
     /** Gives a Part a default location. */
     setDefaultLocation: (part: string, location: string) => defaultLocations.set(part, location),
-    /** Deletes a Part and its stock (`deletePart`, tests/fixtures/inventree-1.5.0-fake.ts). */
+    /** Deletes a Part and its stock (`deletePart`, tests/fixtures/mock-inventree/stock-and-files.ts). */
     deletePart: (part: string) => {
       deletedParts.add(part)
       for (const [key, row] of records) {

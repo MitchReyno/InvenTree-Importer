@@ -2,9 +2,9 @@ import { createHash } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Pool } from 'pg'
 import { transaction } from '#/db/database.ts'
-import { recordingsOf } from '../support/inventree-recordings.ts'
-import { insertRecord, recordHeld } from './effects-fake.ts'
-import { locationKnown } from './inventree-1.5.0-records.ts'
+import { recordingsOf } from '../../support/inventree-recordings.ts'
+import { insertRecord, recordHeld } from './record-tables.ts'
+import { locationKnown } from './records.ts'
 import {
   answer,
   INVALID_CHOICE,
@@ -26,14 +26,14 @@ import {
   type Answer,
   type Client,
   type Json,
-} from './inventree-1.5.0-shared.ts'
+} from './shared.ts'
 import {
   sentTags,
   STOCK_DETAIL_FIELDS,
   stockDetails,
   stockTags,
   storedStockDetails,
-} from './inventree-1.5.0-stock-details.ts'
+} from './stock-details.ts'
 import {
   ATTACHMENT_FILE,
   PART_IMAGE_FILE,
@@ -41,9 +41,9 @@ import {
   storedFilename,
   uploadRefusal,
   type Upload,
-} from './inventree-1.5.0-uploads.ts'
-import { deleteItemNotes } from './inventree-1.7.8-notes.ts'
-import { ORDER_LINK_FIELDS, stockLinks } from './inventree-1.7.8-order-links.ts'
+} from './uploads.ts'
+import { deleteItemNotes } from './notes.ts'
+import { ORDER_LINK_FIELDS, stockLinks } from './order-links.ts'
 import { FAKE_READER_TOKEN, FAKE_WRITER_TOKEN } from '#/dev/fake-tokens.ts'
 
 /** `sequence_invalid_token.json`: an unknown token gets this 401 on every identity read. */

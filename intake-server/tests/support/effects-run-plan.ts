@@ -212,7 +212,7 @@ export const CREATED_PART = '900'
 
 /**
  * That Part's create, confirmed. The reply repeats every field sent, as the fake's
- * `createPart` does (tests/fixtures/inventree-1.5.0-records.ts).
+ * `createPart` does (tests/fixtures/mock-inventree/records.ts).
  */
 export async function createdPartWrite({
   plan,
