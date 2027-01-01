@@ -114,3 +114,5 @@ The other matches run, settle, recover or approve rounds, or are the enum's own 
   - Not blocking, fixed: `needsSomebody` took its type from another function's parameters.
 
 - **2027-01-01, review round 12 (`bd032fc1f`, Codex `gpt-6.3-astra`), none blocking and one not, introduced:** round 11's regression had a later round add the same lot the operator had left out, which the server would report as taken up. The other round now adds another lot, the refused one is excluded in the batch, and the test asserts the exact counts.
+
+- **2027-01-01, review round 13 (`e786d920a`, Codex `gpt-6.3-astra`), none blocking and one not, introduced:** the same test left out `may_prepare_again`, which the server sends beside `needs_nobody` for an excluded lot. Added.

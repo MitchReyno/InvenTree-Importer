@@ -1230,6 +1230,7 @@ describe('Added', () => {
       ...refused,
       supported_effects: refused.supported_effects!.map((effect) => ({
         ...effect,
+        may_prepare_again: true as const,
         needs_nobody: true as const,
       })),
     }
