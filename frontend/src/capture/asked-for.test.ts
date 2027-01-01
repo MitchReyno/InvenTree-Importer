@@ -21,12 +21,12 @@ test('an answer is the same on a newer batch, until its choice or question is an
   expect(askedFor({ ...answer('9', 'opt-1'), basis: 'b'.repeat(64) })).not.toBe(first)
 })
 
-/** An identity answer as each press plans it, with a new ID for a manufacturer InvenTree lacks. */
-function identity(manufacturer: string, revision = '9'): CaptureEditDto {
+/** The first edit of an identity answer, with a new ID for a manufacturer InvenTree lacks. */
+function identity(part?: Parameters<typeof identityBatch>[0], revision = '9'): CaptureEditDto {
   const planned = identityAnswerEdits(
-    identityBatch({ mode: 'create', spec: identitySpec() }),
+    identityBatch(part),
     IDENTITY_IDS.lot,
-    { mpn: 'X1', manufacturer },
+    { mpn: 'X1', manufacturer: 'Kingbright', name: 'LED', categoryId: IDENTITY_IDS.category },
     () => crypto.randomUUID(),
   )
   if ('problem' in planned) {
@@ -39,12 +39,17 @@ function identity(manufacturer: string, revision = '9'): CaptureEditDto {
   }
 }
 
-test('an identity is the same though each press gives its new manufacturer another ID', () => {
-  const first = askedFor(identity('Kingbright'))
-  expect(identity('Kingbright').change).not.toEqual(identity('Kingbright').change)
-  expect(askedFor(identity('Kingbright'))).toBe(first)
-  expect(askedFor(identity('Kingbright', '12'))).toBe(first)
-  expect(askedFor(identity('Everlight'))).not.toBe(first)
+test('an answer sent in parts is the same while all of it is, whatever its first part holds', () => {
+  const first = askedFor(identity(), 'LED')
+  expect(askedFor(identity(undefined, '12'), 'LED')).toBe(first)
+  expect(askedFor(identity(), 'Red LED')).not.toBe(first)
+})
+
+test('an edit that makes a draft is the same though each press gives the draft another ID', () => {
+  const offer = () => identity({ mode: 'create', spec: identitySpec() })
+
+  expect(offer()).not.toEqual(offer())
+  expect(askedFor(offer())).toBe(askedFor(offer()))
 })
 
 test('an edit that answers no question is another one on a newer batch', () => {

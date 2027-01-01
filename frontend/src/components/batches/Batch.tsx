@@ -383,6 +383,7 @@ export function Batch({
     expectedRevision?: string,
     fieldBasis?: CaptureEditDto['field_basis'],
     replan?: Replan,
+    given?: string,
   ): Promise<CaptureSnapshotDto | false> {
     if (!batch) {
       return false
@@ -402,6 +403,7 @@ export function Batch({
           const planned = replan(latest)
           return 'problem' in planned ? planned : { expected_revision: latest.revision, ...planned }
         }),
+      given,
     )
   }
 
@@ -434,6 +436,7 @@ export function Batch({
     first: T,
     send: (request: T, key: string) => Promise<CaptureSnapshotDto>,
     rebase?: (latest: CaptureSnapshotDto) => T | { problem: string },
+    given?: string,
   ): Promise<CaptureSnapshotDto | false> {
     let request = first
     try {
@@ -447,7 +450,7 @@ export function Batch({
     if (editPending.current) {
       return false
     }
-    const asked = askedFor(request)
+    const asked = askedFor(request, given)
     if (
       editIntent.current &&
       (editIntent.current.command !== command || editIntent.current.asked !== asked)
