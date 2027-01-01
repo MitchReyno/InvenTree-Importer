@@ -1,6 +1,6 @@
 # Implementation notes
 
-PR-A ([#1854](https://github.com/MitchReyno/InvenTree-Importer/pull/1854)) removed effects plan `/4` from production, contracts, the frontend and the database, and moved its tests to `/5`. PR-B leaves the mock with one InvenTree behaviour. PR-Z remains.
+PR-A ([#1854](https://github.com/MitchReyno/InvenTree-Importer/pull/1854)) removed effects plan `/4` from production, contracts, the frontend and the database, and moved its tests to `/5`. PR-B ([#1860](https://github.com/MitchReyno/InvenTree-Importer/pull/1860)) left the mock with one InvenTree behaviour. PR-Z syncs the specs and archives the change.
 
 ## Changes to the plan
 
@@ -64,13 +64,21 @@ Searched: `fifth`, `fourth`, `/4`, `inventree-1.5.0'`, `1.5.0-fifth`, `effectsFa
 
 No defect in the mock, and every case removed has cover. All findings were introduced by PR-B and are fixed in it, except where marked.
 
-- The upload cases left two image fields out of every comparison. Only the read needs that, and it now states what the mock answers.
+- The upload cases left two image fields out of every comparison. Only the read needs that, and it now states what the mock answers. Pre-existing: the mock never detects an image, so that answer differs from the recorded one.
 - The PR named the wrong test for one removed case and left one removed assertion out. A test's name still promised that assertion.
 - The README counted two replay files where there are four, and comments cited handlers and faults that are gone.
 - A held create with `?tags=true` had no test. It has one now.
 - Pre-existing, documented in the README: the mock lets a writer who isn't staff create a parameter template.
 
 Impact check before round 2: only tests, comments and prose changed. Searched every function and fault name the change deleted, and every comment that says what the mock is built on.
+
+## PR-B review round 2 (same reviewer, at `90694a4e`)
+
+Clean. Two wording nits are fixed in PR-Z.
+
+## Sync order with `bi-005-purchase-order-support`
+
+Both changes modify five of the same requirements. This one archives first. PR-Z rebases those five in bi-005's deltas on the merged text, keeping what bi-005 adds, so its own sync doesn't bring `/4` back.
 
 ## Open items
 

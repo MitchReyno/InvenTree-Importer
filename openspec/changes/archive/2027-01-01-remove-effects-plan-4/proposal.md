@@ -35,7 +35,7 @@ Non-goals:
 
 - No change to a `/5` plan's or manifest's bytes. Retained approvals seal them.
 - No renumbering of `/5`, its capabilities or its build.
-- No reader for a retained `/4` plan, as [AGENTS.md](../../../AGENTS.md#database-contents) directs until real batches exist.
+- No reader for a retained `/4` plan, as [AGENTS.md](../../../../AGENTS.md#database-contents) directs until real batches exist.
 - The recordings of InvenTree 1.5.0 stay where a `/5` rule or its mock cites them.
 - The mock's duplicate record stores (#1220).
 
