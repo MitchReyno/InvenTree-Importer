@@ -1,14 +1,22 @@
 import { assert, describe, test } from 'vitest'
+import { canonicalRecord } from '@invimport/contracts/json'
+import { sha256 } from '#/digest.ts'
+import { transaction } from '#/db/database.ts'
+import type { ErrorRecord } from '#/events/error-record.ts'
+import { captureLogs } from '#test/support/logs.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
-import { estimate, facts, ledLot, type Batch } from '#test/support/field-figures.ts'
-import { formedBatch, settleMatch } from '#test/support/lot-pipeline.ts'
+import { estimate } from '#test/support/field-figures.ts'
+import { formedBatch, settleMatch, type Batch } from '#test/support/lot-pipeline.ts'
 import { running } from '#test/support/stage-sessions.ts'
 import { result, tools } from '#test/support/stage-outputs.ts'
 import { readAgentSettings, saveAgentSettings } from '#/agents/settings.service.ts'
 import { recordsReader } from './reader.service.ts'
 import { randomUUID } from 'node:crypto'
-import { MPN, matchFixture, operatorLots, existingPart } from '#test/support/match-lots.ts'
+import { matchFixture, operatorLots, existingPart } from '#test/support/match-lots.ts'
+import { MPN } from '#test/support/known-parts.ts'
+import { ledLot, facts } from '#test/support/lead-facts.ts'
+import { recordsWithProcessing } from '#test/support/records-read.ts'
 
 useSystemClock()
 
@@ -31,12 +39,11 @@ describe('records reader', () => {
     const lead = await running(fixture, batch.leadAttempt)
     const led = await ledLot(batch)
     const published = await result(
-      tools(batch).propose(lead, facts(led, estimate(led, '50', 'low'))),
+      tools(batch).propose(lead, facts(led, { quantity: estimate(led, '50', 'low') })),
     )
     assert.strictEqual(published.ok, true, JSON.stringify(published))
-    const reader = recordsReader(fixture.api.pool, fixture.config, fixture.config, false)
     const lotRecord = async () => {
-      const read = await reader.withProcessing(batchId)
+      const read = await recordsWithProcessing(fixture.api.pool, fixture.config, batchId)
       const record = read.records.records.find((item) => item.key === `stock_item:${led.lot.id}`)
       assert.ok(record, 'no stock record for the LED lot')
       return { record, questions: read.fieldQuestions }
@@ -58,6 +65,43 @@ describe('records reader', () => {
       held.questions.filter((question) => question.lot_id === led.lot.id).map((q) => q.field),
       ['quantity'],
     )
+  })
+
+  test('Records opens without what Processing would add when one of its records contradicts another', async (t) => {
+    const batch = await formedBatch(t)
+    const { fixture, batchId } = batch
+    const lead = await running(fixture, batch.leadAttempt)
+    const led = await ledLot(batch)
+    const published = await result(
+      tools(batch).propose(lead, facts(led, { quantity: estimate(led, '50', 'low') })),
+    )
+    assert.strictEqual(published.ok, true, JSON.stringify(published))
+    // Sound bytes that no longer say what the session's own message said.
+    await transaction(fixture.db.pool, async (client) => {
+      await client.query('SET LOCAL session_replication_role = replica')
+      const { rows } = await client.query<{ id: string; value_bytes: Buffer }>(
+        'SELECT id, value_bytes FROM processing_proposal ORDER BY id LIMIT 1',
+      )
+      const proposal = JSON.parse(rows[0]!.value_bytes.toString('utf8')) as object
+      const bytes = Buffer.from(canonicalRecord({ ...proposal, subject_id: randomUUID() }))
+      await client.query(
+        'UPDATE processing_proposal SET value_bytes=$2, value_digest=$3 WHERE id=$1',
+        [rows[0]!.id, bytes, sha256(bytes)],
+      )
+    })
+    const logs = captureLogs(t)
+
+    const read = await recordsReader(
+      fixture.api.pool,
+      fixture.config,
+      fixture.config,
+      false,
+    )(batchId)
+
+    assert.isTrue(read.records.some((record) => record.key === `stock_item:${led.lot.id}`))
+    const [left] = logs.records.filter(({ event }) => event === 'records_part_left_out')
+    assert.deepInclude(left, { batch_id: batchId, part: 'records_processing' })
+    assert.strictEqual((left!.error as ErrorRecord).code, 'retained_proposal_binding_invalid')
   })
 
   describe('a Part choice committed during the read', () => {
@@ -109,6 +153,54 @@ describe('records reader', () => {
       const now = after.records.find((item) => item.key === `part:${part.id}`)!
       assert.deepEqual(now.mapped, { model: 'part', pk: '30' })
       assert.strictEqual(now.match_target?.part_pk, '30')
+    })
+  })
+
+  describe('an estimate the facts no longer support', () => {
+    test('a quantity no longer determined withdraws the estimate in Review', async (t) => {
+      const batch = await formedBatch(t)
+      const session = tools(batch)
+      const lead = await running(batch.fixture, batch.leadAttempt)
+      const led = await ledLot(batch)
+      const why = 'The reel label is torn across the count.'
+      const unknown = await result(
+        session.propose(
+          lead,
+          facts(led, {
+            quantity: {
+              determined: false,
+              why,
+              question: { prompt: 'How many LEDs are on the reel?', free_text: true },
+            },
+          }),
+        ),
+      )
+      assert.strictEqual(unknown.ok, true, JSON.stringify(unknown))
+
+      const { fixture } = batch
+      const records = await recordsReader(
+        fixture.api.pool,
+        {
+          actorId: fixture.config.actorId,
+          targetId: fixture.config.targetId,
+          targetContextId: fixture.config.targetContextId,
+        },
+        fixture.config,
+        false,
+      )(batch.batchId)
+      const stock = records.records.find((record) => record.key === `stock_item:${led.lot.id}`)!
+      const quantity = stock.fields.find((field) => field.name === 'quantity')!
+      assert.deepEqual(quantity.origin, {
+        kind: 'undetermined',
+        step: 'examine',
+        proposal_id: String(unknown.id),
+        why,
+      })
+      // Nothing proposes a quantity for the operator to accept.
+      assert.deepEqual(
+        (stock.proposed_values ?? []).filter((value) => value.field === 'quantity'),
+        [],
+      )
     })
   })
 })

@@ -1,7 +1,8 @@
 import { Type, type Static, type TProperties, type TSchema } from '@sinclair/typebox'
 import { ASKING_FIELDS, AskingFieldName } from './asking-fields.ts'
 import { CursorSequence, Digest, Id, IsoTime, Quantity, Revision } from './scalars.ts'
-import { CategoryCheck } from './category-check.ts'
+import { OUTPUT_PATCH_MAX_OPERATIONS } from './output-patch.ts'
+import { CategoryCheck, TagChecks } from './category-check.ts'
 import { mappedReference } from './effects.ts'
 import { Confidence, ValueSourceReference, valueEvidence } from './value-evidence.ts'
 import { MediaLitViewRecipe, MediaViewGeometry, MediaViewMarks } from './media.ts'
@@ -55,10 +56,13 @@ export const SessionState = Type.Union(
     ] as const
   ).map((state) => Type.Literal(state)),
 )
+/** The most subjects one Start may name. */
+export const MAX_START_SUBJECTS = 20
+
 export const ProcessingStart = object({
   schema_version: Type.Literal('bench-intake-processing/1'),
   expected_capture_revision: Revision,
-  subject_ids: Type.Array(Id, { minItems: 1, maxItems: 20, uniqueItems: true }),
+  subject_ids: Type.Array(Id, { minItems: 1, maxItems: MAX_START_SUBJECTS, uniqueItems: true }),
   stages: Type.Array(ProcessingStage, { minItems: 1, maxItems: 2, uniqueItems: true }),
 })
 export const ProcessingCommandV5 = object({
@@ -319,7 +323,7 @@ export const CatalogueProposal = object({
   category: Type.Union([catalogueChoice('category', catalogueSources), Type.Null()]),
   parameters: Type.Array(catalogueParameterOf(catalogueSources), { maxItems: 32 }),
   /** The nearest existing Part the step chose not to reuse, and why. */
-  // TODO(#1447): no output fills this, `required_missing`, the supplier or the tags.
+  // TODO(#1447): no output fills this, `required_missing` or the supplier.
   not_reused: Type.Optional(
     object({ part: mappedReference('part'), label: catalogueText, reason: text }),
   ),
@@ -666,6 +670,13 @@ export const ResearchIdentityV1 = Type.Object(researchIdentityProperties, {
   },
 })
 
+/** What an identity amendment can add or change. */
+export const AmendedIdentityField = Type.Union(
+  (
+    ['mpn', 'manufacturer', 'aliases', 'cross_references', 'resolution', 'match_notes'] as const
+  ).map((field) => Type.Literal(field)),
+)
+
 const sourcedText = object({
   text: stageText,
   sources: researchValueSources,
@@ -673,6 +684,26 @@ const sourcedText = object({
   alternatives: valueAlternatives(stageText, researchValueSources),
 })
 const catalogueParameter = catalogueParameterOf(researchValueSources)
+
+/** The most tags one Research output suggests. */
+export const SUGGESTED_TAGS_MAX = 8
+
+/**
+ * A tag Research suggests for a new Part. InvenTree's name is at most 100 characters and its tag
+ * filter splits at commas, so a name has none. Its handler refuses one tag in two spellings.
+ */
+const suggestedTag = object({
+  name: Type.String({
+    minLength: 1,
+    maxLength: 100,
+    pattern: '^[^\\s\\p{C}\\p{Z},](?:[^\\p{C}\\p{Zl}\\p{Zp},]*[^\\s\\p{C}\\p{Z},])?$',
+    description: 'The tag, with no comma. Use InvenTree’s own spelling for one it has.',
+  }),
+  sources: researchValueSources,
+  ...valueEvidence,
+  /** Why it is worth a tag, when that isn't plain. */
+  reason: Type.Optional(stageNote),
+})
 
 /**
  * Research's Part values, each with its level and sources: what a new Part needs in full mode, or
@@ -743,6 +774,8 @@ export const ResearchV1 = object({
       { minItems: 1, maxItems: 16 },
     ),
   ),
+  /** Only from a session of a batch with Auto tags on. Nothing applies one but the operator. */
+  tags: Type.Optional(Type.Array(suggestedTag, { minItems: 1, maxItems: SUGGESTED_TAGS_MAX })),
   /** What the target's configuration lacks for this Part, such as a missing category. */
   config_gaps: Type.Optional(
     Type.Array(
@@ -857,6 +890,39 @@ export const ProcessingAnswerSummary = Type.Union([
   }),
 ])
 
+export const QUESTION_CLOSURE_NOTE_MAX_CHARACTERS = 500
+/** Why a session closed its own question: a change answered it, made it invalid or redundant. */
+export const QuestionClosureReason = Type.Union(
+  (['answered_by_change', 'invalid', 'redundant'] as const).map((reason) => Type.Literal(reason)),
+)
+export const QuestionClosureNote = shownText(QUESTION_CLOSURE_NOTE_MAX_CHARACTERS)
+/** How the session that asked a question closed it; the question's state is `superseded`. */
+export const QuestionClosure = object({
+  reason: QuestionClosureReason,
+  note: Type.Union([QuestionClosureNote, Type.Null()]),
+  closed_at: IsoTime,
+})
+/** What a retained question adds for a lot whose identity can change while it is open. */
+export const questionIdentityFields = {
+  /** The lot's identity revision the asking session worked under; absent before it had one. */
+  identity_revision: Type.Optional(Revision),
+  closure: Type.Optional(QuestionClosure),
+}
+/** What a retained output adds when its session kept an earlier one for a new identity. */
+export const keptOutputFields = {
+  /** The earlier output this one was kept from. */
+  kept_from: Type.Optional(Id),
+  /** The lot's identity revision it was kept under. */
+  kept_under: Type.Optional(Revision),
+  /** The output's own members the patch changed, sorted; none when it was kept whole. */
+  patched_fields: Type.Optional(
+    Type.Array(Type.String({ minLength: 1, maxLength: 64 }), {
+      maxItems: OUTPUT_PATCH_MAX_OPERATIONS,
+      uniqueItems: true,
+    }),
+  ),
+}
+
 const questionBase = {
   id: Id,
   job_id: Id,
@@ -876,6 +942,7 @@ const questionBase = {
   replaced_by: Type.Optional(Id),
   /** The lot can't be approved while this question is open. */
   blocks_approval: Type.Optional(Type.Literal(true)),
+  ...questionIdentityFields,
 }
 /**
  * A question's picture as the read shows it. `ready` pictures are served by the figure route;
@@ -1015,6 +1082,9 @@ export const ProcessingJob = object({
       value: StageProposal,
       /** Research's new category only; absent on one published before this was recorded. */
       category_check: Type.Optional(CategoryCheck),
+      /** Research's suggested tags only: one check for each, in their order. */
+      tag_checks: Type.Optional(TagChecks),
+      ...keptOutputFields,
       /**
        * Session proposals only. Stale when a source it relies on changed; provisional while a
        * question about one of its fields is open.
@@ -1230,6 +1300,7 @@ export const processingSchemas = {
   FieldAnswer,
   FieldQuestionChanged,
 }
+export type QuestionClosureDto = Static<typeof QuestionClosure>
 export type ProcessingStartDto = Static<typeof ProcessingStart>
 export type ProcessingCancellationDto = Static<typeof ProcessingCancellation>
 export type ProcessingAnswerDto = Static<typeof ProcessingAnswer>

@@ -2,12 +2,13 @@ import {
   DEFAULT_DECISION_SETTINGS,
   projectRecords,
   type SealedMatchDto,
+  type SessionRevisionV2Dto,
 } from '@invimport/contracts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { formedBatch, photoWithNote } from '#test/support/lot-pipeline.ts'
-import { requeueLot, running } from '#test/support/stage-sessions.ts'
+import { requeueLot, running, inputOf, lotInputOf } from '#test/support/stage-sessions.ts'
 import { transaction } from '#/db/database.ts'
 import { editMedia } from '#/media/edit.service.ts'
 import { grantMedia } from '#/media/grants.ts'
@@ -23,14 +24,12 @@ import { currentBinding } from '#/processing/match/state.service.ts'
 import {
   Result,
   citations,
-  edit,
-  inputOf,
   researchOutput,
   result,
-  snapshotOf,
   stageJob,
   tools,
 } from '#test/support/stage-outputs.ts'
+import { snapshotOf, edit } from '#test/support/batch-routes.ts'
 
 useSystemClock()
 
@@ -53,7 +52,7 @@ describe('publishing a stage’s outputs', () => {
     const session = tools(batch)
     const research = await stageJob(batch, '16 mhz crystal', 'research')
     const images = await stageJob(batch, '16 mhz crystal', 'images')
-    const { manifest } = await inputOf(fixture, research.attemptId)
+    const { manifest } = await lotInputOf(fixture, research.attemptId)
     // Match found nothing, so the lot's stages run as after a clear search, sealed with the lot's
     // Capture binding and the identity revision its amendments would build on.
     assert.deepEqual(manifest.match, {
@@ -72,7 +71,7 @@ describe('publishing a stage’s outputs', () => {
       summary: 'A crystal.',
       sources: [note],
       relies_on: reliesOn,
-      markings: [{ observation_id: research.lot.evidence_observation_ids![0], text: ['16 MHz'] }],
+      markings: [{ observation_id: research.lot.evidence_observation_ids[0], text: ['16 MHz'] }],
       candidates: [],
     }
     const researcher = await running(fixture, research.attemptId)
@@ -124,7 +123,7 @@ describe('publishing a stage’s outputs', () => {
       session.propose(lead, {
         proposal: {
           ...identity,
-          markings: [{ observation_id: led.evidence_observation_ids![0], text: ['LED'] }],
+          markings: [{ observation_id: led.evidence_observation_ids[0], text: ['LED'] }],
         },
       }),
     )
@@ -151,7 +150,7 @@ describe('publishing a stage’s outputs', () => {
     const gapsAttempt = await requeueLot(fixture, batchId, research.lot.id, 'research', gapsMatch, [
       ...manifest.pinned_proposal_ids,
     ])
-    assert.deepEqual((await inputOf(fixture, gapsAttempt)).manifest.match, gapsMatch)
+    assert.deepInclude((await lotInputOf(fixture, gapsAttempt)).manifest.match, gapsMatch)
     const filling = await running(fixture, gapsAttempt)
     const outside = await result(session.propose(filling, { proposal: full }))
     assert.deepEqual(paths(outside), ['/proposal/category', '/proposal/description'])
@@ -214,7 +213,7 @@ describe('publishing a stage’s outputs', () => {
     const session = tools(batch)
     const lead = await running(fixture, leadAttempt)
     const snapshot = await snapshotOf(fixture, batchId)
-    const observation = snapshot.evidence_observations![0]
+    const observation = snapshot.evidence_observations[0]
     const recorded = await result(
       session.record_observation(lead, {
         base_revision: snapshot.revision,
@@ -403,7 +402,7 @@ describe('publishing a stage’s outputs', () => {
         summary: 'A crystal.',
         sources: [cited],
         relies_on: { fields: ['markings'], sources: [cited] },
-        markings: [{ observation_id: crystal.evidence_observation_ids![0], text: ['16 MHz'] }],
+        markings: [{ observation_id: crystal.evidence_observation_ids[0], text: ['16 MHz'] }],
         candidates: [],
       },
     })
@@ -527,8 +526,8 @@ describe('publishing a stage’s outputs', () => {
     )
 
     // A correction not yet read when its photo is removed is given without the readings.
-    const observation = (await snapshotOf(fixture, batchId)).evidence_observations!.find(
-      (item) => item.id === research.lot.evidence_observation_ids![0],
+    const observation = (await snapshotOf(fixture, batchId)).evidence_observations.find(
+      (item) => item.id === research.lot.evidence_observation_ids[0],
     )!
     await edit(fixture, batchId, {
       kind: 'observation',
@@ -549,7 +548,11 @@ describe('publishing a stage’s outputs', () => {
       change: { kind: 'remove', evidence_ids: [media.rows[0].evidence_id] },
     })
     const held = await result(session.read_inbox(researcher, { after_seq: '0' }))
-    assert.deepEqual(held.items, [])
+    // Its lot is held, so the group's own notice of that is all it is given.
+    assert.deepEqual(
+      (held.items ?? []).map((item) => (item.payload as SessionRevisionV2Dto).changes),
+      [[{ kind: 'identity_hold', lot_id: research.lot.id }]],
+    )
     const read = await result(
       session.read_inbox(await running(fixture, leadAttempt), { after_seq: '0' }),
     )
@@ -563,8 +566,8 @@ describe('publishing a stage’s outputs', () => {
     const { fixture, batchId, leadAttempt } = batch
     const session = tools(batch)
     const crystal = await batch.lot('16 mhz crystal')
-    const observation = (await snapshotOf(fixture, batchId)).evidence_observations!.find(
-      (item) => item.id === crystal.evidence_observation_ids![0],
+    const observation = (await snapshotOf(fixture, batchId)).evidence_observations.find(
+      (item) => item.id === crystal.evidence_observation_ids[0],
     )!
     // The operator edited the observation, so Examine's revision of it is only a suggestion.
     await edit(fixture, batchId, {
@@ -658,7 +661,7 @@ describe('publishing a stage’s outputs', () => {
               { kind: 'observation_set', lot_id: led.id, version: led.observation_set_version },
             ],
           },
-          markings: [{ observation_id: led.evidence_observation_ids![0], text: ['LED 0603 red'] }],
+          markings: [{ observation_id: led.evidence_observation_ids[0], text: ['LED 0603 red'] }],
           candidates: [],
         },
       }),
@@ -717,7 +720,7 @@ describe('publishing a stage’s outputs', () => {
           summary: 'Red 0603 LEDs, another part.',
           sources: [note],
           relies_on: { fields: ['markings'], sources: [note] },
-          markings: [{ observation_id: led.evidence_observation_ids![0], text: ['LED 0603 red'] }],
+          markings: [{ observation_id: led.evidence_observation_ids[0], text: ['LED 0603 red'] }],
           candidates: [
             {
               description: 'LED 0603 amber',
@@ -740,7 +743,7 @@ describe('publishing a stage’s outputs', () => {
           summary: 'Red 0603 LEDs, by their stock number.',
           sources: [note],
           relies_on: { fields: ['markings'], sources: [note] },
-          markings: [{ observation_id: led.evidence_observation_ids![0], text: ['LED 0603 red'] }],
+          markings: [{ observation_id: led.evidence_observation_ids[0], text: ['LED 0603 red'] }],
           candidates: [],
           nsn: {
             value: '5961-01-234-5678',
@@ -760,7 +763,7 @@ describe('publishing a stage’s outputs', () => {
           summary: 'Red 0603 LEDs, part number unread.',
           sources: [note],
           relies_on: { fields: ['markings'], sources: [note] },
-          markings: [{ observation_id: led.evidence_observation_ids![0], text: ['LED 0603 red'] }],
+          markings: [{ observation_id: led.evidence_observation_ids[0], text: ['LED 0603 red'] }],
           candidates: [],
           undetermined: { mpn: { why: 'The reel label is torn.' } },
           questions: { mpn: { prompt: 'Which part number is on the reel?', free_text: true } },

@@ -1,7 +1,8 @@
 import {
   CATALOGUE_CREATES,
   OPERATION_KEY_SUFFIX,
-  catalogueCreateKey,
+  draftCreateKey,
+  planDrafts,
   referencePk,
   type CreatedPk,
 } from './catalogue-plan.ts'
@@ -70,20 +71,20 @@ function partRecords(plan: EffectsPlan, { spec }: PartBinding, created: CreatedP
   return references.flatMap(([model, reference]) => {
     const pk =
       'draft_id' in reference
-        ? referencePk(plan.catalogue ?? [], { draftId: reference.draft_id }, created)
+        ? referencePk(planDrafts(plan), { draftId: reference.draft_id }, created)
         : reference.pk
     return pk ? [{ model, pk }] : []
   })
 }
 
 /**
- * The creates of this run's catalogue drafts that an effect needs: those it depends on, and those
+ * The creates of this run's drafts that an effect needs: those it depends on, and those
  * its input names, which a parameter or manufacturer part reaches only through its Part.
  */
 export function neededCatalogueCreates(plan: EffectsPlan, effect: EffectOperation) {
   const keys = [...effect.dependencies, ...Object.values(effect.input)]
-  return (plan.catalogue ?? [])
+  return planDrafts(plan)
     .filter((binding) => !binding.prior)
-    .map((binding) => catalogueCreateKey(binding))
+    .map(draftCreateKey)
     .filter((key) => keys.includes(key))
 }

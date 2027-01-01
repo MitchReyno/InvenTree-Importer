@@ -7,6 +7,7 @@ import { captureEditorDefaults, type CaptureEditorValues } from '#/capture/edito
 import type { Snapshot } from '#/capture/types'
 import { listedOptions, picker, pickOption } from '#/test/picker'
 import { batch, id } from '#/test/records-stage'
+import { DRAFT_SUPPLIER, withNewSupplier } from '#/test/existing-part'
 import { render } from '#/test/render'
 import { PartCreationFields } from './PartCreationFields'
 
@@ -81,6 +82,20 @@ test('a drafted category is chosen by its draft', async () => {
   expect(submit.mock.lastCall![0]).toMatchObject({
     partName: 'NTC 10k',
     categoryId: `draft:${DRAFTED}`,
+  })
+})
+
+test('the batch’s new supplier is offered, and no other company draft', async () => {
+  const { submit } = show(withNewSupplier())
+  await userEvent.click(picker('Existing manufacturer'))
+  expect(listedOptions()).not.toContain('Rockby (new)')
+  await userEvent.keyboard('{Escape}')
+  await pick('Existing supplier', 'Rockby (new)')
+  await userEvent.type(screen.getByRole('textbox', { name: 'New Part name' }), 'NTC 10k')
+  await pick('Existing category', /^Resistors/)
+  await press('Save')
+  expect(submit.mock.lastCall![0]).toMatchObject({
+    supplierId: `draft:${DRAFT_SUPPLIER.draft_id}`,
   })
 })
 

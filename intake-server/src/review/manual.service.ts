@@ -1,13 +1,15 @@
 import type { ManualAttachmentRead } from './part-attachments.service.ts'
 import type { Pool, PoolClient } from 'pg'
 import {
-  partSpecDraftIds,
+  mappedPartSpec,
   validate,
   type ManualPreviewDto,
   type ManualWorkspaceDto,
   type OperatorReviewDto,
 } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
+import { readTransaction } from '#/db/read-transaction.ts'
+import { prepareMediaTransaction } from '#/media/transaction.ts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import { partSpecReferences } from '#/capture/part-spec.ts'
 import { canonical } from '@invimport/contracts/json'
@@ -16,7 +18,7 @@ import type { CaptureRead } from '#/capture/routes.ts'
 import { deploymentBinding, currentReviews, type ManualConfig } from './authority.service.ts'
 import { issue } from './model.ts'
 import { redactRuns } from './run-access.service.ts'
-import { materializeWithMedia } from './media/media-material.service.ts'
+import { batchMaterials } from './media/media-material.service.ts'
 import { manualRunSnapshot, retainedPreparation } from './runs.service.ts'
 import {
   accountsForPlan,
@@ -27,6 +29,7 @@ import {
 import { operatorReview } from '#/operator-review/projection.service.ts'
 import { isEffectsPlan } from '#/execution/effects/effects-plan.ts'
 import type { ExecutablePlan } from '#/execution/media-plan.ts'
+import { readLotBoughtAs } from './purchase-order/lot-bought-as.service.ts'
 import { approvePreparation } from './approve-preparation.service.ts'
 import type { MatchGateDeps } from './match/match-gate.service.ts'
 import { markReviewed } from './mark-reviewed.service.ts'
@@ -59,8 +62,7 @@ async function draftNames(
 ): Promise<TreeNames> {
   const named =
     isEffectsPlan(plan) &&
-    (plan.existingPartChanges?.length ||
-      plan.parts.some(({ spec }) => partSpecDraftIds(spec).length))
+    (plan.existingPartChanges?.length || plan.parts.some(({ spec }) => !mappedPartSpec(spec)))
   if (!named) {
     return {}
   }
@@ -69,7 +71,8 @@ async function draftNames(
     record: (model, pk) =>
       snapshot.observations.findLast((item) => item.model === model && item.pk === pk)?.label,
     draft: (draftId) => {
-      const value = snapshot.catalogue_drafts?.find((item) => item.draft_id === draftId)?.value
+      const drafts = [...snapshot.catalogue_drafts, ...snapshot.reference_drafts]
+      const value = drafts.find((item) => item.draft_id === draftId)?.value
       return value && 'name' in value ? value.name : undefined
     },
   }
@@ -165,6 +168,8 @@ export function manualService(
         return { runs, truncated: rows.length > ACTIVITY_RUNS }
       })
     },
+    boughtAs: (batchId: string, lotId: string) =>
+      readLotBoughtAs(pool, config, match.orders, batchId, lotId),
     /** The stored plan as a tree; it reads the retained preparation and changes nothing. */
     async tree(preparationId: string) {
       return transaction(pool, async (client) => {
@@ -225,137 +230,136 @@ export function manualService(
         return manualRunSnapshot(client, config, runId)
       })
     },
-    async workspace(batchId: string): Promise<ManualWorkspaceDto> {
-      return transaction(pool, async (client) => {
-        await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
-        const capture = await captureInTransaction(client, config, batchId)
-        const binding = await deploymentBinding(client, config)
-        const source = {
-          targetId: config.targetId,
-          sourceId: capture.sourceId,
-          originalSourceKey: capture.originalSourceKey,
-        }
-        const history = await stockSourceHistory(
-          client,
-          source,
-          // A claimed lot that can't be prepared as it is now is still claimed.
-          capture.snapshot.lots.map((value) => value.contribution_key),
-        )
-        const blockingRun = history.runs.find(
-          (value) => value.state === 'queued' || value.state === 'recovery_required',
-        )
-        const blockingRunId = history.activeRunId ?? blockingRun?.runId
-        const lots: ManualWorkspaceDto['lots'] = []
-        for (const lot of capture.snapshot.lots) {
-          const material = await materializeWithMedia(
-            client,
-            config,
-            capture.snapshot,
-            [lot.id],
-            false,
-          )
-          const issues = [...material.issues]
-          if (!binding) {
-            issues.push(
-              issue(
-                'unsupported_capability',
-                'Only a separately configured owned fake can execute stock.',
-                lot.id,
-              ),
-            )
-          }
-          if (blockingRunId) {
-            issues.push(
-              issue(
-                'source_history_unsettled',
-                'Inspect the earlier original run before approving more stock.',
-                lot.id,
-                blockingRunId,
-              ),
-            )
-          }
-          const live = history.lots.get(lot.contribution_key)?.live
-          if (live) {
-            issues.push(
-              issue(
-                'original_contribution_already_approved',
-                'This contribution already has an approval; inspect its original run.',
-                lot.id,
-                live.runId,
-              ),
-            )
-          }
-          const reviews = await currentReviews(client, batchId, material)
-          lots.push({
-            lot_id: lot.id,
-            reviewed: reviews.length === material.subjects.length && !material.issues.length,
-            // An earlier run is named only when the operator may read it; the issue still blocks.
-            issues: await redactRuns(client, config, issues),
-          })
-        }
-        const runsResult = await selectBatchRuns(client, batchId)
-        const runs: ManualWorkspaceDto['runs'] = []
-        for (const row of runsResult) {
-          runs.push(await manualRunSnapshot(client, config, row.id))
-        }
-        const preparationsResult = await selectUnapprovedPreparationIds(
-          client,
-          config,
-          batchId,
-          LISTED_PREPARATIONS + 1,
-        )
-        const preparations: ManualPreviewDto[] = []
-        let listedBytes = 0
-        let truncated = preparationsResult.length > LISTED_PREPARATIONS
-        for (const row of preparationsResult.slice(0, LISTED_PREPARATIONS)) {
-          const retained = await retainedPreparation(client, config, row.id)
-          const material = await materializeWithMedia(
-            client,
-            config,
-            capture.snapshot,
-            retained.preview.selected_lot_ids,
-            false,
-          )
-          const reviews = await currentReviews(client, batchId, material)
-          const previouslyApproved = material.effects.some((value) =>
-            Boolean(history.lots.get(value.contribution_key)?.live),
-          )
-          if (
-            binding &&
-            !blockingRunId &&
-            !previouslyApproved &&
-            !material.issues.length &&
-            !warningIssues(material).length &&
-            binding.targetRevision === retained.preview.target_revision &&
-            material.bytes.equals(retained.row.dependency_bytes) &&
-            canonical(reviews) === retained.row.review_bytes.toString('utf8')
-          ) {
-            listedBytes += Buffer.byteLength(canonical(retained.preview))
-            if (listedBytes > LISTED_PREPARATION_BYTES) {
-              truncated = true
-              break
-            }
-            preparations.push(retained.preview)
-          }
-        }
-        const result: ManualWorkspaceDto = {
-          batch_id: batchId,
-          revision: capture.snapshot.revision,
-          supported: Boolean(binding),
-          capability: binding?.capability ?? null,
-          lots,
-          runs,
-          preparations,
-          preparations_truncated: truncated,
-          cursor: capture.snapshot.cursor,
-        }
-        // Runs are never left out or refused for size: a batch holds at most 100 subjects, and a
-        // lot is approved again only after a round that never made it.
-        validate('ManualWorkspace', result)
-        return result
+    workspace(batchId: string): Promise<ManualWorkspaceDto> {
+      return readTransaction(pool, async (client) => {
+        // Set before the first read: setting it later forgets what was read.
+        await prepareMediaTransaction(client)
+        return manualWorkspace(client, config, batchId)
       })
     },
   }
+}
+
+/** A batch's Changes, in the caller's read-only, repeatable-read transaction. */
+export async function manualWorkspace(
+  client: PoolClient,
+  config: ManualConfig,
+  batchId: string,
+): Promise<ManualWorkspaceDto> {
+  const capture = await captureInTransaction(client, config, batchId)
+  const binding = await deploymentBinding(client, config)
+  const source = {
+    targetId: config.targetId,
+    sourceId: capture.sourceId,
+    originalSourceKey: capture.originalSourceKey,
+  }
+  const history = await stockSourceHistory(
+    client,
+    source,
+    // A claimed lot that can't be prepared as it is now is still claimed.
+    capture.snapshot.lots.map((value) => value.contribution_key),
+  )
+  const blockingRun = history.runs.find(
+    (value) => value.state === 'queued' || value.state === 'recovery_required',
+  )
+  const blockingRunId = history.activeRunId ?? blockingRun?.runId
+  const materialOf = batchMaterials(client, config, capture.snapshot)
+  const lots: ManualWorkspaceDto['lots'] = []
+  for (const lot of capture.snapshot.lots) {
+    const material = await materialOf([lot.id])
+    const issues = [...material.issues]
+    if (!binding) {
+      issues.push(
+        issue(
+          'unsupported_capability',
+          'Only a separately configured owned fake can execute stock.',
+          lot.id,
+        ),
+      )
+    }
+    if (blockingRunId) {
+      issues.push(
+        issue(
+          'source_history_unsettled',
+          'Inspect the earlier original run before approving more stock.',
+          lot.id,
+          blockingRunId,
+        ),
+      )
+    }
+    const live = history.lots.get(lot.contribution_key)?.live
+    if (live) {
+      issues.push(
+        issue(
+          'original_contribution_already_approved',
+          'This contribution already has an approval; inspect its original run.',
+          lot.id,
+          live.runId,
+        ),
+      )
+    }
+    const reviews = await currentReviews(client, batchId, material)
+    lots.push({
+      lot_id: lot.id,
+      reviewed: reviews.length === material.subjects.length && !material.issues.length,
+      // An earlier run is named only when the operator may read it; the issue still blocks.
+      issues: await redactRuns(client, config, issues),
+    })
+  }
+  const runsResult = await selectBatchRuns(client, batchId)
+  const runs: ManualWorkspaceDto['runs'] = []
+  for (const row of runsResult) {
+    runs.push(await manualRunSnapshot(client, config, row.id))
+  }
+  const preparationsResult = await selectUnapprovedPreparationIds(
+    client,
+    config,
+    batchId,
+    LISTED_PREPARATIONS + 1,
+  )
+  const preparations: ManualPreviewDto[] = []
+  let listedBytes = 0
+  let truncated = preparationsResult.length > LISTED_PREPARATIONS
+  for (const row of preparationsResult.slice(0, LISTED_PREPARATIONS)) {
+    const retained = await retainedPreparation(client, config, row.id)
+    const material = await materialOf(retained.preview.selected_lot_ids)
+    const reviews = await currentReviews(client, batchId, material)
+    const previouslyApproved = material.effects.some((value) =>
+      Boolean(history.lots.get(value.contribution_key)?.live),
+    )
+    if (
+      binding &&
+      !blockingRunId &&
+      !previouslyApproved &&
+      !material.issues.length &&
+      !warningIssues(material).length &&
+      binding.targetRevision === retained.preview.target_revision &&
+      material.bytes.equals(retained.row.dependency_bytes) &&
+      canonical(reviews) === retained.row.review_bytes.toString('utf8')
+    ) {
+      listedBytes += Buffer.byteLength(canonical(retained.preview))
+      if (listedBytes > LISTED_PREPARATION_BYTES) {
+        truncated = true
+        break
+      }
+      preparations.push(retained.preview)
+    }
+  }
+  const result: ManualWorkspaceDto = {
+    batch_id: batchId,
+    revision: capture.snapshot.revision,
+    supported: Boolean(binding),
+    capability: binding?.capability ?? null,
+    lots,
+    runs,
+    preparations,
+    preparations_truncated: truncated,
+    cursor: capture.snapshot.cursor,
+  }
+  // Runs are never left out or refused for size: a batch holds at most 100 subjects, and a
+  // lot is approved again only after a round that never made it.
+  validate('ManualWorkspace', result)
+  return result
 }
 
 /** Latest original round for an already scoped batch; retained outcome, never replay authority. */

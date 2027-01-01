@@ -10,6 +10,7 @@ import {
   fieldQuestionHooks,
   fieldQuestionsRead,
   identityHoldsStages,
+  batchAgentState,
   lotAgentOutcomes,
   lotFieldState,
   proposalFigureStates,
@@ -80,7 +81,7 @@ describe('field questions service reads', () => {
     assert.instanceOf(refused, FieldQuestionChangedError)
     assert.deepEqual((refused as FieldQuestionChangedError).questions, [])
 
-    const basis = { lot_id: TEST_IDS.lot, basis: 'a'.repeat(64) }
+    const basis = { lot_id: TEST_IDS.lot, basis: 'a'.repeat(64), manufacturer_name: null }
     const edit = await refusal(hooks.checkFieldBasis(reader.client, counted(), basis))
     assert.instanceOf(edit, FieldQuestionChangedError)
   })
@@ -104,16 +105,11 @@ describe('field questions service reads', () => {
 
   test('review reads each selected lot’s outcomes, and a Part takes nothing when no agent gave a value', async () => {
     const { client: reader, queries } = await client()
-    const { outcomes, parts } = await lotAgentOutcomes(
-      reader,
-      FAKE_BINDING,
-      counted(),
-      [TEST_IDS.lot],
-      {
-        lock: true,
-        ...NO_FILLS,
-      },
-    )
+    const state = await batchAgentState(reader, FAKE_BINDING, counted(), {
+      lock: true,
+      ...NO_FILLS,
+    })
+    const { outcomes, parts } = lotAgentOutcomes(state, counted(), [TEST_IDS.lot])
     assert.deepEqual([...outcomes.keys()], [TEST_IDS.lot])
     assert.isEmpty(parts)
     // A plan's read holds the settings, so a save waits for it.
@@ -130,11 +126,11 @@ describe('field questions service reads', () => {
       { match: 'SELECT i.manifest_bytes', reply: () => [] },
     ])
 
-    const read = await lotAgentOutcomes(reader.client, FAKE_BINDING, counted(), lots, options)
+    const state = await batchAgentState(reader.client, FAKE_BINDING, counted(), options)
 
-    assert.isEmpty(read.outcomes)
+    assert.isEmpty(lotAgentOutcomes(state, counted(), lots).outcomes)
     assert.isFalse(readsSettings(reader.queries))
-    assert.deepEqual(Object.fromEntries(read.blocks), {
+    assert.deepEqual(Object.fromEntries(state.blocks), {
       [TEST_IDS.lot]: { question: false, problem: true },
     })
   })

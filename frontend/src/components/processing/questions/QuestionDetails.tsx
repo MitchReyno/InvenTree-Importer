@@ -1,5 +1,6 @@
 import type { SessionHistoryDetailsDto } from '@invimport/contracts'
 import { DetailLabel, Muted } from '#/components/processing/history-styles'
+import { closureWords } from '#/processing/question-closure'
 
 type Details = Extract<SessionHistoryDetailsDto, { kind: 'question' }>
 
@@ -11,6 +12,7 @@ export function QuestionDetails({ details }: { details: Details }) {
   return (
     <>
       <DetailLabel>{STATE[details.state]}</DetailLabel>
+      {details.closure && <p>{closureWords(details.closure)}</p>}
       <ol>
         {steps.map((step) => (
           <li key={step.id}>

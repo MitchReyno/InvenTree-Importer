@@ -55,7 +55,10 @@ describe('stock-details.service', () => {
         ],
       } as unknown as ReturnType<typeof stockDetailsFrom>,
     )
-    assert.isUndefined(stockDetailsFrom(rows(['lot-1', 'quantity', set('5')])))
+    assert.deepEqual(stockDetailsFrom(rows(['lot-1', 'quantity', set('5')])), {
+      defaults: {},
+      lots: [],
+    })
   })
 
   test('a lot edit writes only the fields it changes, as the operator, at the new version', async () => {
@@ -96,11 +99,8 @@ describe('stock-details.service', () => {
     ).rejects.toMatchObject({ code: 'stock_base_missing', statusCode: 422 })
   })
 
-  test('a complete defaults edit unsets what it omits; a partial one leaves it', async () => {
-    const stored: Row[] = [
-      [null, 'stock_batch', set('B')],
-      [null, 'stock_currency', set('AUD')],
-    ]
+  test('a defaults edit unsets what it omits', async () => {
+    const stored = selections([null, 'stock_batch', set('B')], [null, 'stock_currency', set('AUD')])
     const edit = {
       base: {
         batch: set('B'),
@@ -110,13 +110,9 @@ describe('stock-details.service', () => {
       },
       currency: set('NZD'),
     } as unknown as CaptureStockDefaultsEditDto
-    const partial = selections(...stored)
-    const complete = selections(...stored)
-    await applyStockDefaults(partial.client, owner, edit, '7', { complete: false })
-    await applyStockDefaults(complete.client, owner, edit, '7', { complete: true })
+    await applyStockDefaults(stored.client, owner, edit, '7')
 
-    assert.deepEqual(partial.writes(), [[null, 'stock_currency', set('NZD')]])
-    assert.deepEqual(complete.writes(), [
+    assert.deepEqual(stored.writes(), [
       [null, 'stock_batch', { mode: 'unset' }],
       [null, 'stock_currency', set('NZD')],
     ])
@@ -148,7 +144,7 @@ describe('stock-details.service', () => {
       ['new', 'stock_tags', { mode: 'unknown' }],
       ['new', 'stock_notes', { mode: 'unknown' }],
     ])
-    assert.deepEqual(carriedStock(undefined, ['a']), {})
+    assert.deepEqual(carriedStock({ defaults: {}, lots: [] }, ['a']), {})
   })
 
   test('a priced active lot needs a currency of its own or by default', async () => {

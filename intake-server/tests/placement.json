@@ -141,18 +141,6 @@
     "why": "every case spawns scripts/dev-services.cjs with a stub Docker and asserts its exit status, Docker calls and state files; DOCKER_NOT_RUNNING_STATUS is only a constant it compares with"
   },
   {
-    "file": "tests/execution/effects-cutover-scheduler.functional.test.ts",
-    "reason": "cross-area",
-    "areas": ["execution", "review"],
-    "why": "both cases start the web and runner processes, settle a fenced run through the scheduler, switch the deployment and assert a verify-only runner checks it while ExternalGate and WriterConnection hold the /3 writer"
-  },
-  {
-    "file": "tests/execution/effects-cutover.functional.test.ts",
-    "reason": "cross-area",
-    "areas": ["execution", "review"],
-    "why": "cases hold an earlier apply child's create open while a cutover fence, switch and claim bind run against it"
-  },
-  {
     "file": "tests/media/batch-settings-journey.functional.test.ts",
     "reason": "cross-area",
     "areas": ["capture", "media", "review"],

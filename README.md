@@ -81,7 +81,7 @@ By default, scripted agents show source-bound proposals and make no model calls,
 
 To ask who is using the app, [set up signing in with InvenTree](docs/sign-in.md). To add approved records to a real InvenTree, [set up a live app](docs/live-app.md).
 
-`pnpm dev --tailscale` also serves the app over HTTPS on this machine's tailnet. `pnpm inventree:dev up` starts a seeded local InvenTree at <http://127.0.0.1:4320>; set `INTAKE_USE_LOCAL_INVENTREE=true` in `.env` before `pnpm dev` to read from it.
+`pnpm dev --tailscale` also serves the app over HTTPS on this machine's tailnet. `pnpm dev:inventree up` starts a seeded local InvenTree at <http://127.0.0.1:4320>; set `INTAKE_USE_LOCAL_INVENTREE=true` in `.env` before `pnpm dev` to read from it.
 Both are covered in [local app development](docs/development.md).
 
 ### VM agent runner
@@ -135,7 +135,7 @@ Follow [editor setup and CI selection](docs/workspace-checks.md) when configurin
 
 ## Initiative and contributions
 
-`main` is the integration trunk. Target feature branches there. Work is planned as [OpenSpec changes](docs/openspec.md). Commit a change, push it and open a draft pull request before the first review round, and mark it ready only after a round finds nothing new. Each PR needs a fresh independent review of its exact head and passing selected checks before it merges.
+`main` is the integration trunk. Target feature branches there. Work is planned as [OpenSpec changes](docs/openspec.md). Commit a change, push it and open a draft pull request before the first review round, and mark it ready only after a round finds nothing new. Each PR needs a fresh independent review of its exact head and passing selected checks, [except the advisory ones](docs/workspace-checks.md#before-merging), before it merges.
 
 Read the shared and owning app code guidelines before writing, changing or reviewing code, as [AGENTS.md](AGENTS.md#read-the-code-guidelines-first) requires, and the owning architecture before changes.
 

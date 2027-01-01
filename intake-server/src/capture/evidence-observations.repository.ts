@@ -214,8 +214,9 @@ export function selectBatchObservation(client: PoolClient, observationId: string
 
 /** A cited observation that is missing, not active, or at another revision, if any. */
 export function selectChangedObservation(client: PoolClient, ids: string[], revisions: string[]) {
-  return client.query(
-    `SELECT 1 FROM unnest($1::uuid[], $2::bigint[]) AS cited(id, revision)
+  return client.query<{ now: string | null }>(
+    `SELECT CASE WHEN o.status='active' THEN o.revision::text END AS now
+     FROM unnest($1::uuid[], $2::bigint[]) AS cited(id, revision)
      LEFT JOIN public.capture_evidence_observation o ON o.id=cited.id
      WHERE o.id IS NULL OR o.status <> 'active' OR o.revision <> cited.revision LIMIT 1`,
     [ids, revisions],

@@ -4,7 +4,8 @@ import type { ManualRunDto } from '@invimport/contracts'
 import { PART_144 } from '#test/support/existing-part-batch.ts'
 import { releasedBatch } from '#test/support/released-batch.ts'
 import { REFUSED_PRICE, TAKEN_PRICE } from '#test/support/rounds.ts'
-import { snapshot } from '#test/support/stage-preparation.ts'
+
+import { snapshotOf } from '#test/support/batch-routes.ts'
 
 useSystemClock()
 
@@ -74,7 +75,7 @@ describe('preparing again what a settled round never made', () => {
     await round()
     await price(TAKEN_PRICE)
     const one = await prepared()
-    const { revision } = await snapshot(fixture, batchId)
+    const { revision } = await snapshotOf(fixture, batchId)
     const again = await fixture.http(`/batches/${batchId}/preparations`, {
       expected_batch_revision: revision,
       selected_lot_ids: [a],

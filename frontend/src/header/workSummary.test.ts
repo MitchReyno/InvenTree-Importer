@@ -412,6 +412,16 @@ describe('workSummary inside a batch', () => {
       expect(summary).toMatchObject({ headline: 'Research working', state: 'working' })
     })
 
+    it('keeps the batch’s own count of what failed when the work list is cut', () => {
+      const summary = workSummary({
+        ...inBatch,
+        data: read({ work_truncated: true }),
+        counts: counted(match({}), { research: { ...step, jobs: 1, failed: 1 } }),
+      })
+
+      expect(summary.headline).toBe('Research failed · 1')
+    })
+
     it('says status incomplete, not idle, when the work list is cut', () => {
       const summary = workSummary({
         ...inBatch,

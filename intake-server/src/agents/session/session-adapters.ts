@@ -53,7 +53,11 @@ export interface SessionTurn {
   toolUrl: string
   capability: string
   tools: readonly string[]
-  /** Pending operator items to put into the running turn, as text. */
+  /**
+   * Pending operator items to put into the running turn, as text. A read that failed briefly
+   * answers `undefined`, as an empty inbox does. A rejection is a
+   * delivery failure, which ends the turn unless its result was already decided.
+   */
   nextDelivery: () => Promise<{ text: string; seq: bigint } | undefined>
   /** Called for each item the CLI accepted into the running turn. */
   onDelivered: (seq: bigint) => void

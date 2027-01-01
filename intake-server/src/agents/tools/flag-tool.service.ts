@@ -17,6 +17,7 @@ import {
 } from '#/processing/flags/lot-flags.service.ts'
 import type { SessionPrincipal } from './capability.service.ts'
 import { flagCall, refuseFlag, type FlagCall } from './flag-call.ts'
+import { refuseChangedIdentity } from './lot-identity.service.ts'
 import { refuse } from './refusal.ts'
 import { ok, validated, withSession } from './session-envelope.service.ts'
 import { requireRoom } from './session-messages.service.ts'
@@ -47,7 +48,7 @@ function requireOwnOpen(flag: StoredFlag | undefined, jobId: string): StoredFlag
 /** The lead may flag any live lot of its batch; a lot session only its own. */
 function requireFlagLot(
   principal: Pick<SessionPrincipal, 'subjectId'>,
-  lots: readonly { id: string; retired?: boolean }[],
+  lots: readonly { id: string; retired: boolean }[],
   lotId: string,
 ) {
   const live = lots.some((lot) => lot.id === lotId && !lot.retired)
@@ -64,6 +65,7 @@ async function raise(
   { kind, lotId, fields, text }: Raise,
 ) {
   requireFlagLot(principal, capture.snapshot.lots, lotId)
+  await refuseChangedIdentity(client, principal, 'flagging it')
   const content = { batchId: principal.batchId, lotId, jobId: principal.jobId, kind, fields, text }
   const existing = await sameFlag(client, content)
   if (existing) {

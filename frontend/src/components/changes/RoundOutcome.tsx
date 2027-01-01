@@ -1,14 +1,5 @@
 import styled from 'styled-components'
-import {
-  Banner,
-  Heading,
-  Link,
-  Panel,
-  Paragraph,
-  Small,
-  Button,
-  DebugDetails,
-} from '#/components/ui'
+import { Banner, Heading, Panel, Paragraph, Small, DebugDetails, TargetLink } from '#/components/ui'
 import { Field } from '#/forms'
 import { neverStarted, onlyKept, recoverable } from '@invimport/contracts'
 import type {
@@ -30,16 +21,20 @@ import { changedPart, isMakerFile, isPartChange, neededPart } from '#/changes/ex
 import { heldRecords, waitingText } from '#/changes/catalogue-holds'
 import { lostRecord, stockSought } from '#/changes/lost-records'
 import { placeHref } from '#/changes/fix-place'
+import { readLatest } from '#/changes/orders'
+import { receiptUnknown } from '#/changes/receipts'
 import { PROMISES } from '#/changes/promises'
 import { waitingFor, waitReason } from '#/changes/runner-waits'
 import { placeOf, refusedFields, whyNotMade } from '#/changes/round-words'
-import { lotsOf, openLots, wayOnNow, type WayOn } from '#/changes/way-on'
+import { isOrderStep, lotsOf, openLots, wayOnNow, type WayOn } from '#/changes/way-on'
 import { approvalDestination, type ApprovalTarget } from '#/header/approval-target'
 import { batchHref } from '#/navigation/batch-route'
 import type { RunAction, RunRecoverySelection } from '#/manual/types'
 import { color, space } from '#/theme/generated/tokens'
+import { CommandButton } from './CommandButton'
 import { AttachmentOutcome } from './AttachmentOutcome'
 import { EffectOutcome } from './EffectOutcome'
+import { RoundOrder } from './RoundOrder'
 import { FixLink } from './FixLink'
 import { PartAttachments } from './PartAttachments'
 import { ProvenanceFiles } from './ProvenanceFiles'
@@ -102,6 +97,10 @@ function lostCreate(run: ManualRunDto, operation: StockLine, writesTo: ApprovalT
 
 /** What a stock line whose create may have landed says. */
 function uncertainStock(run: ManualRunDto, operation: StockLine, writesTo?: ApprovalTarget) {
+  const effect = effectOf(run, operation.operation_key)
+  if (run.dispatch_state !== 'running' && effect && receiptUnknown(effect)) {
+    return `It isn’t known yet whether InvenTree received ${operation.lot_label}.`
+  }
   if (checksByImportReference(run)) {
     return `${operation.lot_label}’s result isn’t known yet; it is checked by its import reference. This round never creates it again.`
   }
@@ -194,10 +193,17 @@ const partsRuledOut = (run: ManualRunDto) =>
 
 /** Why a stock line will never be added. A result doesn't say which Part its line is of. */
 function stockRuledOut(run: ManualRunDto) {
-  const needed = partsRuledOut(run).length
-    ? 'its Part, a location it needs, or a record its Part needs,'
-    : 'its Part, or a location it needs,'
-  return `Not added: ${needed} was deleted in InvenTree.`
+  // A round that only links stock to an earlier round's order has no step of its own for it.
+  const ordered = run.round_order || run.supported_effects?.some(isOrderStep)
+  const number = run.round_order?.number
+  const needed = [
+    'its Part',
+    'a location it needs',
+    ...(partsRuledOut(run).length ? ['a record its Part needs'] : []),
+    ...(ordered ? [`its purchase order${number ? `, ${number}` : ''}`] : []),
+  ]
+  const last = needed.pop()
+  return `Not added: ${needed.join(', ')}, or ${last}, was deleted in InvenTree.`
 }
 
 /** Why a create that made nothing, or whose record was kept as it is, is over; null for another. */
@@ -272,18 +278,6 @@ export function roundSummary(run: ManualRunDto) {
     return `${added} stock ${added === 1 ? 'item' : 'items'} added`
   }
   return roundStatus(run).toLowerCase()
-}
-
-function TargetLink({
-  base,
-  path,
-  children,
-}: {
-  base: string | null
-  path: string
-  children: string
-}) {
-  return base ? <Link href={`${base}${path}`}>{children}</Link> : <>{children}</>
 }
 
 function partStatus(
@@ -452,9 +446,9 @@ export function RoundOutcome({
       {unstarted && (
         <>
           <Paragraph>Approved. Nothing has been sent to InvenTree yet.</Paragraph>
-          <Button disabled={busy} onClick={() => command(run, 'start')}>
+          <CommandButton disabled={busy} onClick={() => command(run, 'start')}>
             Queue supervised apply
-          </Button>
+          </CommandButton>
         </>
       )}
       {run.dispatch_state === 'queued' && (run.state === 'queued' || activeRequest(run)) && (
@@ -470,6 +464,13 @@ export function RoundOutcome({
             capability: run.capability,
           })}
         </Banner>
+      )}
+      {run.round_order && (
+        <RoundOrder
+          order={run.round_order}
+          final={over && readLatest(run.round_order, runs)}
+          targetUrl={targetUrl}
+        />
       )}
       {run.part_outputs?.map((output) => (
         <Row key={output.operation_key}>
@@ -549,14 +550,14 @@ export function RoundOutcome({
             </Small>
           )}
           {operation.recovery_allowed && (
-            <Button
+            <CommandButton
               disabled={busy}
               onClick={() =>
                 command(run, 'recover', { kind: 'stock', keys: [operation.operation_key] })
               }
             >
               Resume original operation: {operation.lot_label}
-            </Button>
+            </CommandButton>
           )}
         </Row>
       ))}
@@ -585,12 +586,12 @@ export function RoundOutcome({
       {cancellable && (
         <Field>
           <Small>Cancelling stops further requests; it cannot undo one already sent.</Small>
-          <Button
+          <CommandButton
             disabled={busy || run.state === 'stopping'}
             onClick={() => command(run, 'cancel')}
           >
             Request cancellation
-          </Button>
+          </CommandButton>
         </Field>
       )}
       {run.cancellation_requested && <Small>Cancellation was requested.</Small>}

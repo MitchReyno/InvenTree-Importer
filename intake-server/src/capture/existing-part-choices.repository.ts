@@ -28,6 +28,8 @@ export function insertCompanyPartConfirmation(
     role: 'manufacturer' | 'supplier'
     observationId: string | null
     draftId: string | null
+    /** The reference draft of a new supplier; a manufacturer's is a catalogue draft. */
+    supplierDraftId: string | null
     number: string | null
     revision: string
     actorId: string
@@ -35,8 +37,8 @@ export function insertCompanyPartConfirmation(
 ) {
   return client.query(
     `INSERT INTO public.capture_company_part_confirmation
-       (id,batch_id,lot_id,part_pk,role,observation_id,draft_id,number,revision,actor_id)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+       (id,batch_id,lot_id,part_pk,role,observation_id,draft_id,supplier_draft_id,number,revision,actor_id)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
     [
       randomUUID(),
       choice.batchId,
@@ -45,6 +47,7 @@ export function insertCompanyPartConfirmation(
       choice.role,
       choice.observationId,
       choice.draftId,
+      choice.supplierDraftId,
       choice.number,
       choice.revision,
       choice.actorId,
@@ -66,11 +69,12 @@ export function selectLatestCompanyPartConfirmations(
     target_context_id: string | null
     company_pk: string | null
     draft_id: string | null
+    supplier_draft_id: string | null
     number: string | null
   }>(
     `SELECT DISTINCT ON (c.lot_id, c.part_pk, c.role)
        c.lot_id, c.part_pk::text, c.role, c.observation_id, o.target_context_id,
-       o.pk AS company_pk, c.draft_id, c.number
+       o.pk AS company_pk, c.draft_id, c.supplier_draft_id, c.number
      FROM public.capture_company_part_confirmation c
      LEFT JOIN public.capture_observation o ON o.batch_id = c.batch_id AND o.id = c.observation_id
      WHERE c.batch_id = $1 AND c.lot_id = ANY($2::uuid[])

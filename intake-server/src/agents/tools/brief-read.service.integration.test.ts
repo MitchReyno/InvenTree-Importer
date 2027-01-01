@@ -4,11 +4,12 @@ import { randomUUID } from 'node:crypto'
 import { assert, describe, test } from 'vitest'
 import { sha256Hex } from '@invimport/test-kit'
 import { formedBatch, photoWithNote } from '#test/support/lot-pipeline.ts'
-import { running } from '#test/support/stage-sessions.ts'
-import { edit, inputOf, result, snapshotOf, tools } from '#test/support/stage-outputs.ts'
+import { running, inputOf } from '#test/support/stage-sessions.ts'
+import { result, tools } from '#test/support/stage-outputs.ts'
 import { MEDIA_INPUT_MAX_VERSIONS } from '@invimport/contracts/media'
 import { editMedia } from '#/media/edit.service.ts'
 import { grantMedia } from '#/media/grants.ts'
+import { snapshotOf, edit } from '#test/support/batch-routes.ts'
 
 useSystemClock()
 
@@ -40,7 +41,7 @@ async function batchWithBag(t: Parameters<typeof formedBatch>[0], bagNote: strin
   const [tray, bag] = photos.rows
   const snapshot = await snapshotOf(fixture, batchId)
   const led = snapshot.lots.find((lot) => lot.label === LED)!
-  const onTray = snapshot.evidence_observations!.find(
+  const onTray = snapshot.evidence_observations.find(
     (item) => item.evidence_version_id === tray.version && item.lot_id === led.id,
   )!
   const note = { kind: 'note', note_id: tray.note, text_sha256: sha256Hex(tray.text) }

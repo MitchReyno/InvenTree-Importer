@@ -13,11 +13,9 @@ import type {
 import { formedBatch, type Fixture } from './lot-pipeline.ts'
 import { stageJobs, groupBatch } from './lot-jobs.ts'
 
-import { call, withClients, type StageToolResult } from './stage-sessions.ts'
+import { call, withClients } from './stage-sessions.ts'
 import { fakeImageOperations } from './fake-image-operations.ts'
 import { transaction } from '#/db/database.ts'
-import { sessionTools } from '#/agents/tools/handlers.service.ts'
-import type { SessionToolOutput } from '#/agents/tools/session-tool-context.ts'
 
 import { settlePendingSearches } from '#/processing/match/settle.service.ts'
 
@@ -30,26 +28,6 @@ import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { syntheticTurn } from '#/agents/session/synthetic-turn.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { replaceSession } from '#/processing/sessions/session-replacement.service.ts'
-
-export type Batch = Awaited<ReturnType<typeof formedBatch>>
-
-export type Result = Omit<StageToolResult, 'images'>
-
-export function tools(batch: Batch) {
-  return sessionTools({
-    pool: batch.fixture.runner.pool,
-    writerPool: batch.fixture.writer.pool,
-    config: batch.fixture.config,
-    store: batch.store,
-    statusIntervalMs: 0,
-    imageBudget: new Map(),
-    figurePreviewWaitMs: 0,
-  })
-}
-
-export async function result(output: Promise<SessionToolOutput>) {
-  return (await output).result as Result
-}
 
 export async function groupItems(fixture: Fixture, lineageId: string) {
   const rows = await fixture.db.pool.query<{ payload: SessionRevisionV2Dto }>(

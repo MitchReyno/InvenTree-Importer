@@ -95,6 +95,7 @@ describe('history entries', () => {
       { match: 'FROM public.media_version v JOIN public.media_evidence e', reply: () => [] },
       { match: /from "media_evidence_removal"/i, reply: () => [] },
       { match: 'FROM public.processing_question q', reply: () => questions },
+      { match: 'FROM public.processing_question_closure', reply: () => [] },
     ])
   }
 

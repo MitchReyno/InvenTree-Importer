@@ -1,4 +1,4 @@
-import { assert, describe, test } from 'vitest'
+import { assert, describe, expect, test } from 'vitest'
 import { recordsReader } from '#/records/reader.service.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { fakeManualBatch, LOTS } from '#test/support/fake-manual-batch.ts'
@@ -41,4 +41,28 @@ describe('reader.service', () => {
 
     assert.deepEqual([changes.runs, review.to_check], [1, 0])
   })
+
+  for (const [projection, match] of [
+    ['Review', /from "manual_review"/],
+    ['Changes', /from "manual_preparation"/],
+    ['Records', /has_table_privilege\('executor_run'/],
+  ] as const) {
+    test(`a database error in ${projection} fails the read`, async () => {
+      const { config, pool } = fakeManualBatch({
+        routes: [
+          {
+            match,
+            reply: () => {
+              throw new Error('connection_lost')
+            },
+          },
+        ],
+      })
+      const records = recordsReader(pool, config, undefined, false)
+
+      await expect(attentionReader(pool, config, records.withProcessing)(BATCH)).rejects.toThrow(
+        'connection_lost',
+      )
+    })
+  }
 })

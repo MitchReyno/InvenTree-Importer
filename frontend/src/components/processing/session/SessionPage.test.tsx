@@ -6,7 +6,7 @@ import { IntakeRequestError } from '@invimport/contracts/client'
 import { createServerQueryClient } from '#/queries/client'
 import { deferred } from '#/test/deferred'
 import { render } from '#/test/render'
-import { attemptHeader, H, history, input, status } from '#/test/session-history'
+import { attemptHeader, H, history, input, proposal, status } from '#/test/session-history'
 import { SessionPage } from './SessionPage'
 
 type Props = Parameters<typeof SessionPage>[0]
@@ -69,6 +69,19 @@ test('a filter counts and keeps its own entries', async () => {
   await userEvent.click(chip(/^Messages/))
   expect(screen.getByText('Use the reel')).toBeVisible()
   expect(screen.getByText('Reading the bag')).not.toBeVisible()
+})
+
+test('a kept output leads to the one it was kept from, whatever is filtered', async () => {
+  const [earlier] = proposal(1, 1, { pages: [], summary: 'The first output' })
+  const [later] = proposal(2, 2, { pages: [], summary: 'The kept output' })
+  const details = { ...later.details, proposal_id: H.answer, kept_from: H.proposal }
+  show(history([earlier, { ...later, details } as typeof later]))
+  await loaded()
+  const back = screen.getByText('an earlier output', { selector: 'button' })
+  await userEvent.click(back)
+  expect(document.getElementById(earlier.id)).toContainElement(
+    document.activeElement as HTMLElement,
+  )
 })
 
 test('only a live lot is linked in Review', async () => {

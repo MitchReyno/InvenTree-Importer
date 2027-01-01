@@ -55,6 +55,25 @@ describe('captureCommandRefusal', () => {
     })
   })
 
+  it('names the companies a manufacturer’s name could be', () => {
+    const companies = [
+      { pk: '61', name: 'Lite-On' },
+      { pk: '62', name: 'LITE-ON' },
+    ]
+    const refused = new IntakeRequestError(
+      409,
+      'company_ambiguous',
+      undefined,
+      undefined,
+      undefined,
+      companies,
+    )
+    expect(captureCommandRefusal(refused)).toEqual({
+      kind: 'company_ambiguous',
+      message: expect.stringContaining('Lite-On (#61), LITE-ON (#62)'),
+    })
+  })
+
   it('releases the input on a refusal that applied nothing, with words for each', () => {
     for (const code of [
       'invalid_field_answer',

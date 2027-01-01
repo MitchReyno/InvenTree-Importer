@@ -12,7 +12,7 @@ Status: the **Lint / Test obligations** job checks the test-file rules and [the 
 It runs `pnpm test:obligations` on every pull request, drafts included, whatever the change touches, and on every push to `main`.
 Its summary lists each violation with the file and what to add. Run `pnpm test:obligations` locally for the same result; `--report-only` prints it and exits 0.
 The **Coverage** job checks [the written-lines rule](#written-lines-are-covered) on a pull request and fails on a violation.
-It is not a required check.
+It is not a required check, and [its failure is advisory](workspace-checks.md#before-merging).
 
 **Every source file with logic has a unit test beside it, except an intake-server repository or a route module that only registers routes.** A source file is a `.ts` or `.tsx` file under a package's `src`, other than tests, declaration files, the frontend's `src/test/`, `fixtures/` directories and `src/test-setup.ts`, and generated code.
 Coverage counts the same files: `tooling/test-obligations/inventory.cjs` is the one list. The four Node packages' coverage configs import it.

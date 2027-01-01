@@ -1,4 +1,11 @@
+import { IntakeRequestError } from '@invimport/contracts/client'
 import { classifyFailure, failureMessage } from '#/operator/command-failure'
+
+/** Asks which company a name means, naming each. */
+export const severalCompanies = (companies: readonly { pk: string; name: string }[]) =>
+  `This batch has read more than one company by that name: ${companies
+    .map(({ pk, name }) => `${name} (#${pk})`)
+    .join(', ')}. Choose which one it is, then confirm again.`
 
 /** Refusals only the field-answer route gives; each applied nothing. */
 const ANSWER_REFUSALS: Record<string, string> = {
@@ -9,13 +16,14 @@ const ANSWER_REFUSALS: Record<string, string> = {
 
 /**
  * What a failed capture command means for its kept input: another client saved first, the question
- * it answered moved on, a definite refusal that applied nothing, or an outcome not known.
+ * it answered moved on, a company's name is several companies', a definite refusal that applied nothing, or an outcome not known.
  */
 export function captureCommandRefusal(
   error: unknown,
 ):
   | { kind: 'conflict' }
   | { kind: 'question_changed' }
+  | { kind: 'company_ambiguous'; message: string }
   | { kind: 'refused'; message: string }
   | { kind: 'unknown' } {
   const failure = classifyFailure(error)
@@ -27,6 +35,12 @@ export function captureCommandRefusal(
   }
   if (failure.code === 'field_question_changed') {
     return { kind: 'question_changed' }
+  }
+  if (failure.code === 'company_ambiguous' && error instanceof IntakeRequestError) {
+    return {
+      kind: 'company_ambiguous',
+      message: severalCompanies(error.companies ?? []),
+    }
   }
 
   return {

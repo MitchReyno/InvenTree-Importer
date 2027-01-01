@@ -1,21 +1,17 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, describe, test } from 'vitest'
 import { randomUUID } from 'node:crypto'
-import type { CaptureSnapshotDto, ProcessingSnapshotDto } from '@invimport/contracts'
+import type { ProcessingSnapshotDto } from '@invimport/contracts'
 import { formedBatch, type Fixture, settleMatch } from '#test/support/lot-pipeline.ts'
 import { UNPACED } from '#test/support/claim-pacing.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
 import { startProcessing } from '#/processing/jobs/jobs.service.ts'
 import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
-import {
-  stageInput,
-  requeueResearch,
-  sealedInput,
-  stageInputsOf,
-} from '#test/support/stage-briefs.ts'
-import { call, running, withClients } from '#test/support/stage-sessions.ts'
+import { stageInput, requeueResearch, stageInputsOf } from '#test/support/stage-briefs.ts'
+import { call, running, withClients, inputOf } from '#test/support/stage-sessions.ts'
 import { testCleanup } from '@invimport/test-kit'
+import { snapshotOf } from '#test/support/batch-routes.ts'
 
 useSystemClock()
 
@@ -37,12 +33,6 @@ interface JobRow {
 }
 
 describe('the Processing start command on a session profile', () => {
-  async function capture(fixture: Fixture, batchId: string) {
-    const response = await fixture.http(`/batches/${batchId}`)
-    assert.strictEqual(response.status, 200)
-    return response.value as CaptureSnapshotDto
-  }
-
   async function start(
     fixture: Fixture,
     batchId: string,
@@ -54,7 +44,7 @@ describe('the Processing start command on a session profile', () => {
       `/batches/${batchId}/processing`,
       {
         schema_version: 'bench-intake-processing/1',
-        expected_capture_revision: (await capture(fixture, batchId)).revision,
+        expected_capture_revision: (await snapshotOf(fixture, batchId)).revision,
         subject_ids: subjectIds,
         stages,
       },
@@ -116,7 +106,7 @@ describe('the Processing start command on a session profile', () => {
       batchId,
       randomUUID(),
       {
-        expected_revision: (await capture(fixture, batchId)).revision,
+        expected_revision: (await snapshotOf(fixture, batchId)).revision,
         preview: false,
         change: {
           kind: 'split_lot',
@@ -462,14 +452,14 @@ describe('the Processing start command on a session profile', () => {
                 { kind: 'observation_set', lot_id: led.id, version: led.observation_set_version },
               ],
             },
-            markings: [{ observation_id: crystal.evidence_observation_ids![0], text: ['16 MHz'] }],
+            markings: [{ observation_id: crystal.evidence_observation_ids[0], text: ['16 MHz'] }],
             candidates: [],
           },
         })
         assert.strictEqual(published.ok, true, JSON.stringify(published))
       })
       const attemptId = await requeueResearch(fixture, batchId, led.id)
-      const manifest = stageInput((await sealedInput(fixture, attemptId)).manifest)
+      const manifest = stageInput((await inputOf(fixture, attemptId)).manifest)
       assert.deepEqual(manifest.pinned_proposal_ids, [ledIdentity.id])
     })
   })

@@ -1,3 +1,4 @@
+import { EMPTY_CAPTURE } from '@invimport/contracts/testing'
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
@@ -34,10 +35,10 @@ const id = (n: number) => `00000000-0000-4000-8000-${n.toString(16).padStart(12,
 
 const lots = [1, 2, 3].map((n) => id(100 + n))
 const batch = {
+  ...EMPTY_CAPTURE,
   id: id(1),
   archived: false,
   defaults: {
-    quantity: { mode: 'unknown' },
     location: {
       mode: 'set',
       value: { observation_id: id(900), target_context_id: id(901), model: 'location', pk: '43' },
@@ -127,6 +128,7 @@ const OWNED: ApprovalTarget = {
   label: null,
   writer: null,
   stockDetails: false,
+  purchaseOrders: false,
 }
 const DESTINATION_WAIT = /Approval waits until the connection check says where approvals write/
 
@@ -165,6 +167,32 @@ function setup(
   return { ...view, props, prepareLots, approve }
 }
 
+type OrderPlan = NonNullable<ManualPreviewDto['order_plan']>
+
+const openOrder = (finishes: OrderPlan['finishes']): OrderPlan => ({
+  existing: null,
+  supplier_label: 'Mouser',
+  number: 'SO-77',
+  purchase_date: null,
+  description: 'Bench Intake: Two packets',
+  currency: null,
+  note: null,
+  receiving: 'receive',
+  lots: lots.map((lot_id) => ({
+    lot_id,
+    added: 'received',
+    line: {
+      state: 'new',
+      supplier_part: { pk: '7101', number: 'M-144', placeholder: false },
+      packs: '10',
+      pack_size: '1',
+      price: null,
+    },
+  })),
+  finishes,
+  warnings: [],
+})
+
 describe('ReadyToAdd', () => {
   it('marks a lot an earlier round never added, with why, and still prepares it', () => {
     const { props, rerender } = setup()
@@ -181,8 +209,60 @@ describe('ReadyToAdd', () => {
     rerender(<ReadyToAdd {...props} released={released} />)
     const box = screen.getByRole('checkbox', { name: 'Packet A' })
     expect(box).toHaveAccessibleDescription('Not added in round 2 InvenTree refused its currency.')
-    expect(box).toBeEnabled()
+    expect(box).not.toHaveAttribute('aria-disabled')
     expect(screen.getAllByText(/Not added in/)).toHaveLength(1)
+  })
+
+  it('prepares the order open or finished as ticked, and keeps it open for other lots', async () => {
+    const order_plan = openOrder({ offered: true, chosen: true, outstanding: [] })
+    const user = userEvent.setup()
+    const { prepareLots } = setup({ shown: { ...preview(lots), order_plan } })
+    const box = screen.getByRole('checkbox', { name: 'This finishes the order' })
+    await user.click(box)
+    expect(prepareLots).toHaveBeenLastCalledWith(lots, { finishes_order: false })
+    await user.click(screen.getByRole('checkbox', { name: 'Packet C' }))
+    expect(prepareLots).toHaveBeenLastCalledWith(lots.slice(0, 2), { finishes_order: false })
+    // What is shown is no longer the lots ticked.
+    expect(box).toHaveAttribute('aria-disabled', 'true')
+  })
+
+  it('keeps an order open that was left so before the page was opened again', async () => {
+    const left = { offered: true, chosen: false, outstanding: [] }
+    const shown = { ...preview(lots), order_plan: openOrder(left) }
+    const { prepareLots } = setup({ shown })
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Packet C' }))
+    expect(prepareLots).toHaveBeenLastCalledWith(lots.slice(0, 2), { finishes_order: false })
+  })
+
+  it('leaves the zip off the order as ticked, and keeps each tick when the other changes', async () => {
+    const evidence_archive = {
+      chosen: true,
+      held_already: false,
+      byte_size: '1000',
+      file_count: '2',
+      left_out: [],
+    }
+    const order_plan = openOrder({ offered: true, chosen: false, outstanding: [] })
+    const user = userEvent.setup()
+    const { prepareLots, props, rerender } = setup({
+      shown: { ...preview(lots), order_plan, evidence_archive },
+    })
+    const name = 'Attach the batch’s photos and documents to the order'
+    await user.click(screen.getByRole('checkbox', { name }))
+    const off = { finishes_order: false, attaches_archive: false }
+    expect(prepareLots).toHaveBeenLastCalledWith(lots, off)
+
+    const shown = {
+      ...preview(lots),
+      order_plan,
+      evidence_archive: { ...evidence_archive, chosen: false },
+    }
+    rerender(<ReadyToAdd {...props} preview={shown} />)
+    await user.click(screen.getByRole('checkbox', { name: 'This finishes the order' }))
+    expect(prepareLots).toHaveBeenLastCalledWith(lots, { ...off, finishes_order: true })
+    await user.click(screen.getByRole('checkbox', { name: 'Packet C' }))
+    expect(prepareLots).toHaveBeenLastCalledWith(lots.slice(0, 2), { attaches_archive: false })
+    expect(screen.getByRole('checkbox', { name })).toHaveAttribute('aria-disabled', 'true')
   })
 
   it('says that provenance files are attached, in one line and no row', async () => {
@@ -214,6 +294,7 @@ describe('ReadyToAdd', () => {
         label: 'Workshop InvenTree',
         writer: 'intake-writer',
         stockDetails: false,
+        purchaseOrders: false,
       },
     })
     expect(
@@ -267,7 +348,7 @@ describe('ReadyToAdd', () => {
     const { props, rerender } = setup()
     const noDefault = {
       ...batch,
-      defaults: { quantity: { mode: 'unknown' }, location: { mode: 'clear' } },
+      defaults: { location: { mode: 'clear' } },
     } as unknown as CaptureSnapshotDto
     rerender(<ReadyToAdd {...props} batch={noDefault} />)
     expect(screen.getByRole('checkbox', { name: 'Packet A' }).closest('label')).toHaveTextContent(
@@ -285,7 +366,7 @@ describe('ReadyToAdd', () => {
     expect(within(tree).getByRole('treeitem', { name: /Packet A · 10/ })).toHaveTextContent('New')
 
     await user.click(screen.getByRole('checkbox', { name: 'Packet A' }))
-    expect(prepareLots).toHaveBeenCalledWith([lots[1], lots[2]])
+    expect(prepareLots).toHaveBeenCalledWith([lots[1], lots[2]], {})
     // The lot list stays beside the tree, which shows the untick before the new preparation.
     expect(lotsPane).toBeVisible()
     const stock = within(tree).getByRole('treeitem', { name: /Packet A/ })
@@ -304,7 +385,7 @@ describe('ReadyToAdd', () => {
     )
 
     await user.click(screen.getByRole('checkbox', { name: 'Packet B' }))
-    expect(prepareLots).toHaveBeenCalledWith([lots[0], lots[2]])
+    expect(prepareLots).toHaveBeenCalledWith([lots[0], lots[2]], {})
 
     // While the new preparation is made, the shown one is no longer the operator's choice.
     rerender(<ReadyToAdd {...props} busy />)
@@ -334,7 +415,7 @@ describe('ReadyToAdd', () => {
     expect(screen.getByRole('checkbox', { name: 'Packet B' })).not.toBeChecked()
     expect(prepareLots).not.toHaveBeenCalled()
     await user.click(screen.getByRole('button', { name: 'Show what will change' }))
-    expect(prepareLots).toHaveBeenCalledWith([lots[0], lots[2]])
+    expect(prepareLots).toHaveBeenCalledWith([lots[0], lots[2]], {})
   })
 
   it('groups left-out lots by reason, with a count and a link to review them', () => {
@@ -379,14 +460,14 @@ describe('ReadyToAdd', () => {
     rerender(<ReadyToAdd {...props} workspace={changed} />)
     expect(screen.queryByRole('checkbox', { name: 'Packet C' })).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Show what will change' }))
-    expect(prepareLots).toHaveBeenCalledWith([lots[0]])
+    expect(prepareLots).toHaveBeenCalledWith([lots[0]], {})
   })
 
   it('the same lots can be prepared again when the shown preparation is no longer current', async () => {
     const user = userEvent.setup()
     const { prepareLots } = setup({ current: [] })
     await user.click(screen.getByRole('button', { name: 'Show what will change' }))
-    expect(prepareLots).toHaveBeenCalledWith(lots)
+    expect(prepareLots).toHaveBeenCalledWith(lots, {})
   })
 
   it('a stale preparation’s lot that changed since review is neither ticked nor prepared again', async () => {
@@ -428,7 +509,7 @@ describe('ReadyToAdd', () => {
       'Packet B',
     )
     await user.click(screen.getByRole('button', { name: 'Show what will change' }))
-    expect(prepareLots).toHaveBeenCalledWith([lots[0], lots[2]])
+    expect(prepareLots).toHaveBeenCalledWith([lots[0], lots[2]], {})
   })
 
   it('a preparation that is no longer current cannot be approved', () => {

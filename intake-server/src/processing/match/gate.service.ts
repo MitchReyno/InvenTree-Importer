@@ -87,8 +87,8 @@ export async function matchGate(
   }
   // The outcome rests on Research's amendments, so they must be current. A noted research/1
   // isn't asked: one that found a candidate moves the outcome it was published under, which
-  // mustn't hold the decision that answers it.
-  // TODO(#1282): some stale amendments hold the lot with nobody asked to replace them.
+  // mustn't hold the decision that answers it. Match's sweep searches again without a stale
+  // amendment, which ends this wait (`requestDriftedSearches`).
   const identity = decodeIdentity(row)
   if (
     !(await identityPartsCurrent(client, identity, { base: false })) ||

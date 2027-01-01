@@ -22,7 +22,6 @@ import {
   GROUP_CASES,
   generator,
   recordingScheduler,
-  captureRevision,
   setArchived,
   sessionState,
   send,
@@ -36,6 +35,7 @@ import {
   key,
 } from '#test/support/continuation.ts'
 import { executedTuples, testCleanup } from '@invimport/test-kit'
+import { captureRevision } from '#test/support/batch-routes.ts'
 
 useSystemClock()
 
@@ -90,8 +90,8 @@ describe('session-continuation-groups', () => {
   async function editLotEvidence(fixture: Fixture, batchId: string, lotId: string) {
     const snapshot = (await fixture.http(`/batches/${batchId}`)).value as CaptureSnapshotDto
     const lot = snapshot.lots.find((item) => item.id === lotId)!
-    const observation = snapshot.evidence_observations!.find(
-      (item) => item.id === lot.evidence_observation_ids![0],
+    const observation = snapshot.evidence_observations.find(
+      (item) => item.id === lot.evidence_observation_ids[0],
     )!
     const edited = await fixture.http(`/batches/${batchId}/edits`, {
       expected_revision: snapshot.revision,

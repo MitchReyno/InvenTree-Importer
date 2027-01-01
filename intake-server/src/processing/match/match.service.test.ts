@@ -10,7 +10,6 @@ import {
   EXISTING,
   fakeMatchBatch,
   keysOf,
-  MPN,
 } from '#test/support/fake-match-batch.ts'
 import { partCandidate } from '#test/support/match-results.ts'
 import {
@@ -19,6 +18,7 @@ import {
   reopenMatch,
   requestDriftedSearches,
 } from './match.service.ts'
+import { MPN } from '#test/support/known-parts.ts'
 
 useSystemClock()
 
@@ -138,6 +138,20 @@ describe('match.service', () => {
       const { check, lotRow, requested, stable } = world()
       Object.assign(lotRow(FIRST), { origin: 'agent', agent_session_id: testId('a', 6) })
       stable.set(FIRST, PROPOSAL)
+
+      await check([FIRST])
+
+      assert.deepInclude(requested(FIRST), {
+        identity: { kind: 'operator', revision: '4' },
+        keys: keysOf(MPN),
+      })
+    })
+
+    test('it stands on an existing Part too, by what it was searched with', async () => {
+      const { bindingOf, check, lotRow, matchOf, relink, requested } = world()
+      Object.assign(lotRow(FIRST), { origin: 'agent', agent_session_id: testId('a', 6) })
+      relink(FIRST, EXISTING)
+      matchOf(FIRST).binding = bindingOf(FIRST)
 
       await check([FIRST])
 

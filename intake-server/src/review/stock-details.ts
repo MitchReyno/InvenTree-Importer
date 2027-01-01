@@ -18,7 +18,7 @@ import type { StockLineDetails } from '#/execution/effects/stock-line-details.ts
 import { noteWouldChange } from '#/inventory/note-html.ts'
 import { readsAsHtml, storedText } from '#/inventory/stored-text.ts'
 import { approvedTagNamesValid } from '#/inventory/tags.ts'
-import { issue } from './issue.ts'
+import { HTML_TEXT_ADVICE, issue } from './issue.ts'
 
 /** What a lot's stock item is added with, and what stops it being added so. */
 export interface LotStockDetails {
@@ -40,7 +40,7 @@ function notesText(notes: string | null, approximate: boolean) {
  * details nobody set. A detail left undecided is named in `not_set`, never written.
  */
 export function lotStockDetails(
-  stock: CaptureStockDetailsDto | undefined,
+  stock: CaptureStockDetailsDto,
   lotId: string,
   agent: AgentStock | undefined,
 ): LotStockDetails {
@@ -171,7 +171,7 @@ export function stockDetailIssues(
     issues.push(
       issue(
         'stock_text_unsupported',
-        `InvenTree would refuse this lot’s ${html.join(' and ')} as HTML. Put a space after each “<” and “&”, and write a character like “°” instead of its code. In a link, remove the part with the “&”.`,
+        `InvenTree would refuse this lot’s ${html.join(' and ')} as HTML. ${HTML_TEXT_ADVICE}`,
         lotId,
       ),
     )

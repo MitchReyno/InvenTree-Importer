@@ -1,0 +1,202 @@
+{
+  "source": "Recorded from the local InvenTree 1.7.8 (API 570, image sha256:01d8279b07bf) on 2026-12-29 UTC for bi-005-purchase-order-support task 1, with automatic completion off unless said otherwise. No origin or token appears. Receive and complete a Pending order; issue it as the reader; issue it; read it; issue it again.",
+  "name": "sequence_order_issue",
+  "steps": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/order/po/61/receive/",
+        "token": "writer",
+        "body": {
+          "items": [
+            {
+              "line_item": 84,
+              "quantity": 10,
+              "barcode": "bi1:00000000-0000-4000-8000-00000000f0a1:00000000-0000-4000-8000-000000000001",
+              "location": 9
+            }
+          ]
+        }
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "non_field_errors": [
+            "Lines can only be received against an order marked as 'PLACED'"
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/order/po/61/complete/",
+        "token": "writer",
+        "body": {}
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "accept_incomplete": [
+            "Order has incomplete line items"
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/order/po/61/issue/",
+        "token": "reader",
+        "body": {}
+      },
+      "response": {
+        "status": 403,
+        "body": {
+          "detail": "You do not have permission to perform this action."
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/order/po/61/issue/",
+        "token": "writer",
+        "body": {}
+      },
+      "response": {
+        "status": 201,
+        "body": {
+          "pk": 61,
+          "created_by": {
+            "pk": 3,
+            "username": "intake-writer",
+            "first_name": "",
+            "last_name": "",
+            "email": "intake-writer@localhost"
+          },
+          "creation_date": "2026-11-30",
+          "issue_date": "2026-12-29",
+          "start_date": null,
+          "target_date": null,
+          "description": "Bench Intake: Order recording",
+          "line_items": 5,
+          "completed_lines": 0,
+          "link": "",
+          "project_code": null,
+          "reference": "PO-0001",
+          "responsible": null,
+          "contact": null,
+          "address": null,
+          "status": 20,
+          "status_text": "Placed",
+          "status_custom_key": null,
+          "barcode_hash": "",
+          "overdue": false,
+          "address_detail": null,
+          "contact_detail": null,
+          "project_code_detail": null,
+          "project_code_label": null,
+          "responsible_detail": null,
+          "parameters": [],
+          "tags": [
+            "bench-order-7692c3ad3540bb803c020b3a"
+          ],
+          "complete_date": null,
+          "supplier": 20,
+          "supplier_detail": {
+            "pk": 20,
+            "active": true,
+            "name": "Order recording supplier",
+            "description": "",
+            "image": null,
+            "thumbnail": "/static/img/blank_image.thumbnail.png",
+            "currency": "USD",
+            "tax_id": ""
+          },
+          "supplier_reference": "OR-1001",
+          "supplier_name": "Order recording supplier",
+          "total_price": 4.623457,
+          "order_currency": "AUD",
+          "destination": null,
+          "receiving_company": null,
+          "receiving_company_detail": null,
+          "delivery_address": null,
+          "delivery_address_detail": null,
+          "updated_at": "2026-12-29 12:41"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/order/po/61/",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "pk": 61,
+          "created_by": {
+            "pk": 3,
+            "username": "intake-writer",
+            "first_name": "",
+            "last_name": "",
+            "email": "intake-writer@localhost"
+          },
+          "creation_date": "2026-11-30",
+          "issue_date": "2026-12-29",
+          "start_date": null,
+          "target_date": null,
+          "description": "Bench Intake: Order recording",
+          "line_items": 5,
+          "completed_lines": 0,
+          "link": "",
+          "project_code": null,
+          "reference": "PO-0001",
+          "responsible": null,
+          "contact": null,
+          "address": null,
+          "status": 20,
+          "status_text": "Placed",
+          "status_custom_key": null,
+          "barcode_hash": "",
+          "overdue": false,
+          "address_detail": null,
+          "contact_detail": null,
+          "project_code_detail": null,
+          "project_code_label": null,
+          "responsible_detail": null,
+          "complete_date": null,
+          "supplier": 20,
+          "supplier_reference": "OR-1001",
+          "supplier_name": "Order recording supplier",
+          "total_price": 4.623457,
+          "order_currency": "AUD",
+          "destination": null,
+          "receiving_company": null,
+          "delivery_address": null,
+          "delivery_address_detail": null,
+          "updated_at": "2026-12-29 12:41"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/order/po/61/issue/",
+        "token": "writer",
+        "body": {}
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "detail": "Purchase Order is already Placed",
+          "transition": "place_order",
+          "state": 20,
+          "blocking_reason": null
+        }
+      }
+    }
+  ]
+}

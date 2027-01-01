@@ -338,7 +338,7 @@ describe('synthetic-lead.sequence', () => {
 
     // Why the server refuses what a proposal relies on: a reading, set or note no longer as cited
     // is stale, and only then is one on a removed photo refused for it
-    // (agents/tools/handlers.service.ts, requireCurrentReliance, refuseRemovedSources).
+    // (agents/tools/current-reliance.service.ts, requireCurrentReliance, refuseRemovedSources).
     const refusalOf = (sources: Record<string, unknown>[], evidence: Evidence) => {
       const cited = sources.map((source) => {
         if (source.kind === 'observation_set') {

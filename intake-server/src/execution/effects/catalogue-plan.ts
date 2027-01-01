@@ -1,13 +1,13 @@
 import {
-  isDraftReference,
+  partSpecSupplierDraftId,
   type CapturePartSpecDto,
   type CatalogueDraftKind,
   type InventoryPartSpecDto,
 } from '@invimport/contracts'
 import { canonical } from '@invimport/contracts/json'
 import { sha256 } from '#/digest.ts'
-import { logicalEffectKey, type RecordPrior } from './effects-keys.ts'
-import type { EffectOperation, PartBinding } from './effects-plan.ts'
+import { companyCreateKey, logicalEffectKey, type RecordPrior } from './effects-keys.ts'
+import type { CompanyBinding, EffectOperation, EffectsPlan, PartBinding } from './effects-plan.ts'
 
 /** A record a catalogue create names: one already in InvenTree, or another draft of the plan. */
 export type CatalogueRef = { pk: string } | { draftId: string }
@@ -78,14 +78,19 @@ export function referencesOf(record: CatalogueRecord): CatalogueRef[] {
  * its manufacturer. A Part an earlier run made needs only its category, which its stock checks.
  */
 export function partDraftIds({ spec, prior }: Pick<PartBinding, 'spec' | 'prior'>) {
-  const references = prior
+  const references: ({ pk: string } | { draft_id: string })[] = prior
     ? [spec.category]
     : [
         spec.category,
         ...spec.parameters.flatMap((item) => [item.template, item.category_mapping]),
         ...(spec.manufacturer ? [spec.manufacturer.company] : []),
       ]
-  return references.filter(isDraftReference).map((reference) => reference.draft_id)
+  return references.flatMap((reference) => ('draft_id' in reference ? [reference.draft_id] : []))
+}
+
+/** The new supplier a Part is created with. One an earlier run made has its supplier part already. */
+export function partSupplierDraftId({ spec, prior }: Pick<PartBinding, 'spec' | 'prior'>) {
+  return prior ? null : partSpecSupplierDraftId(spec)
 }
 
 /**
@@ -126,22 +131,46 @@ export function orderedCatalogue<R extends CatalogueRecord & { prior: RecordPrio
 /** The PK a reference already has, or the create of this run that will give it one. */
 export type CatalogueTarget = { pk: string } | { operationKey: string }
 
-export function catalogueTarget(catalogue: Catalogue, reference: CatalogueRef): CatalogueTarget {
+/** A draft an effect can name: a catalogue draft, or a new supplier, which alone has no `kind`. */
+export type DraftBinding = Pick<CatalogueBinding, 'draftId' | 'prior'> & {
+  kind?: CatalogueDraftKind
+}
+
+/** Every draft a plan's effects can name. */
+export function planDrafts({
+  catalogue = [],
+  companies = [],
+}: Pick<EffectsPlan, 'catalogue' | 'companies'>): DraftBinding[] {
+  return [...catalogue, ...companies]
+}
+
+export function draftCreateKey({ draftId, kind }: Pick<DraftBinding, 'draftId' | 'kind'>) {
+  return kind ? catalogueCreateKey({ draftId, kind }) : companyCreateKey(draftId)
+}
+
+export function catalogueTarget(
+  drafts: readonly DraftBinding[],
+  reference: CatalogueRef,
+): CatalogueTarget {
   if ('pk' in reference) {
     return reference
   }
-  const binding = catalogue.find((item) => item.draftId === reference.draftId)
+  const binding = drafts.find((item) => item.draftId === reference.draftId)
   if (!binding) {
     throw new Error('catalogue_draft_missing')
   }
-  return binding.prior ? { pk: binding.prior.pk } : { operationKey: catalogueCreateKey(binding) }
+  return binding.prior ? { pk: binding.prior.pk } : { operationKey: draftCreateKey(binding) }
 }
 
 /** The PK the create with this key gave its record, or null while it has none to use. */
 export type CreatedPk = (operationKey: string) => string | null
 
-export function referencePk(catalogue: Catalogue, reference: CatalogueRef, created: CreatedPk) {
-  const target = catalogueTarget(catalogue, reference)
+export function referencePk(
+  drafts: readonly DraftBinding[],
+  reference: CatalogueRef,
+  created: CreatedPk,
+) {
+  const target = catalogueTarget(drafts, reference)
   return 'pk' in target ? target.pk : created(target.operationKey)
 }
 
@@ -232,8 +261,16 @@ export function companyRecordKey(name: string) {
 }
 
 /** The creates of this run a new Part waits for: every record its spec names and the run makes. */
-export function partCatalogueKeys(part: PartBinding, catalogue: Catalogue) {
-  return createKeys(partDraftIds(part).map((draftId) => catalogueTarget(catalogue, { draftId })))
+export function partCatalogueKeys(
+  part: PartBinding,
+  catalogue: Catalogue,
+  companies: readonly CompanyBinding[],
+) {
+  const supplier = partSupplierDraftId(part)
+  return createKeys([
+    ...partDraftIds(part).map((draftId) => catalogueTarget(catalogue, { draftId })),
+    ...(supplier === null ? [] : [catalogueTarget(companies, { draftId: supplier })]),
+  ])
 }
 
 /**
@@ -275,6 +312,10 @@ export function resolvedPartSpec(
     manufacturer: spec.manufacturer && {
       ...spec.manufacturer,
       company: mapped('company', spec.manufacturer.company),
+    },
+    supplier: spec.supplier && {
+      ...spec.supplier,
+      company: mapped('company', spec.supplier.company),
     },
   } as InventoryPartSpecDto
   return unresolved ? null : resolved

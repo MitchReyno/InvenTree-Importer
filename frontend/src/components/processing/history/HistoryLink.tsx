@@ -13,6 +13,8 @@ export type HistoryContext = {
   attemptId?: string
   /** Shows and focuses another loaded entry, such as the proposal citing a web read. */
   showEntry?: (entryId: string) => void
+  /** The loaded entry that published an output, if it is loaded. */
+  outputEntry?: (proposalId: string) => string | undefined
 }
 
 /** A link's text and address in this app, or plain text where it no longer leads anywhere. */

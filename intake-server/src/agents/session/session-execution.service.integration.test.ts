@@ -1,14 +1,12 @@
 import { assert, test, describe } from 'vitest'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
-import { requeueLot, running } from '#test/support/stage-sessions.ts'
+import { requeueLot, running, inputOf } from '#test/support/stage-sessions.ts'
 import { runSessionTurn } from './session-runner.service.ts'
 import { wakePendingSessions } from './session-execution.service.ts'
 import { applyPendingIdentityWork } from '#/processing/match/identity-work.service.ts'
 import {
   UNKNOWN,
-  matchOf,
-  openQuestion,
   research,
   wake,
   readGroupPage,
@@ -18,7 +16,8 @@ import {
   identifying,
 } from '#test/support/identify-lots.ts'
 import { submitSessionInbox } from '#/agents/tools/inbox.service.ts'
-import { inputOf, stageJob } from '#test/support/stage-outputs.ts'
+import { stageJob } from '#test/support/stage-outputs.ts'
+import { matchOf, openQuestion } from '#test/support/batch-routes.ts'
 
 useSystemClock()
 
@@ -139,7 +138,7 @@ describe('waking sessions Match holds', () => {
       )
       await fixture.db.pool.query(
         `UPDATE capture_evidence_observation SET readings=jsonb_set(readings, '{markings}', '["corrected"]'), revision=revision+1 WHERE id=$1`,
-        [crystal.evidence_observation_ids![0]],
+        [crystal.evidence_observation_ids[0]],
       )
       // Match also holds this member. The wake sweep must still dispatch its one repair,
       // without granting a provider turn or giving that repair a place ahead of runnable work.
@@ -187,7 +186,7 @@ describe('waking sessions Match holds', () => {
         turnCapacity: () => assert.fail('a parked repair requested a slot'),
       }
       const eventsBefore = Number(await events())
-      // It stays queued, without a turn, until the lead's next identity supersedes it; the repair is
+      // It stays queued, without a turn, until Match settles the lead's next identity; the repair is
       // published once, and refusing again publishes nothing.
       assert.strictEqual(
         await runSessionTurn(repairDeps, research.attemptId, new AbortController().signal),

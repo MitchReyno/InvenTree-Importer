@@ -7,6 +7,7 @@ import { CursorSequence, Digest, Id, IsoTime, Quantity, Revision } from './scala
 import { AgentEffort, AgentSelection } from './agent-selection.ts'
 import { CaptureQuantity } from './capture.ts'
 import {
+  AmendedIdentityField,
   LotValueField,
   ProcessingFields,
   ProcessingStageV2,
@@ -27,13 +28,20 @@ import {
   STATUS_LINE_MAX_CHARACTERS,
   StageProposal,
   StagePublishedProposal,
+  ResearchV1,
   ImagesV1,
   ProposalStaleReason,
   ProcessingReliance,
+  QuestionClosure,
+  QuestionClosureNote,
+  QuestionClosureReason,
+  keptOutputFields,
+  questionIdentityFields,
   WebPageSource,
   StartFreshEligibility,
   statusLine,
 } from './processing.ts'
+import { OutputPatch } from './output-patch.ts'
 import { ContractValidationIssue } from './validation-issues.ts'
 import {
   DECODER_LABEL_MAX_CHARACTERS,
@@ -45,7 +53,7 @@ import {
   MediaViewGeometry,
   PREVIEW_MAX_CROPS,
 } from './media.ts'
-import { CategoryCheck } from './category-check.ts'
+import { CategoryCheck, TagChecks } from './category-check.ts'
 import {
   BriefAnswerEntry,
   BriefPageToken,
@@ -53,7 +61,8 @@ import {
   BriefSections,
   BriefStage,
   BriefVocabularyEntry,
-  CategoryLookup,
+  CatalogueLookup,
+  TagLookup,
   GUIDE_SECTION_NAME,
   SessionBrief,
   SessionBriefPage,
@@ -178,6 +187,21 @@ export const LotFlags = object({
 /** Resolves a problem, which needs a reason, or dismisses a suggestion. */
 export const FlagResolution = object({ reason: Type.Optional(flagText) })
 export const FlagResolutionReceipt = object({ flag_id: Id, state: Type.Literal('resolved') })
+/**
+ * `keep_output`: keep an earlier output of the lot under its identity now, whole or with a patch.
+ * `relies_on` replaces what the earlier output relied on; left out, only its cited identity moves.
+ */
+export const SessionKeepOutputArgs = object({
+  proposal_id: Id,
+  patch: Type.Optional(OutputPatch),
+  relies_on: Type.Optional(ProcessingReliance),
+})
+/** `close_question`: close an open question this session asked, and say why. */
+export const SessionCloseQuestionArgs = object({
+  question_id: Id,
+  reason: QuestionClosureReason,
+  note: Type.Optional(QuestionClosureNote),
+})
 export const SessionReplyArgs = object({ inbox_item_id: Id, text: message })
 /** An opaque position in a lot group's inboxes, which `read_inbox` returns with its items. */
 export const InboxReadToken = Type.String({
@@ -220,6 +244,15 @@ export const SessionFetchEvidenceArgs = object({
 })
 /** `propose`: the stage's typed output. */
 export const SessionStageProposeArgs = object({ proposal: StagePublishedProposal })
+const { tags: _tags, ...untaggedResearch } = ResearchV1.properties
+/** The same as offered to a session that may not suggest tags, whose handler refuses them. */
+export const SessionUntaggedProposeArgs = object({
+  proposal: Type.Union(
+    StagePublishedProposal.anyOf.map((output) =>
+      output === ResearchV1 ? object(untaggedResearch) : output,
+    ),
+  ),
+})
 
 const pageRegion = object({ x: pixel, y: pixel, width: dimension, height: dimension })
 const decoderLabel = Type.String({
@@ -424,6 +457,8 @@ export const SessionAnswerPayload = object({
     minItems: 1,
     maxItems: 4,
   }),
+  /** The lot's identity revision when the question was asked and now, when they differ. */
+  identity: Type.Optional(object({ asked_under: Revision, now: Revision })),
 })
 const inboxBase = {
   id: Id,
@@ -569,6 +604,21 @@ export const RevisionChange = Type.Union([
    */
   object({ kind: Type.Literal('match_hold'), lot_id: Id }),
   /**
+   * One lot's identity is no longer current: stop work on it at the end of the turn and keep
+   * working on the others; a later `match` or `identity` change says when it can run again.
+   */
+  object({ kind: Type.Literal('identity_hold'), lot_id: Id }),
+  /** The session's own open question on the lot, to close if the identity change settled it. */
+  object({
+    kind: Type.Literal('open_question'),
+    lot_id: Id,
+    question_id: Id,
+    /** The identity revision it was asked under. */
+    identity_revision: Type.Optional(Revision),
+  }),
+  /** The session's own open flag on the lot, to withdraw if the identity change settled it. */
+  object({ kind: Type.Literal('open_flag'), lot_id: Id, flag_id: Id }),
+  /**
    * A lot left the group: released (its identity changed, or Start fresh moved it to another
    * session), finished (Match skips its stage) or cancelled. Publish nothing more for it.
    */
@@ -587,14 +637,7 @@ export const RevisionChange = Type.Union([
     lot_id: Id,
     from: Revision,
     to: Revision,
-    fields: Type.Array(
-      Type.Union(
-        (['mpn', 'manufacturer', 'aliases', 'cross_references', 'resolution'] as const).map(
-          (field) => Type.Literal(field),
-        ),
-      ),
-      { maxItems: 5, uniqueItems: true },
-    ),
+    fields: Type.Array(AmendedIdentityField, { maxItems: 6, uniqueItems: true }),
   }),
   OverrideChange,
   ValueChange,
@@ -694,6 +737,12 @@ export const SessionToolResult = Type.Union([
     source: Type.Optional(ProcessingMediaSource),
     /** The proposal, question or outbox item a write created. */
     id: Type.Optional(Id),
+    /** propose: the lot's identity already says exactly this, so nothing was stored. */
+    unchanged: Type.Optional(Type.Literal(true)),
+    /** keep_output: the earlier output that `id` was kept from. */
+    kept_from: keptOutputFields.kept_from,
+    /** close_question: how the question closed. */
+    closure: Type.Optional(QuestionClosure),
     items: Type.Optional(Type.Array(SessionInboxItem, { maxItems: 20 })),
     /** read_inbox in a lot group: pass it to the next read_inbox to acknowledge these items. */
     read_token: Type.Optional(InboxReadToken),
@@ -859,8 +908,10 @@ export const SessionToolResult = Type.Union([
         next_page_token: Type.Optional(BriefPageToken),
       }),
     ),
-    /** read_vocabulary: what a category search found in InvenTree. */
-    categories: Type.Optional(CategoryLookup),
+    /** read_vocabulary: what the search or listing found in InvenTree. */
+    inventree: Type.Optional(CatalogueLookup),
+    /** read_tags: the tags InvenTree has, or why they couldn't be read. */
+    tags: Type.Optional(TagLookup),
   }),
   object({
     ok: Type.Literal(false),
@@ -1060,6 +1111,9 @@ export const SessionHistoryDetails = Type.Union([
     proposal: StageProposal,
     /** Research's new category only; absent on one published before this was recorded. */
     category_check: Type.Optional(CategoryCheck),
+    /** Research's suggested tags only: one check for each, in their order. */
+    tag_checks: Type.Optional(TagChecks),
+    ...keptOutputFields,
     currentness: Type.Union([
       object({ state: Type.Literal('current') }),
       object({ state: Type.Literal('provisional'), question_ids: Type.Array(Id, { minItems: 1 }) }),
@@ -1075,6 +1129,7 @@ export const SessionHistoryDetails = Type.Union([
     question_id: Id,
     question: SessionAskArgsV2,
     state: HistoryQuestionState,
+    ...questionIdentityFields,
   }),
   object({ kind: Type.Literal('reply'), inbox_item_id: Id, text: message }),
   object({
@@ -1358,6 +1413,7 @@ export const sessionSchemas = {
   SessionReadInboxArgs,
   SessionFetchEvidenceArgs,
   SessionStageProposeArgs,
+  SessionUntaggedProposeArgs,
   SessionInspectRegionArgs,
   SessionMatchLogoArgs,
   SessionPreviewImagesArgs,
@@ -1365,6 +1421,8 @@ export const sessionSchemas = {
   SessionToolImage,
   SessionStageAskArgs,
   SessionFlagArgs,
+  SessionKeepOutputArgs,
+  SessionCloseQuestionArgs,
   LotFlags,
   FlagResolution,
   FlagResolutionReceipt,
@@ -1398,6 +1456,8 @@ export type SessionReadInboxArgsDto = Static<typeof SessionReadInboxArgs>
 export type SessionFetchEvidenceArgsDto = Static<typeof SessionFetchEvidenceArgs>
 export type SessionStageProposeArgsDto = Static<typeof SessionStageProposeArgs>
 export type SessionStageAskArgsDto = Static<typeof SessionStageAskArgs>
+export type SessionKeepOutputArgsDto = Static<typeof SessionKeepOutputArgs>
+export type SessionCloseQuestionArgsDto = Static<typeof SessionCloseQuestionArgs>
 export type SessionFlagArgsDto = Static<typeof SessionFlagArgs>
 export type SessionFlagDto = Static<typeof SessionFlag>
 export type LotFlagDto = Static<typeof LotFlag>

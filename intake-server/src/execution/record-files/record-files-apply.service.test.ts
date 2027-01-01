@@ -1,3 +1,4 @@
+import { Refusal } from '#/errors/refusal.ts'
 import { assert, describe, expect, test } from 'vitest'
 import type { Checkpoint } from '#/execution/apply.service.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
@@ -198,15 +199,14 @@ describe('record-files-apply.service', () => {
     assert.deepEqual((await run.reasons())[0], ['stockitem', 'not_sent'])
   })
 
-  for (const code of [
-    'apply_disabled',
-    'external_epoch_mismatch',
-    'deployment_binding_mismatch',
-    'earlier_build_fenced',
-  ] as const) {
-    test(`a deployment that answers ${code} sends nothing`, async () => {
+  for (const failure of [
+    new Error('apply_disabled'),
+    new Error('external_epoch_mismatch'),
+    new Refusal(409, 'deployment_binding_mismatch'),
+  ]) {
+    test(`a deployment that answers ${failure.message} sends nothing`, async () => {
       const run = await appliedFilesRun()
-      const check = () => Promise.reject(new Error(code))
+      const check = () => Promise.reject(failure)
 
       assert.deepEqual(await run.send({ gate: { ...run.deps.gate, check } }), {
         ended: 'unavailable',

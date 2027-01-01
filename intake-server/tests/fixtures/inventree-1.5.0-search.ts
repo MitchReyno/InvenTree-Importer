@@ -1,3 +1,4 @@
+import { tagKey } from '@invimport/contracts'
 import type { Json } from './inventree-1.5.0-shared.ts'
 
 // A list's text search and name order, as 1.5.0 does them.
@@ -24,11 +25,14 @@ export function searchWords(search: string): string[] {
     .filter((word) => word !== '')
 }
 
-/** Rows that hold every word in one field or another, in any case (`location_list_search_*.json`). */
+/**
+ * Rows that hold every word in one field or another, in any case (`location_list_search_*.json`),
+ * compared in PostgreSQL's upper case, as tags are.
+ */
 export function found(rows: Json[], fields: string[], search: string | null) {
-  const words = searchWords(search ?? '').map((word) => word.toUpperCase())
+  const words = searchWords(search ?? '').map((word) => tagKey(word))
   return rows.filter((row) =>
-    words.every((word) => fields.some((name) => String(row[name]).toUpperCase().includes(word))),
+    words.every((word) => fields.some((name) => tagKey(String(row[name])).includes(word))),
   )
 }
 

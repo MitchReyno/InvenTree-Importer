@@ -1,3 +1,4 @@
+import { OPERATOR_LOT } from './testing/index.ts'
 import { assert, test } from 'vitest'
 import { validate } from './index.ts'
 
@@ -55,6 +56,7 @@ const lotScope = {
   stage: 'research',
   subject_id: id(4),
   subject: {
+    ...OPERATOR_LOT,
     id: id(4),
     label: 'Crystal',
     revision: '2',
@@ -72,7 +74,7 @@ const input = {
   batch_id: id(50),
   source_id: id(51),
   capture_revision: '12',
-  defaults: { quantity: { mode: 'unset' }, location: { mode: 'unset' } },
+  defaults: { location: { mode: 'unset' } },
   notes: [],
   observations: [],
   profile_id: 'synthetic-session/1',
@@ -295,6 +297,10 @@ test('read_guide names a section or none, and read_vocabulary filters by kind an
   validate('SessionReadVocabularyArgs', {})
   validate('SessionReadVocabularyArgs', { kind: 'category', search: 'diod' })
   validate('SessionReadVocabularyArgs', { kind: 'company', page_token: 'eyJhIjoxfQ' })
+  validate('SessionReadVocabularyArgs', { kind: 'company', pk: '62' })
+  assert.throws(() => validate('SessionReadVocabularyArgs', { kind: 'company', pk: '0' }))
+  validate('SessionReadVocabularyArgs', { kind: 'category_parameter', category: '12' })
+  assert.throws(() => validate('SessionReadVocabularyArgs', { category: 'ICs' }))
   assert.throws(() => validate('SessionReadVocabularyArgs', { kind: 'part' }))
   assert.throws(() => validate('SessionReadVocabularyArgs', { search: '' }))
   assert.throws(() => validate('SessionReadVocabularyArgs', { search: 'x'.repeat(101) }))

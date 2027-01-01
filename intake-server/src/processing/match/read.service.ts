@@ -1,5 +1,5 @@
 import type { Pool, PoolClient } from 'pg'
-import { strictJson } from '@invimport/contracts/json'
+import { DecodeError, strictJson } from '@invimport/contracts/json'
 import {
   validate,
   type BatchMatchDto,
@@ -15,7 +15,6 @@ import { captureInTransaction } from '#/capture/capture.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { identityProposals, mergeIdentity } from './identity.service.ts'
 import { searchable } from './keys.ts'
-import type { MatchResult } from './outcome.ts'
 import type { DecidedPart } from '#/processing/value-notices.ts'
 import {
   currentBinding,
@@ -29,6 +28,7 @@ import {
   type MatchRow,
 } from './state.service.ts'
 import { decodeQuestionContent } from './stored-question.ts'
+import { decodeMatchResult } from './stored-result.ts'
 import { matchIdentityCurrent } from './validation.service.ts'
 import { selectSearch } from './searches.repository.ts'
 import {
@@ -41,13 +41,6 @@ import { selectLabelSuggestion } from './identity-work.repository.ts'
 
 /** The read lists every open question (at most one per lot) and fills the rest with history. */
 const MAX_READ_QUESTIONS = 200
-
-function decodeResult(bytes: Buffer, digest: Buffer): MatchResult {
-  if (!sha256(bytes).equals(digest)) {
-    throw new Error('match_result_corrupt')
-  }
-  return strictJson(bytes.toString('utf8')) as MatchResult
-}
 
 async function searchRow(client: PoolClient, lotId: string, generation: bigint) {
   const rows = await selectSearch(client, lotId, generation)
@@ -78,7 +71,7 @@ async function lotOf(client: PoolClient, row: MatchRow): Promise<MatchLotDto> {
       : undefined
   const result =
     settled?.resultBytes && settled.resultDigest
-      ? decodeResult(settled.resultBytes, settled.resultDigest)
+      ? decodeMatchResult(settled.resultBytes, settled.resultDigest)
       : undefined
   const recorded = await currentOutcome(client, row)
   // Capture rebound the lot since Match saw it: it waits for the search the sweep requests, and
@@ -174,7 +167,7 @@ async function questionsOf(client: PoolClient, batchId: string): Promise<MatchQu
     let record: MatchAnswerRecordDto | undefined
     if (answer) {
       if (!sha256(answer.answerBytes).equals(answer.answerDigest)) {
-        throw new Error('match_answer_corrupt')
+        throw new DecodeError('match_answer_corrupt')
       }
       record = strictJson(answer.answerBytes.toString('utf8')) as MatchAnswerRecordDto
     }
@@ -221,7 +214,7 @@ export async function batchMatchIn(
   const batchId = snapshot.id
   const rows = await selectBatchMatchIn(client, batchId)
   // A lot Review retired is gone: its Match state isn't listed and its questions read superseded.
-  const retired = new Set(snapshot.lots.filter((lot) => lot.retired === true).map((lot) => lot.id))
+  const retired = new Set(snapshot.lots.filter((lot) => lot.retired).map((lot) => lot.id))
   const lots: MatchLotDto[] = []
   for (const row of rows.filter((item) => !retired.has(item.lotId))) {
     lots.push(await lotOf(client, row))
@@ -261,7 +254,7 @@ async function listedIdentity(
   if (!row?.resultBytes || !row.resultDigest) {
     return undefined
   }
-  const result = decodeResult(row.resultBytes, row.resultDigest)
+  const result = decodeMatchResult(row.resultBytes, row.resultDigest)
   return result.part_identities?.find((item) => item.part_pk === partPk)
 }
 

@@ -33,7 +33,7 @@ export function GroupLocationControl({
   const [state, setState] = useState<'idle' | 'saving' | 'failed' | 'discarding'>('idle')
   const [reloadFailed, setReloadFailed] = useState(false)
   const mounted = useMountedRef()
-  const saved = batch.group_locations?.find((item) => item.group_id === groupId)?.location
+  const saved = batch.group_locations.find((item) => item.group_id === groupId)?.location
 
   async function save(location: CaptureAssignedLocationChangeDto) {
     setDraft(location)
@@ -87,7 +87,8 @@ export function GroupLocationControl({
       {state === 'failed' && draft && (
         <>
           <Small role="alert">
-            The group location was not confirmed. Retry the same change or discard it.
+            The group location isn’t confirmed as saved; the page’s message says why. Retry the same
+            change or discard it.
           </Small>
           <Button type="button" disabled={disabled} onClick={() => void save(draft)}>
             Retry group location

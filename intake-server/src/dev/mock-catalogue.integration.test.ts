@@ -14,16 +14,9 @@ import type { manualFixture } from '#test/support/manual.ts'
 import { readRun } from '#test/support/manual-dispatch.ts'
 import { appliedRound, sendFiles } from '#test/support/record-files-pass.ts'
 import { confirmImages, crops, seedOriginal } from '#test/support/stage-images.ts'
-import {
-  MPN,
-  answer,
-  matchOf,
-  observe,
-  prepare,
-  selectDatasheet,
-  settle,
-  snapshot,
-} from '#test/support/stage-preparation.ts'
+import { answer, selectDatasheet, settle } from '#test/support/stage-preparation.ts'
+import { snapshotOf, matchOf, observe, prepare } from '#test/support/batch-routes.ts'
+import { MPN } from '#test/support/known-parts.ts'
 
 useSystemClock()
 
@@ -332,7 +325,7 @@ describe('mock-catalogue', () => {
     const { target } = (await matchOf(fixture, batchId)).lots.find((lot) => lot.lot_id === lotId)!
     const edit = async (change: object) => {
       const edited = await fixture.http(`/batches/${batchId}/edits`, {
-        expected_revision: (await snapshot(fixture, batchId)).revision,
+        expected_revision: (await snapshotOf(fixture, batchId)).revision,
         change: { lot_id: lotId, part_pk: target!.part_pk, base: null, ...change },
       })
       assert.strictEqual(edited.status, 200, JSON.stringify(edited.value))
@@ -352,12 +345,14 @@ describe('mock-catalogue', () => {
       source: { kind: 'operator' },
       expected: { row_pk: row!.pk, data: '10 kΩ' },
     })
-    for (const [role, pk] of [
-      ['manufacturer', '603'],
-      ['supplier', '602'],
+    // The manufacturer as filled in from its name, and the supplier as the operator chose it.
+    for (const [role, pk, filled] of [
+      ['manufacturer', '603', { company_name: 'company 603' }],
+      ['supplier', '602', {}],
     ] as const) {
       const company = await observe(fixture, batchId, 'company', pk)
-      await edit({ kind: 'confirm_company_part', role, choice: { company, number: `${role}-1` } })
+      const choice = { company, number: `${role}-1` }
+      await edit({ kind: 'confirm_company_part', role, choice, ...filled })
     }
     assert.deepEqual(await approveAndApply(fixture, await prepare(fixture, batchId, [lotId])), [
       ['add_manufacturer_part', 'confirmed'],
@@ -370,6 +365,18 @@ describe('mock-catalogue', () => {
     assert.deepEqual(
       (await held()).map(({ data }) => data),
       ['22 kΩ'],
+    )
+  })
+
+  test('the mock lists a category’s links with their templates, as a Research lookup reads them', async (t) => {
+    const { fixture } = await devMock(t)
+    const found = await fixture.matchReader.linkedTemplates('81')
+    assert.strictEqual(found.kind, 'found', JSON.stringify(found))
+    const rows = found.kind === 'found' ? found.rows : []
+    assert.isNotEmpty(rows)
+    assert.include(
+      rows.map(({ template }) => template.name),
+      'Resistance',
     )
   })
 })

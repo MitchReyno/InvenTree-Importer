@@ -58,7 +58,7 @@ A session whose input is `bench-intake-input/7` (`native-agent/3`, `shared-vm-ag
 
 - **GIVEN** a `native-agent/3` Images session
 - **WHEN** admission compares its intake tool list
-- **THEN** the list holds the common tools plus read_lot, read_guide, inspect_region, preview_images and propose_images, and the provider reports no built-in, shell or web tool
+- **THEN** the list holds the common tools plus flag, read_lot, read_guide, inspect_region, preview_images and propose_images, and the provider reports no built-in, shell or web tool
 
 ### Requirement: Session-scoped tool capability
 
@@ -196,7 +196,7 @@ A history read for one session of several lots SHALL show the same opening, entr
 
 ### Requirement: Resume idle sessions for pending input
 
-When a waiting, paused or finished session has a pending inbox item, the system SHALL schedule a resume of that session's provider conversation with the queued items, within the concurrency limit.
+When a waiting, paused or finished session has a pending inbox item, the system SHALL schedule a resume of that session's provider conversation with the queued items, within the concurrency limit, except as "Override and value notices wait for a quiet period before waking a session" says.
 
 For `/7` work, an item for a lot that Match holds SHALL NOT wake the session on its own. A current `match` item that ends the wait SHALL wake it and make the lot's earlier contiguous items deliverable in order ahead of it; the lot's stage work stays held until that `match` item is acknowledged.
 
@@ -1603,8 +1603,9 @@ The Raw output dialog SHALL be marked as raw output and list the attempt's newes
 
 For sessions whose input is `/7`, the intake tool server SHALL add these tools to the common set, which is the list in "Session tool boundary":
 
+- Every stage: flag.
 - Examine: read_batch with full readings, inspect_region, match_logo and read_guide.
-- Research: read_lot, read_vocabulary, match_logo and read_guide.
+- Research: read_lot, read_vocabulary, match_logo and read_guide, and read_tags when its input was sealed with Auto tags on.
 - Images: read_lot, inspect_region, preview_images, propose_images and read_guide.
 
 This requirement does not change the guest built-in and web tools a shared VM profile adds outside the intake tool server.
@@ -1613,7 +1614,7 @@ This requirement does not change the guest built-in and web tools a shared VM pr
 
 - **GIVEN** an Images session of `shared-vm-agent/4`
 - **WHEN** admission compares its intake tool list
-- **THEN** the list holds the common tools plus read_lot, read_guide, inspect_region, preview_images and propose_images, and nothing else.
+- **THEN** the list holds the common tools plus flag, read_lot, read_guide, inspect_region, preview_images and propose_images, and nothing else.
 
 ### Requirement: Sessions start from a sealed brief
 
@@ -2256,6 +2257,28 @@ On a lot whose Part has a spec, MPN and manufacturer questions SHALL be answered
 - **WHEN** the operator chooses 1N4148WS in the question
 - **THEN** Review's identity confirmation opens prefilled with 1N4148WS and its manufacturer, and nothing changes until the operator confirms
 
+### Requirement: An identity answer never picks between like-named manufacturers
+
+An identity answer SHALL carry the manufacturer name the operator gave, or say they chose the company itself. Under the batch's lock, the server SHALL find the companies the batch has read with that name in any case. With several, it SHALL refuse the answer and name each, and the form SHALL offer them. With one, an answer that doesn't give it SHALL be refused as made on an older batch, as SHALL one giving a company when none has the name.
+
+#### Scenario: Another session reads a like-named company
+
+- **GIVEN** an open answer naming "Lite-On", which one company the page knows of has
+- **WHEN** a session reads another company, "LITE-ON", into the batch and the operator confirms
+- **THEN** nothing is saved, the refusal names both companies with their IDs, and the form keeps the answer and asks which one it is
+
+#### Scenario: The operator chooses one
+
+- **GIVEN** that refused answer
+- **WHEN** the operator chooses "LITE-ON" and confirms
+- **THEN** the lot's Part has that company as its manufacturer
+
+#### Scenario: A company read since the page loaded the batch
+
+- **GIVEN** an answer naming a manufacturer the page's batch lacks
+- **WHEN** a session has read that company, and no other of its name, before the operator confirms
+- **THEN** the answer is planned again on the current batch and uses that company, not a new one
+
 ### Requirement: A stale field answer is refused
 
 An answer to a field question, including an identity answer through Review's confirmation, SHALL echo the `basis` of the question it was shown, and SHALL be refused, with the current question shown, if the basis worked out now differs or the field is no longer asked. A typed quantity SHALL be accepted when Review's quantity edit would accept it, decimals included, and refused as invalid otherwise.
@@ -2503,6 +2526,50 @@ Every surface that says how a session continues SHALL render only the continuati
 - **WHEN** a lot's page or drawer is shown
 - **THEN** its message box says only that the session isn't reading this lot's messages, and its advice says no lot can take a message until Match clears one, naming no lot to send from
 
+### Requirement: A brief database failure doesn't end a turn or stop the worker
+
+A host inbox read, or a step of the session worker's loop that doesn't handle its own failures, that fails with a database timeout, a lost connection or a conflict SHALL be tried again at its next poll or pass, and SHALL count as failed only once such failures have come five in a row over at least a minute. Any other failure SHALL count at once. A failed step SHALL NOT hold up the pass's other steps. A read tried again SHALL neither lose an item nor give one twice, also when the connection was lost after its commit. Losing the supervisor lock SHALL stop the worker at once. A worker that fails once it is ready SHALL stop with `session_agent_failed`, unless the failure has a code of its own, and never with `session_agent_startup_refused`.
+
+#### Scenario: One slow inbox read
+
+- **GIVEN** a running turn whose inbox read runs past the database's statement timeout
+- **WHEN** the next poll reads the inbox
+- **THEN** the turn is still running, and is given any item waiting there
+
+#### Scenario: A commit whose answer is lost
+
+- **GIVEN** a running turn whose inbox read commits and then loses its connection before the answer comes
+- **WHEN** the next poll reads the inbox
+- **THEN** that read's item is still waiting, and the turn is given it once, in its place by the usual order, unless it was acknowledged, withdrawn or held meanwhile
+
+#### Scenario: A worker step times out
+
+- **GIVEN** a session worker with turns running
+- **WHEN** a step of its loop can't get a database connection in time
+- **THEN** the worker keeps its turns running and tries the step again on its next pass
+
+#### Scenario: Failures last
+
+- **GIVEN** a dispatch or wake step of the worker's loop that has timed out on every pass, at least four times and for over a minute
+- **WHEN** it times out again
+- **THEN** the worker stops with `session_agent_failed`
+
+### Requirement: A cancelled turn stops even when the database can't be read
+
+A running turn SHALL stop once its attempt is read as no longer running. A state read that fails with a database timeout, a lost connection or a conflict, or that has no answer within 10 seconds, SHALL be tried again, and SHALL stop the turn only once such failures have come five in a row over at least a minute. Any other failure SHALL stop the turn at once. A cancelled turn SHALL be told to stop within 91 seconds of its cancel, and from the cancel on SHALL have no inbox item read for it, publish nothing and acknowledge nothing. An item already read when the cancel commits MAY still reach the CLI, and stays unacknowledged. A turn stopped because its state couldn't be read SHALL log the error and settle as a cancelled one would, and where that is as `agent_cancelled`, the failure SHALL have a cause. A turn that completes anyway, an unconfirmed worker, a deadline and a worker stop SHALL settle as before.
+
+#### Scenario: One slow state read
+
+- **GIVEN** a running turn whose state read runs past the database's statement timeout
+- **WHEN** the next read finds the attempt running
+- **THEN** the turn is still running
+
+#### Scenario: Cancelled while the state can't be read
+
+- **GIVEN** a running turn whose state reads all time out
+- **WHEN** the operator cancels it, and its next inbox read or tool call reaches the database
+- **THEN** it is given nothing, its tool call is refused, and it settles as cancelled
+
 ### Requirement: A delivery failure doesn't replace an earlier result
 
 A turn's failure SHALL be the first recorded by the provider's output, the CLI process or the delivery. A failed host inbox read SHALL NOT count after a success. For Claude, a success SHALL NOT end the checks on later output and exit, and a refused write SHALL be `agent_delivery_failed` unless it waits for the CLI's exit, also when it is refused after delivery has stopped. Codex SHALL keep its teardown after a success. Cancellation, deadlines and worker stops SHALL settle as before.
@@ -2733,9 +2800,9 @@ A turn whose VM worker is gone SHALL count only when a named cause other than a 
 - **WHEN** its attempt is cancelled and the turn then crashes
 - **THEN** the session settles as `cancelled`
 
-### Requirement: Research looks categories up in InvenTree
+### Requirement: Research looks the catalogue up in InvenTree
 
-`read_vocabulary` with kind `category` and a search SHALL also search the configured InvenTree's categories, and return each match's ID, name and path, whether it holds only subcategories, and its citable reference when the batch already holds it. With a category's ID, it SHALL read that category into the batch, unless the batch holds it, and return its entry with the reference to cite.
+`read_vocabulary` with a search and the kind category, company or parameter template SHALL also search the configured InvenTree for that kind. With a kind and a record's ID, it SHALL read that record from InvenTree and return its entry with the reference to cite, saving it unless the batch holds it as InvenTree has it now. When InvenTree can't be read or no lookups are left, it SHALL give no reference, and say how to list what the batch holds.
 
 #### Scenario: An existing category in a new batch
 
@@ -2743,11 +2810,47 @@ A turn whose VM worker is gone SHALL count only when a named cause other than a 
 - **WHEN** Research searches categories for "diode", asks for that category by its ID and proposes it
 - **THEN** the search returns it with its path and no reference, the second call returns a reference, and the proposal is accepted as an existing category
 
+#### Scenario: A template linked to the chosen category
+
+- **GIVEN** InvenTree linking the template "Terminal Count" to the category "Memory"
+- **WHEN** Research lists the links of "Memory" and asks for that one by ID
+- **THEN** the template and its link are both read into the batch, and a parameter that cites both is accepted
+
+#### Scenario: A template not linked to the category
+
+- **GIVEN** InvenTree holding the template "Access Time", which "Memory" doesn't link
+- **WHEN** Research searches templates for "access" and asks for it by ID
+- **THEN** its reference is returned, and a proposal whose parameter cites it without a link is accepted
+
+#### Scenario: A template linked to a category above
+
+- **GIVEN** InvenTree linking "Mounting Type" to "Semiconductors", the category above "Memory"
+- **WHEN** Research lists the links of "Memory"
+- **THEN** the link is listed as inherited, with no link reference to cite
+
+#### Scenario: A template no Part can use
+
+- **GIVEN** InvenTree has the template "Access Mode" disabled
+- **WHEN** Research searches for it and asks for it by ID
+- **THEN** the search says it can't be used, the read is refused, and nothing is read into the batch
+
+#### Scenario: An unusable template already in the batch
+
+- **GIVEN** a disabled template that the operator read into the batch
+- **WHEN** Research reads its brief or searches for it
+- **THEN** no citable reference to it is given, and the search says it can't be used
+
+#### Scenario: A category InvenTree no longer has
+
+- **GIVEN** a category the batch holds, deleted from InvenTree since
+- **WHEN** Research lists its links
+- **THEN** the answer says InvenTree has no such category, and lists no other category's links
+
 #### Scenario: Asked for twice
 
 - **GIVEN** a category the batch already holds from the current InvenTree
 - **WHEN** Research asks for it by ID
-- **THEN** the held entry is returned with no InvenTree read and no second observation
+- **THEN** the held entry is returned, with no second observation
 
 #### Scenario: A category that holds only subcategories
 
@@ -2767,9 +2870,9 @@ A turn whose VM worker is gone SHALL count only when a named cause other than a 
 - **WHEN** it calls `read_vocabulary`
 - **THEN** it is refused as today, and no lookup is made
 
-### Requirement: Category lookups are read-only and bounded
+### Requirement: Catalogue lookups are read-only and bounded
 
-A lookup SHALL go through the intake server, never from an agent to InvenTree, and SHALL only read. It SHALL be bounded in results and time, and each session attempt in number of lookups. Research SHALL leave room for the operator within the batch's observation limit. No database transaction or lock SHALL be held while a lookup waits.
+A lookup SHALL go through the intake server, never from an agent to InvenTree, and SHALL only read. It SHALL be bounded in results and time, and each session attempt in number of lookups of all kinds together. Research SHALL leave room for the operator within the batch's observation limit, and SHALL stop adding templates and links before it stops adding categories and companies. No database transaction or lock SHALL be held while a lookup waits.
 
 #### Scenario: Too many matches
 
@@ -2783,15 +2886,21 @@ A lookup SHALL go through the intake server, never from an agent to InvenTree, a
 - **WHEN** Research asks for a category the batch doesn't hold
 - **THEN** the call is refused as capacity reached, says what to do instead, and the operator can still read a record into the batch
 
+#### Scenario: Many parameters
+
+- **GIVEN** a batch in which Research has read as many templates and links as it may
+- **WHEN** it asks for another link, then for a company the batch doesn't hold
+- **THEN** the link is refused as capacity reached, and the company is read
+
 #### Scenario: Too many lookups
 
 - **GIVEN** a session attempt that has made its allowed lookups
 - **WHEN** it searches again
-- **THEN** no InvenTree read is made, the batch's own categories are returned, and the result says InvenTree wasn't searched
+- **THEN** no InvenTree read is made, the batch's own records are returned, and the result says InvenTree wasn't searched
 
-### Requirement: Research searches before proposing a new category
+### Requirement: Research searches before proposing a new record
 
-Research's instructions SHALL say to search InvenTree for a category, under the name it would give a new one, before proposing it as new.
+Research's instructions SHALL say to search InvenTree for a category, company or parameter template before proposing it as new. For a company that may be the same as one InvenTree has, they SHALL say to leave the choice to the operator.
 
 #### Scenario: Instructions of each profile
 
@@ -2801,7 +2910,7 @@ Research's instructions SHALL say to search InvenTree for a category, under the 
 
 ### Requirement: Research carries on without InvenTree
 
-When InvenTree can't be reached, doesn't answer in time or gives an unusable answer, a category search SHALL return the batch's own categories and say InvenTree wasn't searched. The session SHALL NOT wait for InvenTree to return. A proposal for a new category SHALL be accepted whether or not InvenTree was searched.
+When InvenTree can't be reached, doesn't answer in time or gives an unusable answer, a search SHALL return the batch's own records of that kind and say InvenTree wasn't searched, and a read by ID SHALL say it isn't known whether InvenTree has it. Neither SHALL say that InvenTree has no such record. The session SHALL NOT wait for InvenTree to return. A proposal for a new record SHALL be accepted whether or not InvenTree was searched.
 
 #### Scenario: InvenTree unreachable
 
@@ -2809,8 +2918,423 @@ When InvenTree can't be reached, doesn't answer in time or gives an unusable ans
 - **WHEN** Research searches for "diode" and then proposes "Diodes" as a new category
 - **THEN** the search answers within its bound, saying InvenTree wasn't searched, and the proposal is accepted
 
+#### Scenario: Another session reads the record meanwhile
+
+- **GIVEN** a read by ID that InvenTree doesn't answer in time, while another session reads the same company into the batch
+- **WHEN** the first read ends
+- **THEN** its answer says it isn't known whether InvenTree has the company, and how to list the companies the batch holds
+
+#### Scenario: A match that can't be read
+
+- **GIVEN** a search that listed a company, in a session that then can't read it into the batch
+- **WHEN** the read fails, the batch is full or the session has no lookups left
+- **THEN** the refusal says to name the listed company in the proposal's reason
+
+#### Scenario: Something else answers for InvenTree
+
+- **GIVEN** a proxy that answers a company's address with its own 404 page
+- **WHEN** Research asks for that company by ID
+- **THEN** the answer says it isn't known whether InvenTree has the company
+
 #### Scenario: The answer comes too late
 
 - **GIVEN** a search the session has stopped waiting for
 - **WHEN** the intake server gets InvenTree's answer
 - **THEN** the search still counts as unanswered, because the agent never saw the result
+
+### Requirement: An override keeps the agent's facts current
+
+An override SHALL leave the agent's quantity, packaging, date code and condition current. An operator's MPN or manufacturer edit SHALL stale Examine's identity as before, and a Match decision SHALL leave it current.
+
+#### Scenario: A quantity override and an MPN edit
+
+- **GIVEN** a lot with the lead's current facts and identity
+- **WHEN** the operator sets a different quantity, and later a different MPN
+- **THEN** the facts stay current after the quantity edit, and the identity goes stale after the MPN edit, with an `override` notice for each
+
+### Requirement: Overrides are judged when values are written
+
+Overrides SHALL be judged by each write that changes a value the field model reads, and by preparation, both before and after that write's own stale rows. Staleness alone SHALL NOT send an override. An override exposed by staleness outside a write SHALL be told at the lot's next such write or at preparation, whichever comes first.
+
+#### Scenario: An exposed manufacturer
+
+- **GIVEN** a lot whose operator manufacturer came from a Match decision, Research's catalogue manufacturer selected and told, and the lead's different manufacturer behind it
+- **WHEN** evidence removal makes Research's output stale and the operator then prepares the lot
+- **THEN** no override is sent when the output goes stale, and the lead gets one `override` notice at preparation, before the plan is derived
+
+#### Scenario: A write exposes a manufacturer
+
+- **GIVEN** the same lot, with Research's output relying on its quantity
+- **WHEN** the operator edits the quantity, which makes Research's output stale
+- **THEN** the lead gets one `override` notice for its manufacturer in that write
+
+### Requirement: The session that gave a value is told when the operator replaces it
+
+When the operator's value for a lot's MPN, manufacturer, quantity, packaging, date code or condition differs from the agent's value, or the agent could not determine the field, the session whose output gave the agent's value SHALL get an `override` notice naming both values and whether the operator edited, answered or decided through Match. The operator's value SHALL stand.
+
+#### Scenario: A quantity edit in Review
+
+- **GIVEN** the lead gave lot A a quantity of 500 at Low
+- **WHEN** the operator sets lot A's quantity to 480 in Review
+- **THEN** the lead gets one `override` notice for lot A's quantity, from 500 to 480, edited by the operator, and lot A's facts stay current
+
+#### Scenario: An answer for a field the agent could not determine
+
+- **GIVEN** the lead could not determine lot A's date code, and its question is shown
+- **WHEN** the operator answers 2318
+- **THEN** the lead gets one `override` notice for lot A's date code, from not determined to 2318, answered by the operator
+
+#### Scenario: A confirmation tells nothing
+
+- **GIVEN** the lead gave lot A a quantity of 500 at Low
+- **WHEN** the operator keeps 500 in the question, or confirms it in Review
+- **THEN** no `override` notice is sent
+
+#### Scenario: An MPN from Research
+
+- **GIVEN** lot A's selected MPN came from a Research amendment, and the lead's identity gave another
+- **WHEN** the operator confirms a different MPN in Review
+- **THEN** the Research session serving lot A gets the `override` notice for the MPN, and the lead does not
+
+#### Scenario: The session has ended
+
+- **GIVEN** the lead that gave lot A's quantity was cancelled
+- **WHEN** the operator sets lot A's quantity to 480
+- **THEN** the edit is applied and no notice is sent
+
+### Requirement: An override names only what was published and what was sent
+
+An `override` notice SHALL name a value only as the told session's own output gave it for that lot, and the operator's value only as they gave it. Another lot's value and a detail a merge left undecided SHALL NOT be told. Where the lot's InvenTree Part lists several manufacturer Parts, a value one of them has SHALL NOT be told as replaced, nor one of their several values as the operator's. A part number or manufacturer that Match compares as the same SHALL NOT be an override.
+
+#### Scenario: Two lots on one Part
+
+- **GIVEN** the lead named an MPN for lot A and none for lot B
+- **WHEN** the operator starts one Part for both lots with another MPN
+- **THEN** the lead's `override` notice names lot A alone
+
+#### Scenario: Merged lots that disagree
+
+- **GIVEN** lots A and B with different packaging set by the operator
+- **WHEN** the operator merges them and the lead publishes the merged lot's packaging
+- **THEN** no `override` notice is sent for its packaging
+
+#### Scenario: A Part that lists several manufacturer Parts
+
+- **GIVEN** a lot named LM358 from ST, and an InvenTree Part named LM358 that lists LM358AP from Texas Instruments and LM358DT from ST
+- **WHEN** the operator adds the lot's stock to that Part
+- **THEN** no `override` notice is sent, nor when the lead later publishes it as LM358AP from Texas Instruments
+
+#### Scenario: A manufacturer whose name starts another's
+
+- **GIVEN** the lead named Vishay as the manufacturer, and the batch holds the company Vishay Dale
+- **WHEN** the operator confirms Lite-On
+- **THEN** the lead is told Lite-On replaced Vishay
+
+### Requirement: An override is told once for each pair of values
+
+An `override` notice SHALL be sent once for each session, lot, field and pair of agent and operator values, however many writes, retries or republishes reach it, and one write SHALL give each session at most one override item and one value item for each time it works out notices, apart from the parts of a long item. A session that publishes the same value again after its notice SHALL NOT be told again, and a new value on either side SHALL be told once.
+
+#### Scenario: The lead publishes the same value again
+
+- **GIVEN** the lead was told that the operator's 480 replaced its 500 for lot A
+- **WHEN** the lead publishes lot A's facts again with 500, and later with 470
+- **THEN** the first publish sends nothing, and the second sends one `override` notice from 470 to 480
+
+#### Scenario: A batch default overrides many lots
+
+- **GIVEN** the lead gave 20 lots a packaging of "bag"
+- **WHEN** the operator sets the batch's default packaging to a reel, which those lots inherit
+- **THEN** the lead gets one item naming the 20 overrides
+
+#### Scenario: The operator changes the value back
+
+- **GIVEN** the same notice
+- **WHEN** the operator sets lot A's quantity back to 500
+- **THEN** no `override` notice is sent, since the operator's value is the agent's
+
+### Requirement: Override and value notices wait for a quiet period before waking a session
+
+An idle session SHALL be woken by `override` and `value` notices, which include every part of them and the stale outputs they name, only once the newest of them on any lot it holds was written a minute ago, or the oldest five minutes ago. A turn ending with only such notices pending SHALL NOT queue the session sooner. Any other pending item SHALL wake it as before and deliver them with it, except an item the lead gets as context only, such as a dropped amendment, which SHALL wait for its next turn. A running session SHALL receive them during its turn, and its tool results SHALL count them as pending.
+
+#### Scenario: Several edits in Review
+
+- **GIVEN** a finished lead
+- **WHEN** the operator overrides three lots' quantities over 40 seconds
+- **THEN** the lead is resumed once, a minute after the third edit, and receives the three notices in that turn
+
+#### Scenario: Edits to several lots of one session
+
+- **GIVEN** a finished session holding lots A and B, with a notice on lot A a minute old
+- **WHEN** a notice on lot B is 20 seconds old
+- **THEN** the session is not resumed until lot B's is a minute old, or lot A's five
+
+#### Scenario: Edits without a pause
+
+- **GIVEN** a finished lead
+- **WHEN** the operator overrides a lot's quantity every 30 seconds
+- **THEN** the lead is resumed five minutes after the first notice, with every notice pending then
+
+#### Scenario: A chat wakes at once
+
+- **GIVEN** a finished lead with an `override` notice pending for 10 seconds
+- **WHEN** the operator sends it a chat message
+- **THEN** the lead is resumed at once and receives both
+
+#### Scenario: A value notice naming stale outputs
+
+- **GIVEN** a finished Research session with an output naming lot A's packaging
+- **WHEN** the operator changes lot A's packaging
+- **THEN** the session's `value` notice, which names the stale output, does not wake it until a minute later
+
+#### Scenario: Processing shows a session waiting for notices to settle
+
+- **GIVEN** a finished lead whose only pending item is an `override` notice 20 seconds old
+- **WHEN** the operator opens Processing
+- **THEN** the lead shows as waiting for notices to settle, not as owing nothing
+
+#### Scenario: A running session
+
+- **GIVEN** a lead in the middle of a turn
+- **WHEN** the operator overrides a lot's quantity
+- **THEN** the lead receives the `override` notice during that turn
+
+#### Scenario: A notice after the turn's last tool call
+
+- **GIVEN** a lead whose turn has made its last tool call
+- **WHEN** the operator overrides a lot's quantity, and the turn then ends
+- **THEN** the lead is not queued at once, and is resumed a minute after the notice
+
+### Requirement: A steered item is acknowledged only once the agent could see it
+
+An inbox item steered into a running turn SHALL count as acknowledged only once the agent could see it: the provider showed it to the model in that turn, or a later tool call or `read_inbox` in that turn followed it. An item the provider accepted but never showed SHALL stay pending and be given again. A finished turn SHALL acknowledge each inbox only up to its first item that doesn't count, passing over any the session acknowledged itself. That item and those after it SHALL stay pending and be given again.
+
+#### Scenario: A refused item before an accepted one
+
+- **GIVEN** a running turn whose provider refused one steered item, then accepted a later one from the same inbox
+- **WHEN** the turn finishes without the session having read the inbox itself
+- **THEN** neither is acknowledged, and the next turn is given both, in order
+
+#### Scenario: An override steered mid-turn
+
+- **GIVEN** a lead in a turn, about to call a tool
+- **WHEN** the operator overrides a lot's quantity
+- **THEN** the notice is steered into the turn, the lead sees it after its next tool result, and it is acknowledged when the turn finishes
+
+#### Scenario: An item accepted as the turn ends
+
+- **GIVEN** a lead whose turn has made its last tool call
+- **WHEN** an override is accepted by the provider and the turn ends without showing it to the model
+- **THEN** the item stays pending and reaches the lead on its next turn
+
+### Requirement: Notices invite a response
+
+An `override` or `value` notice SHALL tell the session that it may ask a question that blocks approval, suggest other changes, or flag a problem the change causes elsewhere in the lot, and how.
+
+#### Scenario: The notice's wording
+
+- **GIVEN** the operator overrides a lot's packaging
+- **WHEN** the lead reads the `override` notice
+- **THEN** its reason names the `ask` tool's approval flag and the `flag` tool's suggestion and problem
+
+### Requirement: A session can ask a question that blocks approval
+
+A `/7` session SHALL be able to mark a question about a live lot it works on as blocking approval: a lot session its own lots, the Examine lead any live lot of its batch. While such a question is open, the lot SHALL NOT be approved. It SHALL stop blocking once answered, or once it closes unanswered because it was replaced or the session's work on the lot ended.
+
+#### Scenario: A blocking question
+
+- **GIVEN** Research told that lot A's packaging changed to a reel
+- **WHEN** it asks whether the reel's SKU should replace the cut-tape one, marked as blocking approval
+- **THEN** Review shows the question with lot A's approval blocked until the operator answers
+
+#### Scenario: The lead blocks a lot
+
+- **GIVEN** the lead told that the operator set lot A's quantity to 480
+- **WHEN** it asks whether lot B, split from the same reel, should change too, marked as blocking approval of lot B
+- **THEN** lot B's approval is blocked until the operator answers
+
+#### Scenario: A question without the mark
+
+- **GIVEN** the same session
+- **WHEN** it asks a question without marking it
+- **THEN** the question does not block approval, as before
+
+### Requirement: A session can flag a suggestion or a problem on its lot
+
+A `/7` session SHALL be able to flag a suggestion or a problem on a lot it works on (a lot session its own lots, the Examine lead any live lot of its batch), naming fields and up to 500 characters of text, and to withdraw a problem its lineage raised. An open problem SHALL block approval until the operator resolves it with a reason or its lineage withdraws it. A lot SHALL hold at most 8 open suggestions and 8 open problems, and a repeated flag SHALL return the existing one.
+
+#### Scenario: A problem elsewhere in the lot
+
+- **GIVEN** Research told that lot A's quantity changed from 500 to 480
+- **WHEN** it flags a problem: the chosen supplier SKU sells only in reels of 500
+- **THEN** lot A's approval is blocked, and Review shows the problem with a Resolve action
+
+#### Scenario: The problem is withdrawn
+
+- **GIVEN** that problem
+- **WHEN** Research publishes a new SKU and withdraws the problem
+- **THEN** lot A's approval is no longer blocked by it
+
+#### Scenario: A suggestion
+
+- **GIVEN** the lead told that the operator set lot A's condition to used
+- **WHEN** it flags a suggestion on lot B, photographed beside A, to check it for the same wear
+- **THEN** Review shows the suggestion on lot B with a Dismiss action, and approval is not blocked
+
+#### Scenario: A repeated flag
+
+- **GIVEN** an open problem on lot A from Research
+- **WHEN** the same session flags the same problem again
+- **THEN** the existing flag is returned and no second flag is added
+
+#### Scenario: Suggestions do not crowd out a problem
+
+- **GIVEN** lot A with 8 open suggestions
+- **WHEN** Research flags a problem on lot A
+- **THEN** the problem is added and blocks approval, and a ninth suggestion is refused
+
+#### Scenario: A lot the session does not read
+
+- **GIVEN** a Research session serving lot A only
+- **WHEN** it flags a problem on lot B
+- **THEN** the flag is refused as correctable
+
+### Requirement: Research's brief gives each lot's values with their references
+
+A `/7` Research brief SHALL give, for each of its lots, the quantity, packaging, date code and condition in force, who gave each (the operator, or a stage and its output), its outcome and its reference. The sealed brief SHALL keep what it sealed, and the current view SHALL give them as they are now.
+
+#### Scenario: The operator's packaging in the current view
+
+- **GIVEN** a Research session sealed when lot A's packaging was Examine's "cut tape"
+- **WHEN** the operator sets lot A's packaging to a sealed reel, and the session reads lot A's current view
+- **THEN** the current view gives "reel, sealed" from the operator with a new reference, and the sealed brief still gives "cut tape" from Examine
+
+#### Scenario: A quantity left "Not selected"
+
+- **GIVEN** a lot the operator added by hand, its quantity "Not selected", and Examine's facts giving 4 for it or saying it could not tell
+- **WHEN** Research's session is claimed and reads the lot
+- **THEN** the entry gives Examine's answer as blank, which the app doesn't use, with its reference
+
+#### Scenario: The evidence behind the values is removed
+
+- **GIVEN** Examine's facts citing lot A's observation set, which held an observation on photo P
+- **WHEN** the operator removes P
+- **THEN** the brief gives none of the values, facts and identity read from that set until Examine publishes them again
+
+### Requirement: Sessions that may propose the next identity are told of a dropped amendment
+
+When a stale amendment no longer counts towards a lot's identity, the lot's Research session and the batch's Examine lead SHALL each be told once, naming the amendment, the fields it gave and why it went stale. The item SHALL NOT wake the lead by itself; the lead gets it in its next turn. When the identity the amendment was merged into is itself replaced before Match has dropped it, by a new one from Examine or a correction by the operator, no drop is told.
+
+#### Scenario: The operator answers a question an amendment relied on
+
+- **GIVEN** a lot whose Research amendment gave the MPN 1N4148W-7-F, and an idle Examine lead
+- **WHEN** the operator answers a question that the amendment relied on and Examine's work didn't, which makes the amendment stale
+- **THEN** Research is woken and told that the MPN was dropped and why, and its brief gives 1N4148W-7-F as context only
+- **AND** the lead stays idle, and is told the same in its next turn.
+
+### Requirement: Briefs list dropped amendments as context only
+
+The briefs of the lot's Research and of the Examine lead SHALL list a dropped amendment with what it said, marked as context only, including for a Research session that starts after the drop, and after the identity it was merged into is replaced. A proposal citing it SHALL be refused.
+
+#### Scenario: Citing a dropped amendment
+
+- **GIVEN** a Research session whose brief lists a dropped amendment
+- **WHEN** it publishes a new amendment that cites the dropped one
+- **THEN** the new one is refused as stale.
+
+#### Scenario: The lot has no Research session at the drop
+
+- **GIVEN** a lot whose Research finished and whose session is over, and whose amendment gave the MPN 1N4148W-7-F
+- **WHEN** the amendment is dropped, and Match later starts the lot's Research again, for the same identity or a new one
+- **THEN** no session is started for the drop alone
+- **AND** the new session's brief lists the amendment with 1N4148W-7-F and why it went stale, and its inbox still has the unread notice, before it can publish.
+
+### Requirement: What a dropped amendment said is given only while its evidence is there
+
+When evidence that a dropped amendment, or an output it relies on, rests on has been deleted, before or after the drop, the brief SHALL name its fields and why it went stale without what it said. The same SHALL apply when the server can't fully check whether such evidence was deleted. Either way the brief SHALL say that what it said was left out, and which of the two is the reason.
+
+#### Scenario: Evidence deleted
+
+- **GIVEN** a lot whose Research amendment gave the MPN 1N4148W-7-F and its manufacturer from a photo
+- **WHEN** the operator deletes the photo
+- **THEN** both are told that the MPN and manufacturer were dropped because their evidence was deleted, and neither the item nor the brief's dropped amendment gives 1N4148W-7-F.
+
+### Requirement: A lookup cites a record only as InvenTree has it now
+
+A search or listing that InvenTree answered, and a read by ID, SHALL give the reference of a record the batch holds only when that read agrees with what InvenTree says of the record now. This SHALL cover the results and the batch's own list beside them, which leaves out any record InvenTree didn't list. A search InvenTree didn't answer lists the batch's records as last read.
+
+#### Scenario: A record its old name no longer finds
+
+- **GIVEN** a batch holding the template "Access Time", since renamed "Latency" or deleted in InvenTree
+- **WHEN** Research searches for "access time"
+- **THEN** InvenTree lists nothing and no reference to the earlier read is given
+
+#### Scenario: A record changed since the batch read it
+
+- **GIVEN** a batch holding the template "Access Time", disabled or renamed in InvenTree since
+- **WHEN** Research searches for it
+- **THEN** the match shows how it is now, no reference to the earlier read is given, and asking for it by ID reads it again or refuses it
+
+### Requirement: A catalogue search lists its matches
+
+A catalogue search SHALL return each match's ID and name, and its citable reference when the batch already holds it. A category SHALL also have its path and whether it holds only subcategories, a template its units and whether a Part can't use it, and a company whether it isn't set up as a manufacturer. The search SHALL list the matches within its limit and never choose between them.
+
+#### Scenario: A maker under a fuller name
+
+- **GIVEN** a new batch, and InvenTree holding "National Semiconductor" and "National Instruments"
+- **WHEN** Research searches companies for "National Semiconductor Corporation"
+- **THEN** both are listed, neither is marked as the match, and nothing is read into the batch until Research asks for one by ID
+
+#### Scenario: A company that isn't a manufacturer
+
+- **GIVEN** InvenTree holding "Rockby Electronics" as a supplier only
+- **WHEN** Research searches companies for "rockby"
+- **THEN** it is listed as not set up as a manufacturer
+
+### Requirement: Research suggests Part tags when Auto is on
+
+A Research session whose input was sealed with the batch's Auto tags on SHALL be offered `read_tags`, a `propose` that takes `tags` on `research/1`, and an instruction to suggest tags for a new Part. No other session SHALL be offered the tool, the field or any text about tags.
+
+`read_tags` SHALL search the configured InvenTree's tags by name, or with no search give the first 100 by name, with InvenTree's total. It SHALL share the other catalogue lookups' limits, write nothing to InvenTree or the batch, and say when InvenTree couldn't be searched, never that it has no such tag.
+
+The server SHALL refuse a `read_tags` call, and an output with `tags`, unless the session's sealed input asks for tags and Auto is still on. It SHALL refuse `tags` outside full mode.
+
+An output SHALL hold at most 8 tags. Each SHALL be 1 to 100 characters, with no comma, control character or space at either end, and SHALL give its confidence and sources. Two that InvenTree would take as one tag SHALL be refused. A tag's sources SHALL be checked, linked and able to make the output stale like those of Research's other values.
+
+On publishing, the server SHALL record for each tag whether the session's own searches showed that InvenTree has it, showed that it doesn't, or didn't settle it.
+
+#### Scenario: An existing tag and a new one
+
+- **GIVEN** Auto on, InvenTree with the tags `audio` and `NOS`, and a Research session in full mode that called `read_tags` with no search
+- **WHEN** it publishes `research/1` with the tags `audio` and `germanium`, each citing a delivered note
+- **THEN** the output is stored, `audio` is recorded as one InvenTree has and `germanium` as one it doesn't, and the output's links name the note.
+
+#### Scenario: Auto off
+
+- **GIVEN** a Research session of a batch with Auto off
+- **WHEN** it lists its tools and reads its opening
+- **THEN** there is no `read_tags`, `propose` has no `tags` field, and nothing mentions tags
+- **WHEN** it publishes `research/1` with `tags` anyway
+- **THEN** the output is refused, naming the field, and nothing is stored.
+
+#### Scenario: Auto turned off while Research runs
+
+- **GIVEN** a session offered `read_tags`, and the operator then turning Auto off
+- **WHEN** it publishes an output with `tags`
+- **THEN** the output is refused with an instruction to publish without them, and the same output without `tags` is accepted.
+
+#### Scenario: InvenTree can't be searched
+
+- **GIVEN** Auto on and InvenTree unreachable
+- **WHEN** the session calls `read_tags` and then publishes the tag `audio`
+- **THEN** the answer says InvenTree wasn't searched, and the tag is stored as not settled.
+
+#### Scenario: One tag in two spellings
+
+- **WHEN** a session publishes the tags `NOS` and `nos`
+- **THEN** the output is refused, naming the second.
+
+#### Scenario: Filling an existing Part's gaps
+
+- **GIVEN** Auto on and a lot in gaps mode
+- **WHEN** its Research session publishes `tags`
+- **THEN** the output is refused.

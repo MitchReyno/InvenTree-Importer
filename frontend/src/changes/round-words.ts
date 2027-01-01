@@ -1,4 +1,4 @@
-import type { LotRoundDto, SupportedEffectResultDto } from '@invimport/contracts'
+import { shownSku, type LotRoundDto, type SupportedEffectResultDto } from '@invimport/contracts'
 import { PROMISES, type Place } from './promises'
 
 export type StepKind = SupportedEffectResultDto['kind']
@@ -65,6 +65,12 @@ export const KINDS: KindTable = {
   stock_tags: { unmade: 'its tags weren’t set', place: 'Records' },
   stock_note: { unmade: 'its notes weren’t added', place: 'Records' },
   stock_attachment: { unmade: 'its photo wasn’t attached', place: null },
+  // The order is asked for in the batch's settings, which Capture holds.
+  create_order: { unmade: 'its purchase order wasn’t made', place: 'Capture' },
+  order_note: { unmade: 'the order’s notes weren’t added', place: 'Capture' },
+  create_order_line: { unmade: 'its order line wasn’t added', place: 'Records' },
+  issue_order: { unmade: 'its purchase order wasn’t placed', place: null },
+  complete_order: { unmade: 'its purchase order wasn’t completed', place: null },
 }
 
 /** A step of a kind, and why it made nothing. */
@@ -165,8 +171,11 @@ const over = (why: string): ReasonWords => ({
   byHand: false,
 })
 
-function companyPartPresent({ existing_record: found }: Stopped) {
-  return `the Part already had ${found?.value || 'one'} from this company`
+const SUPPLIER_KINDS: ReadonlySet<StepKind> = new Set(['supplier', 'add_supplier_part'])
+
+function companyPartPresent({ kind, existing_record: found }: Stopped) {
+  const number = found?.value && SUPPLIER_KINDS.has(kind) ? shownSku(found.value) : found?.value
+  return `the Part already had ${number || 'one'} from this company`
 }
 
 function valueThen({ existing_record: found }: Stopped) {
@@ -176,10 +185,16 @@ function valueThen({ existing_record: found }: Stopped) {
   return found?.value ? `InvenTree had ${found.value} by then` : 'the value had changed by then'
 }
 
-const SUPPLIER_KINDS: ReadonlySet<StepKind> = new Set(['supplier', 'add_supplier_part'])
-
 /** A row for every reason, so a new one doesn't compile without its words. */
 export type ReasonTable = Record<Conflict, ReasonWords>
+
+/** What stopped a step of an order, which preparing reads again and says what to do about. */
+const ofOrder = (why: ReasonWords['why']): ReasonWords => ({
+  why,
+  first: () => ({ text: PROMISES.checked_again() }),
+  stopsAgain: false,
+  byHand: false,
+})
 
 export const REASONS: ReasonTable = {
   image_present: {
@@ -270,6 +285,33 @@ export const REASONS: ReasonTable = {
     stopsAgain: true,
     byHand: false,
   },
+  order_not_unique: {
+    why: () => 'InvenTree had more than one order with this batch’s tag',
+    first: () => ({ text: PROMISES.order_one_left() }),
+    stopsAgain: true,
+    byHand: false,
+  },
+  order_differs: {
+    why: () => 'the order had another supplier, number or date in InvenTree',
+    first: (step) => advice(PROMISES.order_put_right, step, 'Capture'),
+    stopsAgain: true,
+    byHand: false,
+  },
+  order_status_changed: ofOrder(({ existing_record: order }) =>
+    order?.value ? `the order was “${order.value}” by then` : 'the order had moved on by then',
+  ),
+  order_line_differs: ofOrder(() => 'its line on the order wasn’t as planned'),
+  order_line_received: ofOrder(() => 'something was already received on its order line'),
+  order_settings_changed: ofOrder(
+    () => 'an InvenTree setting would have completed the order early, or converted the price',
+  ),
+  part_virtual: ofOrder(() => 'InvenTree had made its Part virtual, and receives no stock of one'),
+  order_left_as_is: {
+    why: () => 'InvenTree didn’t change the order, and you left it as it was',
+    first: () => ({ text: PROMISES.checked_again() }),
+    stopsAgain: false,
+    byHand: true,
+  },
   attribution_conflict: over('another stock item has its intake barcode'),
   attribution_key_unlinked: over('its intake barcode was on the item already'),
   link_not_attributed: over('you kept the stock item without its intake barcode'),
@@ -295,8 +337,12 @@ export function refusedFields({ refused_fields: fields = [] }: Pick<StepReason, 
   return listed.format(fields.map((field) => FIELDS[field] ?? field.replaceAll('_', ' ')))
 }
 
+/** Kinds InvenTree is asked for by the app's own key, so a refused one isn't there. */
+const LOOKED_FOR: ReadonlySet<StepKind> = new Set(['create_order', 'create_order_line'])
+
 /** Whether a refusal that names no field may mean InvenTree has the record. Two stock items can be alike. */
-export const mayBeThere = (kind: StepKind) => kind.startsWith('create_') && kind !== 'create_stock'
+export const mayBeThere = (kind: StepKind) =>
+  kind.startsWith('create_') && kind !== 'create_stock' && !LOOKED_FOR.has(kind)
 
 function refusal(step: Stopped) {
   const fields = refusedFields(step)
@@ -356,14 +402,26 @@ export function afterKeeping({ kind }: Pick<Stopped, 'kind'>): Advice | null {
   if (kind === 'datasheet_fill') {
     return advice(PROMISES.pdf_cleared, { kind })
   }
+  if (kind === 'create_order') {
+    return advice(PROMISES.order_started, { kind })
+  }
   return KEPT_CHECKED_AGAIN.has(kind) ? advice(PROMISES.checked_again, { kind }) : null
 }
+
+/** An order no round adds to again: one kept though it differs, and one deleted. */
+const ORDER_OVER: ReadonlySet<Conflict | undefined> = new Set([
+  'record_kept_as_found',
+  'own_record_missing',
+] as const)
 
 /**
  * The way on for a step that waits on another its round didn't make: `needed`, when that was kept as
  * it was found, lost a record it needs, or stops the next round too.
  */
 export function onceNeeded(needed?: Stopped): Advice {
+  if (needed?.kind === 'create_order' && ORDER_OVER.has(needed.conflict)) {
+    return advice(PROMISES.order_started, needed)
+  }
   if (needed?.conflict === 'record_kept_as_found') {
     // A lot's Part is chosen in Lots, where the Part itself is edited in Records.
     const place = needed.kind === 'create_part' ? 'Lots' : placeOf(needed)
@@ -406,7 +464,11 @@ export function lotRoundText(round: LotRoundDto, { closed = false } = {}): strin
     case 'made':
       return `${name} added this lot to InvenTree${round.stock_item ? ` as ${item}` : ''}.`
     case 'gone':
-      return `${name} added this lot, and its stock item was deleted in InvenTree. ${PROMISES.never_again('added')}`
+      if (mayBeAdded(round)) {
+        const why = whyNotMade(stockStep(round))
+        return `${name} sent this lot and got no answer, and then ${why}. Its stock may be in InvenTree already. ${PROMISES.never_again('added')}`
+      }
+      return `${name} sent this lot to InvenTree, and its stock item has been deleted there since. ${PROMISES.never_again('added')}`
     case 'kept':
       return `You kept ${item} for this lot in ${later}.`
     case 'unknown':
@@ -417,6 +479,16 @@ export function lotRoundText(round: LotRoundDto, { closed = false } = {}): strin
       return notMadeText(name, round, closed)
   }
 }
+
+/** What stops a lot whose receipt was lost, without saying whether it landed. */
+const MAY_BE_ADDED: ReadonlySet<Conflict> = new Set([
+  'order_line_received',
+  'attribution_key_taken',
+])
+
+/** Whether InvenTree may have a lot's stock, though nothing can tell it from another's. */
+export const mayBeAdded = ({ outcome, conflict }: Pick<LotRoundDto, 'outcome' | 'conflict'>) =>
+  outcome === 'gone' && conflict !== undefined && MAY_BE_ADDED.has(conflict)
 
 const stockStep = (round: LotRoundDto) => ({ ...round, kind: 'create_stock' as const })
 

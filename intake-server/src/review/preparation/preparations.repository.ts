@@ -4,8 +4,10 @@ import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { sha256 } from '#/digest.ts'
 import {
   manualApprovals,
+  manualOrderReadings,
   manualPreparationLots,
   manualPreparationMedia,
+  manualPreparationArchives,
   manualPreparationRecordBases,
   manualPreparationReviews,
   manualPreparations,
@@ -390,5 +392,50 @@ export function selectPreparationBasis(client: Pool | PoolClient, preparationId:
       })
       .from(manualPreparationRecordBases)
       .where(eq(manualPreparationRecordBases.preparationId, preparationId)),
+  )
+}
+
+export function insertPreparationArchive(
+  client: PoolClient,
+  preparationId: string,
+  list: { bytes: Buffer; digest: Buffer },
+) {
+  return executeDatabaseQuery(
+    queryDatabase(client)
+      .insert(manualPreparationArchives)
+      .values({ preparationId, listBytes: list.bytes, listDigest: list.digest }),
+  )
+}
+
+export function selectPreparationArchive(client: Pool | PoolClient, preparationId: string) {
+  return executeDatabaseQuery(
+    queryDatabase(client)
+      .select({ listBytes: manualPreparationArchives.listBytes })
+      .from(manualPreparationArchives)
+      .where(eq(manualPreparationArchives.preparationId, preparationId)),
+  )
+}
+
+export function insertOrderReading(
+  client: PoolClient,
+  prepareCommandId: string,
+  reading: { bytes: Buffer; digest: Buffer },
+) {
+  return executeDatabaseQuery(
+    queryDatabase(client)
+      .insert(manualOrderReadings)
+      .values({ prepareCommandId, readingBytes: reading.bytes, readingDigest: reading.digest }),
+  )
+}
+
+export function selectOrderReading(client: PoolClient, prepareCommandId: string) {
+  return executeDatabaseQuery(
+    queryDatabase(client)
+      .select({
+        reading_bytes: manualOrderReadings.readingBytes,
+        reading_digest: manualOrderReadings.readingDigest,
+      })
+      .from(manualOrderReadings)
+      .where(eq(manualOrderReadings.prepareCommandId, prepareCommandId)),
   )
 }

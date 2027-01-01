@@ -2,7 +2,7 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { SUPPORTED_EFFECTS_MANIFEST } from '#/execution/effects/effects-capability.ts'
 import { assert, expect, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
-import { canonical } from '@invimport/contracts/json'
+import { canonical, DecodeError } from '@invimport/contracts/json'
 import {
   validate,
   type CaptureObservationDto,
@@ -103,7 +103,7 @@ describe('effects-plan', () => {
       },
     ]
     for (const changed of invalid) {
-      assert.throws(() => decode(changed))
+      assert.throws(() => decode(changed), DecodeError)
     }
   })
 
@@ -309,7 +309,7 @@ describe('effects-plan', () => {
     assert.throws(() => decode({ ...selected, mediaConfigured: false }))
   })
 
-  test('blank, control, overlong and excessive tag names refuse; distinct Unicode names remain distinct', () => {
+  test('blank, control, overlong and excessive tag names refuse, and one name in two cases; distinct Unicode names remain distinct', () => {
     const { plan, spec, context, category } = fixture()
     const observations = [
       {
@@ -342,12 +342,13 @@ describe('effects-plan', () => {
     }
     const { tags: _absent, ...withoutTags } = spec
     assert.throws(() => validate('InventoryPartSpec', withoutTags))
-    for (const tags of [['\u0001'], ['safe\u0001'], ['\u007f']]) {
+    // InvenTree takes `Ω` and `ω` as one tag, as it does `SMD` and `smd`.
+    for (const tags of [['\u0001'], ['safe\u0001'], ['\u007f'], ['Ω', 'ω']]) {
       validate('InventoryPartSpec', { ...spec, tags })
       assert.throws(() => decode(planned(tags)), /unsupported_part_spec/)
       assert.throws(() => validatePartSpec({ ...spec, tags }, context, observations))
     }
-    const distinct = planned(['Ω', 'ω'])
+    const distinct = planned(['Ω', 'O', 'ß', 'SS'])
     assert.deepEqual(decode(distinct), distinct)
   })
 

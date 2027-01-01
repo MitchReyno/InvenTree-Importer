@@ -129,6 +129,7 @@ export async function selectDoubtfulBatches(
   fields: readonly string[],
   openBatchId: string | null,
 ) {
+  // TODO(#1665): bytes that aren't JSON fail this for every batch.
   const result = await client.query<{ batch_id: string; head: string }>(
     `WITH record AS MATERIALIZED (
        SELECT b.id AS batch_id, e.head, p.value_bytes
@@ -272,6 +273,7 @@ export function selectProposalAttemptId(client: PoolClient, proposalId: string) 
   )
 }
 
+// TODO(#1690): a group's attempt number and sequence don't order a lot's sessions.
 /** The lot's current proposals under its outcome and identity, newest attempt first. */
 export function selectLotProposals(
   client: PoolClient,
@@ -290,6 +292,7 @@ export function selectLotProposals(
   )
 }
 
+// TODO(#1690): a group's attempt number and sequence don't order a lot's sessions.
 /** A lot's proposals under its outcome and identity as Match has them now, newest first. */
 export function selectCurrentLotProposals(client: PoolClient, lotId: string) {
   return client.query<{ value_bytes: Buffer; value_digest: Buffer }>(

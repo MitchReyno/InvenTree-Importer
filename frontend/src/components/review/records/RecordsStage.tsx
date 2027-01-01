@@ -531,6 +531,9 @@ export function RecordsStage({
                   readPart={
                     displayOnly || fromSnapshot || dropped ? undefined : client?.existingPart
                   }
+                  readBoughtAs={
+                    displayOnly || fromSnapshot || dropped ? undefined : client?.boughtAs
+                  }
                   titleRef={title}
                   rounds={rounds}
                   // A new location's path comes from its parent's existing values.

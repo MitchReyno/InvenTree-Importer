@@ -27,8 +27,8 @@ import {
   UPDATE_REQUIRED_MESSAGE,
 } from '#/api/client-level.ts'
 import { fail, ProcessingError } from './model.ts'
-import { CaptureError } from '#/capture/model.ts'
-import { CommandPayloadConflict } from '#/db/authority.ts'
+import { answerRefusals } from '#/api/errors.ts'
+import { Refusal } from '#/errors/refusal.ts'
 
 function id(request: FastifyRequest, field = 'id') {
   const value = (request.params as Record<string, string>)[field]
@@ -49,6 +49,18 @@ function processingRefusalMessage(code: string) {
   return 'Processing request could not be accepted.'
 }
 
+const REFRESH_RECOVERY = new Set([
+  'stale_question',
+  'revision_conflict',
+  'stale_attempt',
+  'update_required',
+])
+
+const answerRefusal = answerRefusals({
+  message: processingRefusalMessage,
+  recovery: (code) => (REFRESH_RECOVERY.has(code) ? 'refresh' : 'none'),
+})
+
 export function registerProcessing(
   app: FastifyInstance,
   pool: Pool,
@@ -57,45 +69,16 @@ export function registerProcessing(
 ) {
   const repository = processingService(pool, config, lockCapture)
   app.register(async (scope) => {
-    // CaptureError stays accepted: the shared api/request.ts parsers throw it on these routes.
     scope.setErrorHandler((error, request, reply) => {
-      const conflict = error instanceof CommandPayloadConflict
       // Only operator chat lets an outdated write through, to replay an exact receipt. Any
       // failure, a body of another build's shape included, is not one, so the tab must reload.
       const outdated =
         request.method === 'POST' && replaysReceipts(request.url) && outdatedWrite(request)
-      if (
-        !outdated &&
-        !(error instanceof ProcessingError) &&
-        !(error instanceof CaptureError) &&
-        !conflict
-      ) {
-        throw error
-      }
-      const code = outdated
-        ? 'update_required'
-        : conflict
-          ? 'payload_conflict'
-          : (error as ProcessingError).code
-      if (code === 'update_required') {
+      const answered = outdated ? new ProcessingError('update_required') : error
+      if (answered instanceof Refusal && answered.code === 'update_required') {
         markUpdateRequired(reply)
       }
-      reply.code(outdated || conflict ? 409 : (error as ProcessingError).statusCode).send({
-        code,
-        message: processingRefusalMessage(code),
-        recovery: [
-          'stale_question',
-          'revision_conflict',
-          'stale_attempt',
-          'update_required',
-        ].includes(code)
-          ? 'refresh'
-          : 'none',
-        correlation_id: request.id,
-        ...(!outdated && error instanceof ProcessingError && error.stepId
-          ? { step_id: error.stepId }
-          : {}),
-      })
+      answerRefusal(answered, request, reply)
     })
     registerMatchRoutes(scope, pool, config)
     scope.get(

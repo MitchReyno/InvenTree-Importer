@@ -3,7 +3,6 @@ import {
   recording,
   stageInput,
   successorOf,
-  sealedInput,
   packDigest,
   historyInstructions,
 } from '#test/support/stage-briefs.ts'
@@ -20,12 +19,13 @@ import {
   type SessionDriverContext,
   queueSessionResume,
 } from './session-runner.service.ts'
-import { STAGE_ONLY_PROFILES, attemptInput, packText } from '#test/support/stage-profile.ts'
+import { STAGE_ONLY_PROFILES, packText } from '#test/support/stage-profile.ts'
 import type { MediaSnapshotDto, MediaEditDto } from '@invimport/contracts'
 import { editMedia } from '#/media/edit.service.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { deliverInstructions } from '#/agents/instructions.service.ts'
 import { transaction } from '#/db/database.ts'
+import { inputOf } from '#test/support/stage-sessions.ts'
 
 useSystemClock()
 
@@ -44,7 +44,7 @@ describe('session-runner claims and settlement', () => {
       const own = ownedResources(t)
       const batch = await formedBatch(t, { profileId })
       const { fixture, leadAttempt } = batch
-      const lead = stageInput((await attemptInput(fixture, leadAttempt)).manifest)
+      const lead = stageInput((await inputOf(fixture, leadAttempt)).manifest)
       assert.strictEqual(lead.profile_id, profileId)
       assert.strictEqual(lead.instruction_version, profileId)
       assert.strictEqual(lead.tool_profile_version, 'native-session-stage-tools/1')
@@ -57,7 +57,7 @@ describe('session-runner claims and settlement', () => {
       const seen: { instructions: string; tools: string[] }[] = []
       const deps = { ...batch.deps, drivers: { [profileId]: recording(seen) } }
       const { row: research } = await successorOf(batch, 'led 0603 red', 'research')
-      const sealed = stageInput((await attemptInput(fixture, research.attempt_id)).manifest)
+      const sealed = stageInput((await inputOf(fixture, research.attempt_id)).manifest)
       assert.strictEqual(sealed.stage_instructions_sha256, stagePacks[profileId]!.research)
       await ownedTask(own, (signal) => runSessionTurn(deps, research.attempt_id, signal))
       const base = await profileText(fixture, profileId)
@@ -71,7 +71,7 @@ describe('session-runner claims and settlement', () => {
 
       // A sealed pack digest that doesn't match the stored pack is refused at claim.
       const { row: images } = await successorOf(batch, 'led 0603 red', 'images')
-      const input = await attemptInput(fixture, images.attempt_id)
+      const input = await inputOf(fixture, images.attempt_id)
       const tampered = {
         ...stageInput(input.manifest),
         stage_instructions_sha256: stagePacks[profileId]!.research,
@@ -114,7 +114,7 @@ describe('session-runner claims and settlement', () => {
 
       // A sealed stage pack digest that doesn't match the stored pack is refused at claim.
       const { row: images } = await successorOf(stage, 'led 0603 red', 'images')
-      const input = await sealedInput(stage.fixture, images.attempt_id)
+      const input = await inputOf(stage.fixture, images.attempt_id)
       const tampered = {
         ...stageInput(input.manifest),
         stage_instructions_sha256: await packDigest(stage.fixture, 'research'),

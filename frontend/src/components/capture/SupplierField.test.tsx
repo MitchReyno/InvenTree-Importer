@@ -177,6 +177,16 @@ test('a new supplier is drafted by name, then edited beside other drafts', async
   expect(form.getByRole('checkbox', { name: 'Find automatically' })).not.toBeChecked()
 })
 
+test('a new supplier the batch still has is used again, not drafted twice', async () => {
+  const other = draft({ name: 'Jaycar', description: 'Kept for a Part' })
+  const onChange = show(none, { drafts: [other] })
+  await searchAndPick(userEvent.setup(), 'Supplier', 'Jaycar', /New supplier/)
+  expect(onChange.mock.lastCall).toEqual([
+    { absent: false, selection: { mode: 'draft', draft_id: DRAFT } },
+    [other],
+  ])
+})
+
 test('a logo is uploaded for the draft it was chosen on', async () => {
   const onUploadLogo = vi.fn()
   show(drafted, { drafts: [draft()], onUploadLogo })

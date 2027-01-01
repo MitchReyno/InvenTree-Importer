@@ -14,10 +14,9 @@ import {
 } from './settings.service.ts'
 import { migrate } from '#/operations/migrate.service.ts'
 import {
-  type Fixture,
   bothProviders,
   queueLotAttempt,
-  sealedInput,
+  inputManifest,
 } from '#test/support/agent-settings-batch.ts'
 import { withEfforts, withoutEfforts } from '#test/support/agent-effort.ts'
 import {
@@ -27,6 +26,7 @@ import {
   currentRevision,
   saveInstructions,
 } from '#test/support/step-instructions.ts'
+import type { Fixture } from '#test/support/lot-pipeline.ts'
 
 useSystemClock()
 
@@ -37,13 +37,6 @@ describe('saving and reading agent settings', () => {
     assert.ok(!('replayed' in result))
     return result
   }
-
-  const legacyColumns = async (fixture: Fixture) =>
-    (
-      await fixture.db.pool.query<{ provider: string; authentication: string; model: string }>(
-        'SELECT provider,authentication,model FROM agent_settings',
-      )
-    ).rows[0]
 
   test('both providers, step choices and the new fields round-trip under one revision', async () => {
     const fixture = await processingFixture()
@@ -57,12 +50,6 @@ describe('saving and reading agent settings', () => {
       } = bothProviders('0')
       assert.deepEqual(saved, { revision: '1', ...fields })
       assert.deepEqual(await readAgentSettings(fixture.api.pool, fixture.config), saved)
-      // The rollback columns follow the default provider.
-      assert.deepEqual(await legacyColumns(fixture), {
-        provider: 'claude',
-        authentication: 'subscription',
-        model: 'sonnet',
-      })
       await expect(
         saveAgentSettings(fixture.api.pool, fixture.config, bothProviders('0')),
       ).rejects.toMatchObject({
@@ -73,11 +60,6 @@ describe('saving and reading agent settings', () => {
         default_provider: 'codex',
       })
       assert.strictEqual(next.revision, '2')
-      assert.deepEqual(await legacyColumns(fixture), {
-        provider: 'codex',
-        authentication: 'api_key',
-        model: 'gpt-6.1-sol',
-      })
     } finally {
       await fixture.dispose()
     }
@@ -424,7 +406,7 @@ describe('saving and reading agent settings', () => {
           undefined,
           'shared-vm-agent/4',
         )
-        assert.deepEqual((await sealedInput(fixture, attempt.inputId)).web, web)
+        assert.deepEqual((await inputManifest(fixture, attempt.inputId)).web, web)
       }
     } finally {
       await fixture.dispose()

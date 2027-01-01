@@ -1,8 +1,7 @@
 import { claimsReader, type ClaimsReader } from '#/execution/claims.service.ts'
 import { capabilityAdmits } from '#/execution/effects/effects-capability.ts'
 import type { PoolClient } from 'pg'
-import { cutoverWriterRefusal } from '#/execution/cutover-policy.service.ts'
-import type { ManualScopeDto } from '@invimport/contracts'
+import type { ManualPrepareScopeDto, ManualScopeDto } from '@invimport/contracts'
 import { fail } from '#/capture/model.ts'
 import { valueNotices } from '#/processing/value-notices.service.ts'
 import { issue, unresolvedWarnings, type ManualMaterial } from './model.ts'
@@ -31,7 +30,7 @@ export function commandScope(
 }
 
 /** Sorts lot ids so the same selection in any order is the same command payload. */
-export function normalizedScope(input: ManualScopeDto) {
+export function normalizedScope(input: ManualScopeDto | ManualPrepareScopeDto) {
   return { ...input, selected_lot_ids: [...input.selected_lot_ids].sort() }
 }
 
@@ -71,15 +70,6 @@ export async function checkedSelection(
       issue(
         'unsupported_capability',
         'Stock execution is available only for a separately configured owned fake target.',
-      ),
-    )
-  }
-  const writerRefusal = binding ? await cutoverWriterRefusal(client, binding) : null
-  if (writerRefusal === 'cutover_not_switched') {
-    issues.push(
-      issue(
-        'effects_cutover_pending',
-        'This target still writes through its earlier deployment. Prepare with it until the switch to the new one is recorded.',
       ),
     )
   }

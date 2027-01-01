@@ -238,6 +238,7 @@ export async function settleFailedGroup(
   }
   for (const member of await attemptMembers(client, attemptId)) {
     if (await finishedIn(client, attemptId, member.lotId)) {
+      // TODO(#1604): no session is left to read a notice the lot has or gets later.
       await leaveGroup(client, group, member.jobId, 'finished', 'ready', { tell: false })
       continue
     }
@@ -272,7 +273,10 @@ export async function settleFailedGroup(
   }
 }
 
-/** Whether the attempt published the lot's stage output under its Match outcome now. */
+/**
+ * Whether the attempt finished the lot: it published the lot's stage output under its Match outcome
+ * and identity revision now. The one rule for finished work.
+ */
 export async function finishedIn(client: PoolClient, attemptId: string, lotId: string) {
   const finished = await selectInForceLotProposal(client, attemptId, lotId)
   return (finished.rowCount ?? 0) > 0

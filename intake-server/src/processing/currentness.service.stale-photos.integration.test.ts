@@ -7,7 +7,7 @@ import {
   type Fixture,
   settleClear,
 } from '#test/support/lot-pipeline.ts'
-import { running } from '#test/support/stage-sessions.ts'
+import { running, inputOf } from '#test/support/stage-sessions.ts'
 import { transaction } from '#/db/database.ts'
 import { editMedia } from '#/media/edit.service.ts'
 import { grantMedia } from '#/media/grants.ts'
@@ -18,13 +18,12 @@ import { queueSessionResume, runSessionTurn } from '#/agents/session/session-run
 import {
   changeStales,
   citations,
-  inputOf,
   result,
-  snapshotOf,
   stageJob,
   tools,
   type StaleCase,
 } from '#test/support/stage-outputs.ts'
+import { snapshotOf } from '#test/support/batch-routes.ts'
 
 useSystemClock()
 
@@ -45,7 +44,7 @@ describe('what a removed photo makes stale', () => {
         summary: 'A crystal.',
         sources: [note],
         relies_on: { fields: ['markings'], sources: [note] },
-        markings: [{ observation_id: crystal.evidence_observation_ids![0], text: ['16 MHz'] }],
+        markings: [{ observation_id: crystal.evidence_observation_ids[0], text: ['16 MHz'] }],
         candidates: [],
       },
     }
@@ -57,7 +56,7 @@ describe('what a removed photo makes stale', () => {
      JOIN capture_evidence_observation o ON o.batch_id=b.batch_id
      JOIN media_version v ON v.id=o.evidence_version_id
      WHERE b.batch_id=$1 AND o.id=$2`,
-      [batchId, crystal.evidence_observation_ids![0]],
+      [batchId, crystal.evidence_observation_ids[0]],
     )
     await editMedia(fixture.api.pool, fixture.config, batchId, randomUUID(), {
       expected_revision: media.rows[0].revision,
@@ -86,7 +85,7 @@ describe('what a removed photo makes stale', () => {
       'finished',
     )
     const led = await batch.lot('led 0603 red')
-    const [first, second] = led.evidence_observation_ids!
+    const [first, second] = led.evidence_observation_ids
     const session = tools(batch)
     const lead = await running(fixture, leadAttempt)
     const { note } = citations((await inputOf(fixture, leadAttempt)).manifest)
@@ -116,7 +115,7 @@ describe('what a removed photo makes stale', () => {
     assert.deepEqual((await inputOf(fixture, research.attemptId)).manifest.pinned_proposal_ids, [
       identity.id,
     ])
-    const reelVersion = (await snapshotOf(fixture, batchId)).evidence_observations!.find(
+    const reelVersion = (await snapshotOf(fixture, batchId)).evidence_observations.find(
       (item) => item.id === second,
     )!.evidence_version_id
     await grantMedia(fixture.db.pool, fixture.api.name, 'api')
@@ -140,7 +139,7 @@ describe('what a removed photo makes stale', () => {
     assert.strictEqual(facts.get(String(identity.id))?.stale, 'evidence_removed')
     assert.strictEqual(
       await runSessionTurn(deps, research.attemptId, new AbortController().signal),
-      'cancelled',
+      'queued',
     )
   })
 
@@ -159,7 +158,7 @@ describe('what a removed photo makes stale', () => {
     )
     const led = await batch.lot('led 0603 red')
     const crystal = await batch.lot('16 mhz crystal')
-    const second = led.evidence_observation_ids![1]
+    const second = led.evidence_observation_ids[1]
     const session = tools(batch)
     const { note } = citations((await inputOf(fixture, leadAttempt)).manifest)
     const beside = await result(
@@ -181,14 +180,14 @@ describe('what a removed photo makes stale', () => {
               { kind: 'observation_set', lot_id: led.id, version: led.observation_set_version },
             ],
           },
-          markings: [{ observation_id: crystal.evidence_observation_ids![0], text: ['16 MHz'] }],
+          markings: [{ observation_id: crystal.evidence_observation_ids[0], text: ['16 MHz'] }],
           candidates: [],
         },
       }),
     )
     assert.strictEqual(beside.ok, true, JSON.stringify(beside))
     const research = await stageJob(batch, '16 mhz crystal', 'research')
-    const reelVersion = (await snapshotOf(fixture, batchId)).evidence_observations!.find(
+    const reelVersion = (await snapshotOf(fixture, batchId)).evidence_observations.find(
       (item) => item.id === second,
     )!.evidence_version_id
     await grantMedia(fixture.db.pool, fixture.api.name, 'api')
@@ -207,7 +206,7 @@ describe('what a removed photo makes stale', () => {
     assert.notStrictEqual(facts.get(String(beside.id))?.stale, null)
     assert.strictEqual(
       await runSessionTurn(deps, research.attemptId, new AbortController().signal),
-      'cancelled',
+      'queued',
     )
   })
 
@@ -241,7 +240,7 @@ describe('what a removed photo makes stale', () => {
     assert.strictEqual(facts.get(crystalIdentity)?.stale, null)
     assert.strictEqual(
       await runSessionTurn(batch.deps, resistor.attemptId, new AbortController().signal),
-      'cancelled',
+      'queued',
     )
   })
 
@@ -345,7 +344,7 @@ describe('what a removed photo makes stale', () => {
               },
             ],
           },
-          markings: [{ observation_id: crystal.evidence_observation_ids![0], text: ['16 MHz'] }],
+          markings: [{ observation_id: crystal.evidence_observation_ids[0], text: ['16 MHz'] }],
           candidates: [],
         },
       }),
@@ -385,7 +384,7 @@ describe('what a removed photo makes stale', () => {
       text_sha256: sha256(Buffer.from(text.rows[0].text, 'utf8')).toString('hex'),
     }
     // The candidate names the observation it rests on; the note stays only in the sources.
-    const observationId = crystal.evidence_observation_ids![0]
+    const observationId = crystal.evidence_observation_ids[0]
     const observation = await fixture.db.pool.query<{ revision: string }>(
       'SELECT revision::text FROM capture_evidence_observation WHERE id=$1',
       [observationId],

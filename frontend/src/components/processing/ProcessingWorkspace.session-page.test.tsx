@@ -1,3 +1,4 @@
+import { EMPTY_CAPTURE, OPERATOR_LOT } from '@invimport/contracts/testing'
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
@@ -44,6 +45,7 @@ const scope: ServerScope = {
   targetContextId: 'f0000000-0000-4000-8000-00000000000f',
 }
 const batch: CaptureSnapshotDto = {
+  ...EMPTY_CAPTURE,
   id: H.batch,
   source_id: 'f1000000-0000-4000-8000-00000000000f',
   title: 'Spill',
@@ -52,12 +54,13 @@ const batch: CaptureSnapshotDto = {
   updated_at: '2026-11-24T00:00:00Z',
   actor_id: scope.actorId,
   target_context_id: scope.targetContextId,
-  defaults: { quantity: { mode: 'unknown' }, location: { mode: 'clear' } },
+  defaults: { location: { mode: 'clear' } },
   parts: [],
   notes: [],
   observations: [],
   lots: [
     {
+      ...OPERATOR_LOT,
       id: H.lot,
       label: 'ATmega328P',
       revision: '3',

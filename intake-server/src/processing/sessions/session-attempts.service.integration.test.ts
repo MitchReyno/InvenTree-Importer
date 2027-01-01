@@ -11,7 +11,11 @@ import {
 import { decodeSessionInput, briefScope } from '#/processing/session-input.ts'
 import { triggerExamine } from '#/processing/examine-trigger.service.ts'
 import { sealed } from '#/processing/model.ts'
-import { bothProviders, queueLotAttempt, sealedInput } from '#test/support/agent-settings-batch.ts'
+import {
+  bothProviders,
+  queueLotAttempt,
+  inputManifest,
+} from '#test/support/agent-settings-batch.ts'
 import { testCleanup, type TestHooks } from '@invimport/test-kit'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -24,22 +28,21 @@ import {
   openingText,
 } from '#/agents/session/session-runner.service.ts'
 import { withEfforts, withoutEfforts } from '#test/support/agent-effort.ts'
-import { formedBatch } from '#test/support/lot-pipeline.ts'
+import { formedBatch, type Fixture } from '#test/support/lot-pipeline.ts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import { transaction } from '#/db/database.ts'
 import { assembleBrief } from '#/processing/brief/brief.service.ts'
 import { sessionProfiles } from './session-policy.ts'
 import { stagePacks } from '#/processing/stage-policy.service.ts'
 import {
-  type Fixture,
   RESEARCH_A,
   RESEARCH_B,
   IMAGES,
   saveInstructions,
-  inputOf,
   guidanceOf,
   briefEntries,
 } from '#test/support/step-instructions.ts'
+import { inputOf } from '#test/support/stage-sessions.ts'
 
 useSystemClock()
 
@@ -56,8 +59,8 @@ describe('what a queued attempt seals', () => {
         ...bothProviders('1'),
         part_description_style: 'Something else entirely',
       })
-      const researchInput = await sealedInput(fixture, research.inputId)
-      const imagesInput = await sealedInput(fixture, images.inputId)
+      const researchInput = await inputManifest(fixture, research.inputId)
+      const imagesInput = await inputManifest(fixture, images.inputId)
       assert.deepEqual(researchInput.agent, {
         provider: 'codex',
         authentication: 'api_key',
@@ -97,7 +100,7 @@ describe('what a queued attempt seals', () => {
       const capture = await fixture.seedCapture()
       const attempt = await queueLotAttempt(fixture, capture, capture.packetA.id, 'research')
       assert.strictEqual(
-        'part_description_style' in (await sealedInput(fixture, attempt.inputId)),
+        'part_description_style' in (await inputManifest(fixture, attempt.inputId)),
         false,
       )
     } finally {
@@ -123,7 +126,7 @@ describe('what a queued attempt seals', () => {
         [capture.batch.id],
       )
       assert.strictEqual(lead.rows.length, 1)
-      assert.deepEqual((await sealedInput(fixture, lead.rows[0].input_id)).agent, {
+      assert.deepEqual((await inputManifest(fixture, lead.rows[0].input_id)).agent, {
         provider: 'codex',
         authentication: 'api_key',
         model: 'gpt-6-astra',
@@ -147,7 +150,7 @@ describe('what a queued attempt seals', () => {
       })
       const capture = await fixture.seedCapture()
       const attempt = await queueLotAttempt(fixture, capture, capture.packetA.id, 'research', read)
-      const input = await sealedInput(fixture, attempt.inputId)
+      const input = await inputManifest(fixture, attempt.inputId)
       assert.strictEqual(revision, '0')
       assert.strictEqual(input.settings_revision, '1')
       assert.deepEqual(input.agent, {
@@ -183,14 +186,14 @@ describe('what a queued attempt seals', () => {
         ...bothProviders('1'),
         web: { public_pages: false, prefer_datasheets: false },
       })
-      const sealedWeb = await sealedInput(fixture, web.inputId)
+      const sealedWeb = await inputManifest(fixture, web.inputId)
       assert.deepEqual(sealedWeb.web, { public_pages: true, prefer_datasheets: true })
       assert.strictEqual(sealedWeb.settings_revision, '1')
       // An input without its web settings is refused; none reads as both off.
       const { web: _web, ...withoutWeb } = sealedWeb
       const unsealed = sealed(withoutWeb)
       assert.throws(() => decodeSessionInput(unsealed.bytes, unsealed.digest), /^invalid_contract$/)
-      assert.deepEqual((await sealedInput(fixture, host.inputId)).web, {
+      assert.deepEqual((await inputManifest(fixture, host.inputId)).web, {
         public_pages: false,
         prefer_datasheets: false,
       })
@@ -203,7 +206,7 @@ describe('what a queued attempt seals', () => {
         undefined,
         'shared-vm-agent/4',
       )
-      assert.deepEqual((await sealedInput(fixture, later.inputId)).web, {
+      assert.deepEqual((await inputManifest(fixture, later.inputId)).web, {
         public_pages: false,
         prefer_datasheets: false,
       })
@@ -222,19 +225,19 @@ describe('what a queued attempt seals', () => {
         await saveAgentSettings(fixture.api.pool, fixture.config, withEfforts('1'))
         const research = await queueLotAttempt(fixture, capture, capture.packetB.id, 'research')
         const images = await queueLotAttempt(fixture, capture, capture.packetB.id, 'images')
-        assert.deepEqual((await sealedInput(fixture, before.inputId)).agent, {
+        assert.deepEqual((await inputManifest(fixture, before.inputId)).agent, {
           provider: 'codex',
           authentication: 'api_key',
           model: 'gpt-6-luna',
         })
-        assert.deepEqual((await sealedInput(fixture, research.inputId)).agent, {
+        assert.deepEqual((await inputManifest(fixture, research.inputId)).agent, {
           provider: 'codex',
           authentication: 'api_key',
           model: 'gpt-6-luna',
           effort: 'max',
         })
         // Images is on Default: the default provider's model with that provider's effort.
-        assert.deepEqual((await sealedInput(fixture, images.inputId)).agent, {
+        assert.deepEqual((await inputManifest(fixture, images.inputId)).agent, {
           provider: 'claude',
           authentication: 'subscription',
           model: 'claude-opus-5-5',
@@ -242,7 +245,7 @@ describe('what a queued attempt seals', () => {
         })
         // A later save leaves both sealed attempts as they were.
         await saveAgentSettings(fixture.api.pool, fixture.config, withoutEfforts('2'))
-        assert.strictEqual((await sealedInput(fixture, research.inputId)).agent?.effort, 'max')
+        assert.strictEqual((await inputManifest(fixture, research.inputId)).agent?.effort, 'max')
       } finally {
         await fixture.dispose()
       }
@@ -287,7 +290,7 @@ describe('what a queued attempt seals', () => {
         'SELECT input_id FROM processing_attempt WHERE id=$1',
         [lead.attempt],
       )
-      assert.strictEqual((await sealedInput(fixture, input.rows[0].input_id)).agent, null)
+      assert.strictEqual((await inputManifest(fixture, input.rows[0].input_id)).agent, null)
       const outcome = await runSessionTurn(
         {
           pool: fixture.runner.pool,
@@ -347,7 +350,7 @@ describe('what a queued attempt seals', () => {
         await saveInstructions(fixture, { research: RESEARCH_B, images: IMAGES })
 
         const after = await inputOf(fixture, research.attemptId)
-        assert.deepEqual([after.id, after.digest], [before.id, before.digest])
+        assert.deepEqual([after.inputId, after.digest], [before.inputId, before.digest])
         assert.strictEqual(await inboxCount(fixture), inbox)
         // A resumed turn carries only its inbox count, never the text again.
         assert.strictEqual(

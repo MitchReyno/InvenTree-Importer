@@ -2,11 +2,12 @@ import { assert, describe, test, type TestContext } from 'vitest'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { answerUnknowns } from '#test/support/create-answers.ts'
 import { PART_144 } from '#test/support/existing-part-batch.ts'
-import { readRun, startRun, type Fixture } from '#test/support/manual-dispatch.ts'
+import { readRun, startRun } from '#test/support/manual-dispatch.ts'
 import { applyDispatched, sendFiles } from '#test/support/record-files-pass.ts'
 import { releasedBatch } from '#test/support/released-batch.ts'
 import { releasedCatalogue } from '#test/support/released-catalogue.ts'
 import { REFUSED_PRICE, TAKEN_PRICE } from '#test/support/rounds.ts'
+import type { ManualFixture } from '#test/support/manual.ts'
 
 useSystemClock()
 
@@ -21,7 +22,7 @@ interface Document {
 type Batch = Awaited<ReturnType<typeof releasedBatch | typeof releasedCatalogue>>
 
 function filesOf(batch: Batch) {
-  const { fixture }: { fixture: Fixture } = batch
+  const { fixture }: { fixture: ManualFixture } = batch
 
   /** Prepares, approves and applies a round as the runner does, but for its files. */
   const round = async (lots?: string[]) => {

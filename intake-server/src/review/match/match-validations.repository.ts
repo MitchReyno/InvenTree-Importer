@@ -103,20 +103,28 @@ export function selectValidationManifest(client: PoolClient, batchId: string, co
   )
 }
 
-/** Whose list read a preparation journals: a lot's Match validation, or a catalogue draft's check. */
+/** Whose read a preparation journals: a lot's, a catalogue draft's, a new Part's or the order's. */
 export interface ListReadScope {
   batchId: string
   commandId: string
-  subjectKind: 'lot' | 'catalogue_draft'
+  subjectKind: 'lot' | 'catalogue_draft' | 'part' | 'purchase_order'
   subjectId: string
 }
 
-/** One preparation's list reads for its catalogue drafts, in each draft's order. */
-export function selectDraftListReads(client: PoolClient, batchId: string, commandId: string) {
+/**
+ * One preparation's list reads for one kind of subject, in each subject's order. One that was never
+ * answered has no outcome.
+ */
+export function selectSubjectListReads(
+  client: PoolClient,
+  batchId: string,
+  commandId: string,
+  subjectKind: ListReadScope['subjectKind'],
+) {
   return executeDatabaseQuery(
     queryDatabase(client)
       .select({
-        draftId: manualListReadIntents.lotId,
+        subjectId: manualListReadIntents.lotId,
         sequence: manualListReadIntents.sequence,
         intentBytes: manualListReadIntents.intentBytes,
         intentDigest: manualListReadIntents.intentDigest,
@@ -125,15 +133,12 @@ export function selectDraftListReads(client: PoolClient, batchId: string, comman
         receiptDigest: manualListReadResults.receiptDigest,
       })
       .from(manualListReadIntents)
-      .innerJoin(
-        manualListReadResults,
-        eq(manualListReadResults.intentId, manualListReadIntents.id),
-      )
+      .leftJoin(manualListReadResults, eq(manualListReadResults.intentId, manualListReadIntents.id))
       .where(
         and(
           eq(manualListReadIntents.batchId, batchId),
           eq(manualListReadIntents.prepareCommandId, commandId),
-          eq(manualListReadIntents.subjectKind, 'catalogue_draft'),
+          eq(manualListReadIntents.subjectKind, subjectKind),
         ),
       )
       .orderBy(manualListReadIntents.lotId, manualListReadIntents.sequence),

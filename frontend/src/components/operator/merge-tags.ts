@@ -1,6 +1,6 @@
 import { tagKey } from '@invimport/contracts'
 
-/** Uses the inventory adapter's duplicate policy, so only all-ASCII names fold case. */
+/** Adds each tag InvenTree would not take as one already there. */
 export function mergeTags(existing: readonly string[], added: readonly string[]) {
   const merged = [...existing]
   for (const tag of added) {

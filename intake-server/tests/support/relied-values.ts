@@ -10,9 +10,17 @@ import {
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import { transaction } from '#/db/database.ts'
 import { valuesInForce } from '#/processing/lot-values.service.ts'
-import type { Batch } from './field-figures.ts'
-import { inputOf, researchOutput, result, revisions, stageJob, tools } from './stage-outputs.ts'
-import { running } from './stage-sessions.ts'
+
+import {
+  acknowledgeInbox,
+  researchOutput,
+  result,
+  revisions,
+  stageJob,
+  tools,
+} from './stage-outputs.ts'
+import { running, inputOf } from './stage-sessions.ts'
+import type { Batch } from './lot-pipeline.ts'
 
 export type ValueChange = Extract<RevisionChangeDto, { kind: 'value' }>
 export type ValuesEntry = Extract<BriefEntryDto, { kind: 'values' }>
@@ -61,13 +69,13 @@ export async function staleReason(batch: Pick<Batch, 'fixture'>, proposalId: str
   return rows.rows[0]?.reason ?? null
 }
 
-/** The `values` entry the lot's brief gives its session now, or by `revision` the one sealed. */
-export async function readValues(
+/** The entries of the lot's brief as its session reads it now, or by `revision` the one sealed. */
+export async function readLotEntries(
   batch: Batch,
   attemptId: string,
   lotId: string,
   revision?: string,
-): Promise<ValuesEntry | undefined> {
+): Promise<BriefEntryDto[]> {
   const token = await running(batch.fixture, attemptId)
   const entries: BriefEntryDto[] = []
   let request: { page_token?: string; revision?: string } = revision ? { revision } : {}
@@ -76,16 +84,34 @@ export async function readValues(
     assert.equal(page.ok, true, JSON.stringify(page))
     entries.push(...page.brief!.entries)
     if (!page.brief!.next_page_token) {
-      return entries.find((entry): entry is ValuesEntry => entry.kind === 'values')
+      return entries
     }
     request = { page_token: page.brief!.next_page_token }
   }
 }
 
-/** The Research session serving a lot, which publishes naming values as its brief gives them. */
-export async function researcher(batch: Batch, label = 'led 0603 red') {
+/** The `values` entry the lot's brief gives its session now, or by `revision` the one sealed. */
+export async function readValues(...read: Parameters<typeof readLotEntries>) {
+  return (await readLotEntries(...read)).find(
+    (entry): entry is ValuesEntry => entry.kind === 'values',
+  )
+}
+
+/**
+ * The Research session serving a lot, which publishes naming values as its brief gives them. With
+ * `identity`, the lot's proposals now, it reads what it was told since it began and cites those.
+ */
+export async function researcher(
+  batch: Batch,
+  label = 'led 0603 red',
+  identity?: readonly string[],
+) {
   const { lot, jobId, attemptId } = await stageJob(batch, label, 'research')
-  const { manifest } = await inputOf(batch.fixture, attemptId)
+  const sealed = (await inputOf(batch.fixture, attemptId)).manifest
+  if (identity) {
+    await acknowledgeInbox(batch, attemptId)
+  }
+  const manifest = identity ? { ...sealed, pinned_proposal_ids: [...identity] } : sealed
   const relied = (field: ReliedField, value: RecordValue | null, lotId = lot.id) => ({
     lot_id: lot.id,
     field,

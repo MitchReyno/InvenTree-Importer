@@ -37,10 +37,26 @@ import {
   tagItem,
 } from './inventree-1.5.0-stock-details.ts'
 import { deleteNote, editNote, storedNotes } from './inventree-1.7.8-notes.ts'
+import { receiveByHand, type HandReceipt } from './inventree-1.7.8-receive.ts'
+import {
+  addToOrders,
+  changeOrder,
+  deleteOrder,
+  deleteOrderLine,
+  editOrderLine,
+  makeVirtual,
+  packSupplierPart,
+  renameOrder,
+  setOrderSetting,
+  storedOrders,
+  type FakeOrderSetting,
+  type OrderAction,
+} from './inventree-1.7.8-orders.ts'
 import { attachmentFakeRequest, initializeAttachmentFake } from './attachment-fake.ts'
 import {
   FakeBadRequest,
   fullPart,
+  unpurchaseablePart,
   listsMatch,
   matchList,
   UNDEFINED_TABLE,
@@ -59,8 +75,6 @@ export async function inventoryFake(
   media = false,
   effects = false,
   initialize = true,
-  /** `loopbacks` also answers on `[::1]`, the listener a retained `[::1]` origin names; only loopback. */
-  host: '127.0.0.1' | 'loopbacks' = '127.0.0.1',
   /**
    * `inventree-1.5.0` answers as the recorded server for `/4`, and `inventree-1.5.0-fifth` for
    * `/5` as well; both need `effects`.
@@ -246,22 +260,15 @@ export async function inventoryFake(
   await new Promise<void>((resolve) => server.listen(port, '127.0.0.1', resolve))
   const address = server.address()
   if (!address || typeof address === 'string') throw new Error('fake_listener_missing')
-  // The same fake on the IPv6 loopback, never a wildcard address another host could reach.
-  const servers = [server]
-  if (host === 'loopbacks') {
-    const ipv6 = createServer(handle)
-    await new Promise<void>((resolve) => ipv6.listen(address.port, '::1', resolve))
-    servers.push(ipv6)
-  }
   return {
     origin: `http://127.0.0.1:${address.port}`,
     port: address.port,
     async close() {
       // Safe to call again, such as after a test stopped the fake to fail a read.
-      for (const each of servers.filter((server) => server.listening)) {
-        each.closeAllConnections()
+      if (server.listening) {
+        server.closeAllConnections()
         await new Promise<void>((resolve, reject) =>
-          each.close((error) => (error ? reject(error) : resolve())),
+          server.close((error) => (error ? reject(error) : resolve())),
         )
       }
     },
@@ -321,8 +328,63 @@ export async function inventoryFake(
       return change(() => itemTags(pool, pk))
     },
     /** The notes the `/5` behaviour holds, read without a request. */
-    async notes() {
-      return change(() => storedNotes(pool))
+    async notes(model: 'stockitem' | 'purchaseorder' = 'stockitem') {
+      return change(() => storedNotes(pool, model))
+    },
+
+    /** The purchase orders the `/5` behaviour holds, with their lines, read without a request. */
+    async orders() {
+      return change(() => storedOrders(pool))
+    },
+
+    /** Moves an order between statuses, as someone doing so in InvenTree would. */
+    async changeOrder(pk: string, action: OrderAction) {
+      await change(() => changeOrder(pool, pk, action))
+    },
+
+    /** Deletes an order, as someone doing so in InvenTree would. */
+    async deleteOrder(pk: string) {
+      await change(() => deleteOrder(pool, pk))
+    },
+
+    /** Adds an order, or a line to one, as someone doing so in InvenTree would. */
+    async addToOrders(kind: 'order' | 'line', body: Record<string, unknown>) {
+      return change(() => addToOrders(pool, kind, body))
+    },
+
+    /** Deletes a line of an order, as someone doing so in InvenTree would. */
+    async deleteOrderLine(pk: string) {
+      await change(() => deleteOrderLine(pool, pk))
+    },
+
+    /** Changes how many packs a line is for, as someone doing so in InvenTree would. */
+    async editOrderLine(pk: string, quantity: string) {
+      await change(() => editOrderLine(pool, pk, quantity))
+    },
+
+    /** Gives an order another supplier reference, as someone editing it in InvenTree would. */
+    async renameOrder(pk: string, reference: string) {
+      await change(() => renameOrder(pool, pk, reference))
+    },
+
+    /** Receives some of a line, as someone doing so in InvenTree would, with a barcode of their own. */
+    async receiveByHand(receipt: HandReceipt) {
+      await change(() => receiveByHand(pool, receipt))
+    },
+
+    /** Changes one of the global settings an order reads. */
+    async setOrderSetting(key: FakeOrderSetting, value: boolean | string) {
+      await change(() => setOrderSetting(pool, key, value))
+    },
+
+    /** Says how many pieces a supplier part's pack holds, and how it is packed. */
+    async packSupplierPart(pk: string, pack: number, packaging: string | null = null) {
+      await change(() => packSupplierPart(pool, pk, pack, packaging))
+    },
+
+    /** Marks a Part virtual, so receiving it makes no stock. */
+    async makeVirtual(part: string) {
+      await change(() => makeVirtual(pool, part))
     },
 
     /** Changes a note's text, as someone doing so in InvenTree would. */
@@ -383,7 +445,7 @@ export async function inventoryFake(
     async lockPart(pk: string, locked = true) {
       await change(() => lockPart(pool, pk, locked))
     },
-    /** Changes whether a Part can be bought, for the `/5` behaviour. */
+    /** Changes whether a Part can be bought: its detail and its company part lists follow. */
     async setPurchaseable(pk: string, purchaseable: boolean) {
       await change(() => setPurchaseable(pool, pk, purchaseable))
     },
@@ -486,6 +548,8 @@ const SEED_LIMITS: Record<keyof MatchFakeRecords | keyof CatalogueRecords, numbe
   categories: FIRST_PKS.catalogue,
   categoryParameters: FIRST_PKS.catalogue,
   templates: FIRST_PKS.catalogue,
+  // No create makes one.
+  selectionEntries: Infinity,
   companies: FIRST_PKS.record,
 }
 
@@ -514,6 +578,7 @@ async function initializeMatchFake(pool: Pool) {
       variant_of bigint
     );
     ALTER TABLE fake_match_part ADD COLUMN IF NOT EXISTS link text;
+    CREATE TABLE IF NOT EXISTS fake_unpurchaseable_part (pk bigint PRIMARY KEY);
     CREATE TABLE IF NOT EXISTS fake_match_manufacturer_part (
       pk bigint PRIMARY KEY,
       part bigint NOT NULL,
@@ -646,6 +711,16 @@ async function seedMatchFake(pool: Pool, records: MatchFakeRecords) {
   })
 }
 
+/** Refuses a company part list of a Part that isn't purchaseable, as `choiceRefusal` does for `/5`. */
+async function requirePartChoice(pool: Pool, url: URL) {
+  const part = url.searchParams.get('part')
+  if (url.pathname.startsWith('/api/company/part/') && part && /^[1-9][0-9]*$/.test(part)) {
+    if (await unpurchaseablePart(pool, part)) {
+      throw new FakeBadRequest()
+    }
+  }
+}
+
 /** A seeded single record, or null so the existing routes keep answering unseeded ones. */
 async function matchRecord(pool: Pool, url: string) {
   const part = /^\/api\/part\/([1-9][0-9]*)\/$/.exec(url)
@@ -668,7 +743,9 @@ async function matchRecord(pool: Pool, url: string) {
     return null
   }
   if (part) {
-    return fullPart(row)
+    // `part_read.json` has the flag, which a list's Part here leaves out.
+    const unpurchaseable = await unpurchaseablePart(pool, String(row.pk))
+    return { ...fullPart(row), purchaseable: !unpurchaseable }
   }
   const path = await categoryPath(pool, String(row.pk))
   return {
@@ -702,6 +779,7 @@ async function matchFakeRequest(
   const listed = listsMatch(url.pathname)
   let body: unknown
   try {
+    await requirePartChoice(pool, url)
     body = listed
       ? await matchList(pool, url.pathname, url.searchParams, fault)
       : await matchRecord(pool, request.url ?? '/')

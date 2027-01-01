@@ -1,12 +1,12 @@
 import { successorOf, toolNames } from '#test/support/stage-briefs.ts'
-import { running } from '#test/support/stage-sessions.ts'
+import { running, withClients } from '#test/support/stage-sessions.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, test, describe } from 'vitest'
-import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
+import { Client } from '@modelcontextprotocol/client'
 import { schemas, validate, type BriefEntryDto } from '@invimport/contracts'
 import { canonicalRecord } from '@invimport/contracts/json'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
-import { closeWithin } from '#/agents/session/session-runner.service.ts'
+
 import {
   STAGE_ONLY_PROFILES,
   EXAMINE_GUIDE,
@@ -14,6 +14,7 @@ import {
   observe,
   CATALOGUE,
 } from '#test/support/stage-profile.ts'
+import { stageJob } from '#test/support/stage-outputs.ts'
 
 useSystemClock()
 
@@ -27,27 +28,6 @@ describe('the tools a stage session is offered', () => {
       entries: Extract<BriefEntryDto, { kind: 'vocabulary' }>[]
       total: number
       next_page_token?: string
-    }
-  }
-
-  /** Opens MCP clients for the test body and closes them before the fixtures go. */
-  async function withClients(
-    work: (open: (url: string, token: string) => Promise<Client>) => Promise<void>,
-  ) {
-    const clients: Client[] = []
-    try {
-      await work(async (url, token) => {
-        const client = new Client({ name: 'stage-profile-test', version: '1' })
-        await client.connect(
-          new StreamableHTTPClientTransport(new URL(url), {
-            requestInit: { headers: { Authorization: `Bearer ${token}` } },
-          }),
-        )
-        clients.push(client)
-        return client
-      })
-    } finally {
-      await Promise.all(clients.map((client) => closeWithin(client, 5_000)))
     }
   }
 
@@ -147,6 +127,25 @@ describe('the tools a stage session is offered', () => {
         assert.ok(description.includes(rule), rule)
       }
     })
+  })
+
+  test('only a Research session of a batch with Auto tags on is shown anything about tags', async (t) => {
+    const offered = async (autoTags: boolean, stage: 'research' | 'images') => {
+      const batch = await formedBatch(t, { profileId: 'shared-vm-agent/4', autoTags })
+      const { row } = await successorOf(batch, 'led 0603 red', stage)
+      const token = await running(batch.fixture, row.attempt_id)
+      let listed: { name: string; text: string }[] = []
+      await withClients(async (open) => {
+        const { tools } = await (await open(batch.deps.toolUrl, token)).listTools()
+        listed = tools.map((tool) => ({ name: tool.name, text: JSON.stringify(tool) }))
+      })
+      return listed
+    }
+    const aboutTags = (tools: Awaited<ReturnType<typeof offered>>) =>
+      tools.filter(({ text }) => /\btags?\b/i.test(text)).map(({ name }) => name)
+    assert.deepEqual(aboutTags(await offered(true, 'research')).sort(), ['propose', 'read_tags'])
+    assert.isEmpty(aboutTags(await offered(false, 'research')))
+    assert.isEmpty(aboutTags(await offered(true, 'images')))
   })
 
   test('read_vocabulary lists the batch’s catalogue records by kind and name, in pages', async (t) => {
@@ -321,6 +320,22 @@ describe('the tools a stage session is offered', () => {
         assert.strictEqual(forged.ok, false, String(offset))
         assert.strictEqual(forged.error, 'validation_failed', String(offset))
       }
+    })
+  })
+
+  describe('the guides a host session is served', () => {
+    test('each stage’s host guide is served, without the web-only section', async (t) => {
+      const batch = await formedBatch(t, { profileId: 'native-agent/3' })
+      const research = await stageJob(batch, 'led 0603 red', 'research')
+      const images = await stageJob(batch, 'led 0603 red', 'images')
+      await withClients(async (open) => {
+        for (const attemptId of [batch.leadAttempt, research.attemptId, images.attemptId]) {
+          const client = await open(batch.deps.toolUrl, await running(batch.fixture, attemptId))
+          const listed = await call(client, 'read_guide', {})
+          assert.strictEqual(listed.ok, true, JSON.stringify(listed))
+          assert.ok(!listed.sections!.some((item) => item.section === 'nsn-and-data-books'))
+        }
+      })
     })
   })
 })

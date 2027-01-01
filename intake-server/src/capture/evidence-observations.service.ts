@@ -279,7 +279,7 @@ async function setActiveLot(
   }
   if (from) {
     await deleteMembership(client, from, observationId)
-    await bumpObservationSet(client, from, revision, {
+    await bumpObservationSet(client, batchId, from, revision, {
       removed: observationId,
       other: to,
       origin: { by: 'session', attemptId: sessionId },
@@ -293,7 +293,7 @@ async function setActiveLot(
     agentSessionId: sessionId,
     revision,
   })
-  await bumpObservationSet(client, to, revision, {
+  await bumpObservationSet(client, batchId, to, revision, {
     added: observationId,
     other: from,
     origin: { by: 'session', attemptId: sessionId },
@@ -306,6 +306,7 @@ async function setActiveLot(
  */
 async function bumpObservationSet(
   client: PoolClient,
+  batchId: string,
   lotId: string,
   revision: bigint,
   change: {
@@ -327,6 +328,8 @@ async function bumpObservationSet(
   // Successors that have not started are superseded.
   const regrouped = await lotRegrouped(client, lotId)
   await lotRegroupedNotices(client, regrouped.stale, context)
+  const { holdStoppedLots } = await import('#/processing/identity-notices.service.ts')
+  await holdStoppedLots(client, batchId)
   // Sessions already working on the lot hear about new evidence.
   if (change.added) {
     await observationAdded(client, lotId, change.added)
@@ -837,7 +840,7 @@ async function moveByOperator(
   }
   if (from) {
     await deleteMembership(client, from, observationId)
-    await bumpObservationSet(client, from, revision, {
+    await bumpObservationSet(client, batchId, from, revision, {
       removed: observationId,
       other: to,
       origin: { by: 'operator' },
@@ -853,7 +856,7 @@ async function moveByOperator(
       status: 'active',
       revision,
     })
-    await bumpObservationSet(client, to, revision, {
+    await bumpObservationSet(client, batchId, to, revision, {
       added: observationId,
       other: from,
       origin: { by: 'operator' },
@@ -863,6 +866,7 @@ async function moveByOperator(
 }
 
 /** A same-item mark holds only while both observations are active in one lot; moves end it. */
+// TODO(#1711): also ends the mark of a region whose photo is removed, which the operator can't see.
 async function dropBrokenSameItems(client: PoolClient, batchId: string) {
   await clearBrokenSameItems(client, batchId)
 }

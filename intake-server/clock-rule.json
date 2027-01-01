@@ -4,7 +4,6 @@
     "src/agents/shared-vm/catalog-main.ts",
     "src/agents/shared-vm/credential-main.ts",
     "src/agents/shared-vm/guest-main.ts",
-    "src/agents/shared-vm/rollback-main.ts",
     "src/agents/shared-vm/tool-worker.ts",
     "src/dev/fake-main.ts",
     "src/dev/media-main.ts",
@@ -19,10 +18,8 @@
     "src/media/worker-main.ts",
     "src/operations/deployment-provision.service.ts",
     "src/operations/designate-main.ts",
-    "src/operations/effects-activation-main.ts",
     "src/operations/main.ts",
     "src/operations/migrate-main.ts",
-    "src/operations/retained-apply-main.ts",
     "src/review/runner/runner-main.ts"
   ],
   "testEntryPoints": [

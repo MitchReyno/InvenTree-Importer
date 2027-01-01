@@ -1,4 +1,4 @@
-import { canonical } from '@invimport/contracts/json'
+import { canonical, DecodeError } from '@invimport/contracts/json'
 import { sha256 } from '#/digest.ts'
 import type { CatalogueTarget } from '#/execution/effects/catalogue-plan.ts'
 import type { SupportedState } from '#/execution/effects/effects-state.service.ts'
@@ -7,6 +7,8 @@ import { recordFileTargets, type RecordSteps } from './targets.ts'
 
 export type StepOutcome =
   | { outcome: 'written' | 'kept_as_found'; pk: string }
+  /** The record was there, or the order already moved on, so nothing was sent. */
+  | { outcome: 'already_done'; pk: string }
   /** InvenTree refused it, naming these fields. */
   | { outcome: 'refused'; fields: string[] }
   /** The operator said it made nothing; the app didn't see that. */
@@ -37,17 +39,17 @@ export function stepOutcome(state: SupportedState): StepOutcome {
     return { outcome: 'refused', fields: [...state.refusedFields].sort() }
   }
   if (state.certainty === 'confirmed') {
-    return { outcome: 'written', pk: onlyPk(state) }
+    return { outcome: state.foundDone ? 'already_done' : 'written', pk: onlyPk(state) }
   }
   if (state.certainty === 'unknown') {
-    throw new Error('record_file_step_unsettled')
+    throw new DecodeError('record_file_step_unsettled')
   }
   return { outcome: 'not_sent' }
 }
 
 function onlyPk({ remotePks }: SupportedState) {
   if (remotePks.length !== 1) {
-    throw new Error('record_file_step_unattributed')
+    throw new DecodeError('record_file_step_unattributed')
   }
   return remotePks[0]!
 }
@@ -62,7 +64,7 @@ export function statesByKey(states: readonly SupportedState[]): StatesByKey {
 export function stateOf(states: StatesByKey, operationKey: string) {
   const state = states.get(operationKey)
   if (!state) {
-    throw new Error('record_file_state_missing')
+    throw new DecodeError('record_file_state_missing')
   }
   return state
 }
@@ -73,7 +75,7 @@ export function resolvedPk(record: CatalogueTarget, states: StatesByKey) {
     return record.pk
   }
   const made = stepOutcome(stateOf(states, record.operationKey))
-  return made.outcome === 'written' ? made.pk : null
+  return made.outcome === 'written' || made.outcome === 'already_done' ? made.pk : null
 }
 
 /** A record the round wrote to, with its ID. */

@@ -66,12 +66,7 @@ export function parseRunnerConfig(text: string): ManualRunnerConfig {
     'deploymentId',
     'profile',
   ]
-  const actualKeys = Object.keys(value).filter(
-    (key) => key !== 'mediaBlobRoot' && key !== 'verifyOnly',
-  )
-  if (value.verifyOnly !== undefined && value.verifyOnly !== true) {
-    throw new Error('invalid_manual_runner_configuration')
-  }
+  const actualKeys = Object.keys(value).filter((key) => key !== 'mediaBlobRoot')
   if (actualKeys.sort().join(',') !== keys.sort().join(',')) {
     throw new Error('invalid_manual_runner_configuration')
   }
@@ -152,7 +147,6 @@ export function parseRunnerConfig(text: string): ManualRunnerConfig {
     deploymentId: String(value.deploymentId),
     gateRoot: value.gateRoot,
     ...(value.mediaBlobRoot !== undefined ? { mediaBlobRoot: String(value.mediaBlobRoot) } : {}),
-    ...(value.verifyOnly === true ? { verifyOnly: true as const } : {}),
     profile: designated
       ? {
           kind: 'designated-inventree',
@@ -178,12 +172,7 @@ export function parseRunnerConfig(text: string): ManualRunnerConfig {
 
 function ownedLoopbackOrigin(value: string) {
   const origin = new URL(value)
-  // [::1] only for a deployment retained from before 0065; apply checks the row's exact origin.
-  return (
-    origin.origin === value &&
-    origin.protocol === 'http:' &&
-    ['127.0.0.1', '[::1]'].includes(origin.hostname)
-  )
+  return origin.origin === value && origin.protocol === 'http:' && origin.hostname === '127.0.0.1'
 }
 
 /**

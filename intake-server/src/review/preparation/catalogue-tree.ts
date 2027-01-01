@@ -52,6 +52,17 @@ function bindingKey({ kind, draftId, prior }: CatalogueBinding) {
 export function catalogueTree(plan: ExecutablePlan, names: CatalogueNames) {
   const catalogue = (isEffectsPlan(plan) && plan.catalogue) || []
 
+  const companies = (isEffectsPlan(plan) && plan.companies) || []
+
+  /** A new supplier of the plan, under the node its company has. */
+  function supplierNode(draftId: string): Part | null {
+    const binding = companies.find((item) => item.draftId === draftId)
+    const key = binding?.prior
+      ? `company:${binding.prior.pk}`
+      : newRecordKey('manufacturer', draftId)
+    return binding ? { key, label: binding.spec.name } : null
+  }
+
   const bindingOf = (draftId: string) => catalogue.find((item) => item.draftId === draftId)
 
   /** The record a Part names: one InvenTree had, or a draft of the batch. */
@@ -64,10 +75,10 @@ export function catalogueTree(plan: ExecutablePlan, names: CatalogueNames) {
     const binding = bindingOf(reference.draft_id)
     return binding
       ? { key: bindingKey(binding), label: labelOf(binding) }
-      : {
+      : (supplierNode(reference.draft_id) ?? {
           key: `${key}:draft:${reference.draft_id}`,
           label: names.draft?.(reference.draft_id) || noun,
-        }
+        })
   }
 
   /** The record a draft, or a change to an existing Part, names. */

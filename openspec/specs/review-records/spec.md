@@ -24,11 +24,49 @@ Images and attachments are chosen as evidence in Capture, not listed in Records;
 
 Each type SHALL show counts of new, existing and to-decide records. Each record SHALL show its New, Update, Exists or Choose state, existing against proposed values, a source chip per value, and the lots that use it.
 
+A new record that an import round made SHALL show Exists and count as existing, with that round and the record's number in InvenTree. A record a round may have made, or that any round of the batch last found deleted, itself or with the Part it is for, SHALL stay New and say so. Only an answer to a request for that record itself SHALL count: a list, a barcode or another record that names it SHALL NOT. A stock item SHALL say it with its lot's last round, as Lots does, and not a second time as a new record. One changed in the batch after its round made it SHALL say so, with the name it was made with, and that a round needing it can’t be prepared until the two match. One the operator kept as InvenTree has it, after its round couldn’t confirm it, SHALL say that it differs from what is shown.
+
 #### Scenario: New company with a likely match
 
 - **GIVEN** a retained proposal giving a Part's manufacturer as new “GCT”, with a likely match in the existing company “Global Connector Technology”
 - **WHEN** Companies is opened
-- **THEN** GCT shows “Needs a decision” with options to use the existing company (with the reason), pick another, or create GCT as a new manufacturer, and each choice states what changes.
+- **THEN** GCT shows “Needs a decision” with options to use the existing company (with its ID and the reason), pick another, or create GCT as a new manufacturer, and each choice states what changes.
+
+#### Scenario: Several companies fit a proposed one
+
+- **GIVEN** a proposal giving a Part's manufacturer as new “Yageo”, and two companies of that name read into the batch
+- **WHEN** Companies is opened
+- **THEN** neither is offered as the likely match, and the picker lists both with their IDs.
+
+#### Scenario: A company that fits has been renamed
+
+- **GIVEN** a proposal giving a Part's manufacturer as new “GCT”, a company read as “GCT” and read again as “Connector Works”, and another named “Global Connector Technology”
+- **WHEN** Companies is opened
+- **THEN** no likely match is offered.
+
+#### Scenario: A round made a new Part
+
+- **GIVEN** a batch whose first round made a new category and a new Part in it, and another new Part no round has made
+- **WHEN** Records opens
+- **THEN** the category and the first Part show Exists, with round 1 and their InvenTree numbers, and the other Part shows New.
+
+#### Scenario: A later round finds a made Part deleted
+
+- **GIVEN** a Part and lot A's stock item that round 1 made, and a round 2 for lot B on the same Part
+- **WHEN** round 2 finds the Part deleted in InvenTree
+- **THEN** the Part, what round 1 made with it and lot A's stock item show New and say they were deleted, and lot A says the same in Lots.
+
+#### Scenario: A deleted record is back
+
+- **GIVEN** a Part that round 2 found deleted
+- **WHEN** a later round of the batch reads it from InvenTree again
+- **THEN** it shows Exists again, because the last look decides.
+
+#### Scenario: A made record is renamed in the batch
+
+- **GIVEN** a new category “Memory” that round 1 made
+- **WHEN** the operator renames its draft to “RAM”
+- **THEN** its record says round 1 made it as “Memory”, and that a round needing it can’t be prepared until the batch matches it.
 
 #### Scenario: Stock item shows its details
 
@@ -112,6 +150,22 @@ Record edits SHALL cover:
 - **GIVEN** existing Part RES-0144 whose Tolerance reads `5%`, and Research proposing `1%`
 - **WHEN** the operator confirms `1%`
 - **THEN** the record shows Tolerance changing from `5%` to `1%`, and the change is planned against the value `5%`.
+
+### Requirement: A company filled in by name is never picked between like-named ones
+
+When a company part's company is filled in from the name Research proposed, the save SHALL carry that name. Under the batch's lock, the server SHALL find the companies the batch has read in that role with the name in any case. With several, it SHALL refuse the save and name each, and the editor SHALL ask which one it is. The company pickers SHALL show each InvenTree company's ID.
+
+#### Scenario: A session reads a like-named company
+
+- **GIVEN** the editor filled in with "Yageo", which one company the page knows of has
+- **WHEN** a session reads another company of that name into the batch and the operator presses Add
+- **THEN** nothing is saved, the refusal names both with their IDs, and the editor keeps the number and asks for the company
+
+#### Scenario: The operator chooses one
+
+- **GIVEN** that refused save
+- **WHEN** the operator chooses one of the two in the picker and presses Add
+- **THEN** the part is confirmed from that company
 
 ### Requirement: Unsupported record changes are honest
 
@@ -437,3 +491,93 @@ A change, fill or added part of an existing Part that a round planned SHALL say 
 - **GIVEN** round 2 set Tolerance to `1%`, and someone has since put back `5%`
 - **WHEN** the Part record opens
 - **THEN** it says InvenTree now has `5%`, and confirming `1%` again needs no other change first.
+
+### Requirement: Match fills a maker only by its name, and only when no catalogue proposal gives one
+
+Records SHALL fill a Part's manufacturer from its lots' merged identities only when all of these hold:
+
+- no current `research/1` proposal about the Part or its lots gives one, existing or new;
+- the identity that gives the Part's MPN names one;
+- the makers those identities name agree with each other, and with exactly one manufacturer the batch has read.
+
+Names agree when they are the same, or one only adds trade or legal endings. Otherwise Match SHALL fill none.
+
+#### Scenario: Another maker with the same first word
+
+- **GIVEN** a lot whose merged identity names "National Semiconductor", in a batch that has read only "National Instruments"
+- **WHEN** Records proposes values for its Part
+- **THEN** no manufacturer is filled in
+
+#### Scenario: Research read a close match and proposed a new maker
+
+- **GIVEN** a batch in which Research read "National Semiconductor Corporation", then proposed "National Semiconductor" as new because it couldn't tell whether they are the same
+- **WHEN** the operator confirms every proposed value
+- **THEN** the Part gets no manufacturer until the operator chooses one
+
+#### Scenario: Research chose a company that isn't a manufacturer
+
+- **GIVEN** Research citing "Rockby Electronics", which InvenTree has as a supplier only, in a batch that also holds a manufacturer named "Rockby"
+- **WHEN** Records proposes values for the Part
+- **THEN** "Rockby" is not filled in
+
+#### Scenario: Two lots of one Part
+
+- **GIVEN** a Part with two lots, where Research gives no manufacturer for one and a new manufacturer for the other
+- **WHEN** Records proposes values for the Part
+- **THEN** no manufacturer is filled in, whichever lot comes first
+
+#### Scenario: Two outputs for one lot
+
+- **GIVEN** a lot for which Research published twice, once with no manufacturer and once with a new one
+- **WHEN** Records proposes values for its Part
+- **THEN** no manufacturer is filled in, whichever output is read first
+
+#### Scenario: Two lots whose makers differ
+
+- **GIVEN** a Part with two lots, whose merged identities name two manufacturers the batch has read, and no `research/1` that gives one
+- **WHEN** Records proposes values for the Part
+- **THEN** no manufacturer is filled in, whichever lot comes first
+
+### Requirement: Suggested Part tags
+
+While Auto tags is on, a new Part's record SHALL list each tag Research suggested that the Part doesn't have, as a suggestion with its confidence and sources. It SHALL say when a tag would be new to InvenTree and when InvenTree wasn't checked for it. The suggestions SHALL come from one current output for the Part, however many of its lots were researched. An existing Part SHALL be offered none, nor SHALL a new Part that an import round made or may have made.
+
+The operator SHALL be able to add one suggested tag, or all of them when there are several and the Part has room for every one, keeping the Part's own tags. Confirm all SHALL leave them out. A suggested tag SHALL NOT be planned until added, and SHALL NOT block approval. A Part already holding 32 tags SHALL say so in place of offering more.
+
+#### Scenario: Adding a suggested tag
+
+- **GIVEN** a new Part with the tag `spares` and the suggestions `audio` and `germanium`, the second not in InvenTree
+- **WHEN** the operator opens its record
+- **THEN** both are listed, with `germanium` marked as a new tag
+- **WHEN** they add `audio`
+- **THEN** the Part's tags are `spares` and `audio`, and only `germanium` is still suggested.
+
+#### Scenario: Confirm all leaves suggestions out
+
+- **GIVEN** a Part with a proposed description and the suggested tag `audio`
+- **WHEN** the operator chooses Confirm all
+- **THEN** the description is saved and the Part has no tag `audio`.
+
+#### Scenario: Two lots share a Part
+
+- **GIVEN** lots A and B sharing a new Part, whose Research suggested `audio` for A and `Audio` and `hi-fi` for B
+- **WHEN** the operator opens the Part's record
+- **THEN** it lists the suggestions of one of the two outputs, each tag once.
+
+#### Scenario: A Part an earlier round made
+
+- **GIVEN** a new Part with an unaccepted suggestion, made in InvenTree with the first of its two lots
+- **WHEN** the operator opens its record to add the second lot
+- **THEN** no tag is suggested, and the tags it was made with keep their source.
+
+#### Scenario: A removed tag
+
+- **GIVEN** a suggested tag the operator added and then removed
+- **WHEN** the records are read again
+- **THEN** it is listed as a suggestion again, and the Part is planned without it.
+
+#### Scenario: The Part's tags changed meanwhile
+
+- **GIVEN** a suggestion shown while the Part had no tags, and the tag `spares` added in another tab
+- **WHEN** the operator adds the suggestion
+- **THEN** the edit is refused, and `spares` is kept.

@@ -17,7 +17,6 @@ const formerPg = new Set([
   'src/agents/model-catalog/model-catalog.functional.test.ts',
   'tests/capture/capture-process.functional.test.ts',
   'tests/execution/designation.functional.test.ts',
-  'tests/execution/effects-cutover.functional.test.ts',
   'src/execution/executor.functional.test.ts',
   'src/inventory/inventory-credential-process.functional.test.ts',
   'src/live/live-bounds-process.functional.test.ts',

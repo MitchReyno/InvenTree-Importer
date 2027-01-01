@@ -1,4 +1,4 @@
-import type { ManualPreviewDto, PreparationNodeDto } from '@invimport/contracts'
+import { shownSku, type ManualPreviewDto, type PreparationNodeDto } from '@invimport/contracts'
 import {
   isEffectsPlan,
   locationCreateKey,
@@ -8,6 +8,13 @@ import { canonical } from '@invimport/contracts/json'
 import { plannedStockDetails } from '#/review/stock-details.ts'
 import { gapsFillKey, partImageKey } from '#/execution/effects/stage-effects-scope.ts'
 import type { ExecutablePlan, MediaPlanEvidence } from '#/execution/media-plan.ts'
+import {
+  isPlaceholderEffect,
+  orderLineNodeKey,
+  orderNodeKey,
+  orderNodes,
+  placeholderNodeKey,
+} from './order-tree.ts'
 import { catalogueTree, newRecordKey, type CatalogueNames } from './catalogue-tree.ts'
 import {
   changeNodeKey,
@@ -112,16 +119,6 @@ export function preparationTree(
   for (const { detail, ...node } of tree.nodes()) {
     add({ ...node, detail: detail && clip(detail) })
   }
-  for (const binding of bindings) {
-    add({ ...tree.named('category', binding.spec.category), kind: 'category', state: 'exists' })
-  }
-  for (const binding of bindings) {
-    for (const company of [binding.spec.manufacturer?.company, binding.spec.supplier?.company]) {
-      if (company) {
-        add({ ...tree.named('manufacturer', company), kind: 'company', state: 'exists' })
-      }
-    }
-  }
   // A record made by an earlier run is used by its pk, so it is keyed by that pk.
   for (const company of (isEffectsPlan(plan) && plan.companies) || []) {
     add({
@@ -138,7 +135,17 @@ export function preparationTree(
           ]),
     })
   }
-
+  for (const binding of bindings) {
+    add({ ...tree.named('category', binding.spec.category), kind: 'category', state: 'exists' })
+  }
+  // The plan's own drafts are shown above, so a drafted company left here was made already.
+  for (const binding of bindings) {
+    for (const company of [binding.spec.manufacturer?.company, binding.spec.supplier?.company]) {
+      if (company) {
+        add({ ...tree.named('manufacturer', company), kind: 'company', state: 'exists' })
+      }
+    }
+  }
   const newLocations = (isEffectsPlan(plan) && plan.locations) || []
 
   const locationKey = (operation: ExecutablePlan['operations'][number]) => {
@@ -249,7 +256,7 @@ export function preparationTree(
       add({
         key: `supplier_part:${binding.subjectId}`,
         kind: 'supplier_part',
-        label: `${supplier.sku} · ${tree.named('manufacturer', supplier.company).label}`,
+        label: `${shownSku(supplier.sku)} · ${tree.named('manufacturer', supplier.company).label}`,
         ...owned,
       })
     }
@@ -268,6 +275,9 @@ export function preparationTree(
       part_subject_id: subjectOf(operation),
       ...(effect?.stock_details ? { stock_details: effect.stock_details } : {}),
     })
+  }
+  for (const node of orderNodes(plan, preview)) {
+    add(node)
   }
   for (const attachment of 'attachments' in plan ? plan.attachments : []) {
     const shown = preview.attachments?.find((item) => item.artifact_key === attachment.artifactKey)
@@ -369,7 +379,9 @@ function effectNodeKey(effect: {
     case 'manufacturer':
       return `manufacturer_part:${effect.partSubjectId}`
     case 'supplier':
-      return `supplier_part:${effect.partSubjectId}`
+      return isPlaceholderEffect(effect)
+        ? placeholderNodeKey(effect.partSubjectId)
+        : `supplier_part:${effect.partSubjectId}`
     case 'part_attachment':
       return `attachment:${effect.input.artifact_key}`
     case 'create_location':
@@ -404,6 +416,14 @@ function effectNodeKey(effect: {
       return `stock:${effect.partSubjectId}`
     case 'stock_attachment':
       return `attachment:${effect.input.artifact}`
+    // Its note, issue and completion are among what the order's own row says.
+    case 'create_order':
+    case 'order_note':
+    case 'issue_order':
+    case 'complete_order':
+      return orderNodeKey(effect.partSubjectId)
+    case 'create_order_line':
+      return orderLineNodeKey(effect.partSubjectId)
     default:
       return null
   }

@@ -27,6 +27,7 @@ import {
   partAgentValues,
 } from '@invimport/contracts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
+import { claimsReader } from '#/execution/claims.service.ts'
 import { FieldQuestionChangedError } from '#/capture/model.ts'
 import { fieldAnswerChange } from './field-answer.ts'
 import { MAX_FIELD_QUESTIONS_BYTES } from './limits.ts'
@@ -104,7 +105,25 @@ function shownFigures(fields: readonly LotField[], states: ProposalFigureStates)
   }
 }
 
-/** Every asked field's question in the batch; none without its Match read. */
+/**
+ * Which of these lots an approved round has claimed: an answer can no longer change what it
+ * imports, so they ask nothing. One the round is over without adding is no longer claimed.
+ */
+async function approvedLots(
+  client: Pool | PoolClient,
+  binding: CaptureBinding,
+  capture: CaptureSnapshotDto,
+  lotIds: ReadonlySet<string>,
+) {
+  const lots = capture.lots.filter((lot) => lotIds.has(lot.id))
+  const claims = await claimsReader(client).lots(
+    binding.targetId,
+    lots.map((lot) => lot.contribution_key),
+  )
+  return new Set(lots.filter((lot) => claims.get(lot.contribution_key)?.live).map((lot) => lot.id))
+}
+
+/** Every question asked of the batch's unapproved lots; none without its Match read. */
 export async function batchFieldQuestions(
   client: Pool | PoolClient,
   binding: CaptureBinding,
@@ -119,7 +138,10 @@ export async function batchFieldQuestions(
   }
   const settings = read ?? (await readAgentSettings(client, binding))
   const figures = await proposalFigureStates(client, capture.id)
-  return questionsOf(capture, processing, match, settings, figures)
+  const questions = questionsOf(capture, processing, match, settings, figures)
+  const asking = new Set(questions.map((question) => question.lot_id))
+  const approved = await approvedLots(client, binding, capture, asking)
+  return questions.filter((question) => !approved.has(question.lot_id))
 }
 
 /** The field-questions read, within its own size limit. */
@@ -173,14 +195,20 @@ export function fieldQuestionHooks(config: ProcessingConfig) {
 
 const IDENTITY_FIELDS: ReadonlySet<string> = new Set(['mpn', 'manufacturer'])
 
-/** One lot's asked fields, with the values their options stand for, from a fresh read. */
+/**
+ * One lot's asked fields, with the values their options stand for, from a fresh read; none once it
+ * is approved.
+ */
 async function lotQuestions(
   client: PoolClient,
   config: ProcessingConfig,
   capture: CaptureSnapshotDto,
   lotId: string,
 ) {
-  return (await lotFieldState(client, config, capture, lotId)).asked
+  const { asked } = await lotFieldState(client, config, capture, lotId)
+  const asking = new Set(asked.map(({ question }) => question.lot_id))
+  const approved = await approvedLots(client, config, capture, asking)
+  return approved.has(lotId) ? [] : asked
 }
 
 /**
@@ -320,35 +348,33 @@ export interface PartAgentUse {
   filled?: AcceptedPartSpec
 }
 
+/** What a batch's agent values are worked out from, read once for all its lots. */
+export interface BatchAgentState {
+  /** What sessions raised on any lot of the batch that blocks its approval, by lot. */
+  blocks: Map<string, SessionBlocks>
+  /** Absent for a batch no session has worked on, which has no agent values. */
+  values?: { input: Parameters<typeof lotOutcomes>[0]; settings: AgentDecisionSettingsDto }
+}
+
 /**
- * Each lot's agent values with their outcomes, read as Records reads them: the batch's
- * current outputs, Match, the confirmed fills and the settings. `lock` takes the settings row
- * first, so a save waits for the transaction that plans with it. Values are empty for a batch no
- * session has worked on; `blocks` is read for every batch.
+ * Reads what `lotAgentOutcomes` needs, as Records reads it: the batch's current outputs, Match,
+ * the confirmed fills and the settings. `lock` takes the settings row first, so a save waits for
+ * the transaction that plans with it.
  */
-export async function lotAgentOutcomes(
+export async function batchAgentState(
   client: PoolClient,
   binding: CaptureBinding,
   capture: CaptureSnapshotDto,
-  lotIds: readonly string[],
   options: {
     lock: boolean
     fillConfirmations: readonly FillConfirmation[]
     mediaKinds?: MediaKinds
   },
-): Promise<{
-  outcomes: Map<string, FieldOutcome[]>
-  /** What each selected lot's Part takes from its agent values, by Part. */
-  parts: Map<string, PartAgentUse>
-  /** What sessions raised on any lot of the batch that blocks its approval, by lot. */
-  blocks: Map<string, SessionBlocks>
-}> {
-  const outcomes = new Map<string, FieldOutcome[]>()
-  const parts = new Map<string, PartAgentUse>()
+): Promise<BatchAgentState> {
   const blocks = await batchSessionBlocks(client, binding, capture)
   const config = await batchReadConfig(client, binding, capture.id)
   if (!config) {
-    return { outcomes, parts, blocks }
+    return { blocks }
   }
   const processing = await processingSnapshot(client, config, capture, { sessions: false })
   const match = await batchMatchIn(client, capture)
@@ -360,6 +386,25 @@ export async function lotAgentOutcomes(
     fillConfirmations: options.fillConfirmations,
     ...(options.mediaKinds ? { mediaKinds: options.mediaKinds } : {}),
   }
+  return { blocks, values: { input, settings } }
+}
+
+/** Each lot's agent values with their outcomes, and what each lot's Part takes from them. */
+export function lotAgentOutcomes(
+  { values }: BatchAgentState,
+  capture: CaptureSnapshotDto,
+  lotIds: readonly string[],
+): {
+  outcomes: Map<string, FieldOutcome[]>
+  /** What each selected lot's Part takes from its agent values, by Part. */
+  parts: Map<string, PartAgentUse>
+} {
+  const outcomes = new Map<string, FieldOutcome[]>()
+  const parts = new Map<string, PartAgentUse>()
+  if (!values) {
+    return { outcomes, parts }
+  }
+  const { input, settings } = values
   for (const lotId of lotIds) {
     outcomes.set(lotId, lotOutcomes(input, lotId, settings))
   }
@@ -377,10 +422,10 @@ export async function lotAgentOutcomes(
     }
     const leadOutcomes = outcomes.get(lead) ?? lotOutcomes(input, lead, settings)
     const filled = acceptedPartSpec(input, lead, leadOutcomes)
-    const values = partAgentValues(leadOutcomes)
-    if (filled || values.length) {
-      parts.set(partId, { values, ...(filled ? { filled } : {}) })
+    const used = partAgentValues(leadOutcomes)
+    if (filled || used.length) {
+      parts.set(partId, { values: used, ...(filled ? { filled } : {}) })
     }
   }
-  return { outcomes, parts, blocks }
+  return { outcomes, parts }
 }

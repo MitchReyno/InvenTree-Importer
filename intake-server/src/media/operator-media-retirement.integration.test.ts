@@ -2,7 +2,7 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, expect, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import sharp from 'sharp'
-import { validate, type CaptureSnapshotDto, type MediaReceiptDto } from '@invimport/contracts'
+import { validate, type MediaReceiptDto } from '@invimport/contracts'
 import { editMedia } from '#/media/edit.service.ts'
 import { CaptureError } from '#/capture/model.ts'
 import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
@@ -10,15 +10,11 @@ import { createServer } from '#/api/server.ts'
 import { registerMediaRoutes } from '#/media/routes.ts'
 import { mediaWorld } from '#test/support/media-world.ts'
 import { clientLevel } from '#test/support/client-level.ts'
+import { captureValue } from '#test/support/batch-routes.ts'
 
 useSystemClock()
 
 describe('operator-media-retirement', () => {
-  function captureValue(value: unknown): CaptureSnapshotDto {
-    validate('CaptureSnapshot', value)
-    return value as CaptureSnapshotDto
-  }
-
   function receiptValue(value: unknown): MediaReceiptDto {
     validate('MediaReceipt', value)
     return value as MediaReceiptDto
@@ -73,7 +69,7 @@ describe('operator-media-retirement', () => {
       const retired = captureValue(await capture.read(batch.id))
       assert.strictEqual(retired.lots.find((lot) => lot.id === lotId)?.retired, true)
       const active = retired.lots.filter((lot) => lot.id !== lotId)
-      assert.ok(active.every((lot) => lot.retired === undefined))
+      assert.ok(active.every((lot) => lot.retired === false))
 
       const mediaRevision = (await media.snapshot(batch.id)).revision
       const config = { ...operatorConfig, apiKey: 'fake-only' }

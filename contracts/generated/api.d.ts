@@ -1057,7 +1057,7 @@ export interface paths {
             header?: never;
             path: {
                 id: string;
-                model: string;
+                model: "location" | "supplier" | "category";
             };
             cookie?: never;
         };
@@ -1069,7 +1069,7 @@ export interface paths {
                 header?: never;
                 path: {
                     id: string;
-                    model: string;
+                    model: "location" | "supplier" | "category";
                 };
                 cookie?: never;
             };
@@ -1109,7 +1109,7 @@ export interface paths {
             header?: never;
             path: {
                 id: string;
-                model: string;
+                model: "location" | "supplier" | "category";
             };
             cookie?: never;
         };
@@ -1119,7 +1119,7 @@ export interface paths {
                 header?: never;
                 path: {
                     id: string;
-                    model: string;
+                    model: "location" | "supplier" | "category";
                 };
                 cookie?: never;
             };
@@ -1158,7 +1158,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                model: string;
+                model: "location" | "supplier" | "category";
             };
             cookie?: never;
         };
@@ -1169,7 +1169,7 @@ export interface paths {
                 };
                 header?: never;
                 path: {
-                    model: string;
+                    model: "location" | "supplier" | "category";
                 };
                 cookie?: never;
             };
@@ -1208,7 +1208,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                model: string;
+                model: "location" | "supplier" | "category";
             };
             cookie?: never;
         };
@@ -1217,7 +1217,7 @@ export interface paths {
                 query?: never;
                 header?: never;
                 path: {
-                    model: string;
+                    model: "location" | "supplier" | "category";
                 };
                 cookie?: never;
             };
@@ -2049,7 +2049,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                provider: string;
+                provider: "claude" | "codex";
             };
             cookie?: never;
         };
@@ -3727,6 +3727,8 @@ export interface paths {
                 query?: {
                     /** @description The cursor of the page read last; returns the next older page. */
                     before?: string;
+                    /** @description Only this session of the job; all of its sessions without it. */
+                    attempt_id?: string;
                 };
                 header?: never;
                 path: {
@@ -5145,7 +5147,7 @@ export interface paths {
             path: {
                 batchId: string;
                 proposalId: string;
-                field: string;
+                field: "mpn" | "manufacturer" | "quantity" | "packaging" | "date_code" | "condition";
                 index: number;
                 size: "view" | "thumb";
             };
@@ -5159,7 +5161,7 @@ export interface paths {
                 path: {
                     batchId: string;
                     proposalId: string;
-                    field: string;
+                    field: "mpn" | "manufacturer" | "quantity" | "packaging" | "date_code" | "condition";
                     index: number;
                     size: "view" | "thumb";
                 };
@@ -5423,6 +5425,56 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/batches/{id}/lots/{lot_id}/bought-as": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                lot_id: string;
+            };
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                    lot_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description LotBoughtAs */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LotBoughtAs"];
+                    };
+                };
+                /** @description ErrorDto */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/batches/{id}/reviews": {
         parameters: {
             query?: never;
@@ -5542,7 +5594,7 @@ export interface paths {
             };
             requestBody: {
                 content: {
-                    "application/json": components["schemas"]["ManualScope"];
+                    "application/json": components["schemas"]["ManualPrepareScope"];
                 };
             };
             responses: {
@@ -7197,6 +7249,11 @@ export interface components {
             }[];
             step_id?: string;
             questions?: components["schemas"]["FieldQuestion"][];
+            companies?: {
+                /** Format: int64 */
+                pk: string;
+                name: string;
+            }[];
             fields?: string[];
         };
         Health: {
@@ -7304,6 +7361,7 @@ export interface components {
                 manual: string[];
                 auto: boolean;
             };
+            purchase_order?: components["schemas"]["CapturePurchaseOrder"];
         };
         CaptureSettingsIntentRecord: {
             value: components["schemas"]["CaptureSettingsIntent"];
@@ -8184,6 +8242,10 @@ export interface components {
                     model: "company";
                     /** Format: int64 */
                     pk: string;
+                } | {
+                    draft_id: string;
+                    /** @constant */
+                    kind: "company";
                 };
                 sku: string;
             };
@@ -8246,7 +8308,7 @@ export interface components {
                 revision: string;
                 archived: boolean;
                 updated_at: string;
-                workflow: components["schemas"]["InboxWorkflow"];
+                workflow: components["schemas"]["InboxWorkflow"] | null;
             }[];
             truncated: boolean;
         };
@@ -8335,7 +8397,6 @@ export interface components {
             spec: components["schemas"]["CapturePartSpec"];
         };
         CaptureDefaults: {
-            quantity: components["schemas"]["CaptureQuantity"];
             location: components["schemas"]["CaptureLocation"];
         };
         CaptureContext: {
@@ -8464,27 +8525,13 @@ export interface components {
             field_basis?: {
                 lot_id: string;
                 basis: string;
+                manufacturer_name: string | null;
             };
             change: {
-                /** @constant */
-                kind: "settings";
-                title?: string;
-                quantity?: components["schemas"]["CaptureQuantity"];
-                location?: components["schemas"]["CaptureLocation"];
-                context?: components["schemas"]["CaptureContext"];
-                note?: string;
-                note_subject_id?: string | null;
-            } | {
                 /** @constant */
                 kind: "batch";
                 title?: string;
                 archived?: boolean;
-            } | {
-                /** @constant */
-                kind: "defaults";
-                quantity?: components["schemas"]["CaptureQuantity"];
-                location?: components["schemas"]["CaptureLocation"];
-                stock?: components["schemas"]["CaptureStockDefaultsEdit"];
             } | {
                 /** @constant */
                 kind: "add_part";
@@ -8609,9 +8656,14 @@ export interface components {
                         draft_id: string;
                         /** @constant */
                         kind: "manufacturer";
+                    } | {
+                        draft_id: string;
+                        /** @constant */
+                        kind: "company";
                     };
                     number: string;
                 } | null;
+                company_name?: string;
                 base?: {
                     company: {
                         observation_id: string;
@@ -8624,6 +8676,10 @@ export interface components {
                         draft_id: string;
                         /** @constant */
                         kind: "manufacturer";
+                    } | {
+                        draft_id: string;
+                        /** @constant */
+                        kind: "company";
                     };
                     number: string;
                 } | null;
@@ -8641,6 +8697,13 @@ export interface components {
                     /** Format: int64 */
                     pk: string;
                 };
+            } | {
+                /** @constant */
+                kind: "choose_bought_as";
+                lot_id: string;
+                basis: components["schemas"]["BoughtAsBasis"];
+                choice: components["schemas"]["BoughtAs"] | null;
+                base: components["schemas"]["BoughtAs"] | null;
             } | {
                 /** @constant */
                 kind: "observation";
@@ -8716,12 +8779,12 @@ export interface components {
             actor_id: string;
             target_context_id: string;
             defaults: components["schemas"]["CaptureDefaults"];
-            context?: components["schemas"]["CaptureContextRecord"][];
-            settings_intent?: components["schemas"]["CaptureSettingsIntentRecord"];
-            setting_notes?: components["schemas"]["CaptureSettingNoteRecord"][];
-            reference_drafts?: components["schemas"]["CaptureReferenceDraftRecord"][];
-            catalogue_drafts?: components["schemas"]["CaptureCatalogueDraftRecord"][];
-            creation_notices?: components["schemas"]["CaptureCreationNotice"][];
+            context: components["schemas"]["CaptureContextRecord"][];
+            settings_intent: components["schemas"]["CaptureSettingsIntentRecord"] | null;
+            setting_notes: components["schemas"]["CaptureSettingNoteRecord"][];
+            reference_drafts: components["schemas"]["CaptureReferenceDraftRecord"][];
+            catalogue_drafts: components["schemas"]["CaptureCatalogueDraftRecord"][];
+            creation_notices: components["schemas"]["CaptureCreationNotice"][];
             parts: {
                 id: string;
                 label: string;
@@ -8730,7 +8793,7 @@ export interface components {
                 choice: components["schemas"]["CapturePartChoice"];
                 location?: components["schemas"]["CaptureAssignedLocation"];
             }[];
-            group_locations?: components["schemas"]["CaptureGroupLocation"][];
+            group_locations: components["schemas"]["CaptureGroupLocation"][];
             lots: {
                 id: string;
                 label: string;
@@ -8740,28 +8803,23 @@ export interface components {
                 part_subject_id: string | null;
                 quantity: components["schemas"]["CaptureQuantity"];
                 location: components["schemas"]["CaptureLocation"];
-                /** @constant */
-                retired?: true;
-                /** @constant */
-                origin?: "agent";
-                agent_session_id?: string;
-                /** @constant */
-                operator_edited?: true;
-                /** @constant */
-                reexamine?: true;
+                retired: boolean;
+                origin: "operator" | "agent";
+                agent_session_id: string | null;
+                operator_edited: boolean;
+                reexamine: boolean;
                 excluded?: {
                     reason: string;
                     at: string;
                 };
-                formed_at?: string;
+                formed_at: string;
                 estimated_quantity?: string;
                 quantity_basis?: string;
-                evidence_observation_ids?: string[];
-                /** Format: int64 */
-                observation_set_version?: string;
+                evidence_observation_ids: string[];
+                observation_set_version: string | null;
             }[];
-            stock?: components["schemas"]["CaptureStockDetails"];
-            evidence_observations?: components["schemas"]["CaptureEvidenceObservation"][];
+            stock: components["schemas"]["CaptureStockDetails"];
+            evidence_observations: components["schemas"]["CaptureEvidenceObservation"][];
             notes: {
                 id: string;
                 subject_id: string | null;
@@ -9064,6 +9122,10 @@ export interface components {
                 model: "company";
                 /** Format: int64 */
                 pk: string;
+            } | {
+                draft_id: string;
+                /** @constant */
+                kind: "company";
             };
             sku: string;
             base?: null | {
@@ -9074,6 +9136,10 @@ export interface components {
                     model: "company";
                     /** Format: int64 */
                     pk: string;
+                } | {
+                    draft_id: string;
+                    /** @constant */
+                    kind: "company";
                 };
                 sku: string;
             };
@@ -9207,7 +9273,7 @@ export interface components {
             stock: components["schemas"]["CaptureLotStockEdit"];
         };
         RecordProposedValue: {
-            field: "name" | "description" | "category" | "mpn" | "parameter" | "label" | "quantity" | "batch" | "stock_tags" | "packaging" | "condition" | "stock_notes" | "approximate";
+            field: "name" | "description" | "category" | "mpn" | "parameter" | "label" | "quantity" | "batch" | "stock_tags" | "packaging" | "condition" | "stock_notes" | "approximate" | "tag";
             /** Format: int64 */
             template_pk?: string;
             label: string;
@@ -9242,6 +9308,7 @@ export interface components {
             state: "proposed" | "suggestion";
             confirm: components["schemas"]["RecordConfirmChange"] | null;
             blocked?: string;
+            tag_check?: "checked" | "name_exists" | "unchecked";
             /** @constant */
             identity_correction?: true;
             used?: "provisional" | "held" | "shown";
@@ -9333,6 +9400,16 @@ export interface components {
             number?: string;
             category_check?: "checked" | "name_exists" | "unchecked";
         };
+        RecordKeptOutput: {
+            proposal_id: string;
+            step: components["schemas"]["ProcessingStage"];
+            lot_id: string;
+            job_id: string;
+            kept_from: string;
+            /** Format: int64 */
+            kept_under?: string;
+            patched_fields?: string[];
+        };
         BatchRecord: {
             key: string;
             type: components["schemas"]["RecordType"];
@@ -9379,9 +9456,23 @@ export interface components {
                 draft_id: string;
                 kind: "category" | "parameter_template" | "category_parameter" | "manufacturer";
             };
+            supplier_draft?: {
+                draft_id: string;
+            };
             /** @constant */
             catalogue_unapplied?: true;
             mapped?: components["schemas"]["RecordMapped"];
+            made_by?: {
+                /** Format: int64 */
+                round_number: string;
+                run_id: string | null;
+                outcome: "made" | "gone" | "kept" | "unknown";
+                /** Format: int64 */
+                pk?: string;
+                /** @constant */
+                changed_since?: true;
+                made_as?: string;
+            };
             asked?: {
                 field: "mpn" | "manufacturer" | "quantity" | "packaging" | "date_code" | "condition";
                 line: "question" | "holds_stages" | "holds_approval";
@@ -9421,6 +9512,7 @@ export interface components {
                 };
             };
             proposed_values?: components["schemas"]["RecordProposedValue"][];
+            kept_outputs?: components["schemas"]["RecordKeptOutput"][];
             confirm_all?: components["schemas"]["RecordConfirmChange"];
             /** @constant */
             stock_details_unapplied?: true;
@@ -9574,6 +9666,10 @@ export interface components {
                         draft_id: string;
                         /** @constant */
                         kind: "manufacturer";
+                    } | {
+                        draft_id: string;
+                        /** @constant */
+                        kind: "company";
                     };
                     number: string;
                 };
@@ -9769,6 +9865,52 @@ export interface components {
                 complete: boolean;
             } | null;
         };
+        BoughtAs: {
+            /** Format: int64 */
+            pk: string;
+        } | {
+            number: string;
+        } | {
+            /** @constant */
+            no_number: true;
+        };
+        BoughtAsBasis: {
+            part: {
+                /** Format: int64 */
+                pk: string;
+            } | {
+                part_subject_id: string;
+            };
+            supplier: {
+                /** Format: int64 */
+                pk: string;
+            } | {
+                draft_id: string;
+            };
+            numbers: string[];
+        };
+        LotBoughtAs: {
+            /** @constant */
+            state: "not_ordered";
+        } | {
+            /** @constant */
+            state: "unavailable";
+        } | {
+            /** @constant */
+            state: "read";
+            supplier_name: string;
+            basis: components["schemas"]["BoughtAsBasis"];
+            options: {
+                choice: components["schemas"]["BoughtAs"];
+                number: string;
+                pack_size: string;
+                placeholder: boolean;
+                from_other_lot: boolean;
+            }[];
+            outcome: "found" | "unclear" | "missing" | "none" | "gone" | "not_purchaseable";
+            found: components["schemas"]["BoughtAs"] | null;
+            chosen: components["schemas"]["BoughtAs"] | null;
+        };
         CatalogueModel: "location" | "supplier" | "category";
         CatalogueQuery: {
             q: string;
@@ -9850,6 +9992,7 @@ export interface components {
                 kind?: "owned_test" | "configured";
                 writes?: "owned_test" | "local_inventree" | "designated_server" | "none";
                 stock_details?: boolean;
+                purchase_orders?: boolean;
                 write_label?: string | null;
                 writer_username?: string | null;
                 credential_source?: "environment" | "saved";
@@ -10125,8 +10268,8 @@ export interface components {
             manufacturer: boolean;
             supplier: boolean;
         };
-        SupportedEffectKind: "create_stock" | "create_part" | "parameter" | "manufacturer" | "supplier" | "part_attachment" | "create_location" | "create_company" | "create_category" | "create_template" | "create_category_link" | "create_manufacturer" | "part_image" | "datasheet_fill" | "parameter_fill" | "parameter_change" | "add_manufacturer_part" | "add_supplier_part" | "manufacturer_datasheet" | "link_stock_barcode" | "stock_tags" | "stock_note" | "stock_attachment";
-        SupportedEffectConflict: "image_present" | "datasheet_present" | "parameter_present" | "parameter_filled" | "parameter_missing" | "attribution_key_taken" | "attribution_conflict" | "attribution_key_unlinked" | "link_not_attributed" | "attachment_parent_missing" | "link_item_missing" | "part_missing" | "own_record_missing" | "tags_conflict" | "existing_value_changed" | "part_locked" | "parameter_value_refused" | "manufacturer_part_present" | "supplier_part_present" | "company_role_missing" | "part_not_purchaseable" | "create_not_made" | "record_kept_as_found" | "earlier_stock_found";
+        SupportedEffectKind: "create_stock" | "create_part" | "parameter" | "manufacturer" | "supplier" | "part_attachment" | "create_location" | "create_company" | "create_category" | "create_template" | "create_category_link" | "create_manufacturer" | "part_image" | "datasheet_fill" | "parameter_fill" | "parameter_change" | "add_manufacturer_part" | "add_supplier_part" | "manufacturer_datasheet" | "create_order" | "order_note" | "create_order_line" | "issue_order" | "complete_order" | "link_stock_barcode" | "stock_tags" | "stock_note" | "stock_attachment";
+        SupportedEffectConflict: "image_present" | "datasheet_present" | "parameter_present" | "parameter_filled" | "parameter_missing" | "attribution_key_taken" | "attribution_conflict" | "attribution_key_unlinked" | "link_not_attributed" | "attachment_parent_missing" | "link_item_missing" | "part_missing" | "own_record_missing" | "tags_conflict" | "existing_value_changed" | "part_locked" | "parameter_value_refused" | "manufacturer_part_present" | "supplier_part_present" | "company_role_missing" | "part_not_purchaseable" | "create_not_made" | "record_kept_as_found" | "earlier_stock_found" | "order_not_unique" | "order_differs" | "order_status_changed" | "order_line_differs" | "order_line_received" | "order_settings_changed" | "order_left_as_is" | "part_virtual";
         SupportedEffectPreview: {
             operation_key: string;
             part_subject_id: string;
@@ -10187,7 +10330,7 @@ export interface components {
             certainty: "none" | "unknown" | "confirmed";
             remote_pks: string[];
             verification: null | "matches" | "missing_or_changed" | "unavailable";
-            recovery_action: null | "resume_effect" | "verify_effect" | "resend_link" | "settle_without_link" | "resend_tags";
+            recovery_action: null | "resume_effect" | "verify_effect" | "resend_link" | "settle_without_link" | "resend_tags" | "resend_receive" | "settle_not_received" | "resend_order_action" | "leave_order_as_is";
             /** @constant */
             rejected?: true;
             refused_fields?: string[];
@@ -10224,6 +10367,13 @@ export interface components {
             expected_batch_revision: string;
             selected_lot_ids: string[];
         };
+        ManualPrepareScope: {
+            /** Format: int64 */
+            expected_batch_revision: string;
+            selected_lot_ids: string[];
+            finishes_order?: boolean;
+            attaches_archive?: boolean;
+        };
         ManualIssue: {
             code: string;
             message: string;
@@ -10237,6 +10387,11 @@ export interface components {
                     pk: string;
                     label: string;
                 };
+            };
+            existing_order?: {
+                /** Format: int64 */
+                pk: string;
+                label: string;
             };
         };
         ManualEffect: {
@@ -10278,6 +10433,16 @@ export interface components {
             tags?: string[];
             not_set?: ("batch" | "tags" | "packaging" | "condition" | "notes" | "price" | "approximate")[];
         };
+        ManualEvidenceArchive: {
+            chosen: boolean;
+            held_already: boolean;
+            byte_size: string;
+            file_count: string;
+            left_out: {
+                name: string;
+                byte_size: string;
+            }[];
+        };
         ManualPreview: {
             id: string;
             batch_id: string;
@@ -10302,9 +10467,11 @@ export interface components {
                 };
             }[];
             record_file_counts?: {
-                model: "part" | "manufacturerpart" | "supplierpart" | "stockitem" | "company";
+                model: "part" | "manufacturerpart" | "supplierpart" | "stockitem" | "company" | "purchaseorder";
                 count: string;
             }[];
+            order_plan?: components["schemas"]["ManualOrderPlan"];
+            evidence_archive?: components["schemas"]["ManualEvidenceArchive"];
             effects: components["schemas"]["ManualEffect"][];
         };
         ManualAttachment: {
@@ -10469,13 +10636,31 @@ export interface components {
                 total: number;
                 attached: number;
                 unattached: {
-                    model: "part" | "manufacturerpart" | "supplierpart" | "stockitem" | "company";
+                    model: "part" | "manufacturerpart" | "supplierpart" | "stockitem" | "company" | "purchaseorder";
                     /** Format: int64 */
                     pk: string;
                     reason: "not_sent" | "refused" | "not_allowed" | "not_known" | "changed" | "record_deleted";
                 }[];
+                round_archive?: {
+                    file_count: string;
+                    left_out: {
+                        name: string;
+                        byte_size: string;
+                    }[];
+                    result: "attached" | "held_already" | "not_sent" | "refused" | "not_allowed" | "not_known" | "changed" | "record_deleted";
+                };
                 can_attach: boolean;
                 can_stop: boolean;
+            };
+            round_order?: {
+                draft_id: string;
+                pk: string | null;
+                number: string | null;
+                made?: "made" | "gone" | "kept" | "unknown" | "waiting" | "not_made";
+                last_read: {
+                    status: "pending" | "placed" | "on_hold" | "complete" | "cancelled" | "lost" | "returned" | "deleted";
+                    read_at: string;
+                } | null;
             };
             supported_effects?: components["schemas"]["SupportedEffectResult"][];
             confirmed_stock_ids: string[];
@@ -10536,9 +10721,58 @@ export interface components {
             }[];
             truncated: boolean;
         };
+        CapturePurchaseOrder: {
+            enabled: boolean;
+            draft_id: string;
+            receiving: "receive" | "link";
+            missing_sku: "link" | "ask" | "placeholder";
+        };
+        ManualOrderPlan: {
+            existing: null | {
+                /** Format: int64 */
+                pk: string;
+                label: string;
+            };
+            supplier_label: string;
+            number: null | string;
+            purchase_date: null | string;
+            description: string;
+            currency: null | string;
+            note: null | string;
+            receiving: "receive" | "link";
+            lots: {
+                lot_id: string;
+                added: "received" | "linked" | "off_order";
+                line: null | {
+                    state: "new" | "exists";
+                    supplier_part: {
+                        pk: null | string;
+                        number: string;
+                        placeholder: boolean;
+                    };
+                    packs: string;
+                    pack_size: string;
+                    price: null | {
+                        amount: string;
+                        currency: string;
+                    };
+                };
+                no_line_because?: "no_supplier_part" | "order_complete";
+            }[];
+            finishes: {
+                offered: boolean;
+                chosen: boolean;
+                outstanding: string[];
+            };
+            warnings: {
+                code: "order_no_number" | "order_dated_today" | "order_zero_price_dropped" | "order_uses_part_packaging" | "order_other_supplier" | "order_lot_without_line" | "order_closes_early" | "order_already_complete" | "order_line_left_over" | "order_found";
+                message: string;
+                lot_id: null | string;
+            }[];
+        };
         PreparationNode: {
             key: string;
-            kind: "category" | "parameter_template" | "category_parameter" | "company" | "part" | "manufacturer_part" | "supplier_part" | "parameter" | "location" | "stock_item" | "attachment";
+            kind: "category" | "parameter_template" | "category_parameter" | "company" | "part" | "manufacturer_part" | "supplier_part" | "parameter" | "location" | "stock_item" | "attachment" | "purchase_order" | "order_line";
             label: string;
             detail: string | null;
             state: "new" | "update" | "exists" | "choose" | "not_ticked";
@@ -12316,6 +12550,27 @@ export interface components {
                     sha256: string;
                 } | components["schemas"]["WebPageSource"])[];
             }[];
+            tags?: {
+                /** @description The tag, with no comma. Use InvenTree’s own spelling for one it has. */
+                name: string;
+                sources: ({
+                    /** @constant */
+                    kind: "note";
+                    note_id: string;
+                    text_sha256: string;
+                } | {
+                    /** @constant */
+                    kind: "media_version";
+                    evidence_id: string;
+                    version_id: string;
+                    sha256: string;
+                } | components["schemas"]["WebPageSource"])[];
+                /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                confidence: "high" | "medium" | "low";
+                /** @description Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it. */
+                source_kind?: "label" | "packing_slip" | "handwriting" | "distributor_page" | "manufacturer_page" | "datasheet";
+                reason?: string;
+            }[];
             config_gaps?: {
                 kind: "category" | "parameter_template" | "company";
                 name: string;
@@ -12488,6 +12743,13 @@ export interface components {
             replaced_by?: string;
             /** @constant */
             blocks_approval?: true;
+            /** Format: int64 */
+            identity_revision?: string;
+            closure?: {
+                reason: "answered_by_change" | "invalid" | "redundant";
+                note: string | null;
+                closed_at: string;
+            };
             /** @constant */
             schema_version: "bench-intake-question/2";
             fields: components["schemas"]["ProcessingField"][];
@@ -12634,6 +12896,11 @@ export interface components {
                 message_id: string;
                 value: components["schemas"]["StageProposal"];
                 category_check?: "checked" | "name_exists" | "unchecked";
+                tag_checks?: ("checked" | "name_exists" | "unchecked")[];
+                kept_from?: string;
+                /** Format: int64 */
+                kept_under?: string;
+                patched_fields?: string[];
                 currentness?: {
                     /** @constant */
                     state: "current";
@@ -14059,6 +14326,11 @@ export interface components {
                         proposal_id: string;
                         proposal: components["schemas"]["StageProposal"];
                         category_check?: "checked" | "name_exists" | "unchecked";
+                        tag_checks?: ("checked" | "name_exists" | "unchecked")[];
+                        kept_from?: string;
+                        /** Format: int64 */
+                        kept_under?: string;
+                        patched_fields?: string[];
                         currentness: {
                             /** @constant */
                             state: "current";
@@ -14084,6 +14356,13 @@ export interface components {
                         question_id: string;
                         question: components["schemas"]["SessionAskArgsV2"];
                         state: "open" | "answered" | "superseded";
+                        /** Format: int64 */
+                        identity_revision?: string;
+                        closure?: {
+                            reason: "answered_by_change" | "invalid" | "redundant";
+                            note: string | null;
+                            closed_at: string;
+                        };
                     } | {
                         /** @constant */
                         kind: "reply";
@@ -14159,7 +14438,7 @@ export interface components {
                             /** @constant */
                             kind: "app";
                         };
-                        change_kinds?: ("field" | "reading" | "reading_in_brief" | "answer" | "answer_in_brief" | "region" | "count" | "same_item" | "observation" | "evidence" | "proposal" | "match" | "match_hold" | "lot_left" | "identity" | "override" | "value")[];
+                        change_kinds?: ("field" | "reading" | "reading_in_brief" | "answer" | "answer_in_brief" | "region" | "count" | "same_item" | "observation" | "evidence" | "proposal" | "match" | "match_hold" | "identity_hold" | "open_question" | "open_flag" | "lot_left" | "identity" | "override" | "value")[];
                     };
                 } | {
                     id: string;
@@ -14288,6 +14567,11 @@ export interface components {
                         proposal_id: string;
                         proposal: components["schemas"]["StageProposal"];
                         category_check?: "checked" | "name_exists" | "unchecked";
+                        tag_checks?: ("checked" | "name_exists" | "unchecked")[];
+                        kept_from?: string;
+                        /** Format: int64 */
+                        kept_under?: string;
+                        patched_fields?: string[];
                         currentness: {
                             /** @constant */
                             state: "current";
@@ -14313,6 +14597,13 @@ export interface components {
                         question_id: string;
                         question: components["schemas"]["SessionAskArgsV2"];
                         state: "open" | "answered" | "superseded";
+                        /** Format: int64 */
+                        identity_revision?: string;
+                        closure?: {
+                            reason: "answered_by_change" | "invalid" | "redundant";
+                            note: string | null;
+                            closed_at: string;
+                        };
                     } | {
                         /** @constant */
                         kind: "reply";
@@ -14388,7 +14679,7 @@ export interface components {
                             /** @constant */
                             kind: "app";
                         };
-                        change_kinds?: ("field" | "reading" | "reading_in_brief" | "answer" | "answer_in_brief" | "region" | "count" | "same_item" | "observation" | "evidence" | "proposal" | "match" | "match_hold" | "lot_left" | "identity" | "override" | "value")[];
+                        change_kinds?: ("field" | "reading" | "reading_in_brief" | "answer" | "answer_in_brief" | "region" | "count" | "same_item" | "observation" | "evidence" | "proposal" | "match" | "match_hold" | "identity_hold" | "open_question" | "open_flag" | "lot_left" | "identity" | "override" | "value")[];
                     };
                 };
                 agent_note: components["schemas"]["SessionLatestStatus"] | null;
@@ -14614,6 +14905,11 @@ export interface components {
                     proposal_id: string;
                     proposal: components["schemas"]["StageProposal"];
                     category_check?: "checked" | "name_exists" | "unchecked";
+                    tag_checks?: ("checked" | "name_exists" | "unchecked")[];
+                    kept_from?: string;
+                    /** Format: int64 */
+                    kept_under?: string;
+                    patched_fields?: string[];
                     currentness: {
                         /** @constant */
                         state: "current";
@@ -14639,6 +14935,13 @@ export interface components {
                     question_id: string;
                     question: components["schemas"]["SessionAskArgsV2"];
                     state: "open" | "answered" | "superseded";
+                    /** Format: int64 */
+                    identity_revision?: string;
+                    closure?: {
+                        reason: "answered_by_change" | "invalid" | "redundant";
+                        note: string | null;
+                        closed_at: string;
+                    };
                 } | {
                     /** @constant */
                     kind: "reply";
@@ -14714,7 +15017,7 @@ export interface components {
                         /** @constant */
                         kind: "app";
                     };
-                    change_kinds?: ("field" | "reading" | "reading_in_brief" | "answer" | "answer_in_brief" | "region" | "count" | "same_item" | "observation" | "evidence" | "proposal" | "match" | "match_hold" | "lot_left" | "identity" | "override" | "value")[];
+                    change_kinds?: ("field" | "reading" | "reading_in_brief" | "answer" | "answer_in_brief" | "region" | "count" | "same_item" | "observation" | "evidence" | "proposal" | "match" | "match_hold" | "identity_hold" | "open_question" | "open_flag" | "lot_left" | "identity" | "override" | "value")[];
                 };
             } | {
                 id: string;
@@ -14843,6 +15146,11 @@ export interface components {
                     proposal_id: string;
                     proposal: components["schemas"]["StageProposal"];
                     category_check?: "checked" | "name_exists" | "unchecked";
+                    tag_checks?: ("checked" | "name_exists" | "unchecked")[];
+                    kept_from?: string;
+                    /** Format: int64 */
+                    kept_under?: string;
+                    patched_fields?: string[];
                     currentness: {
                         /** @constant */
                         state: "current";
@@ -14868,6 +15176,13 @@ export interface components {
                     question_id: string;
                     question: components["schemas"]["SessionAskArgsV2"];
                     state: "open" | "answered" | "superseded";
+                    /** Format: int64 */
+                    identity_revision?: string;
+                    closure?: {
+                        reason: "answered_by_change" | "invalid" | "redundant";
+                        note: string | null;
+                        closed_at: string;
+                    };
                 } | {
                     /** @constant */
                     kind: "reply";
@@ -14943,7 +15258,7 @@ export interface components {
                         /** @constant */
                         kind: "app";
                     };
-                    change_kinds?: ("field" | "reading" | "reading_in_brief" | "answer" | "answer_in_brief" | "region" | "count" | "same_item" | "observation" | "evidence" | "proposal" | "match" | "match_hold" | "lot_left" | "identity" | "override" | "value")[];
+                    change_kinds?: ("field" | "reading" | "reading_in_brief" | "answer" | "answer_in_brief" | "region" | "count" | "same_item" | "observation" | "evidence" | "proposal" | "match" | "match_hold" | "identity_hold" | "open_question" | "open_flag" | "lot_left" | "identity" | "override" | "value")[];
                 };
             })[];
             briefs?: components["schemas"]["SessionHistoryBriefRef"][];
@@ -15106,6 +15421,12 @@ export interface components {
                 step_id: string;
                 value: components["schemas"]["SessionAnswerStepValue"];
             }[];
+            identity?: {
+                /** Format: int64 */
+                asked_under: string;
+                /** Format: int64 */
+                now: string;
+            };
         };
         SessionReplyArgs: {
             inbox_item_id: string;
@@ -15133,6 +15454,394 @@ export interface components {
         };
         SessionStageProposeArgs: {
             proposal: components["schemas"]["StagePublishedProposal"];
+        };
+        SessionUntaggedProposeArgs: {
+            proposal: components["schemas"]["ExamineIdentityV2"] | components["schemas"]["ExamineFactsV1"] | components["schemas"]["ResearchIdentityV1"] | {
+                /** @constant */
+                schema_version: "research/1";
+                subject_id: string;
+                summary: string;
+                relies_on: components["schemas"]["ProcessingReliance"];
+                sources: ({
+                    /** @constant */
+                    kind: "note";
+                    note_id: string;
+                    text_sha256: string;
+                } | {
+                    /** @constant */
+                    kind: "media_version";
+                    evidence_id: string;
+                    version_id: string;
+                    sha256: string;
+                } | components["schemas"]["WebPageSource"])[];
+                category?: {
+                    /** @constant */
+                    choice: "existing";
+                    reference: {
+                        observation_id: string;
+                        target_context_id: string;
+                        /** @constant */
+                        model: "category";
+                        /** Format: int64 */
+                        pk: string;
+                    };
+                    sources: ({
+                        /** @constant */
+                        kind: "note";
+                        note_id: string;
+                        text_sha256: string;
+                    } | {
+                        /** @constant */
+                        kind: "media_version";
+                        evidence_id: string;
+                        version_id: string;
+                        sha256: string;
+                    } | components["schemas"]["WebPageSource"])[];
+                    /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                    confidence: "high" | "medium" | "low";
+                    /** @description Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it. */
+                    source_kind?: "label" | "packing_slip" | "handwriting" | "distributor_page" | "manufacturer_page" | "datasheet";
+                    reason?: string;
+                    alternative?: {
+                        name: string;
+                        reason?: string;
+                    };
+                } | {
+                    /** @constant */
+                    choice: "proposed_new";
+                    name: string;
+                    reason: string;
+                    sources: ({
+                        /** @constant */
+                        kind: "note";
+                        note_id: string;
+                        text_sha256: string;
+                    } | {
+                        /** @constant */
+                        kind: "media_version";
+                        evidence_id: string;
+                        version_id: string;
+                        sha256: string;
+                    } | components["schemas"]["WebPageSource"])[];
+                    /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                    confidence: "high" | "medium" | "low";
+                    /** @description Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it. */
+                    source_kind?: "label" | "packing_slip" | "handwriting" | "distributor_page" | "manufacturer_page" | "datasheet";
+                };
+                name?: {
+                    text: string;
+                    sources: ({
+                        /** @constant */
+                        kind: "note";
+                        note_id: string;
+                        text_sha256: string;
+                    } | {
+                        /** @constant */
+                        kind: "media_version";
+                        evidence_id: string;
+                        version_id: string;
+                        sha256: string;
+                    } | components["schemas"]["WebPageSource"])[];
+                    /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                    confidence: "high" | "medium" | "low";
+                    /** @description Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it. */
+                    source_kind?: "label" | "packing_slip" | "handwriting" | "distributor_page" | "manufacturer_page" | "datasheet";
+                    alternatives?: {
+                        value: string;
+                        sources: ({
+                            /** @constant */
+                            kind: "note";
+                            note_id: string;
+                            text_sha256: string;
+                        } | {
+                            /** @constant */
+                            kind: "media_version";
+                            evidence_id: string;
+                            version_id: string;
+                            sha256: string;
+                        } | components["schemas"]["WebPageSource"])[];
+                        /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                        confidence: "high" | "medium" | "low";
+                        /** @description Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it. */
+                        source_kind?: "label" | "packing_slip" | "handwriting" | "distributor_page" | "manufacturer_page" | "datasheet";
+                    }[];
+                };
+                type?: {
+                    text: string;
+                    sources: ({
+                        /** @constant */
+                        kind: "note";
+                        note_id: string;
+                        text_sha256: string;
+                    } | {
+                        /** @constant */
+                        kind: "media_version";
+                        evidence_id: string;
+                        version_id: string;
+                        sha256: string;
+                    } | components["schemas"]["WebPageSource"])[];
+                    /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                    confidence: "high" | "medium" | "low";
+                    /** @description Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it. */
+                    source_kind?: "label" | "packing_slip" | "handwriting" | "distributor_page" | "manufacturer_page" | "datasheet";
+                    alternatives?: {
+                        value: string;
+                        sources: ({
+                            /** @constant */
+                            kind: "note";
+                            note_id: string;
+                            text_sha256: string;
+                        } | {
+                            /** @constant */
+                            kind: "media_version";
+                            evidence_id: string;
+                            version_id: string;
+                            sha256: string;
+                        } | components["schemas"]["WebPageSource"])[];
+                        /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                        confidence: "high" | "medium" | "low";
+                        /** @description Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it. */
+                        source_kind?: "label" | "packing_slip" | "handwriting" | "distributor_page" | "manufacturer_page" | "datasheet";
+                    }[];
+                };
+                manufacturer?: {
+                    company: {
+                        /** @constant */
+                        choice: "existing";
+                        reference: {
+                            observation_id: string;
+                            target_context_id: string;
+                            /** @constant */
+                            model: "company";
+                            /** Format: int64 */
+                            pk: string;
+                        };
+                        sources: ({
+                            /** @constant */
+                            kind: "note";
+                            note_id: string;
+                            text_sha256: string;
+                        } | {
+                            /** @constant */
+                            kind: "media_version";
+                            evidence_id: string;
+                            version_id: string;
+                            sha256: string;
+                        } | components["schemas"]["WebPageSource"])[];
+                        /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                        confidence: "high" | "medium" | "low";
+                        /** @description Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it. */
+                        source_kind?: "label" | "packing_slip" | "handwriting" | "distributor_page" | "manufacturer_page" | "datasheet";
+                        reason?: string;
+                        alternative?: {
+                            name: string;
+                            reason?: string;
+                        };
+                    } | {
+                        /** @constant */
+                        choice: "proposed_new";
+                        name: string;
+                        reason: string;
+                        sources: ({
+                            /** @constant */
+                            kind: "note";
+                            note_id: string;
+                            text_sha256: string;
+                        } | {
+                            /** @constant */
+                            kind: "media_version";
+                            evidence_id: string;
+                            version_id: string;
+                            sha256: string;
+                        } | components["schemas"]["WebPageSource"])[];
+                        /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                        confidence: "high" | "medium" | "low";
+                        /** @description Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it. */
+                        source_kind?: "label" | "packing_slip" | "handwriting" | "distributor_page" | "manufacturer_page" | "datasheet";
+                    };
+                    mpn: string;
+                    sources: ({
+                        /** @constant */
+                        kind: "note";
+                        note_id: string;
+                        text_sha256: string;
+                    } | {
+                        /** @constant */
+                        kind: "media_version";
+                        evidence_id: string;
+                        version_id: string;
+                        sha256: string;
+                    } | components["schemas"]["WebPageSource"])[];
+                    /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                    confidence: "high" | "medium" | "low";
+                    /** @description Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it. */
+                    source_kind?: "label" | "packing_slip" | "handwriting" | "distributor_page" | "manufacturer_page" | "datasheet";
+                    alternatives?: {
+                        value: string;
+                        sources: ({
+                            /** @constant */
+                            kind: "note";
+                            note_id: string;
+                            text_sha256: string;
+                        } | {
+                            /** @constant */
+                            kind: "media_version";
+                            evidence_id: string;
+                            version_id: string;
+                            sha256: string;
+                        } | components["schemas"]["WebPageSource"])[];
+                        /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                        confidence: "high" | "medium" | "low";
+                        /** @description Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it. */
+                        source_kind?: "label" | "packing_slip" | "handwriting" | "distributor_page" | "manufacturer_page" | "datasheet";
+                    }[];
+                };
+                description?: {
+                    text: string;
+                    sources: ({
+                        /** @constant */
+                        kind: "note";
+                        note_id: string;
+                        text_sha256: string;
+                    } | {
+                        /** @constant */
+                        kind: "media_version";
+                        evidence_id: string;
+                        version_id: string;
+                        sha256: string;
+                    } | components["schemas"]["WebPageSource"])[];
+                    /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                    confidence: "high" | "medium" | "low";
+                    /** @description Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it. */
+                    source_kind?: "label" | "packing_slip" | "handwriting" | "distributor_page" | "manufacturer_page" | "datasheet";
+                    alternatives?: {
+                        value: string;
+                        sources: ({
+                            /** @constant */
+                            kind: "note";
+                            note_id: string;
+                            text_sha256: string;
+                        } | {
+                            /** @constant */
+                            kind: "media_version";
+                            evidence_id: string;
+                            version_id: string;
+                            sha256: string;
+                        } | components["schemas"]["WebPageSource"])[];
+                        /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                        confidence: "high" | "medium" | "low";
+                        /** @description Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it. */
+                        source_kind?: "label" | "packing_slip" | "handwriting" | "distributor_page" | "manufacturer_page" | "datasheet";
+                    }[];
+                };
+                parameters?: {
+                    name: string;
+                    value: string;
+                    template: {
+                        observation_id: string;
+                        target_context_id: string;
+                        /** @constant */
+                        model: "parameter_template";
+                        /** Format: int64 */
+                        pk: string;
+                    } | null;
+                    category_mapping: {
+                        observation_id: string;
+                        target_context_id: string;
+                        /** @constant */
+                        model: "category_parameter";
+                        /** Format: int64 */
+                        pk: string;
+                    } | null;
+                    sources: ({
+                        /** @constant */
+                        kind: "note";
+                        note_id: string;
+                        text_sha256: string;
+                    } | {
+                        /** @constant */
+                        kind: "media_version";
+                        evidence_id: string;
+                        version_id: string;
+                        sha256: string;
+                    } | components["schemas"]["WebPageSource"])[];
+                    /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                    confidence: "high" | "medium" | "low";
+                    /** @description Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it. */
+                    source_kind?: "label" | "packing_slip" | "handwriting" | "distributor_page" | "manufacturer_page" | "datasheet";
+                    alternatives?: {
+                        value: string;
+                        sources: ({
+                            /** @constant */
+                            kind: "note";
+                            note_id: string;
+                            text_sha256: string;
+                        } | {
+                            /** @constant */
+                            kind: "media_version";
+                            evidence_id: string;
+                            version_id: string;
+                            sha256: string;
+                        } | components["schemas"]["WebPageSource"])[];
+                        /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                        confidence: "high" | "medium" | "low";
+                        /** @description Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it. */
+                        source_kind?: "label" | "packing_slip" | "handwriting" | "distributor_page" | "manufacturer_page" | "datasheet";
+                    }[];
+                    chosen_because?: string;
+                    pages?: number[];
+                }[];
+                datasheet?: {
+                    url?: string;
+                    version?: {
+                        /** @constant */
+                        kind: "media_version";
+                        evidence_id: string;
+                        version_id: string;
+                        sha256: string;
+                    };
+                    pages?: number[];
+                    sources: ({
+                        /** @constant */
+                        kind: "note";
+                        note_id: string;
+                        text_sha256: string;
+                    } | {
+                        /** @constant */
+                        kind: "media_version";
+                        evidence_id: string;
+                        version_id: string;
+                        sha256: string;
+                    } | components["schemas"]["WebPageSource"])[];
+                };
+                notes?: {
+                    record: "part" | "stock" | "lot";
+                    text: string;
+                }[];
+                conflicts?: {
+                    field: string;
+                    values: string[];
+                    note?: string;
+                    sources: ({
+                        /** @constant */
+                        kind: "note";
+                        note_id: string;
+                        text_sha256: string;
+                    } | {
+                        /** @constant */
+                        kind: "media_version";
+                        evidence_id: string;
+                        version_id: string;
+                        sha256: string;
+                    } | components["schemas"]["WebPageSource"])[];
+                }[];
+                config_gaps?: {
+                    kind: "category" | "parameter_template" | "company";
+                    name: string;
+                    reason: string;
+                }[];
+                match_notes?: components["schemas"]["MatchNote"][];
+            };
         };
         SessionInspectRegionArgs: {
             /** @description Required when more than one active lot in this session can use the requested media. */
@@ -15302,6 +16011,25 @@ export interface components {
             text?: string;
             withdraw?: string;
         };
+        SessionKeepOutputArgs: {
+            proposal_id: string;
+            patch?: ({
+                /** @constant */
+                op: "set";
+                path: (string | number)[];
+                value: unknown;
+            } | {
+                /** @constant */
+                op: "remove";
+                path: (string | number)[];
+            })[];
+            relies_on?: components["schemas"]["ProcessingReliance"];
+        };
+        SessionCloseQuestionArgs: {
+            question_id: string;
+            reason: "answered_by_change" | "invalid" | "redundant";
+            note?: string;
+        };
         LotFlags: {
             batch_id: string;
             flags: {
@@ -15440,6 +16168,22 @@ export interface components {
             lot_id: string;
         } | {
             /** @constant */
+            kind: "identity_hold";
+            lot_id: string;
+        } | {
+            /** @constant */
+            kind: "open_question";
+            lot_id: string;
+            question_id: string;
+            /** Format: int64 */
+            identity_revision?: string;
+        } | {
+            /** @constant */
+            kind: "open_flag";
+            lot_id: string;
+            flag_id: string;
+        } | {
+            /** @constant */
             kind: "lot_left";
             lot_id: string;
             why: "released" | "finished" | "cancelled";
@@ -15451,7 +16195,7 @@ export interface components {
             from: string;
             /** Format: int64 */
             to: string;
-            fields: ("mpn" | "manufacturer" | "aliases" | "cross_references" | "resolution")[];
+            fields: ("mpn" | "manufacturer" | "aliases" | "cross_references" | "resolution" | "match_notes")[];
         } | {
             /** @constant */
             kind: "override";
@@ -15485,6 +16229,14 @@ export interface components {
                 sha256: string;
             };
             id?: string;
+            /** @constant */
+            unchanged?: true;
+            kept_from?: string;
+            closure?: {
+                reason: "answered_by_change" | "invalid" | "redundant";
+                note: string | null;
+                closed_at: string;
+            };
             items?: components["schemas"]["SessionInboxItem"][];
             read_token?: string;
             pages?: {
@@ -15655,7 +16407,8 @@ export interface components {
                 total: number;
                 next_page_token?: string;
             };
-            categories?: components["schemas"]["CategoryLookup"];
+            inventree?: components["schemas"]["CatalogueLookup"];
+            tags?: components["schemas"]["TagLookup"];
         } | {
             /** @constant */
             ok: false;
@@ -16481,6 +17234,17 @@ export interface components {
                 /** @constant */
                 kind: "match";
                 match: components["schemas"]["MatchLot"];
+            } | {
+                /** @constant */
+                kind: "dropped_amendment";
+                /** @constant */
+                use: "context_only";
+                lot_id: string;
+                proposal_id: string;
+                stale_reason: "source_superseded" | "evidence_removed" | "answer_received" | "operator_correction" | "lot_regrouped" | "subject_retired";
+                fields: ("mpn" | "manufacturer" | "aliases" | "cross_references" | "resolution" | "match_notes")[];
+                proposal: components["schemas"]["ResearchIdentityV1"] | null;
+                withheld: "evidence_deleted" | "evidence_unchecked" | null;
             })[];
         };
         SealedBrief: {
@@ -16923,6 +17687,17 @@ export interface components {
                     /** @constant */
                     kind: "match";
                     match: components["schemas"]["MatchLot"];
+                } | {
+                    /** @constant */
+                    kind: "dropped_amendment";
+                    /** @constant */
+                    use: "context_only";
+                    lot_id: string;
+                    proposal_id: string;
+                    stale_reason: "source_superseded" | "evidence_removed" | "answer_received" | "operator_correction" | "lot_regrouped" | "subject_retired";
+                    fields: ("mpn" | "manufacturer" | "aliases" | "cross_references" | "resolution" | "match_notes")[];
+                    proposal: components["schemas"]["ResearchIdentityV1"] | null;
+                    withheld: "evidence_deleted" | "evidence_unchecked" | null;
                 })[];
             }[];
         };
@@ -17354,6 +18129,17 @@ export interface components {
                 /** @constant */
                 kind: "match";
                 match: components["schemas"]["MatchLot"];
+            } | {
+                /** @constant */
+                kind: "dropped_amendment";
+                /** @constant */
+                use: "context_only";
+                lot_id: string;
+                proposal_id: string;
+                stale_reason: "source_superseded" | "evidence_removed" | "answer_received" | "operator_correction" | "lot_regrouped" | "subject_retired";
+                fields: ("mpn" | "manufacturer" | "aliases" | "cross_references" | "resolution" | "match_notes")[];
+                proposal: components["schemas"]["ResearchIdentityV1"] | null;
+                withheld: "evidence_deleted" | "evidence_unchecked" | null;
             })[];
         };
         SessionBriefPage: {
@@ -17793,6 +18579,17 @@ export interface components {
                 /** @constant */
                 kind: "match";
                 match: components["schemas"]["MatchLot"];
+            } | {
+                /** @constant */
+                kind: "dropped_amendment";
+                /** @constant */
+                use: "context_only";
+                lot_id: string;
+                proposal_id: string;
+                stale_reason: "source_superseded" | "evidence_removed" | "answer_received" | "operator_correction" | "lot_regrouped" | "subject_retired";
+                fields: ("mpn" | "manufacturer" | "aliases" | "cross_references" | "resolution" | "match_notes")[];
+                proposal: components["schemas"]["ResearchIdentityV1"] | null;
+                withheld: "evidence_deleted" | "evidence_unchecked" | null;
             })[];
             next_page_token: string | null;
             newer: {
@@ -17819,18 +18616,19 @@ export interface components {
             search?: string;
             page_token?: string;
             /** Format: int64 */
+            pk?: string;
+            /** Format: int64 */
             category?: string;
         };
-        CategoryLookup: {
+        CatalogueLookup: {
             /** @constant */
             state: "searched";
+            /** @constant */
+            kind: "category";
             results: {
                 /** Format: int64 */
                 pk: string;
                 name: string;
-                path: string;
-                /** @constant */
-                parent_only?: true;
                 reference?: {
                     observation_id: string;
                     target_context_id: string;
@@ -17838,7 +18636,96 @@ export interface components {
                     /** Format: int64 */
                     pk: string;
                 };
+                path: string;
+                /** @constant */
+                parent_only?: true;
             }[];
+            total: number;
+        } | {
+            /** @constant */
+            state: "searched";
+            /** @constant */
+            kind: "company";
+            results: {
+                /** Format: int64 */
+                pk: string;
+                name: string;
+                reference?: {
+                    observation_id: string;
+                    target_context_id: string;
+                    model: "category" | "parameter_template" | "category_parameter" | "company";
+                    /** Format: int64 */
+                    pk: string;
+                };
+                /** @constant */
+                not_manufacturer?: true;
+            }[];
+            total: number;
+        } | {
+            /** @constant */
+            state: "searched";
+            /** @constant */
+            kind: "parameter_template";
+            results: {
+                /** Format: int64 */
+                pk: string;
+                name: string;
+                reference?: {
+                    observation_id: string;
+                    target_context_id: string;
+                    model: "category" | "parameter_template" | "category_parameter" | "company";
+                    /** Format: int64 */
+                    pk: string;
+                };
+                units?: string;
+                /** @constant */
+                unusable?: true;
+            }[];
+            total: number;
+        } | {
+            /** @constant */
+            state: "searched";
+            /** @constant */
+            kind: "category_parameter";
+            results: {
+                /** Format: int64 */
+                pk: string;
+                name: string;
+                reference?: {
+                    observation_id: string;
+                    target_context_id: string;
+                    model: "category" | "parameter_template" | "category_parameter" | "company";
+                    /** Format: int64 */
+                    pk: string;
+                };
+                units?: string;
+                /** @constant */
+                unusable?: true;
+                /** Format: int64 */
+                template: string;
+                template_reference?: {
+                    observation_id: string;
+                    target_context_id: string;
+                    model: "category" | "parameter_template" | "category_parameter" | "company";
+                    /** Format: int64 */
+                    pk: string;
+                };
+                /** @constant */
+                inherited?: true;
+            }[];
+            total: number;
+        } | {
+            /** @constant */
+            state: "not_searched";
+            reason: "unavailable" | "limit_reached";
+        };
+        SessionReadTagsArgs: {
+            search?: string;
+        };
+        TagLookup: {
+            /** @constant */
+            state: "searched";
+            names: string[];
             total: number;
         } | {
             /** @constant */
@@ -17945,25 +18832,20 @@ export interface components {
                 part_subject_id: string | null;
                 quantity: components["schemas"]["CaptureQuantity"];
                 location: components["schemas"]["CaptureLocation"];
-                /** @constant */
-                retired?: true;
-                /** @constant */
-                origin?: "agent";
-                agent_session_id?: string;
-                /** @constant */
-                operator_edited?: true;
-                /** @constant */
-                reexamine?: true;
+                retired: boolean;
+                origin: "operator" | "agent";
+                agent_session_id: string | null;
+                operator_edited: boolean;
+                reexamine: boolean;
                 excluded?: {
                     reason: string;
                     at: string;
                 };
-                formed_at?: string;
+                formed_at: string;
                 estimated_quantity?: string;
                 quantity_basis?: string;
-                evidence_observation_ids?: string[];
-                /** Format: int64 */
-                observation_set_version?: string;
+                evidence_observation_ids: string[];
+                observation_set_version: string | null;
             } | {
                 id: string;
                 label: string;
@@ -18087,25 +18969,20 @@ export interface components {
                 part_subject_id: string | null;
                 quantity: components["schemas"]["CaptureQuantity"];
                 location: components["schemas"]["CaptureLocation"];
-                /** @constant */
-                retired?: true;
-                /** @constant */
-                origin?: "agent";
-                agent_session_id?: string;
-                /** @constant */
-                operator_edited?: true;
-                /** @constant */
-                reexamine?: true;
+                retired: boolean;
+                origin: "operator" | "agent";
+                agent_session_id: string | null;
+                operator_edited: boolean;
+                reexamine: boolean;
                 excluded?: {
                     reason: string;
                     at: string;
                 };
-                formed_at?: string;
+                formed_at: string;
                 estimated_quantity?: string;
                 quantity_basis?: string;
-                evidence_observation_ids?: string[];
-                /** Format: int64 */
-                observation_set_version?: string;
+                evidence_observation_ids: string[];
+                observation_set_version: string | null;
             } | {
                 id: string;
                 label: string;
@@ -18229,25 +19106,20 @@ export interface components {
                 part_subject_id: string | null;
                 quantity: components["schemas"]["CaptureQuantity"];
                 location: components["schemas"]["CaptureLocation"];
-                /** @constant */
-                retired?: true;
-                /** @constant */
-                origin?: "agent";
-                agent_session_id?: string;
-                /** @constant */
-                operator_edited?: true;
-                /** @constant */
-                reexamine?: true;
+                retired: boolean;
+                origin: "operator" | "agent";
+                agent_session_id: string | null;
+                operator_edited: boolean;
+                reexamine: boolean;
                 excluded?: {
                     reason: string;
                     at: string;
                 };
-                formed_at?: string;
+                formed_at: string;
                 estimated_quantity?: string;
                 quantity_basis?: string;
-                evidence_observation_ids?: string[];
-                /** Format: int64 */
-                observation_set_version?: string;
+                evidence_observation_ids: string[];
+                observation_set_version: string | null;
             } | {
                 id: string;
                 label: string;
@@ -18484,6 +19356,8 @@ export interface components {
                 name?: string;
             })[];
             parameters_known: boolean;
+            /** @constant */
+            company_parts_apply?: false;
             stock: {
                 /** Format: int64 */
                 pk: string;
@@ -18821,12 +19695,16 @@ export type RecordConfirmChange = components['schemas']['RecordConfirmChange']
 export type RecordProposedValue = components['schemas']['RecordProposedValue']
 export type RecordSources = components['schemas']['RecordSources']
 export type RecordDraftOffer = components['schemas']['RecordDraftOffer']
+export type RecordKeptOutput = components['schemas']['RecordKeptOutput']
 export type BatchRecord = components['schemas']['BatchRecord']
 export type BatchRecords = components['schemas']['BatchRecords']
 export type RecordMapped = components['schemas']['RecordMapped']
 export type RecordExistingLookupRequest = components['schemas']['RecordExistingLookupRequest']
 export type RecordExistingValues = components['schemas']['RecordExistingValues']
 export type ExistingPartHoldings = components['schemas']['ExistingPartHoldings']
+export type BoughtAs = components['schemas']['BoughtAs']
+export type BoughtAsBasis = components['schemas']['BoughtAsBasis']
+export type LotBoughtAs = components['schemas']['LotBoughtAs']
 export type CatalogueModel = components['schemas']['CatalogueModel']
 export type CatalogueQuery = components['schemas']['CatalogueQuery']
 export type CatalogueLocation = components['schemas']['CatalogueLocation']
@@ -18855,9 +19733,11 @@ export type EffectRecordCheck = components['schemas']['EffectRecordCheck']
 export type EffectAnswers = components['schemas']['EffectAnswers']
 export type SupportedEffectResult = components['schemas']['SupportedEffectResult']
 export type ManualScope = components['schemas']['ManualScope']
+export type ManualPrepareScope = components['schemas']['ManualPrepareScope']
 export type ManualIssue = components['schemas']['ManualIssue']
 export type ManualEffect = components['schemas']['ManualEffect']
 export type ManualStockDetails = components['schemas']['ManualStockDetails']
+export type ManualEvidenceArchive = components['schemas']['ManualEvidenceArchive']
 export type ManualPreview = components['schemas']['ManualPreview']
 export type ManualAttachment = components['schemas']['ManualAttachment']
 export type ManualPartAttachment = components['schemas']['ManualPartAttachment']
@@ -18872,6 +19752,8 @@ export type ManualRecoveryCommand = components['schemas']['ManualRecoveryCommand
 export type ManualRun = components['schemas']['ManualRun']
 export type ManualWorkspace = components['schemas']['ManualWorkspace']
 export type ManualActivity = components['schemas']['ManualActivity']
+export type CapturePurchaseOrder = components['schemas']['CapturePurchaseOrder']
+export type ManualOrderPlan = components['schemas']['ManualOrderPlan']
 export type PreparationNode = components['schemas']['PreparationNode']
 export type PreparationTree = components['schemas']['PreparationTree']
 export type ProcessingStageV2 = components['schemas']['ProcessingStageV2']
@@ -19002,6 +19884,7 @@ export type SessionReplyArgs = components['schemas']['SessionReplyArgs']
 export type SessionReadInboxArgs = components['schemas']['SessionReadInboxArgs']
 export type SessionFetchEvidenceArgs = components['schemas']['SessionFetchEvidenceArgs']
 export type SessionStageProposeArgs = components['schemas']['SessionStageProposeArgs']
+export type SessionUntaggedProposeArgs = components['schemas']['SessionUntaggedProposeArgs']
 export type SessionInspectRegionArgs = components['schemas']['SessionInspectRegionArgs']
 export type SessionMatchLogoArgs = components['schemas']['SessionMatchLogoArgs']
 export type SessionPreviewImagesArgs = components['schemas']['SessionPreviewImagesArgs']
@@ -19009,6 +19892,8 @@ export type SessionProposeImagesArgs = components['schemas']['SessionProposeImag
 export type SessionToolImage = components['schemas']['SessionToolImage']
 export type SessionStageAskArgs = components['schemas']['SessionStageAskArgs']
 export type SessionFlagArgs = components['schemas']['SessionFlagArgs']
+export type SessionKeepOutputArgs = components['schemas']['SessionKeepOutputArgs']
+export type SessionCloseQuestionArgs = components['schemas']['SessionCloseQuestionArgs']
 export type LotFlags = components['schemas']['LotFlags']
 export type FlagResolution = components['schemas']['FlagResolution']
 export type FlagResolutionReceipt = components['schemas']['FlagResolutionReceipt']
@@ -19044,7 +19929,9 @@ export type SessionReadLotArgs = components['schemas']['SessionReadLotArgs']
 export type SessionReadBriefBatchArgs = components['schemas']['SessionReadBriefBatchArgs']
 export type SessionReadGuideArgs = components['schemas']['SessionReadGuideArgs']
 export type SessionReadVocabularyArgs = components['schemas']['SessionReadVocabularyArgs']
-export type CategoryLookup = components['schemas']['CategoryLookup']
+export type CatalogueLookup = components['schemas']['CatalogueLookup']
+export type SessionReadTagsArgs = components['schemas']['SessionReadTagsArgs']
+export type TagLookup = components['schemas']['TagLookup']
 export type ProcessingInputV7 = components['schemas']['ProcessingInputV7']
 export type StageMode = components['schemas']['StageMode']
 export type MatchOutcome = components['schemas']['MatchOutcome']

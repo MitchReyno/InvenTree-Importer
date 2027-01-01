@@ -10,7 +10,7 @@ export class ToolRefusal extends IntakeError {
   constructor(
     readonly code: SessionToolErrorDto,
     message: string,
-    private readonly issues?: ValidationIssue[] | (() => ValidationIssue[]),
+    private readonly issues?: ValidationIssue[] | (() => ValidationIssue[] | undefined),
   ) {
     super(message)
   }

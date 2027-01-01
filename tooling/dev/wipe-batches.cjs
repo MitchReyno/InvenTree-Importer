@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Clears batches from the development database `pnpm dev` is using.
 // Settings, agent configuration, batch defaults and the inventory designation stay.
-// A run with no flags only prints the plan. Removal needs --write --yes.
+// A run with no flags only prints the plan. Removal needs --write.
 // The write holds the development supervisor lock, and stops if the tables changed after the plan.
 
 const { lstat, readdir, readFile, realpath, rmdir, unlink } = require('node:fs/promises')
@@ -42,9 +42,6 @@ const KEPT_TABLES = [
   'public.deployment_designation',
   'public.executor_deployment',
   'public.executor_origin_target',
-  'public.executor_effects_cutover',
-  'public.executor_effects_switch',
-  'public.executor_retained_deployment',
   'public.executor_target_claim',
   'public.processing_profile',
   'public.processing_stage_guide',
@@ -67,9 +64,13 @@ const RESIDUE_TABLES = [
 
 const HISTORY_SQL = 'UPDATE public.history_identity SET id = gen_random_uuid() WHERE singleton'
 
+/** The last thing a run without --write prints. */
+const NOTHING_CHANGED =
+  '\nNothing was changed. To remove these batches, run: pnpm dev:wipe-batches --write\n'
+
 const USAGE = `pnpm dev:wipe-batches
     Print the batches and linked rows the current development database would lose.
-pnpm dev:wipe-batches --write --yes
+pnpm dev:wipe-batches --write
     Remove them. Stop pnpm dev first. Settings and the InvenTree server stay.
 `
 
@@ -253,20 +254,20 @@ function formatReport({ databaseName, targetKind, plan, counts, blobFiles, appRu
 
 function parseWipeArgs(argv) {
   let write = false
-  let yes = false
   let help = false
   for (const arg of argv) {
     if (arg === '--write') {
       write = true
     } else if (arg === '--yes') {
-      yes = true
+      // Applied migrations still print the command with --yes, so say what to run instead.
+      throw new Error('yes_was_removed_use_write_alone')
     } else if (arg === '--help') {
       help = true
     } else {
       throw new Error('unknown_wipe_argument')
     }
   }
-  return { write, yes, help }
+  return { write, help }
 }
 
 function assertBlobRoot(blobRoot) {
@@ -348,7 +349,6 @@ async function runBatchWipe({
   counts,
   blobFiles: storedFiles,
   write,
-  yes,
   appRunning,
   holdApp,
   readCatalog,
@@ -374,13 +374,11 @@ async function runBatchWipe({
     }),
   )
   if (!write) {
+    log(NOTHING_CHANGED)
     return { wrote: false, plan }
   }
   if (appRunning) {
     throw new Error('development_app_running')
-  }
-  if (!yes) {
-    throw new Error('wipe_requires_yes')
   }
   // The plan above was read before this lock. Hold it so pnpm dev cannot start, then read the tables again.
   const release = await holdApp()
@@ -610,7 +608,6 @@ async function main() {
       counts,
       blobFiles: storedFiles,
       write: args.write,
-      yes: args.yes,
       appRunning: running,
       holdApp: () => holdDevelopmentApp(root),
       readCatalog: () => loadCatalog(client),

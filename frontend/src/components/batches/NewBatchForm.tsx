@@ -4,7 +4,7 @@ import type { BatchCreate } from '@invimport/contracts/api'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { Paragraph, Button } from '#/components/ui'
 import { Form, Input, Label, TextArea } from '#/forms'
-import { accessRefusal } from '#/operator/command-failure'
+import { definiteRefusal } from '#/operator/command-failure'
 
 type NewBatchValues = BatchCreate
 type NewBatchFormProps = {
@@ -40,7 +40,7 @@ export function NewBatchForm({ create, onDirtyChange, onDiscard }: NewBatchFormP
       onDirtyChange(false)
       location.hash = batch.id
     } catch (error) {
-      const refusal = accessRefusal(error)
+      const refusal = definiteRefusal(error)
       unanswered.current ||= !refusal
       setError(
         refusal && !unanswered.current

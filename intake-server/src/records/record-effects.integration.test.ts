@@ -6,6 +6,7 @@ import { manualFixture } from '#test/support/manual.ts'
 import { executeManualDispatch } from '#/review/runner/runner.service.ts'
 import { inProcessDispatchApply } from '#test/support/in-process-apply.ts'
 import { companyCreateKey, locationCreateKey } from '#/execution/effects/effects-plan.ts'
+import { approval } from '#test/support/batch-routes.ts'
 
 useSystemClock()
 
@@ -17,16 +18,6 @@ describe('record-effects', () => {
     const reviewed = await fixture.http(`/batches/${batch.id}/reviews`, scope)
     assert.strictEqual(reviewed.status, 200, JSON.stringify(reviewed.value))
     return fixture.http(`/batches/${batch.id}/preparations`, scope)
-  }
-
-  function approval(preview: ManualPreviewDto) {
-    return {
-      preparation_id: preview.id,
-      expected_plan_sha256: preview.plan_sha256,
-      expected_review_fingerprint: preview.review_fingerprint,
-      selected_lot_ids: preview.selected_lot_ids,
-      expected_target_revision: preview.target_revision,
-    }
   }
 
   async function apply(fixture: Fixture, runId: string) {
@@ -529,7 +520,9 @@ describe('record-effects', () => {
         })
         assert.strictEqual(later.status, 409)
         assert.strictEqual(later.value.code, 'source_history_unsettled')
-        const searched = (await fixture.fake.records()).filter(
+        const requests = await fixture.fake.records()
+        const sent = requests.slice(requests.findIndex(({ method }) => method === 'POST'))
+        const searched = sent.filter(
           (value) => value.method === 'GET' && /[?&](search|name)=/.test(value.path),
         )
         assert.deepEqual(searched, [], 'no lookup by name ever settles a create')

@@ -20,7 +20,7 @@ import {
   seedPhoto,
 } from '#test/support/sessions.ts'
 import { mediaEditor } from '#test/support/media-removal.ts'
-import { receiptAttempts } from '#test/support/stage-sessions.ts'
+import { receiptAttempts, running } from '#test/support/stage-sessions.ts'
 import { transaction } from '#/db/database.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { sealed } from '#/processing/model.ts'
@@ -35,6 +35,9 @@ import { deliverInstructions } from '#/agents/instructions.service.ts'
 import { retainSessionFailure } from '#/agents/failures/failures.service.ts'
 import { NativeSessionError, sessionFailure } from '#/agents/failures/failure-model.ts'
 import { readSessionHistory } from '#/agents/tools/history.service.ts'
+import { ledLot, facts, counted } from '#test/support/lead-facts.ts'
+import { formedBatch } from '#test/support/lot-pipeline.ts'
+import { result, tools } from '#test/support/stage-outputs.ts'
 
 useSystemClock()
 
@@ -81,8 +84,8 @@ describe('session-history', () => {
     return history.entries.filter((entry) => entry.details.kind === kind)
   }
 
-  /** The session tools for runner and lead writes, called directly with a session's token. */
-  function tools(fixture: Fixture) {
+  /** The session tools, called directly with a session's token, for writes that must be accepted. */
+  function acceptedTools(fixture: Fixture) {
     const handlers = sessionHandlers(fixture)
     return async (name: keyof typeof handlers, token: string, args: unknown) => {
       const output = await handlers[name](token, args)
@@ -179,7 +182,7 @@ describe('session-history', () => {
         kind: 'evidence',
         payload: { evidence_id: photo.evidence, version_id: photo.version },
       })
-      const call = tools(fixture)
+      const call = acceptedTools(fixture)
       const token = await issue(fixture, lead.attempt)
       let revision = capture.batch.revision
       const observe = async (x: number, marking: string, observationId?: string) => {
@@ -542,7 +545,7 @@ describe('session-history', () => {
         payload: { evidence_id: photo.evidence, version_id: photo.version },
       })
       await showPhoto(fixture, lead.attempt, photo)
-      const call = tools(fixture)
+      const call = acceptedTools(fixture)
       const token = await issue(fixture, lead.attempt)
       const record = async (base: string, x: number, marking: string) => {
         const result = await call('record_observation', token, {
@@ -573,7 +576,7 @@ describe('session-history', () => {
       })
       assert.strictEqual(corrected.status, 200, JSON.stringify(corrected.value))
       const snapshot = corrected.value as CaptureSnapshotDto
-      const held = snapshot.evidence_observations!
+      const held = snapshot.evidence_observations
       const lot = snapshot.lots.find((item) => item.id === formed.id)!
       const stored = await fixture.db.pool.query<{ sha256: string }>(
         "SELECT encode(blob_digest,'hex') AS sha256 FROM media_version WHERE id=$1",
@@ -650,7 +653,7 @@ describe('session-history', () => {
     await withFixture(async (fixture, capture) => {
       const batchId = capture.batch.id
       const session = await leadSession(fixture, capture)
-      const call = tools(fixture)
+      const call = acceptedTools(fixture)
       const token = await issue(fixture, session.attempt)
       const instructionId = randomUUID()
       await fixture.db.pool.query(
@@ -821,7 +824,7 @@ describe('session-history', () => {
       )
       const session = await lotSession(fixture, capture, capture.packetA)
       await showPhoto(fixture, session.attempt, photo)
-      const call = tools(fixture)
+      const call = acceptedTools(fixture)
       const token = await issue(fixture, session.attempt)
       const leadToken = await issue(fixture, lead.attempt)
       const source = noteSource(session.manifest, capture.packetA.id)
@@ -1412,7 +1415,7 @@ describe('session-history', () => {
   test('resolution reads each kind once per page, however many entries it holds', async () => {
     await withFixture(async (fixture, capture) => {
       const session = await lotSession(fixture, capture, capture.packetA)
-      const call = tools(fixture)
+      const call = acceptedTools(fixture)
       const token = await issue(fixture, session.attempt)
       const source = noteSource(session.manifest, capture.packetA.id)
       const write = async (round: number) => {
@@ -1565,23 +1568,34 @@ describe('session-history', () => {
   })
 
   test('a lot identity revised by the lead session reaches Research as the app’s notice', async (t) => {
-    const { formedBatch, photoWithNote } = await import('#test/support/lot-pipeline.ts')
-    const { triggerExamine } = await import('#/processing/examine-trigger.service.ts')
-    const { queueSessionResume, runSessionTurn } =
-      await import('#/agents/session/session-runner.service.ts')
-    const { fixture, deps, batchId, leadJob, leadAttempt, lot, successors } = await formedBatch(t)
+    const { formedBatch } = await import('#test/support/lot-pipeline.ts')
+    const { fixture, batchId, leadAttempt, lot, successors, identities } = await formedBatch(t)
     const led = await lot('led 0603 red')
     const research = (await successors(led.id)).find((row) => row.stage === 'research')!
-    await setState(fixture, research.attempt_id, 'running', 'running')
-    await photoWithNote(fixture, batchId, 'Reel', 'LED 0603 red')
-    await triggerExamine(fixture.writer.pool, fixture.config, {
-      quietMs: 0,
-    })
-    await transaction(fixture.runner.pool, (client) => queueSessionResume(client, leadJob))
-    assert.strictEqual(
-      await runSessionTurn(deps, leadAttempt, new AbortController().signal),
-      'finished',
+    await running(fixture, research.attempt_id)
+    await fixture.db.pool.query('UPDATE agent_session SET turn_count=1 WHERE attempt_id=$1', [
+      research.attempt_id,
+    ])
+    const [identity] = await identities(led.id)
+    const value = await fixture.db.pool.query<{ value: Record<string, unknown> }>(
+      "SELECT convert_from(value_bytes,'UTF8')::jsonb AS value FROM processing_proposal WHERE id=$1",
+      [identity.id],
     )
+    const [evidence_observation_id] = led.evidence_observation_ids!
+    const revised = await result(
+      tools({ fixture }).propose(await running(fixture, leadAttempt), {
+        proposal: {
+          ...value.rows[0].value,
+          maker: {
+            name: 'Epson',
+            method: 'text',
+            confidence: 'high',
+            sources: [{ kind: 'evidence_observation', evidence_observation_id }],
+          },
+        },
+      }),
+    )
+    assert.strictEqual(revised.ok, true, JSON.stringify(revised))
 
     const history = await readHistory(fixture, batchId, research.job_id)
     const [revision] = entriesOf(history, 'revision')
@@ -1669,7 +1683,7 @@ describe('session-history', () => {
       // The held call starts first but commits second, with the higher sequence.
       const started = late.propose(token, proposal('Started first'))
       await new Promise((resolve) => setTimeout(resolve, 200))
-      await tools(fixture)('propose', token, proposal('Committed first'))
+      await acceptedTools(fixture)('propose', token, proposal('Committed first'))
       release()
       assert.strictEqual((await started).result.ok, true)
 
@@ -1682,6 +1696,42 @@ describe('session-history', () => {
       const [read] = entriesOf(history, 'web_read')
       assert.strictEqual(entriesOf(history, 'web_read').length, 1)
       assert.strictEqual(details(read, 'web_read').proposal_entry_id, first.id)
+    })
+  })
+
+  describe('a fact’s label crop in session history', () => {
+    test('a quantity read from a label observation opens its crop from session history', async (t) => {
+      const batch = await formedBatch(t)
+      const { fixture, batchId } = batch
+      const session = tools(batch)
+      const lead = await running(fixture, batch.leadAttempt)
+      const led = await ledLot(batch)
+      const published = await result(session.propose(lead, facts(led, { quantity: counted(led) })))
+      assert.strictEqual(published.ok, true, JSON.stringify(published))
+
+      const read = await fixture.http(`/batches/${batchId}/processing/${batch.leadJob}/history`)
+      assert.strictEqual(read.status, 200, JSON.stringify(read.value))
+      const history = read.value as SessionHistoryDto
+      const entry = history.entries.find(
+        (item) => item.details.kind === 'proposal' && item.details.proposal_id === published.id,
+      )
+      assert.ok(entry, JSON.stringify(history.entries.map((item) => item.summary)))
+      assert.ok(
+        entry.links.some(
+          (link) =>
+            JSON.stringify(link) ===
+            JSON.stringify({ kind: 'map', observation_id: led.observation.id }),
+        ),
+        JSON.stringify(entry.links),
+      )
+      assert.ok(
+        entry.links.some(
+          (link) =>
+            (link as { kind: string; version_id?: string }).kind === 'capture_evidence' &&
+            (link as { version_id: string }).version_id === led.observation.evidence_version_id,
+        ),
+        JSON.stringify(entry.links),
+      )
     })
   })
 })

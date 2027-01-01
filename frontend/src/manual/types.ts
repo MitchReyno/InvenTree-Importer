@@ -4,6 +4,7 @@ import type {
   ManualAcceptedDto,
   ManualActivityDto,
   ManualPreparationResultDto,
+  ManualPrepareScopeDto,
   ManualRecoveryCommandDto,
   ManualReviewResultDto,
   ManualRunCommandDto,
@@ -21,7 +22,7 @@ export interface ManualClient {
   review: (batchId: string, input: ManualScopeDto, key: string) => Promise<ManualReviewResultDto>
   prepare: (
     batchId: string,
-    input: ManualScopeDto,
+    input: ManualPrepareScopeDto,
     key: string,
   ) => Promise<ManualPreparationResultDto>
   approve: (input: ApprovalDto, key: string) => Promise<ManualAcceptedDto>
@@ -52,6 +53,9 @@ export interface ManualClient {
 export const MAX_SELECTED_LOTS = 10
 
 export type ManualStage = 'capture' | 'review' | 'approve' | 'results'
+
+/** Whether the list has been read since the page, or its last command, opened what the address names. */
+export type ListRead = 'landed' | 'waiting' | 'failed'
 
 /** What can be asked of a round, by the command that asks it. */
 export type RunAction = 'start' | 'cancel' | 'recover' | 'attachRecordFiles' | 'stopRecordFiles'

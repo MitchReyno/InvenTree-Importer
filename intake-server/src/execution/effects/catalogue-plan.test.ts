@@ -10,7 +10,9 @@ import {
   SMALL,
 } from '#test/support/catalogue-plan.ts'
 import { id } from '#test/support/effects-run-plan.ts'
+import { SUPPLIER, suppliedSpec, supplierBinding } from '#test/support/new-supplier.ts'
 import { sha256 } from '#/digest.ts'
+import { companyCreateKey } from './effects-keys.ts'
 import {
   catalogueCreateKey,
   catalogueCreates,
@@ -119,7 +121,7 @@ describe('catalogue-plan', () => {
   test('a Part waits for every record its spec names and this run makes', () => {
     const catalogue = [...draftBindings({ priors: { acme: PRIOR } }).values()]
     const { keys } = cataloguePlan()
-    assert.deepEqual(partCatalogueKeys(part, catalogue), [
+    assert.deepEqual(partCatalogueKeys(part, catalogue, []), [
       keys.eprom,
       keys.resistance,
       keys.resistanceLink,
@@ -127,6 +129,16 @@ describe('catalogue-plan', () => {
       keys.gradeLink,
       keys.existingLink,
     ])
+  })
+
+  test('a Part waits for its new supplier too, unless an earlier run made that', () => {
+    const supplied = partBinding(suppliedSpec())
+    const keys = (companies = [supplierBinding()]) => partCatalogueKeys(supplied, [], companies)
+    assert.deepEqual(keys(), [companyCreateKey(SUPPLIER.draftId)])
+    assert.isEmpty(keys([supplierBinding({ prior: PRIOR })]))
+    assert.throws(() => keys([]), 'catalogue_draft_missing')
+    // A Part an earlier run made has its supplier part already.
+    assert.isEmpty(partCatalogueKeys(partBinding(suppliedSpec(), PRIOR), [], []))
   })
 
   test('a reference has the PK it names, its earlier run’s, or its create’s', () => {

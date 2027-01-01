@@ -607,6 +607,14 @@ export const clientOperations = new Map<string, ClientOperation>([
     }
   ],
   [
+    "GET /api/v1/batches/{id}/lots/{lot_id}/bought-as",
+    {
+      "timeoutMs": 20000,
+      "errorMode": "typed",
+      "responseSchema": "LotBoughtAs"
+    }
+  ],
+  [
     "POST /api/v1/batches/{id}/reviews",
     {
       "timeoutMs": 45000,
@@ -621,7 +629,7 @@ export const clientOperations = new Map<string, ClientOperation>([
       "timeoutMs": 45000,
       "errorMode": "typed",
       "responseSchema": "ManualPreparationResult",
-      "requestSchema": "ManualScope"
+      "requestSchema": "ManualPrepareScope"
     }
   ],
   [

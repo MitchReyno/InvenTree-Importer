@@ -110,8 +110,9 @@ Run `pnpm lint:tests`. Static checks enforce placement and runtime guards check 
 The **Test speed** job compares every test job's timings with the [current budgets](tooling/test-budgets/budgets.json) for cases, files and whole runs, once they have all finished. It does not block a merge: see [what to do when it fails](docs/workspace-checks.md#before-merging).
 Track any slow-file exception with an issue. See [timing](docs/test-runners.md#speed-budgets) to distinguish setup from test cost, and [hang limits](docs/test-runners.md#hang-limits) for the time limits that can fail a test job.
 
-The frontend's and the intake server's file budgets and enforced elapsed gates allow for a slow runner, by comparing the run's own files with a reference. The feature limit per test is fixed.
-**They cannot tell a slow runner from a change that slows most of those files at once**, such as every case taking 1.5 times as long. That passes until an enforced run reaches its gate's fixed ceiling, and component and feature runs have no enforced gate.
+The frontend's, contracts' and the intake server's file budgets and enforced elapsed gates allow for a slow runner, by comparing the run's own files with a reference. The feature limit per test is fixed.
+**In the intake unit and component jobs, they cannot tell a slow runner from a change that slows most of those files at once**, such as every case taking 1.5 times as long. That can pass until the run reaches its gate's fixed ceiling.
+The other jobs compare several groups of tests, and the one that slowed least sets the limits there.
 Check the run speed factor in the Test speed report after changing something most cases run, such as a shared `beforeEach`.
 
 ## Run profiles and the test kit
@@ -126,6 +127,7 @@ A rule the frontend copies from the server, such as how a session continues, is 
 
 ## Good tests anywhere
 
+- **Share a helper instead of copying it.** Search the package's support modules before writing one, and move it there when a second file needs it. See the [intake-server rule and its owners](intake-server/TESTING.md#shared-test-helpers).
 - **Keep a valid control next to each refusal.** A test that only checks rejections passes when everything is rejected.
 - **Compute expected values independently.** Do not call the serializer, hash or arithmetic under test to produce the expected value.
 - **Prove a regression test detects its regression.** Reintroduce the defect once, see the test fail, and restore the code from a copy made beforehand.
@@ -135,7 +137,8 @@ A rule the frontend copies from the server, such as how a session continues, is 
 
 ## Coverage
 
-Run `pnpm coverage` for local reports. CI combines reports from selected jobs. Only unit coverage counts towards [written lines](#written-lines-are-covered). See [coverage collection](docs/test-runners.md#coverage) before changing reporting or selection.
+Run `pnpm coverage` for local reports. CI combines reports from selected jobs. Only unit coverage counts towards [written lines](#written-lines-are-covered).
+A failed **Coverage** job or Coveralls status does not block a merge by itself: see [how to judge one](docs/workspace-checks.md#before-merging). See [coverage collection](docs/test-runners.md#coverage) before changing reporting or selection.
 
 ## Commands
 

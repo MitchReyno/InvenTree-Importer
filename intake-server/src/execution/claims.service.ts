@@ -1,9 +1,9 @@
 import type { Pool, PoolClient } from 'pg'
-import { canonical } from '@invimport/contracts/json'
+import { canonical, DecodeError } from '@invimport/contracts/json'
 import { decodeExecutablePlan, type ExecutablePlan } from './media-plan.ts'
 import { isEffectsPlan } from './effects/effects-plan.ts'
 import { supportedStates, type SupportedState } from './effects/effects-state.service.ts'
-import { neverMade } from './effects/state-rules.ts'
+import { neverMade, receivedNothing } from './effects/state-rules.ts'
 import { selectSourceGuardOwner } from './guards.repository.ts'
 import { selectRunPlan } from './runs.repository.ts'
 import { journalledStock } from './stock-outcome.service.ts'
@@ -11,6 +11,7 @@ import {
   selectLotClaims,
   selectPartClaims,
   selectRecordClaims,
+  selectRecordClaimsOfKind,
   selectUploadClaims,
   type ClaimRow,
   type ClaimSource,
@@ -19,12 +20,13 @@ import {
   type RecordClaimRow,
   type UploadClaimRow,
 } from './claims.repository.ts'
+import { StoredDataDamaged } from '#/errors/stored-data-fault.ts'
 
 export type { ClaimSource } from './claims.repository.ts'
 
 /**
- * What became of a claimed step. `gone` was made, or may have been, and InvenTree says its record
- * or what it was on was deleted. `waiting` was never sent and still can be.
+ * What became of a claimed step. `gone` was sent and no later run may repeat it, though its record
+ * can't be used: that, or what it was on, was deleted, or it may be there unproven. `waiting` was never sent and still can be.
  */
 export type ClaimOutcome = 'made' | 'gone' | 'kept' | 'unknown' | 'waiting' | 'not_made'
 
@@ -71,7 +73,7 @@ export function outcomeOf(state: SupportedState): ClaimOutcome {
   if (neverMade(state)) {
     return 'not_made'
   }
-  // A step sent and then settled by any other conflict: what it wrote, or its Part, was deleted.
+  // A step sent and then settled by any other conflict: what it wrote was deleted, or may be there.
   return state.conflict ? 'gone' : 'waiting'
 }
 
@@ -85,7 +87,7 @@ function inOrder<Row extends ClaimRow>(rows: readonly Row[]) {
     next = rows.find((row) => row.replacesRunId === runId)
   }
   if (ordered.length !== rows.length) {
-    throw new Error('claim_history_invalid')
+    throw new DecodeError('claim_history_invalid')
   }
   return ordered
 }
@@ -109,7 +111,7 @@ export function claimsReader(client: Pool | PoolClient) {
     }
     const [approved] = await selectRunPlan(client, row.runId)
     if (!approved) {
-      throw new Error('run_authority_missing')
+      throw new StoredDataDamaged('run_authority_missing')
     }
     const plan = decodeExecutablePlan(approved.bytes, approved.digest)
     const states = isEffectsPlan(plan) ? await supportedStates(client, row.runId, plan) : null
@@ -143,7 +145,7 @@ export function claimsReader(client: Pool | PoolClient) {
     }
     const state = run.states.find((item) => item.operationKey === row.operationKey)
     if (!state) {
-      throw new Error('claim_history_invalid')
+      throw new DecodeError('claim_history_invalid')
     }
     const released = neverMade(state)
     // A claim is followed only once released, and its run may since be recovering another step.
@@ -159,7 +161,7 @@ export function claimsReader(client: Pool | PoolClient) {
     }
     const last = claims.at(-1)!
     if (claims.some((claim) => claim.live && claim !== last)) {
-      throw new Error('claim_history_invalid')
+      throw new DecodeError('claim_history_invalid')
     }
     return { claims, live: last.live ? last : null, last }
   }
@@ -186,12 +188,27 @@ export function claimsReader(client: Pool | PoolClient) {
       return rows.some((row) => row.runId !== runId) ? chain<LotClaimRow>(rows) : null
     },
     async part(source: ClaimSource, subjectId: string): Promise<ClaimChain<PartClaimRow> | null> {
-      const rows = await selectPartClaims(client, source, subjectId)
+      const rows = await selectPartClaims(client, source, [subjectId])
       return rows.length ? chain(rows) : null
     },
     async record(source: ClaimSource, draftId: string): Promise<ClaimChain<RecordClaimRow> | null> {
-      const rows = await selectRecordClaims(client, source, draftId)
+      const rows = await selectRecordClaims(client, source, [draftId])
       return rows.length ? chain(rows) : null
+    },
+    /** The claims on each of these new Parts that has any, by subject. */
+    async parts(source: ClaimSource, subjectIds: readonly string[]) {
+      const rows = subjectIds.length ? await selectPartClaims(client, source, subjectIds) : []
+      return chains<PartClaimRow>(rows, (row) => row.partSubjectId)
+    },
+    /** The claims on each of these drafts that has any, by draft. */
+    async records(source: ClaimSource, draftIds: readonly string[]) {
+      const rows = draftIds.length ? await selectRecordClaims(client, source, draftIds) : []
+      return chains<RecordClaimRow>(rows, (row) => row.draftId)
+    },
+    /** The claims on each purchase order this source's rounds made, or tried to, by draft. */
+    async orders(source: ClaimSource) {
+      const rows = await selectRecordClaimsOfKind(client, source, 'purchase_order')
+      return chains<RecordClaimRow>(rows, (row) => row.draftId)
     },
     /** The claims to upload this file, one chain for each Part and retained version, by its key. */
     async uploads(source: ClaimSource, blobDigest: string) {
@@ -201,9 +218,16 @@ export function claimsReader(client: Pool | PoolClient) {
   }
 }
 
-/** The runs of one key that made nothing by the operator's word, so what they sent may turn up. */
+/**
+ * The runs of one key that made nothing by the operator's word, or sent a receive that was then
+ * found to have made nothing, so what they sent may turn up.
+ */
 export function saidNotMade<Row extends ClaimRow>({ claims }: ClaimChain<Row>) {
-  return claims.filter((claim) => claim.state?.conflict === 'create_not_made')
+  return claims.filter(
+    ({ state }) =>
+      state?.conflict === 'create_not_made' ||
+      (state !== null && state.createIntentId !== null && receivedNothing(state)),
+  )
 }
 
 export type ClaimsReader = ReturnType<typeof claimsReader>

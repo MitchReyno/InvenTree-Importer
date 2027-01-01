@@ -6,7 +6,7 @@ import { DebugDetails, Paragraph, Small } from '#/components/ui'
 type Props = { batch: Snapshot; subjectId?: string }
 
 export function CaptureContextSummary({ batch, subjectId }: Props) {
-  const record = batch.context?.find((item) => item.subject_id === (subjectId ?? null))
+  const record = batch.context.find((item) => item.subject_id === (subjectId ?? null))
   const context = captureContext(batch, subjectId ?? null)
   return (
     <Context aria-label="Human capture context">

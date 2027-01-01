@@ -76,7 +76,11 @@ export function recordFileDocument(
       const { batch } = input.basis
       return {
         name: `provenance-${batch.id.slice(0, 8)}-${digest.toString('hex').slice(0, 12)}.json`,
-        comment: comment(batch.name),
+        comment: attachmentComment(
+          'Import provenance: ',
+          batch.name,
+          ' - where the facts came from and what the import did',
+        ),
         bytes,
         digest,
       }
@@ -85,12 +89,11 @@ export function recordFileDocument(
   throw new Error('record_file_too_large')
 }
 
-/** The CLI's comment. InvenTree refuses text that reads as HTML (`strip_html_tags`). */
-function comment(batchName: string) {
-  const [before, after] = [
-    'Import provenance: ',
-    ' - where the facts came from and what the import did',
-  ]
+/**
+ * What an attachment is and of which batch. InvenTree refuses text that reads as HTML
+ * (`strip_html_tags`).
+ */
+export function attachmentComment(before: string, batchName: string, after: string) {
   const room = MAX_COMMENT - before.length - after.length
   const name = boundedText(boundedName(batchName.replace(/[<>&]/g, '')), room).text
   return `${before}${name}${after}`

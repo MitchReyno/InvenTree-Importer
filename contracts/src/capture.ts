@@ -1,5 +1,6 @@
 import { Type, type Static } from '@sinclair/typebox'
 import { CaptureCreationNotice } from './batch-defaults.ts'
+import { ChooseBoughtAsChange } from './bought-as.ts'
 import { CATEGORY_PATH_MAX_CHARACTERS } from './catalogue.ts'
 import { CursorSequence, Digest, Id, IsoTime, PositivePk, Quantity, Revision } from './scalars.ts'
 import { unicodeText } from './unicode-text.ts'
@@ -39,22 +40,18 @@ import {
   MAX_CATALOGUE_DRAFTS,
   captureCatalogueSchemas,
 } from './capture-catalogue.ts'
-import {
-  CaptureLotStockEdit,
-  CaptureStockDefaultsEdit,
-  CaptureStockDetails,
-  captureStockSchemas,
-} from './capture-stock.ts'
+import { CaptureLotStockEdit, CaptureStockDetails, captureStockSchemas } from './capture-stock.ts'
 import {
   CaptureBatchSettingsChange,
   CaptureReferenceDraftRecord,
   CaptureSettingNoteRecord,
   CaptureSettingsIntentRecord,
   captureIntentSchemas,
+  MAX_REFERENCE_DRAFTS,
 } from './capture-intent.ts'
 
 export { CaptureRef }
-export { tagKey, CAPTURE_NOTE_MAX_CHARACTERS } from './capture-primitives.ts'
+export { tagKey, repeatedTag, CAPTURE_NOTE_MAX_CHARACTERS } from './capture-primitives.ts'
 export * from './capture-location.ts'
 export * from './capture-stock.ts'
 export * from './capture-catalogue.ts'
@@ -65,7 +62,7 @@ export const CapturePartChoice = Type.Union([
   ...selection(CaptureRef).anyOf,
   object({ mode: Type.Literal('create'), spec: CapturePartSpec }),
 ])
-export const CaptureDefaults = object({ quantity: CaptureQuantity, location: CaptureLocation })
+export const CaptureDefaults = object({ location: CaptureLocation })
 export const CaptureContext = object({
   supplier: selection(mappedReference('company')),
   purchase_date: selection(calendarDate),
@@ -94,37 +91,31 @@ const ExclusionReason = Type.String({
 /** A lot the operator left out of the batch, with why and when. */
 export const LotExclusion = object({ reason: ExclusionReason, at: IsoTime })
 
-/** An edit sent from an identity question: the lot and the question's echoed basis. */
-export const FieldBasis = object({ lot_id: Id, basis: Digest })
+/**
+ * An edit sent from an identity question: the lot and the question's echoed basis.
+ * `manufacturer_name` is the name the edit's manufacturer was worked out from, and null when the
+ * operator chose the company itself.
+ */
+export const FieldBasis = object({
+  lot_id: Id,
+  basis: Digest,
+  manufacturer_name: Type.Union([label, Type.Null()]),
+})
 export type FieldBasisDto = Static<typeof FieldBasis>
 
 export const CaptureEdit = object({
   expected_revision: Revision,
   /**
    * Sent from an identity question: the edit is refused as `field_question_changed`, applying
-   * nothing, unless the lot's MPN or manufacturer is still asked with this basis.
+   * nothing, unless the lot's MPN or manufacturer is still asked with this basis. A name that
+   * several manufacturers the batch has read could be is refused as `company_ambiguous`.
    */
   field_basis: Type.Optional(FieldBasis),
   change: Type.Union([
     object({
-      kind: Type.Literal('settings'),
-      title: Type.Optional(label),
-      quantity: Type.Optional(CaptureQuantity),
-      location: Type.Optional(CaptureLocation),
-      context: Type.Optional(CaptureContext),
-      note: Type.Optional(note),
-      note_subject_id: Type.Optional(Type.Union([Id, Type.Null()])),
-    }),
-    object({
       kind: Type.Literal('batch'),
       title: Type.Optional(label),
       archived: Type.Optional(Type.Boolean()),
-    }),
-    object({
-      kind: Type.Literal('defaults'),
-      quantity: Type.Optional(CaptureQuantity),
-      location: Type.Optional(CaptureLocation),
-      stock: Type.Optional(CaptureStockDefaultsEdit),
     }),
     object({ kind: Type.Literal('add_part'), label }),
     object({
@@ -166,6 +157,7 @@ export const CaptureEdit = object({
     ConfirmFillChange,
     ConfirmCompanyPartChange,
     ConfirmLocationChange,
+    ChooseBoughtAsChange,
     /** Creates a region (no `observation_id`) or adjusts one; either marks it operator-edited. */
     object({
       kind: Type.Literal('observation'),
@@ -273,7 +265,13 @@ export const CaptureSummary = object({
   updated_at: Type.String(),
 })
 export const InboxList = object({
-  batches: Type.Array(object({ ...CaptureSummary.properties, workflow: InboxWorkflow })),
+  batches: Type.Array(
+    object({
+      ...CaptureSummary.properties,
+      /** Null when the batch's saved records can't be read. */
+      workflow: Type.Union([InboxWorkflow, Type.Null()]),
+    }),
+  ),
   truncated: Type.Boolean(),
 })
 export const CaptureList = object({
@@ -285,16 +283,15 @@ export const CaptureSnapshot = object({
   actor_id: Id,
   target_context_id: Id,
   defaults: CaptureDefaults,
-  context: Type.Optional(Type.Array(CaptureContextRecord, { maxItems: 101 })),
-  settings_intent: Type.Optional(CaptureSettingsIntentRecord),
-  setting_notes: Type.Optional(Type.Array(CaptureSettingNoteRecord, { maxItems: 2 })),
-  reference_drafts: Type.Optional(Type.Array(CaptureReferenceDraftRecord, { maxItems: 16 })),
-  /** Active catalogue drafts in draft-identity order; omitted when the batch has none. */
-  catalogue_drafts: Type.Optional(
-    Type.Array(CaptureCatalogueDraftRecord, { maxItems: MAX_CATALOGUE_DRAFTS }),
-  ),
-  /** App-level defaults this batch could not copy at creation; absent when every one was copied. */
-  creation_notices: Type.Optional(Type.Array(CaptureCreationNotice, { maxItems: 2 })),
+  context: Type.Array(CaptureContextRecord, { maxItems: 101 }),
+  /** Null until batch settings are saved; `effectiveSettingsIntent` reads it as the empty intent. */
+  settings_intent: Type.Union([CaptureSettingsIntentRecord, Type.Null()]),
+  setting_notes: Type.Array(CaptureSettingNoteRecord, { maxItems: 2 }),
+  reference_drafts: Type.Array(CaptureReferenceDraftRecord, { maxItems: MAX_REFERENCE_DRAFTS }),
+  /** Active catalogue drafts in draft-identity order. */
+  catalogue_drafts: Type.Array(CaptureCatalogueDraftRecord, { maxItems: MAX_CATALOGUE_DRAFTS }),
+  /** App-level defaults this batch could not copy at creation. */
+  creation_notices: Type.Array(CaptureCreationNotice, { maxItems: 2 }),
   parts: Type.Array(
     object({
       id: Id,
@@ -305,7 +302,7 @@ export const CaptureSnapshot = object({
       location: Type.Optional(CaptureAssignedLocation),
     }),
   ),
-  group_locations: Type.Optional(Type.Array(CaptureGroupLocation, { maxItems: 256 })),
+  group_locations: Type.Array(CaptureGroupLocation, { maxItems: 256 }),
   lots: Type.Array(
     object({
       id: Id,
@@ -315,30 +312,31 @@ export const CaptureSnapshot = object({
       part_subject_id: Type.Union([Id, Type.Null()]),
       quantity: CaptureQuantity,
       location: CaptureLocation,
-      /** Server-projected: split or merged before approval; kept as history. Active lots omit it. */
-      retired: Type.Optional(Type.Literal(true)),
-      /** Present for lots the Examine lead session created; operator lots omit it. */
-      origin: Type.Optional(Type.Literal('agent')),
-      agent_session_id: Type.Optional(Id),
-      /** Present once the operator has changed the lot; the lead session then only suggests. */
-      operator_edited: Type.Optional(Type.Literal(true)),
+      /** Server-projected: split or merged before approval; kept as history. */
+      retired: Type.Boolean(),
+      /** Who created the lot: the operator, or the Examine lead session named here. */
+      origin: Type.Union([Type.Literal('operator'), Type.Literal('agent')]),
+      agent_session_id: Type.Union([Id, Type.Null()]),
+      /** The operator has changed a lead session's lot; the lead session then only suggests. */
+      operator_edited: Type.Boolean(),
       /** The operator corrected a reading this lot used; the lead session has not looked again. */
-      reexamine: Type.Optional(Type.Literal(true)),
+      reexamine: Type.Boolean(),
       /** Left out of the batch by the operator; included lots omit it. */
       excluded: Type.Optional(LotExclusion),
-      /** When the lot was formed; lots formed before it was kept omit it. */
-      formed_at: Type.Optional(IsoTime),
+      /** When the lot was formed. */
+      formed_at: IsoTime,
       /** The lead session's estimate and its basis; never a counted quantity. */
       estimated_quantity: Type.Optional(Quantity),
       quantity_basis: Type.Optional(unicodeText(1, 512)),
-      evidence_observation_ids: Type.Optional(Type.Array(Id, { maxItems: 100 })),
-      observation_set_version: Type.Optional(Revision),
+      evidence_observation_ids: Type.Array(Id, { maxItems: 100 }),
+      /** Null until the lot's first observation joins it. */
+      observation_set_version: Type.Union([Revision, Type.Null()]),
     }),
   ),
-  /** Stock detail selections; omitted when the batch has none, so earlier bytes are unchanged. */
-  stock: Type.Optional(CaptureStockDetails),
-  /** Items seen in regions of evidence; omitted when the batch has none. */
-  evidence_observations: Type.Optional(Type.Array(CaptureEvidenceObservation, { maxItems: 1000 })),
+  /** Stock detail selections; empty when the batch has none. */
+  stock: CaptureStockDetails,
+  /** Items seen in regions of evidence. */
+  evidence_observations: Type.Array(CaptureEvidenceObservation, { maxItems: 1000 }),
   notes: Type.Array(
     object({
       id: Id,

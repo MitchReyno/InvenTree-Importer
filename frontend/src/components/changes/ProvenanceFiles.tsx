@@ -7,11 +7,14 @@ import {
   recordShown,
   type RecordFiles,
 } from '#/changes/provenance-files'
+import { archiveOutcome } from '#/changes/evidence-archive'
 import { waitReason } from '#/changes/runner-waits'
-import { Button, Link, Small, Summary } from '#/components/ui'
+import { Link, Small, Summary } from '#/components/ui'
 import type { ApprovalTarget } from '#/header/approval-target'
 import type { RunAction } from '#/manual/types'
 import { color, space } from '#/theme/generated/tokens'
+import { CommandButton } from './CommandButton'
+import { LeftOutFiles } from './LeftOutFiles'
 
 interface Props {
   files: RecordFiles
@@ -23,7 +26,10 @@ interface Props {
   writesTo?: ApprovalTarget
 }
 
-/** A round's provenance files: how many are attached, and why any isn't. They change nothing of it. */
+/**
+ * A round's provenance files and its order's archive: what is attached, and why any isn't. They
+ * change nothing of the round.
+ */
 export function ProvenanceFiles({ files, run, batch, busy, command, targetUrl, writesTo }: Props) {
   const line = filesLine(files)
   if (!line) {
@@ -31,29 +37,30 @@ export function ProvenanceFiles({ files, run, batch, busy, command, targetUrl, w
   }
   const offered = filesOffered(files)
   const unattached = filesUnattached(files, run.cancellation_requested)
-  const whose = `round ${run.round_number}’s provenance files`
+  const archive = archiveOutcome(files)
+  const whose = `round ${run.round_number}’s files`
 
   return (
     <Block>
       <Line>
         <span>{line}</span>
         {offered === 'attach' && (
-          <Button
+          <CommandButton
             aria-label={`Try again to attach ${whose}`}
             disabled={busy}
             onClick={() => command('attachRecordFiles')}
           >
             Try again
-          </Button>
+          </CommandButton>
         )}
         {offered === 'stop' && (
-          <Button
+          <CommandButton
             aria-label={`Stop attaching ${whose}`}
             disabled={busy}
             onClick={() => command('stopRecordFiles')}
           >
             Stop
-          </Button>
+          </CommandButton>
         )}
       </Line>
       {files.waiting_on && (
@@ -64,6 +71,13 @@ export function ProvenanceFiles({ files, run, batch, busy, command, targetUrl, w
             capability: run.capability,
           })}
         </Small>
+      )}
+      {files.round_archive && archive && (
+        <Archive>
+          <span>{archive.line}</span>
+          {archive.again && <Small>{archive.again}</Small>}
+          <LeftOutFiles files={files.round_archive.left_out} />
+        </Archive>
       )}
       {unattached && (
         <details>
@@ -101,6 +115,11 @@ const Line = styled.div`
   flex-wrap: wrap;
   align-items: center;
   gap: ${space[4]};
+`
+const Archive = styled.div`
+  display: grid;
+  gap: ${space[2]};
+  margin: ${space[4]} 0;
 `
 const Group = styled.div`
   margin-bottom: ${space[4]};

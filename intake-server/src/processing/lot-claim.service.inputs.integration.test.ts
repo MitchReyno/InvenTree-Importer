@@ -7,7 +7,6 @@ import {
   READ_LEVEL_HEADER,
   type CaptureSnapshotDto,
   type MediaEditDto,
-  type ProcessingSnapshotDto,
   type StartFreshRefusal,
 } from '@invimport/contracts'
 import { forReadLevel } from '#/api/read-level.ts'
@@ -29,8 +28,11 @@ import { grantMedia } from '#/media/grants.ts'
 import { seedPhoto } from '#test/support/sessions.ts'
 import { mediaEditor } from '#test/support/media-removal.ts'
 import { readSessionHistory } from '#/agents/tools/history.service.ts'
+import { MAX_PROCESSING_INPUT_BYTES } from './limits.ts'
+import { decodeSessionInput } from './session-input.ts'
 import type { LotClaimPacing } from './lot-claim.service.ts'
 import { replaceSession } from './sessions/session-replacement.service.ts'
+import { edit, processingOf } from '#test/support/batch-routes.ts'
 
 useSystemClock()
 
@@ -59,28 +61,18 @@ async function observeCatalogue(fixture: Fixture, batchId: string) {
   }
 }
 
-async function editBatch(fixture: Fixture, batchId: string, change: unknown) {
-  const current = (await fixture.http(`/batches/${batchId}`)).value as CaptureSnapshotDto
-  const response = await fixture.http(`/batches/${batchId}/edits`, {
-    expected_revision: current.revision,
-    change,
-  })
-  assert.strictEqual(response.status, 200, JSON.stringify(response.value))
-  return response.value as CaptureSnapshotDto
-}
-
 /**
  * Links the operator's lots to a new draft Part with a confirmed MPN, which gives Match keys to
  * search them by, and settles the searches, which queues the lots. Returns the Part's ID.
  */
 async function confirmSharedPart(fixture: Fixture, batchId: string, lotIds: readonly string[]) {
   const refs = await observeCatalogue(fixture, batchId)
-  const added = await editBatch(fixture, batchId, { kind: 'add_part', label: 'Shared Part' })
+  const added = await edit(fixture, batchId, { kind: 'add_part', label: 'Shared Part' })
   const partId = added.parts.find((item) => item.label === 'Shared Part')!.id
   for (const id of lotIds) {
-    await editBatch(fixture, batchId, { kind: 'lot', id, part_subject_id: partId })
+    await edit(fixture, batchId, { kind: 'lot', id, part_subject_id: partId })
   }
-  await editBatch(fixture, batchId, {
+  await edit(fixture, batchId, {
     kind: 'part',
     id: partId,
     choice: {
@@ -97,12 +89,6 @@ async function confirmSharedPart(fixture: Fixture, batchId: string, lotIds: read
   })
   await settleClear(fixture)
   return partId
-}
-
-async function readProcessing(fixture: Fixture, batchId: string) {
-  const response = await fixture.http(`/batches/${batchId}/processing`)
-  assert.strictEqual(response.status, 200, JSON.stringify(response.value))
-  return response.value as ProcessingSnapshotDto
 }
 
 /**
@@ -180,7 +166,7 @@ async function sharedPartBatch(t: TestContext, research: number) {
     linked,
     other,
     attach,
-    processing: () => readProcessing(fixture, batchId),
+    processing: () => processingOf(fixture, batchId),
     research: () => researchJobs(fixture, batchId),
     requeue: (job: ResearchJob) => requeue(fixture, batchId, job),
     claim: (pacing: LotClaimPacing) => claimPass(fixture, pacing),
@@ -195,7 +181,7 @@ async function refusesStartFresh(
   reason: StartFreshRefusal,
 ) {
   const refusal = { allowed: false, reason }
-  const shown = (await readProcessing(fixture, batchId)).jobs.find((row) => row.id === job.id)!
+  const shown = (await processingOf(fixture, batchId)).jobs.find((row) => row.id === job.id)!
   assert.deepEqual(shown.start_fresh, refusal)
   const history = await readSessionHistory(fixture.api.pool, fixture.config, batchId, job.id)
   assert.deepEqual(history.session.start_fresh, refusal)
@@ -297,6 +283,61 @@ describe('lot claim inputs', () => {
     }
   })
 
+  test('a lot whose input fits alone but not with its group’s lot IDs gets a session of its own', async (t) => {
+    const batch = await sharedPartBatch(t, 5)
+    const { fixture, batchId, linked, other } = batch
+    const attemptOf = async (job: ResearchJob) =>
+      (await batch.research()).find((row) => row.id === job.id)!.current_attempt_id
+    const inputOf = async (job: ResearchJob) => {
+      const { rows } = await fixture.db.pool.query<{ bytes: Buffer; digest: Buffer }>(
+        `SELECT i.manifest_bytes AS bytes, i.manifest_digest AS digest FROM processing_input i
+         JOIN processing_attempt_lot m ON m.input_id=i.id WHERE m.attempt_id=$1 AND m.job_id=$2`,
+        [await attemptOf(job), job.id],
+      )
+      return rows[0]
+    }
+    const inputSize = async () => (await inputOf(other)).bytes.length
+    const groupOf = async (job: ResearchJob) => {
+      const { bytes, digest } = await inputOf(job)
+      const input = decodeSessionInput(bytes, digest)
+      return 'group' in input ? input.group?.lot_ids : undefined
+    }
+    await seedNotedPhotos(fixture, batchId, other.subject_id, { count: 14, text: 'n'.repeat(8000) })
+    const [last] = await seedNotedPhotos(fixture, batchId, other.subject_id, {
+      count: 1,
+      text: 'n',
+    })
+    await batch.requeue(other)
+    assert.strictEqual(await batch.claim(UNPACED), 1)
+    // The input holds a note twice.
+    const longer = Math.floor((MAX_PROCESSING_INPUT_BYTES - (await inputSize())) / 2)
+    const media = mediaEditor(fixture.api.pool, fixture.config, batchId)
+    await media.applied({
+      kind: 'evidence_note',
+      evidence_id: last,
+      text: 'n'.repeat(1 + longer),
+    })
+    for (const job of [...linked, other]) {
+      await batch.requeue(job)
+    }
+
+    assert.strictEqual(await batch.claim(UNPACED), 2)
+
+    const [first, second] = await Promise.all(linked.map(attemptOf))
+    assert.ok(first)
+    assert.strictEqual(second, first)
+    assert.notStrictEqual(await attemptOf(other), first)
+    // Each input names the lots it ended up with, not those first tried.
+    const pair = linked.map((job) => job.subject_id)
+    assert.deepEqual(await Promise.all([...linked, other].map(groupOf)), [
+      pair,
+      pair,
+      [other.subject_id],
+    ])
+    // Two more lot IDs would have been over.
+    assert.isAbove(await inputSize(), MAX_PROCESSING_INPUT_BYTES - 2 * linked[0].subject_id.length)
+  })
+
   test('an edit made while a claim fails a lot lands after the failure, not between the two', async (t) => {
     const batch = await sharedPartBatch(t, 5)
     const { fixture, batchId } = batch
@@ -385,7 +426,7 @@ describe('lot claim inputs', () => {
     const lotIds: string[] = []
     for (const label of ['First', 'Second']) {
       const change = { kind: 'add_lot', label, note: '', part_subject_id: null }
-      const { lots } = await editBatch(fixture, batchId, change)
+      const { lots } = await edit(fixture, batchId, change)
       lotIds.push(lots.find((lot) => lot.label === label)!.id)
     }
     const [first, second] = lotIds
@@ -417,7 +458,7 @@ describe('lot claim inputs', () => {
     }
     const states = async () => (await lotJobs()).map((jobs) => same(jobs.map((job) => job.state)))
     const blockers = async () => {
-      const { jobs } = await readProcessing(fixture, batchId)
+      const { jobs } = await processingOf(fixture, batchId)
       return (await lotJobs()).map((own) =>
         same(own.map(({ id }) => jobs.find((job) => job.id === id)!.blocked_code)),
       )
@@ -448,7 +489,7 @@ describe('lot claim inputs', () => {
     assert.deepEqual(await batch.states(), ['unclaimed', 'queued'])
     assert.deepEqual(await batch.blockers(), ['retained_evidence_required', undefined])
     // A tab from before the reason existed still reads the batch, without it.
-    const read = await readProcessing(batch.fixture, batch.batchId)
+    const read = await processingOf(batch.fixture, batch.batchId)
     assert.isNotEmpty(olderBuildIssues('ProcessingSnapshot', read, 5))
     const older = forReadLevel({ [READ_LEVEL_HEADER]: '5' }, read)
     assert.deepEqual(olderBuildIssues('ProcessingSnapshot', older, 5), [])

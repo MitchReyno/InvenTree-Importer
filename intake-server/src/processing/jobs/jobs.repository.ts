@@ -222,6 +222,13 @@ export function selectLeadJobOfBatch(client: PoolClient, batchId: string) {
   )
 }
 
+export function selectResearchJobOfLot(client: PoolClient, lotId: string) {
+  return client.query<{ id: string }>(
+    "SELECT id FROM public.processing_job WHERE subject_id=$1 AND stage='research' LIMIT 1",
+    [lotId],
+  )
+}
+
 export function selectJobCurrentAttempt(client: PoolClient, lineageId: string) {
   return client.query<{ attempt_id: string }>(
     'SELECT current_attempt_id AS attempt_id FROM public.processing_job WHERE id=$1',

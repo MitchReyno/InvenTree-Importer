@@ -1,3 +1,4 @@
+import { EMPTY_CAPTURE } from '@invimport/contracts/testing'
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
@@ -12,11 +13,12 @@ const draftId = id(51)
 
 const batchWith = (value: object, version: string) =>
   ({
+    ...EMPTY_CAPTURE,
     id: id(1),
     revision: version,
     archived: false,
     target_context_id: id(3),
-    defaults: { quantity: { mode: 'unset' }, location: { mode: 'unset' } },
+    defaults: { location: { mode: 'unset' } },
     parts: [],
     lots: [],
     observations: [],

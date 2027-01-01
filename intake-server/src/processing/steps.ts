@@ -24,7 +24,7 @@ export function activeSubjectJobs<Job extends { subject_id: string | null }>(
 }
 
 /** The retired lots of a capture snapshot, for `activeSubjectJobs`. */
-export function retiredLotIds(capture: { lots: readonly { id: string; retired?: true }[] }) {
+export function retiredLotIds(capture: { lots: readonly { id: string; retired: boolean }[] }) {
   return new Set(capture.lots.filter((lot) => lot.retired).map((lot) => lot.id))
 }
 
@@ -146,6 +146,6 @@ export function countStageWork(
 }
 
 /** The live lots of a capture snapshot: every lot not retired. */
-export function liveLotIds(capture: { lots: readonly { id: string; retired?: true }[] }) {
+export function liveLotIds(capture: { lots: readonly { id: string; retired: boolean }[] }) {
   return new Set(capture.lots.filter((lot) => !lot.retired).map((lot) => lot.id))
 }

@@ -1,3 +1,4 @@
+import { EMPTY_CAPTURE } from '@invimport/contracts/testing'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { describe, expect, it } from 'vitest'
 import { captureEditorChange, captureEditorDefaults } from './editor-model'
@@ -28,9 +29,10 @@ const spec = {
   tags: [],
 }
 const batch = {
+  ...EMPTY_CAPTURE,
   id: '10000000-0000-4000-8000-000000000001',
   revision: '3',
-  defaults: { quantity: { mode: 'unset' }, location: { mode: 'unset' } },
+  defaults: { location: { mode: 'unset' } },
   parts: [{ id: partId, label: 'Resistor', revision: '1', choice: { mode: 'create', spec } }],
   lots: [],
   observations: [category],
@@ -49,5 +51,27 @@ describe('captureEditorChange', () => {
         spec: { name: 'Carbon film resistor', description: 'Axial, 1/4 W' },
       },
     })
+  })
+
+  it('keeps the new supplier a Part names, and refuses one retired since', () => {
+    const company = { draft_id: 'd0000000-0000-4000-8000-000000000001', kind: 'company' as const }
+    const supplied = {
+      ...batch,
+      parts: [
+        {
+          ...batch.parts[0],
+          choice: { mode: 'create', spec: { ...spec, supplier: { company, sku: 'RB-1' } } },
+        },
+      ],
+      reference_drafts: [{ ...company, value: { name: 'Rockby' } }],
+    } as unknown as CaptureSnapshotDto
+    const values = captureEditorDefaults(supplied, partId)
+
+    expect(captureEditorChange(supplied, partId, values)).toMatchObject({
+      choice: { spec: { supplier: { company, sku: 'RB-1' } } },
+    })
+    expect(() =>
+      captureEditorChange({ ...supplied, reference_drafts: [] }, partId, values),
+    ).toThrow(/was retired/)
   })
 })

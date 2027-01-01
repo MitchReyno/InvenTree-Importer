@@ -1,7 +1,10 @@
 import { updateAttemptLastSequence } from './attempts/attempts.repository.ts'
 import type { PoolClient } from 'pg'
+import type { StageProposalDto } from '@invimport/contracts'
 import { updateReadyJobWaiting } from './jobs/lot-jobs.repository.ts'
 import { insertSessionMessage } from './messages.repository.ts'
+import { insertProposalLinks } from './proposal-links.repository.ts'
+import { proposalLinks } from './provenance.ts'
 import { insertSupersededStale } from './proposal-staleness.repository.ts'
 import {
   insertProposal,
@@ -46,8 +49,17 @@ export function setSessionLastSequence(client: PoolClient, lastSequence: bigint,
   return updateAttemptLastSequence(client, lastSequence, id)
 }
 
-export function addProposal(client: PoolClient, row: typeof processingProposals.$inferInsert) {
-  return insertProposal(client, row)
+/** Stores a proposal with a link to each source it names. */
+export async function addProposal(
+  client: PoolClient,
+  proposal: StageProposalDto,
+  row: Omit<typeof processingProposals.$inferInsert, 'reliesOn'>,
+) {
+  await insertProposal(client, { ...row, reliesOn: proposal.relies_on })
+  await insertProposalLinks(
+    client,
+    proposalLinks(proposal).map((link) => ({ proposalId: row.id, ...link })),
+  )
 }
 
 export function addQuestion(client: PoolClient, row: typeof processingQuestions.$inferInsert) {

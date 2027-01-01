@@ -31,7 +31,6 @@ import { TokenEchoError, InventoryTransportError } from '#/inventory/transport.t
 import { BoundedBodyError } from '#/capture/bounded-body.ts'
 import { PartSpecError } from '#/capture/part-spec.ts'
 import { DesignationRefusal } from '#/operations/designate.service.ts'
-import { CutoverBlockedError } from '#/execution/cutover.service.ts'
 import { IdentityReadError } from '#/execution/server-identity.ts'
 import { TransferRefusal } from '#/execution/attachments/part-attachment-index.service.ts'
 import { DecoderDispatcherBusyError } from '#/media/dispatcher-client.ts'
@@ -286,7 +285,6 @@ describe('event-log', () => {
       [new BoundedBodyError('timeout'), 'bounded_body_timeout'],
       [new PartSpecError('part_spec_invalid'), 'part_spec_invalid'],
       [new DesignationRefusal('designation_target_unknown'), 'designation_target_unknown'],
-      [new CutoverBlockedError([]), 'cutover_blocked'],
       [new IdentityReadError(), 'server_identity_unreadable'],
       [new TransferRefusal('transfer_refused', 'refused'), 'transfer_refused'],
       [new DecoderDispatcherBusyError(), 'decoder_dispatch_busy'],

@@ -116,7 +116,7 @@ describe('inventree-1.5.0-pickers', () => {
 
     beforeAll(async () => {
       db = await isolatedDatabase({ migrate: false })
-      fake = await inventoryFake(db.pool, 0, false, false, true, true, '127.0.0.1', behaviour)
+      fake = await inventoryFake(db.pool, 0, false, false, true, true, behaviour)
       const world = (name: string) =>
         [...(caseNamed(name).response.body as { results: Json[] }).results].sort(
           (left, right) => Number(left.pk) - Number(right.pk),
@@ -271,6 +271,17 @@ describe('inventree-1.5.0-pickers', () => {
         await replay('supplier_list', companies)
         await replay('supplier_list_page', companies)
       }
+    })
+
+    test('a name search lists the company of exactly that name', async () => {
+      const made = (caseNamed('supplier_list').response.body as { results: Json[] }).results[0]
+      const named = async (name: string) => {
+        const { body } = await send('GET', `/api/company/?${page}&name=${encodeURIComponent(name)}`)
+        return [body.count, (body.results as Json[]).map(({ pk, email }) => [pk, email])]
+      }
+      const name = String(made!.name)
+      assert.deepEqual(await named(name), [1, [[companies.get(Number(made!.pk)), '']]])
+      assert.deepEqual(await named(name.toUpperCase()), [0, []])
     })
 
     test('a list or read the pickers don’t send is refused, and a failed read is not an empty list', async () => {

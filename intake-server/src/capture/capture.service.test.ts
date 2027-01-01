@@ -67,7 +67,6 @@ describe('capture.service', () => {
         { kind: 'lot', id: FIRST, part_subject_id: SECOND },
         { kind: 'part', id: FIRST },
         { kind: 'note', subject_id: missing, text: 'Lost.' },
-        { kind: 'settings', note: 'Lost.', note_subject_id: missing },
         { kind: 'lot_exclusion', lot_id: missing, reason: 'Broken' },
         { kind: 'add_lot', label: 'New', note: '', part_subject_id: FIRST },
         { kind: 'start_part', label: 'New', spec: SPEC, lot_ids: [missing] },
@@ -188,7 +187,6 @@ describe('capture.service', () => {
     for (const change of [
       { kind: 'lot', id: FIRST, label: 'Late' },
       { kind: 'note', subject_id: FIRST, text: 'Late.' },
-      { kind: 'settings', note: 'Late.', note_subject_id: FIRST },
       { kind: 'lot_exclusion', lot_id: FIRST, reason: 'Late' },
       { kind: 'start_part', label: 'Late', spec: SPEC, lot_ids: [FIRST] },
       {

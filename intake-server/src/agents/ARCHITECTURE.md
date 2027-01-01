@@ -66,7 +66,7 @@ Check [session admission](session/README.md) before changing adapters and [tool 
 The coordinator owns PostgreSQL authority. An attempt-scoped capability permits only current, validated session operations. A session cannot approve or dispatch inventory effects.
 
 - **Lock order:** capture (when publishing), then job and attempt, then the session row, for tool calls, claims, settlement, answers and interruption. Each tool call checks its capability and the running attempt again under those locks.
-- **Cancellation:** Processing owns it. The runner aborts a turn when its attempt leaves `running`; a cancelled or superseded attempt is never revived, and the session settles `cancelled` once its child is reaped.
+- **Cancellation:** Processing owns it. The runner aborts a turn when its attempt leaves `running`, or once it can't tell (`session/turn/attempt-watch.ts`); a cancelled or superseded attempt is never revived, and the session settles `cancelled` once its child is reaped.
 - **Unconfirmed reap:** when a turn's process can't be confirmed gone, its slot stays held, and the session runner (`session/session-runner.service.ts`) logs `session_reap_pending` with the attempt ID and the error, whose cause is what left the reap pending. The stored `agent_reap_pending` failure names that cause by code when it has one, such as `agent_frame_capacity` for a VM frame over its limit (see [a VM turn cut short](diagnostics.md#a-vm-turn-cut-short)).
 - **State machine** (`session/session-runner.service.ts`): a guarded claim (`session/turn/turn-claim.service.ts`) moves a session from `queued` to `running` with a slot; settlement revokes the capability, frees the slot and moves it to `queued` (more inbox items), `waiting_input` (an open question) or `finished`, or to a typed failure state. A turn that sent nothing, or whose CLI didn't start in time, goes back to `queued`, and one another worker has already settled is left alone (`settlementPath` in `session/turn/turn-settlement.service.ts`).
   No turn is continued silently: after an abrupt stop, a running session still holds its slot until a check confirms its turn gone and releases it (see [held capacity](#held-capacity-at-startup)).
@@ -78,6 +78,13 @@ The coordinator owns PostgreSQL authority. An attempt-scoped capability permits 
   The [lot claim](../processing/ARCHITECTURE.md#lot-groups-bench-intake-input7) seals a group only while that is above zero.
   A held slot also records its turn and what that turn started outside the worker (migration `0040`): `none` from the claim, then `host` before the native driver starts a provider process, or `vm` with the exact command just before the VM driver sends it (`recordChild` on the driver context).
   Each record is committed before its effect and cleared with the slot.
+
+### The worker's loop
+
+`session/worker-passes.ts` runs the session worker's steps in order, with half a second between passes: queue Examine leads, merge identity work, claim lots, dispatch, relay instructions and wake sessions.
+A step that fails on a database timeout, lost connection or conflict is logged once as `session_worker_step_retrying` and left for the next pass, so the turns keep running. Every step must be safe to repeat after a commit whose answer was lost.
+Any other failure, or brief ones that last (`db/brief-failures.ts`), stops the worker as `session_agent_failed`, unless the failure has a code of its own (`session/worker-stop.ts`). Losing the supervisor lock ends the loop before its next step.
+This covers only failures that reach the loop. A step may handle its own, as its module describes.
 
 ### Held capacity at startup
 

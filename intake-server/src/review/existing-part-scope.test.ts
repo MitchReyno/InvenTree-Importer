@@ -1,8 +1,10 @@
 import { testId } from '@invimport/contracts/testing'
-import { validate } from '@invimport/contracts'
+import { validate, type BoughtAsDto } from '@invimport/contracts'
 import { assert, describe, test } from 'vitest'
 import { existingPartChangeKey } from '#/execution/effects/existing-part-changes.ts'
 import { DRAFTS, draftBindings } from '#test/support/catalogue-plan.ts'
+import { SUPPLIER, supplierBinding } from '#test/support/new-supplier.ts'
+import type { CompanyBinding } from '#/execution/effects/effects-plan.ts'
 import { NOTHING_MADE } from './earlier-rounds.service.ts'
 import type { ChangeFacts, CompanyChoice, LotPartChanges } from './existing-part-choices.ts'
 import {
@@ -30,8 +32,8 @@ const value = (
 })
 const maker = (number = 'MPN-1', company: CompanyChoice['company'] = { pk: '71' }) =>
   ({ role: 'manufacturer', company, name: 'Acme', number }) as const
-const supplier = (number = 'SKU-1', pk = '72') =>
-  ({ role: 'supplier', company: { pk }, name: 'Mouser', number }) as const
+const supplier = (number = 'SKU-1', company: CompanyChoice['company'] = { pk: '72' }) =>
+  ({ role: 'supplier', company, name: 'Mouser', number }) as const
 
 type CompanyFact = Partial<ChangeFacts['companies'][number]>
 
@@ -66,9 +68,14 @@ function lots(...given: Lot[]): LotChanges[] {
   }))
 }
 
-function scope(changes: LotChanges[], fills: LotFill[] = [], priors = {}) {
-  const catalogue = [...draftBindings({ priors }).values()]
-  const planned = existingPartScope(changes, fills, catalogue, nameOf)
+function scope(
+  changes: LotChanges[],
+  fills: LotFill[] = [],
+  priors = {},
+  companies: CompanyBinding[] = [],
+) {
+  const drafts = [...draftBindings({ priors }).values(), ...companies]
+  const planned = existingPartScope(changes, fills, drafts, nameOf)
   for (const item of planned.issues) {
     validate('ManualIssue', item)
   }
@@ -231,6 +238,23 @@ describe('existing-part-scope', () => {
     assert.lengthOf(scope(lotsOfOne).changes, 2)
   })
 
+  test('a new supplier is named by its draft, with the manufacturer part it is of', () => {
+    const drafted = supplier('SKU-1', { draft_id: SUPPLIER.draftId })
+    const both = lots({ companies: [maker(), drafted] })
+    const { changes, issues } = scope(both, [], {}, [supplierBinding()])
+    assert.isEmpty(issues)
+    assert.deepInclude(changes[1], {
+      kind: 'add_supplier_part',
+      supplier: { draftId: SUPPLIER.draftId },
+      manufacturerPart: { operationKey: existingPartChangeKey(changes[0]!) },
+    })
+    // Once made, it is the company another lot chose from InvenTree, and is added once.
+    const prior = { runId: testId('b', 1), intentId: testId('b', 2), pk: '72' }
+    const lotsOfOne = lots({ companies: [drafted] }, { companies: [supplier()] })
+    assert.lengthOf(scope(lotsOfOne, [], {}, [supplierBinding({ prior })]).changes, 1)
+    assert.lengthOf(scope(lotsOfOne, [], {}, [supplierBinding()]).changes, 2)
+  })
+
   test('each thing read otherwise blocks its lot by name', () => {
     const states = [
       'changed',
@@ -272,6 +296,30 @@ describe('existing-part-scope', () => {
         .message,
       'supplier part from Mouser with the SKU “SKU-9”',
     )
+    const made = { ...other, number: 'NO-SKU-1A2B3C4D' }
+    assert.include(
+      scope(lots({ companies: [supplier()], found: [made] })).issues[0]!.message,
+      'with the SKU “NO-SKU-1A2B3C4D (Placeholder)”',
+    )
+    // On an order from that supplier the lot keeps its number, so which one it is must be said.
+    const orderedFrom = { supplier: { pk: '72' }, label: 'Mouser' }
+    const ordered = (company: string, chosen?: BoughtAsDto, found: object = other) => {
+      const companies = [supplier('SKU-1', { pk: company })]
+      const [change] = lots({ companies, found: [{ ...other, ...found, number: 'SKU-9' }] })
+      return scope([{ ...change!, orderedFrom: { ...orderedFrom, chosen } }])
+    }
+    assert.deepEqual(ordered('72').codes, [['order_supplier_part_unclear', lot]])
+    assert.include(ordered('72').issues[0]!.message, '“SKU-1”, and its Part has “SKU-9”')
+    assert.deepEqual(ordered('73').codes, [['company_part_present', lot]])
+    // Once it's said, the number InvenTree can't take is left out, and only then.
+    for (const chosen of [{ pk: '3001' }, { no_number: true as const }]) {
+      assert.deepEqual([ordered('72', chosen).codes, ordered('72', chosen).changes], [[], []])
+      assert.deepEqual(ordered('73', chosen).codes, [['company_part_present', lot]])
+      assert.lengthOf(ordered('72', chosen, { state: 'absent', row: null }).changes, 1)
+    }
+    assert.deepEqual(ordered('72', { number: 'SKU-1' }).codes, [
+      ['order_supplier_part_unclear', lot],
+    ])
     // Only a manufacturer part with a number can be chosen as InvenTree has it.
     const advice = (companies: CompanyChoice[], number: string | null) =>
       scope(lots({ companies, found: [{ ...other, number }] })).issues[0]!.message
@@ -333,7 +381,9 @@ describe('existing-part-scope', () => {
       assert.deepEqual(scope(lots(first, second)).codes, both(code))
     }
     // Two suppliers of one Part are two supplier parts.
-    const two = scope(lots({ companies: [supplier()] }, { companies: [supplier('SKU-2', '74')] }))
+    const two = scope(
+      lots({ companies: [supplier()] }, { companies: [supplier('SKU-2', { pk: '74' })] }),
+    )
     assert.isEmpty(two.issues)
     assert.lengthOf(two.changes, 2)
   })

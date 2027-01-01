@@ -1,7 +1,7 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, test, type TestContext, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
-import { formedBatch } from '#test/support/lot-pipeline.ts'
+import { formedBatch, type Fixture } from '#test/support/lot-pipeline.ts'
 import { openingText } from '#/agents/session/session-runner.service.ts'
 import { transaction } from '#/db/database.ts'
 import { decodeSessionInput } from './session-input.ts'
@@ -12,7 +12,6 @@ import { claimSessionSlot, releaseSessionSlot } from '#/agents/session/slots.ser
 import { cancelProcessing, startProcessing } from './jobs/jobs.service.ts'
 import { replaceSession } from './sessions/session-replacement.service.ts'
 import {
-  type Fixture,
   RESEARCH_A,
   RESEARCH_B,
   IMAGES,

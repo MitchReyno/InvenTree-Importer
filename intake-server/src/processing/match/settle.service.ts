@@ -2,7 +2,7 @@ import { clock } from '#/time/clock.ts'
 import { holdInGroups } from '#/processing/lot-groups.service.ts'
 import { randomUUID } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
-import { canonicalRecord } from '@invimport/contracts/json'
+import { DecodeError, canonicalRecord } from '@invimport/contracts/json'
 import type { CaptureSnapshotDto, MatchIdentityDto, MatchOutcomeDto } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
 import { appendEvent, sha256 } from '#/db/authority.ts'
@@ -254,7 +254,8 @@ export async function recordOutcome(
 
 /**
  * Tells the lot's stage sessions that its Match outcome moved on, when they exist; a stage that
- * hasn't started reads the outcome from its own input, and a first outcome replaces none.
+ * hasn't started reads the outcome from its own input, and a first outcome replaces none. It gives no
+ * mode, so its key is apart from the `match:` items that answer an identity hold.
  */
 export async function tellOutcome(
   client: PoolClient,
@@ -279,7 +280,7 @@ export async function tellOutcome(
     await notifyRevision(
       client,
       lineage.id,
-      `match:${lotId}:${to}`,
+      `outcome:${lotId}:${to}`,
       {
         fields: ['identity'],
         reason: "Match changed the lot's outcome; its stages run in the mode the new outcome sets.",
@@ -312,7 +313,8 @@ export async function settleOutcomeStages(
   keptOutcome = false,
 ) {
   const lot = snapshot.lots.find((candidate) => candidate.id === lotId)
-  if (!lot || lot.retired === true || snapshot.archived) {
+  // TODO(#1650): after a restore, nothing sends what an archived batch's settlement leaves out here.
+  if (!lot || lot.retired || snapshot.archived) {
     return []
   }
   const plan = await reconcileOutcomeStages(
@@ -484,7 +486,7 @@ export async function settleInTransaction(
     ? peek
     : await lockCaptureForInputs(client, config, request.batch_id)
   const snapshot = capture.snapshot
-  const live = snapshot.lots.some((lot) => lot.id === request.lot_id && lot.retired !== true)
+  const live = snapshot.lots.some((lot) => lot.id === request.lot_id && !lot.retired)
   const media =
     live && !snapshot.archived
       ? (await lotsMedia(client, config, snapshot, [request.lot_id])).get(request.lot_id)
@@ -742,7 +744,7 @@ export async function settlePendingSearches(
     // A request that fails to settle waits out a backoff, so it never holds up the rest.
     try {
       if (!sha256(pending.request_bytes).equals(pending.request_digest)) {
-        throw new Error('match_request_corrupt')
+        throw new DecodeError('match_request_corrupt')
       }
       const request = decodeRequest(pending.request_bytes)
       if (await discardIfReplaced(pool, request)) {

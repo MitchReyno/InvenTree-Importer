@@ -1,4 +1,9 @@
-import type { ProcessingFieldDto } from '@invimport/contracts'
+import {
+  valueRef,
+  type ProcessingFieldDto,
+  type RecordValue,
+  type ReliedField,
+} from '@invimport/contracts'
 import { testId } from '@invimport/contracts/testing'
 import type { Route } from '@invimport/test-kit/fake-pool'
 import { BATCH, fakeLotGroup, OWNER } from './fake-lot-group.ts'
@@ -20,6 +25,8 @@ export interface FakeProposal {
   kind?: string
   /** The lot the lead's own proposal is about, which its job doesn't say. */
   about?: string
+  /** The values of its lot it names. */
+  names?: Partial<Record<ReliedField, RecordValue>>
 }
 
 const JOBS = [
@@ -31,15 +38,19 @@ const JOBS = [
 
 /**
  * A batch whose sessions published `proposals`, each resting on observations or on another. The
- * statements that ask what a change leaves stale, and whom to tell, are answered from them.
+ * statements that ask what a change leaves stale, and whom to tell, are answered from them, after
+ * the test's own `routes`.
  */
-export function fakeDependents(proposals: readonly FakeProposal[]) {
+export function fakeDependents(
+  proposals: readonly FakeProposal[],
+  { routes: own = [] }: { routes?: readonly Route[] } = {},
+) {
   const state = {
     /** Whether this deployment has Processing. */
     visible: true,
     /** Sessions that have ended. */
     ended: [] as string[],
-    /** What each session was started from, by its job. */
+    /** The parts of its lot's identity now, by each session's job. */
     pinned: {} as Record<string, readonly string[]>,
     /** The evidence the lead has, or was told was deleted. */
     known: [] as string[],
@@ -63,6 +74,7 @@ export function fakeDependents(proposals: readonly FakeProposal[]) {
       ? fields.filter((field) => field !== 'quantity')
       : fields
   const routes: Route[] = [
+    ...own,
     // `selectProposalsVisible`
     { match: 'has_table_privilege', reply: () => [{ visible: state.visible }] },
     // `selectLineageFacts`
@@ -71,27 +83,44 @@ export function fakeDependents(proposals: readonly FakeProposal[]) {
       reply: () => [OWNER],
     },
     // `selectProposalsCitingProposals`
-    { match: 'unnest($2::uuid[]) AS stale(id)', reply: ([, ids]) => resting(ids) },
-    // `selectProposalsOnFields`: those on the subject's fields, and those directly on them
+    { match: "named.kind='proposal'", reply: ([, ids]) => resting(ids) },
+    // `selectProposalsOnFields`
     {
-      match: 'WITH direct AS',
+      match: '?| (CASE',
       reply: ([, subject, fields], text) => {
         const factsQuantity = !text.includes("- 'quantity'")
-        const direct = current().filter(
-          (proposal) =>
-            (lotOf(proposal.by) ?? proposal.about) === subject &&
-            reliedFields(proposal, factsQuantity).some((field) =>
-              (fields as unknown[]).includes(field),
-            ),
-        )
-        const found = direct.map(({ by, id }) => ({ id, lineage: by }))
-        const known = direct.map(({ id }) => id)
-        return [...found, ...resting(known).filter(({ id }) => !known.includes(id))]
+        return current()
+          .filter(
+            (proposal) =>
+              (lotOf(proposal.by) ?? proposal.about) === subject &&
+              reliedFields(proposal, factsQuantity).some((field) =>
+                (fields as unknown[]).includes(field),
+              ),
+          )
+          .map(({ by, id }) => ({ id, lineage: by }))
       },
+    },
+    // `selectReliedValues`
+    {
+      match: "jsonb_to_recordset(p.relies_on->'values')",
+      reply: ([, lots]) =>
+        current().flatMap(({ by, id, names = {} }) => {
+          const lot = lotOf(by)
+          if (lot === null || !(lots as unknown[]).includes(lot)) {
+            return []
+          }
+          return Object.entries(names).map(([field, value]) => ({
+            id,
+            lineage: by,
+            lot_id: lot,
+            field,
+            ref: valueRef(lot, field as ReliedField, value),
+          }))
+        }),
     },
     // `selectProposalsOnObservations`: no identity where it stands
     {
-      match: 'unnest($2::text[]) AS altered(id)',
+      match: '$2::text[]::uuid[]',
       reply: ([, ids, identityStands]) =>
         resting(ids).filter(({ id }) => {
           const { kind = '' } = proposals.find((proposal) => proposal.id === id)!
@@ -100,8 +129,11 @@ export function fakeDependents(proposals: readonly FakeProposal[]) {
         }),
     },
     // `selectProposalsCitingObservation` and `selectProposalsCitingEvidence`
-    { match: "'evidence_observation_id',$1::text", reply: ([id]) => resting([id]) },
-    { match: 'cited.source->>', reply: ([, , observations]) => resting(observations) },
+    {
+      match: "named.kind='evidence_observation' AND named.source_id=ANY(ARRAY[$1",
+      reply: ([id]) => resting([id]),
+    },
+    { match: '$3::text[]::uuid[]', reply: ([, , observations]) => resting(observations) },
     // `selectEvidenceSourceIds`: every observation is on the one photo
     {
       match: 'AS observations,',
@@ -161,12 +193,14 @@ export function fakeDependents(proposals: readonly FakeProposal[]) {
     },
     // `selectLineagesPinningProposals`
     {
-      match: "'pinned_proposal_ids') ?| $2::text[]",
+      match: 'parts.ids && $2::text[]',
       reply: ([, ids]) =>
         Object.entries(state.pinned)
           .filter(([, pinned]) => pinned.some((id) => (ids as unknown[]).includes(id)))
           .map(([lineage, pinned]) => ({ lineage, pinned: [...pinned] })),
     },
+    // `selectHeldLots`: no group works on these lots
+    { match: 'g.lineage_id AS group_lineage', reply: () => [] },
     // The stale rows, whichever repository function writes them
     {
       match: 'INSERT INTO public.processing_proposal_stale',

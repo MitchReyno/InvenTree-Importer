@@ -28,6 +28,7 @@ import { stockBytes, type StockOperation } from './plan.ts'
 import type { ExecutablePlan } from './media-plan.ts'
 import { ExternalGate, WriterConnection } from './ownership.service.ts'
 import { inventoryBody, responseObject, responsePk, stockMatches } from './response.ts'
+import { Refusal } from '#/errors/refusal.ts'
 
 /**
  * Test hooks between the journal's steps. `response_received` follows a supported effect's send,
@@ -37,7 +38,7 @@ export type Checkpoint =
   'before_authorize' | 'intent_committed' | 'response_received' | 'result_committed'
 export interface ApplyDependencies {
   pool: Pool
-  /** Only the checks and witness the apply loop calls; the read-only verifier refuses them. */
+  /** Only the checks and witness the apply loop calls. */
   writer: Pick<WriterConnection, 'check'>
   gate: Pick<ExternalGate, 'requireClaim' | 'check' | 'witness'>
   claimToken: string
@@ -158,7 +159,7 @@ export async function executeRun(
         kind === 'create_stock' &&
         attempts.some((row) => row.certainty !== 'none' || row.outcome !== 'proven_not_sent')
       ) {
-        throw new Error('create_not_recoverable')
+        throw new Refusal(409, 'create_not_recoverable')
       }
       await insertStockIntent(
         client,

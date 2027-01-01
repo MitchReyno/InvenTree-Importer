@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { PoolClient } from 'pg'
-import { and, asc, desc, eq, isNull, like } from 'drizzle-orm'
+import { and, asc, desc, eq, like } from 'drizzle-orm'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { captureContexts, captureGroupLocations, captureSelections } from './schema.ts'
 
@@ -44,11 +44,11 @@ export function selectLatestStockSelections(client: PoolClient, batchId: string)
   )
 }
 
-/** The latest selection of one field for a subject, or for the batch when `subjectId` is null. */
+/** The latest selection of one field for a subject. */
 export function selectLatestSelection(
   client: PoolClient,
   batchId: string,
-  subjectId: string | null,
+  subjectId: string,
   field: SelectionField,
 ) {
   return executeDatabaseQuery(
@@ -58,9 +58,7 @@ export function selectLatestSelection(
       .where(
         and(
           eq(captureSelections.batchId, batchId),
-          subjectId === null
-            ? isNull(captureSelections.subjectId)
-            : eq(captureSelections.subjectId, subjectId),
+          eq(captureSelections.subjectId, subjectId),
           eq(captureSelections.field, field),
         ),
       )

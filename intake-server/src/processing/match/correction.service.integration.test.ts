@@ -1,55 +1,43 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { randomUUID } from 'node:crypto'
-import { assert, test, type TestContext, describe } from 'vitest'
-import { testCleanup } from '@invimport/test-kit'
-import { inventoryTransport } from '#/inventory/transport.ts'
-import { matchReader } from '#/inventory/match-reads.ts'
+import { assert, test, describe } from 'vitest'
+
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { wakePendingSessions } from '#/agents/session/session-execution.service.ts'
 import { applyPendingIdentityWork } from '#/processing/match/identity-work.service.ts'
 import { transaction } from '#/db/database.ts'
+import { matchGate } from '#/processing/match/gate.service.ts'
 import { requestDriftedSearches } from '#/processing/match/match.service.ts'
 import { proposalCurrentnessFacts } from '#/processing/read.service.ts'
-import { inventoryFake, type MatchFakeRecords } from '#test/fixtures/inventory-fake.ts'
-import { formedBatch, settleMatch, type Fixture } from '#test/support/lot-pipeline.ts'
+import { catalogue } from '#test/support/field-figures.ts'
+import { ledLot, type Led } from '#test/support/lead-facts.ts'
+import { formedBatch, settleClear, settleMatch, type Fixture } from '#test/support/lot-pipeline.ts'
+import { reliedNow, researcher, staleReason } from '#test/support/relied-values.ts'
+import { researchOutput, result, revisions, tools } from '#test/support/stage-outputs.ts'
+import { inputOf, running } from '#test/support/stage-sessions.ts'
+import { publishIdentity } from '#test/support/value-notices.ts'
 import {
-  REEL,
-  snapshot,
-  matchOf,
   revisionOf,
   records,
-  edit,
   pipelineFixture,
   readyToPrepare,
-  prepareLots,
-  preparedLots,
-  approve,
   publishBatchCode,
 } from '#test/support/records-proposed.ts'
+import {
+  snapshotOf,
+  matchOf,
+  edit,
+  approve,
+  prepare,
+  prepared,
+} from '#test/support/batch-routes.ts'
+import { REEL } from '#test/support/known-parts.ts'
+import { fakeReader } from '#test/support/identify-lots.ts'
 
 useSystemClock()
 
 describe('the operator correcting an identity in Records', () => {
   const UNKNOWN = 'Reel TK-0000'
-
-  async function fakeReader(t: TestContext, fixture: Fixture, records: MatchFakeRecords = {}) {
-    const fake = await inventoryFake(fixture.db.pool)
-    testCleanup(t).after(() => fake.close())
-    await fake.seedMatch(records)
-    const binding = { targetId: fixture.config.targetId, contextId: fixture.config.targetContextId }
-    const transport = inventoryTransport({
-      kind: 'protected-read-only',
-      origin: fake.origin,
-      ...binding,
-      protectedOrigins: [fake.origin],
-      credential: 'fake-only',
-    })
-    return matchReader({
-      matchList: (operation, timeoutMs) => transport.matchList(binding, operation, timeoutMs),
-      read: (operation) => transport.read(binding, operation),
-      targetContextId: fixture.config.targetContextId,
-    })
-  }
 
   /** The Capture binding Match recorded for a lot, and whether Capture's now differs from it. */
   async function matchBinding(fixture: Fixture, lotId: string) {
@@ -119,7 +107,7 @@ describe('the operator correcting an identity in Records', () => {
       store: manual.store,
     })
     const { fixture, batchId } = batch
-    const reel = (await snapshot(fixture, batchId)).lots.find((item) => item.origin === 'agent')!
+    const reel = (await snapshotOf(fixture, batchId)).lots.find((item) => item.origin === 'agent')!
     const research = await fixture.db.pool.query<{ attempt_id: string }>(
       "SELECT current_attempt_id AS attempt_id FROM processing_job WHERE subject_id=$1 AND stage='research'",
       [reel.id],
@@ -170,7 +158,7 @@ describe('the operator correcting an identity in Records', () => {
       store: manual.store,
     })
     const { fixture, batchId } = batch
-    const reel = (await snapshot(fixture, batchId)).lots.find((item) => item.origin === 'agent')!
+    const reel = (await snapshotOf(fixture, batchId)).lots.find((item) => item.origin === 'agent')!
     const research = await fixture.db.pool.query<{ attempt_id: string }>(
       "SELECT current_attempt_id AS attempt_id FROM processing_job WHERE subject_id=$1 AND stage='research'",
       [reel.id],
@@ -202,7 +190,7 @@ describe('the operator correcting an identity in Records', () => {
     assert.strictEqual(corrected.state, 'clear')
 
     // Then removes the draft's manufacturer, the correction's last confirmed identifier.
-    const draft = (await snapshot(fixture, batchId)).lots.find(
+    const draft = (await snapshotOf(fixture, batchId)).lots.find(
       (lot) => lot.id === reel.id,
     )!.part_subject_id!
     await edit(fixture, batchId, {
@@ -225,7 +213,7 @@ describe('the operator correcting an identity in Records', () => {
     assert.strictEqual(reverted.target, undefined)
     // Review and approval can't use the corrected outcome: preparation waits for the new search.
     await readyToPrepare(fixture, manual, batchId, reel.id)
-    const blocked = await prepareLots(fixture, batchId, [reel.id])
+    const blocked = await prepare(fixture, batchId, [reel.id])
     assert.strictEqual(blocked.status, 'blocked', JSON.stringify(blocked))
     assert.deepEqual(
       (blocked as { issues: { code: string }[] }).issues.map((issue) => issue.code),
@@ -283,7 +271,7 @@ describe('the operator correcting an identity in Records', () => {
     })
     const { fixture, batchId } = batch
     const reader = manual.matchReader
-    const lots = (await snapshot(fixture, batchId)).lots.filter((item) => item.origin === 'agent')
+    const lots = (await snapshotOf(fixture, batchId)).lots.filter((item) => item.origin === 'agent')
     const reel = lots.find((lot) => lot.label.includes('tk-1n4148'))!
     const other = lots.find((lot) => lot.id !== reel.id)!
 
@@ -330,7 +318,7 @@ describe('the operator correcting an identity in Records', () => {
         tags: [],
       },
     })
-    const shared = (await snapshot(fixture, batchId)).lots.filter((lot) =>
+    const shared = (await snapshotOf(fixture, batchId)).lots.filter((lot) =>
       [reel.id, other.id].includes(lot.id),
     )
     assert.strictEqual(new Set(shared.map((lot) => lot.part_subject_id)).size, 1)
@@ -417,7 +405,7 @@ describe('the operator correcting an identity in Records', () => {
     })
     // The corrected lot is prepared again through the real routes, with the photos it needs.
     await readyToPrepare(fixture, manual, batchId, reel.id)
-    const preview = await preparedLots(fixture, batchId, [reel.id])
+    const preview = await prepared(fixture, batchId, [reel.id])
     assert.deepEqual(
       preview.effects.map((effect) => [effect.lot_id, effect.part_id]),
       [[reel.id, '3104']],
@@ -444,11 +432,89 @@ describe('the operator correcting an identity in Records', () => {
     )
   })
 
+  test('a drafted maker replaced by the company of that name keeps the lot’s note and its own MPN', async (t) => {
+    const batch = await formedBatch(t, { identify: true, note: REEL })
+    const { fixture, batchId } = batch
+    const reader = await fakeReader(t, fixture)
+    const reel = (await snapshotOf(fixture, batchId)).lots.find((item) => item.origin === 'agent')!
+    const researchNow = async () =>
+      (await batch.successors(reel.id)).find((row) => row.stage === 'research')!.attempt_id
+    await runSessionTurn(batch.deps, await researchNow(), new AbortController().signal)
+    await applyPendingIdentityWork(fixture.writer.pool, fixture.config)
+    await settleMatch(fixture, reader)
+    const refs = await observeCompany(fixture, batchId)
+    const maker = randomUUID()
+    await edit(fixture, batchId, {
+      kind: 'catalogue_draft',
+      op: 'create',
+      drafts: [{ draft_id: maker, kind: 'manufacturer', value: { name: 'Diodes Inc.' } }],
+    })
+    const spec = (company: object) => ({
+      name: '1N4148WS-7-F diode',
+      category: refs.category,
+      parameters: [],
+      manufacturer: { company, mpn: '1N4148WS-7-F' },
+      supplier: null,
+      tags: [],
+    })
+    await edit(fixture, batchId, {
+      kind: 'start_part',
+      label: '1N4148WS-7-F diode',
+      lot_ids: [reel.id],
+      spec: spec({ draft_id: maker, kind: 'manufacturer' }),
+    })
+    await settleMatch(fixture, reader)
+    const lotNow = async () =>
+      (await matchOf(fixture, batchId)).lots.find((lot) => lot.lot_id === reel.id)!
+    const mpns = async () =>
+      (await lotNow()).keys.flatMap((key) => (key.kind === 'mpn' ? [key.mpn] : []))
+    const note = async (value: string) => {
+      const attempt = await researchNow()
+      const { manifest } = await inputOf(fixture, attempt)
+      const session = tools(batch)
+      const token = await running(fixture, attempt)
+      // The session takes up the mode Match last gave it before it publishes.
+      const inbox = await result(session.read_inbox(token, { after_seq: '0' }))
+      if (inbox.read_token) {
+        await session.read_inbox(token, { after_seq: '0', read_token: inbox.read_token })
+      }
+      const published = await result(
+        session.propose(token, {
+          proposal: researchOutput(reel.id, manifest, {
+            match_notes: [{ kind: 'alias', text: 'Cross-reference', key: { kind: 'mpn', value } }],
+          }),
+        }),
+      )
+      assert.strictEqual(published.ok, true, JSON.stringify(published))
+      assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [
+        'merged',
+      ])
+      await settleMatch(fixture, reader)
+    }
+    await note('1N4448')
+    const before = await lotNow()
+
+    // The same MPN and maker, now by the company's record: only the keys' form changes.
+    const draft = (await snapshotOf(fixture, batchId)).lots.find((lot) => lot.id === reel.id)!
+    await edit(fixture, batchId, {
+      kind: 'part',
+      id: draft.part_subject_id!,
+      choice: { mode: 'create', spec: spec(refs.company) },
+    })
+    await settleMatch(fixture, reader)
+    assert.strictEqual((await lotNow()).identity_revision, before.identity_revision)
+    assert.sameMembers(await mpns(), ['1N4148WS-7-F', '1N4448'])
+
+    await note('1N914')
+    assert.strictEqual((await lotNow()).identity_revision, before.identity_revision)
+    assert.sameMembers(await mpns(), ['1N4148WS-7-F', '1N4448', '1N914'])
+  })
+
   test('confirming the merged identity’s own MPN records no correction', async (t) => {
     const batch = await formedBatch(t, { identify: true, note: REEL })
     const { fixture, batchId } = batch
     const reader = await fakeReader(t, fixture)
-    const reel = (await snapshot(fixture, batchId)).lots.find((item) => item.origin === 'agent')!
+    const reel = (await snapshotOf(fixture, batchId)).lots.find((item) => item.origin === 'agent')!
     const research = await fixture.db.pool.query<{ attempt_id: string }>(
       "SELECT current_attempt_id AS attempt_id FROM processing_job WHERE subject_id=$1 AND stage='research'",
       [reel.id],
@@ -486,7 +552,7 @@ describe('the operator correcting an identity in Records', () => {
     const batch = await formedBatch(t, { identify: true, note: REEL })
     const { fixture, batchId } = batch
     const reader = await fakeReader(t, fixture)
-    const reel = (await snapshot(fixture, batchId)).lots.find((item) => item.origin === 'agent')!
+    const reel = (await snapshotOf(fixture, batchId)).lots.find((item) => item.origin === 'agent')!
     const research = await fixture.db.pool.query<{ attempt_id: string }>(
       "SELECT current_attempt_id AS attempt_id FROM processing_job WHERE subject_id=$1 AND stage='research'",
       [reel.id],
@@ -551,7 +617,7 @@ describe('the operator correcting an identity in Records', () => {
     })
     const { fixture, batchId } = batch
     const reader = await fakeReader(t, fixture)
-    const lots = (await snapshot(fixture, batchId)).lots.filter((item) => item.origin === 'agent')
+    const lots = (await snapshotOf(fixture, batchId)).lots.filter((item) => item.origin === 'agent')
     const reel = lots.find((lot) => lot.label.includes('tk-1n4148'))!
     const other = lots.find((lot) => lot.id !== reel.id)!
     const researchAttempt = async () => {
@@ -609,7 +675,7 @@ describe('the operator correcting an identity in Records', () => {
         tags: [],
       },
     })
-    const draft = (await snapshot(fixture, batchId)).lots.find(
+    const draft = (await snapshotOf(fixture, batchId)).lots.find(
       (lot) => lot.id === reel.id,
     )!.part_subject_id!
     assert.ok(draft)
@@ -688,12 +754,327 @@ describe('the operator correcting an identity in Records', () => {
         },
       },
     })
-    // Its stages wait for Match, which searches it once Examine identifies it again: choosing
-    // another Part made its identity stale.
+    // Its stages wait for Match, which searches it for that Part by the identifiers the operator
+    // confirmed.
     assert.strictEqual((await matchBinding(fixture, reel.id)).drifted, true)
-    await requestDriftedSearches(fixture.api.pool, fixture.config)
+    const corrected = (await matchOf(fixture, batchId)).lots.find((lot) => lot.lot_id === reel.id)!
+    const { searched } = await requestDriftedSearches(fixture.api.pool, fixture.config)
+    // Both lots on that Part follow it.
+    assert.sameMembers(searched, [reel.id, other.id])
     const rebound = (await matchOf(fixture, batchId)).lots.find((lot) => lot.lot_id === reel.id)!
     assert.strictEqual(rebound.state, 'searching')
-    assert.deepEqual([...rebound.waits].sort(), ['images', 'research'])
+    assert.deepEqual(rebound.identity, corrected.identity)
+    assert.deepEqual(rebound.keys, corrected.keys)
+    for (const stage of ['research', 'images'] as const) {
+      assert.deepEqual(
+        await transaction(fixture.db.pool, (client) => matchGate(client, reel.id, stage)),
+        { allowed: false, reason: 'searching' },
+      )
+    }
+  })
+
+  test('a correction stands once its lot is on an existing Part, when checked again and when Examine republishes', async (t) => {
+    const batch = await formedBatch(t)
+    const { fixture, batchId } = batch
+    const led = await ledLot(batch)
+    const lotId = led.lot.id
+    const refs = await catalogue(batch)
+    const reader = await fakeReader(t, fixture, {
+      parts: [{ pk: 3104, name: 'LTST-C191KGKT' }],
+      manufacturerParts: [
+        {
+          pk: 5104,
+          part: 3104,
+          manufacturer: Number(refs.company.pk),
+          manufacturer_name: 'Lite-On',
+          mpn: 'LTST-C191KGKT',
+        },
+      ],
+    })
+    let readings = 0
+    const examined = () => {
+      readings += 1
+      return publishIdentity(
+        batch,
+        led,
+        { mpn: 'LTST-C191KRKT', manufacturer: 'Lite-On' },
+        { summary: `Reading ${readings}.` },
+      )
+    }
+    const mpns = (lot: ReturnType<typeof revisionOf>) =>
+      lot.keys.flatMap((key) => (key.kind === 'mpn' ? [key.mpn] : []))
+    const openQuestions = async () =>
+      (await matchOf(fixture, batchId)).questions.filter(
+        (item) => item.lot_id === lotId && item.state === 'open',
+      )
+
+    // Examine reads one MPN, and the operator's draft corrects it to one InvenTree has.
+    await examined()
+    await settleMatch(fixture, reader)
+    assert.deepEqual(mpns(revisionOf(await matchOf(fixture, batchId), lotId)), ['LTST-C191KRKT'])
+    await edit(fixture, batchId, {
+      kind: 'start_part',
+      label: 'Green LED',
+      lot_ids: [lotId],
+      spec: {
+        name: 'Green LED',
+        category: refs.category,
+        parameters: [],
+        manufacturer: { company: refs.company, mpn: 'LTST-C191KGKT' },
+        supplier: null,
+        tags: [],
+      },
+    })
+    await settleMatch(fixture, reader)
+    const [question] = await openQuestions()
+    const answered = await fixture.http(
+      `/batches/${batchId}/match/questions/${question.id}/answers`,
+      {
+        expected_question_revision: question.revision,
+        steps: [{ step_id: 'decision', value: { kind: 'choice', option_id: 'add_stock_1' } }],
+      },
+    )
+    assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
+    const decided = revisionOf(await matchOf(fixture, batchId), lotId)
+    assert.strictEqual(decided.state, 'decided')
+    assert.strictEqual((await matchBinding(fixture, lotId)).part_pk, '3104')
+
+    /** The lot is still the operator's correction, on the decision they made. */
+    const stands = async () => {
+      const now = revisionOf(await matchOf(fixture, batchId), lotId)
+      assert.deepEqual(now.identity, decided.identity)
+      assert.strictEqual(now.identity_revision, decided.identity_revision)
+      assert.deepEqual(now.keys, decided.keys)
+      assert.deepEqual(now.outcome, decided.outcome)
+      assert.strictEqual(now.state, 'decided')
+      assert.deepEqual(await openQuestions(), [])
+      return BigInt(now.generation)
+    }
+    const checkAgain = async () => {
+      const check = await fixture.http(`/batches/${batchId}/match/checks`, { lot_ids: [lotId] })
+      assert.strictEqual(check.status, 202, JSON.stringify(check.value))
+    }
+    // Each follows the other and itself, settled in between, then both land before one search.
+    const orders = [[checkAgain], [examined], [examined], [checkAgain], [checkAgain]]
+    let searched = BigInt(decided.generation)
+    for (const events of [...orders, [examined, checkAgain], [checkAgain, examined]]) {
+      for (const event of events) {
+        await event()
+      }
+      await settleMatch(fixture, reader)
+      const generation = await stands()
+      assert.isTrue(generation > searched)
+      searched = generation
+    }
+  })
+
+  test('Examine republishing over a correction that stands leaves the work that rests on the correction alone', async (t) => {
+    const batch = await formedBatch(t)
+    const { fixture, batchId } = batch
+    const led = await ledLot(batch)
+    const lotId = led.lot.id
+    const refs = await catalogue(batch)
+    const examined = (mpn: string) => publishIdentity(batch, led, { mpn, manufacturer: 'Lite-On' })
+    const jobs = async () =>
+      (await batch.successors(lotId)).map(({ stage, attempt_id, attempt_state }) => ({
+        stage,
+        attempt_id,
+        attempt_state,
+      }))
+
+    // While the lot is Examine's, another identity stales what was published on the one before.
+    const examine = await examined('LTST-C191KRKT')
+    await settleClear(fixture)
+    const first = await researcher(batch, undefined, [examine])
+    const onExamine = await first.publish(undefined, ['identity'])
+    await examined('LTST-C190KRKT')
+    assert.strictEqual(await staleReason(batch, onExamine), 'source_superseded')
+
+    // The operator says what the lot is, and Research starts from that, as the lot is on
+    // another Part.
+    await edit(fixture, batchId, {
+      kind: 'start_part',
+      label: 'Green LED',
+      lot_ids: [lotId],
+      spec: {
+        name: 'Green LED',
+        category: refs.category,
+        parameters: [],
+        manufacturer: { company: refs.company, mpn: 'LTST-C191KGKT' },
+        supplier: null,
+        tags: [],
+      },
+    })
+    await settleClear(fixture)
+    const corrected = revisionOf(await matchOf(fixture, batchId), lotId)
+    assert.strictEqual(corrected.identity.kind, 'operator')
+    const research = await researcher(batch)
+    assert.deepEqual(research.manifest.pinned_proposal_ids, [])
+    const packaging = await reliedNow(batch, lotId, 'packaging')
+    const output = await research.publish([packaging], ['identity'])
+    const working = await jobs()
+    const told = (await revisions(fixture, research.jobId)).length
+
+    // Examine reads something else, which changes nothing the output rests on.
+    await examined('LM358')
+
+    const unchanged = async () => {
+      const now = revisionOf(await matchOf(fixture, batchId), lotId)
+      assert.deepEqual(now.identity, corrected.identity)
+      assert.strictEqual(now.identity_revision, corrected.identity_revision)
+      assert.deepEqual(now.outcome, corrected.outcome)
+      assert.isNull(await staleReason(batch, output))
+      assert.deepEqual(await jobs(), working)
+      return now.state
+    }
+    assert.strictEqual(await unchanged(), 'searching')
+    assert.lengthOf(await revisions(fixture, research.jobId), told)
+    await settleClear(fixture)
+    assert.strictEqual(await unchanged(), 'clear')
+  })
+
+  test('Examine republishing over a correction of a shared Part still stales work published on its own identity, whose session goes on', async (t) => {
+    const batch = await formedBatch(t)
+    const { fixture, batchId } = batch
+    const refs = await catalogue(batch)
+    const maker = 'Lite-On'
+    const led = await ledLot(batch)
+    const other = await ledLot(batch, '16 mhz crystal')
+    const identity = await publishIdentity(batch, led, {
+      mpn: 'LTST-C191KRKT',
+      manufacturer: maker,
+    })
+    await publishIdentity(batch, other, { mpn: 'LTST-C191KGKT', manufacturer: maker })
+    await settleClear(fixture)
+    const research = await researcher(batch, undefined, [identity])
+    const output = await research.publish(undefined, ['identity'])
+
+    // The Part has the first lot's own MPN, so nothing of its goes stale, but the other lot's
+    // differs, which corrects both.
+    await edit(fixture, batchId, {
+      kind: 'start_part',
+      label: 'Red LED',
+      lot_ids: [led.lot.id, other.lot.id],
+      spec: {
+        name: 'Red LED',
+        category: refs.category,
+        parameters: [],
+        manufacturer: { company: refs.company, mpn: 'LTST-C191KRKT' },
+        supplier: null,
+        tags: [],
+      },
+    })
+    assert.strictEqual(
+      revisionOf(await matchOf(fixture, batchId), led.lot.id).identity.kind,
+      'operator',
+    )
+    assert.isNull(await staleReason(batch, output))
+
+    await publishIdentity(batch, led, { mpn: 'LTST-C190KRKT', manufacturer: maker })
+
+    assert.strictEqual(await staleReason(batch, output), 'source_superseded')
+    const attempts = await fixture.db.pool.query<{ state: string }>(
+      'SELECT state FROM processing_attempt WHERE id=$1',
+      [research.attemptId],
+    )
+    assert.notStrictEqual(attempts.rows[0].state, 'superseded')
+  })
+
+  test('keys Examine gave before a lot lost its evidence are no correction once it has some again', async (t) => {
+    const batch = await formedBatch(t)
+    const { fixture, batchId } = batch
+    const first = await ledLot(batch)
+    const refs = await catalogue(batch)
+    const reader = await fakeReader(t, fixture)
+    const observation = first.reading.evidence_observation_id
+    const part = randomUUID()
+    await fixture.db.pool.query(
+      `INSERT INTO capture_observation(id,batch_id,target_id,target_context_id,model,pk,label,observed_at)
+     VALUES ($1,$2,$3,$4,'part','3104','Red LED',now())`,
+      [part, batchId, fixture.config.targetId, fixture.config.targetContextId],
+    )
+    await edit(fixture, batchId, {
+      kind: 'add_lot',
+      label: 'Red LEDs',
+      note: '',
+      part_subject_id: null,
+    })
+    const added = (await snapshotOf(fixture, batchId)).lots.find((lot) => lot.label === 'Red LEDs')!
+    /** Moves the observation to a lot, and gives what an identity of the operator's lot rests on. */
+    const moveTo = async (lotId: string) => {
+      await edit(fixture, batchId, {
+        kind: 'observation_move',
+        observation_id: observation,
+        lot_id: lotId,
+      })
+      const after = await snapshotOf(fixture, batchId)
+      const lot = after.lots.find((item) => item.id === added.id)!
+      const moved = after.evidence_observations.find((item) => item.id === observation)!
+      return {
+        ...first,
+        lot,
+        sources: [
+          first.note,
+          { kind: 'observation_set', lot_id: lot.id, version: lot.observation_set_version! },
+          { ...first.reading, revision: moved.revision },
+        ],
+      } as Led
+    }
+    const settled = async () => {
+      await requestDriftedSearches(fixture.api.pool, fixture.config)
+      await settleMatch(fixture, reader)
+      return revisionOf(await matchOf(fixture, batchId), added.id)
+    }
+
+    await publishIdentity(batch, await moveTo(added.id), {
+      mpn: 'LTST-C191KRKT',
+      manufacturer: 'Lite-On',
+    })
+    await edit(fixture, batchId, {
+      kind: 'start_part',
+      label: 'Red LED',
+      lot_ids: [added.id],
+      spec: {
+        name: 'Red LED',
+        category: refs.category,
+        parameters: [],
+        manufacturer: null,
+        supplier: null,
+        tags: [],
+      },
+    })
+    const subject = (await snapshotOf(fixture, batchId)).lots.find(
+      (lot) => lot.id === added.id,
+    )!.part_subject_id
+    await edit(fixture, batchId, {
+      kind: 'part',
+      id: subject,
+      choice: {
+        mode: 'set',
+        value: {
+          observation_id: part,
+          target_context_id: fixture.config.targetContextId,
+          model: 'part',
+          pk: '3104',
+        },
+      },
+    })
+    assert.strictEqual((await settled()).identity.kind, 'examine')
+
+    // Its last observation leaves: Match searches it as the operator's, with Examine's keys.
+    await moveTo(first.lot.id)
+    const alone = await settled()
+    assert.strictEqual(alone.identity.kind, 'operator')
+    assert.include(JSON.stringify(alone.keys), 'LTST-C191KRKT')
+
+    // It comes back, and Examine now reads another MPN.
+    await publishIdentity(batch, await moveTo(added.id), {
+      mpn: 'LTST-C191KGKT',
+      manufacturer: 'Lite-On',
+    })
+    const again = await settled()
+    assert.strictEqual(again.identity.kind, 'examine')
+    assert.include(JSON.stringify(again.keys), 'LTST-C191KGKT')
+    assert.notInclude(JSON.stringify(again.keys), 'LTST-C191KRKT')
   })
 })

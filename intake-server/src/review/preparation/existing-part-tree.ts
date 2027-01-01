@@ -1,9 +1,10 @@
-import type { PreparationNodeDto } from '@invimport/contracts'
+import { shownSku, type PreparationNodeDto } from '@invimport/contracts'
 import { INVENTREE_UPLOAD_LIMIT } from '@invimport/contracts/media'
 import type { MediaPlanEvidence } from '#/execution/media-plan.ts'
 import type { CatalogueRef } from '#/execution/effects/catalogue-plan.ts'
 import {
   existingPartChangeKey,
+  supplierRef,
   type ExistingPartChange,
 } from '#/execution/effects/existing-part-changes.ts'
 import {
@@ -117,7 +118,10 @@ export function existingPartNodes(
     const [kind, label] =
       change.kind === 'add_manufacturer_part'
         ? (['manufacturer_part', `${change.mpn} · ${names.company(change.company)}`] as const)
-        : (['supplier_part', `${change.sku} · ${names.company({ pk: change.supplier })}`] as const)
+        : ([
+            'supplier_part',
+            `${shownSku(change.sku)} · ${names.company(supplierRef(change))}`,
+          ] as const)
     return { part, node: { ...owned, kind, label, state: 'new' } }
   })
 }

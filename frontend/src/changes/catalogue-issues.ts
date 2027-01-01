@@ -26,6 +26,8 @@ const PART_ISSUES: ReadonlySet<string> = new Set([
   'parameter_fill_no_longer_missing',
   'made_change_undone',
   'part_locked',
+  'part_parameter_repeated',
+  'part_text_unsupported',
   'parameter_template_deleted',
   'parameter_value_refused',
   'parameter_choice_required',
@@ -36,10 +38,20 @@ const PART_ISSUES: ReadonlySet<string> = new Set([
   'existing_part_change_unavailable',
 ])
 
-/** Codes a draft's issue has too; with a lot and no draft, they are about its existing Part. */
+/** Issues with what a lot was bought as, which its stock item says. */
+const LOT_ISSUES: ReadonlySet<string> = new Set([
+  'order_supplier_part_unclear',
+  'order_sku_required',
+])
+
+/** Codes a draft's issue has too; with a lot and no draft, they are about its Part, or a supplier it names. */
 const SHARED_ISSUES: ReadonlySet<string> = new Set([
+  'catalogue_record_exists',
   'inventory_read_unavailable',
   'target_choice_changed',
+  'prior_record_spec_changed',
+  'prior_record_unconfirmed',
+  'claim_name_changed',
 ])
 
 /**
@@ -55,6 +67,7 @@ export function draftIssueLinks(
     PART_ISSUES.has(code) || (SHARED_ISSUES.has(code) && !catalogue)
       ? batch.lots.find((lot) => lot.id === lotId)?.part_subject_id
       : null
+  const stockItemOf = LOT_ISSUES.has(code) ? lotId : null
   return [
     ...(draft ? [{ label: 'Open draft', href: draft }] : []),
     ...(partId
@@ -66,6 +79,19 @@ export function draftIssueLinks(
               view: 'records',
               recordType: 'part',
               recordId: partId,
+            }),
+          },
+        ]
+      : []),
+    ...(stockItemOf
+      ? [
+          {
+            label: 'Open stock item',
+            href: batchHref(batch.id, {
+              tab: 'review',
+              view: 'records',
+              recordType: 'stock_item',
+              recordId: stockItemOf,
             }),
           },
         ]

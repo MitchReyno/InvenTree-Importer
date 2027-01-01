@@ -43,7 +43,7 @@ test('a refused group location stays dirty and offers retry or discard', async (
     group_id: 'g',
     location: { mode: 'unset' },
   })
-  expect(await screen.findByText(/was not confirmed/)).toBeVisible()
+  expect(await screen.findByText(/isn’t confirmed as saved/)).toBeVisible()
   expect(onDirtyChange).toHaveBeenLastCalledWith(true)
   expect(screen.getByRole('button', { name: 'Discard group location change' })).toBeVisible()
 })

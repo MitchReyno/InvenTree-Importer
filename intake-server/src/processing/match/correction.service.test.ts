@@ -1,7 +1,13 @@
 import type { PoolClient } from 'pg'
 import type { CaptureSnapshotDto, MatchIdentityDto, MatchKeyDto } from '@invimport/contracts'
 import { canonicalRecord } from '@invimport/contracts/json'
-import { examineIdentity, testId } from '@invimport/contracts/testing'
+import {
+  examineIdentity,
+  testId,
+  EMPTY_CAPTURE,
+  AGENT_LOT,
+  OPERATOR_LOT,
+} from '@invimport/contracts/testing'
 import { fakePool } from '@invimport/test-kit/fake-pool'
 import { assert, describe, test } from 'vitest'
 import { LOT, matchRow, PROPOSAL } from '#test/support/match-results.ts'
@@ -17,20 +23,34 @@ const MAKER = { observation_id: 'maker', pk: '7' }
 const SHOP = { observation_id: 'shop', pk: '8' }
 const examine: MatchIdentityDto = { kind: 'examine', proposal_id: PROPOSAL }
 const operator: MatchIdentityDto = { kind: 'operator', revision: '3' }
+const [STALE, CURRENT] = [testId('7', 1), testId('7', 2)]
+const sources = [examineIdentity().sources[0]!]
+/** What Research's amendments say: nothing that adds a key. */
+const AMENDMENT = {
+  schema_version: 'research-identity/1',
+  subject_id: LOT,
+  summary: 'The same part.',
+  sources,
+  relies_on: { fields: ['identity'], sources },
+  resolution: 'resolved',
+}
 
-/** A lot Examine made, on a draft Part with these identifiers. */
-function captured(
-  spec: object,
-  { mode = 'create', lot = {} }: { mode?: string; lot?: object } = {},
-) {
+/** A lot Examine made, on a draft Part with these identifiers or, given none, an existing Part. */
+function captured(spec: object | null, { lot = {} }: { lot?: object } = {}) {
+  const choice = spec
+    ? { mode: 'create', spec: { name: 'Op-amp', ...spec } }
+    : { mode: 'set', value: { observation_id: 'existing', pk: '144' } }
   const snapshot = {
-    lots: [{ id: LOT, origin: 'agent', part_subject_id: 'part', ...lot }],
-    parts: [{ id: 'part', choice: { mode, spec: { name: 'Op-amp', ...spec } } }],
+    ...EMPTY_CAPTURE,
+    lots: [{ ...AGENT_LOT, id: LOT, part_subject_id: 'part', ...lot }],
+    parts: [{ id: 'part', choice }],
     observations: [
       { id: 'maker', label: 'Texas Instruments' },
       { id: 'shop', label: 'Mouser' },
+      { id: 'existing', label: 'LM358' },
     ],
     catalogue_drafts: [{ draft_id: 'draft', kind: 'manufacturer', value: { name: 'New Maker' } }],
+    reference_drafts: [{ draft_id: 'seller', kind: 'company', value: { name: 'New Shop' } }],
   } as unknown as CaptureSnapshotDto
   return [snapshot, snapshot.lots[0]!] as const
 }
@@ -65,6 +85,13 @@ function client(row: ReturnType<typeof matchRow> | undefined, keys: MatchKeyDto[
     reason: row && decodeIdentity(row).kind === 'operator' ? 'operator' : 'examine',
   }
   return fakePool([
+    // `notCurrent` and `selectReliesOnMovedOutcome`, for the amendments
+    {
+      match: 'WITH RECURSIVE scoped',
+      reply: ([, ids]) =>
+        (ids as string[]).filter((id) => id === STALE).map((id) => ({ root: id, id })),
+    },
+    { match: 'AS moved', reply: () => [{ moved: false }] },
     {
       match: /^select .* from "processing_match" where/,
       reply: () => (row ? [Object.values(row)] : []),
@@ -72,7 +99,11 @@ function client(row: ReturnType<typeof matchRow> | undefined, keys: MatchKeyDto[
     {
       match: 'processing_proposal',
       reply: ([id]) =>
-        id === PROPOSAL ? [{ value_bytes: Buffer.from(canonicalRecord(proposal)) }] : [],
+        id === PROPOSAL
+          ? [{ value_bytes: Buffer.from(canonicalRecord(proposal)) }]
+          : [STALE, CURRENT].includes(String(id))
+            ? [{ value_bytes: Buffer.from(canonicalRecord(AMENDMENT)) }]
+            : [],
     },
     {
       match: 'SELECT request_bytes',
@@ -93,18 +124,45 @@ describe('correction.service', () => {
     // A new manufacturer has a name to search by and no PK yet.
     assert.isString((fromDraft as { manufacturer?: string }).manufacturer)
     assert.notProperty(fromDraft, 'manufacturer_pk')
+    const supplied = { supplier: { sku: 'S1', company: { draft_id: 'seller' } } }
+    assert.deepEqual(confirmedIdentifiers(...captured(supplied)), [
+      { kind: 'sku', sku: 'S1', supplier: 'New Shop' },
+    ])
     assert.deepEqual(confirmedIdentifiers(...captured({})), [])
   })
 
-  test('a correction stands while the operator still confirms something', () => {
+  test('a correction stands while the operator still confirms something', async () => {
+    const row = matchRow(operator)
+    const stands = (at: ReturnType<typeof captured>, known: typeof row | undefined = row) =>
+      correctionStands(client(known, [key]), ...at, known)
+
+    assert.isTrue(await stands(captured(ti)))
+    assert.isFalse(await stands(captured({})))
+    assert.isFalse(await stands(captured(ti), matchRow(examine)))
+    assert.isFalse(await correctionStands(client(undefined, []), ...captured(ti), undefined))
+    // The operator's own lot has no identity of Examine's to correct.
+    assert.isFalse(await stands(captured(ti, { lot: OPERATOR_LOT })))
+  })
+
+  test('on an existing Part a correction stands on what it was searched with', async () => {
+    const at = captured(null)
     const row = matchRow(operator)
 
-    assert.isTrue(correctionStands(...captured(ti), row))
-    assert.isFalse(correctionStands(...captured({}), row))
-    assert.isFalse(correctionStands(...captured(ti), matchRow(examine)))
-    assert.isFalse(correctionStands(...captured(ti), undefined))
-    // The operator's own lot has no identity of Examine's to correct.
-    assert.isFalse(correctionStands(...captured(ti, { lot: { origin: undefined } }), row))
+    assert.isTrue(await correctionStands(client(row, [key]), ...at, row))
+    assert.deepEqual(await correctedIdentity(client(row, [key]), ...at, row), {
+      identity: operator,
+      changed: false,
+      unrevised: true,
+      keys: [key],
+      coreKeys: [key],
+    })
+    // A lapsed correction was searched with nothing, and Examine's identity corrects nothing.
+    assert.isFalse(await correctionStands(client(row, []), ...at, row))
+    // Last searched without evidence, so its keys corrected nothing Examine said.
+    const unseen = { ...row, binding: { ...row.binding, operator: true } }
+    assert.isFalse(await correctionStands(client(unseen, [key]), ...at, unseen))
+    const examined = matchRow(examine)
+    assert.isFalse(await correctionStands(client(examined, [key]), ...at, examined))
   })
 
   test("a draft that says what Examine's identity says corrects nothing", async () => {
@@ -120,7 +178,7 @@ describe('correction.service', () => {
     // The identity names no SKU, so confirming one says something new.
     assert.isFalse(await confirms({ supplier: { sku: 'S1', company: SHOP } }))
     assert.isFalse(await confirms(ti, [key], matchRow(operator)))
-    const [snapshot, lot] = captured(ti, { mode: 'set' })
+    const [snapshot, lot] = captured(null)
     assert.isFalse(await confirmsMergedIdentity(client(matchRow(examine), [key]), snapshot, lot))
     assert.isFalse(await confirmsMergedIdentity(client(undefined, []), ...captured(ti)))
   })
@@ -134,12 +192,23 @@ describe('correction.service', () => {
     assert.deepEqual(await corrected(examine, [key]), {
       identity: { kind: 'operator', revision: '1' },
       changed: true,
+      unrevised: false,
       keys: [key],
       coreKeys: [key],
     })
     const standing = await corrected(operator, [key])
     assert.deepEqual([standing.identity, standing.changed], [operator, false])
+    assert.isTrue(standing.unrevised)
+    // A stale amendment leaves it, at the same revision; a current one stays.
+    const amended = await corrected({ ...operator, amendments: [STALE, CURRENT] }, [key])
+    assert.deepEqual(
+      [amended.identity, amended.changed, amended.unrevised],
+      [{ ...operator, amendments: [CURRENT] }, true, true],
+    )
     const moved = await corrected(operator, [{ ...key, mpn: 'LM324' }])
-    assert.deepEqual([moved.identity, moved.changed], [{ kind: 'operator', revision: '4' }, true])
+    assert.deepEqual(
+      [moved.identity, moved.changed, moved.unrevised],
+      [{ kind: 'operator', revision: '4' }, true, false],
+    )
   })
 })

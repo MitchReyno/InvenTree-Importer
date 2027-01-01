@@ -19,6 +19,7 @@ import {
   decodeIdentity,
   decodeRequest,
   lockMatch,
+  operatorKeysOf,
   readMatch,
   requestSearch,
   requestKeysDigest,
@@ -26,12 +27,13 @@ import {
   type MatchRow,
 } from './state.service.ts'
 import { selectRequestBytes } from './searches.repository.ts'
+import { withoutStaleAmendments } from './stale-amendments.service.ts'
 
 type Lot = CaptureSnapshotDto['lots'][number]
 
 /**
- * The identifiers the operator confirmed on an Examine lot's draft Part: an MPN with the company
- * they chose or the manufacturer they drafted, and a SKU with its supplier. A draft's bare name
+ * The identifiers the operator confirmed on an Examine lot's draft Part: an MPN with the
+ * manufacturer they chose or drafted, and a SKU with its supplier, likewise. A draft's bare name
  * confirms nothing.
  */
 export function confirmedIdentifiers(snapshot: CaptureSnapshotDto, lot: Lot): MatchKeyDto[] {
@@ -39,7 +41,7 @@ export function confirmedIdentifiers(snapshot: CaptureSnapshotDto, lot: Lot): Ma
     (key) =>
       (key.kind === 'mpn' &&
         (key.manufacturer_pk !== undefined || key.manufacturer !== undefined)) ||
-      (key.kind === 'sku' && key.supplier_pk !== undefined),
+      (key.kind === 'sku' && (key.supplier_pk !== undefined || key.supplier !== undefined)),
   )
 }
 
@@ -125,21 +127,41 @@ export async function confirmsMergedIdentity(
   return agrees(confirmed, merged) && confirmedSearched(confirmed, await requestedKeys(client, row))
 }
 
+/**
+ * The identifiers an Examine lot's correction rests on: those its draft confirms or, on an existing
+ * Part, which has no draft, those the correction was searched with. A lot last searched without
+ * evidence corrected nothing: its keys may be ones Examine gave before the evidence left it.
+ */
+async function correctionKeys(
+  client: PoolClient,
+  snapshot: CaptureSnapshotDto,
+  lot: Lot,
+  row: MatchRow,
+) {
+  const part = snapshot.parts.find((item) => item.id === lot.part_subject_id)
+  if (part?.choice.mode !== 'set') {
+    return confirmedIdentifiers(snapshot, lot)
+  }
+  return row.binding.operator ? [] : operatorKeysOf(client, row.lotId, decodeIdentity(row))
+}
+
 /** Whether an Examine lot's identity is an operator correction that still stands. */
-export function correctionStands(
+export async function correctionStands(
+  client: PoolClient,
   snapshot: CaptureSnapshotDto,
   lot: Lot,
   row: MatchRow | undefined,
-): boolean {
-  if (!row || operatorLot(lot)) {
+): Promise<boolean> {
+  if (!row || operatorLot(lot) || decodeIdentity(row).kind !== 'operator') {
     return false
   }
-  return decodeIdentity(row).kind === 'operator' && confirmedIdentifiers(snapshot, lot).length > 0
+  return (await correctionKeys(client, snapshot, lot, row)).length > 0
 }
 
 /**
  * The identity a search request carries for an Examine lot whose correction stands: the
- * operator's, its revision advancing only when the confirmed identifiers change.
+ * operator's, its revision advancing only when the confirmed identifiers change, without Research's
+ * stale amendments.
  */
 export async function correctedIdentity(
   client: PoolClient,
@@ -147,21 +169,23 @@ export async function correctedIdentity(
   lot: Lot,
   row: MatchRow,
 ) {
-  const confirmed = confirmedIdentifiers(snapshot, lot)
+  const confirmed = await correctionKeys(client, snapshot, lot, row)
   const known = decodeIdentity(row)
   const before = known.kind === 'operator' ? await keysOfIdentity(client, known, confirmed) : []
   const previous = await requestedKeys(client, row)
   const same = JSON.stringify(sortedKeys(before)) === JSON.stringify(sortedKeys(previous))
-  const identity: MatchIdentityDto =
-    known.kind === 'operator' && same
-      ? known
-      : {
-          kind: 'operator',
-          revision: known.kind === 'operator' ? (BigInt(known.revision) + 1n).toString() : '1',
-        }
+  /** What the operator said is as it was, whatever became of the amendments to it. */
+  const unrevised = known.kind === 'operator' && same
+  const identity: MatchIdentityDto = unrevised
+    ? await withoutStaleAmendments(client, known)
+    : {
+        kind: 'operator',
+        revision: known.kind === 'operator' ? (BigInt(known.revision) + 1n).toString() : '1',
+      }
   return {
     identity,
     changed: identity !== known,
+    unrevised,
     ...(await searchKeysOf(client, identity, confirmed)),
   }
 }
@@ -187,7 +211,7 @@ async function requestedKeys(client: PoolClient, row: MatchRow): Promise<MatchKe
  */
 export async function recordIdentityCorrections(client: PoolClient, after: CaptureSnapshotDto) {
   const corrected: string[] = []
-  const examineLots = after.lots.filter((item) => item.retired !== true && !operatorLot(item))
+  const examineLots = after.lots.filter((item) => !item.retired && !operatorLot(item))
   const subjects = [
     ...new Set(examineLots.flatMap((lot) => (lot.part_subject_id ? [lot.part_subject_id] : []))),
   ]
@@ -281,7 +305,7 @@ function stillConfirms(confirmed: readonly MatchKeyDto[], searched: readonly Mat
  */
 export async function followCorrections(client: PoolClient, after: CaptureSnapshotDto) {
   const examineLots = after.lots
-    .filter((lot) => lot.retired !== true && !operatorLot(lot))
+    .filter((lot) => !lot.retired && !operatorLot(lot))
     .sort((a, b) => a.id.localeCompare(b.id))
   for (const lot of examineLots) {
     const row = await lockMatch(client, lot.id)
@@ -296,7 +320,7 @@ export async function followCorrections(client: PoolClient, after: CaptureSnapsh
       continue
     }
     const confirmed = confirmedIdentifiers(after, lot)
-    if (correctionStands(after, lot, row)) {
+    if (await correctionStands(client, after, lot, row)) {
       if (stillConfirms(confirmed, await requestedKeys(client, row))) {
         continue
       }

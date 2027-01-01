@@ -1,6 +1,9 @@
 import { assert, describe, test } from 'vitest'
+import { ORDER_DRAFT, orderLot, orderOf, orderPlan } from '#test/support/order-plan.ts'
+import { orderStepKey } from '#/execution/effects/purchase-order-plan.ts'
 import { cataloguePlan } from '#test/support/catalogue-plan.ts'
 import { everyEffectPlan } from '#test/support/effects-run-plan.ts'
+import { suppliedPlan } from '#test/support/new-supplier.ts'
 import { changesPlan, everyChange } from '#test/support/existing-part-changes.ts'
 import { existingPartChangeKey } from './existing-part-changes.ts'
 import type { EffectsPlan } from './effects-plan.ts'
@@ -54,6 +57,13 @@ describe('needing-lines', () => {
     }
   })
 
+  test('a new supplier goes with the lines whose Part names it, or every line of its batch', () => {
+    const { plan, keys } = suppliedPlan()
+    assert.deepEqual(lines(plan, keys.createCompany), [keys.stock])
+    const batch = suppliedPlan({}).plan
+    assert.deepEqual(lines(batch, keys.createCompany), [keys.stock, keys.otherStock])
+  })
+
   test('a manufacturer part’s datasheets go with the lines of the Part it is on', () => {
     for (const on of ['new', 'added', 'held'] as const) {
       const { plan } = datasheetPlan(on)
@@ -61,5 +71,14 @@ describe('needing-lines', () => {
         assert.deepEqual(lines(plan, key), [plan.operations[0]!.operationKey], on)
       }
     }
+  })
+
+  test('an order goes with every lot on it, and a line with its own', () => {
+    const { plan } = orderPlan(orderOf({ lots: [orderLot(2)], finishes: true }))
+    const lot = orderLot(2).stockOperationKey
+    for (const kind of ['create_order', 'issue_order', 'complete_order'] as const) {
+      assert.deepEqual(lines(plan, orderStepKey(ORDER_DRAFT, kind)), [lot], kind)
+    }
+    assert.deepEqual(lines(plan, orderStepKey(lot, 'create_order_line')), [lot])
   })
 })

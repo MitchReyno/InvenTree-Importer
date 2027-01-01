@@ -1,7 +1,8 @@
 import styled from 'styled-components'
 import type { MatchingStockDto } from '@invimport/contracts'
-import { Button, Link, Small } from '#/components/ui'
+import { Link, Small } from '#/components/ui'
 import { color, space } from '#/theme/generated/tokens'
+import { CommandButton } from './CommandButton'
 
 interface Props {
   items: readonly MatchingStockDto[]
@@ -35,9 +36,9 @@ export function MatchingStockList({ items, locationName, targetUrl, busy, use }:
             {item.batch ? `batch ${item.batch}` : 'no batch'} · created {item.inventree_created}{' '}
             (InvenTree’s own time)
           </Small>
-          <Button size="sm" disabled={busy} onClick={() => use(item.pk)}>
+          <CommandButton size="sm" disabled={busy} onClick={() => use(item.pk)}>
             Use stock item #{item.pk}
-          </Button>
+          </CommandButton>
         </li>
       ))}
     </List>

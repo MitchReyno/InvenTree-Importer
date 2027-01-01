@@ -15,12 +15,15 @@ import {
 import { readTransaction } from '#/db/read-transaction.ts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import { type CaptureBinding } from '#/capture/model.ts'
+import { readsExecutorRuns } from '#/capture/reads.service.ts'
 import { croppedVersion } from '#/media/selected-crop.ts'
 import { currentImageSelections } from '#/media/image-selections/image-selections.service.ts'
 import { mediaSnapshot } from '#/media/read.service.ts'
 import { prepareMediaTransaction } from '#/media/transaction.ts'
 import { batchMatchIn } from '#/processing/match/read.service.ts'
 import { companyPartChoices, snapshotTargets } from '#/capture/existing-part-choices.service.ts'
+import { claimsReader } from '#/execution/claims.service.ts'
+import { batchMadeRecords } from '#/review/made-records.service.ts'
 import { batchLotRounds, type LotRounds } from '#/review/round-outcomes.service.ts'
 import {
   datasheetVersions,
@@ -30,6 +33,7 @@ import {
 } from './fills.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { ProcessingError } from '#/processing/model.ts'
+import { keyedFailureRun } from '#/events/failure-run.ts'
 import { processingSnapshot } from '#/processing/read.service.ts'
 import { batchFieldQuestions } from '#/processing/field-questions.service.ts'
 import { openLotFlags } from '#/processing/flags/lot-flags.service.ts'
@@ -66,58 +70,60 @@ export function recordsReader(
 ) {
   // Attention (`withProcessing`) needs each job's questions; Records alone reads no session table,
   // so a `sessions` hint needn't refresh it.
-  const read = (batchId: string, requireProcessing: boolean) =>
-    readTransaction(pool, async (client) => {
-      await prepareMediaTransaction(client)
-      const capture = await captureInTransaction(client, binding, batchId)
-      const snapshot = capture.snapshot
-      await options.afterCapture?.()
-      const { records, processing, match, settings } = await recordsIn(
-        client,
-        { binding, processingConfig, mediaEnabled, options },
-        snapshot,
-        requireProcessing,
-      )
-      // The stage counts, live lots and Match work count from this transaction alone, so a row's
-      // parts agree.
-      // Attention lists field questions and flags beside the agents' questions; Records alone
-      // needs none.
-      const fieldQuestions =
-        requireProcessing && processing
-          ? await batchFieldQuestions(client, binding, snapshot, processing, match, settings)
-          : []
-      const flags =
-        requireProcessing && processing ? (await openLotFlags(client, snapshot)).flags : []
-      const live = liveLotIds(snapshot)
-      const jobs = processing ? activeSubjectJobs(processing.jobs, retiredLotIds(snapshot)) : []
-      const stageWork = processing
-        ? {
-            lots: live.size,
-            archived: snapshot.archived,
-            steps: countStageWork(jobs, live, fieldQuestions.length),
-          }
+  const read = async (client: PoolClient, batchId: string, requireProcessing: boolean) => {
+    await prepareMediaTransaction(client)
+    const capture = await captureInTransaction(client, binding, batchId)
+    const snapshot = capture.snapshot
+    await options.afterCapture?.()
+    const { records, processing, match, settings } = await recordsIn(
+      client,
+      { binding, processingConfig, mediaEnabled, options },
+      snapshot,
+      requireProcessing,
+    )
+    // The stage counts, live lots and Match work count from this transaction alone, so a row's
+    // parts agree.
+    // Attention lists field questions and flags beside the agents' questions; Records alone
+    // needs none.
+    const fieldQuestions =
+      requireProcessing && processing
+        ? await batchFieldQuestions(client, binding, snapshot, processing, match, settings)
+        : []
+    const flags =
+      requireProcessing && processing ? (await openLotFlags(client, snapshot)).flags : []
+    const live = liveLotIds(snapshot)
+    const jobs = processing ? activeSubjectJobs(processing.jobs, retiredLotIds(snapshot)) : []
+    const stageWork = processing
+      ? {
+          lots: live.size,
+          archived: snapshot.archived,
+          steps: countStageWork(jobs, live, fieldQuestions.length),
+        }
+      : undefined
+    const matchWork =
+      match && processing
+        ? await readMatchWork(
+            client,
+            batchId,
+            {
+              lots: match.lots,
+              questions: match.questions,
+              jobs,
+              liveLotIds: live,
+            },
+            snapshot.archived,
+          )
         : undefined
-      const matchWork =
-        match && processing
-          ? await readMatchWork(
-              client,
-              batchId,
-              {
-                lots: match.lots,
-                questions: match.questions,
-                jobs,
-                liveLotIds: live,
-              },
-              snapshot.archived,
-            )
-          : undefined
-      return { records, processing, fieldQuestions, flags, match, matchWork, stageWork }
-    })
+    return { records, processing, fieldQuestions, flags, match, matchWork, stageWork }
+  }
 
   const standalone = async (batchId: string): Promise<BatchRecordsDto> =>
-    (await read(batchId, false)).records
+    (await readTransaction(pool, (client) => read(client, batchId, false))).records
 
-  return Object.assign(standalone, { withProcessing: (batchId: string) => read(batchId, true) })
+  return Object.assign(standalone, {
+    /** With what attention counts, in the caller's `readTransaction`, beside its other reads. */
+    withProcessing: (client: PoolClient, batchId: string) => read(client, batchId, true),
+  })
 }
 
 export interface RecordsSource {
@@ -138,18 +144,19 @@ export async function recordsIn(
   const readProcessing = processingConfig
     ? () =>
         processingSnapshot(client, processingConfig, snapshot, {
-          startFresh: true,
           sessions: requireProcessing,
+          // Neither Records nor attention says how a session goes on.
+          continuations: false,
         })
     : undefined
   const processing = readProcessing
     ? requireProcessing
       ? await readProcessing()
-      : await optional(client, 'records_processing', readProcessing)
+      : await optional(client, batchId, 'records_processing', readProcessing)
     : undefined
   const match =
     processingConfig && processing
-      ? await optional(client, 'records_match', () => batchMatchIn(client, snapshot))
+      ? await optional(client, batchId, 'records_match', () => batchMatchIn(client, snapshot))
       : undefined
   const lotIds = snapshot.lots.map((lot) => lot.id)
   const confirmed = match ? await parameterConfirmations(client, batchId, lotIds) : []
@@ -159,7 +166,7 @@ export async function recordsIn(
   // A lot's values are used by the settings as they are now.
   const settings = match ? await readAgentSettings(client, binding) : DEFAULT_DECISION_SETTINGS
   const media = mediaEnabled ? await mediaOf(client, binding, snapshot) : undefined
-  const rounds = match ? await batchLotRounds(client, binding, batchId, snapshot.lots) : []
+  const { rounds, made } = await roundsIn(client, binding, snapshot)
   const stageEffects = (await options.stageEffects?.(client)) ?? false
   const catalogueCreation = (await options.catalogueCreation?.(client)) ?? false
   const existingPartChanges = (await options.existingPartChanges?.(client)) ?? false
@@ -167,6 +174,7 @@ export async function recordsIn(
   const records = projectRecords({
     capture: snapshot,
     processing,
+    withoutAgents: !processingConfig,
     lotGroups: media ? lotLocationGroups(media.snapshot.evidence) : null,
     // Which cited versions are photos; without media every version counts as a document.
     ...(media ? { mediaKinds: mediaKindsOf(media.snapshot) } : {}),
@@ -194,6 +202,7 @@ export async function recordsIn(
       choice,
     })),
     lotRounds: rounds.map((lot) => partRounds(lot, chosenFiles(snapshot, media))),
+    madeRecords: made,
     existingPartChanges,
     stageEffects,
     catalogueCreation,
@@ -202,6 +211,20 @@ export async function recordsIn(
   })
 
   return { records, processing, match, settings, media }
+}
+
+/** What the batch's rounds did, told whether or not Processing can be read. */
+async function roundsIn(client: PoolClient, binding: CaptureBinding, snapshot: CaptureSnapshotDto) {
+  // A Capture-only deployment has no rounds, and its role can't read their tables.
+  if (!(await readsExecutorRuns(client))) {
+    return { rounds: [], made: [] }
+  }
+  // Both read each run once.
+  const claims = claimsReader(client)
+  return {
+    rounds: await batchLotRounds(client, binding, snapshot.id, snapshot.lots, claims),
+    made: await batchMadeRecords(client, binding, snapshot, claims),
+  }
 }
 
 type Media = Awaited<ReturnType<typeof mediaOf>>
@@ -261,19 +284,34 @@ async function mediaOf(client: PoolClient, binding: CaptureBinding, snapshot: Ca
   }
 }
 
+/** Shared by every reader in the process, since preparing a batch reads its records too. */
+const leftOut = keyedFailureRun({
+  failed: 'records_part_left_out',
+  recovered: 'records_part_readable_again',
+})
+
 /**
  * A read that may fail as Processing that cannot be read, in a savepoint so the snapshot's
  * other reads go on; any other failure fails the whole read.
  */
-async function optional<T>(client: PoolClient, name: string, read: () => Promise<T>) {
+async function optional<T>(
+  client: PoolClient,
+  batchId: string,
+  name: string,
+  read: () => Promise<T>,
+) {
+  const key = `${batchId} ${name}`
+  const fields = { batch_id: batchId, part: name }
   await client.query(`SAVEPOINT ${name}`)
   try {
     const value = await read()
     await client.query(`RELEASE SAVEPOINT ${name}`)
+    leftOut.succeeded(key, fields)
     return value
   } catch (error) {
     if (error instanceof ProcessingError) {
       await client.query(`ROLLBACK TO SAVEPOINT ${name}`)
+      leftOut.failed(key, { ...fields, error })
       return undefined
     }
     throw error

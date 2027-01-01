@@ -9,6 +9,7 @@ import {
 import { clock } from '#/time/clock.ts'
 import { parseAttachmentMultipart } from '#test/fixtures/part-attachment-fake.ts'
 import { INVALID_CHOICE } from '#test/fixtures/inventree-1.5.0-shared.ts'
+import { fakeOrders } from './fake-orders.ts'
 import { caseNamed, recordingsOf } from './inventree-recordings.ts'
 
 type Transport = ReturnType<typeof inventoryTransport>
@@ -36,6 +37,8 @@ export const FIRST = {
   create_manufacturer: 14301,
   attachment: 13001,
   stock_note: 13501,
+  create_order: 15001,
+  create_order_line: 15101,
   other: 9101,
 } as const
 
@@ -65,6 +68,7 @@ export function deletedReply(kind: string): Reply {
     parameter: 'Parameter',
     manufacturer: 'ManufacturerPart',
     supplier: 'SupplierPart',
+    create_order_line: 'PurchaseOrderLineItem',
   }[kind]
   return { status: 404, body: { detail: `No ${model} matches the given query.` } }
 }
@@ -95,6 +99,10 @@ const CATALOGUE: Record<string, (pk: string) => Fields> = {
     name: 'Resistance',
     model_type: 'part.part',
     enabled: true,
+    units: '',
+    choices: '',
+    checkbox: false,
+    selectionlist: null,
   }),
   get_category_parameter: (pk) => ({ pk, category: '81', template: '11', default_value: '' }),
   get_company: (pk) => ({ pk, name: `Company ${pk}`, is_manufacturer: true, is_supplier: true }),
@@ -159,7 +167,10 @@ export function fakeInventory(plan: EffectsPlan, instead: Instead = () => undefi
     return { status: 201, body: row }
   }
 
+  const orders = fakeOrders({ records, store })
+
   const usual: Record<string, (...given: never[]) => Reply> = {
+    ...orders.usual,
     read: ({ kind, pk }: { kind: string; pk: string }) => {
       const part = kind === 'get_part' || kind === 'get_tagged_part'
       if (part) {
@@ -197,6 +208,9 @@ export function fakeInventory(plan: EffectsPlan, instead: Instead = () => undefi
     },
     readSupported: (kind: string, pk: string) => {
       const row = records.get(`${family(kind)}:${pk}`)
+      if (row && kind === 'create_order_line') {
+        return found({ ...row, pk: Number(pk) })
+      }
       return row ? found(row) : deletedReply(kind)
     },
     sendSupported: (kind: string, sent: string) => {
@@ -226,9 +240,13 @@ export function fakeInventory(plan: EffectsPlan, instead: Instead = () => undefi
           ],
         }
       }
+      if (kind === 'create_order' || kind === 'create_order_line') {
+        return orders.sendOrderRecord(kind, body)
+      }
       const labels: Record<string, string> = {
         parameter: 'part.part',
         stock_note: 'stock.stockitem',
+        order_note: 'order.purchaseorder',
       }
       const model = kind in labels ? { model_type: labels[kind] } : {}
       return {
@@ -317,12 +335,15 @@ export function fakeInventory(plan: EffectsPlan, instead: Instead = () => undefi
     },
   }
 
+  const refusals = new Map<unknown, Reply | 'drop'>()
   const send =
     (method: string) =>
     async (_plan: unknown, ...given: unknown[]) => {
       const call: Call = [method, ...given]
       calls.push(call)
-      const carried = usual[method]!(...(given as never[]))
+      const refusal = refusals.get(written(call))
+      refusals.delete(written(call))
+      const carried = refusal ?? usual[method]!(...(given as never[]))
       const reply = instead(call) ?? carried
       if (reply === 'drop') {
         throw new Error('connection dropped')
@@ -337,6 +358,9 @@ export function fakeInventory(plan: EffectsPlan, instead: Instead = () => undefi
     calls,
     records,
     files,
+    orders: orders.byHand,
+    /** Answers the next write of this kind or method without doing it; `drop` never arrives. */
+    refuse: (kind: string, reply: Reply | 'drop') => refusals.set(kind, reply),
     /** Gives a Part a default location. */
     setDefaultLocation: (part: string, location: string) => defaultLocations.set(part, location),
     /** Deletes a Part and its stock (`deletePart`, tests/fixtures/inventree-1.5.0-fake.ts). */

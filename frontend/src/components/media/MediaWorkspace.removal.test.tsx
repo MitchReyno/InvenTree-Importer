@@ -1,3 +1,4 @@
+import { EMPTY_CAPTURE, OPERATOR_LOT } from '@invimport/contracts/testing'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { picker, pickerText } from '#/test/picker'
@@ -22,6 +23,7 @@ const thumbnail = '90000000-0000-4000-8000-000000000009'
 
 function lot(id: string, label: string) {
   return {
+    ...OPERATOR_LOT,
     id,
     label,
     revision: '1',
@@ -33,6 +35,7 @@ function lot(id: string, label: string) {
 }
 
 const batch = {
+  ...EMPTY_CAPTURE,
   id: '10000000-0000-4000-8000-000000000001',
   source_id: '20000000-0000-4000-8000-000000000002',
   actor_id: fixtureScope.actorId,
@@ -41,7 +44,7 @@ const batch = {
   revision: '1',
   archived: false,
   updated_at: '2026-11-03T00:00:00Z',
-  defaults: { quantity: { mode: 'unknown' }, location: { mode: 'unset' } },
+  defaults: { location: { mode: 'unset' } },
   lots: [lot(lotA, 'Packet A'), lot(lotB, 'Loose reel')],
   parts: [{ id: partX, label: '1N4148', revision: '1', choice: { mode: 'unset' } }],
   notes: [],
@@ -85,6 +88,9 @@ const afterRemoval: MediaSnapshotDto = {
     },
   ],
 }
+
+/** The batch once the deleted file is restored. */
+const restored: MediaSnapshotDto = { ...present, revision: '6' }
 
 function mediaClient(snapshot = present): MediaClient {
   return {
@@ -184,7 +190,7 @@ test('the delete dialog names the lots, the lot left without evidence and the cl
 test('a confirmed delete sends remove, and Undo sends restore and focuses the file again', async () => {
   const user = userEvent.setup()
   const client = mediaClient()
-  vi.mocked(client.edit).mockResolvedValueOnce(afterRemoval).mockResolvedValueOnce(present)
+  vi.mocked(client.edit).mockResolvedValueOnce(afterRemoval).mockResolvedValueOnce(restored)
   vi.mocked(client.snapshot).mockResolvedValue(present)
   renderWorkspace(client)
   await chooseDelete(user, 'Front label')
@@ -201,7 +207,7 @@ test('a confirmed delete sends remove, and Undo sends restore and focuses the fi
   expect(screen.getByRole('region', { name: /Packet A/ })).toHaveFocus()
   expect(await screen.findByText('Deleted Front label')).toBeVisible()
 
-  vi.mocked(client.snapshot).mockResolvedValue(present)
+  vi.mocked(client.snapshot).mockResolvedValue(restored)
   await user.click(screen.getByRole('button', { name: 'Undo' }))
   await waitFor(() => expect(client.edit).toHaveBeenCalledTimes(2))
   expect(vi.mocked(client.edit).mock.calls[1][1]).toEqual({
@@ -214,10 +220,29 @@ test('a confirmed delete sends remove, and Undo sends restore and focuses the fi
   expect(screen.queryByText('Deleted Front label')).toBeNull()
 })
 
+test('the delete dialog closes once the delete is saved, before the page reads the batch', async () => {
+  const user = userEvent.setup()
+  const client = mediaClient()
+  vi.mocked(client.edit).mockResolvedValueOnce(afterRemoval)
+  const reread = deferred<MediaSnapshotDto>()
+  renderWorkspace(client)
+  await chooseDelete(user, 'Front label')
+  const dialog = await screen.findByRole('dialog', { name: 'Delete Front label?' })
+  vi.mocked(client.snapshot).mockReturnValueOnce(reread.promise)
+  await user.click(within(dialog).getByRole('button', { name: 'Delete file' }))
+  expect(await screen.findByText('Deleted Front label')).toBeVisible()
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+
+  await chooseDelete(user, 'Back marking')
+  await act(async () => reread.resolve(afterRemoval))
+  expect(await screen.findByRole('dialog', { name: 'Delete Back marking?' })).toBeVisible()
+  expect(client.edit).toHaveBeenCalledTimes(1)
+})
+
 test('Deleted files lists each file with its thumbnail and label, and Restore sends restore', async () => {
   const user = userEvent.setup()
   const client = mediaClient(afterRemoval)
-  vi.mocked(client.edit).mockResolvedValueOnce(present)
+  vi.mocked(client.edit).mockResolvedValueOnce(restored)
   renderWorkspace(client)
   await user.click(await screen.findByText('Deleted files · 1'))
 
@@ -225,7 +250,7 @@ test('Deleted files lists each file with its thumbnail and label, and Restore se
   const image = list.querySelector('img')
   expect(image?.getAttribute('src')).toContain(`/media/previews/${thumbnail}?size=thumb`)
   expect(within(list).getByText('Front label')).toBeVisible()
-  vi.mocked(client.snapshot).mockResolvedValue(present)
+  vi.mocked(client.snapshot).mockResolvedValue(restored)
   await user.click(within(list).getByRole('button', { name: 'Restore Front label' }))
 
   await waitFor(() => expect(client.edit).toHaveBeenCalledOnce())
@@ -534,6 +559,32 @@ test('an uncertain delete confirmed by Retry shows its toast and keeps the rest 
   expect(await screen.findByText('Deleted Front label')).toBeVisible()
   expect(vi.mocked(client.edit).mock.calls[1][2]).toBe(vi.mocked(client.edit).mock.calls[0][2])
   expect(screen.getByRole('checkbox', { name: 'Select Back marking' })).toBeChecked()
+})
+
+test('Delete N files refuses a selection made before a change that a retry brought in', async () => {
+  const user = userEvent.setup()
+  const later = { ...afterRemoval, revision: '6' }
+  const client = mediaClient()
+  vi.mocked(client.edit).mockRejectedValueOnce(new Error('lost')).mockResolvedValueOnce(later)
+  renderWorkspace(client)
+  await user.click(await screen.findByRole('checkbox', { name: 'Select Back marking' }))
+  await chooseDelete(user, 'Front label')
+  await user.click(await screen.findByRole('button', { name: 'Delete file' }))
+  vi.mocked(client.snapshot).mockResolvedValue(later)
+  await user.click(await screen.findByRole('button', { name: 'Retry exact media request' }))
+  await screen.findByText('Deleted Front label')
+
+  await user.click(screen.getByRole('button', { name: 'Delete 1 file…' }))
+  const dialog = await screen.findByRole('dialog')
+  expect(await within(dialog).findByRole('status')).toHaveTextContent(
+    'The saved evidence changed after you selected these files.',
+  )
+  expect(within(dialog).getByRole('button', { name: 'Delete file' })).toBeDisabled()
+
+  await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+  await user.click(screen.getByRole('button', { name: 'Reload membership for a new move' }))
+  await user.click(screen.getByRole('button', { name: 'Delete 1 file…' }))
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Delete file' })).toBeEnabled())
 })
 
 test('an earlier uncertain move keeps the delete confirmation disabled and claims no delete', async () => {

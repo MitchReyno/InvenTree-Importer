@@ -25,6 +25,7 @@ import {
 import type { ExamineFactsV1Dto, ExamineIdentityV2Dto, ResearchV1Dto } from './processing.ts'
 import type { RecordFieldDto, RecordOriginDto, RecordProposedValueDto } from './records.ts'
 import {
+  joinedEvidence,
   recordSources,
   referencedEntries,
   said,
@@ -87,7 +88,7 @@ function currentOutput<T>(
 
 /** The lot's own context tags, else the batch's; context only proposes stock tags. */
 function contextTags(capture: CaptureSnapshotDto, lotId: string) {
-  const own = capture.context?.find((record) => record.subject_id === lotId)?.value.tags
+  const own = capture.context.find((record) => record.subject_id === lotId)?.value.tags
   if (own?.mode === 'set') {
     return [...own.value]
   }
@@ -140,20 +141,13 @@ export function decided<T>(
 }
 
 /**
- * The operator's quantity for a lot: its own (a quantity left unset counts as given, cleared),
- * or for a lot they made, a batch default it inherits. Undefined when not given.
+ * The operator's quantity for a lot. One left unset counts as given, cleared; undefined when not
+ * given.
  */
 export function heldQuantity(
-  capture: CaptureSnapshotDto,
-  lot: CaptureSnapshotDto['lots'][number],
+  lot: Pick<CaptureSnapshotDto['lots'][number], 'quantity'>,
 ): ReturnType<typeof heldSelection> {
-  if (lot.quantity.mode === 'unset') {
-    return { cleared: true }
-  }
-  if (lot.quantity.mode !== 'inherit') {
-    return heldSelection(lot.quantity, undefined)
-  }
-  return lot.origin === 'agent' ? undefined : heldSelection(capture.defaults.quantity, undefined)
+  return lot.quantity.mode === 'unset' ? { cleared: true } : heldSelection(lot.quantity, undefined)
 }
 
 const same = (value: string) => value
@@ -434,8 +428,6 @@ function examineTags(
   return tags
 }
 
-const LEVELS = ['low', 'medium', 'high'] as const
-
 /**
  * The tags field's origin when the lot sets them and Examine read each: every tag's sources
  * and conflicts together at the lowest of their levels; one tag keeps its own. It names the first tag's
@@ -452,32 +444,12 @@ function tagsOrigin(
   if (!own || !used.length || ![...keys].every((key) => readKeys.has(key))) {
     return OPERATOR
   }
-  return { kind: 'step', step: 'examine', proposal_id: used[0].proposalId, ...joined(tags, used) }
-}
-
-/** Several read values' sources and conflicts together, at the lowest level; no one reason fits. */
-function joined(tags: readonly string[], used: readonly ReadTag[]) {
-  // One tag keeps its own summary, conflicts included.
-  if (used.length === 1) {
-    return used[0].evidence
+  return {
+    kind: 'step',
+    step: 'examine',
+    proposal_id: used[0].proposalId,
+    ...joinedEvidence(tags, used),
   }
-  const levels = used.map((item) => item.evidence.confidence)
-  const confidence = levels.every((level) => level !== undefined)
-    ? LEVELS.find((level) => levels.includes(level))
-    : undefined
-  const sources = recordSources({
-    value: tags.join(', '),
-    compare: 'exact',
-    entries: used.flatMap((item) => item.evidence.sources?.entries ?? []),
-  })
-  // Each tag's other values stay listed, as the tag's own summary listed them.
-  const others = used.flatMap((item) => item.evidence.sources?.others ?? []).slice(0, 8)
-  return said(confidence, {
-    ...sources,
-    conflict: others.length > 0,
-    conflicting: others.length ? Math.min(9, others.length + 1) : 0,
-    others,
-  })
 }
 
 /** A tag's comparison key once stored, or none when it can't be stored as read. */

@@ -1,8 +1,10 @@
 import {
+  ORDER_NUMBER_MAX_CHARACTERS,
   STOCK_DEFAULT_FIELDS,
   effectiveSettingsIntent,
   sameSelection,
   stockDefaults,
+  storedText,
   validate,
   type CaptureBatchSettingsChangeDto,
   type CaptureStockDefaultsDto,
@@ -13,6 +15,7 @@ import {
   type CaptureReferenceDraftDto,
   type CaptureSettingsIntentDto,
 } from '@invimport/contracts'
+import { canonical } from '@invimport/contracts/json'
 import type { Snapshot } from './types'
 import {
   CHANGED_SINCE,
@@ -51,7 +54,7 @@ export type SettingsValues = {
 }
 
 function note(batch: Snapshot, scope: 'batch' | 'order') {
-  return batch.setting_notes?.find((record) => record.scope === scope)?.text ?? null
+  return batch.setting_notes.find((record) => record.scope === scope)?.text ?? null
 }
 
 type Selection = { mode: string; value?: unknown }
@@ -76,7 +79,10 @@ export function stockDefaultFields(
   field: StockDefaultField,
   selection: Selection,
 ): Partial<StockDefaultValues> {
-  const shown = stockDefaultValues({ ...stockDefaults(undefined), [field]: selection })
+  const shown = stockDefaultValues({
+    ...stockDefaults({ defaults: {}, lots: [] }),
+    [field]: selection,
+  })
   return field === 'packaging'
     ? { packaging: shown.packaging, seal: shown.seal }
     : { [field]: shown[field] }
@@ -99,7 +105,7 @@ export function settingsValues(batch: Snapshot): SettingsValues {
           ? { mode: 'unset' }
           : location,
     intent: effectiveSettingsIntent(batch),
-    drafts: (batch.reference_drafts ?? []).map(
+    drafts: batch.reference_drafts.map(
       ({ draft_id, kind, value }) => ({ draft_id, kind, value }) as CaptureReferenceDraftDto,
     ),
     stock: stockDefaultValues(stockDefaults(batch.stock)),
@@ -218,8 +224,110 @@ export function stockDefaultsProblem(values: SettingsValues, batch: Snapshot) {
   if (stockDefaultConflicts(values, batch).length) {
     return CHANGED_SINCE
   }
-  const details = { defaults: stored.defaults, lots: batch.stock?.lots ?? [] }
+  const details = { defaults: stored.defaults, lots: batch.stock.lots }
   return currencyProblem(batch, details)
+}
+
+/** An order number as it reaches InvenTree, or null for none. */
+const orderNumber = ({ order }: CaptureSettingsIntentDto) =>
+  order.reference.mode === 'manual' ? storedText(order.reference.value) || null : null
+
+/** Why the order's number or date can't be saved as entered, each said beside its field. */
+export function orderProblems({ intent }: SettingsValues, batch: Snapshot) {
+  const { reference, purchase_date: date } = intent.order
+  const problems: { number?: string; date?: string } = {}
+  const number = orderNumber(intent)
+  const length = [...(number ?? '')].length
+  if (reference.mode === 'manual' && number === null) {
+    problems.number = 'Enter the order number, or choose Auto or None.'
+  } else if (
+    length > ORDER_NUMBER_MAX_CHARACTERS &&
+    number !== orderNumber(effectiveSettingsIntent(batch))
+  ) {
+    problems.number = `InvenTree keeps ${ORDER_NUMBER_MAX_CHARACTERS} characters of an order number, and this has ${length}.`
+  }
+  if (date.mode === 'manual' && !date.value) {
+    problems.date = 'Enter the purchase date, or choose Auto or None.'
+  }
+  return problems
+}
+
+/** Whether the batch names no supplier, which an order can't be made without. */
+export const supplierUnset = ({ supplier }: CaptureSettingsIntentDto) =>
+  supplier.absent || supplier.selection.mode === 'unset'
+
+/** Turns the order on or off. Turned on anew it is another order, as the last may have ended. */
+export function withOrder(
+  values: SettingsValues,
+  enabled: boolean,
+  batch: Snapshot,
+  /** No round adds to the saved order any more. */
+  spent: boolean,
+): CaptureSettingsIntentDto {
+  const { intent } = values
+  const { purchase_order: saved, order: savedFields } = effectiveSettingsIntent(batch)
+  const kept = intent.purchase_order ?? { receiving: 'receive', missing_sku: 'link' }
+  // Turning back on what was never saved as off goes on with the same order.
+  const draftId = saved?.enabled && !spent ? saved.draft_id : crypto.randomUUID()
+  // Turned off, the fields are hidden, so one that can't be saved would hold every setting back.
+  const problems = enabled ? {} : orderProblems(values, batch)
+  return {
+    ...intent,
+    order: {
+      reference: problems.number ? savedFields.reference : intent.order.reference,
+      purchase_date: problems.date ? savedFields.purchase_date : intent.order.purchase_date,
+    },
+    purchase_order: {
+      ...kept,
+      draft_id: enabled ? draftId : (intent.purchase_order?.draft_id ?? draftId),
+      enabled,
+    },
+  }
+}
+
+/** The new supplier the settings name, with what was entered of it. */
+function supplierDraft({ intent, drafts }: SettingsValues) {
+  const { selection } = intent.supplier
+  return selection.mode === 'draft'
+    ? drafts.find((draft) => draft.draft_id === selection.draft_id)
+    : undefined
+}
+
+const orderMadeWith = (values: SettingsValues) =>
+  canonical({
+    supplier: values.intent.supplier,
+    draft: supplierDraft(values) ?? null,
+    order: values.intent.order,
+  })
+
+/** Whether anything an order is made with was changed here and isn't saved. */
+export const changesOrder = (values: SettingsValues, batch: Snapshot) =>
+  orderMadeWith(values) !== orderMadeWith(settingsValues(batch))
+
+/** Puts back the settings named, of those an order is made with, as they are saved. */
+export function withSavedOrder(
+  { intent, drafts }: SettingsValues,
+  batch: Snapshot,
+  fields: { supplier: boolean; order_number: boolean; purchase_date: boolean },
+): Pick<SettingsValues, 'intent' | 'drafts'> {
+  const saved = settingsValues(batch)
+  const draft = fields.supplier ? supplierDraft(saved) : undefined
+  // In its own place, since the queue takes another order of drafts for a change.
+  const known = drafts.some((entry) => entry.draft_id === draft?.draft_id)
+  const { reference, purchase_date: date } = saved.intent.order
+  return {
+    intent: {
+      ...intent,
+      supplier: fields.supplier ? saved.intent.supplier : intent.supplier,
+      order: {
+        reference: fields.order_number ? reference : intent.order.reference,
+        purchase_date: fields.purchase_date ? date : intent.order.purchase_date,
+      },
+    },
+    drafts: known
+      ? drafts.map((entry) => (entry.draft_id === draft?.draft_id ? draft : entry))
+      : [...drafts, ...(draft ? [draft] : [])],
+  }
 }
 
 /**
@@ -259,7 +367,8 @@ function activeDrafts(values: SettingsValues) {
  */
 export function settingsChange(values: SettingsValues, batch: Snapshot): SettingsPayload | null {
   const stock = storedDefaults(values.stock)
-  if ('problem' in stock || stockDefaultsProblem(values, batch)) {
+  const order = orderProblems(values, batch)
+  if ('problem' in stock || stockDefaultsProblem(values, batch) || order.number || order.date) {
     return null
   }
   const change: CaptureBatchSettingsChangeDto = structuredClone({
@@ -282,10 +391,13 @@ export function settingsChange(values: SettingsValues, batch: Snapshot): Setting
 
 /**
  * Why the settings can't be saved as entered, when no field says so itself: the stock defaults
- * show their own problem and the title its own, so this covers any other value the contract refuses.
+ * show their own problem, and the title and the order's fields theirs, so this covers any other value the contract refuses.
  */
 export function unsavableSettings(values: SettingsValues, batch: Snapshot) {
-  if (!values.title.trim() || stockDefaultsProblem(values, batch)) {
+  const order = orderProblems(values, batch)
+  // The order's fields show only while it is on.
+  const saidThere = values.intent.purchase_order?.enabled && (order.number || order.date)
+  if (!values.title.trim() || stockDefaultsProblem(values, batch) || saidThere) {
     return null
   }
   return settingsChange(values, batch)
@@ -295,4 +407,18 @@ export function unsavableSettings(values: SettingsValues, batch: Snapshot) {
 
 export function referenceLabel(batch: Snapshot, observationId: string) {
   return batch.observations.find((item) => item.id === observationId)?.label ?? 'Selected record'
+}
+
+/** The supplier as its picker names it, or nothing while none is chosen. */
+export function supplierName(batch: Snapshot, { intent, drafts }: SettingsValues) {
+  const { absent, selection } = intent.supplier
+  if (absent) {
+    return 'No supplier'
+  }
+  if (selection.mode === 'existing') {
+    return referenceLabel(batch, selection.reference.observation_id)
+  }
+  return selection.mode === 'draft'
+    ? drafts.find((draft) => draft.draft_id === selection.draft_id)?.value.name || undefined
+    : undefined
 }

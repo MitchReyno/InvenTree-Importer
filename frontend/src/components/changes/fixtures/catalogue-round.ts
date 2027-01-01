@@ -1,3 +1,4 @@
+import { EMPTY_CAPTURE, OPERATOR_LOT } from '@invimport/contracts/testing'
 import type {
   CaptureCatalogueDraftRecordDto,
   CaptureSnapshotDto,
@@ -110,6 +111,7 @@ const SPEC = {
 }
 
 export const catalogueBatch = {
+  ...EMPTY_CAPTURE,
   id: BATCH_ID,
   source_id: id(4),
   actor_id: id(2),
@@ -118,15 +120,14 @@ export const catalogueBatch = {
   revision: '7',
   archived: false,
   updated_at: '2026-12-20T10:00:00.000Z',
-  defaults: {
-    quantity: { mode: 'unknown' },
-    location: { mode: 'set', value: mapped(703, 'location', '43') },
+  defaults: { location: { mode: 'set', value: mapped(703, 'location', '43') },
   },
   parts: [
     { id: PART, label: '27C256 EPROM', revision: '1', choice: { mode: 'create', spec: SPEC } },
   ],
   lots: [
     {
+      ...OPERATOR_LOT,
       id: LOT,
       label: '27C256 EPROMs (tube)',
       revision: '1',
@@ -822,7 +823,7 @@ export const valueIssue: ManualIssueDto = {
 export const refusedText = {
   batch: {
     ...catalogueBatch,
-    catalogue_drafts: catalogueBatch.catalogue_drafts!.map((item) =>
+    catalogue_drafts: catalogueBatch.catalogue_drafts.map((item) =>
       item.draft_id === DRAFTS.maker ? { ...item, value: { name: 'SE<b>EQ' } } : item,
     ),
   } as CaptureSnapshotDto,

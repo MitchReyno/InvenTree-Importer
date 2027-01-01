@@ -2,10 +2,11 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, describe, test } from 'vitest'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
-import { running } from '#test/support/stage-sessions.ts'
-import { citations, inputOf, result, snapshotOf, tools } from '#test/support/stage-outputs.ts'
+import { running, inputOf } from '#test/support/stage-sessions.ts'
+import { citations, result, tools } from '#test/support/stage-outputs.ts'
 import { transaction } from '#/db/database.ts'
 import { selectOtherLotFacts } from './attempt-currentness.repository.ts'
+import { snapshotOf } from '#test/support/batch-routes.ts'
 
 useSystemClock()
 
@@ -19,8 +20,8 @@ describe('attempt-currentness.repository', () => {
     const snapshot = await snapshotOf(fixture, batchId)
     const lotNamed = (label: string) => snapshot.lots.find((lot) => lot.label === label)!
     const publish = async (lot: CaptureSnapshotDto['lots'][number], value: string) => {
-      const observation = snapshot.evidence_observations!.find(
-        (item) => item.id === lot.evidence_observation_ids![0],
+      const observation = snapshot.evidence_observations.find(
+        (item) => item.id === lot.evidence_observation_ids[0],
       )!
       const reading = { kind: 'evidence_observation', evidence_observation_id: observation.id }
       const published = await result(

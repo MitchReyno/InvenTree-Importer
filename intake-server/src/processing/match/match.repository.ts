@@ -2,6 +2,8 @@ import type { MatchBindingDto } from '@invimport/contracts'
 import { and, eq } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
+import { anyFailingSql } from '../inputs.repository.ts'
+import { restsOnSql } from '../proposal-links.repository.ts'
 import { processingMatches, type MatchRowState } from './schema.ts'
 
 type MatchRow = typeof processingMatches.$inferSelect
@@ -9,9 +11,31 @@ type MatchRow = typeof processingMatches.$inferSelect
 type Scope = { actorId: string; targetId: string; targetContextId: string }
 
 /**
- * One page of the scope's lots whose Capture binding has moved on from Match's, oldest look or
- * write first. `looks` is a jsonb array of `{ lot_id, skip, looked_at }`: a skipped lot is left
- * out, and a look orders its lot by the later of that look and the lot's last Match write.
+ * Whether any of these proposals, a SQL array of ids, or any they rely on was published under a
+ * Match outcome or identity its lot has moved on from.
+ */
+const movedOutcomeSql = (ids: string) => `EXISTS (
+  WITH RECURSIVE ${restsOnSql(`SELECT unnest(${ids}) AS id`)}
+  SELECT 1 FROM rests r
+  JOIN public.processing_proposal_match pm ON pm.proposal_id=r.id
+  JOIN public.processing_match m ON m.lot_id=pm.lot_id
+  WHERE m.outcome_revision<>pm.outcome_revision OR m.identity_revision<>pm.identity_revision
+    OR public.processing_match_binding(pm.lot_id) IS DISTINCT FROM pm.binding)`
+
+/** The amendments in the identity of Match row `m`. */
+const AMENDMENTS = `ARRAY(SELECT jsonb_array_elements_text(
+  convert_from(m.identity_bytes,'UTF8')::jsonb->'amendments')::uuid)`
+
+/** The amendments of Match row `m`'s identity that no longer hold: `staleAmendments` in SQL. */
+const STALE_AMENDMENT = `(convert_from(m.identity_bytes,'UTF8')::jsonb ? 'amendments'
+  AND (${anyFailingSql(AMENDMENTS)} OR ${movedOutcomeSql(AMENDMENTS)}))`
+
+// TODO(#1584): an open question whose own amendment went stale isn't searched again.
+/**
+ * One page of the scope's lots whose Capture binding has moved on from Match's, or whose identity
+ * has an amendment that went stale, oldest look or write first. `looks` is a jsonb array of
+ * `{ lot_id, skip, looked_at }`: a skipped lot is left out, and a look orders its lot by the later
+ * of that look and the lot's last Match write.
  */
 export async function driftedLots(
   db: Pool | PoolClient,
@@ -32,7 +56,8 @@ export async function driftedLots(
        AND NOT EXISTS (SELECT 1 FROM public.capture_lot_retirement r WHERE r.lot_id=m.lot_id)
        AND (public.processing_match_binding(m.lot_id) IS DISTINCT FROM m.binding
             OR EXISTS (SELECT 1 FROM public.processing_match_question q
-                       WHERE q.id=m.question_id AND q.state='open' AND q.kind='contribution'))
+                       WHERE q.id=m.question_id AND q.state='open' AND q.kind='contribution')
+            OR ${STALE_AMENDMENT})
        AND l.skip IS NOT TRUE
      ORDER BY GREATEST(l.looked_at, m.updated_at), m.lot_id
      LIMIT $4`,
@@ -162,24 +187,9 @@ export function updateMatchAsked(
 }
 
 export function selectReliesOnMovedOutcome(client: PoolClient, proposalIds: readonly string[]) {
-  return client.query<{ moved: boolean }>(
-    `WITH RECURSIVE relied(id) AS (
-       SELECT unnest($1::uuid[])
-       UNION
-       SELECT (src->>'proposal_id')::uuid FROM relied r
-       JOIN public.processing_proposal p ON p.id=r.id
-       CROSS JOIN LATERAL jsonb_array_elements(p.relies_on->'sources') AS src
-       WHERE src->>'kind'='proposal'
-     )
-     SELECT EXISTS (
-       SELECT 1 FROM relied r
-       JOIN public.processing_proposal_match pm ON pm.proposal_id=r.id
-       JOIN public.processing_match m ON m.lot_id=pm.lot_id
-       WHERE m.outcome_revision<>pm.outcome_revision OR m.identity_revision<>pm.identity_revision
-         OR public.processing_match_binding(pm.lot_id) IS DISTINCT FROM pm.binding
-     ) AS moved`,
-    [[...proposalIds]],
-  )
+  return client.query<{ moved: boolean }>(`SELECT ${movedOutcomeSql('$1::uuid[]')} AS moved`, [
+    [...proposalIds],
+  ])
 }
 
 export function selectBatchMatchIn(client: PoolClient, batchId: string) {
@@ -256,23 +266,35 @@ export function upsertMatchSearching(
   batchId: string,
   identityBytes: Buffer,
   identityRevision: string,
+  identityContentDigest: Buffer,
   searchGeneration: number,
   state: MatchRowState,
   waits: MatchRow['waits'],
 ) {
   return client.query<{ generation: string }>(
     `INSERT INTO public.processing_match
-       (lot_id,batch_id,search_generation,state,waits,identity_bytes,binding,identity_revision)
-     VALUES ($1,$2,$5,$6,$7::text[],$3,
-       public.processing_match_binding($1),$4)
+       (lot_id,batch_id,search_generation,state,waits,identity_bytes,binding,identity_revision,
+        identity_content_digest)
+     VALUES ($1,$2,$6,$7,$8::text[],$3,
+       public.processing_match_binding($1),$4,$5)
      ON CONFLICT (lot_id) DO UPDATE
        SET search_generation=processing_match.search_generation+1,
            identity_bytes=EXCLUDED.identity_bytes,
            binding=EXCLUDED.binding,
            identity_revision=EXCLUDED.identity_revision,
+           identity_content_digest=EXCLUDED.identity_content_digest,
            updated_at=now()
      RETURNING search_generation::text AS generation`,
-    [lotId, batchId, identityBytes, identityRevision, searchGeneration, state, waits],
+    [
+      lotId,
+      batchId,
+      identityBytes,
+      identityRevision,
+      identityContentDigest,
+      searchGeneration,
+      state,
+      waits,
+    ],
   )
 }
 

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import type { Pool } from 'pg'
-import { unseededCatalogue, UNSEEDED_NAMES } from './effects-fake.ts'
+import { unseededCatalogue, UNSEEDED_NAMES } from './unseeded-catalogue.ts'
 import { pagedRows } from './inventory-match-lists.ts'
 import { byName, found } from './inventree-1.5.0-search.ts'
 import {
@@ -60,7 +60,18 @@ const MAX_UNITS_LENGTH = 25
 const MAX_CHOICES_LENGTH = 5000
 
 export interface CatalogueRecords {
-  templates?: { pk: number; name: string; units?: string; choices?: string; checkbox?: boolean }[]
+  templates?: {
+    pk: number
+    name: string
+    units?: string
+    choices?: string
+    checkbox?: boolean
+    /** `ParameterTemplate.UniqueOptions` (common/models.py in 1.7.8): none, one model or all. */
+    unique?: 0 | 1 | 2
+    selectionlist?: number
+  }[]
+  /** A selection list's entries; the list itself holds nothing the app reads. */
+  selectionEntries?: { pk: number; list: number; value: string; active?: boolean }[]
   companies?: {
     pk: number
     name: string
@@ -82,6 +93,8 @@ export interface TemplateRow {
   units: string
   choices: string
   checkbox: boolean
+  unique_rule: number
+  selectionlist: string | null
 }
 
 export interface CompanyRow {
@@ -110,7 +123,16 @@ export async function initializeCatalogueFake(pool: Pool) {
        name text NOT NULL,
        units text NOT NULL DEFAULT '',
        choices text NOT NULL DEFAULT '',
-       checkbox boolean NOT NULL DEFAULT false
+       checkbox boolean NOT NULL DEFAULT false,
+       unique_rule integer NOT NULL DEFAULT 0,
+       selectionlist bigint
+     );
+     CREATE TABLE IF NOT EXISTS fake_selection_entry (
+       pk bigint PRIMARY KEY,
+       list bigint NOT NULL,
+       value text NOT NULL,
+       active boolean NOT NULL,
+       UNIQUE (list, value)
      );
      CREATE TABLE IF NOT EXISTS fake_company (
        pk bigint PRIMARY KEY,
@@ -139,9 +161,23 @@ export async function initializeCatalogueFake(pool: Pool) {
 export async function seedCatalogue(client: Client, records: CatalogueRecords) {
   for (const row of records.templates ?? []) {
     await client.query(
-      `INSERT INTO fake_template (pk, name, units, choices, checkbox)
-       VALUES ($1, $2, $3, $4, $5)`,
-      [row.pk, row.name, row.units ?? '', row.choices ?? '', row.checkbox ?? false],
+      `INSERT INTO fake_template (pk, name, units, choices, checkbox, unique_rule, selectionlist)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+      [
+        row.pk,
+        row.name,
+        row.units ?? '',
+        row.choices ?? '',
+        row.checkbox ?? false,
+        row.unique ?? 0,
+        row.selectionlist ?? null,
+      ],
+    )
+  }
+  for (const { pk, list, value, active = true } of records.selectionEntries ?? []) {
+    await client.query(
+      'INSERT INTO fake_selection_entry (pk, list, value, active) VALUES ($1, $2, $3, $4)',
+      [pk, list, value, active],
     )
   }
   for (const row of records.companies ?? []) {
@@ -326,6 +362,8 @@ function templateFields(row: TemplateRow): Json {
     units: row.units,
     choices: row.choices,
     checkbox: row.checkbox,
+    unique: row.unique_rule,
+    selectionlist: row.selectionlist === null ? null : Number(row.selectionlist),
   }
 }
 
@@ -341,16 +379,39 @@ const knownUnits = (units: string) => [...PREFIXED_UNITS, ...PLAIN_UNITS].includ
 
 /**
  * Whether a value with known units is one `convert_physical_value` was seen to convert: a number
- * alone, with the unit, or with an SI prefix where the unit takes one.
+ * alone, in decimals or with an exponent, with the unit, or with an SI prefix where the unit takes
+ * one.
  */
 export function convertible(units: string, value: string) {
-  const [, suffix] = /^-?\d{1,9}(?:\.\d{1,9})? ?(\D*)$/.exec(value) ?? []
+  const [, suffix] = /^-?\d{1,9}(?:\.\d{1,9})?(?:e[+-]?\d{1,2})? ?(\D*)$/i.exec(value) ?? []
   if (suffix === undefined || !knownUnits(units)) {
     return false
   }
   const names = ['', units, ...(units === 'ohm' ? ['Ω'] : [])]
   const prefixed = PREFIXED_UNITS.includes(units) && /^[GMkmµμunp]/.test(suffix)
   return names.includes(suffix) || (prefixed && names.includes(suffix.slice(1)))
+}
+
+const PREFIXES: Record<string, number> = {
+  G: 1e9,
+  M: 1e6,
+  k: 1e3,
+  m: 1e-3,
+  µ: 1e-6,
+  μ: 1e-6,
+  u: 1e-6,
+  n: 1e-9,
+  p: 1e-12,
+}
+
+/** A `convertible` value in its template's units (`Parameter.calculate_numeric_value`, common/models.py). */
+export function convertedValue(units: string, value: string) {
+  if (!convertible(units, value)) {
+    return null
+  }
+  const [, number, suffix] = /^(-?[\d.]+(?:e[+-]?\d+)?) ?(\D*)$/i.exec(value)!
+  const named = ['', units, 'Ω'].includes(suffix!)
+  return Number(number) * (named ? 1 : PREFIXES[suffix![0]!]!)
 }
 
 /** The recorded refusal of a template's units, or null for units that were accepted. */
@@ -407,6 +468,8 @@ export async function createTemplate({ client, body }: Turn): Promise<Answer> {
     units: (units ?? '') as string,
     choices: (choices ?? '') as string,
     checkbox,
+    unique_rule: 0,
+    selectionlist: null,
   }
   await client.query(
     'INSERT INTO fake_template (pk, name, units, choices, checkbox) VALUES ($1, $2, $3, $4, $5)',

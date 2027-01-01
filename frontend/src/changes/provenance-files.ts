@@ -20,16 +20,25 @@ const RECORDS: Record<Model, { one: string; many: string; path: string }> = {
   supplierpart: { one: 'supplier part', many: 'supplier parts', path: 'purchasing/supplier-part' },
   stockitem: { one: 'stock item', many: 'stock items', path: 'stock/item' },
   company: { one: 'company', many: 'companies', path: 'company' },
+  purchaseorder: {
+    one: 'purchase order',
+    many: 'purchase orders',
+    path: 'purchasing/purchase-order',
+  },
 }
 
 const provenanceFiles = (count: number) => `provenance ${count === 1 ? 'file' : 'files'}`
 
-/** The files that can still be sent. A deleted record's can't. */
-const unsent = ({ unattached }: RecordFiles) =>
+/** The provenance files that can still be sent. A deleted record's can't. */
+export const provenanceOwed = ({ unattached }: RecordFiles) =>
   unattached.filter(({ reason }) => reason !== 'record_deleted').length
 
+/** Whether the order's archive can still be sent. */
+export const archiveOwed = ({ round_archive: archive }: RecordFiles) =>
+  archive !== undefined && !['attached', 'held_already', 'record_deleted'].includes(archive.result)
+
 /** Why the last sending ended with files left, where their own reasons don't say. */
-function endedBecause({ ended, attached, can_attach: again }: RecordFiles) {
+export function endedBecause({ ended, attached, can_attach: again }: RecordFiles) {
   switch (ended) {
     case 'stopped':
       return ' Sending was stopped.'
@@ -60,7 +69,7 @@ export function filesLine(files: RecordFiles) {
     // More may still be due, so no total is given.
     return attached ? `${attached} ${provenanceFiles(attached)} attached so far.` : null
   }
-  if (unsent(files) === 0) {
+  if (provenanceOwed(files) === 0) {
     return `${counted} attached.`
   }
   switch (state) {
@@ -84,7 +93,8 @@ export function filesOffered(files: RecordFiles): 'attach' | 'stop' | null {
   if (files.can_attach) {
     return 'attach'
   }
-  return files.can_stop && files.state !== 'stopping' && unsent(files) > 0 ? 'stop' : null
+  const owed = provenanceOwed(files) > 0 || archiveOwed(files)
+  return files.can_stop && files.state !== 'stopping' && owed ? 'stop' : null
 }
 
 const it = (one: boolean) => (one ? 'it' : 'them')
@@ -110,6 +120,11 @@ const MAY_BE_THERE: ReadonlySet<Reason> = new Set([
   'changed',
 ])
 
+export const whyNotAttached = (reason: Reason, one: boolean, ended: Ended | null) =>
+  REASONS[reason](one, ended)
+
+export const mayBeThere = (reason: Reason) => MAY_BE_THERE.has(reason)
+
 export interface UnattachedFiles {
   summary: string
   groups: { reason: Reason; why: string; files: Unattached[] }[]
@@ -134,7 +149,7 @@ export function filesUnattached(files: RecordFiles, cancelled: boolean): Unattac
   const groups = (Object.keys(REASONS) as Reason[]).flatMap((reason) => {
     const of = listed.filter((file) => file.reason === reason)
     return of.length
-      ? [{ reason, why: REASONS[reason](of.length === 1, files.ended), files: of }]
+      ? [{ reason, why: whyNotAttached(reason, of.length === 1, files.ended), files: of }]
       : []
   })
   const notes = [
@@ -142,7 +157,7 @@ export function filesUnattached(files: RecordFiles, cancelled: boolean): Unattac
       ? [PROMISES.provenance_stopped()]
       : []),
     ...(files.can_attach
-      ? [PROMISES.provenance_again(listed.some(({ reason }) => MAY_BE_THERE.has(reason)))]
+      ? [PROMISES.provenance_again(listed.some(({ reason }) => mayBeThere(reason)))]
       : []),
   ]
   const summary = `${ended ? 'Files not attached' : 'Tried and not attached'} · ${listed.length}`
@@ -154,6 +169,7 @@ const MADE_WITH: Partial<Record<Model, { kinds: ReadonlySet<string>; by: string 
   manufacturerpart: { kinds: new Set(['manufacturer', 'add_manufacturer_part']), by: 'MPN' },
   supplierpart: { kinds: new Set(['supplier', 'add_supplier_part']), by: 'SKU' },
   company: { kinds: new Set(['create_company', 'create_manufacturer']), by: 'name' },
+  purchaseorder: { kinds: new Set(['create_order']), by: 'supplier_reference' },
 }
 
 /** What the page calls a record, where its round or the batch names it. */

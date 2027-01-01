@@ -19,20 +19,20 @@ import { transaction } from '#/db/database.ts'
 import type { MatchFakeRecords } from '#test/fixtures/inventory-fake.ts'
 import { settleMatch } from '#test/support/lot-pipeline.ts'
 import {
-  MPN,
   RES_0144,
   matchFixture,
   operatorLots,
-  readMatch,
   stageJobs,
   answer,
-  openQuestion,
   existingPart,
   faultyPool,
   events,
   sweepLog,
   dueNow,
 } from '#test/support/match-lots.ts'
+import { matchOf, openQuestion } from '#test/support/batch-routes.ts'
+import { givenModes } from '#test/support/stage-outputs.ts'
+import { MPN } from '#test/support/known-parts.ts'
 
 useSystemClock()
 
@@ -40,7 +40,7 @@ describe('settling a search', () => {
   test('an operator lot with a confirmed MPN and manufacturer is searched, and a clear search queues both stages', async (t) => {
     const { fixture, reader } = await matchFixture(t)
     const { capture, a } = await operatorLots(fixture, '1N4148W-7-F')
-    const before = await readMatch(fixture, capture.batch.id)
+    const before = await matchOf(fixture, capture.batch.id)
     const lot = before.lots.find((item) => item.lot_id === a.id)!
     assert.strictEqual(lot.state, 'searching')
     assert.deepEqual(lot.identity, { kind: 'operator', revision: '1' })
@@ -48,7 +48,7 @@ describe('settling a search', () => {
     // Nothing starts while the search is pending.
     assert.deepEqual(await stageJobs(fixture, a.id), [])
     assert.deepEqual(await settleMatch(fixture, reader), ['clear', 'clear'])
-    const after = (await readMatch(fixture, capture.batch.id)).lots.find(
+    const after = (await matchOf(fixture, capture.batch.id)).lots.find(
       (item) => item.lot_id === a.id,
     )!
     assert.strictEqual(after.state, 'clear')
@@ -68,7 +68,7 @@ describe('settling a search', () => {
     const { fixture, fake, reader } = await matchFixture(t)
     const { capture, a } = await operatorLots(fixture, null)
     await settleMatch(fixture, reader)
-    const match = await readMatch(fixture, capture.batch.id)
+    const match = await matchOf(fixture, capture.batch.id)
     const question = openQuestion(match, a.id)!
     assert.strictEqual(question.kind, 'unresolved')
     const step = question.steps[0]
@@ -102,7 +102,7 @@ describe('settling a search', () => {
     const { fixture, reader } = await matchFixture(t, RES_0144)
     const { capture, a } = await operatorLots(fixture, MPN)
     await settleMatch(fixture, reader)
-    const question = openQuestion(await readMatch(fixture, capture.batch.id), a.id)!
+    const question = openQuestion(await matchOf(fixture, capture.batch.id), a.id)!
     // Two searches on the same identity: generation 2 is read, then generation 3 settles first.
     await fixture.http(`/batches/${capture.batch.id}/match/checks`, { lot_ids: [a.id] })
     const second = await fixture.db.pool.query<{ request_bytes: Buffer }>(
@@ -144,12 +144,12 @@ describe('settling a search', () => {
     await settleMatch(fixture, reader)
     // Lots of one batch never compete; the first batch settled clear before the second existed.
     assert.strictEqual(
-      (await readMatch(fixture, first.capture.batch.id)).lots.find(
+      (await matchOf(fixture, first.capture.batch.id)).lots.find(
         (lot) => lot.lot_id === first.a.id,
       )!.state,
       'clear',
     )
-    const match = await readMatch(fixture, second.capture.batch.id)
+    const match = await matchOf(fixture, second.capture.batch.id)
     const question = openQuestion(match, second.a.id)!
     assert.strictEqual(question.kind, 'candidates')
     assert.deepEqual(
@@ -168,7 +168,7 @@ describe('settling a search', () => {
     const { fixture, reader } = await matchFixture(t, RES_0144)
     const { capture, a, b } = await operatorLots(fixture, MPN)
     await settleMatch(fixture, reader)
-    const match = await readMatch(fixture, capture.batch.id)
+    const match = await matchOf(fixture, capture.batch.id)
     const questions = [openQuestion(match, a.id)!, openQuestion(match, b.id)!]
     await fixture.http(`/batches/${capture.batch.id}/match/answers`, {
       answers: questions.map((question) => ({
@@ -182,12 +182,12 @@ describe('settling a search', () => {
     for (const round of [1, 2]) {
       await fixture.http(`/batches/${capture.batch.id}/match/checks`, { lot_ids: [a.id] })
       await settleMatch(fixture, reader)
-      const lot = (await readMatch(fixture, capture.batch.id)).lots.find(
+      const lot = (await matchOf(fixture, capture.batch.id)).lots.find(
         (item) => item.lot_id === a.id,
       )!
       assert.strictEqual(lot.state, 'question', `round ${round}`)
       assert.strictEqual(
-        openQuestion(await readMatch(fixture, capture.batch.id), a.id)!.kind,
+        openQuestion(await matchOf(fixture, capture.batch.id), a.id)!.kind,
         'target_lost',
       )
       assert.deepEqual(
@@ -195,7 +195,7 @@ describe('settling a search', () => {
         [['images', 'stock']],
       )
     }
-    const lost = openQuestion(await readMatch(fixture, capture.batch.id), a.id)!
+    const lost = openQuestion(await matchOf(fixture, capture.batch.id), a.id)!
     const answered = await fixture.http(
       `/batches/${capture.batch.id}/match/questions/${lost.id}/answers`,
       answer(lost, 'new_part'),
@@ -222,7 +222,7 @@ describe('settling a search', () => {
     const { fixture, reader } = await matchFixture(t, imageless)
     const { capture, a } = await operatorLots(fixture, MPN)
     await settleMatch(fixture, reader)
-    const before = openQuestion(await readMatch(fixture, capture.batch.id), a.id)!
+    const before = openQuestion(await matchOf(fixture, capture.batch.id), a.id)!
     const options = (question: MatchQuestionDto) =>
       question.steps[0].answer.kind === 'choice'
         ? question.steps[0].answer.options.map((option) => option.id)
@@ -235,17 +235,14 @@ describe('settling a search', () => {
     ])
     await fixture.http(`/batches/${capture.batch.id}/match/checks`, { lot_ids: [a.id] })
     await settleMatch(fixture, reader)
-    assert.strictEqual(
-      openQuestion(await readMatch(fixture, capture.batch.id), a.id)!.id,
-      before.id,
-    )
+    assert.strictEqual(openQuestion(await matchOf(fixture, capture.batch.id), a.id)!.id, before.id)
     // The Part gains its image: nothing is left to fill, so the question is asked afresh.
     await fixture.db.pool.query(
       "UPDATE fake_match_part SET image='/media/part_images/r.png' WHERE pk=144",
     )
     await fixture.http(`/batches/${capture.batch.id}/match/checks`, { lot_ids: [a.id] })
     await settleMatch(fixture, reader)
-    const after = openQuestion(await readMatch(fixture, capture.batch.id), a.id)!
+    const after = openQuestion(await matchOf(fixture, capture.batch.id), a.id)!
     assert.notStrictEqual(after.id, before.id)
     assert.deepEqual(options(after), ['add_stock_1', 'new_part', 'already_imported'])
     const stale = await fixture.http(
@@ -266,7 +263,7 @@ describe('settling a search', () => {
     })
     const { capture, a } = await operatorLots(fixture, 'ZX-1')
     await settleMatch(fixture, reader)
-    const lot = (await readMatch(fixture, capture.batch.id)).lots.find(
+    const lot = (await matchOf(fixture, capture.batch.id)).lots.find(
       (item) => item.lot_id === a.id,
     )!
     assert.strictEqual(lot.state, 'unavailable')
@@ -306,7 +303,7 @@ describe('settling a search', () => {
     // The part number as the operator typed it, with a space: Match asks InvenTree for its spellings.
     const { capture, a } = await operatorLots(fixture, 'RC0603FR -0710KL')
     await settleMatch(fixture, reader)
-    const question = openQuestion(await readMatch(fixture, capture.batch.id), a.id)!
+    const question = openQuestion(await matchOf(fixture, capture.batch.id), a.id)!
     assert.strictEqual(question.kind, 'candidates')
     await fake.fault('read_unavailable')
     await fixture.http(`/batches/${capture.batch.id}/match/checks`, { lot_ids: [a.id] })
@@ -332,7 +329,7 @@ describe('settling a search', () => {
     const { capture, a } = await operatorLots(fixture, 'ß'.repeat(51))
     assert.deepEqual(await settleMatch(fixture, reader), ['clear', 'clear'])
     assert.strictEqual(
-      (await readMatch(fixture, capture.batch.id)).lots.find((lot) => lot.lot_id === a.id)!.state,
+      (await matchOf(fixture, capture.batch.id)).lots.find((lot) => lot.lot_id === a.id)!.state,
       'clear',
     )
   })
@@ -350,7 +347,7 @@ describe('settling a search', () => {
     const settled = await settleMatch(fixture, reader)
     assert.ok(settled.includes('question'), JSON.stringify(settled))
     assert.strictEqual(
-      (await readMatch(fixture, second.capture.batch.id)).lots.find(
+      (await matchOf(fixture, second.capture.batch.id)).lots.find(
         (lot) => lot.lot_id === second.a.id,
       )!.state,
       'clear',
@@ -361,7 +358,7 @@ describe('settling a search', () => {
     const { fixture, reader } = await matchFixture(t, RES_0144)
     const { capture, a } = await operatorLots(fixture, MPN)
     const state = async () =>
-      (await readMatch(fixture, capture.batch.id)).lots.find((lot) => lot.lot_id === a.id)!.state
+      (await matchOf(fixture, capture.batch.id)).lots.find((lot) => lot.lot_id === a.id)!.state
     // InvenTree counts a match its page leaves out.
     const short: MatchReader = {
       ...reader,
@@ -413,7 +410,7 @@ describe('settling a search', () => {
     for (let sweep = 0; sweep < 4; sweep += 1) {
       await settlePendingSearches(fixture.api.pool, fixture.config, failing, 1).catch(() => [])
     }
-    const lots = (await readMatch(fixture, second.capture.batch.id)).lots
+    const lots = (await matchOf(fixture, second.capture.batch.id)).lots
     assert.deepEqual(
       lots.map((lot) => lot.state),
       ['clear', 'clear'],
@@ -428,7 +425,7 @@ describe('settling a search', () => {
     )
   })
 
-  test('a chosen Part losing its photo changes queued Images work and preserves a peer cancellation', async (t) => {
+  test('a chosen Part losing its photo gives queued Images work its new mode and preserves a peer cancellation', async (t) => {
     const { fixture, reader } = await matchFixture(t, RES_0144)
     const { capture, a, b } = await operatorLots(fixture, null)
     const batchId = capture.batch.id
@@ -457,8 +454,11 @@ describe('settling a search', () => {
     const check = await fixture.http(`/batches/${batchId}/match/checks`, { lot_ids: [a.id, b.id] })
     assert.strictEqual(check.status, 202)
     await settleMatch(fixture, reader)
-    const [replacement] = await stageJobs(fixture, a.id)
-    assert.deepEqual(replacement.match?.mode, { stage: 'images', mode: 'stock', part_image: true })
+    const [still] = await stageJobs(fixture, a.id)
+    assert.strictEqual(still.attemptId, first.attemptId)
+    assert.deepEqual(await givenModes(fixture, first.jobId), [
+      { stage: 'images', mode: 'stock', part_image: true },
+    ])
     const cancelled = await fixture.db.pool.query('SELECT state FROM processing_job WHERE id=$1', [
       job_id,
     ])
@@ -479,11 +479,11 @@ describe('settling a search', () => {
       fixture.config,
       matchSearch(fixture.api.pool, fixture.config, gone),
     )
-    const lot = (await readMatch(fixture, capture.batch.id)).lots.find(
+    const lot = (await matchOf(fixture, capture.batch.id)).lots.find(
       (item) => item.lot_id === a.id,
     )!
     assert.deepEqual(lot.candidates, [])
-    assert.strictEqual(openQuestion(await readMatch(fixture, capture.batch.id), a.id), undefined)
+    assert.strictEqual(openQuestion(await matchOf(fixture, capture.batch.id), a.id), undefined)
   })
 
   test('Parts gone since they were listed make room for the next, so a live match still asks', async (t) => {
@@ -510,7 +510,7 @@ describe('settling a search', () => {
       fixture.config,
       matchSearch(fixture.api.pool, fixture.config, gone),
     )
-    const lot = (await readMatch(fixture, capture.batch.id)).lots.find(
+    const lot = (await matchOf(fixture, capture.batch.id)).lots.find(
       (item) => item.lot_id === a.id,
     )!
     assert.deepEqual(
@@ -518,7 +518,7 @@ describe('settling a search', () => {
       ['406'],
     )
     assert.strictEqual(
-      openQuestion(await readMatch(fixture, capture.batch.id), a.id)?.kind,
+      openQuestion(await matchOf(fixture, capture.batch.id), a.id)?.kind,
       'candidates',
     )
   })
@@ -538,7 +538,7 @@ describe('settling a search', () => {
     })
     const { capture, a } = await operatorLots(fixture, 'ZX-7')
     await settleMatch(fixture, reader)
-    const lot = (await readMatch(fixture, capture.batch.id)).lots.find(
+    const lot = (await matchOf(fixture, capture.batch.id)).lots.find(
       (item) => item.lot_id === a.id,
     )!
     assert.strictEqual(lot.verdict, 'exact')

@@ -6,6 +6,7 @@ import {
   type CaptureSnapshotDto,
   type CategoryCheckDto,
   type ProcessingJobDto,
+  type SessionContinuationDto,
   type StartFreshEligibilityDto,
   type ProcessingQuestionDto,
   type ProcessingQuestionV2Dto,
@@ -18,7 +19,7 @@ import {
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import type { ProcessingConfig } from './attempts/attempts.service.ts'
 import { readProcessingMediaScopes, type ProcessingMediaAvailability } from './media.service.ts'
-import { fail, waitingInputBlocker } from './model.ts'
+import { fail, failDamaged, waitingInputBlocker } from './model.ts'
 import {
   MAX_JOB_RESULTS,
   MAX_JOBS_PER_BATCH,
@@ -43,6 +44,7 @@ import { canCancelProcessingAttempt } from './state.service.ts'
 import { readStageHolds } from './field-questions.service.ts'
 import { activeSubjectJobs, countSteps, retiredLotIds } from './steps.ts'
 import { pausedAmong } from '#/agents/pause.service.ts'
+import { unreadableBatches, type UnreadableBatches } from './unreadable-batches.ts'
 import { answeredQuestionFacts } from './questions/answered-questions.service.ts'
 import { budgetAnswers } from './questions/answer-summary.ts'
 import {
@@ -73,6 +75,7 @@ import { selectAnyBatchJob } from './jobs/jobs.repository.ts'
 import { selectEarlierSessionCounts } from './attempts/attempt-lots.repository.ts'
 import { selectAttemptOpenCounts } from './questions/questions.repository.ts'
 import { Currentness, ProposalCurrentnessFacts } from './model.ts'
+import { keptFields } from './kept-outputs.service.ts'
 
 const JOB_BATCH_CHUNK_SIZE = 50
 
@@ -83,12 +86,14 @@ type RetainedProposalRow = {
   valueBytes: Buffer
   valueDigest: Buffer
   categoryCheck: CategoryCheckDto | null
+  tagChecks: CategoryCheckDto[] | null
   jobId: string
   commandId: string
   manifestDigest: Buffer
   envelopeBytes: Buffer
   envelopeDigest: Buffer
   disposition: string
+  kept: ReturnType<typeof keptFields>
 }
 
 type RetainedQuestionRow = {
@@ -104,6 +109,7 @@ type RetainedQuestionRow = {
   specDigest: Buffer
   askedAt: Date | null
   blocksApproval: boolean
+  identityRevision: string | null
   commandId: string
   manifestDigest: Buffer
   envelopeBytes: Buffer
@@ -132,12 +138,14 @@ async function proposalsByJob(
         valueBytes: row.value_bytes,
         valueDigest: row.value_digest,
         categoryCheck: row.category_check,
+        tagChecks: row.tag_checks,
         jobId: row.job_id,
         commandId: row.command_id,
         manifestDigest: row.manifest_digest,
         envelopeBytes: row.envelope_bytes,
         envelopeDigest: row.envelope_digest,
         disposition: row.disposition,
+        kept: keptFields(row),
       })
       grouped.set(row.job_id, list)
     }
@@ -172,6 +180,7 @@ async function questionsByJob(
         specDigest: row.spec_digest,
         askedAt: row.asked_at,
         blocksApproval: row.blocks_approval,
+        identityRevision: row.identity_revision,
         commandId: row.command_id,
         manifestDigest: row.manifest_digest,
         envelopeBytes: row.envelope_bytes,
@@ -197,7 +206,7 @@ async function projectProposalsForJob(
   const projected: ProcessingJobDto['proposals'] = []
   for (const proposal of proposals) {
     if (!isSessionMessage(proposal)) {
-      fail('retained_proposal_binding_invalid')
+      failDamaged('retained_proposal_binding_invalid')
     }
     // The propose tool checked delivery; a citation still names a real version of this batch.
     const batchVersions = await loadBatchVersions(manifest.batch_id)
@@ -213,6 +222,8 @@ async function projectProposalsForJob(
       message_id: proposal.messageId,
       value,
       ...(proposal.categoryCheck ? { category_check: proposal.categoryCheck } : {}),
+      ...(proposal.tagChecks ? { tag_checks: proposal.tagChecks } : {}),
+      ...proposal.kept,
     })
   }
   return projected
@@ -241,6 +252,7 @@ function projectQuestionsForJob(
       ...questionContent(question, job.subjectId, batchSubjects, figureStates),
       ...(question.askedAt ? { asked_at: question.askedAt.toISOString() } : {}),
       ...(blocks ? { blocks_approval: true as const } : {}),
+      ...(question.identityRevision ? { identity_revision: question.identityRevision } : {}),
     }
   })
 }
@@ -288,9 +300,14 @@ export async function processingSnapshot(
   /**
    * The batch's own read says whether Start fresh would be accepted; summaries skip it. Without
    * `sessions`, no session table is read: jobs carry no session state, status line or questions
-   * (whose answers come from the session inbox).
+   * (whose answers come from the session inbox). Without `continuations`, no job says how its
+   * session goes on, which runs the runner's checks for each session.
    */
-  { startFresh = false, sessions = true }: { startFresh?: boolean; sessions?: boolean } = {},
+  {
+    startFresh = false,
+    sessions = true,
+    continuations: withContinuations = true,
+  }: { startFresh?: boolean; sessions?: boolean; continuations?: boolean } = {},
 ): Promise<ProcessingSnapshotDto> {
   const retainedJobs = await selectedJobs(client, capture.id)
   const waiting = await unclaimedJobs(client, capture.id)
@@ -328,15 +345,17 @@ export async function processingSnapshot(
       })
     : new Map<string, StartFreshEligibilityDto>()
 
-  const continuations = await readContinuations(
-    client,
-    config,
-    retainedJobs
-      .filter((job) => sessionStates.get(job.attemptId))
-      .map((job) => ({ attemptId: job.attemptId, jobId: job.id })),
-    eligibility,
-    holds,
-  )
+  const continuations = withContinuations
+    ? await readContinuations(
+        client,
+        config,
+        retainedJobs
+          .filter((job) => sessionStates.get(job.attemptId))
+          .map((job) => ({ attemptId: job.attemptId, jobId: job.id })),
+        eligibility,
+        holds,
+      )
+    : new Map<string, SessionContinuationDto>()
 
   const groupedProposals = await proposalsByJob(
     client,
@@ -501,10 +520,24 @@ function activityJob(
   }
 }
 
-/** The account's jobs under way, across its batches. A held slot is a session's fact, not a job's. */
+async function activeJobs(client: PoolClient, config: ProcessingConfig, batchId: string) {
+  const { snapshot } = await captureInTransaction(client, config, batchId)
+  const retainedJobs = await selectedJobs(client, batchId)
+  const media = await readProcessingMediaScopes(client, config, snapshot, lotSubjects(retainedJobs))
+  return retainedJobs.flatMap((job) => {
+    const currency = inputCurrency(config, job, snapshot, jobMedia(media, job))
+    return activeStates.has(currentJobState(job, currency)) ? [activityJob(job, currency)] : []
+  })
+}
+
+/**
+ * The account's jobs under way, across its batches. A held slot is a session's fact, not a job's.
+ * `truncated` also says when a batch's records couldn't be read, so its jobs are missing.
+ */
 export async function processingActivity(
   client: PoolClient,
   config: ProcessingConfig,
+  unreadable: UnreadableBatches = unreadableBatches(),
 ): Promise<ProcessingActivityDto> {
   const jobs: ProcessingActivityDto['jobs'] = []
 
@@ -519,20 +552,14 @@ export async function processingActivity(
   let truncated = batches.length > MAX_ACTIVITY_BATCHES
 
   for (const batch of batches.slice(0, MAX_ACTIVITY_BATCHES)) {
-    const capture = await captureInTransaction(client, config, batch.batchId)
-    const retainedJobs = await selectedJobs(client, batch.batchId)
-    const media = await readProcessingMediaScopes(
-      client,
-      config,
-      capture.snapshot,
-      lotSubjects(retainedJobs),
+    const active = await unreadable.readable(batch.batchId, 'jobs', () =>
+      activeJobs(client, config, batch.batchId),
     )
-    for (const job of retainedJobs) {
-      const currency = inputCurrency(config, job, capture.snapshot, jobMedia(media, job))
-      if (activeStates.has(currentJobState(job, currency))) {
-        jobs.push(activityJob(job, currency))
-      }
+    if (!active) {
+      truncated = true
+      continue
     }
+    jobs.push(...active)
     if (jobs.length > MAX_JOBS_PER_BATCH) {
       truncated = true
       break
@@ -634,7 +661,10 @@ export async function processingSummary(
   }
 }
 
-/** Inbox observations reuse the destination's exact currentness and supersession policy. */
+/**
+ * Inbox observations reuse the destination's exact currentness and supersession policy. The
+ * questions are the agents' own; `appQuestionCount` counts Match's and the fields'.
+ */
 export async function inboxProcessing(
   client: PoolClient,
   config: ProcessingConfig,
@@ -647,7 +677,6 @@ export async function inboxProcessing(
   const summary = await processingSummary(client, config, capture)
   const jobs = activeSubjectJobs(summary.jobs, retiredLotIds(capture))
   return {
-    // TODO(#1448): leaves out the batch's match and field questions.
     open_questions: jobs.reduce((sum, job) => sum + job.open_questions, 0),
     active_jobs: jobs.filter((job) => job.state === 'running' || job.state === 'queued').length,
     steps: countSteps(jobs),
@@ -677,12 +706,12 @@ function questionContent(
   figureStates: FigureStates,
 ): QuestionContent {
   if (!isSessionMessage(question)) {
-    return fail('retained_question_binding_invalid')
+    return failDamaged('retained_question_binding_invalid')
   }
   const ask = retainedSessionQuestion(question, subjectId, batchSubjects)
   // Only the lead session may ask about the whole batch.
   const askedSubject =
-    ask.subject_id ?? (subjectId === null ? null : fail('retained_question_binding_invalid'))
+    ask.subject_id ?? (subjectId === null ? null : failDamaged('retained_question_binding_invalid'))
   return {
     subject_id: askedSubject,
     schema_version: ask.schema_version,
@@ -703,7 +732,7 @@ function shownFigures(
   return figures.map((figure, index) => {
     const state = states.get(questionId)?.get(index + 1)
     if (!state) {
-      fail('retained_question_figure_missing')
+      failDamaged('retained_question_figure_missing')
     }
     return { ...figure, ...state! }
   })

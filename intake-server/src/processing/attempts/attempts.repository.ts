@@ -10,6 +10,7 @@ import type {
   ProposalCurrentnessFacts,
   QueuedLot,
 } from '#/processing/model.ts'
+import { builtOnSql } from '#/processing/proposal-links.repository.ts'
 import { processingAttempts, processingJobs } from '#/processing/schema.ts'
 
 export function insertAttempt(client: PoolClient, row: typeof processingAttempts.$inferInsert) {
@@ -158,14 +159,6 @@ export function selectAttemptMembers(client: PoolClient, attemptId: string, all:
   )
 }
 
-export function countOwnProposals(client: PoolClient, added: string[], jobJobId: string) {
-  return client.query<{ own: number }>(
-    `SELECT count(*)::int AS own FROM public.processing_proposal p
-     WHERE p.id = ANY($1::uuid[]) AND public.processing_proposal_job(p.id)=$2`,
-    [added, jobJobId],
-  )
-}
-
 export function updateAttemptLastSequence(client: PoolClient, lastSequence: bigint, id: string) {
   return executeDatabaseQuery(
     queryDatabase(client)
@@ -227,19 +220,25 @@ export function selectCurrentProposalsByJob(
     value_bytes: Buffer
     value_digest: Buffer
     category_check: CategoryCheckDto | null
+    tag_checks: CategoryCheckDto[] | null
     job_id: string
     command_id: string
     manifest_digest: Buffer
     envelope_bytes: Buffer
     envelope_digest: Buffer
     disposition: string
+    kept_from: string | null
+    kept_under: string | null
+    patch_bytes: Buffer | null
   }>(
     `WITH ranked AS (
          SELECT
            p.id, p.attempt_id, p.message_id, p.value_bytes, p.value_digest, p.category_check,
+           p.tag_checks,
            member.job_id, a.command_id,
            i.manifest_digest,
            m.envelope_bytes, m.envelope_digest, m.disposition,
+           k.kept_from, pm.identity_revision::text AS kept_under, k.patch_bytes,
            ROW_NUMBER() OVER (PARTITION BY member.job_id ORDER BY p.id) AS rn
          FROM public.processing_proposal p
          INNER JOIN public.processing_attempt a ON a.id = p.attempt_id
@@ -248,10 +247,13 @@ export function selectCurrentProposalsByJob(
          INNER JOIN public.processing_job j ON j.id = member.job_id AND j.current_attempt_id = a.id
          INNER JOIN public.processing_input i ON i.id = member.input_id
          INNER JOIN public.processing_message m ON m.id = p.message_id
+         LEFT JOIN public.processing_proposal_kept k ON k.proposal_id = p.id
+         LEFT JOIN public.processing_proposal_match pm ON pm.proposal_id = k.proposal_id
          WHERE member.job_id = ANY($1::uuid[])
        )
-       SELECT id, attempt_id, message_id, value_bytes, value_digest, category_check,
-              job_id, command_id, manifest_digest, envelope_bytes, envelope_digest, disposition
+       SELECT id, attempt_id, message_id, value_bytes, value_digest, category_check, tag_checks,
+              job_id, command_id, manifest_digest, envelope_bytes, envelope_digest, disposition,
+              kept_from, kept_under, patch_bytes
        FROM ranked
        WHERE rn <= $2
        ORDER BY job_id, id`,
@@ -273,6 +275,7 @@ export function selectQuestionsByJob(client: PoolClient, chunk: string[], perJob
     spec_digest: Buffer
     asked_at: Date | null
     blocks_approval: boolean
+    identity_revision: string | null
     command_id: string
     manifest_digest: Buffer
     envelope_bytes: Buffer
@@ -283,7 +286,7 @@ export function selectQuestionsByJob(client: PoolClient, chunk: string[], perJob
          SELECT
            q.id, q.batch_id, q.job_id, q.attempt_id, q.message_id, q.input_id,
            q.revision, q.state, q.spec_bytes, q.spec_digest, q.asked_at,
-           q.blocks_approval,
+           q.blocks_approval, q.identity_revision,
            a.command_id,
            i.manifest_digest,
            m.envelope_bytes, m.envelope_digest, m.disposition,
@@ -295,7 +298,7 @@ export function selectQuestionsByJob(client: PoolClient, chunk: string[], perJob
          WHERE q.job_id = ANY($1::uuid[])
        )
        SELECT id, batch_id, job_id, attempt_id, message_id, input_id,
-              revision, state, spec_bytes, spec_digest, asked_at, blocks_approval,
+              revision, state, spec_bytes, spec_digest, asked_at, blocks_approval, identity_revision,
               command_id, manifest_digest, envelope_bytes, envelope_digest, disposition
        FROM ranked
        WHERE rn <= $2
@@ -338,20 +341,15 @@ export function selectProposalCurrentnessFacts(
 
 export function selectProposalsMovedOnMatch(client: PoolClient, batchId: string) {
   return client.query<{ id: string }>(
-    `WITH RECURSIVE moved(id) AS (
-       SELECT pm.proposal_id FROM public.processing_proposal_match pm
+    `WITH RECURSIVE ${builtOnSql(
+      `SELECT pm.proposal_id AS id FROM public.processing_proposal_match pm
        JOIN public.processing_match m ON m.lot_id=pm.lot_id
        WHERE m.batch_id=$1 AND (m.outcome_revision IS DISTINCT FROM pm.outcome_revision
          OR m.identity_revision IS DISTINCT FROM pm.identity_revision
-         OR public.processing_match_binding(pm.lot_id) IS DISTINCT FROM pm.binding)
-       UNION
-       SELECT p.id FROM public.processing_proposal p
-       JOIN public.processing_attempt a ON a.id=p.attempt_id
-       JOIN moved ON p.relies_on->'sources' @> jsonb_build_array(
-         jsonb_build_object('kind','proposal','proposal_id',moved.id::text))
-       WHERE a.batch_id=$1
-     )
-     SELECT id FROM moved`,
+         OR public.processing_match_binding(pm.lot_id) IS DISTINCT FROM pm.binding)`,
+      { throughStale: true },
+    )}
+     SELECT id FROM built`,
     [batchId],
   )
 }

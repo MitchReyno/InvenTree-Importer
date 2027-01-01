@@ -62,15 +62,33 @@ export const PROVENANCE_PROMISES = {
   provenance_deleted: 'a deleted record gets no file',
 } as const
 
+/** About a new record a round made, as Records shows it. */
+export const RECORD_PROMISES = {
+  made_used: 'a later round uses what an earlier one made, and doesn’t make it again',
+  made_unlike:
+    'a record changed here since it was made stops a round that needs it until it matches',
+} as const
+
+/** About a round’s purchase order. */
+export const ORDER_PROMISES = {
+  order_one_left: 'a round uses its order once InvenTree has one with the batch’s tag',
+  order_started: 'a round makes a new order once the last was kept as found, or deleted, and left',
+  order_put_right: 'a round uses its order once InvenTree has what the batch asked for',
+} as const
+
 export const ROUND_PROMISES = {
   ...LOT_PROMISES,
   ...CHANGE_PROMISES,
   ...FILE_PROMISES,
   ...PROVENANCE_PROMISES,
+  ...RECORD_PROMISES,
+  ...ORDER_PROMISES,
 }
 
 export type LotPromise = keyof typeof LOT_PROMISES
 export type ChangePromise = keyof typeof CHANGE_PROMISES
 export type FilePromise = keyof typeof FILE_PROMISES
 export type ProvenancePromise = keyof typeof PROVENANCE_PROMISES
+export type RecordPromise = keyof typeof RECORD_PROMISES
+export type OrderPromise = keyof typeof ORDER_PROMISES
 export type RoundPromise = keyof typeof ROUND_PROMISES

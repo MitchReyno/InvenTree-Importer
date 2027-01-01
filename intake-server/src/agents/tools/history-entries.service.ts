@@ -1,10 +1,13 @@
 import { batchVersionDigests, evidenceNotes, versionLabels } from '#/media/reads.service.ts'
 import type { PoolClient } from 'pg'
+import { keptFields } from '#/processing/kept-outputs.service.ts'
+import { questionClosures } from '#/processing/questions/question-closures.service.ts'
 import {
   type CategoryCheckDto,
   questionView,
   type CaptureSnapshotDto,
   type ProcessingInputV7Dto,
+  type ProcessingQuestionDto,
   type SessionAnswerPayloadDto,
   type SessionAskArgsV2Dto,
   type SessionHistoryDetailsDto,
@@ -15,7 +18,7 @@ import {
   type StageProposalDto,
   type RegroupMoveDto,
 } from '@invimport/contracts'
-import { fail } from '#/processing/model.ts'
+import { failDamaged } from '#/processing/model.ts'
 import { answerEffects } from '#/processing/questions/answer-summary.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { retainedSessionProposal, retainedSessionQuestion } from '#/processing/retained.service.ts'
@@ -155,6 +158,8 @@ interface RetainedProposal {
   entryId: string
   value: StageProposalDto
   categoryCheck: CategoryCheckDto | null
+  tagChecks: CategoryCheckDto[] | null
+  kept: ReturnType<typeof keptFields>
 }
 
 /**
@@ -197,7 +202,7 @@ async function proposalsOfAttempts(
       },
       (
         (context.members ?? context.jobs).get(row.job_id) ??
-        fail('retained_proposal_binding_invalid')
+        failDamaged('retained_proposal_binding_invalid')
       ).subjectId,
       manifest,
       lots,
@@ -209,6 +214,8 @@ async function proposalsOfAttempts(
       entryId: `outbox:${row.attempt_id}:${row.seq}`,
       value,
       categoryCheck: row.category_check,
+      tagChecks: row.tag_checks,
+      kept: keptFields(row),
     })
   }
   return byId
@@ -283,6 +290,8 @@ interface RetainedQuestion {
   ask: SessionAskArgsV2Dto
   state: 'open' | 'answered' | 'superseded'
   jobSubjectId: string | null
+  /** The identity revision it was asked under, and how its session closed it. */
+  identity: Pick<ProcessingQuestionDto, 'identity_revision' | 'closure'>
 }
 
 /**
@@ -299,6 +308,7 @@ async function questionsById(client: PoolClient, context: HistoryContext, ids: S
     ...context.capture.lots.map((lot) => lot.id),
     ...context.capture.parts.map((part) => part.id),
   ])
+  const closures = await questionClosures(client, [...ids])
   for (const row of rows.rows) {
     const ask = retainedSessionQuestion(
       {
@@ -318,7 +328,16 @@ async function questionsById(client: PoolClient, context: HistoryContext, ids: S
     // An open question of an earlier attempt can no longer be answered.
     const superseded = row.state === 'open' && row.attempt_id !== row.job_current_attempt_id
     const state = superseded ? 'superseded' : (row.state as RetainedQuestion['state'])
-    byId.set(row.id, { ask, state, jobSubjectId: row.job_subject_id })
+    const closure = closures.get(row.id)
+    byId.set(row.id, {
+      ask,
+      state,
+      jobSubjectId: row.job_subject_id,
+      identity: {
+        ...(row.identity_revision ? { identity_revision: row.identity_revision } : {}),
+        ...(closure ? { closure } : {}),
+      },
+    })
   }
   return byId
 }
@@ -457,8 +476,8 @@ function lotEntry(resolved: Resolved, item: OutboxOf<'lot'>): Built {
         ? {
             id: lot.id,
             label: oneLine(lot.label, LABEL_MAX_CHARACTERS),
-            retired: lot.retired === true,
-            operator_edited: lot.operator_edited === true,
+            retired: lot.retired,
+            operator_edited: lot.operator_edited,
             observations,
             selected_quantity: lot.quantity,
             estimate,
@@ -577,7 +596,7 @@ function citedObservations(resolved: Resolved, proposal: StageProposalDto) {
       source.kind === 'evidence_observation' ? [source.evidence_observation_id] : [],
     ),
   )
-  return (resolved.context.capture.evidence_observations ?? [])
+  return resolved.context.capture.evidence_observations
     .filter((observation) => cited.has(observation.id))
     .map(({ id, revision, region, readings }) => ({ id, revision, region, readings }))
 }
@@ -633,7 +652,8 @@ function citedLinks(resolved: Resolved, proposal: StageProposalDto): SessionHist
 
 function proposalEntry(resolved: Resolved, item: OutboxOf<'proposal'>): Built {
   const proposal =
-    resolved.proposals.get(item.payload.proposal_id) ?? fail('retained_proposal_binding_invalid')
+    resolved.proposals.get(item.payload.proposal_id) ??
+    failDamaged('retained_proposal_binding_invalid')
   const currentness = proposalCurrentnessOf(resolved, proposal.id)
   const questions =
     currentness.state === 'provisional'
@@ -654,6 +674,8 @@ function proposalEntry(resolved: Resolved, item: OutboxOf<'proposal'>): Built {
       proposal_id: proposal.id,
       proposal: proposal.value,
       ...(proposal.categoryCheck ? { category_check: proposal.categoryCheck } : {}),
+      ...(proposal.tagChecks ? { tag_checks: proposal.tagChecks } : {}),
+      ...proposal.kept,
       currentness,
       cited_observations: citedObservations(resolved, proposal.value),
     },
@@ -702,7 +724,8 @@ function webReadEntries(
 
 function questionEntry(resolved: Resolved, item: OutboxOf<'question'>): Built {
   const question =
-    resolved.questions.get(item.payload.question_id) ?? fail('retained_question_binding_invalid')
+    resolved.questions.get(item.payload.question_id) ??
+    failDamaged('retained_question_binding_invalid')
   const subject = questionSubject(question)
   const lot = subject && resolved.lots.has(subject) ? lotLinks(resolved, subject) : []
   return {
@@ -713,6 +736,7 @@ function questionEntry(resolved: Resolved, item: OutboxOf<'question'>): Built {
       question_id: item.payload.question_id,
       question: question.ask,
       state: question.state,
+      ...question.identity,
     },
   }
 }

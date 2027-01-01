@@ -7,10 +7,18 @@ import type {
   RecordSourceEntryDto,
 } from '@invimport/contracts'
 import { VALUE_FIELD_WORDS } from '@invimport/contracts'
-import { KeyValue, Small, UndeterminedValue, ValueChip, type KeyValueRow } from '#/components/ui'
+import {
+  Button,
+  KeyValue,
+  Small,
+  UndeterminedValue,
+  ValueChip,
+  type KeyValueRow,
+} from '#/components/ui'
 import { ObservationSource } from '#/components/operator/ObservationSource'
 import { knownObservation, sourcesCount } from '#/operator/value-evidence'
 import { examineFields, type ExamineField } from '#/processing/examine-fields'
+import { keptWords } from '#/processing/kept-output'
 import { researchFields } from '#/processing/research-fields'
 import { DetailLabel, DetailList } from './history-styles'
 import { HistoryLink, type HistoryContext } from './history/HistoryLink'
@@ -164,6 +172,18 @@ function typedRow(field: ExamineField, naming: Naming): KeyValueRow {
   }
 }
 
+/** The output a kept one came from: a way to its entry while the history shown holds it. */
+function EarlierOutput({ id, context }: { id: string; context: HistoryContext }) {
+  const entryId = context.outputEntry?.(id)
+  return entryId && context.showEntry ? (
+    <Button size="sm" variant="link" onClick={() => context.showEntry?.(entryId)}>
+      an earlier output
+    </Button>
+  ) : (
+    'an earlier output'
+  )
+}
+
 /**
  * A proposal as retained: its summary and currentness, each structured value with a source chip
  * that lists its own sources, what it relies on, and its top-level sources (a web page among them
@@ -189,7 +209,7 @@ export function ProposalDetails({
   const media: MediaKinds = new Map()
   const fields =
     examineFields(proposal, details.proposal_id, media) ??
-    researchFields(proposal, details.proposal_id, media, details.category_check) ??
+    researchFields(proposal, details.proposal_id, media, details) ??
     []
   const rows = fields.map((field) => typedRow(field, naming))
   const { values } = proposal.relies_on
@@ -198,6 +218,11 @@ export function ProposalDetails({
     <>
       <p>{proposal.summary}</p>
       <DetailLabel>{CURRENTNESS[currentness.state]}</DetailLabel>
+      {details.kept_from && (
+        <p>
+          Kept from <EarlierOutput id={details.kept_from} context={context} />. {keptWords(details)}
+        </p>
+      )}
       {rows.length > 0 && <KeyValue rows={rows} />}
       {values && (
         <p>Used the lot’s {values.map(({ field }) => VALUE_FIELD_WORDS[field]).join(', ')}.</p>

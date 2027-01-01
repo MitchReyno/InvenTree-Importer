@@ -1,6 +1,8 @@
+import { EMPTY_CAPTURE, AGENT_LOT, OPERATOR_LOT } from '@invimport/contracts/testing'
 import { DEFAULT_DECISION_SETTINGS } from '@invimport/contracts'
 import {
   applyRecordChange,
+  emptySettingsIntent,
   projectRecords,
   type BatchAttentionDto,
   type CaptureEditDto,
@@ -149,6 +151,7 @@ const part = (n: number, label: string, choice: CaptureSnapshotDto['parts'][numb
 })
 
 const lot = (n: number, label: string, partN: number) => ({
+  ...OPERATOR_LOT,
   id: id('5', n),
   label,
   revision: '1',
@@ -159,6 +162,7 @@ const lot = (n: number, label: string, partN: number) => ({
 })
 
 let current: CaptureSnapshotDto = {
+  ...EMPTY_CAPTURE,
   id: batchId,
   source_id: '20000000-0000-4000-8000-000000000002',
   actor_id: scope.actorId,
@@ -167,7 +171,15 @@ let current: CaptureSnapshotDto = {
   revision: '7',
   archived: false,
   updated_at: '2026-11-06T09:00:00Z',
-  defaults: { quantity: { mode: 'unknown' }, location: { mode: 'unset' } },
+  defaults: { location: { mode: 'unset' } },
+  // Auto tags is on, so Research's tags are offered.
+  settings_intent: {
+    value: { ...emptySettingsIntent(), shared_tags: { manual: [], auto: true } },
+    default_location_draft: null,
+    version: '1',
+    actor_id: scope.actorId,
+    created_at: '2026-11-06T09:00:00Z',
+  },
   parts: [
     part(1, '10 kΩ resistor', { mode: 'create', spec: resistorSpec }),
     part(2, '100 nF capacitor', { mode: 'create', spec: capacitorSpec }),
@@ -182,6 +194,7 @@ let current: CaptureSnapshotDto = {
     lot(5, '1N4148 diodes (loose)', 4),
     // Examine formed this lot from a photo; it has no Part until the operator confirms one.
     {
+      ...AGENT_LOT,
       id: id('5', 6),
       label: '16 MHz crystals — tray',
       revision: '1',
@@ -189,7 +202,6 @@ let current: CaptureSnapshotDto = {
       part_subject_id: null,
       quantity: { mode: 'inherit' as const },
       location: { mode: 'inherit' as const },
-      origin: 'agent' as const,
       estimated_quantity: '40',
       quantity_basis: 'Two rows of 20 in the tray.',
       evidence_observation_ids: [id('b', 1)],
@@ -311,6 +323,7 @@ const processing = {
           currentness: { state: 'current' },
           // InvenTree couldn't be searched when this was proposed.
           category_check: 'unchecked',
+          tag_checks: ['name_exists', 'checked', 'unchecked'],
           value: {
             schema_version: 'research/1',
             subject_id: id('5', 3),
@@ -346,6 +359,16 @@ const processing = {
               sources: [capacitorPage],
               confidence: 'medium',
             },
+            tags: [
+              { name: 'Surface mount', sources: [capacitorPage], confidence: 'high' },
+              {
+                name: 'Decoupling',
+                sources: [batchNote],
+                confidence: 'medium',
+                reason: 'A common use of this value.',
+              },
+              { name: 'Bench stock', sources: [batchNote], confidence: 'low' },
+            ],
           },
         },
       ],

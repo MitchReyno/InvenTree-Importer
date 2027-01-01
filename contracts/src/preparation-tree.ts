@@ -18,11 +18,13 @@ export const PREPARATION_NODE_KINDS = [
   'location',
   'stock_item',
   'attachment',
+  'purchase_order',
+  'order_line',
 ] as const
 
 /**
- * One record a preparation creates or uses. `parent_key` places it under its category, Part or
- * stock item; `location_key` places a stock item under its location. Both views read this list.
+ * One record a preparation creates or uses. `parent_key` places it under its category, Part,
+ * stock item or order; `location_key` places a stock item under its location. Both views read this list.
  */
 export const PreparationNode = object({
   key: Type.String({ minLength: 1, maxLength: 160 }),

@@ -1,3 +1,4 @@
+import { EMPTY_CAPTURE, OPERATOR_LOT } from '@invimport/contracts/testing'
 import { cleanup, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
@@ -27,11 +28,12 @@ const id = (n: number) => `00000000-0000-4000-8000-${n.toString(16).padStart(12,
 const LOT = id(101)
 const PART = id(10)
 const batch = {
+  ...EMPTY_CAPTURE,
   id: id(1),
   archived: false,
   parts: [],
   observations: [{ model: 'location', pk: '43', label: 'Drawer 1' }],
-  lots: [{ id: LOT, label: 'Packet A', part_subject_id: PART }],
+  lots: [{ ...OPERATOR_LOT, id: LOT, label: 'Packet A', part_subject_id: PART }],
 } as unknown as CaptureSnapshotDto
 
 type Operation = ManualRunDto['operations'][number]
@@ -119,6 +121,7 @@ function show(
     files = new Map(),
     batch: shown = batch,
     claimed = [],
+    later = [],
   }: Shown = {},
 ) {
   const command = vi.fn()
@@ -126,7 +129,7 @@ function show(
     <RoundOutcome
       batch={shown}
       run={run}
-      runs={[run]}
+      runs={[run, ...later]}
       claimed={new Set(claimed)}
       files={files}
       busy={busy}
@@ -140,6 +143,7 @@ function show(
 }
 
 type Shown = {
+  later?: ManualRunDto[]
   claimed?: readonly string[]
   busy?: boolean
   writesTo?: ApprovalTarget
@@ -283,6 +287,7 @@ const writer: ApprovalTarget = {
   label: 'Bench',
   writer: 'importer',
   stockDetails: true,
+  purchaseOrders: false,
 }
 
 test.each([
@@ -705,6 +710,8 @@ const SAVING =
 const KEPT = 'It isn’t known whether InvenTree kept this. This round never sends it again.'
 const SAVED = 'It isn’t known whether InvenTree saved this. This round never sends it again.'
 
+const STATUS_READ = 'It isn’t known whether InvenTree saved this. A check reads the order’s status.'
+
 const createdOr = (record: string) =>
   `The new ${record} may have been created; this round never creates it again`
 
@@ -745,6 +752,11 @@ const UNKNOWN: Record<SupportedEffectResultDto['kind'], [sent: string, stopped: 
   ],
   stock_note: [ADDING, KEPT],
   stock_attachment: [ADDING, KEPT],
+  create_order: [ADDING, createdOr('purchase order')],
+  order_note: [ADDING, KEPT],
+  create_order_line: [ADDING, KEPT],
+  issue_order: [SAVING, STATUS_READ],
+  complete_order: [SAVING, STATUS_READ],
 }
 const UNKNOWN_KINDS = Object.entries(UNKNOWN) as [
   SupportedEffectResultDto['kind'],
@@ -838,4 +850,71 @@ test('a filled value kept as it is leads to Records, only while a lot of its rou
 
   show(run, { claimed: [LOT] })
   expect(row()).toBe(keptWords)
+})
+
+test('a round that left its order open stops saying so once a later one finishes it', () => {
+  const orderRead = (status: 'placed' | 'complete', hour: number) => ({
+    draft_id: id(30),
+    pk: '12',
+    number: 'PO-0012',
+    last_read: { status, read_at: `2026-12-30T0${hour}:00:00.000Z` },
+  })
+
+  const first = round({ round_order: orderRead('placed', 1) })
+  show(first)
+  expect(screen.getByText(/It was still open when last read/)).toBeVisible()
+  cleanup()
+
+  const last = { run_id: id(501), round_number: '2', round_order: orderRead('complete', 2) }
+  show(first, { later: [round(last)] })
+  expect(screen.getByText(/^Placed when last read/)).toBeVisible()
+  expect(screen.queryByText(/still open/)).toBeNull()
+})
+
+test('a round’s order is named, and so is one InvenTree deleted under stock only linked to it', () => {
+  const round_order = {
+    draft_id: id(30),
+    pk: '12',
+    number: 'PO-0012',
+    last_read: { status: 'deleted', read_at: '2026-12-30T01:00:00.000Z' },
+  } as const
+  show(
+    round({
+      state: 'settled_incomplete',
+      round_order,
+      operations: [line()],
+      supported_effects: [
+        effect({ operation_key: LOT, kind: 'create_stock', target_deleted: true }),
+      ],
+    }),
+  )
+  expect(screen.getByRole('link', { name: 'PO-0012' })).toHaveAttribute(
+    'href',
+    'https://inventory.example.test/web/purchasing/purchase-order/12/',
+  )
+  expect(
+    screen.getByText(
+      /^Not added: its Part, a location it needs, or its purchase order, PO-0012, was deleted in InvenTree\./,
+    ),
+  ).toBeVisible()
+})
+
+test('a receipt with no answer never says it can’t go again, and offers what can be done', () => {
+  const lost = (recovery_action: SupportedEffectResultDto['recovery_action']) =>
+    round({
+      ...checking,
+      operations: [line({ certainty: 'unknown' })],
+      supported_effects: [
+        effect({ operation_key: LOT, kind: 'create_stock', certainty: 'unknown', recovery_action }),
+      ],
+    })
+
+  show(lost('resend_receive'))
+  expect(screen.getByText('It isn’t known yet whether InvenTree received Packet A.')).toBeVisible()
+  expect(screen.getByText(/InvenTree won’t take it twice/)).toBeVisible()
+  expect(screen.getByRole('button', { name: /^Receive it once more/ })).toBeEnabled()
+  expect(screen.queryByText(/never (?:sends|creates) it again/)).toBeNull()
+  cleanup()
+  show(lost('settle_not_received'))
+  expect(screen.getByRole('button', { name: /^Settle it as not received/ })).toBeEnabled()
 })

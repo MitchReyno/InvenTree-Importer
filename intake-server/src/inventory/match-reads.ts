@@ -1,11 +1,7 @@
 import { proveCompleteList } from './complete-list.ts'
-import { PositivePk } from '@invimport/contracts'
 import { strictJson } from '@invimport/contracts/json'
-import { BoundedBodyError, readBoundedBody } from '#/capture/bounded-body.ts'
-import { storableText } from '#/db/storable-text.ts'
 import {
   CATEGORY_PARAMETERS_MAX,
-  InventoryTransportError,
   LIST_MAX_PAGE_SIZE,
   LIST_MAX_TIMEOUT_MS,
   matchListPath,
@@ -13,8 +9,27 @@ import {
   type MatchListOperation,
   type ReadOperation,
 } from './transport.ts'
-import { IntakeError } from '#/errors/intake-error.ts'
 import { templateValues, type TemplateValues } from './parameter-values.ts'
+import {
+  DETAIL_BODY_MAX_BYTES,
+  blankAsNull,
+  cancelBody,
+  flag,
+  jsonBody,
+  malformed,
+  nullablePk,
+  nullableText,
+  object,
+  optionalPk,
+  pk,
+  quantity,
+  requirePk,
+  requiredText,
+  text,
+  unavailable,
+  type MatchRecordResult,
+  type MatchUnavailable,
+} from './read-replies.ts'
 
 /** Part fields Match uses; `category` and `variant_of` are absent from InvenTree's brief Part. */
 export interface MatchPart {
@@ -25,6 +40,11 @@ export interface MatchPart {
   has_image: boolean
   active: boolean
   variant_of?: string | null
+}
+
+/** A Part's own read, which also says whether InvenTree lists company parts of it. */
+export interface MatchPartDetail extends MatchPart {
+  purchaseable: boolean
 }
 
 export interface MatchManufacturerPart {
@@ -117,12 +137,41 @@ export interface MatchTemplate {
   name: string
 }
 
+/** A template with what decides whether a Part's parameter can use it. */
+export interface ListedTemplate extends MatchTemplate {
+  units: string | null
+  enabled: boolean
+  /** The model it is for; null for any. */
+  model_type: string | null
+}
+
+/** A category's link with the template it is to. */
+export interface LinkedTemplate {
+  pk: string
+  category: string
+  template: ListedTemplate
+}
+
+export interface MatchTag {
+  pk: string
+  name: string
+}
+
 export interface MatchCompany {
   pk: string
   name: string
-  /** Null for a company with none, which InvenTree stores as empty text. */
+  /** Blank when none was given; InvenTree also allows null, and its unique rule tells them apart. */
   email: string | null
   is_manufacturer: boolean
+  is_supplier: boolean
+}
+
+/** An entry of a selection list, which a parameter may take as its value. */
+export interface MatchSelectionEntry {
+  pk: string
+  list: string
+  value: string
+  active: boolean
 }
 
 export interface MatchRowsByKind {
@@ -138,15 +187,13 @@ export interface MatchRowsByKind {
   list_top_categories: MatchCategory
   search_parameter_templates: MatchTemplate
   list_companies: MatchCompany
+  list_tags: MatchTag
+  list_selection_entries: MatchSelectionEntry
+  search_template_values: MatchParameter
+  list_parts_by_value: MatchPart
 }
 
-export type MatchUnavailableReason =
-  'status' | 'redirect' | 'transport' | 'malformed' | 'over_bound'
-export type MatchUnavailable = { kind: 'unavailable'; reason: MatchUnavailableReason }
 export type MatchListResult<Row> = { kind: 'found'; count: number; rows: Row[] } | MatchUnavailable
-export type MatchRecordResult<Value> =
-  { kind: 'found'; value: Value } | { kind: 'not_found' } | MatchUnavailable
-
 export interface MatchTarget {
   /** `timeoutMs` bounds the whole request, including waiting for response headers. */
   matchList: (operation: MatchListOperation, timeoutMs: number) => Promise<Response>
@@ -162,16 +209,20 @@ export interface MatchReader {
     timeoutMs?: number,
   ): Promise<MatchListResult<MatchRowsByKind[K]>>
   category(pk: string): Promise<MatchRecordResult<MatchCategory>>
-  part(pk: string): Promise<MatchRecordResult<MatchPart>>
+  part(pk: string): Promise<MatchRecordResult<MatchPartDetail>>
   stock(pk: string): Promise<MatchRecordResult<MatchStock>>
   partFlags(pk: string): Promise<MatchRecordResult<MatchPartFlags>>
   template(pk: string): Promise<MatchRecordResult<MatchTemplateRules>>
   company(pk: string): Promise<MatchRecordResult<MatchCompanyRoles>>
 }
 
-/** Match's reads, with a Part's parameters by name for Review to show. */
+/** Match's reads, with a Part's parameters by name for Review, and templates for Research. */
 export interface PartReader extends MatchReader {
   heldParameters(part: string): Promise<MatchListResult<HeldParameter>>
+  templates(search: string, limit: number): Promise<MatchListResult<ListedTemplate>>
+  listedTemplate(pk: string): Promise<MatchRecordResult<ListedTemplate>>
+  /** A category's links, and those of the categories above it. */
+  linkedTemplates(category: string): Promise<MatchListResult<LinkedTemplate>>
 }
 
 /** The pinned API names a Part's parameter model by content type and its attachment model plainly. */
@@ -183,109 +234,6 @@ export const MANUFACTURER_PART_ATTACHMENT_MODEL = 'manufacturerpart'
 
 /** The largest list page read, which preparation and the executor share. */
 export const LIST_BODY_MAX_BYTES = 512 * 1024
-const DETAIL_BODY_MAX_BYTES = 64 * 1024
-const TEXT_MAX_CHARACTERS = 2048
-const MAX_PK = 9223372036854775807n
-const JSON_CONTENT_TYPE = /^application\/json\s*(;.*)?$/i
-
-/** A target answer Match can't use, tagged with why. */
-class Unavailable extends IntakeError {
-  readonly code: string
-
-  constructor(readonly reason: MatchUnavailableReason) {
-    super(`match_read_${reason}`)
-    this.code = `match_read_${reason}`
-  }
-}
-
-function malformed(): never {
-  throw new Unavailable('malformed')
-}
-
-function object(value: unknown): Record<string, unknown> {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
-    malformed()
-  }
-  return value as Record<string, unknown>
-}
-
-function pk(value: unknown): string {
-  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1) {
-    malformed()
-  }
-  return String(value)
-}
-
-function nullablePk(value: unknown): string | null {
-  return value === null ? null : pk(value)
-}
-
-/** Keeps an absent field absent, since InvenTree's brief Part omits it. */
-function optionalPk(row: Record<string, unknown>, name: string) {
-  return Object.hasOwn(row, name) ? { [name]: nullablePk(row[name]) } : {}
-}
-
-function text(value: unknown): string {
-  // Text PostgreSQL can't store unchanged, such as NUL or an unpaired surrogate, is refused.
-  if (
-    typeof value !== 'string' ||
-    [...value].length > TEXT_MAX_CHARACTERS ||
-    !storableText(value)
-  ) {
-    malformed()
-  }
-  return value
-}
-
-function requiredText(value: unknown): string {
-  const checked = text(value)
-  if (checked.length === 0) {
-    malformed()
-  }
-  return checked
-}
-
-function nullableText(value: unknown): string | null {
-  return value === null ? null : text(value)
-}
-
-/** InvenTree stores a missing IPN or batch as either "" or null; both mean none. */
-function blankAsNull(value: unknown): string | null {
-  const checked = nullableText(value)
-  return checked === '' ? null : checked
-}
-
-/**
- * Renders a JSON number as a plain decimal string. The shortest round-trip form is the most exact
- * text a double can give; an exponent is expanded so `1e-7` reads `0.0000001`.
- */
-export function decimalText(value: number): string {
-  if (!Number.isFinite(value)) {
-    throw new Error('decimal_not_finite')
-  }
-  const shortest = Object.is(value, -0) ? '0' : String(value)
-  const exponent = /^(-?)([0-9])(?:\.([0-9]+))?e([+-][0-9]+)$/.exec(shortest)
-  if (!exponent) {
-    return shortest
-  }
-  const [, sign, lead, rest = '', power] = exponent
-  const digits = lead + rest
-  const point = 1 + Number(power)
-  if (point <= 0) {
-    return `${sign}0.${'0'.repeat(-point)}${digits}`
-  }
-  if (point >= digits.length) {
-    return `${sign}${digits}${'0'.repeat(point - digits.length)}`
-  }
-  return `${sign}${digits.slice(0, point)}.${digits.slice(point)}`
-}
-
-function quantity(value: unknown): string {
-  if (typeof value !== 'number' || !Number.isFinite(value)) {
-    malformed()
-  }
-  return decimalText(value)
-}
 
 function projectPart(value: unknown): MatchPart {
   const row = object(value)
@@ -410,21 +358,57 @@ function projectTemplate(value: unknown): MatchTemplate {
   return { pk: pk(row.pk), name: requiredText(row.name) }
 }
 
-function projectCompany(value: unknown): MatchCompany {
+/** `TagSerializer` (common/serializers.py in InvenTree 1.7.8). */
+function projectTag(value: unknown): MatchTag {
   const row = object(value)
-  if (typeof row.is_manufacturer !== 'boolean') {
-    malformed()
-  }
+  return { pk: pk(row.pk), name: requiredText(row.name) }
+}
+
+function projectListedTemplate(value: unknown): ListedTemplate {
+  const row = object(value)
   return {
-    pk: pk(row.pk),
-    name: requiredText(row.name),
-    email: blankAsNull(row.email),
-    is_manufacturer: row.is_manufacturer,
+    ...projectTemplate(value),
+    units: blankAsNull(row.units),
+    enabled: flag(row.enabled),
+    // Only null means any model: a blank one is no model InvenTree has.
+    model_type: nullableText(row.model_type),
   }
 }
 
-function flag(value: unknown): boolean {
-  return typeof value === 'boolean' ? value : malformed()
+/** `template_detail` is in every link reply (`category_parameter_list.json`). */
+function projectLinkedTemplate(value: unknown): LinkedTemplate {
+  const row = object(value)
+  const template = projectListedTemplate(row.template_detail)
+  if (template.pk !== pk(row.template)) {
+    malformed()
+  }
+  return { pk: pk(row.pk), category: pk(row.category), template }
+}
+
+function projectCompany(value: unknown): MatchCompany {
+  const row = object(value)
+  return {
+    pk: pk(row.pk),
+    name: requiredText(row.name),
+    email: nullableText(row.email),
+    is_manufacturer: flag(row.is_manufacturer),
+    is_supplier: flag(row.is_supplier),
+  }
+}
+
+/** `SelectionEntrySerializer` (common/serializers.py in InvenTree 1.7.8) names its PK `id`. */
+function projectSelectionEntry(value: unknown): MatchSelectionEntry {
+  const row = object(value)
+  return {
+    pk: pk(row.id),
+    list: pk(row.list),
+    value: requiredText(row.value),
+    active: flag(row.active),
+  }
+}
+
+function projectPartDetail(value: unknown): MatchPartDetail {
+  return { ...projectPart(value), purchaseable: flag(object(value).purchaseable) }
 }
 
 function projectPartFlags(value: unknown): MatchPartFlags {
@@ -460,7 +444,14 @@ const ROW_PROJECTIONS: { [K in MatchListKind]: (value: unknown) => MatchRowsByKi
   list_top_categories: projectCategory,
   search_parameter_templates: projectTemplate,
   list_companies: projectCompany,
+  list_tags: projectTag,
+  list_selection_entries: projectSelectionEntry,
+  search_template_values: projectParameter,
+  list_parts_by_value: projectPart,
 }
+
+const projectionOf = <K extends MatchListKind>(kind: MatchListKind) =>
+  ROW_PROJECTIONS[kind] as (value: unknown) => MatchRowsByKind[K]
 
 /**
  * Rows a filter should have excluded make the whole read malformed: another model's row with the
@@ -504,6 +495,13 @@ function rowMatchesOperation(operation: MatchListOperation, row: unknown) {
   if (operation.kind === 'list_companies') {
     return namedAsAsked(operation, row as MatchCompany)
   }
+  if (operation.kind === 'list_selection_entries') {
+    const entry = row as MatchSelectionEntry
+    return entry.list === operation.selection_list && entry.active
+  }
+  if (operation.kind === 'search_template_values') {
+    return (row as MatchParameter).template === operation.template
+  }
   return true
 }
 
@@ -517,49 +515,11 @@ function namedAsAsked(operation: { name?: string }, row: { name: string }) {
   return operation.name === undefined || row.name === operation.name
 }
 
-async function cancelBody(response: Response) {
-  try {
-    await response.body?.cancel()
-  } catch {
-    // The body is being discarded; a failed cancel changes nothing about the outcome.
-  }
-}
-
-/** Admits only an exact HTTP 200 JSON answer and returns its parsed body. */
-async function jsonBody(response: Response, maxBytes: number, deadlineMs: number) {
-  if (response.status >= 300 && response.status < 400) {
-    await cancelBody(response)
-    throw new Unavailable('redirect')
-  }
-  if (response.status !== 200 || !response.body) {
-    await cancelBody(response)
-    throw new Unavailable('status')
-  }
-  if (!JSON_CONTENT_TYPE.test(response.headers.get('content-type') ?? '')) {
-    await cancelBody(response)
-    malformed()
-  }
-  let bytes: Buffer
-  try {
-    bytes = await readBoundedBody(response.body, maxBytes, deadlineMs)
-  } catch (error) {
-    if (error instanceof BoundedBodyError && error.reason === 'too_large') {
-      throw new Unavailable('over_bound')
-    }
-    throw new Unavailable('transport')
-  }
-  try {
-    return strictJson(new TextDecoder('utf-8', { fatal: true }).decode(bytes), maxBytes)
-  } catch {
-    malformed()
-  }
-}
-
-function decodeRows<K extends MatchListKind>(
-  operation: Extract<MatchListOperation, { kind: K }>,
+function decodeRows<Row>(
+  operation: MatchListOperation,
   value: unknown,
-  project = ROW_PROJECTIONS[operation.kind] as (value: unknown) => MatchRowsByKind[K],
-): { count: number; rows: MatchRowsByKind[K][] } {
+  project: (value: unknown) => Row,
+): { count: number; rows: Row[] } {
   const envelope = object(value)
   const { count, results } = envelope
   // Upstream next/previous links are ignored; only their shape is checked.
@@ -597,29 +557,13 @@ export function decodeMatchListPage<K extends MatchListKind>(
 ): { count: number; rows: MatchRowsByKind[K][] } | null {
   try {
     const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
-    return decodeRows(operation, strictJson(text, LIST_BODY_MAX_BYTES))
+    return decodeRows(
+      operation,
+      strictJson(text, LIST_BODY_MAX_BYTES),
+      projectionOf<K>(operation.kind),
+    )
   } catch {
     return null
-  }
-}
-
-function unavailable(error: unknown): MatchUnavailable {
-  if (error instanceof Unavailable) {
-    return { kind: 'unavailable', reason: error.reason }
-  }
-  if (error instanceof InventoryTransportError) {
-    return { kind: 'unavailable', reason: 'redirect' }
-  }
-  return { kind: 'unavailable', reason: 'transport' }
-}
-
-function requirePk(value: string) {
-  const valid =
-    typeof value === 'string' &&
-    new RegExp(PositivePk.pattern!).test(value) &&
-    BigInt(value) <= MAX_PK
-  if (!valid) {
-    throw new Error('read_operation_refused')
   }
 }
 
@@ -628,15 +572,16 @@ function requirePk(value: string) {
  * invalid operation, a caller's mistake, throws before anything is sent.
  */
 export function matchReader(target: MatchTarget): PartReader {
-  async function list<K extends MatchListKind>(
-    operation: Extract<MatchListOperation, { kind: K }>,
+  async function listAs<Row extends { pk: string }>(
+    operation: MatchListOperation,
+    project: (value: unknown) => Row,
     timeoutMs = LIST_MAX_TIMEOUT_MS,
-  ): Promise<MatchListResult<MatchRowsByKind[K]>> {
+  ): Promise<MatchListResult<Row>> {
     matchListPath(operation, timeoutMs)
     try {
       const response = await target.matchList(operation, timeoutMs)
       const body = await jsonBody(response, LIST_BODY_MAX_BYTES, timeoutMs)
-      const { count, rows } = decodeRows(operation, body)
+      const { count, rows } = decodeRows(operation, body, project)
       // Mappings come in one response; more than it holds (rows ≤ the bound) is never paged.
       if (
         operation.kind === 'list_category_parameters' &&
@@ -651,19 +596,10 @@ export function matchReader(target: MatchTarget): PartReader {
     }
   }
 
-  async function heldParameters(part: string): Promise<MatchListResult<HeldParameter>> {
-    const page = { limit: LIST_MAX_PAGE_SIZE, offset: 0 }
-    const operation = { kind: 'list_part_parameters', part, ...page } as const
-    matchListPath(operation)
-    try {
-      const response = await target.matchList(operation, LIST_MAX_TIMEOUT_MS)
-      const body = await jsonBody(response, LIST_BODY_MAX_BYTES, LIST_MAX_TIMEOUT_MS)
-      const { count, rows } = decodeRows(operation, body, projectHeldParameter)
-      return { kind: 'found', count, rows: rows as HeldParameter[] }
-    } catch (error) {
-      return unavailable(error)
-    }
-  }
+  const list = <K extends MatchListKind>(
+    operation: Extract<MatchListOperation, { kind: K }>,
+    timeoutMs?: number,
+  ) => listAs(operation, projectionOf<K>(operation.kind), timeoutMs)
 
   async function record<Value>(
     kind: ReadOperation['kind'],
@@ -694,9 +630,21 @@ export function matchReader(target: MatchTarget): PartReader {
     targetContextId: target.targetContextId,
     list,
     category: (pkText) => record('get_category', pkText, projectCategory),
-    part: (pkText) => record('get_part', pkText, projectPart),
+    part: (pkText) => record('get_part', pkText, projectPartDetail),
     stock: (pkText) => record('get_stock', pkText, projectStock),
-    heldParameters,
+    heldParameters: (part) =>
+      listAs(
+        { kind: 'list_part_parameters', part, limit: LIST_MAX_PAGE_SIZE, offset: 0 },
+        projectHeldParameter,
+      ),
+    templates: (search, limit) =>
+      listAs(
+        { kind: 'search_parameter_templates', search, limit, offset: 0 },
+        projectListedTemplate,
+      ),
+    listedTemplate: (pkText) => record('get_parameter_template', pkText, projectListedTemplate),
+    linkedTemplates: (category) =>
+      listAs({ kind: 'list_category_parameters', category }, projectLinkedTemplate),
     partFlags: (pkText) => record('get_part', pkText, projectPartFlags),
     template: (pkText) => record('get_parameter_template', pkText, projectTemplateRules),
     company: (pkText) => record('get_company', pkText, projectCompanyRoles),

@@ -1,18 +1,18 @@
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { testId } from '@invimport/contracts/testing'
-import { assert, describe, test, type TestContext } from 'vitest'
+import { DatabaseError } from 'pg'
+import { assert, describe, expect, test, type TestContext } from 'vitest'
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import { FIELD_QUESTION_COUNT_MS, fieldQuestionMemory } from '#/processing/field-question-memory.ts'
 import { batchMatchIn } from '#/processing/match/read.service.ts'
 import { manualClock, useClock, useSystemClock } from '#test/support/clocks.ts'
 import { BATCH } from '#test/support/fake-lot-group.ts'
 import { fakeProcessingRead } from '#test/support/fake-processing-read.ts'
-import {
-  fieldQuestionBatches,
-  fieldQuestionCount,
-  MAX_FIELD_QUESTION_CHECKS,
-  type HeaderBatch,
-} from './field-questions.service.ts'
+import type { MatchedBatch } from '#/processing/open-questions.service.ts'
+import { fail } from '#/processing/model.ts'
+import { unreadableBatches } from '#/processing/unreadable-batches.ts'
+import { captureLogs } from '#test/support/logs.ts'
+import { fieldQuestionBatches, MAX_FIELD_QUESTION_CHECKS } from './field-questions.service.ts'
 
 useSystemClock()
 
@@ -25,11 +25,13 @@ async function world(t: TestContext) {
   const fake = await fakeProcessingRead()
   const { config } = fake as { config: ProcessingConfig }
   const { snapshot: capture } = await captureInTransaction(fake.client, config, BATCH)
-  const quiet: HeaderBatch = { capture, match: await batchMatchIn(fake.client, capture) }
+  const quiet: MatchedBatch = { capture, match: await batchMatchIn(fake.client, capture) }
   const time = manualClock()
   useClock(t, time.clock)
   const memory = fieldQuestionMemory()
   const read: string[] = []
+  /** What reading each of these batches throws. */
+  const broken = new Map<string, () => never>()
 
   const find = (ids: readonly string[], wanted = ids.length) =>
     fieldQuestionBatches(
@@ -39,32 +41,15 @@ async function world(t: TestContext) {
       wanted,
       async (id) => {
         read.push(id)
+        broken.get(id)?.()
         return { ...quiet, capture: { ...capture, id: BATCH } }
       },
       memory,
+      unreadableBatches(),
     )
 
-  const count = () => fieldQuestionCount(fake.client, config, quiet, memory)
-  return { ...fake, capture, count, find, memory, read, time }
+  return { broken, find, memory, read, time }
 }
-
-describe('fieldQuestionCount', () => {
-  test('is worked out once for a stream head, and again once it is due', async (t) => {
-    const { capture, count, memory, queries, time } = await world(t)
-    const { sequence } = capture.cursor
-
-    assert.strictEqual(await count(), 0)
-    assert.deepEqual(memory.recall(capture.id, sequence), { count: 0, due: false })
-
-    memory.record(capture.id, sequence, 3)
-    const from = queries.length
-    assert.strictEqual(await count(), 3)
-    assert.lengthOf(queries.slice(from), 0)
-
-    time.advance(FIELD_QUESTION_COUNT_MS)
-    assert.strictEqual(await count(), 0)
-  })
-})
 
 describe('fieldQuestionBatches', () => {
   test('keeps the batches that ask, and no more than are wanted', async (t) => {
@@ -104,5 +89,37 @@ describe('fieldQuestionBatches', () => {
       asking: MANY.slice(MAX_FIELD_QUESTION_CHECKS),
       unchecked: [],
     })
+  })
+  test('batches it can’t read are left unchecked, and don’t keep it from the others', async (t) => {
+    captureLogs(t)
+    const { broken, find, memory, read, time } = await world(t)
+    const unreadable = MANY.slice(0, MAX_FIELD_QUESTION_CHECKS)
+    const rest = MANY.slice(MAX_FIELD_QUESTION_CHECKS)
+    for (const id of unreadable) {
+      broken.set(id, () => fail('processing_capacity'))
+    }
+
+    assert.deepEqual(await find(MANY), { asking: [], unchecked: MANY })
+    // The next read goes past them.
+    assert.deepEqual(await find(MANY), { asking: [], unchecked: unreadable })
+    assert.deepEqual(read, MANY)
+
+    // They are tried again once due, in case someone repaired them.
+    broken.clear()
+    for (const id of rest) {
+      memory.record(id, HEAD, 0)
+    }
+    time.advance(FIELD_QUESTION_COUNT_MS)
+    assert.deepEqual(await find(MANY), { asking: [], unchecked: [] })
+  })
+
+  test('a database error fails the read', async (t) => {
+    const { broken, find } = await world(t)
+    const error = new DatabaseError('canceling statement due to statement timeout', 1, 'error')
+    broken.set(MANY[1]!, () => {
+      throw error
+    })
+
+    await expect(find(MANY)).rejects.toBe(error)
   })
 })

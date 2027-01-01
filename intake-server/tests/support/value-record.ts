@@ -109,8 +109,8 @@ export class ValueRecord {
       case 'lot':
         this.#lotEdited(change, before)
         return
-      case 'defaults': {
-        const set = change.stock?.packaging
+      case 'batch_settings': {
+        const set = change.stock_defaults?.packaging
         if (set) {
           this.#packagingDefault = set.mode === 'set' ? packaging(set.value) : undefined
         }

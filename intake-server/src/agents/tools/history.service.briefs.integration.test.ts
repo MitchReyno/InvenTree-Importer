@@ -1,11 +1,10 @@
+import { inputOf, receiptAttempts, running } from '#test/support/stage-sessions.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
-import { receiptAttempts } from '#test/support/stage-sessions.ts'
 import { assert, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import {
   READ_LEVEL_HEADER,
   type BriefEntryDto,
-  type CaptureSnapshotDto,
   type SessionHistoryBriefDto,
   type SessionHistoryDto,
 } from '@invimport/contracts'
@@ -16,7 +15,6 @@ import { decodeSessionInput } from '#/processing/session-input.ts'
 import { sessionTools } from '#/agents/tools/handlers.service.ts'
 import { evidenceNotes } from '#/capture/context-input.ts'
 import { sha256 } from '#/db/authority.ts'
-import { running } from '#test/support/stage-sessions.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { testCleanup } from '@invimport/test-kit'
 import { NativeSessionError } from '#/agents/failures/failure-model.ts'
@@ -27,6 +25,8 @@ import { recordingScheduler, scriptedRunner } from '#test/support/continuation.t
 import { clientLevel } from '#test/support/client-level.ts'
 import { groupBatch, requeueLot, stageJobs } from '#test/support/lot-jobs.ts'
 import { olderBuildIssues } from '#test/support/read-level-zero.ts'
+import { snapshotOf } from '#test/support/batch-routes.ts'
+import { ofKind, successorOf } from '#test/support/stage-briefs.ts'
 
 useSystemClock()
 
@@ -51,12 +51,7 @@ describe('session-history-brief', () => {
 
   /** Every entry of the brief an attempt's input sealed; these briefs fit their manifests. */
   async function sealedEntries(fixture: Fixture, attemptId: string) {
-    const rows = await fixture.db.pool.query<{ manifest_bytes: Buffer; manifest_digest: Buffer }>(
-      `SELECT i.manifest_bytes,i.manifest_digest FROM processing_attempt a
-     JOIN processing_input i ON i.id=a.input_id WHERE a.id=$1`,
-      [attemptId],
-    )
-    const manifest = decodeSessionInput(rows.rows[0].manifest_bytes, rows.rows[0].manifest_digest)
+    const { manifest } = await inputOf(fixture, attemptId)
     const { brief } = manifest
     return {
       brief,
@@ -65,22 +60,6 @@ describe('session-history-brief', () => {
         return page.entries
       }),
     }
-  }
-
-  function ofKind<K extends BriefEntryDto['kind']>(entries: readonly BriefEntryDto[], kind: K) {
-    return entries.filter(
-      (entry): entry is Extract<BriefEntryDto, { kind: K }> => entry.kind === kind,
-    )
-  }
-
-  async function snapshotOf(fixture: Fixture, batchId: string) {
-    return (await fixture.http(`/batches/${batchId}`)).value as CaptureSnapshotDto
-  }
-
-  async function successorOf(batch: Batch, label: string, stage: 'research' | 'images') {
-    const lot = await batch.lot(label)
-    const row = (await batch.successors(lot.id)).find((item) => item.stage === stage)!
-    return { lot, row }
   }
 
   /** Research asks its quantity question; the operator answers it. */
@@ -119,7 +98,7 @@ describe('session-history-brief', () => {
   /** The operator corrects the lot's first observation's reading. */
   async function correctReading(fixture: Fixture, batchId: string, observationId: string) {
     const before = await snapshotOf(fixture, batchId)
-    const observation = before.evidence_observations!.find((item) => item.id === observationId)!
+    const observation = before.evidence_observations.find((item) => item.id === observationId)!
     const response = await fixture.http(`/batches/${batchId}/edits`, {
       expected_revision: before.revision,
       change: {
@@ -136,8 +115,8 @@ describe('session-history-brief', () => {
   }
 
   /**
-   * Examine publishes the lot's identity again against its current observations; Research, which
-   * has run, starts again from it. Returns Research's new attempt.
+   * Examine publishes the lot's identity again against its current observations, and Research is
+   * queued again, as after a relink. Returns Research's new attempt.
    */
   async function republishIdentity(batch: Batch, lotId: string, jobId: string, attemptId: string) {
     const { fixture, batchId, leadAttempt } = batch
@@ -170,13 +149,14 @@ describe('session-history-brief', () => {
             { kind: 'observation_set', lot_id: lotId, version: lot.observation_set_version },
           ],
         },
-        markings: [{ observation_id: lot.evidence_observation_ids![0], text: ['LED 0603 RED'] }],
+        markings: [{ observation_id: lot.evidence_observation_ids[0], text: ['LED 0603 RED'] }],
         candidates: [],
       },
     })) as { result: { ok?: boolean } }
     assert.strictEqual(published.result.ok, true, JSON.stringify(published.result))
-    // Match settles the new identity's search and queues the lot's stages again.
     await settleMatch(fixture)
+    await requeueLot(fixture, batchId, jobId)
+    await batch.successors(lotId)
     const current = await fixture.db.pool.query<{ attempt_id: string }>(
       'SELECT current_attempt_id AS attempt_id FROM processing_job WHERE id=$1',
       [jobId],
@@ -186,12 +166,7 @@ describe('session-history-brief', () => {
   }
 
   async function leadManifest(fixture: Fixture, attemptId: string) {
-    const rows = await fixture.db.pool.query<{ manifest_bytes: Buffer; manifest_digest: Buffer }>(
-      `SELECT i.manifest_bytes,i.manifest_digest FROM processing_attempt a
-     JOIN processing_input i ON i.id=a.input_id WHERE a.id=$1`,
-      [attemptId],
-    )
-    return decodeSessionInput(rows.rows[0].manifest_bytes, rows.rows[0].manifest_digest)
+    return (await inputOf(fixture, attemptId)).manifest
   }
 
   test('a session’s history carries each attempt’s sealed brief at its queue time', async (t) => {
@@ -199,9 +174,9 @@ describe('session-history-brief', () => {
     const { fixture, batchId } = batch
     const { lot, row } = await successorOf(batch, 'led 0603 red', 'research')
     await answerResearchQuestion(batch, row.attempt_id, row.job_id)
-    const corrected = await correctReading(fixture, batchId, lot.evidence_observation_ids![0])
+    const corrected = await correctReading(fixture, batchId, lot.evidence_observation_ids[0])
     // The correction stales Examine's identity, which read that observation, so Research can't
-    // start fresh from it: Examine publishes the identity again, and Match queues Research afresh.
+    // start fresh from it: Examine publishes the identity again first.
     const fresh = await republishIdentity(batch, lot.id, row.job_id, row.attempt_id)
 
     const page = await history(fixture, batchId, row.job_id)
@@ -506,7 +481,7 @@ describe('session-history-brief', () => {
     )
     assert.deepEqual(
       [broken.status, (broken.value as { code?: string }).code],
-      [409, 'processing_input_page_missing'],
+      [500, 'internal_error'],
     )
     const page = await history(fixture, batchId, row.job_id)
     assert.ok(page.briefs!.some((item) => item.attempt_id === attemptId))

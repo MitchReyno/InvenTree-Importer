@@ -2,10 +2,11 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, describe, test } from 'vitest'
 import type { MatchReader } from '#/inventory/match-reads.ts'
 import { existingPartBatch, PART_144 } from '#test/support/existing-part-batch.ts'
-import { observe } from '#test/support/stage-preparation.ts'
+
 import { applyInProcess } from '#test/support/in-process-apply.ts'
 import { seedOriginal, seedPages } from '#test/support/stage-images.ts'
 import { selectDatasheet } from '#test/support/stage-preparation.ts'
+import { observe } from '#test/support/batch-routes.ts'
 
 useSystemClock()
 

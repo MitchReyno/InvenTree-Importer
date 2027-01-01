@@ -17,7 +17,7 @@ const batch = {
   lots: [],
   notes: [],
   observations: [],
-  defaults: { quantity: { mode: 'unset' }, location: { mode: 'unset' } },
+  defaults: { location: { mode: 'unset' } },
 } as unknown as CaptureSnapshotDto
 
 test('with no observed Part candidates, the dialog hands over to the shared Part editor', async () => {

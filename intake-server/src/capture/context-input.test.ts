@@ -1,8 +1,10 @@
+import { EMPTY_CAPTURE } from '@invimport/contracts/testing'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { assert, describe, test } from 'vitest'
 import {
   AUTOMATION_NOTE_TEXT,
   automationIntentNotes,
+  automationRequested,
   automationNoteId,
   captureContextNotes,
   captureContextRecords,
@@ -29,7 +31,8 @@ function record(id: string, subjectId: string | null, tags: unknown = { mode: 'u
   }
 }
 
-const snapshot = (fields: object) => ({ id: BATCH, ...fields }) as unknown as CaptureSnapshotDto
+const snapshot = (fields: object) =>
+  ({ ...EMPTY_CAPTURE, id: BATCH, ...fields }) as unknown as CaptureSnapshotDto
 
 describe('context-input', () => {
   test("a subject's context is its own and the batch's, never another subject's", () => {
@@ -105,6 +108,9 @@ describe('context-input', () => {
     const [note, ...others] = automationIntentNotes(intent(true))
     assert.deepEqual(others, [])
     assert.isTrue(isAutomationIntentNote(note!, BATCH))
+    assert.isTrue(automationRequested({ batch_id: BATCH, notes: [note!] }))
+    assert.isFalse(automationRequested({ batch_id: OTHER_BATCH, notes: [note!] }))
+    assert.isFalse(automationRequested({ batch_id: BATCH, notes: [] }))
     assert.deepEqual([note!.subject_id, note!.actor_id, note!.created_at], [null, 'actor', AT])
   })
 })

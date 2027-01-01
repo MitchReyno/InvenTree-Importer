@@ -1,6 +1,6 @@
 import { MAX_ANSWER_SUMMARY_BYTES } from '@invimport/contracts'
 import { and, asc, desc, eq, getTableColumns, inArray, sql } from 'drizzle-orm'
-import type { Pool, PoolClient } from 'pg'
+import type { PoolClient } from 'pg'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { matchHolds } from '#/processing/match/held.repository.ts'
 import { FIGURE_PROJECTION_BYTES, RESULT_PROJECTION_BYTES } from '#/processing/model.ts'
@@ -27,9 +27,9 @@ export const HAS_SESSION_HISTORY = `EXISTS (
            WHERE m.job_id=j.id AND s.session_state IS NOT NULL
              AND c.actor_id=$3 AND c.target_id=$4 AND c.target_context_id=$5)`
 
-export function selectNativeAttemptState(pool: Pool, id: string) {
+export function selectNativeAttemptState(client: PoolClient, id: string) {
   return executeDatabaseQuery(
-    queryDatabase(pool)
+    queryDatabase(client)
       .select({ state: processingAttempts.state })
       .from(processingAttempts)
       .where(eq(processingAttempts.id, id)),
@@ -137,6 +137,9 @@ export function selectBatchResultBytes(client: PoolClient, principalBatchId: str
         JOIN public.processing_attempt a ON a.id=p.attempt_id WHERE a.batch_id=$1),0)
       + COALESCE((SELECT sum(octet_length(q.spec_bytes)+${RESULT_PROJECTION_BYTES}+${MAX_ANSWER_SUMMARY_BYTES}) FROM public.processing_question q
         WHERE q.batch_id=$1),0)
+      + COALESCE((SELECT sum(octet_length(k.patch_bytes)) FROM public.processing_proposal_kept k
+        JOIN public.processing_proposal p ON p.id=k.proposal_id
+        JOIN public.processing_attempt a ON a.id=p.attempt_id WHERE a.batch_id=$1),0)
       + COALESCE((SELECT count(*)*${FIGURE_PROJECTION_BYTES} FROM public.processing_question_figure f
         WHERE f.batch_id=$1),0)
       + COALESCE((SELECT sum(octet_length(l.text)+${RESULT_PROJECTION_BYTES}) FROM public.processing_lot_flag l
@@ -164,11 +167,12 @@ export function selectBatchQuestionsById(
     envelope_bytes: Buffer
     envelope_digest: Buffer
     disposition: string
+    identity_revision: string | null
   }>(
     `SELECT q.id, q.attempt_id, q.job_id, j.subject_id AS job_subject_id,
             j.current_attempt_id AS job_current_attempt_id, a.command_id, q.state,
             i.manifest_digest, q.spec_bytes, q.spec_digest, m.envelope_bytes, m.envelope_digest,
-            m.disposition
+            m.disposition, q.identity_revision::text
        FROM public.processing_question q
        JOIN public.processing_job j ON j.id=q.job_id
        JOIN public.processing_attempt a ON a.id=q.attempt_id

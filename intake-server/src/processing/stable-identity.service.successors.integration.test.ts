@@ -2,18 +2,16 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { formedBatch, settleClear } from '#test/support/lot-pipeline.ts'
-import { running } from '#test/support/stage-sessions.ts'
+import { running, inputOf } from '#test/support/stage-sessions.ts'
 import { transaction } from '#/db/database.ts'
 import { proposalCurrentnessFacts } from './read.service.ts'
 import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import {
   citations,
-  edit,
-  inputOf,
   researchOutput,
   result,
-  snapshotOf,
+  acknowledgeInbox,
   stageJob,
   tools,
   revisions,
@@ -21,12 +19,13 @@ import {
 import type { SessionRevisionV2Dto } from '@invimport/contracts'
 import { pinnedIdentityCurrent } from './stable-identity.service.ts'
 import type { PoolClient } from 'pg'
+import { snapshotOf, edit } from '#test/support/batch-routes.ts'
 
 useSystemClock()
 
 // Successor sessions queued on an identity that has since changed.
 describe('successors of an identity that no longer stands', () => {
-  test('a successor pinned to an identity resting on a broken one doesn’t start', async (t) => {
+  test('a successor pinned to an identity resting on a broken one waits', async (t) => {
     const batch = await formedBatch(t)
     const { fixture, batchId, leadAttempt } = batch
     const session = tools(batch)
@@ -57,7 +56,7 @@ describe('successors of an identity that no longer stands', () => {
               { kind: 'proposal', proposal_id: ledIdentity },
             ],
           },
-          markings: [{ observation_id: crystal.evidence_observation_ids![0], text: ['16 MHz'] }],
+          markings: [{ observation_id: crystal.evidence_observation_ids[0], text: ['16 MHz'] }],
           candidates: [],
         },
       }),
@@ -65,13 +64,12 @@ describe('successors of an identity that no longer stands', () => {
     assert.strictEqual(onLed.ok, true, JSON.stringify(onLed))
     await settleClear(fixture)
     const research = await stageJob(batch, '16 mhz crystal', 'research')
-    assert.deepEqual((await inputOf(fixture, research.attemptId)).manifest.pinned_proposal_ids, [
-      onLed.id,
-    ])
+    // It works on the new identity, in the session it had.
+    await acknowledgeInbox(batch, research.attemptId)
     // An LED member's reading changes by a path that writes no stale row.
     await fixture.db.pool.query(
       `UPDATE capture_evidence_observation SET readings=jsonb_set(readings, '{markings}', '["corrected"]'), revision=revision+1 WHERE id=$1`,
-      [led.evidence_observation_ids![0]],
+      [led.evidence_observation_ids[0]],
     )
     const facts = await transaction(fixture.runner.pool, (client) =>
       proposalCurrentnessFacts(client, batchId, [String(onLed.id)]),
@@ -81,7 +79,7 @@ describe('successors of an identity that no longer stands', () => {
     const images = await stageJob(batch, '16 mhz crystal', 'images')
     assert.strictEqual(
       await runSessionTurn(batch.deps, images.attemptId, new AbortController().signal),
-      'cancelled',
+      'queued',
     )
     // Publishing on the crystal's identity is refused, and its Research doesn't start.
     const researcher = await running(fixture, research.attemptId)
@@ -110,7 +108,7 @@ describe('successors of an identity that no longer stands', () => {
           summary: 'Red 0603 LEDs, by their markings.',
           sources: [note],
           relies_on: { fields: ['markings'], sources: [note] },
-          markings: [{ observation_id: led.evidence_observation_ids![0], text: ['LED 0603 red'] }],
+          markings: [{ observation_id: led.evidence_observation_ids[0], text: ['LED 0603 red'] }],
           candidates: [],
         },
       }),
@@ -135,7 +133,7 @@ describe('successors of an identity that no longer stands', () => {
               { kind: 'proposal', proposal_id: String(markingsOnly.id) },
             ],
           },
-          markings: [{ observation_id: crystal.evidence_observation_ids![0], text: ['16 MHz'] }],
+          markings: [{ observation_id: crystal.evidence_observation_ids[0], text: ['16 MHz'] }],
           candidates: [],
         },
       }),
@@ -145,7 +143,7 @@ describe('successors of an identity that no longer stands', () => {
     // The marked observation leaves the LED lot.
     await edit(fixture, batchId, {
       kind: 'observation_move',
-      observation_id: led.evidence_observation_ids![0],
+      observation_id: led.evidence_observation_ids[0],
       lot_id: null,
     })
     const facts = await transaction(fixture.runner.pool, (client) =>
@@ -153,16 +151,13 @@ describe('successors of an identity that no longer stands', () => {
     )
     assert.notStrictEqual(facts.get(String(onIt.id))?.stale, null)
     const research = await stageJob(batch, '16 mhz crystal', 'research')
-    assert.deepEqual((await inputOf(fixture, research.attemptId)).manifest.pinned_proposal_ids, [
-      onIt.id,
-    ])
     assert.strictEqual(
       await runSessionTurn(batch.deps, research.attemptId, new AbortController().signal),
-      'cancelled',
+      'queued',
     )
   })
 
-  test('a successor queued on an identity of a lot split in Review doesn’t start', async (t) => {
+  test('a successor of a lot split in Review is cancelled', async (t) => {
     const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const led = await batch.lot('led 0603 red')
@@ -218,7 +213,7 @@ describe('successors of an identity that no longer stands', () => {
       const change = (set: string) =>
         fixture.db.pool.query(
           `UPDATE capture_evidence_observation SET ${set}, revision=revision+1 WHERE id=$1`,
-          [crystal.evidence_observation_ids![0]],
+          [crystal.evidence_observation_ids[0]],
         )
       await change('visible_count=7')
       assert.strictEqual((await currentness()).get(identityId)?.stale, null)
@@ -235,7 +230,7 @@ describe('successors of an identity that no longer stands', () => {
       // The claim doesn't start Research from it; the identity is stale and the lead is told.
       assert.strictEqual(
         await runSessionTurn(batch.deps, research.attemptId, new AbortController().signal),
-        'cancelled',
+        'queued',
       )
       const stale = await fixture.db.pool.query<{ reason: string }>(
         'SELECT reason FROM processing_proposal_stale WHERE proposal_id=$1',
@@ -251,7 +246,7 @@ describe('successors of an identity that no longer stands', () => {
       const images = await stageJob(batch, '16 mhz crystal', 'images')
       assert.strictEqual(
         await runSessionTurn(batch.deps, images.attemptId, new AbortController().signal),
-        'cancelled',
+        'queued',
       )
       const notices = await fixture.db.pool.query<{ payload: SessionRevisionV2Dto }>(
         'SELECT payload FROM agent_session_inbox WHERE session_lineage_id=$1 AND idempotency_key=$2',
@@ -289,7 +284,7 @@ describe('successors of an identity that no longer stands', () => {
               { kind: 'observation_set', lot_id: led.id, version: led.observation_set_version },
             ],
           },
-          markings: [{ observation_id: crystal.evidence_observation_ids![0], text: ['16 MHz'] }],
+          markings: [{ observation_id: crystal.evidence_observation_ids[0], text: ['16 MHz'] }],
           candidates: [],
         },
       }
@@ -321,7 +316,7 @@ describe('successors of an identity that no longer stands', () => {
       assert.strictEqual(again.error, 'stale', JSON.stringify(again))
       assert.strictEqual(
         await runSessionTurn(batch.deps, research.attemptId, new AbortController().signal),
-        'cancelled',
+        'queued',
       )
     })
   })

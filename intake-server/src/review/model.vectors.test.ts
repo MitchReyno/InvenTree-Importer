@@ -13,29 +13,29 @@ describe('review-vectors', () => {
   // SHA-256 of sorted-key JSON built by hand from the fixture, outside this code.
   const EXPECTED = {
     withoutMedia: {
-      selection: 'ade1f1950fe513d6af61e964e079b0f07198aabe646d50dd140310501ef22fb1',
+      selection: '02b28676db3348435ca0f7c691b31c2658d29e2a2e43d14c79ae13829b3e1849',
       digest: {
         [VECTOR_PART]: '7b60d6bfabaf63e380bbdf6ead4c70b459ac9ec2bd0d3349d2a19e222e719cb7',
-        [VECTOR_LOT_A]: '102559c8eaa994d318493f5aeed296396c8a704db74b80892b7ef8580702cf11',
-        [VECTOR_LOT_B]: '24463ba7df5139983cccc0dd2aa6d19fcea7ce92a9aef5a4f75ae0cbbb1d20a7',
+        [VECTOR_LOT_A]: '3dafc248d8f8d691d46e102ba298b1ad4f22521d5ce77b8c84947986a9fe364d',
+        [VECTOR_LOT_B]: '63c578a76ad4b6f1dd8d6d3e6a054cc3525ee8ce7bf279f5ab86e8a85e9d4527',
       },
       fact: {
         [VECTOR_PART]: 'b474ceea42a7da0b671e60fed314f1fddff9ce239f31849945c2b4ee2b5ca257',
-        [VECTOR_LOT_A]: '3a5c74ba77a980d22a788f51f4da0dc900152806b96771d534d3c564b0dc89c0',
-        [VECTOR_LOT_B]: '61582651f0810928923a9922530e21d02c1cdf111cabd19b13371299d4dbe14c',
+        [VECTOR_LOT_A]: '44f22d4251be78831e6b328af51e69528d92e3858b652dbd9ba95df1112e9d21',
+        [VECTOR_LOT_B]: 'a760f712a03dde3f433251df5a01f904077f9edc107708d9e66dd201b007617f',
       },
     },
     withMedia: {
-      selection: 'cec6ad0481cbf23d7feb8dc08c0cb075a18cf314fa058e7a0efe9aee662a1fd8',
+      selection: '5b891599221fc9dc698ee0d09a75f3c56125a0d57666fc50473b24dff2271f6e',
       digest: {
         [VECTOR_PART]: '3b4d9de97cbd5c82ca7c7d9634f0b99efd2468c5220cb657d78a5b6985ed0422',
-        [VECTOR_LOT_A]: 'abeadae917b468052ba4c830202294ca03f82dc96763ef53198cb6e2f59ee41d',
-        [VECTOR_LOT_B]: 'e6be6debb5740bc9f070a4bb61c25e8abe183edc8a9c649b8006e201d870bbdd',
+        [VECTOR_LOT_A]: '2c8599246dfb064c2b10bd3412e3fbd2b3fbef7f15d1e151b850f89dc9e195bb',
+        [VECTOR_LOT_B]: 'ff45080a822896d558885bada717564c506a7af79410a549c73043ee4c728734',
       },
       fact: {
         [VECTOR_PART]: '2d3d242c2dfa464ef9c4ae39b6922cfe34304c6a56ba4d75164866c7afc9f86a',
-        [VECTOR_LOT_A]: 'f650c90450b0fbecb605878695061fc73ad209051b7222aea9f00c2f7e6f97c8',
-        [VECTOR_LOT_B]: '8b73b24b76bed3a21836f1182918bfb440cc72613293060afbe9d88d55eacba0',
+        [VECTOR_LOT_A]: '6a7ba753e8cad759d52c0eeffc967513d8d86fcd582c24b1aad8ee8c8e99c11c',
+        [VECTOR_LOT_B]: '7b831bc42423c5aa32db2b2cf59b4000dc5a6d6e8f0165989031cc3b4fc16f2f',
       },
     },
   } as const

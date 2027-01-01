@@ -17,7 +17,6 @@ import {
 import { submitSessionInbox } from '#/agents/tools/inbox.service.ts'
 import { readSessionHistory } from '#/agents/tools/history.service.ts'
 import {
-  type Fixture,
   type Step,
   failedStep,
   sessionChain,
@@ -25,6 +24,7 @@ import {
   holdSlot,
   list,
 } from '#test/support/agent-session-rows.ts'
+import type { Fixture } from '#test/support/lot-pipeline.ts'
 
 useSystemClock()
 

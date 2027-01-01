@@ -14,6 +14,8 @@ export type CommandFailureKind = 'boundary' | 'conflict' | 'rejected' | 'uncerta
 export interface CommandFailure {
   kind: CommandFailureKind
   code: string | null
+  /** The fields the refusal names, when it names some. */
+  fields?: readonly string[]
 }
 
 /** The sign-in gate's answers, given before any route runs. */
@@ -29,6 +31,11 @@ export function refusedForAccess(error: unknown) {
   return error instanceof WritesBlocked
     ? error.reason === 'no_access'
     : error instanceof IntakeRequestError && ACCESS_REFUSALS.has(error.code)
+}
+
+/** Whether a command met saved data that can't be read, which every page words the same way. */
+export function refusedForDamage(error: unknown) {
+  return error instanceof IntakeRequestError && error.code === 'stored_data_damaged'
 }
 
 /** Refusals a server gives before it looks for an earlier send of the same command. */
@@ -74,7 +81,11 @@ export function classifyFailure(error: unknown): CommandFailure {
     if (error.status === 412 || error.code === 'revision_conflict') {
       return { kind: 'conflict', code: error.code }
     }
-    return { kind: 'rejected', code: error.code }
+    return {
+      kind: 'rejected',
+      code: error.code,
+      ...(error.fields ? { fields: error.fields } : {}),
+    }
   }
   return { kind: 'uncertain', code: null }
 }
@@ -101,12 +112,13 @@ const FETCH_REFUSALS: Record<DatasheetFetchRefusal, string> = {
 
 const REJECTION_MESSAGES: Record<string, string> = {
   lot_retired: 'One of these lots was split or merged. Reload to see its successor lots.',
+  subject_retired: 'One of these lots was split or merged. Reload to see its successor lots.',
   lot_excluded: 'One of these lots is excluded. Include it again to review or add it.',
   lot_already_approved:
     'A lot that is already approved can’t be changed this way. Its original run keeps its identity.',
   location_proposal_stale:
     'Match’s proposed location changed, so nothing was saved. Look at what it proposes now, then confirm again.',
-  lot_said_not_made: `You said an earlier round made nothing for this lot. ${PROMISES.looked_for()}, so the lot can’t be split or merged.`,
+  lot_said_not_made: `An earlier round’s stock for this lot was settled as not made. ${PROMISES.looked_for()}, so the lot can’t be split or merged.`,
   issue_not_found: 'This warning no longer applies. Reload to see current issues.',
   stale_issue: 'This warning changed since it was shown. Reload before dismissing it.',
   issue_not_dismissible: 'Blocking issues cannot be dismissed; fix the underlying fact.',
@@ -116,6 +128,8 @@ const REJECTION_MESSAGES: Record<string, string> = {
     'This was already settled, by the agent or in another window, so nothing was changed.',
   flag_not_found: 'This is no longer flagged on the lot, so nothing was changed.',
   batch_archived: 'Resume this batch before changing it.',
+  stored_data_damaged:
+    'This needs saved data that can’t be read, so this attempt saved nothing. Trying again won’t help until it is repaired; the server’s log says what is wrong. If an earlier attempt got no answer, check whether it was saved.',
   history_changed:
     'The database was restored before this could be applied here, so its outcome in the restored data is unknown. Your input is kept; compare it with the restored data before sending it again.',
   update_required:
@@ -153,10 +167,12 @@ const REJECTION_MESSAGES: Record<string, string> = {
     'This draft is a different kind of record now. Reload, then try again.',
   catalogue_draft_duplicate:
     'Another draft in this batch already names this record, and InvenTree would refuse a second one. Use that draft instead.',
+  supplier_draft_missing:
+    'That supplier is no longer one of this batch’s new ones. Reload, then choose again.',
   catalogue_draft_reference_invalid:
     'A draft this names was retired or is the wrong kind of record. Reload, then choose again.',
   company_draft_name_taken:
-    'This batch already has a new company with this name, as a supplier or a manufacturer, and InvenTree keeps one company per name. Use one company for both, or rename one.',
+    'This batch already has a new company with this name, as a supplier or a manufacturer, and a batch’s new suppliers and manufacturers can’t share a name. Use one company for both, or rename one.',
   category_draft_cycle: 'A category can’t sit under itself or one of its own subcategories.',
   template_checkbox_units: 'A checkbox template has no units. Clear the units or untick Checkbox.',
   record_field_changed:
@@ -173,6 +189,17 @@ const REJECTION_MESSAGES: Record<string, string> = {
   page_range_out_of_bounds: 'The document has fewer pages than that. Enter a range inside it.',
   media_capacity:
     'This batch, or this file, holds as many versions as it can, so nothing more was added.',
+  purchase_order_unavailable:
+    'This server can’t make purchase orders yet, so nothing was saved. Turn the order off in Batch settings.',
+  order_number_too_long: 'InvenTree keeps 64 characters of an order number. Shorten it.',
+  order_ended:
+    'The order these settings name has ended, so nothing was saved. Turn Create a purchase order off, then on, to start a new one.',
+  order_already_made:
+    'This batch’s purchase order is already made, so what it was made with can’t change and it can’t be turned off.',
+  order_unsettled:
+    'It isn’t known yet whether InvenTree has this batch’s purchase order, so the batch keeps it. Changes › Added shows what can settle it.',
+  order_unreadable:
+    'InvenTree couldn’t be read to see whether this batch’s purchase order has ended, so the batch keeps it.',
   ...FETCH_REFUSALS,
   invalid_parameter_fill:
     'InvenTree couldn’t keep this value exactly as typed, so nothing was saved. Use up to 256 ordinary characters.',
@@ -195,12 +222,29 @@ const REJECTION_MESSAGES: Record<string, string> = {
   capture_capacity: 'This batch holds as many of these as it can. Remove one you don’t need first.',
 }
 
-/** An answer refused for want of access: nothing was saved, and it may be sent again. */
-export function accessRefusal(error: unknown) {
-  return refusedForAccess(error)
+/** Whether the server, or this page before sending, definitely refused a command. */
+export function isRefused(error: unknown) {
+  const { kind } = classifyFailure(error)
+  return kind === 'rejected' || kind === 'conflict'
+}
+
+/**
+ * Whether a request may still have been saved after this failure. `unanswered`: an earlier send of
+ * the same request got no answer, which a refusal that says nothing of it doesn't settle.
+ */
+export function outcomeUnknown(error: unknown, unanswered: boolean) {
+  return !isRefused(error) || (unanswered && leavesEarlierSendUnknown(error))
+}
+
+/**
+ * A command definitely refused, which may be sent again once the reason passes. Null when the
+ * outcome is unknown.
+ */
+export function definiteRefusal(error: unknown) {
+  return isRefused(error)
     ? {
         kind: 'retry' as const,
-        beforeLookup: true,
+        beforeLookup: leavesEarlierSendUnknown(error),
         message: failureMessage(classifyFailure(error)),
       }
     : null

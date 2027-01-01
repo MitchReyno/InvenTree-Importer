@@ -18,6 +18,7 @@ import {
   selectProposalsCitingProposals,
   selectProposalsCitingEvidence,
   selectProposalsOnFields,
+  selectReliedValues,
   selectLiveLeadJob,
   selectProposalLineages,
   selectProposalsOnObservations,
@@ -35,6 +36,7 @@ import {
   insertStaleProposals,
   insertCorrectedStale,
 } from './proposal-staleness.repository.ts'
+import { holdStoppedLots } from './identity-notices.service.ts'
 import { fail, type StaleReason } from './model.ts'
 import {
   correctionTold,
@@ -227,6 +229,7 @@ function valuesLeftOut(
         revision: correctedAt,
       }
     }
+    // TODO(#1610): a session's brief doesn't hold an answer about another lot.
     if (change.kind === 'answer') {
       return {
         kind: 'answer_in_brief',
@@ -307,8 +310,8 @@ async function lotSessions(client: PoolClient, lotId: string) {
 }
 
 /**
- * Sessions started from one of these proposals rely on it even before publishing anything: each
- * live session pinned to one is added with the proposals it was pinned to.
+ * Sessions working on a lot rely on its identity even before publishing anything: each live one
+ * whose lot's identity has one of these proposals is added with those it has.
  */
 async function addPinned(
   client: PoolClient,
@@ -358,6 +361,22 @@ export async function supersede(
   return { ids, relied }
 }
 
+/** The sessions of the current outputs naming one of these values of the subject. */
+async function sessionsNaming(
+  client: PoolClient,
+  {
+    batchId,
+    subjectId,
+    about = [],
+  }: { batchId: string; subjectId: string | null; about?: readonly ReliedField[] },
+) {
+  if (!about.length || subjectId === null) {
+    return []
+  }
+  const { rows } = await selectReliedValues(client, batchId, [subjectId])
+  return rows.filter(({ field }) => about.includes(field)).map(({ lineage }) => lineage)
+}
+
 /**
  * A field of a subject changed (an answer or an operator correction). Every current proposal
  * for that subject relying on one of the fields, and every proposal relying on one of those, is
@@ -388,6 +407,13 @@ export async function fieldsSuperseded(
      * of them is left to `valueNotices`, which knows whether its value really moved.
      */
     changed?: readonly ReliedField[]
+    /**
+     * Values an answer was about: a session whose output names one is told, though the output stays
+     * current when the value does.
+     */
+    about?: readonly ReliedField[]
+    /** The sessions already sent the answer among `changes`: each is told only the rest. */
+    told?: readonly string[]
   },
 ) {
   if (!(await processingVisible(client))) {
@@ -407,6 +433,12 @@ export async function fieldsSuperseded(
     input.reason,
     input.context,
   )
+  const told = new Set(input.told)
+  for (const lineage of await sessionsNaming(client, input)) {
+    if (!relied.has(lineage) && !told.has(lineage)) {
+      relied.set(lineage, [])
+    }
+  }
   relied.delete(input.except ?? '')
   const lineages = [...relied.keys()].sort()
   for (const lineage of lineages) {
@@ -418,13 +450,14 @@ export async function fieldsSuperseded(
         fields: input.fields,
         reason: input.message,
         changes: [
-          ...input.changes,
+          ...input.changes.filter(({ kind }) => kind !== 'answer' || !told.has(lineage)),
           ...(await staleChanges(client, relied.get(lineage)!, input.reason)),
         ],
       },
       input.context,
     )
   }
+  await holdStoppedLots(client, input.batchId)
   return { stale: ids, notified: lineages }
 }
 
@@ -733,6 +766,7 @@ export async function evidenceRemoved(
       context,
     )
   }
+  await holdStoppedLots(client, input.batchId)
   return { stale: ids, notified: lineages }
 }
 
@@ -845,6 +879,7 @@ export async function observationCorrected(
     )
     notified.push(lineage)
   }
+  await holdStoppedLots(client, input.batchId)
   return { stale: ids, notified }
 }
 

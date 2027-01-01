@@ -6,26 +6,28 @@ import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { applyPendingIdentityWork } from '#/processing/match/identity-work.service.ts'
 import { transaction } from '#/db/database.ts'
 import { running } from '#test/support/stage-sessions.ts'
-import { formedBatch, settleMatch } from '#test/support/lot-pipeline.ts'
-import type { Batch } from '#test/support/field-figures.ts'
+import { formedBatch, settleMatch, type Batch } from '#test/support/lot-pipeline.ts'
+
 import { problem, resolve, sessionIssues, shownFlags, suggestion } from '#test/support/lot-flags.ts'
 import { tools as batchTools } from '#test/support/stage-outputs.ts'
 import { supersedeJobAttempts } from '#/processing/supersede.service.ts'
 import { pinnedValidationRefusal } from '#/processing/match/validation.service.ts'
 import {
   DIODE_3104,
-  REEL,
-  snapshot,
-  matchOf,
   records,
-  edit,
   pipelineFixture,
   readyToPrepare,
-  prepareLots,
-  preparedLots,
-  approve,
   leadlessLot,
 } from '#test/support/records-proposed.ts'
+import {
+  snapshotOf,
+  matchOf,
+  edit,
+  approve,
+  prepare,
+  prepared,
+} from '#test/support/batch-routes.ts'
+import { REEL } from '#test/support/known-parts.ts'
 
 useSystemClock()
 
@@ -39,7 +41,7 @@ describe('what holds approval of proposed records', () => {
       store: manual.store,
     })
     const { fixture, batchId } = batch
-    const reel = (await snapshot(fixture, batchId)).lots.find((item) => item.origin === 'agent')!
+    const reel = (await snapshotOf(fixture, batchId)).lots.find((item) => item.origin === 'agent')!
     const research = await fixture.db.pool.query<{ attempt_id: string }>(
       "SELECT current_attempt_id AS attempt_id FROM processing_job WHERE subject_id=$1 AND stage='research'",
       [reel.id],
@@ -62,7 +64,7 @@ describe('what holds approval of proposed records', () => {
     )
     assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
     await readyToPrepare(fixture, manual, batchId, reel.id)
-    const preview = await preparedLots(fixture, batchId, [reel.id])
+    const preview = await prepared(fixture, batchId, [reel.id])
     assert.deepEqual(
       preview.effects.map((effect) => effect.part_id),
       ['3104'],
@@ -70,8 +72,8 @@ describe('what holds approval of proposed records', () => {
     const before = (await matchOf(fixture, batchId)).lots.find((lot) => lot.lot_id === reel.id)!
 
     // The operator corrects the reel's label observation to another MPN; Part 3104 stays chosen.
-    const current = await snapshot(fixture, batchId)
-    const label = current.evidence_observations!.find((item) => item.lot_id === reel.id)!
+    const current = await snapshotOf(fixture, batchId)
+    const label = current.evidence_observations.find((item) => item.lot_id === reel.id)!
     // The operator's reading carries no level.
     const { confidence: _level, ...read } = label.readings
     await edit(fixture, batchId, {
@@ -131,7 +133,7 @@ describe('what holds approval of proposed records', () => {
     // a fresh preparation is blocked without validating.
     const refused = await approve(fixture, preview)
     assert.strictEqual(refused.status, 409, JSON.stringify(refused.value))
-    const again = await prepareLots(fixture, batchId, [reel.id])
+    const again = await prepare(fixture, batchId, [reel.id])
     assert.strictEqual(again.status, 'blocked', JSON.stringify(again))
     assert.deepEqual(
       (again as { issues: { code: string }[] }).issues.map((issue) => issue.code),
@@ -148,7 +150,7 @@ describe('what holds approval of proposed records', () => {
       store: manual.store,
     })
     const { fixture, batchId } = batch
-    const reel = (await snapshot(fixture, batchId)).lots.find((item) => item.origin === 'agent')!
+    const reel = (await snapshotOf(fixture, batchId)).lots.find((item) => item.origin === 'agent')!
     const research = (await batch.successors(reel.id)).find((job) => job.stage === 'research')!
     await runSessionTurn(batch.deps, research.attempt_id, new AbortController().signal)
     assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [
@@ -174,7 +176,7 @@ describe('what holds approval of proposed records', () => {
       assert.ok(output.ok && output.flag, JSON.stringify(output))
       return output.flag
     }
-    const preview = await preparedLots(fixture, batchId, [reel.id])
+    const preview = await prepared(fixture, batchId, [reel.id])
     const refusal = async () => {
       const refused = await approve(fixture, preview)
       return [refused.status, (refused.value as { code: string }).code]
@@ -185,7 +187,7 @@ describe('what holds approval of proposed records', () => {
     const trouble = await flagOf(problem(reel.id))
     assert.deepEqual(await refusal(), [409, 'agent_problem_open'])
     const again = await fixture.http(`/batches/${batchId}/preparations`, {
-      expected_batch_revision: (await snapshot(fixture, batchId)).revision,
+      expected_batch_revision: (await snapshotOf(fixture, batchId)).revision,
       selected_lot_ids: [reel.id],
     })
     assert.strictEqual(again.status, 200, JSON.stringify(again.value))
@@ -230,12 +232,12 @@ describe('what holds approval of proposed records', () => {
     const token = await running(fixture, research.attempt)
     const batch = { fixture, batchId, store: manual.store } as unknown as Batch
     const session = batchTools(batch)
-    const preview = await preparedLots(fixture, batchId, [lotId])
+    const preview = await prepared(fixture, batchId, [lotId])
 
     /** What approving the preparation, reviewing the lot and preparing it again are refused for. */
     const refusals = async () => {
       const scope = {
-        expected_batch_revision: (await snapshot(fixture, batchId)).revision,
+        expected_batch_revision: (await snapshotOf(fixture, batchId)).revision,
         selected_lot_ids: [lotId],
       }
       const approval = await approve(fixture, preview)
@@ -288,7 +290,7 @@ describe('what holds approval of proposed records', () => {
     const answered = await fixture.http(`/batches/${batchId}/questions/${question.id}/answers`, {
       schema_version: 'bench-intake-answer/2',
       expected_question_revision: question.revision,
-      expected_capture_revision: (await snapshot(fixture, batchId)).revision,
+      expected_capture_revision: (await snapshotOf(fixture, batchId)).revision,
       attempt_id: question.attempt_id,
       input_sha256: question.input_sha256,
       steps: [{ step_id: 'state', value: { kind: 'text', text: 'Unused.' } }],
@@ -296,7 +298,7 @@ describe('what holds approval of proposed records', () => {
     assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
     // The suggestion is still open and holds nothing. An answer is a Capture edit, so the lot is
     // prepared again.
-    const approved = await approve(fixture, await preparedLots(fixture, batchId, [lotId]))
+    const approved = await approve(fixture, await prepared(fixture, batchId, [lotId]))
     assert.strictEqual(approved.status, 200, JSON.stringify(approved.value))
   })
 })

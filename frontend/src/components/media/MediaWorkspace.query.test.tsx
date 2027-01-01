@@ -1,3 +1,4 @@
+import { EMPTY_CAPTURE, OPERATOR_LOT } from '@invimport/contracts/testing'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
@@ -17,6 +18,7 @@ import { listedOptions, pickOption, pickerText } from '#/test/picker'
 import { trackDialogOpeners } from '#/components/ui'
 
 const batch: CaptureSnapshotDto = {
+  ...EMPTY_CAPTURE,
   id: '10000000-0000-4000-8000-000000000001',
   source_id: '20000000-0000-4000-8000-000000000002',
   actor_id: fixtureScope.actorId,
@@ -25,7 +27,7 @@ const batch: CaptureSnapshotDto = {
   revision: '1',
   archived: false,
   updated_at: '2026-11-02T00:00:00Z',
-  defaults: { quantity: { mode: 'unknown' }, location: { mode: 'clear' } },
+  defaults: { location: { mode: 'clear' } },
   lots: [],
   parts: [],
   notes: [],
@@ -176,6 +178,7 @@ test('attachment options distinguish colliding identities and match visible reta
     ...batch,
     lots: [
       {
+        ...OPERATOR_LOT,
         id: lotId,
         label: 'Chosen lot',
         revision: '1',

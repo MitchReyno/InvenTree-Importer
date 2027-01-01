@@ -23,6 +23,8 @@ export class IntakeRequestError extends Error {
     /** The stock fields a `stock_field_changed` refusal names. */
     public readonly fields?: readonly string[],
     public readonly problems?: readonly AgentPageProblem[],
+    /** The companies a `company_ambiguous` refusal names. */
+    public readonly companies?: readonly { pk: string; name: string }[],
   ) {
     super(code)
   }
@@ -111,7 +113,16 @@ export function contractMiddleware(csrfToken?: string): Middleware {
         // ErrorDto validation above has checked `fields` is a list of field names.
         const fields = 'fields' in value ? (value.fields as string[]) : undefined
         const problems = 'problems' in value ? (value.problems as AgentPageProblem[]) : undefined
-        throw new IntakeRequestError(response.status, value.code, stepId, fields, problems)
+        const companies =
+          'companies' in value ? (value.companies as { pk: string; name: string }[]) : undefined
+        throw new IntakeRequestError(
+          response.status,
+          value.code,
+          stepId,
+          fields,
+          problems,
+          companies,
+        )
       }
 
       validate(operation.responseSchema, value)

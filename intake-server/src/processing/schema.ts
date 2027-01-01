@@ -113,6 +113,28 @@ export const processingProposals = pgTable('processing_proposal', {
   reliesOn: jsonb('relies_on').$type<ProcessingRelianceDto>(),
   /** Research's new category only: what its InvenTree searches had established when published. */
   categoryCheck: text('category_check').$type<CategoryCheckDto>(),
+  /** Research's suggested tags only: the same for each, in their order. */
+  tagChecks: text('tag_checks').array().$type<CategoryCheckDto[]>(),
+})
+
+/** Each source a proposal names, as `proposalLinks` gives them. */
+export const processingProposalLinks = pgTable('processing_proposal_link', {
+  proposalId: uuid('proposal_id').notNull(),
+  relation: text().$type<'relied' | 'cited' | 'marked'>().notNull(),
+  kind: text()
+    .$type<
+      | 'evidence_observation'
+      | 'media_version'
+      | 'note'
+      | 'inbox_item'
+      | 'proposal'
+      | 'observation_set'
+    >()
+    .notNull(),
+  /** The id the source names; an observation set is named by its lot. */
+  sourceId: uuid('source_id').notNull(),
+  /** An observation set's version; null for every other kind. */
+  version: bigint({ mode: 'bigint' }),
 })
 
 export const processingProposalStale = pgTable('processing_proposal_stale', {
@@ -145,6 +167,8 @@ export const processingQuestions = pgTable('processing_question', {
   askedAt: timestamp('asked_at', { withTimezone: true, precision: 3 }).defaultNow(),
   /** The asking session needs the answer before the lot is approved; `state` says if it blocks. */
   blocksApproval: boolean('blocks_approval').notNull().default(false),
+  /** The lot's identity revision when it was asked. */
+  identityRevision: bigint('identity_revision', { mode: 'bigint' }),
 })
 
 export const processingAnswers = pgTable('processing_answer', {

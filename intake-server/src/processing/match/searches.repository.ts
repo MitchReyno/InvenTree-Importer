@@ -11,14 +11,48 @@ export function selectRequestBytes(client: PoolClient, lotId: string, generation
   )
 }
 
-/** The lot's latest request for exactly this identity, with nothing merged into it. */
+/** The lot's latest request for this identity with no amendment, whatever notes it carried. */
 export function selectRequestOf(client: PoolClient, lotId: string, identity: MatchIdentityDto) {
   return client.query<{ request_bytes: Buffer }>(
     `SELECT request_bytes FROM public.processing_match_search
-     WHERE lot_id=$1 AND convert_from(request_bytes,'UTF8')::jsonb->'identity'=$2::jsonb
+     WHERE lot_id=$1 AND (convert_from(request_bytes,'UTF8')::jsonb->'identity')-'notes'=$2::jsonb
      ORDER BY generation DESC LIMIT 1`,
     [lotId, JSON.stringify(identity)],
   )
+}
+
+/**
+ * Each lot's amendments that its requests have searched since its identity last changed base, in the
+ * order they were merged. An operator identity's revisions start again after Examine's was in force.
+ */
+export function selectSearchedAmendments(client: PoolClient, lotIds: readonly string[]) {
+  return client.query<{ lot_id: string; id: string }>(
+    `SELECT m.lot_id, merged.id FROM public.processing_match m
+     JOIN public.processing_match_search s ON s.lot_id=m.lot_id
+     CROSS JOIN LATERAL (SELECT convert_from(m.identity_bytes,'UTF8')::jsonb AS value) now
+     CROSS JOIN LATERAL (SELECT convert_from(s.request_bytes,'UTF8')::jsonb->'identity' AS value) i
+     CROSS JOIN LATERAL jsonb_array_elements_text(i.value->'amendments')
+       WITH ORDINALITY AS merged(id, place)
+     WHERE m.lot_id=ANY($1::uuid[])
+       AND NOT EXISTS (
+         SELECT 1 FROM public.processing_match_search other
+         WHERE other.lot_id=m.lot_id AND other.generation>=s.generation
+           AND (convert_from(other.request_bytes,'UTF8')::jsonb->'identity') - 'amendments' - 'notes'
+             <>now.value - 'amendments' - 'notes')
+     GROUP BY m.lot_id, merged.id ORDER BY m.lot_id, min(s.generation), min(merged.place)`,
+    [[...lotIds]],
+  )
+}
+
+/** Whether any search of the lot was for an identity this proposal is part of. */
+export async function searchedIdentityCited(client: PoolClient, lotId: string, proposalId: string) {
+  const rows = await client.query(
+    `SELECT 1 FROM public.processing_match_search s
+     CROSS JOIN LATERAL (SELECT convert_from(s.request_bytes,'UTF8')::jsonb->'identity' AS value) i
+     WHERE s.lot_id=$1 AND (i.value->>'proposal_id'=$2 OR i.value->'amendments' ? $2) LIMIT 1`,
+    [lotId, proposalId],
+  )
+  return (rows.rowCount ?? 0) > 0
 }
 
 export function selectSearchResult(client: PoolClient, lotId: string, generation: string) {

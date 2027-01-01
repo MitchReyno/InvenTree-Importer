@@ -796,8 +796,188 @@ New row for the design's "Deferred spec deltas", for PR-Z:
 | ---------------------------------------------------------------------------- | ------ | ---------------- |
 | `processing-agent-sessions` "Host sessions run under the host stage profile" | None   | `native-agent/2` |
 
+## PR-I derivation (task 9.1)
+
+Made each field required in the contract, regenerated the clients and followed the type errors. Then searched for each field read by presence (`in`, `undefined`, `null`, `??`, `?.`, and a list used as true or false), and looked for fixtures cast to the snapshot type, which the compiler cannot check. The first list missed two (rounds 1 and 2).
+
+| Field                                                                                                                              | Outcome                                                                                           |
+| ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `context`, `setting_notes`, `reference_drafts`, `catalogue_drafts`, `creation_notices`, `group_locations`, `evidence_observations` | Always a list. No production reader told an empty list from a missing one                         |
+| `stock`                                                                                                                            | Always written, empty when nothing is set. `stockDetailsFrom` no longer returns nothing           |
+| `settings_intent`                                                                                                                  | `null` until batch settings are saved. `effectiveSettingsIntent` still reads the context then     |
+| A lot's `retired`, `operator_edited`, `reexamine`                                                                                  | Booleans                                                                                          |
+| A lot's `origin`, `agent_session_id`                                                                                               | `operator` with `null`, or `agent` with its session. The table's own check ties the two           |
+| A lot's `evidence_observation_ids`, `observation_set_version`                                                                      | A list, and `null` before the first observation joins. The brief already showed them so           |
+| A lot's `formed_at`                                                                                                                | Always written. A trigger sets it on every insert; only lots from before migration `0027` lack it |
+| Part `location`; a lot's `excluded`, `estimated_quantity`, `quantity_basis`; an observation's `mapping`, `path`, `structural`      | Stay optional: absence means something (D2), or the read did not learn it                         |
+
+- **What it changes in stored data.** A sealed Processing input and a lot's review both hold the whole lot, so inputs sealed before this fail their contract when read, and lot reviews and dismissals made before this go stale. No migration refuses them (D6): batches from before this need `pnpm dev:wipe-batches --write`.
+
+- **Client level.** The capture writes answer with the snapshot, so the write level moves to 8 (D9). A tab left open across the upgrade shows failed reads until it reloads.
+
+- **Review vectors.** The expected digests were computed by a script outside this code, which first reproduced all 14 earlier values. The Part's four are unchanged; the lots' and the selections' moved.
+
+- **Size.** An untouched operator lot grows by 163 bytes, and an empty batch by 203. The snapshot's limit is unchanged, so a batch within that much of 240 KiB is now refused as `capture_capacity`.
+
+- **RED.** An empty batch's read carries every field; an untouched operator lot, an untouched agent lot and an excluded one stay distinct; the contract refuses a snapshot without any one of the nine batch fields.
+
+- **Test helpers.** `EMPTY_CAPTURE`, `OPERATOR_LOT` and `AGENT_LOT` (`contracts/src/testing`) hold what an empty batch and an untouched lot of each origin carry, so fixtures name only what they set.
+
+- **Before round 1.** Tried: the notice of defaults a batch could not copy, with an empty list (it hides itself); the browser's stored batch view, which leaves the settings, drafts and session IDs out and still validates; a lot's value-change comparison, which reads both sides from one shape; the lead's brief, whose fields are the same as before; a lot whose observations were all removed (an empty list, which one test had read as true); a retried command from before the upgrade, which the write level refuses first.
+
+- **Runner image.** The guest checks a lot's manifest against the schema in its own image, so an older image refuses new lots. Managed `pnpm dev` rebuilds it; another installation must rebuild its own.
+
+- **Round 1** (Opus 5.6, `acf9c7075`): no fault in code. One blocking finding: two comments or guides still said a field is left out when empty, and the new README rule missed the observation fields. Fixed. Also taken: the size figures, the runner image note, leftover fallbacks and `undefined` parameters, a test title and fixture name that said "legacy", and full agent-lot fixtures that named no session, which now use `AGENT_LOT`. Not taken: pinning the exact field set in the migration `0014` test, which the strict contract and the empty-batch test cover. Test overrides that set only `origin: 'agent'` stay (Pre-existing; no test depends on the session).
+
+- **Before round 2.** Rerunning every contracts file that builds a snapshot found one support fixture still in the old shape (`tests/support/lot-fields.ts`), missed because it casts a variable, not an object. Fixed, and searched for other casts of that form. Checked each caller of the functions that no longer accept `undefined`.
+
+- **Round 2** (Opus 5.6, `741940282`): one blocking finding, a second fixture in the old shape: the Processing proof page's batch (`ProcessingProof.tsx`), whose six failing tests no local run had covered. Fixed.
+
+- **Before round 3.** Listed every shared fixture, support and proof file that names the snapshot type or a contribution key. Each one that builds a snapshot now starts from the shared constants or a fixture that does; the rest build other shapes or database rows. Ran the 6 proof and 70 intake unit files that use them.
+
+- **Round 3** (Opus 5.6, `c9d850bd3`): nothing found.
+
+- **Before round 4.** Merged `main`'s shared test helpers (#1560). Six test files conflicted; each takes its helper names and keeps this change's required fields. Compared test titles on both sides and searched the added lines for hand-built snapshots. Ran the 39 integration files around the overlap.
+
+- **Round 4** (Opus 5.6, `fed9dc6b0`): nothing blocking. Some tests still put `!` or `?.` on `stock`, `context` and `evidence_observation_ids`, which changes nothing; left for the next change to those files.
+
+- **First full CI run** (`9951ed673`): every functional and end-to-end test passed. Two test files failed, both written for the old shape: a hand-built batch in `stage-plan.datasheet.test.ts` and an active lot expected to have no `retired` in `operator-media-retirement.integration.test.ts`. Fixed in the tests.
+
+- **Before round 5.** Searched for every other check that one of these fields is `undefined`. Three sequence tests skipped a lot with no `observation_set_version` that way; they now check for `null`. Merged `main` (#1559, #1563, #1576, #1577): one test file conflicted, and it keeps `main`'s cases on this change's fixture. Ran the 19 test files the merge brings or these fixes touch, and the three sequence tests.
+
+- **Round 5** (Opus 5.6): nothing blocking. Its leftovers in tests (`!`, `?.` and `?? []` on required fields, and lots whose origin and session disagree) are tidied in PR-J. Merged as `6aea289fa`.
+
+## PR-J derivation (task 10.1)
+
+Each field the two kinds write, and what writes it now:
+
+| Field                                | `settings` | `defaults` | Current writer                                  |
+| ------------------------------------ | ---------- | ---------- | ----------------------------------------------- |
+| Title                                | Yes        | No         | `batch`, `batch_settings`                       |
+| A note on the batch, a Part or a lot | Yes        | No         | `note`                                          |
+| Default location                     | Yes        | Yes        | `batch_settings`                                |
+| Batch supplier, purchase date, tags  | Yes        | No         | `batch_settings`, through its intent            |
+| Stock defaults                       | No         | Yes        | `batch_settings`                                |
+| Default quantity                     | Yes        | Yes        | None: the app stopped setting it in `de5273baa` |
+
+- **The default quantity goes** (Mitch, 2026-12-30), rather than keeping a kind for it. Its readers were the lot field model and record projection, the value-in-force reader, Review's facts, the same-item recount, and the labels in Review, Capture and the session brief. A lot's `inherit` quantity now means nobody gave one, and the editors' choice for it reads "Not given" instead of "Use batch default".
+
+- **What else that leaves dead.** The mapping from context to intent and the merge that kept a field's earlier mode (only the old kinds wrote context without intent), `complete: false` for stock defaults, the title-only and lot-origin queries, the `default_cannot_inherit`, `note_text_required` and `settings_intent_superseded` refusals, the `defaults` branches of two Capture fields, and approval's "accept or replace the estimate" refusal, which only a set default could reach. `default_cannot_inherit` had no other cause: the settings contract has no such mode for a default.
+
+- **What it changes in stored data.** A sealed Processing input holds the default quantity, so inputs sealed before this fail their contract when read: batches from before this need `pnpm dev:wipe-batches --write`. No migration refuses them (D6). Every Processing input's digest changes, because it seals the defaults whole; a Review digest does not, for a batch that never had a default quantity.
+
+- **Client level.** The edit no longer accepts the two kinds and its answer has no default quantity, so the write level moves. A tab left open across the upgrade shows failed reads until it reloads.
+
+- **RED.** The contract refuses both kinds and a snapshot with a default quantity; the HTTP route answers 400 to both kinds and changes nothing; an operator's lot with no quantity has none to place or accept.
+
+- **Test helpers.** `settingsSave` (`contracts/src/testing`) builds the complete save Batch settings sends from a snapshot, so a test names only what it changes.
+
+- **Tests removed.** Two that upgraded a batch from before migrations `0012` and `0014` (old-row tests), and one that kept context modes only the old kinds could write.
+
+- **Before round 1.** Searched every TypeScript file for `defaults` holding a quantity, both kinds and the removed names, then every reader of an `inherit` quantity. That found what the compiler could not: three tests that spread a default quantity into a cast snapshot, and the unreachable approval refusal above. Tried a first settings save with nothing set (no context row), the same intent with its keys reordered (none either), a same-item mark on a lot with no quantity (it stays not given), an AI lot and an operator's lot with none (approval asks for both), and both kinds over HTTP. Merged `main` for #1614 and #1617, which took write level 11, so this is 12.
+
+- **Round 1** (`4ca27f65e`, Opus 5.6): three blocking findings, all introduced here and fixed. A records projection test still expected the removed default, because that file was not run after its fixture changed. The session brief said a lot's quantity came "from the batch". This section said no digest changes. Also fixed: a missing design table row, a test name and two leftover "legacy" words. Left: "Not given" and "Not selected" now sit together in the quantity menus. They differ only for an AI lot, where "Not given" offers Examine's estimate; the wording is a product choice.
+
+- **Before round 2.** Searched every source file and guide for "from the batch", "batch quantity" and "batch default": the rest are about location, stock details, supplier, date or tags. Compared the changed test files with the run logs and ran each one that had no run since its last edit.
+
+- **Round 2** (`61f474d99`): nothing blocking. One correction to the PR body's list of what had not run.
+
+- **CI on `0234e4853`** failed one functional test. The shared manual fixture now sets its location with a real settings save, so its batch has a settings intent, and the test expected none after a refused save. It now compares the intent before and after. Searched every test that uses the fixture for the same assumption and found no other. It also failed the five unit files of the qualification script, which now sends a full settings save: the simulated app they run against never returned a batch's title. It does now, as the real app does. Those files were not edited, so the earlier check of changed test files missed them.
+
+- **Round 3** (`502660e72`, the two test fixes): nothing blocking. Its one point, typing the simulated batch's title and citing the server code, is done.
+
+- **Before round 4.** Merged `main` for #1587 and #1607. No conflict, and neither uses a removed kind, name or the default quantity. #1587 drops Research's stale amendments from a lot's identity, which no quantity change makes stale, and reads no batch default. The write contract is unchanged, so level 12 stands. Ran every non-functional test file the merge brings in.
+
+## PR-D derivation (task 4.1)
+
+BI-040 is archived with its task 11.1 done, and #1138 is merged, so both prerequisites hold.
+
+- **Goes from the guest.** The import of the older Claude store and Codex home, the conversion back to them, its script and bundle entry, the older Claude store's reader, and the parts of the version store only they used: the rolled-back flag and its marker file, the recorded import, the content hash and the lookup by it.
+
+- **Goes from the VM setup.** Management no longer mounts `claude-store`, `codex-state` or `codex-threads`, and the first two directories are no longer made. The turn keeper still mounts the thread store for turns. A container's mounts are part of what `pnpm vm:setup` compares, so the management containers are replaced once. Setup still waits for each to serve before it admits turns.
+
+- **Goes from settings.** The three columns a build from before two providers read, their update grant and the code that filled them, with migration `0121`.
+
+- **A version recorded as `imported` stays readable.** Both decoders keep the value, as does the CHECK in migration `0077`. It is how a sign-in moved from an older image is stored now, so dropping it would hide the version and sign its operator out. The same store files hold `rolled_back` and `content_hash`, which are ignored. A test opens one.
+
+- **A recorded import is refused.** It means an earlier image stopped part-way through its import, which this one can't finish. It gets the typed error a recorded `sign_out` already gets, not a silent fresh start.
+
+- **Older directories are left alone.** Nothing deletes `claude-store` or `codex-state` from a guest. The import that ran until now had moved each live credential out of them.
+
+- **RED.** Both credential processes start beside an older token store and an older Codex home: neither provider lists a version, and both stores are unchanged. It failed on the old code, which imported the token (that run also passed the older store paths, which the process no longer takes).
+
+- **Issues it fixes.** #644, #645, #646 and #648 all need the rollback conversion or the import after one, and neither exists now. A sign-in already imported still can't be deleted once replaced; that is now #1656.
+
+- **Before round 1.** Searched for every removed name, store path, mount and settings column across code, scripts, tests and guides. That found a unit test of the settings columns and the ownership record of the settings update. Tried a store with an imported default, a recorded import, a login recorded before a restart, a login whose home has no `auth.json` (now a test). Checked that nothing else reads the thread store through the management container: its app-server only signs in, and its homes hold their own thread directories.
+
+- **Round 1** (`0d43b50ca`, Opus 5.6): no code defect. Two sentences in the PR body were wrong, both fixed: which interrupted imports are refused (only one already recorded; one stopped earlier starts signed out), and which database files had run. Also fixed: nothing tested that a start sweeps half-made versions, now covered for both providers and checked by removing each call; `worker.md` and `release.md` missed the new refusal and the effect on a rollback; the design's wipe row. Filed #1656.
+
+- **Before round 2.** Searched the guides for the other refusals and for rollback steps that name credentials: only the two fixed. The only code change is a comment.
+
+- **Round 2** (`3b6684dd0`): nothing blocking. #1656 and its TODO gave the wrong reason: a replaced import stays the guest's default, because a page save never moves it. Both corrected.
+
+- **CI on `7e416639c`** failed 12 unit files that share one fake (`fake-lot-claim.ts`). It answers a settings row by column position, so the removed columns shifted its values. Searched the test support and unit tests for every other fake that answers the settings query: only `fake-agent-settings.ts`, already changed. The search for the removed columns looked for their names, which this row doesn't have.
+
+- **Round 3** (`d73e4c4c3`): nothing blocking. The rest of that CI run had passed.
+
+- **Merged `main`** for #1582 and #1618. #1582 took migration `0120`, so this one is `0121`. No conflict, and neither uses a removed column, path or function.
+
+## PR-K derivation (task 11.1)
+
+BI-042 is archived, so the prerequisite holds. Effects `/5` came after the plan and nothing in the cutover knows it.
+
+- **Goes.** The fence, switch, run retirement, bind and activation command, the packaged upgrade step, the read-only verification entry and the runner's `verifyOnly` mode, the `effects_cutover_pending` issue and the `earlier_build_fenced` refusal, and migration `0065`'s four cutover tables (migration `0122`).
+
+- **The activation command isn't the activation gate.** The command replaced one deployment's `activation.json` with another's. The gate (`ExternalGate`) reads that file before every request, and stays unchanged apart from the cutover check.
+
+- **Stays, in `target-claims`.** One gate directory per target, one target per origin and gate, and the rule that a rejected gate is never recorded. A first writer now always binds its gate. Only a deployment from before `0065` was made to wait for the bind.
+
+- **Read-only verification goes.** It ran only after a switch. A `/4` or `/5` run is checked by the ordinary child under both claims, and the runner still tells a check from a write to decide whether a queued dispatch may run.
+
+- **`[::1]` goes as an owned origin.** The runner and the transport accepted it only for deployments from before `0065`. The database has refused it for new ones since.
+
+- **Two deployments of one target.** The database still allows a `bench-effects/3` one beside another until PR-L. Nothing provisions a second one, and each needs its own activation in the target's one gate, so only one can write.
+
+- **Grants.** The claim table's grants no longer depend on the cutover table. RED: with the table dropped and the old condition kept, the apply login fails with `permission denied for table executor_target_claim`.
+
+- **Packaged grants.** The upgrade step also refreshed the Apply roles' grants. The release guide now says to refresh them as they were provisioned, as it does for every other role.
+
+- **No wipe.** The plan listed one. No batch, run or deployment refers to the dropped tables, and the development database holds none of the three.
+
+- **Issues it fixes.** #1250, #626, #679, #681, #682, #683 and #746. Each named only code that is gone.
+
+### Before round 1
+
+- **Readers.** Searched every dropped table, refusal code, script, Compose service and environment name in code, tests, tooling, docs and active plans. BI-033 plans changes to the upgrade step, so its notes now say the step is gone.
+
+- **Siblings.** The three recovery selections and the reservation each lost the same fence check. The other checks around them are unchanged, and in the same order.
+
+- **Order.** The gate still checks the deployment, the activation and every witness before it binds the claim directory.
+
+- **Tried to break it.** A rejected gate binds nothing, and the right gate still binds after it. A second gate for a target is refused, as is a second target on a listener, also when both insert at once. The runner and API logins can't insert a claim. An owned `[::1]` origin is refused by the runner's configuration, the transport and the database.
+
+- **Found and fixed.** Two exports nothing used any more.
+
+### Round 1
+
+On `726796ca`, by Claude Opus 5.6. One blocking and three non-blocking findings, all Introduced and all fixed.
+
+- **Blocking.** Two `inventory-target-protection` requirements still allowed writes to `[::1]`. The change's delta now modifies both. The first spec search looked for the cutover's names and missed them. Searching the main specs for `[::1]` finds no others.
+
+- **Non-blocking.** The single-writer scenario said a refused check sends nothing, but a designated target's version and identity are read before the claim. `dev/local-writer.ts` imported one module twice. The `speed-up-intake-test-tiers` plan named tests that this deletes.
+
+- **Left.** `designate.service.ts` treats any failure to read the given gate as a different gate. It is a comparison with the recorded gate and refuses either way, so it isn't #746.
+
+### Round 2
+
+On `ff800fa1`, by Claude Opus 5.6. Nothing blocking. One Introduced finding, fixed: the proposal's list of modified capabilities missed the new delta.
+
 ## Open items
 
+- [#1656](https://github.com/MitchReyno/InvenTree-Importer/issues/1656) (Pre-existing): a sign-in imported from an older image can't be deleted once it is replaced.
+
 - [#1447](https://github.com/MitchReyno/InvenTree-Importer/issues/1447) (Introduced): Records reads four catalogue fields that nothing fills. Which of them typed outputs should carry is a product choice, so this change leaves them.
+
 - [#1446](https://github.com/MitchReyno/InvenTree-Importer/issues/1446) (Pre-existing): the synthetic lead can leave a lot with no identity after an Undo.
+
 - [#1455](https://github.com/MitchReyno/InvenTree-Importer/issues/1455) (Pre-existing): most preparation and approval tests run without Match.

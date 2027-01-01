@@ -8,7 +8,7 @@ const { agentWorkerSettings } = require('./settings.cjs')
  */
 async function prepareDevelopment(settings, target, deps) {
   if (target.kind === 'local-inventree') {
-    // `inventree:dev up` starts the shared database itself, then InvenTree.
+    // `dev:inventree up` starts the shared database itself, then InvenTree.
     await deps.startLocalInventree()
   } else if (!settings.INTAKE_DEV_ADMIN_URL) {
     await deps.startServices()

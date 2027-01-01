@@ -1,6 +1,10 @@
 import type { Control, UseFormRegister } from 'react-hook-form'
 import { Controller, useFieldArray } from 'react-hook-form'
-import { specReferenceLabel, type CaptureObservationDto } from '@invimport/contracts'
+import {
+  specReferenceLabel,
+  supplierDrafts,
+  type CaptureObservationDto,
+} from '@invimport/contracts'
 import type { CaptureEditorValues } from '#/capture/editor-model'
 import type { Snapshot } from '#/capture/types'
 import { Small, Button } from '#/components/ui'
@@ -31,7 +35,7 @@ function observed(
 
 /** The batch's catalogue drafts of `kind`, so a Part that uses one keeps it when saved here. */
 function drafted(batch: Snapshot, kind: string): PickerChoice[] {
-  return (batch.catalogue_drafts ?? [])
+  return batch.catalogue_drafts
     .filter((item) => item.kind === kind)
     .map((item) => ({
       value: `draft:${item.draft_id}`,
@@ -202,6 +206,10 @@ export function PartCreationFields({
                 batch,
                 (item) => item.mapping?.kind === 'company' && item.mapping.supplier,
               ),
+              ...supplierDrafts(batch).map(({ draft_id, value }) => ({
+                value: `draft:${draft_id}`,
+                label: `${value.name} (new)`,
+              })),
             ]}
             value={field.value}
             disabled={disabled}

@@ -5,12 +5,14 @@ import { editMedia } from '#/media/edit.service.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { applyPendingIdentityWork } from '#/processing/match/identity-work.service.ts'
 import { randomUUID } from 'node:crypto'
-import { catalogue, ledLot, observeMaker } from '#test/support/field-figures.ts'
+import { catalogue, observeMaker } from '#test/support/field-figures.ts'
 import { formedBatch, settleMatch } from '#test/support/lot-pipeline.ts'
 import { fakeMatchReader } from '#test/support/match-reader.ts'
-import { citations, edit, inputOf, result, snapshotOf, tools } from '#test/support/stage-outputs.ts'
-import { running } from '#test/support/stage-sessions.ts'
+import { citations, result, tools } from '#test/support/stage-outputs.ts'
+import { running, inputOf } from '#test/support/stage-sessions.ts'
 import { publishIdentity, toldValues } from '#test/support/value-notices.ts'
+import { snapshotOf, edit } from '#test/support/batch-routes.ts'
+import { ledLot } from '#test/support/lead-facts.ts'
 
 useSystemClock()
 
@@ -318,8 +320,8 @@ describe('value notices for Match answered in one batch', () => {
     const lots = [await batch.lot('led 0603 red'), await batch.lot('16 mhz crystal')]
     for (const lot of lots) {
       const snapshot = await snapshotOf(fixture, batchId)
-      const [observationId] = lot.evidence_observation_ids!
-      const observation = snapshot.evidence_observations!.find((item) => item.id === observationId)!
+      const [observationId] = lot.evidence_observation_ids
+      const observation = snapshot.evidence_observations.find((item) => item.id === observationId)!
       const reading = { kind: 'evidence_observation', evidence_observation_id: observationId }
       const published = await result(
         tools(batch).propose(lead, {

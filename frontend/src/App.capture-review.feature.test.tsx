@@ -14,8 +14,13 @@ import { CaptureWorkspace } from './components/capture/CaptureWorkspace'
 import { BatchCommandsProvider } from './context'
 import { batchCommands } from './test/batch-commands'
 import { snapshots } from './queries/snapshots'
-import type { FieldAnswerDto, CaptureSnapshotDto } from '@invimport/contracts'
-import { DEFAULT_DECISION_SETTINGS, projectRecords } from '@invimport/contracts'
+import type { CaptureEditDto, CaptureSnapshotDto, FieldAnswerDto } from '@invimport/contracts'
+import {
+  DEFAULT_DECISION_SETTINGS,
+  editedManufacturer,
+  manufacturersNamed,
+  projectRecords,
+} from '@invimport/contracts'
 import {
   captureSnapshot,
   examineFacts,
@@ -28,6 +33,7 @@ import { agentSettings } from './test/agent-settings'
 import { sessionList } from './test/agent-sessions'
 import { builtinModelCatalog } from './test/model-catalog'
 import { fail } from './test/fake-intake'
+import { pickOption } from './test/picker'
 import { captureFrom } from './test/capture-history'
 import {
   appServer,
@@ -459,8 +465,13 @@ test('a dirty Review subject editor fences sibling lot commands that would remou
   expect(screen.getByRole('button', { name: 'Add shared Part proposal' })).toBeDisabled()
 })
 
-/** A lot whose quantity is asked and holds approval, until it is answered. */
-function askedQuantityServer() {
+/** The manufacturer of the batch's new Part, once it has one. */
+function makerOf({ parts: [{ choice }] }: CaptureSnapshotDto) {
+  return choice.mode === 'create' ? choice.spec.manufacturer : null
+}
+
+/** A lot asked for its quantity, which holds approval, or for its manufacturer, until answered. */
+function askedQuantityServer(field: 'quantity' | 'manufacturer' = 'quantity') {
   const server = batchServer(
     editedRead(fixture, (read) => ({
       ...read,
@@ -475,7 +486,14 @@ function askedQuantityServer() {
   /** A send that reaches the server but gets no usable reply. */
   const lost = { next: false, sends: [] as unknown[] }
 
-  const answered = () => answers.length > 0
+  // A manufacturer's question ends once the Part has one.
+  const answered = () =>
+    field === 'manufacturer' ? makerOf(server.batch) !== null : answers.length > 0
+
+  // By the default settings, a quantity not known holds approval, and a manufacturer read with low
+  // confidence is used and only asked about (`valueOutcome` and `askedLines` in contracts).
+  const holds = field === 'quantity'
+  const line = holds ? 'holds_approval' : 'question'
 
   const message = 'Answer the question about this lot’s quantity before approving it.'
   server.on('GET /api/v1/batches/{id}/manual', () => {
@@ -483,7 +501,7 @@ function askedQuantityServer() {
     const issue = { code: 'field_unanswered', message, lot_id: lotId, run_id: null }
     return {
       ...workspace,
-      lots: workspace.lots.map((lot) => ({ ...lot, issues: answered() ? [] : [issue] })),
+      lots: workspace.lots.map((lot) => ({ ...lot, issues: holds && !answered() ? [issue] : [] })),
     }
   })
   server.on('GET /api/v1/batches/{id}/records', () => {
@@ -497,7 +515,7 @@ function askedQuantityServer() {
       ...read,
       records: read.records.map((record) =>
         record.type === 'stock_item' && !answered()
-          ? { ...record, asked: [{ field: 'quantity', line: 'holds_approval' }] }
+          ? { ...record, asked: [{ field, line }] }
           : record,
       ),
     }
@@ -580,8 +598,164 @@ test('Review’s questions filter keeps a lot whose only question is about a fie
   expect(await screen.findByRole('checkbox', { name: 'Select Packet A' })).toBeVisible()
 })
 
-function examinedServer() {
-  const { server, ...asked } = askedQuantityServer()
+test.each([
+  ['', false],
+  [', and moved the batch on,', true],
+])(
+  'an identity answer whose manufacturer another session just read%s asks which one it is',
+  async (_name, moved) => {
+    const user = userEvent.setup()
+    const { server } = examinedServer('manufacturer')
+
+    const reference = <M extends 'category' | 'company'>(n: number, model: M, pk: string) => ({
+      observation_id: testId('e', n),
+      target_context_id: fixture.target_context_id,
+      model,
+      pk,
+    })
+
+    const read = (
+      n: number,
+      model: 'category' | 'company',
+      pk: string,
+      label: string,
+    ): CaptureSnapshotDto['observations'][number] => ({
+      id: testId('e', n),
+      model,
+      pk,
+      label,
+      target_context_id: fixture.target_context_id,
+      observed_at: '2026-11-02T00:00:00.000Z',
+      mapping:
+        model === 'company'
+          ? { kind: model, manufacturer: true, supplier: false }
+          : { kind: model },
+    })
+
+    const spec = {
+      name: 'Red LED',
+      category: reference(1, 'category', '5'),
+      parameters: [],
+      manufacturer: null,
+      supplier: null,
+      tags: [],
+    }
+    // Two reads and the Part's spec.
+    server.batch = nextCapture(
+      server.batch,
+      { events: 3, batch: 1, parts: { [partId]: 1 } },
+      (batch) => ({
+        ...batch,
+        parts: batch.parts.map((part) => ({
+          ...part,
+          choice: {
+            mode: 'create' as const,
+            spec,
+          },
+        })),
+        observations: [read(1, 'category', '5', 'LEDs'), read(2, 'company', '61', 'Lite-On')],
+      }),
+    )
+    const basis = 'a'.repeat(64)
+
+    const saved = () => makerOf(server.batch)
+
+    server.on('GET /api/v1/batches/{id}/field-questions', () => ({
+      batch_id: batchId,
+      capture_revision: server.batch.revision,
+      questions: saved()
+        ? []
+        : [
+            {
+              lot_id: lotId,
+              field: 'manufacturer',
+              prompt: 'Who made it?',
+              step: {
+                id: 'manufacturer',
+                prompt: 'Who made it?',
+                assumption: 'Held until answered.',
+                answer: { kind: 'text' },
+              },
+              identity: { options: [], mpn: 'LTST-C191KRKT', manufacturer: 'Lite-On' },
+              basis,
+            },
+          ],
+    }))
+    const sent: CaptureEditDto[] = []
+    // As `lockCaptureForEdit` and `checkNamedCompany` take or refuse it
+    // (intake-server/src/capture/capture.service.ts).
+    server.on('POST /api/v1/batches/{id}/edits', (request) => {
+      const edit = request.body as CaptureEditDto
+      sent.push(edit)
+      if (edit.expected_revision !== server.batch.revision) {
+        return fail(412, 'revision_conflict', 'refresh')
+      }
+      const company = editedManufacturer(edit.change)
+      const mpn =
+        edit.change.kind === 'record' && edit.change.operation.op === 'set_mpn'
+          ? edit.change.operation.mpn
+          : null
+      const name = edit.field_basis?.manufacturer_name
+      const named = name ? manufacturersNamed(server.batch, name) : []
+      if (named.length > 1) {
+        const refused = fail(409, 'company_ambiguous', 'none')
+        const companies = named.map(({ pk, label }) => ({ pk, name: label }))
+        return { ...refused, body: { ...(refused.body as object), companies } }
+      }
+      if (!company || !mpn) {
+        throw new Error('only an identity is sent here')
+      }
+      server.batch = nextCapture(
+        server.batch,
+        { events: 1, batch: 1, parts: { [partId]: 1 } },
+        (batch) => ({
+          ...batch,
+          parts: batch.parts.map((part) => ({
+            ...part,
+            choice: {
+              mode: 'create' as const,
+              spec: { ...spec, manufacturer: { company, mpn } },
+            },
+          })),
+        }),
+      )
+      return server.batch
+    })
+
+    location.hash = `${batchId}/processing/examine`
+    render(<App />)
+    await user.click(await screen.findByRole('button', { name: /^Answer Manufacturer/ }))
+    await user.click(await screen.findByRole('button', { name: 'Check and answer' }))
+    // Unsaved, so the page doesn't take the newer batch before the answer is sent.
+    await user.type(screen.getByRole('textbox', { name: 'MPN' }), 'X')
+    // A read is an event with no new revision (`observe`).
+    server.batch = nextCapture(server.batch, { events: 1 }, (batch) => ({
+      ...batch,
+      observations: [...batch.observations, read(3, 'company', '62', 'LITE-ON')],
+    }))
+    if (moved) {
+      server.batch = editedRead(server.batch, (batch) => batch)
+    }
+    await user.click(screen.getByRole('button', { name: 'Confirm identity' }))
+    expect(await screen.findByText(/Lite-On \(#61\), LITE-ON \(#62\)/)).toBeVisible()
+    expect(saved()).toBeNull()
+
+    await pickOption(user, 'Which manufacturer', 'LITE-ON (#62)')
+    await user.click(screen.getByRole('button', { name: 'Confirm identity' }))
+    await waitFor(() =>
+      expect(saved()).toEqual({ company: reference(3, 'company', '62'), mpn: 'LTST-C191KRKTX' }),
+    )
+    expect(sent[0].field_basis).toEqual({ lot_id: lotId, basis, manufacturer_name: 'Lite-On' })
+    expect(sent.at(-1)!.field_basis).toEqual({ lot_id: lotId, basis, manufacturer_name: null })
+    // Its question ends with it.
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Confirm identity' })).toBeNull(),
+    )
+  },
+)
+
+function examinedServer(field?: 'manufacturer') {
+  const { server, ...asked } = askedQuantityServer(field)
   const settings = agentSettings('7', {
     provider: 'claude',
     authentication: 'subscription',
@@ -661,10 +835,10 @@ test('an answer given in Processing › Examine is saved though agents have move
   location.hash = `${batchId}/processing/examine`
   render(<App />)
   await user.click(await screen.findByRole('button', { name: /^Answer Quantity/ }))
-  // The page keeps the revision it opened with while an agent publishes.
+  await user.type(screen.getByRole('textbox', { name: 'Something else' }), '48')
+  // The page keeps its revision under the typed answer while an agent publishes.
   server.batch = editedRead(server.batch, (read) => read)
   const { revision } = server.batch
-  await user.type(screen.getByRole('textbox', { name: 'Something else' }), '48')
   await user.click(screen.getByRole('button', { name: 'Save answer' }))
   await waitFor(() =>
     expect(answers).toEqual([
@@ -685,7 +859,7 @@ test('an answer the batch keeps outrunning is kept, and saves on another try', a
   await user.click(await screen.findByRole('button', { name: /^Answer Quantity/ }))
   await user.type(screen.getByRole('textbox', { name: 'Something else' }), '4')
   await user.click(screen.getByRole('button', { name: 'Save answer' }))
-  expect(await screen.findByText(/Your answer is kept/)).toBeVisible()
+  expect(await screen.findByText(/What you entered is kept/)).toBeVisible()
   expect(refused).toHaveLength(4)
   expect(screen.getByRole('textbox', { name: 'Something else' })).toHaveValue('4')
 
@@ -709,7 +883,7 @@ test('an answer the batch outran isn’t called unconfirmed when the batch can�
   server.on('GET /api/v1/batches/{id}', () => fail(500, 'internal_error', 'none'))
   await user.type(screen.getByRole('textbox', { name: 'Something else' }), '4')
   await user.click(screen.getByRole('button', { name: 'Save answer' }))
-  expect(await screen.findByText(/so it was not applied. Your answer is kept/)).toBeVisible()
+  expect(await screen.findByText(/so it was not applied. What you entered is kept/)).toBeVisible()
   expect(screen.queryByText(/Save not confirmed/)).toBeNull()
   expect(screen.getByRole('textbox', { name: 'Something else' })).toHaveValue('4')
 })
@@ -721,9 +895,9 @@ test('an answer sent again on a newer batch, then left unconfirmed, is retried a
   location.hash = `${batchId}/processing/examine`
   render(<App />)
   await user.click(await screen.findByRole('button', { name: /^Answer Quantity/ }))
+  await user.type(screen.getByRole('textbox', { name: 'Something else' }), '48')
   server.batch = editedRead(server.batch, (read) => read)
   lost.next = true
-  await user.type(screen.getByRole('textbox', { name: 'Something else' }), '48')
   await user.click(screen.getByRole('button', { name: 'Save answer' }))
   expect(await screen.findByText(/Save not confirmed/)).toBeVisible()
   await user.click(screen.getByRole('button', { name: 'Save answer' }))
