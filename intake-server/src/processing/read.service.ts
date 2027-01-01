@@ -87,7 +87,7 @@ import { selectAnyBatchJob } from './jobs/jobs.repository.ts'
 import { selectEarlierSessionCounts } from './attempts/attempt-lots.repository.ts'
 import { selectAttemptOpenCounts } from './questions/questions.repository.ts'
 import { Currentness, ProposalCurrentnessFacts } from './model.ts'
-import { keptFields } from './kept-outputs.service.ts'
+import { keptFields, type KeptColumns } from './kept-outputs.service.ts'
 
 const JOB_BATCH_CHUNK_SIZE = 50
 
@@ -106,7 +106,7 @@ type RetainedProposalRow = {
   envelopeBytes: Buffer
   envelopeDigest: Buffer
   disposition: string
-  kept: ReturnType<typeof keptFields>
+  kept: KeptColumns
 }
 
 type RetainedQuestionRow = {
@@ -205,7 +205,7 @@ async function proposalsByJob(
         envelopeBytes: row.envelope_bytes,
         envelopeDigest: row.envelope_digest,
         disposition: row.disposition,
-        kept: keptFields(row),
+        kept: row,
       })
       grouped.set(row.job_id, list)
     }
@@ -290,7 +290,7 @@ async function projectProposalsForJob(
       ...(row.categoryCheck ? { category_check: row.categoryCheck } : {}),
       ...(row.tagChecks ? { tag_checks: row.tagChecks } : {}),
       ...(state ? { currentness: state } : {}),
-      ...row.kept,
+      ...keptFields(row.kept),
     })
   }
   return projected

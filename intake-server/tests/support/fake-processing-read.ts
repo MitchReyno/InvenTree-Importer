@@ -24,6 +24,8 @@ interface FakePublished {
   damaged?: boolean
   /** Which earlier session published it, rather than the one asked last. */
   session?: number
+  /** The stored patch of an output kept from an earlier one (`processing_proposal_kept`). */
+  patch?: string
 }
 
 /**
@@ -236,6 +238,9 @@ export async function fakeProcessingRead({
                 id: proposal.id,
                 value_bytes: value.bytes,
                 value_digest: value.digest,
+                ...(proposal.patch
+                  ? { kept_from: IDENTITY, patch_bytes: Buffer.from(proposal.patch) }
+                  : {}),
               }
             }),
       },

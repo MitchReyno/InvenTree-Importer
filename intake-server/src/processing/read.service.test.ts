@@ -156,7 +156,7 @@ describe('read.service', () => {
     /** The first lot, let go of by its session, waiting or with its wait ended. */
     const letGo = async (
       state: string,
-      proposals: { id: string; amends?: boolean; session?: number }[] = [],
+      proposals: { id: string; amends?: boolean; session?: number; patch?: string }[] = [],
     ) => {
       const setup = await fakeProcessingRead({
         proposals: proposals.map((proposal) => ({ ...proposal, lot: FIRST.lot })),
@@ -196,6 +196,19 @@ describe('read.service', () => {
         proposals.map(({ id }) => id),
         [ids[0]],
       )
+    })
+
+    test('reads what changed only in the outputs it shows', async () => {
+      const older = testId('7', 100)
+      const setup = await letGo('unclaimed', [
+        { id: SHEET, patch: '[{"path":["summary"]}]' },
+        { id: older, session: 1, patch: 'damaged' },
+      ])
+
+      const { proposals } = await jobOf(setup, FIRST)
+
+      assert.lengthOf(proposals, 1)
+      assert.deepInclude(proposals[0], { id: SHEET, patched_fields: ['summary'] })
     })
 
     test('is listed as its wait ended, with nothing to cancel, unless it is retired', async () => {
