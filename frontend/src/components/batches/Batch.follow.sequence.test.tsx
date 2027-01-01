@@ -45,14 +45,16 @@ const lost = () => new TypeError('Failed to fetch')
 
 const field = () => screen.getByLabelText<HTMLTextAreaElement>('Instructions for the whole batch')
 
-const button = (name: string) => screen.queryByRole<HTMLButtonElement>('button', { name })
+// Found by their text: a role query works out every button's styles and name, at each step.
+const button = (name: string) => screen.queryByText<HTMLButtonElement>(name, { selector: 'button' })
 
 const usable = (control: HTMLElement | null) =>
   control !== null &&
   !control.hasAttribute('disabled') &&
   control.getAttribute('aria-disabled') !== 'true'
 
-const box = (label: string) => screen.queryByRole<HTMLInputElement>('checkbox', { name: label })
+const box = (label: string) =>
+  screen.queryByLabelText<HTMLInputElement>(label, { selector: 'input[type="checkbox"]' })
 
 const settle = () => act(async () => new Promise((resolve) => setTimeout(resolve, 0)))
 
