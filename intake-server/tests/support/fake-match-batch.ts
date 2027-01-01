@@ -208,7 +208,8 @@ export function fakeMatchBatch() {
           return [{ generation: search_generation }]
         },
       },
-      // `driftedLots`, for the operator's live lots, but for the looks PostgreSQL leaves out
+      // `driftedLots`, for the operator's live lots, but for the looks PostgreSQL leaves out and a
+      // stale amendment already merged into the identity
       {
         match: 'WITH looked AS',
         reply: ([, , , limit]) =>
@@ -217,11 +218,13 @@ export function fakeMatchBatch() {
               (row) =>
                 row.search_generation === row.settled_generation &&
                 (JSON.stringify(row.binding) !== JSON.stringify(bindingOf(row.lot_id)) ||
-                  claim.find('processing_match_question', {
-                    id: row.question_id,
-                    state: 'open',
-                    kind: 'contribution',
-                  }).length > 0),
+                  (row.state === 'question' &&
+                    (claim.find('processing_match_question', {
+                      id: row.question_id,
+                      state: 'open',
+                      kind: 'contribution',
+                    }).length > 0 ||
+                      openedBy(row.question_id).some((id) => claim.state.stale.includes(id))))),
             )
             .slice(0, Number(limit))
             .map(({ lot_id }) => ({ lot_id, batch_id: BATCH, stream_id: FAKE_STREAM })),
@@ -254,7 +257,7 @@ export function fakeMatchBatch() {
       // `selectQuestionProposals`
       {
         match: 's ON s.question_id=asked.id',
-        reply: ([id]) => (state.opened.get(id) ?? []).map((proposal_id) => ({ proposal_id })),
+        reply: ([id]) => openedBy(id).map((proposal_id) => ({ proposal_id })),
       },
       // `selectReliesOnMovedOutcome`: no amendment relies on another lot's outcome
       { match: 'AS moved', reply: () => [{ moved: false }] },
@@ -332,6 +335,17 @@ export function fakeMatchBatch() {
     claim
       .find('processing_match_search', { lot_id })
       .find((row) => String(row.generation) === String(generation))
+  /**
+   * The amendments whose search asked the question: as `selectQuestionProposals`, any question of
+   * the same lot and generation names them.
+   */
+  const openedBy = (id: unknown) =>
+    claim.find('processing_match_question', { id }).flatMap(({ lot_id, generation }) =>
+      claim
+        .find('processing_match_question', { lot_id })
+        .filter((asked) => String(asked.generation) === String(generation))
+        .flatMap((asked) => state.opened.get(asked.id) ?? []),
+    )
   const searchOf = (lot_id: unknown) => searchAt(lot_id, matchOf(lot_id).search_generation)!
   for (const { lot } of LOTS) {
     matchOf(lot).binding = bindingOf(lot)

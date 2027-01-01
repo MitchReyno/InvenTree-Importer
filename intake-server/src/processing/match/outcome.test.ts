@@ -195,7 +195,7 @@ describe('outcome', () => {
           kind: 'conflict',
           covered: questionCoveredOf(matchResult()),
           identity: base,
-          fromAmendment: true,
+          amendment: 'current',
         },
       }),
       { kind: 'keep_question' },
@@ -208,7 +208,7 @@ describe('outcome', () => {
           kind: 'conflict',
           covered: questionCoveredOf(matchResult()),
           identity: base,
-          fromAmendment: true,
+          amendment: 'current',
         },
       }),
       { kind: 'clear' },
@@ -382,6 +382,25 @@ describe('outcome', () => {
     )
   })
 
+  test('a question whose amendment went stale is never kept, whatever the search finds', () => {
+    const identity = { kind: 'operator' as const, revision: '1' }
+    const found = matchResult({ searched: 'local_only', keys: [] })
+    const asked = (amendment: 'current' | 'stale' | undefined) =>
+      nextStep(found, {
+        identity,
+        openQuestion: {
+          kind: 'unresolved',
+          covered: questionCoveredOf(found),
+          identity,
+          ...(amendment ? { amendment } : {}),
+        },
+      })
+
+    assert.deepEqual(asked(undefined), { kind: 'keep_question' })
+    assert.deepEqual(asked('current'), { kind: 'keep_question' })
+    assert.deepEqual(asked('stale'), { kind: 'question', questionKind: 'unresolved' })
+  })
+
   test("an amendment's question lapses when Capture binds the lot elsewhere", () => {
     const identity = { kind: 'examine' as const, proposal_id: PROPOSAL }
     const asked = (bindingCurrent: boolean) =>
@@ -391,7 +410,7 @@ describe('outcome', () => {
           kind: 'conflict',
           covered: questionCoveredOf(matchResult()),
           identity,
-          fromAmendment: true,
+          amendment: 'current',
           bindingCurrent,
         },
       })

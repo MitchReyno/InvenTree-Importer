@@ -31,7 +31,9 @@ A question is asked from one search, and everything it rests on is found through
 A question also stops taking answers when Capture binds its lot elsewhere, until Match has searched for the new binding. What happens then depends on where the question came from:
 
 - One a search asked from what it found stays when the new search finds the same. Its candidates have just been checked for the new Part, so an answer to it is current, and the operator keeps the question they were reading.
-- One an amendment opened was never found by a search. It stores the binding it was asked under, and is asked anew or closed under another.
+- One an amendment opened was never found by a search. `openMatchQuestion` stores the binding it is asked under, for Decide again as for the first time, and it is asked anew or closed under another.
+
+Settlement never keeps a question whose amendment is stale (`asking` in `outcome.ts`), even when the search would ask the same. Answers refuse it and the sweep finds it, so keeping it would search the lot for ever. With that, every search the sweep requests for a stale amendment ends with the question replaced or closed, and its sessions told.
 
 **Rejected:** storing the binding for every question. Each edit of a draft's identifiers would replace a question whose candidates are the same. **Rejected:** copying the settlement to the new question, since a second record of the same fact can miss a later path that asks again.
 

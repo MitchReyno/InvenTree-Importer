@@ -128,13 +128,22 @@ export async function standingOf(
             bindingCurrent:
               question.binding === null ||
               sameBinding(question.binding, await currentBinding(client, row.lotId)),
-            fromAmendment:
-              (await requestReason(client, row.lotId, question.generation)) ===
-                'amendment_question' && !(await staleOpening(client, question.id)).length,
+            ...((await askedByAmendment(client, row.lotId, question.generation))
+              ? {
+                  amendment: (await staleOpening(client, question.id)).length
+                    ? ('stale' as const)
+                    : ('current' as const),
+                }
+              : {}),
           },
         }
       : {}),
   }
+}
+
+/** Whether the lot's questions of this generation ask about an amendment, with no search made. */
+async function askedByAmendment(client: PoolClient, lotId: string, generation: bigint) {
+  return (await requestReason(client, lotId, generation)) === 'amendment_question'
 }
 
 /** The identity a request of the lot searched for. */
@@ -215,7 +224,11 @@ export async function closeQuestion(
   await updateQuestionClosed(client, row.questionId, state)
 }
 
-/** Opens a question on the lot, advancing its outcome revision. Returns the new revision. */
+/**
+ * Opens a question on the lot, advancing its outcome revision. Returns the new revision. An
+ * amendment's question, Decide again's included, keeps the Capture binding it is asked under, since
+ * no search of another binding can find it again.
+ */
 export async function openMatchQuestion(
   client: PoolClient,
   row: MatchRow,
@@ -236,6 +249,7 @@ export async function openMatchQuestion(
     questionBytes: bytes,
     questionDigest: sha256(bytes),
     state: 'open',
+    binding: (await askedByAmendment(client, row.lotId, generation)) ? row.binding : null,
   })
   // A lot group working on the lot is told on its own path: the lot is held, its peers go on.
   await holdInGroups(client, row.lotId, id)

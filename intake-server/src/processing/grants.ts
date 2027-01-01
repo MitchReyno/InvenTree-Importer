@@ -233,7 +233,7 @@ export async function grantAgentWriter(pool: Pool, role: string) {
     GRANT UPDATE(settled_generation,outcome_revision,state,waits,question_id) ON processing_match TO ${role};
     GRANT UPDATE(settlement,result_bytes,result_digest,settled_at) ON processing_match_search TO ${role};
     GRANT INSERT ON processing_match_question TO ${role};
-    GRANT UPDATE(state,closed_at,binding) ON processing_match_question TO ${role};
+    GRANT UPDATE(state,closed_at) ON processing_match_question TO ${role};
     GRANT EXECUTE ON FUNCTION processing_match_binding(uuid) TO ${role};
     GRANT EXECUTE ON FUNCTION processing_match_part_identifiers(jsonb) TO ${role};
     GRANT INSERT ON processing_proposal,processing_proposal_link,processing_proposal_stale,processing_message,agent_session_outbox,
