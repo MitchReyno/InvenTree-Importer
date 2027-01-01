@@ -26,13 +26,19 @@ interface Props {
   onEditPart?: () => void
 }
 
-/** Latest observation per existing Part PK; older reads stay retained but are not repeated. */
-function partCandidates(batch: CaptureSnapshotDto): Observation[] {
+/**
+ * Latest observation per existing Part PK; older reads stay retained but are not repeated. The one
+ * chosen stays as it was chosen when its Part is read again, as that is what a save names.
+ */
+function partCandidates(batch: CaptureSnapshotDto, chosen: Observation | null): Observation[] {
   const byPk = new Map<string, Observation>()
   for (const observation of batch.observations) {
     if (observation.model === 'part') {
       byPk.set(observation.pk, observation)
     }
+  }
+  if (chosen) {
+    byPk.set(chosen.pk, chosen)
   }
   return [...byPk.values()]
 }
@@ -68,7 +74,7 @@ export function CompareMatches({
   useReportDirty(pending !== null, onDirtyChange)
   const replan = useReplan(pending !== null)
   const [refused, setRefused] = useState(false)
-  const candidates = partCandidates(batch)
+  const candidates = partCandidates(batch, pending)
   const current = part.choice.mode === 'set' ? part.choice.value.pk : null
   const partNotes = batch.notes.filter((note) => note.subject_id === part.id)
 

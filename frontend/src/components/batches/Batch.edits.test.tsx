@@ -15,6 +15,7 @@ import {
   installOperatorReviewTest,
   manualClient,
   operatorClient,
+  otherPart,
   partId,
 } from '#/test/operator-review'
 import { deferred } from '#/test/deferred'
@@ -424,6 +425,20 @@ test('a Part chosen for lots that have changed since says so, and is saved on th
   expect(chosen()).toBe('29')
   await use()
   await waitFor(() => expect(chosen()).toBe('31'))
+})
+
+test('a chosen Part that is read again meanwhile stays chosen as it was shown', async () => {
+  const { page, use, chosen } = await choosePart()
+  page.readsPartAgain(otherPart, '100 Ω resistor, 5%')
+  page.splits(b)
+  await use()
+  const dialog = within(screen.getByRole('dialog'))
+  expect(await dialog.findByText(/The lots sharing it changed since you began/)).toBeVisible()
+  expect(dialog.getByRole('radio', { name: /#31/ })).toBeChecked()
+  expect(dialog.queryByText(/5%/)).not.toBeInTheDocument()
+  await use()
+  await waitFor(() => expect(chosen()).toBe('31'))
+  expect(page.saved().parts[0].choice).toMatchObject({ value: { observation_id: otherPart } })
 })
 
 test('a Part choice with no answer says in the dialog that it may not be saved', async () => {
