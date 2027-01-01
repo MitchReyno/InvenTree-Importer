@@ -14,7 +14,6 @@ import {
   plainName,
   plainText,
   recorded,
-  recordedIn178,
   relatedPk,
   textLength,
   unmodelledAnswer,
@@ -25,7 +24,7 @@ import {
   type Turn,
 } from './inventree-1.5.0-shared.ts'
 
-// Category, parameter template, category-template link and company requests of `/5`, answered from
+// Category, parameter template, category-template link and company requests, answered from
 // the recordings. A record a test wants InvenTree to hold already is seeded: categories and links
 // through `fake.seedMatch`, templates and companies through `fake.seedCatalogue`.
 //
@@ -48,7 +47,7 @@ const TEMPLATE_UNITS_INVALID = recorded('template_create_units_invalid')
 const TEMPLATE_CHECKBOX_UNITS = recorded('template_create_checkbox_with_units')
 const LINK_CREATED = recorded('category_parameter_create')
 const LINK_DUPLICATE = recorded('category_parameter_create_duplicate')
-const COMPANY_CREATED = recordedIn178('manufacturer_create')
+const COMPANY_CREATED = recorded('manufacturer_create')
 const COMPANY_DUPLICATE = recorded('manufacturer_create_duplicate_name')
 /** A read's reply: `company_list_by_name.json`'s row, without the counts of its parts. */
 export const COMPANY_LISTED = without(firstListed('company_list_by_name'), [
@@ -108,7 +107,7 @@ export interface CompanyRow {
 }
 
 function firstListed(name: string): Json {
-  return (recordedIn178(name).results as Json[])[0]!
+  return (recorded(name).results as Json[])[0]!
 }
 
 /**
@@ -600,7 +599,7 @@ async function createManufacturer({ client, body }: Turn): Promise<Answer> {
 /** 1.5.0's API schema: `Company.description`. */
 const MAX_COMPANY_DESCRIPTION = 500
 
-/** The supplier company the app sends for `/4`, as JSON or as a form with its logo. */
+/** The supplier company the app sends, as JSON or as a form with its logo. */
 async function createSupplier({ client, body, image, requestId }: Turn): Promise<Answer> {
   const { name, description } = body
   // A form sends each flag as text.

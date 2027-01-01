@@ -5,14 +5,16 @@ import { createHash, randomUUID } from 'node:crypto'
 import { isolatedDatabase } from '#test/support/database.ts'
 import { inventoryFake } from '#test/fixtures/inventory-fake.ts'
 import { FAKE_READER_TOKEN, FAKE_WRITER_TOKEN } from '#/dev/fake-tokens.ts'
-import { caseNamed, sequenceNamed, type RecordedStep } from '#test/support/inventree-recordings.ts'
+import { recordingsOf, type RecordedStep } from '#test/support/inventree-recordings.ts'
 
 useSystemClock()
 
+const { caseNamed, sequenceNamed } = recordingsOf('1.7.8')
+
 describe('inventree-1.5.0-fake', () => {
-  // Replays the task 1 recordings (`tests/fixtures/inventree-1.5.0/`) against the owned fake in its
-  // InvenTree 1.5.0 behaviour, so the fake cannot drift from what the real server answered. PKs
-  // differ: each replay maps the recorded item to the one the fake created.
+  // Replays the 1.7.8 recordings of the routes `inventree-1.5.0-fake.ts` answers: identity, stock,
+  // barcodes, attachments and downloads. `inventree-1.7.8-fake.integration.test.ts` has the rest.
+  // PKs differ: each replay maps the recorded item to the one the fake created.
 
   type Json = Record<string, unknown>
 
@@ -35,10 +37,11 @@ describe('inventree-1.5.0-fake', () => {
     return sequenceNamed(name).steps
   }
 
-  /** A reply whose items' creation times keep only their form, since each run makes new items. */
+  /** A reply whose times keep only their form, since each run makes new items. */
   function untimed(value: unknown): unknown {
     return JSON.parse(JSON.stringify(value), (key, field: unknown) =>
-      key === 'creation_date' && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(String(field))
+      ['creation_date', 'updated'].includes(key) &&
+      /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(String(field))
         ? 'YYYY-MM-DD HH:MM'
         : field,
     )
@@ -48,7 +51,7 @@ describe('inventree-1.5.0-fake', () => {
     return createHash('md5').update(data).digest('hex')
   }
 
-  /** The recorded stock item 5 was created as `stock_create_plain` sent it. */
+  /** The recorded stock item 1 was created as `stock_create_plain` sent it. */
   const ITEM_BODY = recordedCase('stock_create_plain').request.body as Json
 
   let db: Awaited<ReturnType<typeof isolatedDatabase>>
@@ -56,7 +59,7 @@ describe('inventree-1.5.0-fake', () => {
 
   beforeAll(async () => {
     db = await isolatedDatabase({ migrate: false })
-    fake = await inventoryFake(db.pool, 0, false, true, true, 'inventree-1.5.0')
+    fake = await inventoryFake(db.pool, { behaviour: 'inventree-1.7.8' })
   })
 
   afterAll(async () => {
@@ -201,25 +204,10 @@ describe('inventree-1.5.0-fake', () => {
     }
   })
 
-  test('a stock create stores neither the barcode nor the tags it echoes', async () => {
-    const [create, read, queryCreate, queryRead] = recordedSteps('sequence_stock_tag_writes')
-    for (const [write, check] of [
-      [create!, read!],
-      [queryCreate!, queryRead!],
-    ] as const) {
-      const created = await send(write.request.method, write.request.path, write.request.body)
-      const row = (created.body as Json[])[0]!
-      assert.deepEqual(row.tags, (write.response.body as Json[])[0]!.tags)
-      const readBack = (await send('GET', `/api/stock/${row.pk}/?tags=true`)).body as Json
-      // The recorded reads are trimmed to `pk` and `tags`.
-      assert.deepEqual(
-        { pk: readBack.pk, tags: readBack.tags },
-        { ...(check.response.body as Json), pk: row.pk },
-      )
-    }
+  test('a stock create doesn’t store the barcode it is sent', async () => {
     const keyed = await createItem(recordedCase('stock_create_with_barcode').request.body as Json)
-    const keyedRead = await send('GET', `/api/stock/${keyed}/`)
-    assert.strictEqual((keyedRead.body as Json).barcode_hash, '')
+    const read = await send('GET', `/api/stock/${keyed}/`)
+    assert.strictEqual((read.body as Json).barcode_hash, '')
   })
 
   test('a stock read has the recorded shape, with tags only on request', async () => {
@@ -251,7 +239,7 @@ describe('inventree-1.5.0-fake', () => {
     )
     assert.deepEqual(await send('POST', '/api/barcode/', miss.request.body), miss.response)
 
-    // Item 5 in the recordings; item 10 is another item the key was offered to.
+    // Item 1 in the recordings; item 22 is another item the key was offered to.
     const item = await createItem()
     const other = await createItem()
     const replay = async (name: string, recordedPk: number, fakePk: number) => {
@@ -265,19 +253,19 @@ describe('inventree-1.5.0-fake', () => {
         untimed(reply),
         untimed({
           status: recorded.response.status,
-          body: withoutPartDetail(mapped(recorded.response.body, 5, item)),
+          body: withoutPartDetail(mapped(recorded.response.body, 1, item)),
         }),
         name,
       )
     }
-    await replay('barcode_link_free', 5, item)
-    await replay('barcode_scan_hit', 5, item)
-    await replay('barcode_link_same_item_again', 5, item)
-    await replay('barcode_link_taken', 10, other)
-    await replay('barcode_link_item_already_has_barcode', 5, item)
-    await replay('barcode_unlink', 5, item)
-    await replay('barcode_scan_after_unlink', 5, item)
-    await replay('barcode_link_relink', 5, item)
+    await replay('barcode_link_free', 1, item)
+    await replay('barcode_scan_hit', 1, item)
+    await replay('barcode_link_same_item_again', 1, item)
+    await replay('barcode_link_taken', 22, other)
+    await replay('barcode_link_item_already_has_barcode', 1, item)
+    await replay('barcode_unlink', 1, item)
+    await replay('barcode_scan_after_unlink', 1, item)
+    await replay('barcode_link_relink', 1, item)
     const keyed = await send('GET', `/api/stock/${item}/`)
     assert.strictEqual((keyed.body as Json).barcode_hash, barcodeHash(key))
   })
@@ -287,10 +275,10 @@ describe('inventree-1.5.0-fake', () => {
     for (const step of recordedSteps('sequence_link_replaces_key')) {
       const reply = await send(
         step.request.method,
-        String(mapped(step.request.path, 11, item)),
-        mapped(step.request.body, 11, item),
+        String(mapped(step.request.path, 24, item)),
+        mapped(step.request.body, 24, item),
       )
-      const expected = mapped(step.response.body, 11, item) as Json
+      const expected = mapped(step.response.body, 24, item) as Json
       const shown =
         step.request.method === 'GET'
           ? Object.fromEntries(
@@ -318,7 +306,11 @@ describe('inventree-1.5.0-fake', () => {
     )
     assert.strictEqual(uploaded.status, 201)
     const filename = String(uploaded.body.filename)
-    const variable = ['pk', 'attachment', 'filename', 'file_size', 'model_id', 'upload_date']
+    const variable = [
+      ...['pk', 'attachment', 'filename', 'file_size', 'model_id', 'upload_date'],
+      // The fake doesn't detect images.
+      ...['is_image', 'thumbnail'],
+    ]
     assert.deepEqual(
       without(uploaded.body, variable),
       without(recordedUpload.response.body, variable),
@@ -386,17 +378,8 @@ describe('inventree-1.5.0-fake', () => {
     )
   })
 
-  test('a parameter create replies with the dotted model label', async () => {
-    const recorded = recordedCase('parameter_create')
-    const reply = await send('POST', '/api/parameter/', recorded.request.body)
-    assert.strictEqual(reply.status, 201)
-    const expected = recorded.response.body as Json
-    for (const name of ['template', 'model_type', 'model_id', 'data']) {
-      assert.deepEqual((reply.body as Json)[name], expected[name], name)
-    }
-  })
-
   test('a Part’s stock list holds a created item as recorded', async () => {
+    await fake.seedMatch({ parts: [{ pk: 77, name: 'Listed' }] })
     const recorded = recordedCase('stock_list_for_part')
     const [row] = (recorded.response.body as { results: Json[] }).results
     const pk = await createItem({ ...ITEM_BODY, part: 77, quantity: String(row!.quantity) })
@@ -404,37 +387,23 @@ describe('inventree-1.5.0-fake', () => {
     const listed = await send('GET', path, undefined, FAKE_READER_TOKEN)
     assert.strictEqual(listed.status, 200)
     const { results, ...page } = listed.body as { results: Json[] }
-    assert.deepEqual(page, without(recorded.response.body, ['results']))
+    assert.deepEqual(page, { count: 1, next: null, previous: null })
     assert.strictEqual(results.length, 1)
     const { batch, quantity } = row!
     assert.deepInclude(results[0], { pk, part: 77, batch, quantity })
   })
 
-  test('a Part a run made reads with its PKs as numbers and every field Match reads', async () => {
-    const sent = { name: 'Made', category: '81', tags: ['made'], copy_category_parameters: false }
-    const made = await send('POST', '/api/part/?tags=true', sent)
-    const pk = Number((made.body as Json).pk)
-    const { status, body } = await send('GET', `/api/part/${pk}/`)
-    assert.strictEqual(status, 200)
-    const recorded = recordedCase('part_read').response.body as Json
-    const read = ['IPN', 'description', 'image', 'active', 'variant_of', 'purchaseable']
-    const defaults = Object.fromEntries(read.map((name) => [name, recorded[name]]))
-    assert.deepInclude(body, { ...defaults, pk, name: 'Made', category: 81 })
-  })
-
-  test('a route or request neither recorded nor in the /3 scope gets 501 fake_unmodelled', async () => {
+  test('a route or request the recordings don’t cover gets 501 fake_unmodelled', async () => {
     const item = await createItem()
     for (const [method, path, body, token] of [
-      // Routes outside both lists: an unlisted read and unlisted writes, one of them recorded.
       ['GET', '/api/build/', undefined, FAKE_WRITER_TOKEN],
       ['POST', '/api/build/', { part: 5, quantity: 1 }, FAKE_WRITER_TOKEN],
-      ['PATCH', `/api/stock/${item}/`, { tags: ['NOS'] }, FAKE_WRITER_TOKEN],
       ['GET', '/api/build/', undefined, 'unknown-token'],
-      // InvenTree's own JSON barcode is recorded, but the `/4` steps only scan their own keys.
+      // InvenTree's own JSON barcode is recorded, but a run only scans its own keys.
       ['POST', '/api/barcode/', { barcode: '{"stockitem":1}' }, FAKE_WRITER_TOKEN],
       ['POST', '/api/barcode/unlink/', { stockitem: item }, FAKE_WRITER_TOKEN],
       ['POST', '/api/stock/', ITEM_BODY, FAKE_READER_TOKEN],
-      ['POST', '/api/stock/', { ...ITEM_BODY, batch: 'B7' }, FAKE_WRITER_TOKEN],
+      ['POST', '/api/stock/', { ...ITEM_BODY, serial: '7' }, FAKE_WRITER_TOKEN],
       [
         'POST',
         '/api/parameter/',
@@ -449,15 +418,11 @@ describe('inventree-1.5.0-fake', () => {
   })
 
   test('a link to an item that isn’t there is refused, naming the item', async () => {
-    const link = { barcode: 'bi1:x:y', stockitem: 99999 }
-    const reply = await send('POST', '/api/barcode/link/', link)
-    assert.strictEqual(reply.status, 400)
-    assert.deepEqual(reply.body, {
-      stockitem: ['Invalid pk "99999" - object does not exist.'],
-    })
+    const { request, response } = recordedCase('barcode_link_item_missing')
+    assert.deepEqual(await send('POST', request.path, request.body), response)
   })
 
-  test('a deleted stock item, Part or attachment reads as recorded', async () => {
+  test('a deleted stock item, its attachment and a deleted Part read as recorded', async () => {
     const item = await createItem()
     const attached = await upload(
       { model_type: 'stockitem', model_id: String(item), comment: 'doomed' },
@@ -465,9 +430,6 @@ describe('inventree-1.5.0-fake', () => {
     )
     await fake.deleteItem(String(item))
     await fake.deletePart('144')
-    await db.pool.query('DELETE FROM fake_part_attachment WHERE pk = $1', [
-      String(attached.body.pk),
-    ])
     for (const [path, recording] of [
       [`/api/stock/${item}/`, 'stock_read_deleted'],
       ['/api/stock/99999/', 'stock_read_deleted'],
@@ -488,7 +450,6 @@ describe('inventree-1.5.0-fake', () => {
     await fake.deletePart('171')
     const gone = recordedCase('part_read_deleted').response
     assert.deepEqual(await send('GET', '/api/part/171/'), gone)
-    assert.deepEqual(await send('PATCH', '/api/part/171/', { image: 'x' }), gone)
     // Not recorded: the detail 1.5.0's source gives, as an attachment's recorded 404 does.
     assert.deepEqual(await send('GET', '/api/parameter/5171/'), {
       status: 404,
@@ -619,7 +580,7 @@ describe('inventree-1.5.0-fake', () => {
     assert.deepEqual(listed, added)
   })
 
-  test('faults: a lost create and a lost upload are stored, and reads can be unavailable', async () => {
+  test('faults: a lost create is stored, and reads can be unavailable', async () => {
     const before = await fake.items()
     await fake.fault('drop_response')
     await expect(send('POST', '/api/stock/', ITEM_BODY)).rejects.toThrow()
@@ -627,17 +588,6 @@ describe('inventree-1.5.0-fake', () => {
     const after = await fake.items()
     assert.strictEqual(after.length, before.length + 1)
     const lost = after.at(-1)!
-
-    const attachments = async () =>
-      (await db.pool.query('SELECT count(*)::int AS n FROM fake_part_attachment')).rows[0]
-        .n as number
-    const uploads = await attachments()
-    await fake.fault('attachment_drop')
-    await expect(
-      upload({ model_type: 'stockitem', model_id: lost.pk, comment: 'lost' }, Buffer.from('x')),
-    ).rejects.toThrow()
-    await fake.fault('none')
-    assert.strictEqual(await attachments(), uploads + 1)
 
     await fake.fault('read_unavailable')
     const unavailable = await send('GET', `/api/stock/${lost.pk}/`)
@@ -653,23 +603,5 @@ describe('inventree-1.5.0-fake', () => {
     assert.deepEqual(createdBody.tags, (create!.response.body as Json).tags)
     const readBack = (await send('GET', `/api/part/${createdBody.pk}/?tags=true`)).body as Json
     assert.deepEqual(readBack.tags, (read!.response.body as Json).tags)
-  })
-
-  test('the default behaviour takes any token and answers as API 300', async () => {
-    const other = await isolatedDatabase({ migrate: false })
-    const earlier = await inventoryFake(other.pool, 0, false, true)
-    try {
-      const root = await fetch(`${earlier.origin}/api/`, {
-        headers: { authorization: 'Token any' },
-      })
-      assert.deepEqual(await root.json(), {
-        server: 'InvenTree',
-        version: '0.17.10',
-        apiVersion: 300,
-      })
-    } finally {
-      await earlier.close()
-      await other.dispose()
-    }
   })
 })

@@ -211,8 +211,8 @@ export function everyEffectPlan() {
 export const CREATED_PART = '900'
 
 /**
- * That Part's create, confirmed. The reply repeats every field sent, as the 1.5.0 fake's
- * `POST /api/part/` does (tests/fixtures/effects-fake.ts).
+ * That Part's create, confirmed. The reply repeats every field sent, as the fake's
+ * `createPart` does (tests/fixtures/inventree-1.5.0-records.ts).
  */
 export async function createdPartWrite({
   plan,

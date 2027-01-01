@@ -47,6 +47,14 @@ Three cases hold a request open while something else changes. Only the `/4` mock
 
 It is test-only and large, and PR-A is easier to review when the mock's answers don't change under the tests that moved.
 
+### D8. The behaviour that stays is named for InvenTree 1.7.8 and built from its recordings
+
+`FakeBehaviour` is `owned-fake` or `inventree-1.7.8`. Every reply the mock builds from a recording now takes it from `inventree-1.7.8/`. Most came from `inventree-1.5.0/`, which only the removed behaviour had to match.
+
+`owned-fake` answers reads alone. It could also take writes, but no run uses it, so the handlers for them go. With both gone, every behaviour that holds a run's records also lists them, which fixes #1357.
+
+Files keep `1.5.0` in their names, except the one named for the fifth plan. #1220 rebuilds them, and renaming them twice helps nobody.
+
 ## State, authority and failure behavior
 
 No persisted field is added. `executor_deployment.capability` keeps its meaning, and its allowed values shrink to two.

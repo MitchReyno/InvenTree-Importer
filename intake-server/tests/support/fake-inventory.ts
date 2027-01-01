@@ -89,7 +89,7 @@ const CREATED_FIELDS: Record<string, Fields> = {
   create_manufacturer: { email: '', image: null },
 }
 
-/** The catalogue the plans' Parts name, as `effectsFakeRequest` answers for it. */
+/** The catalogue the plans' Parts name, as `unseededCatalogue` names it. */
 const CATALOGUE: Record<string, (pk: string) => Fields> = {
   get_category: (pk) => ({ pk, name: 'Resistors', structural: false }),
   get_parameter_template: (pk) => ({

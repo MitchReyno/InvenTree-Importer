@@ -23,11 +23,11 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 All branches target `main`. This session's branch is used for each PR in turn.
 
-| Bundle | Outcome and included work                                                                     | Task/checklist coverage | Why this boundary is sensible                                       | Prerequisites and merge order | Subject                                                                 | Verification and merge gates                                                       |
-| ------ | --------------------------------------------------------------------------------------------- | ----------------------- | ------------------------------------------------------------------- | ----------------------------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| PR-A   | The plan; `/4` removed from production, contracts, frontend and database; tests moved to `/5` | Task 1                  | The code, its types, its data and its tests can't change separately | None                          | `refactor(remove-effects-plan-4): apply one effects plan version`       | Independent review, CI green                                                       |
-| PR-B   | The mock's `inventree-1.5.0` behaviour and its test file removed                              | Task 2                  | Test support only                                                   | PR-A merged                   | `test(remove-effects-plan-4): keep one InvenTree behaviour in the mock` | Independent review, CI green; fixes #1756                                          |
-| PR-Z   | Sync delta specs into main specs and archive the change                                       | Task 3                  | Closes the change once all delivered work has merged                | Every other bundle merged     | `docs(remove-effects-plan-4): sync specs and archive`                   | Overlap check, strict validation, no unchecked box in `tasks.md`, review, CI green |
+| Bundle | Outcome and included work                                                                       | Task/checklist coverage | Why this boundary is sensible                                       | Prerequisites and merge order | Subject                                                                 | Verification and merge gates                                                       |
+| ------ | ----------------------------------------------------------------------------------------------- | ----------------------- | ------------------------------------------------------------------- | ----------------------------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| PR-A   | The plan; `/4` removed from production, contracts, frontend and database; tests moved to `/5`   | Task 1                  | The code, its types, its data and its tests can't change separately | None                          | `refactor(remove-effects-plan-4): apply one effects plan version`       | Independent review, CI green                                                       |
+| PR-B   | The mock's `inventree-1.5.0` behaviour removed, and its test file pointed at the one that stays | Task 2                  | Test support only                                                   | PR-A merged                   | `test(remove-effects-plan-4): keep one InvenTree behaviour in the mock` | Independent review, CI green; fixes #1756 and #1357                                |
+| PR-Z   | Sync delta specs into main specs and archive the change                                         | Task 3                  | Closes the change once all delivered work has merged                | Every other bundle merged     | `docs(remove-effects-plan-4): sync specs and archive`                   | Overlap check, strict validation, no unchecked box in `tasks.md`, review, CI green |
 
 ## 1. One effects plan version
 
@@ -65,7 +65,7 @@ All branches target `main`. This session's branch is used for each PR in turn.
 
 - Outcome: the mock answers as one InvenTree, and its files say which.
 
-- Scope and approach: delete the `inventree-1.5.0` behaviour and the branches that ask for it. A case in its test file that covers shared code, and that the `/5` file doesn't already prove, moves there.
+- Scope and approach: delete the `inventree-1.5.0` behaviour, the branches that ask for it and the request handlers only it or an unused mode reached. A case in its test file that covers shared code, and that the `/5` file doesn't already prove, runs on the behaviour that stays.
 
 - Prerequisites: PR-A merged.
 
@@ -77,11 +77,11 @@ All branches target `main`. This session's branch is used for each PR in turn.
 
 - Risks and decisions: None.
 
-- [ ] 2.1 List the 1.5.0 file's cases against the `/5` file's.
+- [x] 2.1 List the 1.5.0 file's cases against the `/5` file's.
 
-- [ ] 2.2 Move what isn't covered, then remove the behaviour and the file.
+- [x] 2.2 Remove the behaviour, run what isn't covered on the one that stays, and remove the rest.
 
-- [ ] 2.3 Update the fixtures README.
+- [x] 2.3 Update the fixtures README.
 
 ## 3. Sync specs and archive
 

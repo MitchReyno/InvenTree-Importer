@@ -78,7 +78,7 @@ describe('stage-effects-apply', () => {
     }
   }
 
-  /** `seededParameter` (effects-fake.ts), as a list, a read and a PATCH all answer. */
+  /** A parameter with no value, as a list, a read and a PATCH all answer (`matchRows`). */
   const emptyRow = (data: string) => ({
     pk: Number(EMPTY_PARAMETER),
     template: Number(fills.emptyParameter.template),
@@ -89,7 +89,7 @@ describe('stage-effects-apply', () => {
   const emptyTemplateFound = templateFound(fills.emptyParameter)
   const emptyParameterListed = listed('list_part_parameters', [emptyRow('')])
 
-  /** `updateFakeRequest` (effects-fake.ts); a null reply is its `parameter_fill_drop` fault. */
+  /** `patchParameter` (inventree-1.5.0-parameters.ts); a null reply is its `parameter_fill_drop` fault. */
   function parameterUpdated(reply: Reply): Exchange {
     const call = [
       'sendParameterFill',

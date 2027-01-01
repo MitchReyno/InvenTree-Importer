@@ -3,12 +3,9 @@ import type { Client, Json } from './inventree-1.5.0-shared.ts'
 
 // Match's list reads: the rows, their order and how each model's list serialises them.
 
-/** PostgreSQL's undefined_table: the dev fake runs without creating Match tables. */
-export const UNDEFINED_TABLE = '42P01'
-
 export class FakeBadRequest extends Error {}
 
-/** The relation each Match list reads: Match's own seeds, or under `/5` the run's records too. */
+/** The relation each Match list reads: Match's own seeds, or as InvenTree the run's records too. */
 export interface MatchTables {
   part: string
   manufacturerPart: string
@@ -27,16 +24,10 @@ export interface MatchTables {
 }
 
 const SEEDED_TABLES: MatchTables = {
-  // TODO(#1357): these three lists leave out the Parts and company parts a run made.
   part: 'fake_match_part',
   manufacturerPart: 'fake_match_manufacturer_part',
   supplierPart: 'fake_match_supplier_part',
-  // Stock the run made too: `stock_list_for_part.json`, where one made without a batch has it empty.
-  stock: `(
-    SELECT pk, part, batch, quantity, tags, location FROM fake_match_stock
-    UNION ALL
-    SELECT pk, part::bigint, '', quantity, '{}', location::bigint FROM fake_stock
-  ) AS held`,
+  stock: 'fake_match_stock',
   parameter: 'fake_match_parameter',
   attachment: 'fake_match_attachment',
   stockOrder: 'part',
@@ -67,15 +58,8 @@ function flag(query: URLSearchParams, name: string, fallback: boolean) {
 
 /** Whether a test marked this Part as one InvenTree doesn't buy. */
 export async function unpurchaseablePart(pool: Pool, pk: string) {
-  try {
-    const marked = await pool.query('SELECT 1 FROM fake_unpurchaseable_part WHERE pk = $1', [pk])
-    return marked.rowCount === 1
-  } catch (error) {
-    if ((error as { code?: string }).code !== UNDEFINED_TABLE) {
-      throw error
-    }
-    return false
-  }
+  const marked = await pool.query('SELECT 1 FROM fake_unpurchaseable_part WHERE pk = $1', [pk])
+  return marked.rowCount === 1
 }
 
 /** The full Part serializer's fields Match reads; IPN defaults to "" as InvenTree's does. */
@@ -285,7 +269,7 @@ export async function matchRows(
         part: Number(row.part),
         SKU: row.sku,
         supplier: Number(row.supplier),
-        // Only the `/5` list holds which manufacturer part a supplier part is of.
+        // Only the InvenTree behaviour's list holds which manufacturer part a supplier part is of.
         ...('manufacturer_part' in row
           ? { manufacturer_part: row.manufacturer_part && Number(row.manufacturer_part) }
           : {}),
@@ -352,53 +336,6 @@ export async function matchRows(
   )
 }
 
-/** Parameters and Part attachments the effects created, listed beside the seeded rows. */
-async function createdListRows(pool: Client, path: string, query: URLSearchParams) {
-  const modelId = idFilter(query, 'model_id')
-  if (query.get('model_type') !== 'part' || modelId === null) {
-    return []
-  }
-  if (path === '/api/parameter/') {
-    const exists = await pool.query("SELECT to_regclass('public.fake_supported') AS relation")
-    if (!exists.rows[0].relation) {
-      return []
-    }
-    const created = await pool.query(
-      `SELECT pk, body FROM fake_supported
-       WHERE family = 'parameter' AND body->>'model_id' = $1 ORDER BY pk`,
-      [modelId],
-    )
-    return created.rows.map((row) => ({
-      pk: row.pk,
-      model_type: 'part',
-      model_id: row.body.model_id,
-      template: row.body.template,
-      data: row.body.data,
-    }))
-  }
-  if (path === '/api/attachment/') {
-    const exists = await pool.query("SELECT to_regclass('public.fake_part_attachment') AS relation")
-    if (!exists.rows[0].relation) {
-      return []
-    }
-    const created = await pool.query(
-      `SELECT pk, part, filename, comment FROM fake_part_attachment
-       WHERE model_type = 'part' AND part = $1 ORDER BY pk`,
-      [modelId],
-    )
-    return created.rows.map((row) => ({
-      pk: row.pk,
-      model_type: 'part',
-      model_id: row.part,
-      attachment: `/media/attachments/part/${row.part}/${row.filename}`,
-      link: null,
-      comment: row.comment,
-      upload_date: new Date(),
-    }))
-  }
-  return []
-}
-
 /**
  * One page of a list, under two faults. `list_count_ahead` reports one row more than any page will
  * hold, as a concurrent insert can. `list_duplicate_first` repeats the first row in place of the
@@ -419,18 +356,7 @@ export async function matchList(
   tables = SEEDED_TABLES,
 ) {
   const page = MATCH_LIST_ROUTES[path](query, tables)
-  let rows: Record<string, unknown>[]
-  try {
-    rows = (await pool.query(page.sql, page.values)).rows
-  } catch (error) {
-    if ((error as { code?: string }).code !== UNDEFINED_TABLE) {
-      throw error
-    }
-    rows = []
-  }
-  if (tables === SEEDED_TABLES) {
-    rows = [...rows, ...(await createdListRows(pool, path, query))]
-  }
+  const { rows } = await pool.query(page.sql, page.values)
   const listed = await matchRows(pool, path, query, rows, tables)
   // `list_wrong_model` answers Part-scoped rows as if they belonged to a company.
   const results =

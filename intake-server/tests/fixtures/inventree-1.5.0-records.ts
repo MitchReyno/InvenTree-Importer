@@ -30,14 +30,14 @@ import { initializeNotes } from './inventree-1.7.8-notes.ts'
 import { initializeOrders } from './inventree-1.7.8-order-links.ts'
 import { initializeStockDetails, sentTags, spelledTags } from './inventree-1.5.0-stock-details.ts'
 
-// Parts, company parts and locations under `/5`. A Part, a parameter and a company part each have
+// Parts, company parts and locations. A Part, a parameter and a company part each have
 // one serialiser, `matchRows`, which the lists, detail reads, creates and updates all use.
 
 /** Lengths 1.5.0's API schema declares. */
 const MAX_DESCRIPTION_LENGTH = 250
 
 /** Match's records and the run's own, which InvenTree would list and read alike. */
-export const FIFTH_TABLES: MatchTables = {
+export const LISTED_TABLES: MatchTables = {
   part: 'fake_listed_part',
   manufacturerPart: 'fake_listed_manufacturer_part',
   // `supplier_part_list_by_sku.json`: a pack of one with no packaging, unless a test says otherwise.
@@ -56,17 +56,16 @@ export const FIFTH_TABLES: MatchTables = {
 }
 
 /**
- * The `/5` tables and the views above. `manufacturer_part_list_for_part_paged.json`: a Part made
+ * The tables only the InvenTree behaviour has, and the views above. `manufacturer_part_list_for_part_paged.json`: a Part made
  * without an IPN or description has them empty. `stock_read.json`: so is a batch.
  */
-export async function initializeFifthFake(pool: Pool) {
+export async function initializeRecords(pool: Pool) {
   await initializeStockDetails(pool)
   await initializeNotes(pool)
   await initializeOrders(pool)
   await initializeCatalogueFake(pool)
   // A Part someone locked, seeded or made by a run.
   await pool.query('CREATE TABLE IF NOT EXISTS fake_locked_part (pk bigint PRIMARY KEY)')
-  await pool.query('CREATE TABLE IF NOT EXISTS fake_unpurchaseable_part (pk bigint PRIMARY KEY)')
   const made = (family: string, columns: string) => `
     SELECT made.pk, (made.body->>'part')::bigint, ${columns}, company.pk, company.name
     FROM fake_supported made
@@ -115,10 +114,10 @@ export async function initializeFifthFake(pool: Pool) {
 }
 
 const LISTED = {
-  '/api/part/': FIFTH_TABLES.part,
-  '/api/parameter/': FIFTH_TABLES.parameter,
-  '/api/company/part/manufacturer/': FIFTH_TABLES.manufacturerPart,
-  '/api/company/part/': FIFTH_TABLES.supplierPart,
+  '/api/part/': LISTED_TABLES.part,
+  '/api/parameter/': LISTED_TABLES.parameter,
+  '/api/company/part/manufacturer/': LISTED_TABLES.manufacturerPart,
+  '/api/company/part/': LISTED_TABLES.supplierPart,
 } as const
 
 /** A record as its list serialises it without the details a list asks for, or null if none. */
@@ -128,7 +127,7 @@ export async function recordReply(
   pk: string,
 ): Promise<Json | null> {
   const { rows } = await client.query(`SELECT * FROM ${LISTED[path]} WHERE pk = $1`, [pk])
-  const [row] = await matchRows(client, path, new URLSearchParams(), rows, FIFTH_TABLES)
+  const [row] = await matchRows(client, path, new URLSearchParams(), rows, LISTED_TABLES)
   return row ?? null
 }
 

@@ -59,7 +59,7 @@ describe('effects-state', () => {
   test('an unknown write settles once its record, or that and its Part, is recorded as gone', async () => {
     const operationKey = keys.parameterFill
     const PARAMETER = '9101'
-    // `parameter_malformed` (tests/fixtures/effects-fake.ts): the reply names the row and nothing
+    // `parameter_malformed` (tests/fixtures/inventree-1.7.8-fake.ts): the reply names the row and nothing
     // else, so the write has a PK to check but isn't confirmed.
     const sent: SentWrite[] = [
       {
