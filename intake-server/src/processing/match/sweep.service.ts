@@ -17,6 +17,7 @@ import { requestDriftedSearches } from './match.service.ts'
 import { driftMemory } from './drift-memory.ts'
 import type { Clock } from '#/time/clock.ts'
 import { database } from '#/db/database.ts'
+import { MATCH_SWEEP_CONNECTIONS } from '#/db/web-connections.ts'
 import { subscribeToCommits } from './ui-events-channel.ts'
 import { scheduleSweep, type SweepPassResult } from './sweep-schedule.ts'
 import { log } from '#/events/log.ts'
@@ -27,9 +28,6 @@ export type SweepOptions = {
   /** The drift scan's page; tests set a small one. */
   driftLimit?: number
 }
-
-/** The sweep's own pool: one connection listens, the other does the work. */
-export const MATCH_SWEEP_CONNECTIONS = 2
 
 /** Labels the sweep's sessions in `pg_stat_activity`. */
 export const MATCH_SWEEP_APPLICATION = 'intake-match-sweep'

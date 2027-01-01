@@ -112,8 +112,8 @@ Migration `0088` drops five unused tables and the lane's `attempt_id` column, wh
 Apply it, then refresh the API, coordinator and agent writer roles' grants the way they were provisioned, before starting the new build. Start, Cancel and Start fresh lock the actor's `processing_lane` row, which now needs `UPDATE(actor_id)` on the API role; the other two lose their access to it.
 
 Migration `0076` adds a trigger on `ui_event` that notifies `bench_ui_event` once per committed transaction that appends events; it needs no grant refresh.
-The API's Match sweep listens on it from a pool of its own (`application_name` `intake-match-sweep`), so the API opens two more connections than before: eight in all.
-The provisioned `intake_api` role has no connection limit; if yours has one, raise it to at least 8 before starting this build (`ALTER ROLE … CONNECTION LIMIT 8`).
+The API's Match sweep listens on it from a pool of its own (`application_name` `intake-match-sweep`), so the API opens ten connections in all: four for requests, four for its other work and the sweep's two.
+The provisioned `intake_api` role has no connection limit; if yours has one, raise it to at least 10 before starting this build (`ALTER ROLE … CONNECTION LIMIT 10`).
 Without room, the role refuses some of the API's connections: a refused listener logs `match_listen_failed` and the sweep polls each second, as earlier builds did, while a refused pass logs `match_scan_failed` and is retried a second later.
 
 Migration `0101` adds `agent_session.crashed_turns`, which the coordinator's runner role updates in every full settlement.
