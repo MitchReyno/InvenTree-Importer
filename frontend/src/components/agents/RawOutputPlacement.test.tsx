@@ -19,6 +19,7 @@ const FAILURE: SessionFailureSummaryDto = {
   summary: 'An operation was refused.',
   recovery: 'Start a fresh session.',
   details_available: true,
+  failed_at: '2026-11-06T01:10:00.000Z',
 }
 
 function reader() {

@@ -3,10 +3,11 @@ import type { TObject } from '@sinclair/typebox'
 import { AgentProviderCatalog } from './agent-model-catalog.ts'
 import { AgentSessionList } from './agents.ts'
 import { InboxWorkflow } from './capture.ts'
-import { HeaderWork } from './header.ts'
+import { ConnectionStatus, HeaderWork } from './header.ts'
 import { ManualRun } from './manual.ts'
 import { MediaRemovedEvidence } from './media.ts'
 import { ProcessingJob } from './processing.ts'
+import { SessionFailureSummary } from './session-failures.ts'
 import {
   BatchActivity,
   SessionGroupLot,
@@ -34,6 +35,8 @@ const ALWAYS_SENT: readonly (readonly [string, () => TObject, readonly string[]]
   ['a run', () => ManualRun, ['approved_at', 'capability']],
   ['a run’s line', () => ManualRun.properties.operations.items, ['part_label', 'location_label']],
   ['a Processing job', () => ProcessingJob, ['can_cancel']],
+  ['a failure’s summary', () => SessionFailureSummary, ['failed_at']],
+  ['the connection’s target', () => ConnectionStatus.properties.target, ['kind']],
   ['a history page', () => SessionHistory, ['stream_cursor']],
   ['recent activity', () => BatchActivity, ['stream_cursor']],
   ['a history attempt', () => SessionHistoryAttempt, ['continuation']],

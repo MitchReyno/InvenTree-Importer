@@ -36,6 +36,7 @@ describe('header-routes', () => {
             freshness: 'unobserved',
             observed_at: null,
             navigation_url: null,
+            kind: 'configured',
             label: null,
             failure_code: null,
           },
@@ -155,6 +156,7 @@ describe('header-routes', () => {
               freshness: 'fresh',
               observed_at: new Date().toISOString(),
               navigation_url: 'https://inventory.example.invalid/',
+              kind: 'configured',
               label: 'Synthetic target',
               failure_code: null,
             },
@@ -198,6 +200,7 @@ describe('header-routes', () => {
         freshness: 'fresh',
         observed_at: '2026-11-03T00:00:00Z',
         navigation_url: 'https://inventory.example.invalid/',
+        kind: 'configured',
         label: 'inventory.example.invalid',
         failure_code: 'unauthorized',
       },
@@ -244,7 +247,7 @@ describe('header-routes', () => {
     }
   })
 
-  test('root reachability is negotiated for clients with closed schemas', async () => {
+  test('a failed inventory read still says whether the API root answered', async () => {
     const app = createServer(config)
     const target: ConnectionStatusDto['target'] = {
       state: 'unavailable',
@@ -253,6 +256,7 @@ describe('header-routes', () => {
       observed_at: new Date().toISOString(),
       root_responded: true,
       navigation_url: null,
+      kind: 'configured',
       label: null,
     }
     const read = reader(async () => ({
@@ -265,19 +269,14 @@ describe('header-routes', () => {
       throw new Error('unused')
     })
     try {
-      for (const format of [undefined, '2']) {
-        const response = await app.inject({
-          method: 'GET',
-          url: '/api/v1/connection-status',
-          headers: {
-            host: '127.0.0.1:4333',
-            ...(format ? { 'x-intake-health-format': format } : {}),
-          },
-        })
-        const observed = response.json().target
-        assert.strictEqual(observed.root_responded, format === '2' ? true : undefined)
-        assert.strictEqual(observed.failure_code, 'timeout')
-      }
+      const response = await app.inject({
+        method: 'GET',
+        url: '/api/v1/connection-status',
+        headers: { host: '127.0.0.1:4333' },
+      })
+      const observed = response.json().target
+      assert.strictEqual(observed.root_responded, true)
+      assert.strictEqual(observed.failure_code, 'timeout')
     } finally {
       await app.close()
     }

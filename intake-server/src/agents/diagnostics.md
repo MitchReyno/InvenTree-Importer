@@ -24,7 +24,7 @@ The steps in front come in the order the operator clears them: Resume the batch'
 Seeded PostgreSQL tests (`src/agents/session/session-continuation.integration.test.ts` for lead sessions, `session-continuation-groups.integration.test.ts` for lot groups, sharing `tests/support/continuation.ts`) settle sessions through the runner and the routes.
 Each then probes its own copy of the case: what the sweep and a claim do with no message, what one send from each lot does once the steps are cleared (whether the inbox takes it, the sweep enqueues the session, a claim starts a turn, and the turn is given that item, by its ID), and whether the replacement route takes Start fresh.
 Every read's continuation is then compared with what was seen; each gate it waits for must be one the case's facts close, and a group case that waits for Match is read again once Match clears.
-Other categories show what they stored. A retained diagnostic keeps the category it was stored with; every category and code is one the contracts already list, so an older build still reads it.
+Other categories show what they stored. A retained diagnostic keeps the category it was stored with.
 The immutable `agent_session_failure` table associates each record with an exact attempt and turn; the API role can read, and only the runner can insert.
 Settlement uses a savepoint so a rejected diagnostic write cannot suppress the original failure or prevent capacity release after confirmed reap.
 

@@ -18,6 +18,7 @@ const summary = {
   summary: 'The provider connection or protocol failed.',
   recovery: 'Check provider availability and connection settings before explicitly retrying.',
   details_available: true,
+  failed_at: '2026-11-06T01:10:00.000Z',
 }
 
 test('an overloaded Claude turn reads as plain words with its HTTP status', () => {
@@ -213,8 +214,9 @@ test('a failure summary carries its sanitized cause and last status', () => {
 })
 
 test('a retained diagnostic never stores the summary-only fields or an unlisted refused name', () => {
+  const { failed_at: _recorded, ...stored } = summary
   const diagnostic = {
-    ...summary,
+    ...stored,
     attempt_id: id(2),
     lineage_id: id(3),
     turn: '1',

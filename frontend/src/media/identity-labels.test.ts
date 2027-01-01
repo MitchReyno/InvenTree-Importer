@@ -8,7 +8,9 @@ const deleted = (n: number, label: string, position: number) => ({
   id: mediaId(n),
   label,
   position,
-  removed_versions: [],
+  removed_versions: [
+    { id: mediaId(n * 100), kind: 'original' as const, media_type: 'image/jpeg' as const },
+  ],
 })
 
 describe('evidenceDisplayNames', () => {
@@ -58,6 +60,7 @@ describe('mediaDisplayLabels', () => {
       'a.jpg · crop 1',
       'a.jpg · crop 2',
       'b.jpg · original',
+      'c.jpg · original',
     ])
   })
 })

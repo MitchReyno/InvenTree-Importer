@@ -1014,7 +1014,7 @@ The details read now reads the failure, the group's lots and the gates in one sn
 
 - [#542](https://github.com/MitchReyno/InvenTree-Importer/issues/542) (Medium): a queued group's unread answer note promises Resume reads it, though a Capture edit took its lot out of delivery. `TODO(#542)` marks the generator's exclusion and the peer-turn regression in `src/agents/session-continuation-groups.integration.test.ts`.
 - [#543](https://github.com/MitchReyno/InvenTree-Importer/issues/543) (Medium): a retained `shared-vm-agent/2` session reads as continuing by message, but its claim fails it. Fixed by `bi-069-remove-retired-processing-paths`, which removes the profile.
-- [#544](https://github.com/MitchReyno/InvenTree-Importer/issues/544) (Medium): on a server without continuations, an interrupted step card says to start a new attempt. `TODO(#544)` at the card's fallback in `ProcessingJobCard.tsx`.
+- [#544](https://github.com/MitchReyno/InvenTree-Importer/issues/544) (Medium): on a server without continuations, an interrupted step card says to start a new attempt. Marked in the code at the card's fallback in `ProcessingJobCard.tsx`.
 
 ## 2026-12-10T19:04+11:00 — #490 review round 5 (at 3f211e3a)
 

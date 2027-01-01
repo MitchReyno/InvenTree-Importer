@@ -1087,6 +1087,18 @@ BI-032, BI-040 and BI-077 are archived, so nothing else holds the requirements t
 
 - **Accepted.** A tab rolled back to a server older than these fields refuses the reads that lack them (D9).
 
+- **Round 1** (Opus 5.6, `21919edf7`): no fault in the product code. Two red checks and five smaller points, all fixed.
+  - An archived note still held a `TODO` for #544, which the closing check refuses. `main` also had a link to a plan that has since been archived.
+  - **Two more fields are required:** a failure summary's `failed_at` and the connection target's `kind`. The server always sends both. My search had gone by the read levels, and no level ever held these two.
+  - **A second trim of the same kind is gone:** the connection reads left `root_responded` out unless the request sent `x-intake-health-format: 2`, for older clients. The field stays optional, as there is none before the first probe.
+  - Comments, a test name and two guides that still spoke of older reads, and three deleted-file fixtures with no version.
+
+### Before round 2
+
+- **Siblings.** Searched all code and guides for any other request header or comment that serves an older client, browser, tab or build. What is left is the write level, the history header and the raw-output limit, which bounds stored rows.
+
+- **`failed_at` and `kind`.** Followed each to its one producer and each of its branches, including a target that isn't configured or hasn't been probed.
+
 ## Open items
 
 - [#1756](https://github.com/MitchReyno/InvenTree-Importer/issues/1756) (Pre-existing): only tests run effects plan `/4` now, so each executor change still keeps two versions right.

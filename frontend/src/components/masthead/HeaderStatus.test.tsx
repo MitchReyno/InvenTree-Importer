@@ -46,6 +46,7 @@ function connection(): ConnectionStatusDto {
       observed_at: new Date().toISOString(),
       failure_code: 'timeout',
       navigation_url: 'https://inventory.example.test/',
+      kind: 'configured',
       label: 'Bench target',
     },
   }

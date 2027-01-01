@@ -72,9 +72,9 @@ export const ConnectionStatus = Type.Object(
             Type.Null(),
           ]),
         ),
-        /** The owned test target or a configured InvenTree; absent means configured. */
-        kind: Type.Optional(choice(['owned_test', 'configured'])),
-        /** Where approvals write; absent, with the fields below it, when the server has no deployment. */
+        /** The owned test target or a configured InvenTree. */
+        kind: choice(['owned_test', 'configured']),
+        /** Where approvals write. It and the next four fields are absent when nothing can be written. */
         writes: Type.Optional(ApplyTarget),
         /** Whether approvals add stock with its stock details and tags. */
         stock_details: Type.Optional(Type.Boolean()),

@@ -103,6 +103,7 @@ test('the connection target may name its kind, and only the two known kinds', ()
       observed_at: '2026-11-03T00:00:00Z',
       failure_code: null,
       navigation_url: 'http://127.0.0.1:4999/',
+      kind: 'configured',
       label: '127.0.0.1:4999',
     },
   }
@@ -156,7 +157,7 @@ test('the connection target may say where approvals write, its label and writer,
   }
 })
 
-test('the connection target may carry the InvenTree version, and older reads without it stay valid', () => {
+test('the connection target carries the InvenTree version once a probe has asked for it', () => {
   const target = {
     state: 'reachable',
     freshness: 'fresh',
@@ -164,6 +165,7 @@ test('the connection target may carry the InvenTree version, and older reads wit
     failure_code: null,
     navigation_url: 'http://127.0.0.1:4999/',
     label: '127.0.0.1:4999',
+    kind: 'configured',
   }
   const status = { actor_id: id, target_id: id, target_context_id: id, target }
   validate('ConnectionStatus', status)

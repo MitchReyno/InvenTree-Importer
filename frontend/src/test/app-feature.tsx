@@ -495,6 +495,7 @@ export function appServer(
       observed_at: null,
       failure_code: null,
       navigation_url: null,
+      kind: 'configured',
       label: null,
     },
   }))

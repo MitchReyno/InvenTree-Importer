@@ -52,7 +52,7 @@ A 401 or 403 from the probe is `unauthorized`, apart from other failures.
   A request for which the error handler attempts a 500, including when the client has already gone, also gets a separate `request_failed` record carrying the error. So does a command refused as `stored_data_damaged`, or a credential command that met such damage and answers 503.
   The read token is registered with the log redactor where it enters (the saved token on load, the Settings candidate once its validated replacement is admitted, before the probe), so no response, error, record or startup line carries it.
 
-Clients requesting health format 2 also receive whether the API root returned a successful JSON object within the probe budget. The protected-read failure code is preserved independently. Older clients receive the original closed schema.
+The read also says whether the API root returned a successful JSON object within the probe budget. The protected-read failure code is preserved independently.
 
 One immutable configured-profile closure owns one cached observation and one coalesced probe. The API schedules probes on startup and 30 seconds after healthy completion, or after 4–4.5 seconds on transient failure.
 GET returns the fenced snapshot immediately. Health fences and live projections each have a one-connection pool of their own, apart from the two-connection HTTP pool, so neither waits behind the other's work.

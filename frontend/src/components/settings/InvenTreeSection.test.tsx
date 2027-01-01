@@ -24,6 +24,7 @@ async function show(extra: Partial<Target> = {}, fails = false) {
       failure_code: null,
       navigation_url: 'https://inventory.example.test/',
       label: 'Bench target',
+      kind: 'configured',
       ...extra,
     },
   }
@@ -81,6 +82,7 @@ test('a server with no safe address or check yet says so', async () => {
     freshness: 'unobserved',
     observed_at: null,
     navigation_url: null,
+    kind: 'configured',
   })
   expect(screen.getByText('Open InvenTree unavailable')).toBeVisible()
   expect(screen.queryByRole('link')).toBeNull()

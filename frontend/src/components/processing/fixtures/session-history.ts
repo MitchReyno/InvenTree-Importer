@@ -53,6 +53,7 @@ function retriedAttempts(ids: Ids, images: ImagesAttempt): SessionHistoryAttempt
     summary: 'The native session configuration was not accepted.',
     recovery: 'Check the supported CLI version and configuration.',
     details_available: false,
+    failed_at: '2026-11-06T01:10:00.000Z',
     cause: { code: 'agent_admission_unavailable' as const, provider: 'claude' as const },
   })
 
@@ -399,6 +400,7 @@ function researchPages(ids: Ids) {
           summary: 'The provider connection or protocol failed.',
           recovery: 'Check provider availability, then start a fresh session.',
           details_available: false,
+          failed_at: '2026-11-06T01:10:00.000Z',
         },
       }),
     ],

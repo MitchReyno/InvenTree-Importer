@@ -101,6 +101,7 @@ it('a target before any probe with a new token keeps nothing the old probe found
     observed_at: '2026-11-20T00:00:00.000Z',
     failure_code: 'unauthorized',
     navigation_url: 'https://inventory.example.test/',
+    kind: 'configured',
     label: 'Bench target',
     version: '1.1.0',
   })

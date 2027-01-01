@@ -22112,7 +22112,8 @@
               "observed_at",
               "failure_code",
               "navigation_url",
-              "label"
+              "label",
+              "kind"
             ],
             "properties": {
               "state": {
@@ -63578,7 +63579,8 @@
           "category",
           "summary",
           "recovery",
-          "details_available"
+          "details_available",
+          "failed_at"
         ],
         "properties": {
           "id": {

@@ -9989,7 +9989,7 @@ export interface components {
                 navigation_url: string | null;
                 label: string | null;
                 version?: string | null;
-                kind?: "owned_test" | "configured";
+                kind: "owned_test" | "configured";
                 writes?: "owned_test" | "local_inventree" | "designated_server" | "none";
                 stock_details?: boolean;
                 purchase_orders?: boolean;
@@ -16612,7 +16612,7 @@ export interface components {
             summary: string;
             recovery: string;
             details_available: boolean;
-            failed_at?: string;
+            failed_at: string;
             cause?: components["schemas"]["SessionFailureCause"];
             last_status?: {
                 text: string;

@@ -35,6 +35,7 @@ const connection = (target: Partial<ConnectionStatusDto['target']> = {}): Connec
     failure_code: null,
     navigation_url: null,
     label: 'Bench target',
+    kind: 'configured',
     ...target,
   },
 })

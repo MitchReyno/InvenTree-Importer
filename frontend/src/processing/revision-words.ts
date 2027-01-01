@@ -14,7 +14,7 @@ const STAGE_CHANGE: Record<Stage, string> = {
   images: 'Images’ change',
 }
 
-/** Whose change it was; the app finding a mismatch, or no source, credits no one. */
+/** Whose change it was; the app finding a mismatch credits no one. */
 function whose(source: RevisionSourceDto) {
   switch (source.kind) {
     case 'operator':
