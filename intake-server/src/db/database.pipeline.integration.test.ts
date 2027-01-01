@@ -73,6 +73,15 @@ describe('statements issued together on one connection', () => {
     ).rejects.toMatchObject({ code: '22012' })
   })
 
+  test('name the cause even when a later statement’s failure is heard first', async () => {
+    const aborted = Object.assign(new Error('aborted'), { code: '25P02' })
+    const cause = Object.assign(new Error('timed out'), { code: '57014' })
+    const heardLater = Promise.resolve().then(() => Promise.reject(cause))
+
+    await expect(allAnswered([Promise.reject(aborted), heardLater])).rejects.toBe(cause)
+    await expect(allAnswered([Promise.reject(aborted)])).rejects.toBe(aborted)
+  })
+
   test('closing between two answers drops the connection too', async () => {
     const client = await db.pool.connect()
     client.on('error', () => undefined)

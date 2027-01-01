@@ -210,10 +210,16 @@ function destroySocket(client: Client | PoolClient) {
   socket.connection?.stream?.destroy()
 }
 
+/** PostgreSQL's answer to every statement after the one that failed in a transaction. */
+const IN_FAILED_TRANSACTION = '25P02'
+
+const foundAborted = (error: unknown) =>
+  (error as { code?: unknown } | undefined)?.code === IN_FAILED_TRANSACTION
+
 /**
  * The answers of reads issued together on one client, in order. It waits for every read even when
  * one fails, so none is still using the client once the caller goes on. The failure reported is the
- * one that came first: in a transaction the later ones only say that it has aborted.
+ * first that isn't only a later statement finding the transaction aborted.
  */
 export async function allAnswered<T extends readonly unknown[] | []>(reads: T) {
   const failures: unknown[] = []
@@ -221,7 +227,7 @@ export async function allAnswered<T extends readonly unknown[] | []>(reads: T) {
     reads.map((read) => Promise.resolve(read).catch((error: unknown) => failures.push(error))),
   )
   if (failures.length) {
-    throw failures[0]
+    throw failures.find((failure) => !foundAborted(failure)) ?? failures[0]
   }
   return Promise.all(reads)
 }
