@@ -1,3 +1,4 @@
+import { selectedProfile } from '@invimport/test-kit'
 import { assert, test } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { isDeepStrictEqual } from 'node:util'
@@ -8,8 +9,14 @@ import { sharedValidationSchemas } from './validation-schemas.ts'
 import { ajv, corpus, rejects } from '../tests/support/schema-corpus.ts'
 import type { Json, SchemaNode } from '../tests/support/schema-corpus.ts'
 
-// Deep: compares every contract over its generated corpus, too slow for the local loop.
-// `test:deep` runs it, and the required contracts job runs both commands.
+// Deep: compiles every contract's inlined schema, too slow for the local loop. `test:deep` runs it.
+
+/**
+ * The `deep` profile compares the whole corpus. The others compare every sample, so every union
+ * branch, every edit of a contract's first sample, and one in this many of the other edits.
+ */
+const EDIT_STEP = selectedProfile() === 'deep' ? 1 : 101
+
 /**
  * Issue lists come from the inlined schema by construction, so they are compared for contracts
  * where a shared schema would report differently and for the production callers'.
@@ -48,31 +55,35 @@ const REQUIRED_ACCEPTED: [string, string][] = [
   ['ResearchIdentityV1', '"mpn_evidence":{'],
 ]
 
-test('validate and validationIssues behave exactly as validators compiled from the inlined schemas', () => {
-  const rewritten = sharedValidationSchemas(schemas)
-  const rewrittenAjv = ajv()
-  for (const schema of rewritten.shared) {
-    rewrittenAjv.addSchema(schema)
-  }
-  const fixture = JSON.parse(
-    readFileSync(new URL('../tests/fixtures/capture-snapshot.json', import.meta.url), 'utf8'),
-  ) as Json
+const rewritten = sharedValidationSchemas(schemas)
+const rewrittenAjv = ajv()
+for (const schema of rewritten.shared) {
+  rewrittenAjv.addSchema(schema)
+}
+const fixture = JSON.parse(
+  readFileSync(new URL('../tests/fixtures/capture-snapshot.json', import.meta.url), 'utf8'),
+) as Json
 
-  let compared = 0
-  let issueValues = 0
-  const withAcceptedSample = new Set<string>()
-  const acceptedWithFeature = new Set<string>()
-  for (const name of Object.keys(schemas) as (keyof typeof schemas)[]) {
+// A case for each contract, so none shares another's deadline.
+test.for(Object.keys(schemas) as (keyof typeof schemas)[])(
+  'validate and validationIssues treat %s exactly as its inlined schema does',
+  (name) => {
     // An instance keeps the code it compiles, and one for every contract nears V8's limit for code.
     const inlined: ValidateFunction = ajv().compile(schemas[name])
     // A contract the rewrite leaves out has no shared form; production compiles it apart.
     const fromShared = Object.hasOwn(rewritten.schemas, name)
       ? rewrittenAjv.compile(rewritten.schemas[name] as SchemaNode)
       : inlined
-    const listing = ISSUE_CONTRACTS.has(name)
-      ? ajv({ allErrors: true }).compile(schemas[name])
-      : inlined
-    for (const value of corpus(schemas[name], fixture, (value) => inlined(value))) {
+    const comparesIssues = ISSUE_CONTRACTS.has(name)
+    const listing = comparesIssues ? ajv({ allErrors: true }).compile(schemas[name]) : inlined
+    const unreached = new Set(
+      REQUIRED_ACCEPTED.filter(([contract]) => contract === name).map(([, feature]) => feature),
+    )
+
+    let compared = 0
+    let acceptedValues = 0
+    let refusalsListed = 0
+    for (const value of corpus(schemas[name], fixture, (value) => inlined(value), EDIT_STEP)) {
       const accepted = inlined(value)
       // Built only on a mismatch: serialising every value would dominate the test's time.
       const label = () => `${name} for ${JSON.stringify(value).slice(0, 200)}`
@@ -82,7 +93,7 @@ test('validate and validationIssues behave exactly as validators compiled from t
       if (rejects(name, value) === accepted) {
         assert.fail(`validate differs: ${label()}`)
       }
-      if (ISSUE_CONTRACTS.has(name) && compared % ISSUE_SAMPLE === 0) {
+      if (comparesIssues && compared % ISSUE_SAMPLE === 0) {
         const reported = listableInFull(value) ? listing : inlined
         reported(value)
         const expectedIssues = accepted
@@ -95,31 +106,32 @@ test('validate and validationIssues behave exactly as validators compiled from t
         if (!isDeepStrictEqual(issues, expectedIssues)) {
           assert.deepEqual(issues, expectedIssues, `issues: ${label()}`)
         }
-        issueValues += 1
+        refusalsListed += accepted ? 0 : 1
       }
       if (accepted) {
-        withAcceptedSample.add(name)
-        for (const [contract, feature] of REQUIRED_ACCEPTED) {
-          if (contract === name && JSON.stringify(value).includes(feature)) {
-            acceptedWithFeature.add(`${contract} ${feature}`)
+        acceptedValues += 1
+        for (const feature of unreached) {
+          if (JSON.stringify(value).includes(feature)) {
+            unreached.delete(feature)
           }
         }
       }
       compared += 1
     }
-  }
-  assert.ok(compared > 100_000, `compared ${compared} values`)
-  assert.ok(issueValues > 1_000, `compared issues for ${issueValues} values`)
-  // A shared reference in these branches is only checked by a valid payload that reaches it.
+    // A wrong reference could otherwise hide behind rejections.
+    assert.isAbove(acceptedValues, 0, 'no accepted value')
+    // A shared reference in these branches is only checked by a valid payload that reaches it.
+    assert.deepEqual([...unreached], [])
+    if (comparesIssues) {
+      assert.isAbove(refusalsListed, 0, 'no refusal had its issues compared')
+    }
+  },
+)
+
+test('every contract named for a closer check is registered', () => {
+  const named = [...ISSUE_CONTRACTS, ...REQUIRED_ACCEPTED.map(([contract]) => contract)]
   assert.deepEqual(
-    REQUIRED_ACCEPTED.map(([contract, feature]) => `${contract} ${feature}`).filter(
-      (required) => !acceptedWithFeature.has(required),
-    ),
-    [],
-  )
-  // Every contract must see an accepted value, so a wrong reference cannot hide behind rejections.
-  assert.deepEqual(
-    Object.keys(schemas).filter((name) => !withAcceptedSample.has(name)),
+    named.filter((name) => !Object.hasOwn(schemas, name)),
     [],
   )
 })

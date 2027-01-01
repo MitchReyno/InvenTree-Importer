@@ -12,7 +12,7 @@ import {
   corpus,
   rejects,
 } from '../tests/support/schema-corpus.ts'
-import type { SchemaNode } from '../tests/support/schema-corpus.ts'
+import type { Json, SchemaNode } from '../tests/support/schema-corpus.ts'
 
 /** A shared sub-schema large enough to deduplicate, built independently of the contracts. */
 function largeObject(field: string): SchemaNode {
@@ -767,4 +767,18 @@ test('a live subscription with a repeated cursor or over 100 cursors is refused'
     () => validate('LiveSubscribe', subscription([cursor(first), cursor(first)])),
     /invalid_contract/,
   )
+})
+
+test('a thinned corpus keeps every sample and every edit of the first', () => {
+  const schema = {
+    type: 'object',
+    properties: { kind: { anyOf: [{ const: 'a' }, { const: 'b' }] }, size: { type: 'integer' } },
+  }
+  const sizesOf = (values: Json[], kind: string) =>
+    new Set(values.flatMap((value) => (isRecord(value) && value.kind === kind ? [value.size] : [])))
+  const all = [...corpus(schema, null)]
+  const thinned = [...corpus(schema, null, undefined, 1_000)]
+  assert.deepEqual(sizesOf(thinned, 'a'), sizesOf(all, 'a'))
+  assert.isAbove(sizesOf(all, 'b').size, 1)
+  assert.deepEqual([...sizesOf(thinned, 'b')], [0])
 })
