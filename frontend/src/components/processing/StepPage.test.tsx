@@ -267,6 +267,26 @@ describe('StepPage', () => {
     expect(focus).not.toHaveTextContent('output for this lot')
   })
 
+  it.each([
+    ['current', true],
+    ['updating', false],
+    ['unavailable', false],
+  ] as const)('says a step has no work only from a read that is current: %s', (standing, said) => {
+    render(
+      <StepPage
+        batchId={b}
+        step="images"
+        source={source}
+        standing={standing}
+        summary={{ text: 'No work yet', state: 'not_started', absent: true }}
+        onOpenSession={vi.fn()}
+      />,
+    )
+    const head = screen.getByRole('heading', { name: 'Images' }).parentElement!
+
+    expect(head.textContent.includes('No work yet')).toBe(said)
+  })
+
   it('leaves the focused lot to its outputs once it has any, done or not', () => {
     render(
       <StepPage

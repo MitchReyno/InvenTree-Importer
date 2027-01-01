@@ -7,6 +7,7 @@ import {
   BUILT_IN_MODEL_CATALOG,
   validate,
   type AgentModelCatalogDto,
+  type CaptureSnapshotDto,
   type ProcessingSnapshotDto,
 } from '@invimport/contracts'
 import { builtinCatalog, CLAUDE_MODELS, modelCatalog, providerCatalog } from '#/test/model-catalog'
@@ -492,6 +493,64 @@ test('a lot read since a draft was opened is on the page, which is updating unti
     await queryClient.invalidateQueries({ queryKey: serverQueryKey(scope, 'processing', batchId) })
   })
   await waitFor(() => expect(screen.queryByText('Updating…')).toBeNull())
+})
+
+test('a photo removed elsewhere, which raises no revision, makes Examine say its readings are older', async () => {
+  const observed: CaptureSnapshotDto = {
+    ...batch,
+    evidence_observations: [
+      {
+        id: attemptId,
+        evidence_version_id: jobId,
+        page: 1,
+        region: {
+          kind: 'pixels',
+          x: 0,
+          y: 0,
+          width: 10,
+          height: 10,
+          source_width: 768,
+          source_height: 512,
+        },
+        readings: { markings: ['1N4148'] },
+        visible_count: null,
+        status: 'active',
+        supersedes_observation_id: null,
+        origin: 'agent',
+        agent_session_id: null,
+        operator_edited: false,
+        revision: '1',
+        lot_id: null,
+        suggested_lot_ids: [],
+      },
+    ],
+  }
+  validate('CaptureSnapshot', observed)
+  const queryClient = createServerQueryClient()
+  render(
+    <ServerStateProvider scope={scope} client={queryClient}>
+      <ProcessingWorkspace
+        batch={observed}
+        client={clientFixture()}
+        view="examine"
+        navigate={vi.fn()}
+        onDirtyChange={vi.fn()}
+        onSaved={vi.fn().mockResolvedValue(undefined)}
+      />
+    </ServerStateProvider>,
+  )
+  await screen.findByRole('region', { name: 'Lots formed' })
+  const older = /changed since these readings and lots were read/
+  expect(screen.queryByText(older)).toBeNull()
+
+  act(() => {
+    queryClient.setQueryData(serverQueryKey(scope, 'capture', batchId), {
+      ...observed,
+      evidence_observations: [],
+      cursor: { ...batch.cursor, sequence: String(BigInt(batch.cursor.sequence) + 1n) },
+    })
+  })
+  expect(await screen.findByText(older)).toBeVisible()
 })
 
 test('a lot split elsewhere leaves the step totals while a draft keeps the page’s own batch', async () => {

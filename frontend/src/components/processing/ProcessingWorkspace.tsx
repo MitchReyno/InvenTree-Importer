@@ -13,6 +13,7 @@ import { serverQueryKey } from '#/queries/scope'
 import { useBatchRecords } from '#/records/useBatchRecords'
 import { useFieldQuestions } from '#/processing/useFieldQuestions'
 import { readAfterHint } from '#/queries/useReadAfterHint'
+import { isLaterRead } from '#/capture/later-read'
 import { batchStanding, useReadFailed } from '#/queries/standing'
 import { useCachedData } from '#/queries/useCachedData'
 import { useFreshRead } from '#/queries/useFreshRead'
@@ -371,7 +372,7 @@ export function ProcessingWorkspace({
     lastKnown: true,
   })
   // What is shown is the newest read's, while an open draft keeps editing the batch it started on.
-  const shownBatch = capture && BigInt(capture.revision) > BigInt(batch.revision) ? capture : batch
+  const shownBatch = capture && isLaterRead(capture, batch) ? capture : batch
   const captureFailed = useReadFailed(serverQueryKey(scope, 'capture', batch.id))
   const standing = snapshot
     ? batchStanding([

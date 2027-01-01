@@ -76,6 +76,7 @@ export function StepPage({
   const sessions = ofStep(sessionList?.rows ?? source.sessions)
   const anySessions = sessions.length > 0 || ofStep(source.sessions).length > 0
   const label = progress?.label ?? step
+  const said = summary.absent && standing !== 'current' ? '' : summary.text
 
   return (
     <Page>
@@ -85,9 +86,7 @@ export function StepPage({
         {help && <HelpButton label={`About ${label}`} explanation={help} />}
         {modelWarning}
         <StandingNote standing={standing} />
-        <FieldNote>
-          {[summary.text, sessionCount(sessions.length)].filter(Boolean).join(' · ')}
-        </FieldNote>
+        <FieldNote>{[said, sessionCount(sessions.length)].filter(Boolean).join(' · ')}</FieldNote>
         <CaptureLink href={batchHref(batchId, { tab: 'capture' })}>Evidence in Capture</CaptureLink>
       </Head>
       {focus && !focus.hasOutput && (
