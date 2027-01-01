@@ -39,7 +39,7 @@ async function world() {
       },
       // `selectFailingProposals`: a stale row counts only where the caller asks for them
       {
-        match: 'WITH RECURSIVE scoped(id)',
+        match: /^WITH RECURSIVE scoped\(id\)/,
         reply: ([, pins, withStale]) =>
           (pins as unknown[])
             .filter((id) => withStale && stale.has(id))

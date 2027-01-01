@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto'
 import type { Pool } from 'pg'
 import type { DevConfig } from '#/config.ts'
-import type { IdentityBinding } from './identities.repository.ts'
+import type { ServerBinding } from './identities.repository.ts'
 import type { SessionKeys } from './keys.ts'
 import type { IdentityProvider } from './provider.ts'
 import type { SignInSettings } from './settings.ts'
@@ -12,19 +12,18 @@ export interface AccessContext {
   provider: IdentityProvider
   keys: SessionKeys
   publicOrigins: readonly string[]
-  /** The only identity that may sign in, and whose sessions count. */
-  owner: IdentityBinding
+  /** What every session that counts was made with, whoever signed in. */
+  binding: ServerBinding
 }
 
-export function ownerBinding(
+export function serverBinding(
   settings: SignInSettings,
   config: Pick<DevConfig, 'actorId' | 'targetId' | 'targetContextId'>,
-): IdentityBinding {
+): ServerBinding {
   return {
     operatorId: config.actorId,
     issuer: settings.issuer,
     clientId: settings.clientId,
-    subject: settings.ownerUserId,
     targetId: config.targetId,
     targetContextId: config.targetContextId,
   }

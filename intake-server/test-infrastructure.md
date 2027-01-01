@@ -11,7 +11,7 @@ Run only affected files locally. Leave complete integration and functional tiers
 ## Named files
 
 **Named files run through the launcher.** `scripts/run-test-files.cjs` takes test files and runs each under the runner that owns it, serial files last and one at a time.
-`test:files`, `scripts/run-media-pg.cjs`, the deep workflow and the host-decoder contention check all call it, and `tooling/tests/direct-runner-calls.test.mjs` fails a new script or workflow that starts a runner on named files itself.
+`test:files`, `scripts/run-media-pg.cjs`, CI's Deep jobs and the host-decoder contention check all call it, and `tooling/tests/direct-runner-calls.test.mjs` fails a new script or workflow that starts a runner on named files itself.
 
 - Usage, from `intake-server`: `node scripts/run-test-files.cjs [--name-pattern=<regex>] [--concurrency=<n>] [--timeout=<ms>|none] [--no-sweep] [--checkout=<dir>] [--] <file>...`.
   Cases get the two-minute deadline unless `--timeout` names another, and files run two at a time unless `--concurrency` says otherwise.
@@ -23,9 +23,9 @@ Run only affected files locally. Leave complete integration and functional tiers
 - With `--name-pattern` the placement guard still refuses what the file's kind may not do, but a functional file is not required to start a process, because one selected case may rightly start nothing. The run fails when the pattern ran no case.
 - `--checkout` names another checkout to run the files in. One with its own launcher is handed the selection. One without is run with the built-in runner directly, one file at a time, with no placement guard.
 
-CI reports every kind under **Intake Tests**. **Unit** and **Policy** are one job each, with `test-speed-intake-unit` and `test-speed-intake-policy` artifacts that the **Test speed** job reads; the unit job times the same command that produces its report.
-**Integration** and **Functional** run in shards named for the kind, such as **Integration (2/4)** and **Functional (serial)**.
-Use the failed job to rerun just that kind or shard. The checks named **Integration** and **Functional** alone are the rollups, and they are the required ones.
+CI reports every kind under **Intake Tests**. **Policy** is one job. **Unit**, **Integration** and **Functional** run in shards named for the kind, such as **Unit (1/2)**, **Integration (2/5)** and **Functional (serial)**.
+Unit's shards are `test:unit --shard=<index>/2`. Each leaves its own timings for **Test speed**, as `test-speed-intake-unit-1` and `-2`, and Policy leaves `test-speed-intake-policy`.
+Use the failed job to rerun just that kind or shard. The checks named **Unit**, **Integration** and **Functional** alone are the rollups, and they are the required ones.
 
 The files the VM smoke tests mount over an app image (`tests/support/processing.ts`, `tests/support/vm-smoke-world.ts` and the `vm-mounted` tests) call the server with its current signatures, so the image must be built from the same checkout as the tests.
 An image built while those functions took a logger or a clock fails on its first call.
@@ -48,7 +48,7 @@ An enclosing test or suite can still cancel its descendants when its own deadlin
 The real-VM smoke functional tests (`tests/agents/shared-vm-capacity.functional.test.ts`, `-admission`, `-gate-cancel`, `-ask-resume`, `-raw-output-vm` and `-greeting-cancel`) skip unless `INTAKE_TEST_VM_LIFECYCLE` selects their mode, so the functional tier reports them as skipped; a skip is not VM qualification.
 `tooling/deployment/tests/dispatch/smoke.sh` runs them against a real paired VM, one mode at a time, as the [deployment README](../tooling/deployment/qualification.md#turn-lifecycle-scenarios) describes.
 
-CI runs both tiers whenever a change selects the intake checks, as parallel jobs that each start a fresh disposable PostgreSQL container (`tooling/intake-test-pg/start-ci.sh`): the PG files in four shards, the parallel functional files (`test:functional:parallel`) in four and the serial files with the `vm-mounted` ones (`test:functional:serial`) in one.
+CI runs both tiers whenever a change selects the intake checks, as parallel jobs that each start a fresh disposable PostgreSQL container (`tooling/intake-test-pg/start-ci.sh`): the PG files in five shards, the parallel functional files (`test:functional:parallel`) in three and the serial files with the `vm-mounted` ones (`test:functional:serial`) in one.
 `INTAKE_TEST_SHARD=<index>/<total>` selects one duration shard of `test:pg` and `test:functional:parallel`; unset, they run every file.
 The assignment uses the seconds in `tests/shard-durations.json`. A file with no recorded time takes the median of the files that have one.
 When it does not run, it reports as skipped; a skipped CI job is not PG or functional qualification. Explicit service allocations use `pnpm --filter @invimport/intake-server test:pg` / `test:functional` with `INTAKE_TEST_ADMIN_URL` naming a loopback `/postgres` database, `INTAKE_TEST_ALLOW_CREATE_DATABASE=owned-sandbox` and, for any server but the shared development one, `INTAKE_TEST_PG_CONTAINER` naming the container whose `pg_dump` and `pg_restore` the backup tests run.
@@ -61,7 +61,7 @@ Each shard writes a JUnit report and its case list, which CI asks for under both
 It also uploads the commit's list of test files (`node tooling/test-placement/node-collection.cjs --list`). After the integration shards finish, the Integration job publishes their combined report on the workflow summary and fails unless every one of those shards succeeded.
 It also fails unless the files in the shards' case lists are the tier's files in that list, each in one shard, so a shard run twice or left out fails the check.
 A tier baseline may measure a commit from before that list existed: its shards say so, and its rollup then says the files are not checked.
-The Functional job does the same for the four parallel functional shards and the serial one. Each of those jobs is skipped only when the change does not select the intake checks or the pull request is a draft.
+The Functional job does the same for the three parallel functional shards and the serial one. Each of those jobs is skipped only when the change does not select the intake checks or the pull request is a draft.
 Otherwise it runs whatever happened to its shards, a cancelled run included, and fails unless every shard passed and uploaded its report.
 In the Actions list, every intake job is nested under Intake Tests, beside Test.
 
@@ -90,7 +90,8 @@ Every later `isolatedDatabase()` clones it, which costs about as much as creatin
 Each clone then gets a new media store identity, because migration `0005` generates that identity once per database. A schema change gets a new template on the next run, and a clone whose template another checkout has dropped rebuilds it once.
 Templates are shared by name across checkouts, so every run must use the same admin role (`postgres`, which both wrappers use): a clone keeps the builder's ownership of the objects it copies.
 
-Two kinds of database are not cloned. `isolatedDatabase({ migrate: false })` gives historical-upgrade fixtures an empty database. `retainedDev` databases are fully migrated, because they outlive the run.
+`isolatedDatabase({ migrate: false })` is not cloned: it gives historical-upgrade fixtures an empty database.
+`pnpm dev` does not use `isolatedDatabase`. `src/dev/retained-database.ts` makes its `intake_dev_*` databases and migrates each in full, because they outlive the run.
 
 `formedBatch` seals its lead in `intake_formed_<pid>_<id>` and clones that database for a later call in the same process with the same options.
 The clone gets its own roles, and a copy of the lead's `synthetic-lead.json`, because a later turn of that lead continues from the checkpoint rather than from the database.
@@ -113,7 +114,13 @@ Generated roles are left because dev setup creates roles with the same names, an
 
 ### Which decoder a test uses
 
-A test that needs decoded media only as setup, such as a Part attachment, the inbox thumbnail or a Processing input, uses the host test decoder.
+Integration tests start no child processes, so pick the lightest stand-in that matches the claim:
+
+- **SQL seeding**: `seedReadyVersion` for a ready version without a preview (such as an attachment), or direct `media_decode_result` and `media_preview` rows when the test reads a page (such as the inbox thumbnail).
+- **In-process stand-in dispatcher** (`installInProcessDispatcher()` from `tests/support/stand-in-dispatcher.ts`): when a test exercises `media-decode/1` or `media-renditions/1` logic (such as backfill, rendition routes or rollback) without testing container isolation. Rows decoded in process record `IN_PROCESS_DECODER_IMAGE` (`sha256:1a10…`) in `decoder_build`.
+- **Image-operations fake** (`fakeImageOperations()` from `tests/support/fake-image-operations.ts`): when a test exercises `SessionImageOperations` tool rules, budgets, citations or group coordination without pixel rendering.
+
+A functional test that needs decoded media only as setup, such as a Part attachment or a Processing input, uses the host test decoder.
 Call `installHostDecoder()` from `tests/support/host-decoder.ts` in a `before` hook, pass its `image` to `decodeQueuedMedia` or `decodeNext`, and call `restore()` in `after`.
 It starts a dispatcher for that test file, which runs the real decoder program and output parsers as a plain host child, and points `INTAKE_MEDIA_DISPATCH_SOCKET` at it.
 Such a test needs no decoder image, no decoder container and no host-wide dispatcher, so other test runs cannot hold it up.
@@ -123,5 +130,5 @@ The host child gets the container's Node flags, output bound and 25-second deadl
 
 The host decoder tests need a PID 1 that reaps orphaned processes, as a normal host or CI runner has; in a container, start it with `--init`.
 
-A test about the decoder itself, its container isolation or resource limits, admission, dispatching or the media pipeline uses the Docker decoder with `INTAKE_MEDIA_DECODER_IMAGE`, as `src/media/media.functional.test.ts`, `src/media/media-admission.functional.test.ts` and `src/media/decoder-runner.functional.test.ts` do.
+A test about the decoder itself, its container isolation or resource limits, admission or dispatching uses the Docker decoder with `INTAKE_MEDIA_DECODER_IMAGE`, as `src/media/media.functional.test.ts`, `src/media/media-admission.functional.test.ts`, `src/media/media-busy-decoder.functional.test.ts` and `src/media/decoder-runner.functional.test.ts` do.
 `tests/qualification/host-decoder-parity.ts` checks that both give the same readiness, page count, dimensions and rendition sizes for the test fixtures.

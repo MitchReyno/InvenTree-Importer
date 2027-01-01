@@ -36,7 +36,7 @@ A feature file whose first test mounts the App pays for compiling the contract v
 Run from the repository root:
 
 - `pnpm test:frontend` runs every project.
-- `pnpm coverage frontend` runs each project on its own with coverage on and merges the reports into one for each level, `coverage/frontend/<level>/lcov.info`. Both frontend test jobs measure [coverage](../TESTING.md#coverage) as they run.
+- `pnpm coverage frontend` runs each project on its own with coverage on and merges the reports into one for each level, `coverage/frontend/<level>/lcov.info`. Every frontend test job measures [coverage](../TESTING.md#coverage) as they run.
 - A source file with logic has a unit test beside it: a `unit`, `unit-dom` or `component` test named for it. A feature test or a policy audit alone does not count ([What a change ships](../TESTING.md#what-a-change-ships)).
 - `pnpm --filter @invimport/frontend test:unit` runs `unit`, `unit-dom` and `policy`, which finish in seconds.
 - `pnpm --filter @invimport/frontend exec vitest run --project component src/path/File.test.tsx` runs one file. Name the file's own project: `feature` for a `*.feature.test.tsx` file, `unit-dom` for a `*.dom.test.ts` file.
@@ -45,11 +45,11 @@ For a frontend behaviour change, also run the checks in the [frontend guidelines
 
 [CI](../.github/workflows/test.yml) runs each project separately. [Collection](../tooling/test-budgets/vitest-projects.cjs) fails on an empty project.
 
-- `Test / Frontend component` runs the component project and publishes `test-speed-frontend-component`.
+- `Test / Frontend component (1/2)` and `(2/2)` each run half of the component project's files. Their timing artifacts are `test-speed-frontend-component-1` and `-2`.
 - `Test / Frontend other` runs the other five projects, typecheck, production build and request-target check. Its timing artifact is `test-speed-frontend`.
-- When selected on a ready PR, `Test / Frontend` fails unless both jobs succeed. Check [live branch rules](../docs/workspace-checks.md#before-merging) separately.
+- When selected on a ready PR, `Test / Frontend` fails unless all three jobs succeed. Check [live branch rules](../docs/workspace-checks.md#before-merging) separately.
 
-[Test speed](../docs/test-runners.md#speed-budgets) reports both jobs' slowest files. Check the [current limits](../tooling/test-budgets/budgets.json). Unit and component file budgets and the enforced elapsed gates scale with run speed. The feature limit applies per test without scaling.
+[Test speed](../docs/test-runners.md#speed-budgets) reports both suites' slowest files. Check the [current limits](../tooling/test-budgets/budgets.json). Unit and component file budgets and the enforced elapsed gates scale with run speed. The feature limit applies per test without scaling.
 Use fake timers. An [exception](../tooling/test-budgets/allow.json) requires an issue and covers every test in the file.
 
 ## Helpers

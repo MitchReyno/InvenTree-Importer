@@ -1,8 +1,8 @@
+import type { EffectsPlan } from './effects/effects-plan.ts'
 import type { PoolClient } from 'pg'
 import { and, eq } from 'drizzle-orm'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { executorSources } from './schema.ts'
-import type { ExecutablePlan } from './media-plan.ts'
 import type { OriginalSource } from './model.ts'
 
 export function insertOriginalSource(
@@ -40,7 +40,7 @@ export function selectOriginalSourceKey(
 
 export function selectApprovedSource(
   client: PoolClient,
-  plan: Pick<ExecutablePlan, 'targetId' | 'sourceId' | 'originalSourceKey'>,
+  plan: Pick<EffectsPlan, 'targetId' | 'sourceId' | 'originalSourceKey'>,
 ) {
   return executeDatabaseQuery(
     queryDatabase(client)

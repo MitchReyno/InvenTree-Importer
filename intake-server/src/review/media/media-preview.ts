@@ -1,3 +1,4 @@
+import type { EffectsPlan } from '#/execution/effects/effects-plan.ts'
 import { DecodeError } from '@invimport/contracts/json'
 import type {
   CaptureSnapshotDto,
@@ -5,7 +6,7 @@ import type {
   ManualMediaEvidenceDto,
   ManualPreviewDto,
 } from '@invimport/contracts'
-import type { ExecutablePlan, MediaPlanEvidence } from '#/execution/media-plan.ts'
+import type { MediaPlanEvidence } from '#/execution/media-plan.ts'
 
 export function evidencePreview(version: MediaPlanEvidence): ManualMediaEvidenceDto {
   return {
@@ -23,13 +24,10 @@ export function evidencePreview(version: MediaPlanEvidence): ManualMediaEvidence
 
 /** Preview fields come only from the exact validated plan and retained display context. */
 export function mediaPreview(
-  plan: ExecutablePlan,
+  plan: EffectsPlan,
   capture: CaptureSnapshotDto,
   evidenceLabels: ReadonlyMap<string, string>,
 ): Pick<ManualPreviewDto, 'attachments' | 'evidence' | 'media_inputs_sha256'> {
-  if (plan.version === 'bench-stock-plan/1') {
-    return {}
-  }
   const attachments: ManualAttachmentDto[] = plan.attachments.map((attachment) => {
     const lot = capture.lots.find((candidate) => candidate.id === attachment.stockOperationKey)
     const evidenceLabel = evidenceLabels.get(attachment.evidenceId)

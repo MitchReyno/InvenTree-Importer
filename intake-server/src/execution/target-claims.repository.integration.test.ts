@@ -12,11 +12,6 @@ import {
   selectOriginAndGateClaims,
 } from '#/execution/target-claims.service.ts'
 import { loadRun } from '#/execution/authority.service.ts'
-import {
-  FIFTH_EFFECTS_BUILD,
-  STAGE_EFFECTS_BUILD,
-  STAGE_EFFECTS_CAPABILITY,
-} from '#/execution/effects/effects-plan.ts'
 import { isolatedDatabase } from '#test/support/database.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { fifthEffectsFixture } from '#test/support/fourth-effects.ts'
@@ -47,8 +42,8 @@ async function addTarget(pool: Pool): Promise<Ids> {
   return ids
 }
 
-const FIFTH = { build: FIFTH_EFFECTS_BUILD, capability: 'owned-fake-effects/5' }
-const STAGE = { build: STAGE_EFFECTS_BUILD, capability: STAGE_EFFECTS_CAPABILITY }
+const FIFTH = { build: 'bench-effects/5', capability: 'owned-fake-effects/5' }
+const FOURTH = { build: 'bench-effects/4', capability: 'owned-fake-effects/4' }
 
 function addDeployment(db: Pool | PoolClient, ids: Ids, origin: string, version = FIFTH) {
   return db.query('INSERT INTO executor_deployment VALUES($1,$2,$3,$4,$5,$6,$7,$8)', [
@@ -103,7 +98,7 @@ describe('target-claims.repository', () => {
       insertDesignatedTargetClaim(client, { targetId: owner.target }, '/gate'),
     )
 
-    for (const version of [FIFTH, STAGE]) {
+    for (const version of [FIFTH, FOURTH]) {
       await expect(addDeployment(db.pool, other, origin, version)).rejects.toThrow(
         'deployment_origin_bound_to_another_target',
       )

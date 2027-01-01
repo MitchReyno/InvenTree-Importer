@@ -89,7 +89,7 @@ export function LotFlags({ batch, lotId, report, focusProblem = false, onFocused
 
   /** Settling a flag can free the lot, so its review, approval and Needs you are read again too. */
   function refresh() {
-    for (const name of ['processing', 'operator-review', 'manual', 'attention']) {
+    for (const name of ['processing', 'operator-review', 'manual', 'attention'] as const) {
       void queryClient.invalidateQueries({ queryKey: serverQueryKey(scope, name, batch.id) })
     }
   }

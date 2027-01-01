@@ -1287,9 +1287,14 @@ function underTest(batch: Batch, reader: MatchReader, trace: string[]) {
             : [],
       ),
     )
-    if (member.manifest.stage === 'research' && now.outputs.length) {
+    if (member.manifest.stage === 'research') {
+      // The newest alone decides: an older one that is still current was replaced.
       const newest = [...(publishedFor.get(member.lotId) ?? [])].at(-1)
-      assert.strictEqual(now.outputs[0]!.id, newest, `the newest output of ${member.lotId}`)
+      assert.deepEqual(
+        now.outputs.map(({ id }) => id),
+        newest === undefined || (await isCurrent(newest)) ? [] : [newest],
+        `the newest output of ${member.lotId}`,
+      )
     }
     // A session begun since reads what an earlier one published in its own brief.
     for (const output of now.outputs.filter(

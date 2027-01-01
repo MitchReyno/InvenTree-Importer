@@ -1,35 +1,59 @@
-import { assert, describe, test } from 'vitest'
-import { DEPLOYMENT, deploymentClient, deploymentRow } from '#test/support/deployment-row.ts'
-import { stockDeployment } from './source.service.ts'
-
-const row = { ...deploymentRow, build: 'bench-stock/1', capability: 'owned-fake-stock/1' }
-const found = (change: Partial<typeof deploymentRow> = {}, input = DEPLOYMENT) =>
-  stockDeployment(deploymentClient({ ...row, ...change }), input)
+import type { PoolClient } from 'pg'
+import { testId } from '@invimport/contracts/testing'
+import { fakePool } from '@invimport/test-kit/fake-pool'
+import { assert, describe, expect, test } from 'vitest'
+import { lockStockSource } from './source.service.ts'
 
 describe('source.service', () => {
-  test('a qualified deployment is described with its target revision', async () => {
-    assert.deepEqual(await found(), {
-      deploymentId: row.id,
-      epoch: row.epoch,
-      targetId: row.target_id,
-      contextId: row.context_id,
-      continuity: row.continuity,
-      build: 'bench-stock/1',
-      capability: 'owned-fake-stock/1',
-      targetRevision: '3',
+  const SOURCE = {
+    targetId: testId('b', 1),
+    sourceId: testId('b', 2),
+    originalSourceKey: testId('b', 3),
+  }
+  const RUN = testId('b', 4)
+
+  /** A connection to a target at revision 7 whose source was first kept under `originalKey`. */
+  function kept(originalKey: string | null, revision: string | null = '7') {
+    const locked: string[] = []
+    const { pool } = fakePool([
+      {
+        match: 'from "target"',
+        reply: () => {
+          locked.push('target')
+          return revision === null ? [] : [[revision]]
+        },
+      },
+      { match: 'from "executor_source"', reply: () => (originalKey ? [[originalKey]] : []) },
+      {
+        match: 'insert into "executor_guard"',
+        reply: () => {
+          locked.push('guard')
+          return []
+        },
+      },
+      { match: 'from "executor_guard"', reply: () => [[RUN]] },
+    ])
+    return { client: pool as unknown as PoolClient, locked }
+  }
+
+  test('a source is locked after its target, and says which run holds it', async () => {
+    const { client, locked } = kept(SOURCE.originalSourceKey)
+
+    assert.deepEqual(await lockStockSource(client, SOURCE), {
+      targetRevision: '7',
+      activeRunId: RUN,
     })
+    assert.deepEqual(locked, ['target', 'guard'])
   })
 
-  test('another server, a context moved on or a deployment of another kind is not one', async () => {
-    assert.isNull(await found({}, { ...DEPLOYMENT, deploymentId: DEPLOYMENT.targetId }))
-    for (const change of [
-      { origin: 'http://127.0.0.1:4321' },
-      { current_context_id: DEPLOYMENT.targetId },
-      { profile: 'designated-inventree' },
-      { build: 'bench-media/1' },
-      { capability: 'owned-fake-media/1' },
-    ]) {
-      assert.isNull(await found(change), JSON.stringify(change))
+  test('an unknown target, or a source kept under another key, takes no guard', async () => {
+    for (const [held, refusal] of [
+      [kept(SOURCE.originalSourceKey, null), 'target_authority_missing'],
+      [kept(null), 'original_source_authority_missing'],
+      [kept(testId('b', 9)), 'original_source_authority_missing'],
+    ] as const) {
+      await expect(lockStockSource(held.client, SOURCE)).rejects.toThrow(refusal)
+      assert.notInclude(held.locked, 'guard')
     }
   })
 })

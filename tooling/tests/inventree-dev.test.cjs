@@ -11,10 +11,11 @@ const {
   access,
 } = require('node:fs/promises')
 const { spawnSync } = require('node:child_process')
-const { join } = require('node:path')
+const { basename, join } = require('node:path')
 const { createHmac } = require('node:crypto')
 const { tmpdir } = require('node:os')
 const lib = require('../inventree-dev/lib.cjs')
+const { processStartedAt } = require('../dev/supervisor-lock.cjs')
 
 const COMPOSE_DIR = join(__dirname, '../inventree-dev')
 const serverState = {
@@ -76,6 +77,8 @@ async function harness(options = {}) {
       return { rowCount: exists ? 1 : 0, rows: [] }
     },
     seed: async () => calls.push(['seed']),
+    // No app can be paused unless a test says so.
+    pauseApps: options.pauseApps ?? (async () => async () => {}),
     docker: async (args, dockerOptions) => {
       calls.push(args)
       seen.push({ args, options: dockerOptions })
@@ -618,6 +621,30 @@ test('up refuses an unlabelled data volume even when state exists', async () => 
   }
 })
 
+test('locks left by a process whose pid another one now has are taken over', async () => {
+  const h = await harness({})
+  try {
+    const reused = { pid: process.pid, nonce: 'x', startedAt: 'Thu Jan  1 00:00:00 1998' }
+    const app = join(h.ctx.home, '.local/state/bench-intake/local-inventree-abc')
+    await mkdir(app, { recursive: true })
+    await writeFile(join(app, 'supervisor.lock'), JSON.stringify(reused))
+    await mkdir(h.stateDir, { recursive: true, mode: 0o700 })
+    await writeFile(join(h.stateDir, lib.FILES.lock), JSON.stringify(reused))
+    const { docker } = h.ctx
+    let written
+    h.ctx.docker = async (...args) => {
+      written ??= JSON.parse(await readFile(join(h.stateDir, lib.FILES.lock), 'utf8'))
+      return docker(...args)
+    }
+    await lib.reset(h.ctx, { write: true, restart: false })
+    assert(h.calls.some((call) => call[0] === 'compose' && call.includes('rm')))
+    // What the next run needs to tell this one from another process with its pid.
+    assert.equal(written.startedAt, processStartedAt(process.pid))
+  } finally {
+    await rm(h.root, { recursive: true })
+  }
+})
+
 test('the database reset ignores supervisor locks of dead processes and names live ones', async () => {
   const h = await harness({
     volumes: [{ Name: 'bench-inventree-dev-db', Labels: 'bench-intake.owner=inventree-dev' }],
@@ -696,6 +723,45 @@ test('a plain reset refuses while a live local-inventree app uses the instance',
     )
     await rm(join(base, 'local-inventree-abc'), { recursive: true })
     await lib.reset(h.ctx, { write: true, restart: false })
+  } finally {
+    await rm(h.root, { recursive: true })
+  }
+})
+
+test('reset pauses a running app, and starts it again once the lock is released', async () => {
+  const steps = []
+  let lock
+  const h = await harness({
+    pauseApps: async (roots) => {
+      steps.push(['pause', ...roots.map((root) => basename(root))])
+      await rm(join(roots[0], 'supervisor.lock'))
+      return async () => {
+        const held = await access(join(h.stateDir, lib.FILES.lock)).then(
+          () => 'lock held',
+          () => 'lock free',
+        )
+        steps.push(['resume', held])
+      }
+    },
+  })
+  try {
+    const app = join(h.ctx.home, '.local/state/bench-intake/local-inventree-abc')
+    lock = join(app, 'supervisor.lock')
+    await mkdir(app, { recursive: true })
+    await writeFile(lock, JSON.stringify({ pid: process.pid, nonce: 'y' }))
+    await lib.reset(h.ctx, { write: true, restart: false })
+    const expected = [
+      ['pause', 'local-inventree-abc'],
+      ['resume', 'lock free'],
+    ]
+    assert.deepEqual(steps, expected)
+    assert(h.calls.some((call) => call[0] === 'compose' && call.includes('rm')))
+    // A reset that fails starts it again too.
+    steps.length = 0
+    await writeFile(lock, JSON.stringify({ pid: process.pid, nonce: 'y' }))
+    h.ctx.docker = async () => ({ status: 1, stdout: '', stderr: 'failed' })
+    await assert.rejects(lib.reset(h.ctx, { write: true, restart: false }))
+    assert.deepEqual(steps, expected)
   } finally {
     await rm(h.root, { recursive: true })
   }

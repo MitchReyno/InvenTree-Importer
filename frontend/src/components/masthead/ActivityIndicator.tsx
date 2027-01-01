@@ -64,6 +64,10 @@ export function ActivityIndicator({
       ? serverQueryKey(scope, 'attention', batchId, cached.revision)
       : undefined
   const workAfterHint = useReadAfterHint(workKey, 'shown')
+  // Who is working and what holds a slot wait for a read after a session change; status-only
+  // traffic leaves them current.
+  const workCurrent = useReadAfterHint(workKey, 'nonStatus')
+  const current = fresh && workCurrent
   const attentionAfterHint = useReadAfterHint(attentionKey, 'shown')
   // The open batch's counts come from whichever read is newer, else from attention when the header
   // doesn't count the batch. A newer partial header read couldn't count it, so older counts don't
@@ -82,11 +86,11 @@ export function ActivityIndicator({
     attention: cached.attention,
     countsFromAttention,
     unavailable,
-    fresh,
+    fresh: current,
   })
   const summary = view.summary
   // Everything beside the headline, from the headline's own subject.
-  const chip = chipView({ data, batchId, view, fresh })
+  const chip = chipView({ data, batchId, view, fresh: current })
   const { segments, running, progress, more } = chip
   const elsewhere = chip.subject?.batchId === batchId ? undefined : chip.subject?.batchId
   // Outside its batch the pill names the batch it shows, from that batch's cached read.
@@ -99,7 +103,12 @@ export function ActivityIndicator({
   // Agent work leads a fresh desktop pill with the AI mark. The phone button is the agents status
   // button, so it always carries it.
   const showMark = layout !== 'bar' || chip.agents
-  const compact = !fresh ? compactWord(unavailable, !!data) : compactSummaryWord(summary)
+  let compact: string | undefined = compactSummaryWord(summary)
+  if (!fresh) {
+    compact = compactWord(unavailable, !!data)
+  } else if (!current) {
+    compact = 'Updating'
+  }
   const showSegments = segments.length > 0 && layout !== 'condensed'
   const stepWords = segments
     .map((step) => `${step.label}: ${WORK_STATE[step.state].word.toLowerCase()}`)
@@ -190,6 +199,8 @@ export function ActivityIndicator({
         attention={cached.attention}
         unavailable={unavailable}
         fresh={fresh}
+        current={current}
+        statusCurrent={workAfterHint}
         moving={moving}
         countsFromAttention={countsFromAttention}
       />

@@ -1,8 +1,7 @@
 import type { Pool, PoolClient } from 'pg'
 import type { ManualEvidenceArchiveDto, MediaSnapshotDto } from '@invimport/contracts'
 import { failDamaged } from '#/capture/model.ts'
-import { isEffectsPlan, type EffectsPlan } from '#/execution/effects/effects-plan.ts'
-import type { ExecutablePlan } from '#/execution/media-plan.ts'
+import type { EffectsPlan } from '#/execution/effects/effects-plan.ts'
 import { archiveHeld } from '#/execution/record-files/due-files.service.ts'
 import {
   archiveBytes,
@@ -57,9 +56,9 @@ export async function planWithArchive(
 export async function preparationArchive(
   client: Pool | PoolClient,
   preparationId: string,
-  plan: ExecutablePlan,
+  plan: EffectsPlan,
 ): Promise<EvidenceArchive | null> {
-  const digest = isEffectsPlan(plan) ? plan.recordFiles?.archiveDigest : undefined
+  const digest = plan.recordFiles?.archiveDigest
   if (!digest) {
     return null
   }

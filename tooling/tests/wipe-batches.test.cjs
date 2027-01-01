@@ -254,6 +254,36 @@ test('writing requires a stopped app, and does not take the lock to refuse', asy
   )
 })
 
+test('a running app that can pause is paused for a write, after the plan is printed', async () => {
+  const steps = []
+  const lines = []
+  const catalog = sampleCatalog()
+  const options = {
+    databaseName: 'intake_dev_example',
+    catalog,
+    counts: new Map([['public.capture_batch', 1]]),
+    blobFiles: 0,
+    appRunning: true,
+    appPauses: true,
+    log: (line) => lines.push(line),
+    holdApp: async () => {
+      steps.push(lines.some((line) => /Would remove 1 batch/.test(line)) ? 'pause' : 'too early')
+      return async () => steps.push('resume')
+    },
+    readCatalog: async () => catalog,
+    transact: async (work) => {
+      steps.push('wipe')
+      await work(async () => ({ rowCount: 1 }))
+    },
+    removeBlobs: async () => 0,
+  }
+  await runBatchWipe({ ...options, write: false })
+  assert.deepEqual(steps, [])
+  assert.match(lines.join(''), /With --write it pauses, then starts again/)
+  await runBatchWipe({ ...options, write: true })
+  assert.deepEqual(steps, ['pause', 'wipe', 'resume'])
+})
+
 test('a write truncates linked tables, rotates history, then removes media files', async () => {
   const statements = []
   let blobsRemoved = false

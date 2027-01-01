@@ -201,6 +201,7 @@ export function cataloguePlan(records: CatalogueRecords = {}) {
           part: held,
           partOperationKey,
           location: null,
+          locationOperationKey: null,
           quantity: '2.5',
           barcode: contributionBarcode(SOURCE, id(201 + lines)),
         },

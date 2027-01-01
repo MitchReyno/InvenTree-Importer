@@ -123,6 +123,7 @@ export function datasheetPlanInput(
         part: prior?.pk ?? null,
         partOperationKey,
         location: '43',
+        locationOperationKey: null,
         quantity: '1',
         barcode: contributionBarcode(SOURCE, id(201)),
       },

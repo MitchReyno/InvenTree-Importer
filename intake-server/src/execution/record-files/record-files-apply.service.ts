@@ -5,7 +5,6 @@ import { sha256, verifyBytes } from '#/db/authority.ts'
 import { requireRunProfile, type ApplyDependencies } from '#/execution/apply.service.ts'
 import { loadRun } from '#/execution/authority.service.ts'
 import { selectDeploymentOrigin } from '#/execution/deployments.repository.ts'
-import { isEffectsPlan } from '#/execution/effects/effects-plan.ts'
 import { journalResponse } from '#/execution/journal-response.ts'
 import { inventoryBody, recordGone, responseObject, responsePk } from '#/execution/response.ts'
 import type { RecordFileRequestKind } from '#/execution/schema.ts'
@@ -97,7 +96,7 @@ async function sendAll(
 ): Promise<RecordFilesResult> {
   const { pool, profile, gate, writer } = deps
   const { plan, planDigest, approvalId } = await loadRun(pool, runId)
-  if (!isEffectsPlan(plan) || !plan.recordFiles) {
+  if (!plan.recordFiles) {
     throw new Error('record_files_not_planned')
   }
   const [deployment] = await selectDeploymentOrigin(pool, { plan })

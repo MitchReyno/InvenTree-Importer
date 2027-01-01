@@ -523,6 +523,7 @@ describe('CompanyDecision', () => {
         undefined,
         { lot_id: lotId, basis, manufacturer_name: 'Vishay' },
         expect.any(Function),
+        expect.any(String),
       ),
     )
   })

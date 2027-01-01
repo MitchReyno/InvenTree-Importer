@@ -11,7 +11,9 @@ import {
 import { useSystemClock } from '#test/support/clocks.ts'
 import { RUN } from '#test/support/fake-executor.ts'
 import { fakeManualRun } from '#test/support/fake-manual-run.ts'
+import { newRecordsPlan } from '#test/support/new-records-plan.ts'
 import { recordFilesRound } from '#test/support/record-files-round.ts'
+import { mediaManifestDigest } from './media/media-plan.ts'
 import { manualRunSnapshot } from './runs.service.ts'
 import { sendNextRecordFiles } from './runner/record-files-pass.service.ts'
 
@@ -24,7 +26,15 @@ const send = ({ pass }: Round) => sendNextRecordFiles(pass, new AbortController(
 
 describe('record-files-read.service', () => {
   test('a plan without provenance files says nothing of them', async () => {
-    assert.isUndefined(await read(fakeManualRun()))
+    const { plan } = newRecordsPlan({ makes: 'stock', photographed: false })
+    // `fakeManualRun`'s batch has no photos, and its source's key is its ID.
+    const fourth = {
+      ...plan,
+      sourceId: plan.originalSourceKey,
+      evidence: [],
+      mediaInputsDigest: mediaManifestDigest(new Map()),
+    }
+    assert.isUndefined(await read(fakeManualRun({ plan: fourth })))
   })
 
   test('files wait for the round, then for the runner, and then say what is attached', async () => {

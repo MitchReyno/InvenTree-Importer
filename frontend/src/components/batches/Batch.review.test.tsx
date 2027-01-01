@@ -14,7 +14,7 @@ import { render } from '#/test/render'
 import { Batch } from '#/components/batches/Batch'
 import type { Client } from '#/capture/client'
 import type { MediaClient } from '#/media/types'
-import { ApiClientsProvider } from '#/context'
+import { ApiClientsProvider, RetainedPollIntervalContext } from '#/context'
 import {
   a,
   batch,
@@ -181,9 +181,12 @@ test('a lot the lead session forms waits behind a dirty Review draft, then appea
     vi.mocked(operator.read).mockResolvedValue(next.operator)
     // The server's manual workspace follows the batch revision, as on a real refetch.
     vi.mocked(manual.workspace).mockResolvedValue({ ...workspace, revision: '13' })
+    // A live refetch: the tracked GETs read the newer revision, which verifies it.
     await act(async () => {
-      cache.setQueryData(serverQueryKey(fixtureScope, 'operator-review', batchId), next.operator)
-      cache.setQueryData(serverQueryKey(fixtureScope, 'capture', batchId), next.capture)
+      await cache.refetchQueries({
+        queryKey: serverQueryKey(fixtureScope, 'operator-review', batchId),
+      })
+      await cache.refetchQueries({ queryKey: serverQueryKey(fixtureScope, 'capture', batchId) })
     })
   }
 
@@ -301,9 +304,11 @@ test('a failed delivery of saved instructions keeps its retry after the save rel
 
   function Wrapper({ children }: { children: ReactNode }) {
     return (
-      <ServerStateProvider scope={fixtureScope} client={cache}>
-        {children}
-      </ServerStateProvider>
+      <RetainedPollIntervalContext.Provider value={false}>
+        <ServerStateProvider scope={fixtureScope} client={cache}>
+          {children}
+        </ServerStateProvider>
+      </RetainedPollIntervalContext.Provider>
     )
   }
 

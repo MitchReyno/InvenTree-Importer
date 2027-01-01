@@ -18,8 +18,34 @@ import { ExternalGate } from '#/execution/ownership.service.ts'
 import { seedPartAttachment, PART_ATTACHMENT_PNG } from '#test/support/part-attachment.ts'
 import { installHostDecoder } from '#test/support/host-decoder.ts'
 import { approval } from '#test/support/batch-routes.ts'
+import { barcodeLinks, stockCreates } from '#test/support/stock-requests.ts'
 
 useSystemClock()
+
+type RecoveryKeys = { effect_keys: string[] } | { assessment_keys: string[] }
+
+/** Selects a recovery as the operator does, again while the runner's own news moves the revision. */
+async function sendRecovery(
+  fixture: Awaited<ReturnType<typeof manualFixture>>,
+  runId: string,
+  keys: RecoveryKeys,
+) {
+  for (let tries = 0; ; tries += 1) {
+    const { revision } = (await fixture.http(`/runs/${runId}`)).value as ManualRunDto
+    const sent = await fixture.http(`/runs/${runId}/recover`, {
+      expected_run_revision: revision,
+      ...keys,
+    })
+    if (sent.status !== 412 || tries === 10) {
+      return sent
+    }
+  }
+}
+
+async function recover(...selection: Parameters<typeof sendRecovery>) {
+  const sent = await sendRecovery(...selection)
+  assert.strictEqual(sent.status, 200, JSON.stringify(sent.value))
+}
 
 describe('manual-runner', () => {
   let hostDecoder: Awaited<ReturnType<typeof installHostDecoder>>
@@ -50,7 +76,7 @@ describe('manual-runner', () => {
     { timeout: 90000 },
     async () => {
       const image = hostDecoder.image
-      const fixture = await manualProcess(undefined, { media: true, effects: true })
+      const fixture = await manualProcess(undefined, { media: true })
       try {
         await fixture.startWeb()
         const captured = await seedPartAttachment(fixture, image)
@@ -72,7 +98,7 @@ describe('manual-runner', () => {
           (await fixture.fake.records()).filter((row) => row.method === 'POST').length,
           0,
         )
-        await fixture.fake.fault('part_attachment_incomplete')
+        await fixture.fake.fault('attachment_wrong_bytes')
         assert.strictEqual(
           (await fixture.http(`/runs/${runId}/start`, { expected_run_revision: run.revision }))
             .status,
@@ -91,22 +117,16 @@ describe('manual-runner', () => {
         assert.strictEqual(originalAttachment.recovery_action, 'verify_effect')
         assert.deepEqual(originalAttachment.remote_pks, ['13001'])
         await fixture.stopRunner()
+        // The runner still works on the round's files after its dispatch has finished.
+        run = (await fixture.http(`/runs/${runId}`)).value as ManualRunDto
         await fixture.stopWeb()
         await fixture.restartFake()
         await fixture.startWeb()
         await fixture.fake.fault('none')
-        await fixture.startRunner()
         const restored = (await fixture.http(`/runs/${runId}`)).value as ManualRunDto
         assert.deepEqual(restored, run)
-        assert.strictEqual(
-          (
-            await fixture.http(`/runs/${runId}/recover`, {
-              expected_run_revision: restored.revision,
-              assessment_keys: [originalAttachment.operation_key],
-            })
-          ).status,
-          200,
-        )
+        await fixture.startRunner()
+        await recover(fixture, runId, { assessment_keys: [originalAttachment.operation_key] })
         run = await until(
           'attachment effect confirmed',
           async () => (await fixture.http(`/runs/${runId}`)).value as ManualRunDto,
@@ -120,15 +140,16 @@ describe('manual-runner', () => {
         )
         const stock = run.supported_effects!.find((effect) => effect.kind === 'create_stock')!
         assert.strictEqual(stock.certainty, 'none')
-        assert.strictEqual(
-          (
-            await fixture.http(`/runs/${runId}/recover`, {
-              expected_run_revision: run.revision,
-              effect_keys: [stock.operation_key],
-            })
-          ).status,
-          200,
+        await recover(fixture, runId, { effect_keys: [stock.operation_key] })
+        run = await until(
+          'stock item made',
+          async () => (await fixture.http(`/runs/${runId}`)).value as ManualRunDto,
+          (value) => value.confirmed_stock_ids.length === 1 && value.dispatch_state === 'finished',
         )
+        // Its barcode link is offered once the item is made.
+        const link = run.supported_effects!.find((effect) => effect.kind === 'link_stock_barcode')!
+        assert.strictEqual(link.recovery_action, 'resume_effect')
+        await recover(fixture, runId, { effect_keys: [link.operation_key] })
         run = await until(
           'run settled complete',
           async () => (await fixture.http(`/runs/${runId}`)).value as ManualRunDto,
@@ -160,14 +181,18 @@ describe('manual-runner', () => {
         )
         const posts = (await fixture.fake.records()).filter((row) => row.method === 'POST')
         assert.strictEqual(posts.filter((row) => row.path === '/api/part/?tags=true').length, 1)
-        assert.strictEqual(posts.filter((row) => row.path === '/api/attachment/').length, 1)
+        // The runner may also have sent the settled round's own files by now.
+        const uploads = posts.filter(
+          (row) => row.path === '/api/attachment/' && row.body.includes(PART_ATTACHMENT_PNG),
+        )
+        assert.strictEqual(uploads.length, 1)
         assert.strictEqual(posts.filter((row) => row.path === '/api/stock/').length, 2)
-        const attachment = await fixture.db.pool.query<{ bytes: Buffer; part: string }>(
-          'SELECT bytes,part FROM fake_part_attachment',
+        const attachment = await fixture.db.pool.query<{ part: string }>(
+          'SELECT part FROM fake_part_attachment WHERE bytes=$1',
+          [PART_ATTACHMENT_PNG],
         )
         assert.strictEqual(attachment.rows.length, 1)
         assert.strictEqual(attachment.rows[0].part, '8101')
-        assert.ok(attachment.rows[0].bytes.equals(PART_ATTACHMENT_PNG))
       } finally {
         await fixture.dispose()
       }
@@ -178,15 +203,18 @@ describe('manual-runner', () => {
     'a Part deleted while its attachment is unknown settles through Review and frees the source',
     { timeout: 90000 },
     async () => {
-      const fixture = await manualProcess(undefined, { media: true, effects: true })
+      const fixture = await manualProcess(undefined, { media: true })
       try {
         await fixture.startWeb()
         const captured = await seedPartAttachment(fixture, hostDecoder.image)
         const { id: batchId, revision } = captured.batch
         const runNow = async (runId: string) =>
           (await fixture.http(`/runs/${runId}`)).value as ManualRunDto
+        // A barcode scan is a POST that changes nothing.
         const writes = async () =>
-          (await fixture.fake.records()).filter((row) => row.method !== 'GET').length
+          (await fixture.fake.records()).filter(
+            (row) => row.method !== 'GET' && row.path !== '/api/barcode/',
+          ).length
         const start = async (preview: ManualPreviewDto) => {
           const path = `/preparations/${preview.id}/approvals`
           const accepted = await fixture.http(path, approval(preview))
@@ -199,7 +227,7 @@ describe('manual-runner', () => {
           return runId
         }
 
-        await fixture.fake.fault('part_attachment_incomplete')
+        await fixture.fake.fault('attachment_wrong_bytes')
         const runId = await start(await prepared(fixture, batchId, revision, captured.a.id))
         await fixture.startRunner()
         const unknown = await until(
@@ -217,11 +245,7 @@ describe('manual-runner', () => {
         const sent = await writes()
         await fixture.fake.deletePart('8101')
 
-        const recovered = await fixture.http(`/runs/${runId}/recover`, {
-          expected_run_revision: unknown.revision,
-          assessment_keys: [attachment.operation_key],
-        })
-        assert.strictEqual(recovered.status, 200, JSON.stringify(recovered.value))
+        await recover(fixture, runId, { assessment_keys: [attachment.operation_key] })
         const settled = await until(
           'attachment settled',
           () => runNow(runId),
@@ -244,10 +268,7 @@ describe('manual-runner', () => {
               effect.recovery_action === null || effect.recovery_action === 'verify_effect',
           ),
         )
-        const refused = await fixture.http(`/runs/${runId}/recover`, {
-          expected_run_revision: settled.revision,
-          effect_keys: [stock.operation_key],
-        })
+        const refused = await sendRecovery(fixture, runId, { effect_keys: [stock.operation_key] })
         assert.strictEqual(refused.status, 409, JSON.stringify(refused.value))
         assert.strictEqual(await writes(), sent, 'no write follows the deletion')
 
@@ -297,7 +318,7 @@ describe('manual-runner', () => {
           () => runNow(laterRun),
           (value) => value.state === 'settled_complete' && value.dispatch_state === 'finished',
         )
-        assert.strictEqual(await writes(), sent + 1)
+        assert.strictEqual(await writes(), sent + 2, 'its stock item and barcode link')
       } finally {
         await fixture.dispose()
       }
@@ -356,10 +377,7 @@ describe('manual-runner', () => {
           (value) => value.state === 'settled_complete' && value.dispatch_state === 'finished',
         )
         assert.deepEqual(run.confirmed_stock_ids, ['7101'])
-        assert.strictEqual(
-          (await fixture.fake.records()).filter((value) => value.method === 'POST').length,
-          1,
-        )
+        assert.strictEqual((await stockCreates(fixture)).length, 1)
         scheduler = await DBOSClient.create({
           systemDatabaseUrl: fixture.scheduler.url,
           systemDatabasePoolSize: 1,
@@ -388,12 +406,13 @@ describe('manual-runner', () => {
         )
         // Result delivery is deliberately ignored; restart reads authoritative journal/cursor.
         await fixture.stopRunner()
+        run = (await fixture.http(`/runs/${run.run_id}`)).value as ManualRunDto
         await fixture.stopWeb()
         await fixture.restartFake()
         await fixture.startWeb()
-        await fixture.startRunner()
         const restored = (await fixture.http(`/runs/${run.run_id}`)).value as ManualRunDto
         assert.deepEqual(restored, run)
+        await fixture.startRunner()
         const second = await prepared(
           fixture,
           capture.batch.id,
@@ -420,16 +439,16 @@ describe('manual-runner', () => {
           async () => (await fixture.http(`/runs/${beforeB.run_id}`)).value as ManualRunDto,
           (value) => value.state === 'settled_complete',
         )
-        const posts = (await fixture.fake.records()).filter((value) => value.method === 'POST')
-        assert.strictEqual(posts.length, 2)
-        assert.strictEqual(
-          posts[0].body.toString(),
-          `{"barcode":"bi1:${capture.batch.source_id}:${capture.a.contribution_key}","location":"43","part":"29","quantity":"17"}`,
-        )
-        assert.strictEqual(
-          posts[1].body.toString(),
-          `{"barcode":"bi1:${capture.batch.source_id}:${capture.b.contribution_key}","location":"48","part":"29","quantity":"23"}`,
-        )
+        assert.deepEqual(await stockCreates(fixture), [
+          { location: '43', part: '29', quantity: '17' },
+          { location: '48', part: '29', quantity: '23' },
+        ])
+        const barcode = (lot: { contribution_key: string }) =>
+          `bi1:${capture.batch.source_id}:${lot.contribution_key}`
+        assert.deepEqual(await barcodeLinks(fixture), [
+          { barcode: barcode(capture.a), stockitem: 7101 },
+          { barcode: barcode(capture.b), stockitem: 7102 },
+        ])
       } finally {
         await scheduler?.destroy()
         await fixture.dispose()
@@ -479,7 +498,7 @@ describe('manual-runner', () => {
           profile: fixture.runnerConfig.profile,
           recoveryIds: [],
           pause: 'intent_committed',
-          pauseKind: 'create_stock',
+          pauseKind: 'create',
         })
         await until(
           'writer paused',
@@ -496,13 +515,10 @@ describe('manual-runner', () => {
           .value as ManualRunDto
         assert.strictEqual(original.state, 'settled_incomplete')
         assert.strictEqual(original.operations[0].certainty, 'none')
-        assert.strictEqual(
-          (await fixture.fake.records()).filter((value) => value.method === 'POST').length,
-          0,
-        )
+        assert.strictEqual((await stockCreates(fixture)).length, 0)
         const recovered = await fixture.http(`/runs/${original.run_id}/recover`, {
           expected_run_revision: original.revision,
-          operation_keys: [capture.a.id],
+          effect_keys: [capture.a.id],
         })
         assert.strictEqual(recovered.status, 200, JSON.stringify(recovered.value))
         assert.strictEqual(recovered.value.run_id, original.run_id)
@@ -518,19 +534,15 @@ describe('manual-runner', () => {
           command.workflow_id,
           JSON.parse(command.payload_bytes.toString()),
         )
-        assert.strictEqual(result.state, 'settled_complete')
-        assert.strictEqual(
-          (await fixture.fake.records()).filter((value) => value.method === 'POST').length,
-          1,
+        // Its stock item is made; the item's barcode link is a recovery of its own.
+        assert.strictEqual(result.state, 'settled_incomplete')
+        assert.deepEqual(result.confirmedStockIds, ['7101'])
+        assert.strictEqual((await stockCreates(fixture)).length, 1)
+        const selected = await fixture.db.pool.query(
+          'SELECT operation_key, kind FROM executor_supported_recovery WHERE run_id=$1',
+          [original.run_id],
         )
-        assert.strictEqual(
-          (
-            await fixture.db.pool.query('SELECT kind FROM executor_recovery WHERE run_id=$1', [
-              original.run_id,
-            ])
-          ).rows[0].kind,
-          'resume_no_effect',
-        )
+        assert.deepEqual(selected.rows, [{ operation_key: capture.a.id, kind: 'resume_effect' }])
         assert.strictEqual(
           (await fixture.db.pool.query('SELECT count(*)::int AS n FROM manual_approval')).rows[0].n,
           1,

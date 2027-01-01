@@ -57,7 +57,7 @@ function preview(selected: string[], n = 50): ManualPreviewDto {
     plan_sha256: 'a'.repeat(64),
     review_fingerprint: 'b'.repeat(64),
     target_revision: '1',
-    capability: 'owned-fake-effects/2',
+    capability: 'owned-fake-effects/5',
     effects: selected.map((lot) => ({
       lot_id: lot,
       lot_label: batch.lots.find((value) => value.id === lot)!.label,
@@ -147,7 +147,7 @@ function setup(
   const approve = vi.fn()
   const readTree = vi.fn(async (preparationId: string): Promise<PreparationTreeDto> => ({
     preparation_id: preparationId,
-    plan_version: 'bench-effects-plan/2',
+    plan_version: 'bench-effects-plan/5',
     nodes: options.tree === undefined ? treeNodes : options.tree,
     complete: options.complete ?? options.tree !== null,
   }))
@@ -808,7 +808,7 @@ describe('ReadyToAdd', () => {
     await act(async () => {
       tree.resolve({
         preparation_id: props.preview!.id,
-        plan_version: 'bench-effects-plan/2',
+        plan_version: 'bench-effects-plan/5',
         nodes: treeNodes,
         complete: true,
       })
@@ -827,7 +827,7 @@ describe('ReadyToAdd', () => {
     await act(async () => {
       tree.resolve({
         preparation_id: props.preview!.id,
-        plan_version: 'bench-effects-plan/3',
+        plan_version: 'bench-effects-plan/5',
         nodes: treeNodes,
         complete: true,
       })

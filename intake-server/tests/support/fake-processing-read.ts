@@ -13,11 +13,19 @@ const IDENTITY = testId('7', 99)
 /** The states of a job under way that this batch's are given. */
 const ACTIVE = ['queued', 'running', 'waiting_for_user', 'interrupted']
 
-interface FakePublished {
+export interface FakePublished {
   id: string
   /** The lot whose session published it. */
   lot: string
   fields?: readonly ProcessingFieldDto[]
+  /** An identity amendment, rather than Research's own output. */
+  amends?: boolean
+  /** An identity kept without the candidates its contract requires, as damaged data. */
+  damaged?: boolean
+  /** Which earlier session published it, rather than the one asked last. */
+  session?: number
+  /** The earlier output it was kept from, and the stored patch (`processing_proposal_kept`). */
+  kept?: { from: string; patch: string }
 }
 
 /**
@@ -41,6 +49,8 @@ export async function fakeProcessingRead({
     stale: [] as string[],
     broken: [] as string[],
     moved: [] as string[],
+    /** Amendments Match keeps, or has yet to decide on. */
+    held: [] as string[],
   }
   const jobOf = (lot: string) => LOTS.find((entry) => entry.lot === lot)!.job
   /** A lot's work, as `processing_lot_work` shows it: its attempt and its own input there. */
@@ -51,17 +61,38 @@ export async function fakeProcessingRead({
     const [input] = fake.find('processing_input', { id: member?.input_id })
     return attempt && input && { attempt, input, member: member! }
   }
+  /** An earlier session of the job's, with its own command and an input of the same content. */
+  const earlier = (job: string, session: number) => {
+    const { attempt, input } = asked.get(job)!
+    const own: Row = { ...input, id: testId('4', 700 + session) }
+    if (!fake.find('processing_input', { id: own.id }).length) {
+      fake.tables.processing_input!.push(own)
+    }
+    return {
+      attempt: {
+        ...attempt,
+        id: testId('4', 900 + session),
+        command_id: testId('4', 800 + session),
+      },
+      input: own,
+    }
+  }
   /** What a message of the session's is kept as (`sealSessionEnvelope`). */
-  const message = (n: number, lot: string, kind: 'proposal' | 'question', payload: object) => {
+  const message = (
+    { id: messageId, sequence }: { id: string; sequence: number },
+    { session, lot }: FakePublished,
+    kind: 'proposal' | 'question',
+    payload: object,
+  ) => {
     const id = jobOf(lot)
-    const { attempt, input } = asked.get(id)!
+    const { attempt, input } = session === undefined ? asked.get(id)! : earlier(id, session)
     const envelope = sealed({
       schema_version: 'bench-intake-session/1',
       job_id: id,
       attempt_id: attempt.id,
       command_id: attempt.command_id,
       input_sha256: (input.manifest_digest as Buffer).toString('hex'),
-      sequence: String(n),
+      sequence: String(sequence),
       kind,
       payload,
     })
@@ -71,10 +102,19 @@ export async function fakeProcessingRead({
       command_id: attempt.command_id,
       input_id: input.id,
       manifest_digest: input.manifest_digest,
-      message_id: testId('6', n),
+      message_id: messageId,
       envelope_bytes: envelope.bytes,
       envelope_digest: envelope.digest,
       disposition: 'accepted',
+    }
+  }
+  /** An output's own message, numbered in its session: proposals, oldest first, then questions. */
+  const sent = (published: FakePublished) => {
+    const order = [...proposals.toReversed(), ...questions]
+    const until = order.slice(0, order.indexOf(published) + 1)
+    return {
+      id: testId('6', until.length),
+      sequence: until.filter(({ session }) => session === published.session).length,
     }
   }
   const askOf = ({ fields = ['quantity'], lot }: FakePublished) => ({
@@ -91,21 +131,25 @@ export async function fakeProcessingRead({
       },
     ],
   })
-  const valueOf = ({ fields = ['identity'], lot }: FakePublished) => ({
-    schema_version: 'research/1',
+  const valueOf = ({ amends, damaged, fields = ['identity'], lot }: FakePublished) => ({
+    ...(amends
+      ? { schema_version: 'research-identity/1', resolution: 'unresolved', tried: ['The label.'] }
+      : { schema_version: damaged ? 'examine-identity/2' : 'research/1' }),
     subject_id: lot,
     summary: 'Found the datasheet.',
     sources: [{ kind: 'web_page', url: 'https://example.com/sheet', title: 'Datasheet' }],
     relies_on: { fields, sources: [{ kind: 'proposal', proposal_id: IDENTITY }] },
   })
+  /** The lot's Match row, whose revisions an output is published under (`recordPublishedUnder`). */
+  const matchOf = (lot: string) => fake.tables.processing_match!.find((row) => row.lot_id === lot)!
   /** Each job's work when the session spoke, by job: a lot may have moved on since. */
   const asked = new Map<string, NonNullable<ReturnType<typeof workOf>>>()
   const questionState = new Map(questions.map(({ id, state: kept = 'open' }) => [id, kept]))
   const questionRows = () =>
-    questions.map((question, index) => {
+    questions.map((question) => {
       const spec = sealed(askOf(question))
       return {
-        ...message(index + 20, question.lot, 'question', askOf(question)),
+        ...message(sent(question), question, 'question', askOf(question)),
         id: question.id,
         batch_id: BATCH,
         revision: '1',
@@ -154,24 +198,57 @@ export async function fakeProcessingRead({
       },
       // `selectPausedAmong`
       { match: 'from "agent_batch_pause"', reply: () => (state.paused ? [[BATCH]] : []) },
-      // `selectCurrentProposalsByJob` and `selectQuestionsByJob`
+      // `selectEndedJobs`
       {
-        match: 'OVER (PARTITION BY member.job_id ORDER BY p.id)',
+        match: 'WHERE j.batch_id=$1 AND j.current_attempt_id IS NULL',
+        reply: () =>
+          fake.tables
+            .processing_job!.filter(
+              ({ current_attempt_id: attempt, id, state: now }) =>
+                attempt === null &&
+                now !== 'unclaimed' &&
+                fake.find('processing_attempt_lot', { job_id: id }).length,
+            )
+            .map(({ id, revision, stage, state: now, subject_id }) => ({
+              id,
+              subject_id,
+              stage,
+              revision: String(revision),
+              state: now,
+            })),
+      },
+      // `selectHeldAmendments`
+      {
+        match: "w.kind='amendment'",
+        reply: () => state.held.map((proposal_id) => ({ proposal_id })),
+      },
+      // `selectInputManifests`
+      {
+        match: 'SELECT id, manifest_bytes, manifest_digest FROM public.processing_input',
+        reply: ([ids]) => fake.tables.processing_input!.filter(({ id }) => among(ids, id)),
+      },
+      // `selectProposalsByJob`, given newest first, and `selectQuestionsByJob`
+      {
+        match: 'ORDER BY member.job_id, member.joined_at DESC',
         reply: ([ids]) =>
           proposals
             .filter(({ lot }) => among(ids, jobOf(lot)))
-            .map((proposal, index) => {
+            .map((proposal) => {
               const value = sealed(valueOf(proposal))
               return {
-                ...message(index + 1, proposal.lot, 'proposal', valueOf(proposal)),
+                ...message(sent(proposal), proposal, 'proposal', valueOf(proposal)),
                 id: proposal.id,
                 value_bytes: value.bytes,
                 value_digest: value.digest,
+                ...(proposal.kept
+                  ? {
+                      kept_from: proposal.kept.from,
+                      kept_under: matchOf(proposal.lot).identity_revision,
+                      patch_bytes: Buffer.from(proposal.kept.patch),
+                    }
+                  : {}),
               }
-            })
-            .filter(
-              ({ attempt_id, job_id }) => fake.job(job_id)!.current_attempt_id === attempt_id,
-            ),
+            }),
       },
       {
         match: 'OVER (PARTITION BY q.job_id ORDER BY q.asked_at',

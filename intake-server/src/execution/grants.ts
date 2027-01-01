@@ -24,49 +24,21 @@ export function executorGrantPlan(purpose: 'approval' | 'apply' | 'delivery'): G
         'executor_run',
         'executor_operation',
         'executor_cancel',
-        'executor_recovery',
-        'executor_intent',
-        'executor_result',
-        'executor_effect',
-        'executor_verification',
       ],
     },
     {
       on: 'table',
       privileges: ['SELECT'],
-      ifRelation: 'executor_attachment',
-      objects: [
-        'media_store_identity',
-        'executor_attachment',
-        'executor_attachment_recovery',
-        'executor_attachment_intent',
-        'executor_attachment_result',
-        'executor_attachment_effect',
-        'executor_attachment_verification',
-        'media_approval_pin',
-        'media_version',
-        'media_blob',
-      ],
+      ifRelation: 'media_approval_pin',
+      objects: ['media_store_identity', 'media_approval_pin', 'media_version', 'media_blob'],
     },
   ]
   if (purpose === 'approval') {
     plan.push({
       on: 'table',
       privileges: ['INSERT'],
-      ifRelation: 'executor_attachment',
-      objects: ['executor_attachment', 'executor_attachment_recovery', 'media_approval_pin'],
-    })
-  } else if (purpose === 'apply') {
-    plan.push({
-      on: 'table',
-      privileges: ['INSERT'],
-      ifRelation: 'executor_attachment',
-      objects: [
-        'executor_attachment_intent',
-        'executor_attachment_result',
-        'executor_attachment_effect',
-        'executor_attachment_verification',
-      ],
+      ifRelation: 'media_approval_pin',
+      objects: ['media_approval_pin'],
     })
   }
   plan.push({
@@ -165,13 +137,7 @@ export function executorGrantPlan(purpose: 'approval' | 'apply' | 'delivery'): G
     { on: 'table', privileges: ['UPDATE'], objects: ['executor_run'], columns: ['id'] },
     { on: 'table', privileges: ['UPDATE'], objects: ['executor_guard'], columns: ['active_run'] },
   )
-  if (purpose === 'apply') {
-    plan.push({
-      on: 'table',
-      privileges: ['INSERT'],
-      objects: ['executor_intent', 'executor_result', 'executor_effect', 'executor_verification'],
-    })
-  } else {
+  if (purpose === 'approval') {
     plan.push(
       {
         on: 'table',
@@ -182,7 +148,6 @@ export function executorGrantPlan(purpose: 'approval' | 'apply' | 'delivery'): G
           'executor_run',
           'executor_operation',
           'executor_cancel',
-          'executor_recovery',
           'command',
           'outbox',
         ],

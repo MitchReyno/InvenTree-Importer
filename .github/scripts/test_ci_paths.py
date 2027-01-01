@@ -9,16 +9,21 @@ import re
 import shlex
 import subprocess
 from tempfile import TemporaryDirectory
+import textwrap
 import unittest
 import unittest.mock
 
 from ci_paths import (
     CHECKS,
+    DEEP_CONTRACT_INPUTS,
+    DEEP_INPUTS,
     PRETTIER_SUFFIXES,
+    RECHECK_EVENTS,
     changed_files,
     changed_paths,
     comment_only_paths,
     select_checks,
+    select_deep,
 )
 import comment_changes
 from comment_changes import is_comment_only_change
@@ -26,6 +31,92 @@ from comment_changes import is_comment_only_change
 
 def select_checks_names(paths):
     return {name for name, selected in select_checks(paths).items() if selected}
+
+
+class DeepSelectionTests(unittest.TestCase):
+    def selected(self, paths, event_name="pull_request", comment_only=()):
+        flags = select_deep(event_name, paths, frozenset(comment_only))
+        return {name for name, wanted in flags.items() if wanted}
+
+    def test_a_pull_request_runs_deep_what_its_paths_can_break(self):
+        for path in (
+            "test-kit/src/profile.ts",
+            "test-kit/package.json",
+            "intake-server/tests/deep-files.json",
+            ".github/workflows/intake-tests.yml",
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(self.selected([path]), {"deep"})
+        for path in (
+            "contracts/package.json",
+            "contracts/src/validation-schemas.ts",
+            "contracts/src/validation-equivalence.deep.test.ts",
+            "contracts/tests/support/schema-corpus.ts",
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(self.selected([path]), {"deep_contracts"})
+                self.assertTrue((ROOT / path).is_file())
+        for path in (".github/workflows/ci.yml", ".github/workflows/test.yml"):
+            with self.subTest(path=path):
+                self.assertEqual(self.selected([path]), {"deep", "deep_contracts"})
+
+    def test_every_deep_selection_also_selects_the_suites_that_hold_it(self):
+        for path in DEEP_INPUTS | DEEP_CONTRACT_INPUTS | {"test-kit/src/profile.ts"}:
+            with self.subTest(path=path):
+                self.assertTrue(select_checks([path])["intake"])
+        self.assertTrue(select_checks(["test-kit/src/profile.ts"])["frontend"])
+
+    def test_other_changes_run_nothing_deep(self):
+        for path in (
+            "contracts/src/index.ts",
+            "intake-server/src/main.ts",
+            "frontend/src/App.tsx",
+            "test-kit/README.md",
+            ".github/workflows/lint.yml",
+            ".github/scripts/ci_paths.py",
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(self.selected([path]), set())
+        kit = "test-kit/src/profile.ts"
+        self.assertEqual(self.selected([kit], comment_only=[kit]), set())
+        self.assertEqual(
+            self.selected([kit, "test-kit/src/io.ts"], comment_only=[kit]), {"deep"}
+        )
+
+    def test_only_the_nightly_and_manual_runs_go_deep_on_main(self):
+        self.assertEqual(self.selected(["test-kit/src/profile.ts"], "push"), set())
+        self.assertEqual(self.selected(None, "push"), set())
+        # A pull request whose base cannot be read runs everything.
+        self.assertEqual(self.selected(None), {"deep", "deep_contracts"})
+        for event_name in RECHECK_EVENTS:
+            self.assertEqual(
+                self.selected(None, event_name), {"deep", "deep_contracts"}
+            )
+
+    def test_a_nightly_or_manual_event_runs_every_suite_deep(self):
+        with TemporaryDirectory() as tmp:
+            event, output = Path(tmp, "event.json"), Path(tmp, "outputs")
+            # A scheduled event names no commits to compare.
+            event.write_text('{"schedule": "17 15 * * *"}', encoding="utf-8")
+            for event_name in RECHECK_EVENTS:
+                output.write_text("", encoding="utf-8")
+                subprocess.run(
+                    ["python3", str(Path(__file__).with_name("ci_paths.py"))],
+                    cwd=tmp,
+                    check=True,
+                    env=os.environ
+                    | {
+                        "GITHUB_EVENT_PATH": str(event),
+                        "GITHUB_EVENT_NAME": event_name,
+                        "GITHUB_OUTPUT": str(output),
+                    },
+                    capture_output=True,
+                )
+                lines = output.read_text(encoding="utf-8").splitlines()
+                self.assertEqual(
+                    [line.removesuffix("=true") for line in lines],
+                    [*CHECKS, "deep", "deep_contracts"],
+                )
 
 
 class SelectionTests(unittest.TestCase):
@@ -929,6 +1020,13 @@ def commands_run(
     return commands
 
 
+def job_condition(name: str, job: str, inputs: dict[str, bool]) -> bool:
+    """Whether a job's own condition holds, for one whose steps are another job's."""
+    guard = re.search(r"^    if: (.*)$", workflow_jobs(name)[job], flags=re.MULTILINE)
+    assert guard is not None
+    return evaluate(unwrap(guard.group(1)), inputs)
+
+
 def workflow_inputs(caller: str, selected: dict[str, bool]) -> dict[str, bool]:
     """What ci.yml passes the reusable workflow its `caller` job calls."""
     ci = workflow_jobs("ci.yml")
@@ -982,11 +1080,19 @@ def caller_runs(caller: str) -> bool:
     guard = re.search(
         r"^    if: (.*)$", workflow_jobs("ci.yml")[caller], flags=re.MULTILINE
     )
-    return guard is None or evaluate(unwrap(guard.group(1)), {})
+    if guard is None:
+        return True
+    # The runs modelled here are pushes and pull requests, never the nightly run.
+    condition = unwrap(guard.group(1)).replace(
+        "github.event_name == 'pull_request' || github.event_name == 'push'", "true"
+    )
+    return evaluate(condition, {})
 
 
-def ci_commands(paths, comment_only=()) -> list[str]:
-    selected = select_checks(paths, frozenset(comment_only))
+def ci_commands(paths, comment_only=(), event_name="push") -> list[str]:
+    selected = select_checks(paths, frozenset(comment_only)) | select_deep(
+        event_name, paths, frozenset(comment_only)
+    )
     commands = []
     if caller_runs("test"):
         commands += commands_run("test.yml", workflow_inputs("test", selected))
@@ -1079,19 +1185,23 @@ def missing_audits(script, package=ROOT / "intake-server"):
     return sorted(REQUIRED_AUDITS - audit_inventory(script, package))
 
 
+LOGGED = ' 2>&1 | tee "$RUNNER_TEMP/tests.log"'
 FRONTEND_TYPECHECK = "pnpm --filter @invimport/frontend typecheck"
 FRONTEND_TEST_RUN = (
     "node tooling/test-budgets/vitest-projects.cjs"
     ' "$RUNNER_TEMP/test-reports" "$RUNNER_TEMP/test-reports/vitest-projects.json"'
     ' coverage "$COVERAGE_KINDS"'
 )
-FRONTEND_OTHER_TESTS = FRONTEND_TEST_RUN + " --except component"
-FRONTEND_COMPONENT_TESTS = FRONTEND_TEST_RUN + " --only component"
+FRONTEND_OTHER_TESTS = FRONTEND_TEST_RUN + " --except component" + LOGGED
+FRONTEND_COMPONENT_TESTS = (
+    FRONTEND_TEST_RUN + ' --only component --shard "$SHARD"' + LOGGED
+)
 FRONTEND_TESTS = (FRONTEND_OTHER_TESTS, FRONTEND_COMPONENT_TESTS)
 PLACEMENT_LINT = "pnpm lint:tests"
 INTAKE_UNIT = (
     'node tooling/test-budgets/time-runs.cjs "$RUNNER_TEMP/test-reports/elapsed.json" '
-    '"intake-server test:unit=pnpm --filter @invimport/intake-server test:unit"'
+    '"intake-server test:unit=pnpm --filter @invimport/intake-server test:unit --shard=$SHARD"'
+    + LOGGED
 )
 TEST_COMMANDS = (
     "uv run pytest",
@@ -1129,15 +1239,21 @@ class WorkflowRouteTests(unittest.TestCase):
 
     def test_each_intake_kind_is_its_own_job_with_no_summary_job(self):
         jobs = workflow_jobs("intake-tests.yml")
-        selected = {"intake": True, "draft": False, "baseline": False}
+        selected = {"intake": True, "draft": False, "baseline": False, "deep": False}
         owners = ("unit", "policy")
         for job, command in zip(owners, (INTAKE_UNIT, SOURCE_AUDITS), strict=True):
             self.assertIn(job, jobs)
             self.assertIn(command, commands_run("intake-tests.yml", selected, (job,)))
             self.assertNotIn("needs:", jobs[job])
-            self.assertIn("          name: test-speed-intake-" + job + "\n", jobs[job])
+            # Each unit shard has a runner, and so a speed, of its own.
+            shard = "-${{ matrix.shard }}" if job == "unit" else ""
+            self.assertIn(
+                f"          name: test-speed-intake-{job}{shard}\n", jobs[job]
+            )
             self.assertIn("TEST_VITEST_JSON:", jobs[job])
         self.assertEqual(jobs["unit"].count("@invimport/intake-server test:unit"), 1)
+        self.assertIn("        shard: [1, 2]\n", jobs["unit"])
+        self.assertIn("          SHARD: ${{ matrix.shard }}/2\n", jobs["unit"])
         for inputs in (
             {"intake": False, "draft": False, "baseline": False},
             {"intake": True, "draft": True, "baseline": False},
@@ -1146,15 +1262,25 @@ class WorkflowRouteTests(unittest.TestCase):
             self.assertEqual(commands_run("intake-tests.yml", inputs, owners), [])
         # ci.yml leaves `baseline` out, so the declared default is what an ordinary run gets.
         self.assertEqual(
-            boolean_defaults("intake-tests.yml"), {"baseline": False, "draft": False}
+            boolean_defaults("intake-tests.yml"),
+            {"baseline": False, "deep": False, "draft": False},
         )
-        self.assertNotIn("baseline", workflow_inputs("intake-tests", {"intake": True}))
+        self.assertNotIn(
+            "baseline", workflow_inputs("intake-tests", {"intake": True, "deep": False})
+        )
         # Each kind is required by name, so no job stands in for several.
         suites = workflow_jobs("test.yml")
         self.assertNotIn("intake", suites)
         self.assertNotIn("needs.*.result", "".join(suites.values()))
         self.assertIn("name: Frontend other\n", suites["frontend-other"])
-        self.assertIn("name: Frontend component\n", suites["frontend-component"])
+        self.assertIn(
+            "name: Frontend component (${{ matrix.shard }}/2)\n",
+            suites["frontend-component"],
+        )
+        self.assertIn("        shard: [1, 2]\n", suites["frontend-component"])
+        self.assertIn(
+            "          SHARD: ${{ matrix.shard }}/2\n", suites["frontend-component"]
+        )
         self.assertIn("name: Frontend\n", suites["frontend"])
         self.assertIn(
             "needs: [frontend-other, frontend-component]\n", suites["frontend"]
@@ -1163,7 +1289,7 @@ class WorkflowRouteTests(unittest.TestCase):
             "    if: ${{ always() && inputs.frontend && !inputs.draft }}\n",
             suites["frontend"],
         )
-        selected_frontend = {"frontend": True, "draft": False}
+        selected_frontend = {"frontend": True, "draft": False, "deep": False}
         self.assertEqual(
             commands_run("test.yml", selected_frontend, ("frontend-other",)).count(
                 FRONTEND_OTHER_TESTS
@@ -1185,7 +1311,7 @@ class WorkflowRouteTests(unittest.TestCase):
             [],
         )
         packages = suites["intake-packages"]
-        self.assertIn("name: Packages and tooling\n", packages)
+        self.assertIn("name: Packages and tooling tests\n", packages)
         self.assertNotIn("@invimport/intake-server test", packages)
         self.assertEqual(
             commands_run(
@@ -1193,17 +1319,153 @@ class WorkflowRouteTests(unittest.TestCase):
             ),
             [],
         )
-        for job, count in (("integration", 4), ("functional", 5)):
+        for job, count in (("integration", 5), ("functional", 4)):
             self.assertEqual(jobs[job].count("{ label: '"), count)
         self.assertIn(
             'pnpm --filter @invimport/intake-server run "$TIER_SCRIPT"',
             jobs["integration"],
         )
-        deep = workflow_jobs("deep.yml")
-        for kind in ("unit", "policy"):
-            self.assertIn(
-                "@invimport/intake-server test:" + kind, deep["intake-" + kind]
+
+    def test_a_deep_run_runs_no_test_twice(self):
+        """Each test a flag deepens either runs once at the deep profile or leaves its usual job."""
+        flip = "TEST_PROFILE: ${{ inputs.deep && 'deep' || 'ci' }}\n"
+        suites = workflow_jobs("test.yml")
+        for name in ("frontend-other", "frontend-component", "intake-packages"):
+            self.assertEqual(suites[name].count(flip), 1, name)
+        intake = workflow_jobs("intake-tests.yml")
+        self.assertEqual(intake["unit"].count(flip), 1)
+        # The shards keep the ci profile, and leave the Deep jobs' files to them.
+        self.assertIn("      TEST_PROFILE: ci\n", intake["integration"])
+        self.assertIn(
+            "INTAKE_TEST_DEEP_ELSEWHERE: ${{ inputs.deep && '1' || '' }}\n",
+            intake["integration"],
+        )
+        listed = json.loads(
+            (ROOT / "intake-server/tests/deep-files.json").read_text(encoding="utf-8")
+        )
+        grouped = []
+        for kind in ("integration", "functional"):
+            groups = re.findall(
+                r"^          - \{ name: '[^']+', files: '([^']+)' \}$",
+                intake[kind + "-deep"],
+                re.M,
             )
+            files = [file for group in groups for file in group.split(" ")]
+            self.assertTrue(files)
+            # A group holds one kind, since the tiers' rollups each answer for their own.
+            for file in files:
+                self.assertTrue(file.endswith(f".{kind}.test.ts"), file)
+            grouped += files
+        self.assertEqual(sorted(grouped), sorted(listed))
+        self.assertEqual(len(set(listed)), len(listed))
+
+        comparison = "pnpm --filter @invimport/contracts test:deep"
+        for deep_contracts in (False, True):
+            inputs = {
+                "backend": False,
+                "frontend": False,
+                "workflow-sync": False,
+                "intake": True,
+                "e2e": False,
+                "draft": False,
+                "deep": False,
+                "deep-contracts": deep_contracts,
+            }
+            with self.subTest(deep_contracts=deep_contracts):
+                self.assertEqual(commands_run("test.yml", inputs).count(comparison), 1)
+                own = commands_run("test.yml", inputs, ("contracts-deep",))
+                self.assertEqual(comparison in own, deep_contracts)
+
+    def test_deep_jobs_run_only_when_flagged_and_ready(self):
+        for deep, draft, runs in (
+            (True, False, True),
+            (False, False, False),
+            (True, True, False),
+        ):
+            inputs = {"intake": True, "deep": deep, "draft": draft, "baseline": False}
+            with self.subTest(deep=deep, draft=draft):
+                for job in ("integration-deep", "functional-deep"):
+                    self.assertEqual(
+                        job_condition("intake-tests.yml", job, inputs), runs
+                    )
+
+    def test_the_unit_check_needs_both_shards(self):
+        """The required name belongs to the rollup, which fails for any result but success."""
+        rollup = workflow_jobs("intake-tests.yml")["unit-report"]
+        self.assertIn("    name: Unit\n    needs: unit\n", rollup)
+        first = rollup.split("\n      - ")[1]
+        self.assertTrue(first.startswith("name: Require both shards\n"))
+        self.assertIn("        if: ${{ always() }}\n", first)
+        script = textwrap.dedent(first.split("        run: |\n", 1)[1])
+        for result in ("success", "failure", "cancelled", "skipped"):
+            with self.subTest(result=result):
+                given = script.replace("${{ needs.unit.result }}", result)
+                status = subprocess.run(
+                    ["bash", "-e", "-c", given], capture_output=True, check=False
+                ).returncode
+                self.assertEqual(status == 0, result == "success")
+
+    def test_the_required_checks_cover_the_tests_that_moved(self):
+        """A required check that left a moved test out would pass while that test fails."""
+        intake = workflow_jobs("intake-tests.yml")
+        for kind in ("integration", "functional"):
+            rollup = intake[kind + "-report"]
+            self.assertIn(f"    needs: [{kind}, {kind}-deep]\n", rollup)
+            self.assertIn(
+                "      - name: Require the deep jobs\n"
+                "        if: ${{ always() && inputs.deep }}\n"
+                "        run: |\n"
+                f"          deep='${{{{ needs.{kind}-deep.result }}}}'\n",
+                rollup,
+            )
+            self.assertIn(
+                'if [ "$deep" != success ]; then\n            exit 1\n', rollup
+            )
+        rollup = workflow_jobs("test.yml")["packages"]
+        self.assertIn("    name: Packages and tooling\n", rollup)
+        self.assertIn("    needs: [intake-packages, contracts-deep]\n", rollup)
+        self.assertIn(
+            "    if: ${{ always() && inputs.intake && !inputs.draft }}\n", rollup
+        )
+        script = textwrap.dedent(rollup.split("        run: |\n", 1)[1])
+        for deep_contracts in (False, True):
+            for packages in ("success", "failure", "cancelled", "skipped"):
+                for comparison in ("success", "failure", "cancelled", "skipped"):
+                    values = {
+                        "needs.intake-packages.result": packages,
+                        "needs.contracts-deep.result": comparison,
+                        "inputs.deep-contracts && 'success' || 'skipped'": (
+                            "success" if deep_contracts else "skipped"
+                        ),
+                    }
+                    filled = script
+                    for name, value in values.items():
+                        filled = filled.replace("${{ " + name + " }}", value)
+                    self.assertNotIn("${{", filled)
+                    run = subprocess.run(
+                        ["bash", "-e", "-c", filled], capture_output=True, check=False
+                    )
+                    wanted = "success" if deep_contracts else "skipped"
+                    with self.subTest(packages=packages, comparison=comparison):
+                        self.assertEqual(
+                            run.returncode == 0,
+                            packages == "success" and comparison == wanted,
+                        )
+
+    def test_ci_runs_nightly_apart_from_a_push(self):
+        ci = (WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
+        self.assertIn("  schedule:\n    - cron: ", ci)
+        self.assertIn("  workflow_dispatch:\n", ci)
+        self.assertIn("  group: ci-${{ github.event_name }}-${{ github.ref }}\n", ci)
+        jobs = workflow_jobs("ci.yml")
+        # That commit's push already linted it and sent its coverage.
+        for name in ("lint", "coverage"):
+            self.assertIn(
+                "github.event_name == 'pull_request' || github.event_name == 'push'",
+                jobs[name],
+            )
+        # Ten times the work would read as slow tests.
+        self.assertIn("needs.changes.outputs.deep != 'true'", jobs["test-speed"])
 
     def test_comment_only_intake_runs_typecheck_lint_audits_and_formatting(self):
         path = "intake-server/src/agents/child/child.ts"
@@ -1628,6 +1890,8 @@ class GitComparisonTests(unittest.TestCase):
                 "frontend_static=false",
                 "intake_static=false",
                 "e2e=true",
+                "deep=false",
+                "deep_contracts=false",
             ],
         )
 

@@ -42,9 +42,9 @@ class ShardRollupTests(unittest.TestCase):
             ("functional", "Functional"),
         ):
             with self.subTest(shard_job=shard_job):
-                self.assertIn(f"needs: {shard_job}\n", workflow)
+                self.assertIn(f"needs: [{shard_job}, {shard_job}-deep]\n", workflow)
                 self.assertIn(f"name: {rollup_name}\n", workflow)
-        self.assertEqual(workflow.count("fail-fast: false"), 2)
+        self.assertEqual(workflow.count("fail-fast: false"), 5)
         self.assertIn("python3 .github/scripts/shard_report.py", workflow)
         self.assertIn("actions/upload-artifact@v6", workflow)
         self.assertEqual(workflow.count("actions/download-artifact@v7"), 2)
@@ -110,6 +110,8 @@ class ShardRollupTests(unittest.TestCase):
                     f"          EXPECTED_SHARDS: {rows}\n"
                     f"          TIER_KINDS: {kinds}\n"
                     "          BASELINE: ${{ inputs.baseline }}\n"
+                    "          FILES_RUN_ELSEWHERE: "
+                    "${{ inputs.deep && 'intake-server/tests/deep-files.json' || '' }}\n"
                     "        run: python3 .github/scripts/shard_report.py",
                 )
                 # Nothing before the verdict can stop it from running.
@@ -124,7 +126,7 @@ class ShardRollupTests(unittest.TestCase):
 
     def test_unit_and_policy_get_a_read_only_token(self) -> None:
         workflow = INTAKE_TESTS_WORKFLOW.read_text(encoding="utf-8")
-        for name in ("Unit", "Policy"):
+        for name in ("Unit (${{ matrix.shard }}/2)", "Policy"):
             with self.subTest(name=name):
                 self.assertIn(
                     f"    name: {name}\n"
@@ -227,7 +229,8 @@ class ShardRollupTests(unittest.TestCase):
         caller = TEST_WORKFLOW.read_text(encoding="utf-8")
         self.assertNotIn("intake-tests", caller)
         self.assertNotIn("@invimport/intake-server test", caller)
-        self.assertNotIn("fail-fast:", caller)
+        # Only the component shards are a matrix there.
+        self.assertEqual(caller.count("fail-fast: false"), 1)
         nested = INTAKE_TESTS_WORKFLOW.read_text(encoding="utf-8")
         for job in ("unit", "policy", "integration", "functional"):
             self.assertIn(f"\n  {job}:\n", nested)
@@ -239,6 +242,12 @@ class ShardRollupTests(unittest.TestCase):
             ),
             2,
         )
+        self.assertEqual(
+            nested.count(
+                "if: ${{ always() && inputs.intake && !inputs.draft && !inputs.baseline }}\n"
+            ),
+            1,
+        )
 
     def test_every_check_is_named_for_its_kind(self) -> None:
         names = re.findall(
@@ -249,11 +258,14 @@ class ShardRollupTests(unittest.TestCase):
         self.assertEqual(
             names,
             [
+                # A skipped matrix job shows its name unexpanded, so the kind is literal.
+                "Unit (${{ matrix.shard }}/2)",
                 "Unit",
                 "Policy",
-                # A skipped matrix job shows its name unexpanded, so the kind is literal.
                 "Integration (${{ matrix.tier.label }})",
                 "Functional (${{ matrix.tier.label }})",
+                "Integration deep (${{ matrix.group.name }})",
+                "Functional deep (${{ matrix.group.name }})",
                 "Integration",
                 "Functional",
             ],
@@ -263,11 +275,10 @@ class ShardRollupTests(unittest.TestCase):
             r", level: '\w+', part: '[\w-]+' \}",
             INTAKE_TESTS_WORKFLOW.read_text(encoding="utf-8"),
         )
-        quarters = [f"{n}/4" for n in range(1, 5)]
         self.assertEqual(
             labels,
-            [(shard, shard, "pg") for shard in quarters]
-            + [(shard, shard, "functional") for shard in quarters]
+            [(f"{n}/5", f"{n}/5", "pg") for n in range(1, 6)]
+            + [(f"{n}/3", f"{n}/3", "functional") for n in range(1, 4)]
             + [("serial", "", "functional")],
         )
         ci = CI_WORKFLOW.read_text(encoding="utf-8")

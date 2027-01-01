@@ -1,3 +1,4 @@
+import type { EffectsPlan } from '#/execution/effects/effects-plan.ts'
 import type { PoolClient } from 'pg'
 import {
   insertPreparationMedia,
@@ -5,7 +6,6 @@ import {
 } from '#/review/preparation/preparations.repository.ts'
 import { canonical, DecodeError } from '@invimport/contracts/json'
 import { decodeMediaInputs, type MediaInputs } from '#/media/inputs.service.ts'
-import type { ExecutablePlan } from '#/execution/media-plan.ts'
 import { mediaManifestDigest, retainedEvidence } from './media-plan.ts'
 import type { ManualMaterial } from '#/review/model.ts'
 import { stageEvidenceIds, stockImageKey } from '#/review/stage-plan.service.ts'
@@ -27,12 +27,9 @@ export async function requirePreparationMedia(
   client: PoolClient,
   batchId: string,
   preparationId: string,
-  plan: ExecutablePlan,
+  plan: EffectsPlan,
   reviewedSubjectIds: readonly string[],
 ) {
-  if (plan.version === 'bench-stock-plan/1') {
-    return
-  }
   const result = await selectPreparationMedia(client, batchId, preparationId)
   const inputsBySubject = new Map<string, MediaInputs>()
   for (const retained of result) {
@@ -51,19 +48,12 @@ export async function requirePreparationMedia(
   const sameManifest = mediaManifestDigest(inputsBySubject) === plan.mediaInputsDigest
   // A new supplier logo and its original are the only evidence beyond the retained manifests.
   const logoIds = new Set(
-    ('companies' in plan ? (plan.companies ?? []) : []).flatMap((company) =>
+    plan.companies.flatMap((company) =>
       company.spec.logo ? [company.spec.logo.versionId, company.spec.logo.originalVersionId] : [],
     ),
   )
-  // A `/3` plan's Part images, datasheets and confirmed stock images also add their versions.
-  const stageIds =
-    'partImages' in plan && plan.partImages
-      ? stageEvidenceIds({
-          partImages: plan.partImages,
-          gapsFills: plan.gapsFills ?? [],
-          attachments: plan.attachments,
-        })
-      : new Set<string>()
+  // The plan's Part images, datasheets and confirmed stock images also add their versions.
+  const stageIds = stageEvidenceIds(plan)
   const expected = new Map(
     [
       ...retainedEvidence(inputsBySubject),
@@ -81,8 +71,6 @@ export async function requirePreparationMedia(
   }
   for (const attachment of plan.attachments) {
     if (
-      'partImages' in plan &&
-      plan.partImages &&
       attachment.artifactKey === stockImageKey(attachment.stockOperationKey, attachment.versionId)
     ) {
       continue

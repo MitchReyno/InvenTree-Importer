@@ -70,9 +70,9 @@ describe('transport-fourth', () => {
     assert.deepEqual(calls, [])
   })
 
-  test('a barcode link or stock attachment before the fourth effects version is refused', async () => {
+  test('a barcode link or stock attachment without an effects capability is refused', async () => {
     const { calls, send } = recordingSend()
-    const transport = inventoryTransport(owned('owned-fake-effects/3'), send)
+    const transport = inventoryTransport(owned(undefined), send)
     await expect(transport.scanOwnKey(binding, { barcode: KEY })).rejects.toThrow(
       /effects_capability_refused/,
     )

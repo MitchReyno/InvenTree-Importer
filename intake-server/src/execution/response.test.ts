@@ -5,9 +5,7 @@ import {
   refusedFields,
   responseObject,
   responsePk,
-  stockMatches,
 } from '#/execution/response.ts'
-import type { StockOperation } from '#/execution/plan.ts'
 import { manualClock, useClock, useSystemClock } from '#test/support/clocks.ts'
 import { caseNamed } from '#test/support/inventree-recordings.ts'
 
@@ -141,23 +139,6 @@ describe('response', () => {
     assert.strictEqual(responsePk('5'), '5')
     for (const value of [0, -1, 5.5, 2 ** 53, '05', '', null]) {
       assert.throws(() => responsePk(value), undefined, undefined, String(value))
-    }
-  })
-
-  test('stock matches only with its own Part, place, quantity and barcode', () => {
-    const operation = { part: '9', location: '3', quantity: '10', barcode: 'key' } as StockOperation
-    const row = { part: 9, location: 3, quantity: '10', barcode: 'key' }
-
-    assert.isTrue(stockMatches(row, operation))
-    assert.isTrue(stockMatches({ ...row, location: null }, { ...operation, location: null }))
-    for (const change of [
-      { part: 8 },
-      { location: 4 },
-      { location: null },
-      { quantity: '11' },
-      { barcode: 'other' },
-    ]) {
-      assert.isFalse(stockMatches({ ...row, ...change }, operation), JSON.stringify(change))
     }
   })
 })

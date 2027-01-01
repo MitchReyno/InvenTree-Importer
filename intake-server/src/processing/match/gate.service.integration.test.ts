@@ -196,10 +196,9 @@ describe('match gate', () => {
       const query = vi.spyOn(client, 'query')
       try {
         await processingSnapshot(client, config, snapshot, { startFresh: true })
-        return query.mock.calls.filter(([sql]) => {
-          const text = String(sql)
-          return text.includes('WITH ranked AS') && text.includes('FROM public.processing_proposal')
-        }).length
+        return query.mock.calls.filter(([sql]) =>
+          String(sql).includes('member.job_id = public.processing_proposal_job(p.id)'),
+        ).length
       } finally {
         query.mockRestore()
       }

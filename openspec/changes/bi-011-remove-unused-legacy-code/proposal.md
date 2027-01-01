@@ -106,7 +106,7 @@ Deltas written now, for requirements no other active change holds:
 - `batch-navigation`: "Second tab row" (PR-E).
 - `development-launcher`: "Launcher brings up the VM, tunnels and relays" (PR-F).
 - `capture-records`: "Capture selection modes and history" (PR-J).
-- `capture-media`: "Media full-resolution crop source" (PR-M).
+- `capture-media`: "Media full-resolution crop source" (PR-M), "Media attachment selection" (PR-L).
 - `processing-lot-forming`: "One Examine lead session per batch" (PR-B).
 - `review-records`: "Steering routed to the proposing step" (PR-B), "Locations view" (PR-E).
 - `review-workspace`: "Review map" (PR-B).
@@ -116,16 +116,18 @@ Deltas written now, for requirements no other active change holds:
 - `processing-stage-pipeline`: REMOVED "Structured catalogue proposals"; MODIFIED "Successors start on a stable identity", "Superseded values invalidate relying proposals immediately" and "Evidence removal and restore notices" (PR-G).
 - `processing-coordination`: "Processing durable command dispatch" (PR-B), "Processing start command" (PR-G).
 - `processing-match`: "Approval checks the latest search", "Validation searches are preparation reads" (PR-G).
-- `approval-preparation`: "Confirmed images and gap fills become effects" (PR-G).
+- `approval-preparation`: "Confirmed images and gap fills become effects" (PR-G), "Parameter fills create or update" and "Changes an earlier round already made" (PR-L).
+- `apply-execution`: "Apply single physical writer" (PR-K), "Apply supported capability scope", "A record proven deleted takes no more writes", "An effect on a deleted record settles" and "Apply values InvenTree rewrites" (PR-L).
+- `changes-commit`: "Added" and "Added stock checks follow the run's plan" (PR-L).
 - `inventory-target-protection`: "Target writes only to owned or designated targets" and "Target protected loopback grouping" (PR-K).
 
-Requirements another active change's delta holds are listed in the design with their order. PR-K and PR-O write three more deltas at their start (design, "Spec dispositions"). PR-Z resolves every deferred row before archiving; only BI-043's accepted lag may stay open.
+Requirements another active change's delta holds are listed in the design with their order. PR-O writes two more deltas at its start (design, "Spec dispositions"). PR-Z resolves every deferred row before archiving.
 
 ## Impact and dependencies
 
 - **Applications:** `intake-server`, `contracts` (regenerated), `frontend`, `media-decoder`, `tooling/dev` and `tooling/deployment`. No backend (Python) change.
 
-- **State:** new migrations drop nine tables (five in PR-B, four in PR-K), four columns (the lane's `attempt_id` in PR-B and three agent settings rollback columns in PR-D) and one trigger function, narrow three CHECK constraints (stage and profile in PR-B and again in PR-G, capability in PR-L), replace `0065`'s four partial unique indexes with two (PR-L), delete retired `processing_profile` and `executor_deployment` rows and strip one `agent_settings` key; the design's state table lists each.
+- **State:** new migrations drop twenty tables (five in PR-B, four in PR-K, eleven in PR-L), four columns (the lane's `attempt_id` in PR-B and three agent settings rollback columns in PR-D) and two trigger functions (PR-B, PR-L), narrow three CHECK constraints (stage and profile in PR-B and again in PR-G, capability in PR-L), replace `0065`'s four partial unique indexes with two (PR-L), delete retired `processing_profile` and `executor_deployment` rows and strip one `agent_settings` key; the design's state table lists each.
 
 - **Contracts:** a PR moves `CLIENT_LEVEL` when its regenerated contracts change BI-034's effective write-contract projection, `ErrorDto` included, or what a write means (design D9; BI-028 holds the requirement). By trial, PR-M moves it and PR-H does not; each other PR finds out in its derivation.
 

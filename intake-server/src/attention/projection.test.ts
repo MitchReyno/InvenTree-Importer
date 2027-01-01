@@ -285,7 +285,7 @@ describe('projection', () => {
           preparation_id: id(6),
           state: 'settled_incomplete',
           effect_certainty: 'mixed',
-          operations: [{ recovery_allowed: false }],
+          operations: [{}],
           ...run,
         },
       ],
@@ -313,7 +313,6 @@ describe('projection', () => {
       // Any confirmed record can be checked again, which recovers nothing.
       check(null),
       check('matches'),
-      { attachments: [{ certainty: 'confirmed', recovery_action: 'verify_attachment' }] },
     ]) {
       assert.deepEqual(read(run), { title: 'Some changes weren’t made', failed: 1 })
     }
@@ -324,8 +323,6 @@ describe('projection', () => {
       effect({ recovery_action: 'resend_tags' }),
       check('missing_or_changed'),
       check('unavailable'),
-      { operations: [{ recovery_allowed: true }] },
-      { attachments: [{ certainty: 'none', recovery_action: 'repair_attachment' }] },
       { ...effect({ rejected: true }), state: 'recovery_required' },
     ]) {
       assert.deepEqual(read(run), { title: 'A run needs recovery', failed: 1 })
@@ -342,7 +339,7 @@ describe('projection', () => {
         run_id: id(6),
         state: 'settled_incomplete',
         effect_certainty: 'mixed',
-        operations: [{ certainty: 'none', recovery_allowed: false }],
+        operations: [{ certainty: 'none' }],
         dispatch_state: 'finished',
         supported_effects: effects,
       }

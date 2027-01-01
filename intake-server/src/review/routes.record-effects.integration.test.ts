@@ -99,28 +99,8 @@ describe('record-effects', () => {
     return accepted.value.run_id as string
   }
 
-  test('without the /2 capability a draft is a truthful unavailable intent', async () => {
-    const fixture = await manualFixture({ effects: true })
-    try {
-      const { capture } = await draftedBatch(fixture)
-      const scope = {
-        expected_batch_revision: capture.batch.revision,
-        selected_lot_ids: [capture.a.id],
-      }
-      const reviewed = await fixture.http(`/batches/${capture.batch.id}/reviews`, scope)
-      assert.strictEqual(reviewed.status, 409)
-      assert.strictEqual(reviewed.value.code, 'record_creation_unavailable')
-      assert.strictEqual(
-        (await fixture.fake.records()).filter((value) => value.method === 'POST').length,
-        0,
-      )
-    } finally {
-      await fixture.dispose()
-    }
-  })
-
   test('editing the supplier draft after review requires a fresh review', async () => {
-    const fixture = await manualFixture({ records: true })
+    const fixture = await manualFixture()
     try {
       const { capture } = await draftedBatch(fixture)
       const scope = () => ({
@@ -168,7 +148,7 @@ describe('record-effects', () => {
   })
 
   test('cancellation, a changed draft and an unreadable parent all stop before any create', async () => {
-    const fixture = await manualFixture({ records: true })
+    const fixture = await manualFixture()
     try {
       const { capture, renameLocation } = await draftedBatch(fixture)
       const runId = await approved(fixture, capture.batch, capture.a.id)
@@ -182,7 +162,7 @@ describe('record-effects', () => {
         0,
       )
 
-      const other = await manualFixture({ records: true })
+      const other = await manualFixture()
       try {
         const drafted = await draftedBatch(other)
         const prepared = await prepare(other, drafted.capture.batch, drafted.capture.a.id)

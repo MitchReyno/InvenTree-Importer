@@ -52,18 +52,13 @@ describe('deleted-part-effects-sequence', () => {
     'parameter_wrong_part',
     'parameter_malformed',
   ]
-  const REAL_SERVER_FAULTS = [...WRITE_FAULTS, 'attachment_drop', 'attachment_wrong_bytes']
-  const FAULTS: Record<PartEffectsVersion, readonly string[]> = {
-    3: [...WRITE_FAULTS, 'part_attachment_drop', 'part_attachment_wrong_content'],
-    4: REAL_SERVER_FAULTS,
-    5: REAL_SERVER_FAULTS,
-  }
+  const FAULTS = [...WRITE_FAULTS, 'attachment_drop', 'attachment_wrong_bytes']
   /** The fault that leaves a new attachment or parameter unknown with its PK kept. */
-  function misread(version: PartEffectsVersion, kind: string | undefined) {
+  function misread(kind: string | undefined) {
     if (kind === 'parameter_fill') {
       return 'parameter_malformed'
     }
-    return version === 3 ? 'part_attachment_wrong_content' : 'attachment_wrong_bytes'
+    return 'attachment_wrong_bytes'
   }
   const REFUSALS: Record<string, string> = {
     parameter_fill: 'reject_parameter',
@@ -123,10 +118,10 @@ describe('deleted-part-effects-sequence', () => {
   }
 
   /** Every write re-reads the Part first, so a refused read is drawn less often than a lost write. */
-  function fault(random: Random, world: World): Event {
+  function fault(random: Random): Event {
     const value = random.chance(0.25)
       ? random.pick(['read_unavailable', ...UNPROVING_PART_READS, ...UNPROVING_OWN_READS])
-      : random.pick(FAULTS[world.version])
+      : random.pick(FAULTS)
     return { kind: 'fault', value }
   }
 
@@ -139,7 +134,7 @@ describe('deleted-part-effects-sequence', () => {
       return null
     }
     if (random.chance(0.7)) {
-      return world.misreading ? null : fault(random, world)
+      return world.misreading ? null : fault(random)
     }
     // Nothing is sent once the Part is gone, so deleting it early would end most sequences.
     if (random.chance(0.15)) {
@@ -152,7 +147,7 @@ describe('deleted-part-effects-sequence', () => {
   }
 
   /** Deletions and edits come mostly while an effect is unknown, when they decide its outcome. */
-  function idleEvent(random: Random, world: World, states: SupportedState[]): Event | null {
+  function idleEvent(random: Random, states: SupportedState[]): Event | null {
     if (random.chance(0.4)) {
       return null
     }
@@ -162,7 +157,7 @@ describe('deleted-part-effects-sequence', () => {
         kind: random.pick(['delete_part', 'delete_own', 'delete_own', 'change_own'] as const),
       }
     }
-    return fault(random, world)
+    return fault(random)
   }
 
   /** The attachment or parameter an effect is known to have made or filled. */
@@ -191,7 +186,7 @@ describe('deleted-part-effects-sequence', () => {
     } else if (step.kind === 'orphan' || step.kind === 'misread') {
       world.misreading = true
       const sending = (await f.states(runId)).find((state) => state.createIntentId === intentId)
-      await f.fixture.fake.fault(misread(world.version, sending?.kind))
+      await f.fixture.fake.fault(misread(sending?.kind))
       if (step.kind === 'orphan') {
         await f.fixture.fake.deletePart(PART)
         world.deleted = true
@@ -444,7 +439,7 @@ describe('deleted-part-effects-sequence', () => {
       // Which effects run before which varies, since the first unknown one stops the rest.
       const kinds = PART_EFFECT_KINDS.filter(() => random.chance(0.6))
       const effects = await Promise.all(
-        (kinds.length ? kinds : PART_EFFECT_KINDS).map((kind) => partEffect(f, version, kind)),
+        (kinds.length ? kinds : PART_EFFECT_KINDS).map((kind) => partEffect(f, kind)),
       )
       const { runId } = await f.reserve({
         evidence: effects.flatMap((effect) => effect.plan.evidence ?? []),
@@ -480,7 +475,7 @@ describe('deleted-part-effects-sequence', () => {
       let interrupted = false
       for (let round = 0; round < ATTEMPTS; round += 1) {
         const states = await f.states(runId)
-        const idle = idleEvent(random, world, states)
+        const idle = idleEvent(random, states)
         const choices = offered(states, (await f.snapshot(runId)).state === 'recovery_required')
         const open = choices.filter((choice) => !world.final.has(choice.key))
         let recoveryIds: string[] = []
@@ -530,7 +525,7 @@ describe('deleted-part-effects-sequence', () => {
     }
   }
 
-  for (const version of [3, 4, 5] as const) {
+  for (const version of [4, 5] as const) {
     test(
       `seeded /${version} sequences send each Part write once and settle it once what it wrote is deleted`,
       { timeout: 900000 },
