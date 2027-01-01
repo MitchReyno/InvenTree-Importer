@@ -255,19 +255,25 @@ function stepName(step: WorkItem['steps'][number]) {
 
 /**
  * An import run's own steps, in the shared state words. While the runner works on an unfinished
- * run, its inventory step is working too: what isn't known yet may still be answered.
+ * run, its inventory step is working too: what isn't known yet may still be answered. No step waits
+ * for the operator when the run doesn't: what is left then is the runner's.
  */
 export function segmentSteps(item: WorkItem): ProgressStep[] {
   const dispatched = item.steps.some(
     (step) => stepName(step) === 'dispatch' && step.state === 'running',
   )
   const working = dispatched && item.state !== 'settled_complete'
+  const isForOperator = ['waiting_for_you', 'failed'].includes(jobState(item))
 
-  const own = (name: string, state: RetainedState) => {
+  const own = (name: string, retained: RetainedState) => {
     if (name === 'dispatch' && neverQueued(item)) {
       return 'waiting_for_you'
     }
-    return name === 'inventory' && working ? 'working' : workState(state)
+    if (name === 'inventory' && working) {
+      return 'working'
+    }
+    const state = workState(retained)
+    return state === 'waiting_for_you' && !isForOperator ? 'queued' : state
   }
 
   return item.steps.map((step) => ({

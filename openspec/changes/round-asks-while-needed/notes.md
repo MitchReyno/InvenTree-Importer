@@ -134,3 +134,7 @@ The other matches run, settle, recover or approve rounds, or are the enum's own 
 - **2027-01-01, review round 17 (`c51dc3853`, #1780, Codex `gpt-6.3-astra`), none blocking and two not, both introduced and fixed:** a comment in `imports.service.ts` still said a round's certainty covers its files, and round 14's test had an unknown result without the issue the server gives every lot then. The test now uses a round that finished short.
 
 - **2027-01-01, review round 18 (`88ae6e207`, Codex `gpt-6.3-astra`), none blocking and one not, introduced and fixed:** the round that finished short had no step to say why. Four rounds in a row found these two tests' data short of something, so both now build their refused round with `fourthRound`, which gives only what the server can.
+
+- **2027-01-01, review round 19 (`e66cead8d`, Codex `gpt-6.3-astra`), one blocking and one not, both introduced:**
+  - The header's Inventory step said "Waiting for you" while a queued recovery was all a round had left, though nobody was needed. Round 7's fix made the step read as unfinished, and unfinished reads as waiting. Round 10 settled that an import that needs somebody never reads otherwise; this is the other half. No step waits for the operator unless the import itself does or has failed (`segmentSteps`).
+  - Not blocking, fixed: the two Added tests skipped round numbers and used a Part result without two required fields.

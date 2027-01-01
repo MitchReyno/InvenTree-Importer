@@ -103,6 +103,8 @@ const confirmed = run(1, {
   part_outputs: [
     {
       operation_key: id(800),
+      part_subject_id: partSubject,
+      spec_sha256: 'a'.repeat(64),
       label: 'Carbon film resistor',
       usable: true,
       certainty: 'confirmed',
@@ -1219,7 +1221,7 @@ describe('Added', () => {
   }
 
   it('a refused lot left out since is still counted as refused, though its round needs nobody', () => {
-    const settled = refusedRound(4, { may_prepare_again: true, needs_nobody: true })
+    const settled = refusedRound(2, { may_prepare_again: true, needs_nobody: true })
     const excluded = { reason: 'Damaged', at: '2026-12-27T00:00:00Z' }
     const lots = batch.lots.map((lot) => (lot.id === lotD ? { ...lot, excluded } : lot))
     const read = workspace([confirmed, settled])
@@ -1246,7 +1248,7 @@ describe('Added', () => {
     expect(strip).toHaveTextContent('1 refused by InvenTree')
     expect(strip).toHaveTextContent('2 not made')
     expect(screen.getByRole('button', { name: 'Needs attention, 0' })).toBeVisible()
-    const round = screen.getByRole('region', { name: 'Round 4' })
+    const round = screen.getByRole('region', { name: 'Round 2' })
     expect(within(round).getByRole('heading', { name: /weren’t made/ })).toBeVisible()
   })
 

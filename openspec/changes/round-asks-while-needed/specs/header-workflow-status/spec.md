@@ -28,6 +28,12 @@ The masthead chip SHALL be about one subject: one batch's Processing, or one imp
 - **WHEN** the masthead chip renders on any page about other work
 - **THEN** the run is in its "+N" count and the workflow details list it as waiting for the operator, also while another check of the run is queued or under way.
 
+#### Scenario: A queued recovery that is all an import has left
+
+- **GIVEN** an import run that added its stock but not a note, with the note's recovery queued and nothing else to do
+- **WHEN** the masthead chip renders
+- **THEN** it reads as queued, and none of the run's steps waits for the operator.
+
 #### Scenario: An import beside queued Processing
 
 - **GIVEN** an open batch with Research queued and an import run working

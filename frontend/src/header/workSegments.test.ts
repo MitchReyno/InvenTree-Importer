@@ -757,4 +757,32 @@ describe('an import that needs the operator', () => {
     const canFail = state === 'recovery_required' || state === 'settled_incomplete'
     expect(shown).toBe(canFail && need !== 'not_made' ? 'failed' : 'waiting_for_you')
   })
+
+  it.each(states)('%s and needing nobody has a step wait only when it waits or failed', (state) => {
+    for (const dispatch of ['queued', 'running', 'finished', 'interrupted'] as const) {
+      for (const inventory of ['none', 'confirmed', 'mixed', 'unknown'] as const) {
+        const item = importRun({ ...run, state }, { dispatch, inventory })
+        const isForOperator = ['waiting_for_you', 'failed'].includes(jobState(item))
+        const isWaiting = segmentSteps(item).some((step) => step.state === 'waiting_for_you')
+        expect(isWaiting && !isForOperator, `${dispatch}, ${inventory}`).toBe(false)
+      }
+    }
+  })
+
+  const inventory = (run: Parameters<typeof importRun>[0], dispatch: 'queued' | 'finished') =>
+    segmentSteps(importRun(run, { dispatch, inventory: 'mixed' })).at(-1)!.state
+
+  it('has its inventory wait for the runner once only a queued recovery is left', () => {
+    expect(inventory({ ...run, state: 'queued' }, 'queued')).toBe('queued')
+    expect(inventory({ ...run, state: 'stopping' }, 'queued')).toBe('queued')
+  })
+
+  it('has its inventory wait for the operator while another change still needs them', () => {
+    expect(inventory({ ...run, state: 'queued', round_need: 'not_made' }, 'queued')).toBe(
+      'waiting_for_you',
+    )
+    expect(
+      inventory({ ...run, state: 'settled_incomplete', round_need: 'not_made' }, 'finished'),
+    ).toBe('waiting_for_you')
+  })
 })
