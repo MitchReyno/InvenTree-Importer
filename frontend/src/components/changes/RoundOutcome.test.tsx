@@ -783,12 +783,17 @@ test.each<[string, Partial<SupportedEffectResultDto>, string]>([
   ],
   [
     'of an item deleted before it',
-    { target_deleted: true, stock_item: undefined },
+    { target_deleted: true, stock_item: undefined, goes_on: undefined },
     'Not sent, and never will be: its stock item was deleted in InvenTree.',
   ],
   [
     'whose stock was refused',
-    { not_sent_because: 'not_made', may_prepare_again: true, stock_item: undefined },
+    {
+      not_sent_because: 'not_made',
+      may_prepare_again: true,
+      stock_item: undefined,
+      goes_on: undefined,
+    },
     'Not sent by this round: a record it needs was never made. Preparing again sends this too, once what it needs can be made.',
   ],
 ])('a stock note %s says what can be done, and nothing else', (_state, extra, says) => {
@@ -798,6 +803,7 @@ test.each<[string, Partial<SupportedEffectResultDto>, string]>([
     part_subject_id: LOT,
     inputs: { title: 'Import notes' },
     stock_item: '7101',
+    goes_on: { model: 'stockitem', pk: '7101' },
     ...extra,
   })
   show(round({ state: 'settled_incomplete', supported_effects: [note] }))

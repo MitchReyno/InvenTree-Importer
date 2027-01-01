@@ -10320,6 +10320,13 @@ export interface components {
             };
             check: null | components["schemas"]["EffectRecordCheck"];
         };
+        StepRecord: {
+            model: "part" | "stockitem" | "manufacturerpart" | "purchaseorder";
+            /** Format: int64 */
+            pk: string;
+            /** @constant */
+            deleted?: true;
+        };
         SupportedEffectResult: {
             operation_key: string;
             part_subject_id: string;
@@ -10361,6 +10368,7 @@ export interface components {
             may_prepare_again?: true;
             /** @constant */
             needs_nobody?: true;
+            goes_on?: components["schemas"]["StepRecord"];
             prepared_again?: {
                 /** Format: int64 */
                 round_number: string;
@@ -19712,6 +19720,7 @@ export type PartOutput = components['schemas']['PartOutput']
 export type MatchingStock = components['schemas']['MatchingStock']
 export type EffectRecordCheck = components['schemas']['EffectRecordCheck']
 export type EffectAnswers = components['schemas']['EffectAnswers']
+export type StepRecord = components['schemas']['StepRecord']
 export type SupportedEffectResult = components['schemas']['SupportedEffectResult']
 export type ManualScope = components['schemas']['ManualScope']
 export type ManualPrepareScope = components['schemas']['ManualPrepareScope']
