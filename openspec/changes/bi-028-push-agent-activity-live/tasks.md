@@ -292,17 +292,17 @@ Verify each action, check it, and stage the `tasks.md` update in the same commit
 
 - Risks and decisions: this PR carries the inbox migration, so its rollback is restoring a pre-PR-B4 archive into a pre-PR-B4 build (design, Migration).
 
-- PR-B4a ships the sends part of 6.1–6.4; the boxes stay open until PR-B4b.
+- PR-B4a ships the sends part of 6.1–6.4; PR-B4b ships the composers and ticks them.
 
 - PR-B4b also keeps an earlier session's unconfirmed message in reach on a job page that has followed a newer session, with a receipt-only Retry (#1359).
 
-- [ ] 6.1 RED: inbox transaction and per-caller tests from the scope above and the shared test list.
+- [x] 6.1 RED: inbox transaction and per-caller tests from the scope above and the shared test list.
 
-- [ ] 6.2 GREEN: migration, request DTO and route, the inbox checks, receipt-only mode and every caller.
+- [x] 6.2 GREEN: migration, request DTO and route, the inbox checks, receipt-only mode and every caller.
 
-- [ ] 6.3 Run the scenarios in the shared test list below whose behaviour this task ships.
+- [x] 6.3 Run the scenarios in the shared test list below whose behaviour this task ships.
 
-- [ ] 6.4 Update `intake-server/ARCHITECTURE.md` and `frontend/ARCHITECTURE.md` (inbox attempt binding); run the owning checks.
+- [x] 6.4 Update `intake-server/ARCHITECTURE.md` and `frontend/ARCHITECTURE.md` (inbox attempt binding); run the owning checks.
 
 ## 7. Command and renderer qualification
 

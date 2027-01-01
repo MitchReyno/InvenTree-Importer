@@ -17,6 +17,7 @@ import type { CaptureBinding } from '#/capture/model.ts'
 import { applyAcknowledgedModes } from '#/processing/match/modes.service.ts'
 import { lockBatchShared } from '#/capture/reads.service.ts'
 import {
+  currentMemberships,
   jobMembership,
   jobForUpdate,
   lineageBatchId,
@@ -472,9 +473,27 @@ export async function inboxRefusal(
  * leaves it the job's current one, and its session says `running` until the turn settles.
  */
 async function readsLot(client: PoolClient, jobId: string, attemptId: string) {
-  const rows = await jobMembership(client, attemptId, jobId)
-  const row = rows[0]
-  if (!row || ENDED_ATTEMPTS.has(row.attemptState) || row.sessionState === 'cancelling') {
+  const [row] = await jobMembership(client, attemptId, jobId)
+
+  return row !== undefined && takesMessages(row)
+}
+
+/** The jobs whose current attempt takes a message now, by the check an insert makes (`inboxRefusal`). */
+export async function jobsTakingMessages(
+  client: PoolClient,
+  jobIds: readonly string[],
+  archived: boolean,
+): Promise<ReadonlySet<string>> {
+  if (archived || !jobIds.length) {
+    return new Set()
+  }
+  const rows = await currentMemberships(client, jobIds)
+
+  return new Set(rows.filter(takesMessages).map((row) => row.jobId))
+}
+
+function takesMessages(row: Awaited<ReturnType<typeof jobMembership>>[number]) {
+  if (ENDED_ATTEMPTS.has(row.attemptState) || row.sessionState === 'cancelling') {
     return false
   }
 

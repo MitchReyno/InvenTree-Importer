@@ -2,6 +2,7 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
 import type { SessionFailureSummaryDto } from '@invimport/contracts'
+import { composerGate } from '#/test/composer'
 import { render } from '#/test/render'
 import { S, sessionRow } from '#/test/agent-sessions'
 import { H, attemptHeader, history, sentAttempt } from '#/test/session-history'
@@ -188,7 +189,7 @@ test("a failed session's drawer offers Raw output for its current attempt", asyn
       batchId="batch"
       job={{ id: H.job, stage: 'research', attempt_id: H.attempt } as never}
       client={client}
-      startFresh={vi.fn()}
+      composer={composerGate()}
     />,
   )
 
