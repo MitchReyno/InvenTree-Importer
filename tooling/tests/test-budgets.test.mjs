@@ -1430,6 +1430,27 @@ test('a covered package with no report is named, given or not written', (t) => {
   assert.equal(notWritten.missing.length, 1)
 })
 
+test('a project another job runs is not expected here, and no other file is excused', (t) => {
+  const paths = writeInputs(t, {
+    'collection.json': [
+      ...COLLECTION,
+      { package: 'test-kit', file: 'src/a.deep.test.ts', runner: 'vitest', project: 'deep' },
+    ],
+    ...ALL_REPORTS,
+  })
+  const reports = [
+    ...['--vitest', `test-kit=${paths['test-kit.json']}`],
+    ...['--collection', paths['collection.json'], '--package', 'test-kit'],
+  ]
+  const noJunit = 'test-kit: no node:test JUnit report, for 1 collected file'
+  assert.deepEqual(timingsOf(reports).unreported, [
+    'test-kit/src/a.deep.test.ts: no row in test-kit’s Vitest report',
+    noJunit,
+  ])
+  assert.deepEqual(timingsOf([...reports, '--elsewhere', 'test-kit=deep']).unreported, [noJunit])
+  assert.throws(() => timingsOf([...reports, '--elsewhere', 'test-kit']), /--elsewhere needs/)
+})
+
 test('a kept node:test file with no row fails by name, though the package’s Vitest report is there', (t) => {
   const noJunit = reconcile(t, ALL_REPORTS, [
     ['--vitest', 'test-kit', 'test-kit.json'],
