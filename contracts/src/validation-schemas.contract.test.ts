@@ -278,56 +278,29 @@ test('arrays holding more than their indices and cyclic data leave a contract ou
   assert.deepEqual(Object.keys(rewritten.schemas).sort(), ['Dense', 'Plain'])
 })
 
-test('an inherited toJSON hook is honoured, as JSON.stringify honours it', () => {
-  // Under the hook every array serialises as 'same', so the two fragments read as one.
-  const repeated = (example: unknown) => {
-    const fragment = { type: 'object', description: 'h'.repeat(240), examples: [example] }
-    return { type: 'object', properties: { a: fragment, b: fragment } }
+test('an inherited toJSON hook leaves every contract out, and never runs', () => {
+  const fragment = { type: 'object', description: 'h'.repeat(240) }
+  const input = { One: { type: 'object', properties: { a: fragment, b: fragment } } }
+  let ran = false
+  const hook = {
+    configurable: true,
+    value() {
+      ran = true
+      return this as unknown
+    },
   }
-  const input = { One: repeated([1]), Two: repeated([2]) }
-  Object.defineProperty(Array.prototype, 'toJSON', { value: () => 'same', configurable: true })
-  try {
-    assert.strictEqual(sharedValidationSchemas(input).shared.length, 1)
-  } finally {
-    delete (Array.prototype as { toJSON?: unknown }).toJSON
-  }
-  assert.strictEqual(sharedValidationSchemas(input).shared.length, 2)
-})
-
-test('an inherited toJSON hook that changes a fragment is seen by every later contract', () => {
-  // Serialising the first contract gives the shared fragment a hidden `undefined`, which leaves
-  // the second contract out, as a fresh walk without any cache finds.
-  const fragment: Record<string, unknown> = { type: 'object', description: 'm'.repeat(240) }
-  const contract = () => ({ type: 'object', properties: { a: fragment, b: fragment } })
-  function toJSON(this: unknown) {
-    if (this === fragment) {
-      fragment.hidden = undefined
+  for (const prototype of [Object.prototype, Array.prototype] as { toJSON?: unknown }[]) {
+    Object.defineProperty(prototype, 'toJSON', hook)
+    try {
+      const rewritten = sharedValidationSchemas(input)
+      assert.deepEqual(Object.keys(rewritten.schemas), [])
+      assert.strictEqual(rewritten.shared.length, 0)
+    } finally {
+      delete prototype.toJSON
     }
-    return this
+    assert.strictEqual(sharedValidationSchemas(input).shared.length, 1)
   }
-  Object.defineProperty(Object.prototype, 'toJSON', { value: toJSON, configurable: true })
-  try {
-    assert.deepEqual(
-      Object.keys(sharedValidationSchemas({ One: contract(), Two: contract() }).schemas),
-      ['One'],
-    )
-  } finally {
-    delete (Object.prototype as { toJSON?: unknown }).toJSON
-  }
-})
-
-test('a schema an inherited toJSON hook writes as nothing fails the rewrite', () => {
-  // The caller then uses every original schema, so the reference is never read as absent.
-  const input = { Reference: { $ref: '#/$defs/a' } }
-  function toJSON(this: unknown) {
-    return this === input.Reference ? undefined : this
-  }
-  Object.defineProperty(Object.prototype, 'toJSON', { value: toJSON, configurable: true })
-  try {
-    assert.throws(() => sharedValidationSchemas(input), TypeError)
-  } finally {
-    delete (Object.prototype as { toJSON?: unknown }).toJSON
-  }
+  assert.isFalse(ran)
 })
 
 test('a symbol getter leaves its contract out, while symbol data is ignored', () => {

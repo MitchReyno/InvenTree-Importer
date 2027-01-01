@@ -109,15 +109,6 @@ function someSubschema(
   )
 }
 
-/** What one rewrite worked out for an object. TypeBox reuses most objects many times over. */
-interface ObjectCache<T> {
-  get(key: object): T | undefined
-  set(key: object, value: T): unknown
-}
-
-const objectCache = <T>(hooked: boolean): ObjectCache<T> =>
-  hooked ? { get: () => undefined, set: () => undefined } : new WeakMap<object, T>()
-
 const PRIMITIVE_VALUE_OF: ((this: object) => unknown)[] = [
   Boolean.prototype.valueOf,
   Number.prototype.valueOf,
@@ -140,16 +131,9 @@ function isBoxedPrimitive(value: object) {
   })
 }
 
-/** Objects already found plain in one rewrite. */
-interface PlainCache {
-  has(value: object): boolean
-  add(value: object): unknown
-}
-
 /**
- * Whether `Object.prototype` or `Array.prototype` has a `toJSON`, found without calling it. Only
- * `JSON.stringify` honours such a hook, and the hook may differ from call to call, so neither
- * cache can be trusted while one is present.
+ * Whether `Object.prototype` or `Array.prototype` has a `toJSON`, found without calling it. Such a
+ * hook can change what a schema serialises as, or the schema itself, from one call to the next.
  */
 function inheritedToJson() {
   return 'toJSON' in Object.prototype || 'toJSON' in Array.prototype
@@ -162,7 +146,11 @@ function inheritedToJson() {
  * would serialise like `{}` and `Array(1)` like `[null]` while validating differently, and a cycle, such as an example that refers to its
  * parent, could not be walked at all.
  */
-function isJsonData(value: unknown, plain: PlainCache, path: Set<object> = new Set()): boolean {
+function isJsonData(
+  value: unknown,
+  plain: WeakSet<object>,
+  path: Set<object> = new Set(),
+): boolean {
   if (value === null || typeof value === 'string' || typeof value === 'boolean') {
     return true
   }
@@ -217,13 +205,9 @@ function isJsonData(value: unknown, plain: PlainCache, path: Set<object> = new S
  * must not change while one rewrite runs. TypeBox reuses objects across contracts, and each
  * nested fragment would otherwise be serialised again at every enclosing level. It reads the
  * data directly, so it assumes ordinary objects: a proxy could expose a `toJSON` through its
- * `get` trap that only `JSON.stringify` would call. With an inherited `toJSON` (`hooked`), it is
- * `JSON.stringify` itself.
+ * `get` trap that only `JSON.stringify` would call.
  */
-function serialiser(hooked: boolean): (value: unknown) => string {
-  if (hooked) {
-    return (value) => JSON.stringify(value)
-  }
+function serialiser(): (value: unknown) => string {
   const forms = new WeakMap<object, string>()
 
   function serialise(value: unknown): string {
@@ -263,16 +247,15 @@ function serialiser(hooked: boolean): (value: unknown) => string {
  */
 function supported(
   schema: unknown,
-  plain: PlainCache,
+  plain: WeakSet<object>,
   serialise: (value: unknown) => string,
-  declared: ObjectCache<boolean>,
+  declared: WeakMap<object, boolean>,
 ): boolean {
   if (!isJsonData(schema, plain)) {
     return false
   }
   return (
-    serialise(schema).search(UNSUPPORTED_KEY) === -1 &&
-    !usesNodeKeyword(schema as SchemaNode, declared)
+    !UNSUPPORTED_KEY.test(serialise(schema)) && !usesNodeKeyword(schema as SchemaNode, declared)
   )
 }
 
@@ -283,7 +266,7 @@ function supported(
  */
 const NODE_KEYWORDS = ['dependencies', '$schema']
 
-function usesNodeKeyword(schema: SchemaNode, declared: ObjectCache<boolean>): boolean {
+function usesNodeKeyword(schema: SchemaNode, declared: WeakMap<object, boolean>): boolean {
   let found = declared.get(schema)
   if (found === undefined) {
     found =
@@ -368,7 +351,7 @@ function shareableAt(schema: SchemaNode, keyword: string, parent: SchemaNode): b
 function repeatedShareable(
   schemas: SchemaNode[],
   serialise: (value: unknown) => string,
-  visits: ObjectCache<number>,
+  visits: WeakMap<object, number>,
 ): Set<string> {
   const seen = new Set<string>()
   const repeated = new Set<string>()
@@ -402,28 +385,30 @@ function repeatedShareable(
  *
  * A validator compiled from the result accepts and rejects exactly what the inlined schema does:
  * contracts that use any reference or `unevaluated*` keyword, or hold data that is not plain
- * JSON, are left out, and a fragment is shared only where it validates the same on its own. Its error list can be shorter, because ajv
+ * JSON, are left out, as all are while a built-in prototype has a `toJSON`, and a fragment is shared only where it validates the same on its own. Its error list can be shorter, because ajv
  * stops a referenced schema at its first error even inside `anyOf`, so diagnostics must come
  * from the inlined schema.
  */
 export function sharedValidationSchemas(schemas: Record<string, unknown>): SharedValidationSchemas {
-  const hooked = inheritedToJson()
-  const plain: PlainCache = hooked ? { has: () => false, add: (value) => value } : new WeakSet()
-  const serialise = serialiser(hooked)
-  const declared = objectCache<boolean>(hooked)
+  if (inheritedToJson()) {
+    return { schemas: {}, shared: [] }
+  }
+  const plain = new WeakSet<object>()
+  const serialise = serialiser()
+  const declared = new WeakMap<object, boolean>()
   // A contract registered under two names is compiled, and so counted, once for each.
   const eligible = Object.values(schemas).filter(
     (schema): schema is SchemaNode =>
       isSchemaObject(schema) && supported(schema, plain, serialise, declared),
   )
-  const repeated = repeatedShareable(eligible, serialise, objectCache(hooked))
+  const repeated = repeatedShareable(eligible, serialise, new WeakMap())
   const rewritable = new Set(eligible)
   // Keyed by serialised form; ids are numbered in discovery order, which is deterministic for a
   // given registry and needs no hashing, so the module also runs in the browser.
   const shared = new Map<string, { id: string; schema: SchemaNode | null }>()
 
   // An object's own sub-schemas are rewritten the same way wherever it stands.
-  const copies = objectCache<SchemaNode>(hooked)
+  const copies = new WeakMap<object, SchemaNode>()
 
   function rewriteChildren(schema: SchemaNode): SchemaNode {
     let copy = copies.get(schema)
