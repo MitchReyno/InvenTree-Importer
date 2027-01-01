@@ -12,7 +12,7 @@ const root = resolve(import.meta.dirname, '../..')
 const read = (file) => readFileSync(join(root, file), 'utf8')
 const smoke = 'tooling/deployment/tests/dispatch/smoke.sh'
 const contention = 'intake-server/tests/qualification/host-decoder-contention.ts'
-const deep = '.github/workflows/deep.yml'
+const intakeTests = '.github/workflows/intake-tests.yml'
 const media = 'intake-server/scripts/run-media-pg.cjs'
 const services = 'intake-server/scripts/dev-services.cjs'
 const launcher = 'intake-server/scripts/run-test-files.cjs'
@@ -126,12 +126,12 @@ test('contention resolves each checkout and runs exactly one case with and witho
   }
 })
 
-/** The options the deep workflow's command gives the launcher for one matrix entry. */
-function deepOptions(source, timeout) {
-  const command = source.match(/node scripts\/run-test-files\.cjs [^\n]+/)[0]
+/** The options the Deep jobs' command gives the launcher. */
+function deepOptions(source) {
+  const command = source.match(/node scripts\/run-test-files\.cjs [^\n|]+?(?= 2>&1)/)[0]
   const args = execFileSync('bash', ['-c', 'node() { printf "%s\\n" "$@"; }; ' + command], {
     encoding: 'utf8',
-    env: { CASE_TIMEOUT: timeout, FILE: 'sample.test.ts' },
+    env: { FILE: 'sample.test.ts' },
   })
     .trim()
     .split('\n')
@@ -139,7 +139,7 @@ function deepOptions(source, timeout) {
   return parseArguments(args.slice(1))
 }
 
-test('every intake runner has a deadline decision and Deep keeps the default only on moved harnesses', () => {
+test('every intake runner has a deadline decision, and a Deep job sets no case deadline', () => {
   const paths = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard'], {
     cwd: root,
     encoding: 'utf8',
@@ -174,17 +174,13 @@ test('every intake runner has a deadline decision and Deep keeps the default onl
     assert.doesNotMatch(read(caller), /--timeout=/, caller)
   }
   assert.match(read(contention), /'--timeout=none'/)
-  const workflow = read(deep)
-  const entries = [...workflow.matchAll(/- file: (\S+\.test\.ts)(?:\s+timeout: (\d+))?/g)]
-  assert.equal(entries.length, 9)
-  for (const [, file, timeout] of entries) {
+  const workflow = read(intakeTests)
+  for (const file of JSON.parse(read('intake-server/tests/deep-files.json'))) {
     assert.ok(existsSync(join(root, 'intake-server', file)), file + ' is missing')
-    const moved = file.endsWith('/child-differential.functional.test.ts')
-    assert.equal(timeout, moved ? '120000' : undefined)
-    const options = deepOptions(workflow, timeout ?? '')
-    assert.equal(options.timeoutMs, moved ? 120_000 : null)
-    assert.deepEqual(options.files, ['sample.test.ts'])
-    assert.equal(options.sweep, true)
   }
-  assert.throws(() => deepOptions(workflow.replace('--timeout=', '--dropped='), '120000'))
+  const options = deepOptions(workflow)
+  assert.equal(options.timeoutMs, null)
+  assert.deepEqual(options.files, ['sample.test.ts'])
+  assert.equal(options.sweep, true)
+  assert.throws(() => deepOptions(workflow.replace('--timeout=', '--dropped=')))
 })

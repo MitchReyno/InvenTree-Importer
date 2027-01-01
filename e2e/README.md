@@ -61,4 +61,4 @@ A release that fails makes a passing run fail, a server already listening on the
 
 `Test / End-to-end` runs `node e2e/scripts/ci.cjs` against the disposable test database (`tooling/intake-test-pg/start-ci.sh`) when `ci_paths.py` selects the frontend, the intake server or `e2e/`.
 That script builds the UI, runs the journeys and the teardown test, and forwards a cancel signal to the step in flight so the fixture can stop.
-It keeps failure traces as the `e2e-traces` artifact. `deep.yml` runs it nightly too. It is not a required check yet; that is decided once it has run without a flaky failure for two weeks.
+It keeps failure traces as the `e2e-traces` artifact. CI's nightly run includes it. It is not a required check yet; that is decided once it has run without a flaky failure for two weeks.

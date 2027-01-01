@@ -21,6 +21,9 @@ const NO_SWEEP = 'INTAKE_TEST_NO_SWEEP'
 
 // Only stops a hung case or hook; the frontend's and e2e's configurations use the same limit.
 const TIMEOUT_MS = 120_000
+// A seeded case does ten times its ci work in the `deep` profile, and the file-heavy ones outrun two
+// minutes on a slow disk.
+const DEEP_PROFILE_TIMEOUT_MS = 300_000
 // One contract's case can run for minutes in the `deep` profile.
 const DEEP_TIMEOUT_MS = 18 * 60_000
 
@@ -205,7 +208,10 @@ function vitestProjects(packageName, projects = projectsOf(packageName), process
   const exclude = keptOnNodeTest(packageName)
   const env = ONE_SUITE.has(packageName) ? { TEST_RUNNER_ONE_SUITE: '1' } : {}
   const sweep = processEnv[NO_SWEEP] ? { globalSetup: [] } : {}
-  return projects.map((project) => projectConfig({ ...project, ...sweep, exclude, env }))
+  const deadline = processEnv.TEST_PROFILE === 'deep' ? { timeoutMs: DEEP_PROFILE_TIMEOUT_MS } : {}
+  return projects.map((project) =>
+    projectConfig({ ...deadline, ...project, ...sweep, exclude, env }),
+  )
 }
 
 /**

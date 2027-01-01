@@ -4,6 +4,8 @@
 // Runs one intake integration or functional shard. Vitest's `--shard` hashes each path and
 // slices that list by count, so one long file can set the shard. This assigns files by the
 // durations in `tests/shard-durations.json`. Unset `INTAKE_TEST_SHARD` runs every file.
+// `INTAKE_TEST_DEEP_ELSEWHERE=1` leaves out the files in `tests/deep-files.json`, which CI's Deep
+// jobs then run.
 
 const { spawn } = require('node:child_process')
 const { globSync, readFileSync } = require('node:fs')
@@ -13,11 +15,13 @@ const { PROJECTS, keptOnNodeTest } = require('../../tooling/test-placement/node-
 
 const PACKAGE_ROOT = join(__dirname, '..')
 const DURATIONS = join(PACKAGE_ROOT, 'tests/shard-durations.json')
+const DEEP_FILES = join(PACKAGE_ROOT, 'tests/deep-files.json')
 const PROJECT_WORKERS = { integration: 4, functional: 2 }
 
 const USAGE =
   'usage: run-duration-shard.cjs <integration|functional> [--list]\n' +
-  'INTAKE_TEST_SHARD=<index>/<total> selects one shard. Unset, every file of the project runs.'
+  'INTAKE_TEST_SHARD=<index>/<total> selects one shard. Unset, every file of the project runs.\n' +
+  'INTAKE_TEST_DEEP_ELSEWHERE=1 leaves out the files in tests/deep-files.json.'
 
 /** The Vitest files of one intake project, package-relative and sorted. */
 function projectFiles(project, packageRoot = PACKAGE_ROOT) {
@@ -148,8 +152,22 @@ function vitestCli(packageRoot) {
   return join(dirname(manifest), require(manifest).bin.vitest)
 }
 
+function deepRunElsewhere(env) {
+  const value = env.INTAKE_TEST_DEEP_ELSEWHERE
+  if (value === undefined || value === '') {
+    return false
+  }
+  if (value !== '1') {
+    throw new Error(`INTAKE_TEST_DEEP_ELSEWHERE must be 1 or unset, not ${value}`)
+  }
+  return true
+}
+
 function selectedFiles(project, env, packageRoot = PACKAGE_ROOT, durationsPath = DURATIONS) {
-  const files = projectFiles(project, packageRoot)
+  const elsewhere = new Set(
+    deepRunElsewhere(env) ? JSON.parse(readFileSync(DEEP_FILES, 'utf8')) : [],
+  )
+  const files = projectFiles(project, packageRoot).filter((file) => !elsewhere.has(file))
   const shardText = env.INTAKE_TEST_SHARD
   if (shardText === undefined || shardText === '') {
     return files
@@ -177,7 +195,7 @@ function runVitest(project, files, env, packageRoot) {
     project,
     `--maxWorkers=${workerCount(project, env)}`,
   ]
-  if (sharded) {
+  if (sharded || deepRunElsewhere(env)) {
     args.push(...files)
   }
   const child = spawn(process.execPath, args, {

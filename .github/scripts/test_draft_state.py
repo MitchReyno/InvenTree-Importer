@@ -211,29 +211,12 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("run: python3 .github/scripts/draft_state.py confirm\n", confirm)
         self.assertNotIn("continue-on-error", confirm)
 
-    def test_every_deep_job_waits_for_the_draft_state(self):
-        text = self.text("deep.yml")
-        state = self.job("deep.yml", "draft-state")
-        self.assertIn("      draft: ${{ steps.draft.outputs.draft }}\n", state)
-        self.assertIn("      pull-requests: read\n", state)
-        self.assertIn("run: python3 .github/scripts/draft_state.py select\n", state)
-        jobs = re.findall(
-            r"^  ([a-z][\w-]*):\n", text.split("\njobs:\n", 1)[1], flags=re.MULTILINE
-        )
-        self.assertGreater(len(jobs), 1)
-        for job in jobs:
-            if job != "draft-state":
-                self.assertIn("    needs: draft-state\n", self.job("deep.yml", job))
-                self.assertIn(
-                    "    if: ${{ needs.draft-state.outputs.draft != 'true' }}\n",
-                    self.job("deep.yml", job),
-                )
-
     def test_a_superseded_pull_request_run_is_still_cancelled(self):
-        for name in ("ci.yml", "deep.yml"):
-            header = self.text(name).split("\njobs:\n", 1)[0]
-            self.assertIn("  cancel-in-progress: true\n", header, name)
-        self.assertIn("  group: ci-${{ github.ref }}\n", self.text("ci.yml"))
+        header = self.text("ci.yml").split("\njobs:\n", 1)[0]
+        self.assertIn("  cancel-in-progress: true\n", header)
+        self.assertIn(
+            "  group: ci-${{ github.event_name }}-${{ github.ref }}\n", header
+        )
 
 
 if __name__ == "__main__":

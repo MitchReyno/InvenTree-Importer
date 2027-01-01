@@ -1,0 +1,11 @@
+[
+  "src/agents/session/session-continuation.integration.test.ts",
+  "src/agents/session-continuation-groups.integration.test.ts",
+  "src/processing/match/start.service.integration.test.ts",
+  "src/processing/facts-identity-sequence.integration.test.ts",
+  "src/processing/stale-lots-sequence.integration.test.ts",
+  "src/agents/catalogue-lookup/serve.service.sequence.integration.test.ts",
+  "src/agents/raw-output/storage.service.connection.integration.test.ts",
+  "src/agents/raw-output/storage.service.integration.test.ts",
+  "src/agents/child/child-differential.functional.test.ts"
+]
