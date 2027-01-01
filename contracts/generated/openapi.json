@@ -24442,6 +24442,45 @@
           }
         }
       },
+      "StepRecord": {
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "model",
+          "pk"
+        ],
+        "properties": {
+          "model": {
+            "anyOf": [
+              {
+                "const": "part",
+                "type": "string"
+              },
+              {
+                "const": "stockitem",
+                "type": "string"
+              },
+              {
+                "const": "manufacturerpart",
+                "type": "string"
+              },
+              {
+                "const": "purchaseorder",
+                "type": "string"
+              }
+            ]
+          },
+          "pk": {
+            "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+            "format": "int64",
+            "type": "string"
+          },
+          "deleted": {
+            "const": true,
+            "type": "boolean"
+          }
+        }
+      },
       "SupportedEffectResult": {
         "additionalProperties": false,
         "type": "object",
@@ -24685,6 +24724,9 @@
           "needs_nobody": {
             "const": true,
             "type": "boolean"
+          },
+          "goes_on": {
+            "$ref": "#/components/schemas/StepRecord"
           },
           "prepared_again": {
             "additionalProperties": false,

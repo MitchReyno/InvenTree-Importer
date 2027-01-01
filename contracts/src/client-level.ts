@@ -60,9 +60,10 @@ export const CLIENT_LEVEL_HEADER = 'x-intake-client-level'
  * level 27 reads the tags Research suggests for a Part;
  * level 28 reads the zip of a batch's files its order can get, and what became of it;
  * level 29 reads the output one was kept from, the identity it was kept under and what was patched;
- * level 30 reads what a round needs of the operator, and which steps it never made need nobody.
+ * level 30 reads what a round needs of the operator, and which steps it never made need nobody;
+ * level 31 reads which record a step no round can send goes on, and whether it was deleted.
  */
-export const READ_LEVEL = 30
+export const READ_LEVEL = 31
 export const READ_LEVEL_HEADER = 'x-intake-read-level'
 /**
  * The database history a response came from, or `none` without a database. A browser sends back

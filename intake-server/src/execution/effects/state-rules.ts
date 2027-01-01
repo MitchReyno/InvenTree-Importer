@@ -211,7 +211,7 @@ function orderRecords(
  * The Part a datasheet's manufacturer part is on. InvenTree deletes a manufacturer part with its
  * Part, and says so only of the Part (`company/models.py:525`).
  */
-function ownerOfTarget(
+export function ownerOfTarget(
   plan: EffectsPlan,
   state: SupportedState,
   states: readonly SupportedState[],
