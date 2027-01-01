@@ -41,7 +41,10 @@ function inspectProcess(pid) {
     process.kill(pid, 0)
   } catch (error) {
     if (error.code === 'ESRCH') return null
-    return { startedAt: null, command: null, ppid: null, unreadable: true }
+    // EPERM is another user's process, which `ps` still describes.
+    if (error.code !== 'EPERM') {
+      return { startedAt: null, command: null, ppid: null, unreadable: true }
+    }
   }
   const startedAt = readPs(pid, 'lstart')
   const command = readPs(pid, 'command')
@@ -86,11 +89,22 @@ function childRecord(value) {
   }
 }
 
+/**
+ * Whether two start times differ only as a change of time zone would make them: `ps` prints local
+ * time, and zones are whole quarter hours apart, 26 hours at most.
+ */
+function differByTimeZone(left, right) {
+  const minutes = Math.abs(Date.parse(left) - Date.parse(right)) / 60_000
+  return minutes % 15 === 0 && minutes <= 26 * 60
+}
+
 function ownerLive(recorded, live) {
   if (!live) return false
   if (live.unreadable || !live.startedAt) return true
   if (!recorded.startedAt) return true
-  return live.startedAt === recorded.startedAt
+  return (
+    live.startedAt === recorded.startedAt || differByTimeZone(live.startedAt, recorded.startedAt)
+  )
 }
 
 function classifyChild(child, live, supervisorPid) {
@@ -179,6 +193,21 @@ async function readLock(lockPath) {
     if (error.code === 'ENOENT') return undefined
     throw held(error)
   }
+}
+
+/**
+ * Whether the process that wrote a lock still runs. Its pid alone can't tell: once it is gone, the
+ * system can give the number to another process. Without a start time, any such process counts.
+ */
+function lockHolderRunning(recorded) {
+  return ownerLive(recorded, inspectProcess(recorded.pid))
+}
+
+/** Whether the supervisor of `root` still runs. A lock that can't be understood counts as held. */
+async function supervisorRunning(root) {
+  const recorded = await readLock(join(root, 'supervisor.lock'))
+  if (recorded === undefined) return false
+  return recorded === null || lockHolderRunning(recorded)
 }
 
 async function takeStaleLock(lockPath, recorded, inspect, hooks) {
@@ -314,5 +343,7 @@ async function claimSupervisorLock(root, options = {}) {
 module.exports = {
   claimSupervisorLock,
   inspectProcess,
+  lockHolderRunning,
   processStartedAt,
+  supervisorRunning,
 }

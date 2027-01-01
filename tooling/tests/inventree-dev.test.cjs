@@ -620,6 +620,22 @@ test('up refuses an unlabelled data volume even when state exists', async () => 
   }
 })
 
+test('locks left by a process whose pid another one now has are taken over', async () => {
+  const h = await harness({})
+  try {
+    const reused = { pid: process.pid, nonce: 'x', startedAt: 'Thu Jan  1 00:00:00 1998' }
+    const app = join(h.ctx.home, '.local/state/bench-intake/local-inventree-abc')
+    await mkdir(app, { recursive: true })
+    await writeFile(join(app, 'supervisor.lock'), JSON.stringify(reused))
+    await mkdir(h.stateDir, { recursive: true, mode: 0o700 })
+    await writeFile(join(h.stateDir, lib.FILES.lock), JSON.stringify(reused))
+    await lib.reset(h.ctx, { write: true, restart: false })
+    assert(h.calls.some((call) => call[0] === 'compose' && call.includes('rm')))
+  } finally {
+    await rm(h.root, { recursive: true })
+  }
+})
+
 test('the database reset ignores supervisor locks of dead processes and names live ones', async () => {
   const h = await harness({
     volumes: [{ Name: 'bench-inventree-dev-db', Labels: 'bench-intake.owner=inventree-dev' }],
