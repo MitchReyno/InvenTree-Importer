@@ -1313,10 +1313,13 @@ describe('the operator correcting an identity in Records', () => {
               ;[photos, reading, left, lapsed] = [true, mpn, undefined, false]
               await lot.examined(mpn)
             }
-            /** Refused while a search is pending, as the app would show. */
-            const taken = ({ status, value }: { status: number; value: unknown }) => {
-              assert.include([200, 409], status, JSON.stringify(value))
-              return status === 200
+            /** Sends a command, which Match may refuse only in one of these states. */
+            const taken = async (command: () => ReturnType<typeof lot.ask>, unless: string[]) => {
+              const { state } = await lot.now()
+              const { status, value } = await command()
+              const refused = unless.includes(state)
+              assert.strictEqual(status, refused ? 409 : 200, `${state}: ${JSON.stringify(value)}`)
+              return !refused
             }
             const decide = async (option: string) => {
               const question = await lot.open()
@@ -1325,7 +1328,7 @@ describe('the operator correcting an identity in Records', () => {
                 const possible = offered || option === 'hold'
                 const choice = possible ? option : 'new_part'
                 const before = await onExisting()
-                if (taken(await lot.answered(choice))) {
+                if (await taken(() => lot.answered(choice), ['searching'])) {
                   left = undefined
                   standing = choice === 'hold' ? undefined : choice.replace(/_1$/, '')
                   given &&= !before && !(await onExisting())
@@ -1362,7 +1365,7 @@ describe('the operator correcting an identity in Records', () => {
                 return true
               },
               ask: async () => {
-                const asked = taken(await lot.ask())
+                const asked = await taken(lot.ask, ['searching', 'question'])
                 if (asked) {
                   ;[left, standing] = [undefined, undefined]
                 }
@@ -1457,6 +1460,9 @@ describe('the operator correcting an identity in Records', () => {
               }
             }
             await settled('at the end')
+            if ((await lot.now()).state === 'question') {
+              await taken(() => lot.answered('new_part'), [])
+            }
             return acted
           }, t)
         // Orders chance seldom gives: those settled at once, then those with a search left pending.

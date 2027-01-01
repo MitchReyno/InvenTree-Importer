@@ -96,6 +96,10 @@ None.
 
 - **2027-01-01, task 2, round 4, own attempt to break it:** a lot put on an existing Part before Examine read it, never decided, held, then reopened, before its photos left; the same lot put there after they left, settled or not. The sequence now puts the lot on a Part as an event, and its pinned orders assert that every event in them acted. Every generated order now puts the lot on an existing Part, decided or not, then holds it, reopens it, leaves it out, has it read again or does none of these before its photos leave. Random events come before and after. It ran once at the deep count, 40 cases. Removing each of the twelve rules in turn showed that leaving out was not an event in the sequence, so it was added. Each now fails a test.
 
+- **2027-01-01, task 2, round 5, impact:** searched for every use of `mergeIdentity`, `amendmentKind` and the `operator` stage. Only `applyAmendment` judges an amendment, so the operator's identifiers are added to what it compares there. The merged identity Match shows is unchanged.
+
+- **2027-01-01, task 2, round 5, own attempt to break it:** the same MPN read by Research, settled and decided again, then a more specific one; it merged with no question before the fix. A name kept as a weak key was already compared, so nothing new is asked about it. In the photo sequence Match may now refuse a command only while it is searching, or a reopen while a question is open, and a question left at the end must take an answer.
+
 ## Review findings
 
 - **Round 1 (`7663fc473`), Codex, three blocking and two others, all fixed:**
@@ -148,3 +152,7 @@ None.
   - Introduced, fixed: a lot held without ever being decided, then reopened, was recorded as add stock when its photos left. The third case of one class: `requestNow` listed the situations in which nothing was decided. It now keeps a decision only when one is in force and asks otherwise, so there is no list left.
   - Introduced, fixed: a pinned order never reached the new Part it was written for.
   - Pre-existing, left as #1810: Match's merged identity leaves out an operator's MPN whose manufacturer is a draft.
+- **Task 2, round 4 (`7b1211c09`), Codex, one blocking, two others:**
+  - Pre-existing, fixed: once Research had repeated the operator's MPN, a more specific one replaced it with no question, as the repeat took the field over and the new draft was empty. Reproduced.
+  - Pre-existing, left as #1817 and planned with #1764: Already imported stands after the photos leave when Examine gave only a description. Reproduced on `main` too. It is settlement's rule, not `requestNow`'s, so the PR stays whole.
+  - Introduced, fixed: the photo sequence took any refusal of a command as expected.

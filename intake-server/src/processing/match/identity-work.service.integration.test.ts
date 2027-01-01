@@ -166,9 +166,9 @@ describe('identity-work.service', () => {
       }
       const note = async (key: { kind: string; value: string }) =>
         assert.deepEqual(await offerNote(key), ['merged'])
-      /** It reads another part number than the lot's, which Match asks about. */
-      const conflict = async (mpn: string) => {
-        const id = await publish((manifest) => {
+      /** It reads this part number. */
+      const amend = (mpn: string) =>
+        publish((manifest) => {
           const { note: source } = citations(manifest)
           return {
             ...researchOutput(a.id, manifest),
@@ -178,6 +178,9 @@ describe('identity-work.service', () => {
             mpn_evidence: { confidence: 'high', sources: [source] },
           }
         })
+      /** It reads another part number than the lot's, which Match asks about. */
+      const conflict = async (mpn: string) => {
+        const id = await amend(mpn)
         assert.deepEqual(await apply(), ['question'])
         return id
       }
@@ -219,7 +222,7 @@ describe('identity-work.service', () => {
       }
       return {
         ...{ fixture, fake, batchId, part, a, settle, decide, note, checkAgain, now, gate },
-        ...{ conflict, decideAgain, open, sweep, rename, offerNote },
+        ...{ amend, apply, conflict, decideAgain, open, sweep, rename, offerNote },
       }
     }
 
@@ -440,6 +443,17 @@ describe('identity-work.service', () => {
         // Naming the new Part gives it no identifier.
         await lot.draft('A resistor', null)
         await stands()
+      })
+
+      test('asks before Research replaces them, even after Research has read the same one', async (t) => {
+        const lot = await movedLot(t)
+        await lot.amend(MPN)
+        assert.deepEqual(await lot.apply(), ['merged'])
+        await lot.settle()
+        await lot.decide('new_part')
+        await lot.conflict(`${MPN}-T5`)
+        assert.strictEqual((await lot.open())?.kind, 'conflict')
+        assert.deepEqual([...new Set(await lot.mpns())], [MPN])
       })
 
       test('has the identifiers of its new Part once that gives one, and none once they are cleared', async (t) => {

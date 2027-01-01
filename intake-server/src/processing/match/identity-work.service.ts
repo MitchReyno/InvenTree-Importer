@@ -423,9 +423,12 @@ async function applyAmendment(
   const baseId = identity.kind === 'examine' ? identity.proposal_id : undefined
   const operator = await operatorKeysOf(client, row.lotId, identity)
   const before = mergeIdentity(await identityProposals(client, identity), baseId, operator)
-  // The operator's confirmed identifiers on the lot's draft are checked as confirmed, whatever
-  // the identity's origin and whatever earlier amendments merged over them.
-  const judged = [...before, ...operatorFields(confirmedKeysOf(snapshot, row.lotId))]
+  // The operator's identifiers, on the lot's draft or held by Match, are checked as confirmed,
+  // whatever the identity's origin and whatever earlier amendments merged over them.
+  const judged = [
+    ...before,
+    ...operatorFields([...operator, ...confirmedKeysOf(snapshot, row.lotId)]),
+  ]
   const kind = amendmentKind(judged, amendment)
   const amended = withAmendment(identity, work.proposalId)
   const proposals = await identityProposals(client, amended)
