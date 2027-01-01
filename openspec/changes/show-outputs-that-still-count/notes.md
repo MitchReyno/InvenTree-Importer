@@ -34,3 +34,5 @@ Round 11, on `1e1aec53c`, found three. Two are fixed: a stale output that kept a
 Round 12, on `06e68c5a4`, found no fault in the code. It found one line of `records.md` that round 11 had made wrong and two test fixtures, all fixed.
 
 Round 13, on `7b90eca80`, found no fault in the code. BI-028's plan had a suggestion name its attempt, which the read doesn't give for an earlier session's output, so it now names the proposal alone. Two more tests build their jobs with the checked builder.
+
+Round 14, on `49b59f47d`, found two. The datasheet queries, `finishedIn`, the decision notices and `keep_output` missed an output that cites a note rewritten since (pre-existing), the same cause as round 3's Part finding. Each had its own partial check, so they now share one, `readsStaleSql`, moved here from the #1604 change, with a test that fails without it. Searched for every read of `processing_proposal_stale`: the rest choose which outputs to mark stale, or read one output by ID. The second was two test lines of BI-028's plan that still refused a suggestion from a replaced attempt.

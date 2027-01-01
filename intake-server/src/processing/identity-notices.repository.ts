@@ -1,5 +1,6 @@
 import type { PoolClient } from 'pg'
 import type { StaleReason } from '#/processing/model.ts'
+import { readsStaleSql } from './inputs.repository.ts'
 import { lotOutputsSql } from './kept-outputs.repository.ts'
 
 /** A lot a group session holds, with the job and input of its part in the group. */
@@ -41,7 +42,7 @@ export function selectOutputsToDecide(client: PoolClient, jobId: string, lotId: 
     `WITH outputs AS (${lotOutputsSql('$1', '$2')})
      SELECT newest.id, newest.kind, newest.reason
      FROM (SELECT DISTINCT ON (o.kind) o.* FROM outputs o ORDER BY o.kind, o.age) newest
-     WHERE newest.holds IS NOT TRUE
+     WHERE ${readsStaleSql('ARRAY[newest.id]')}
      ORDER BY newest.kind`,
     [jobId, lotId],
   )

@@ -275,6 +275,25 @@ export function anyFailingSql(ids: string) {
   return `EXISTS (${failingSql(`p.id = ANY(${ids})`, 'true')})`
 }
 
+/**
+ * Whether any of these proposals, a SQL array of ids, or any they rely on was published under a
+ * Match outcome or identity its lot has moved on from.
+ */
+export const movedOutcomeSql = (ids: string) => `EXISTS (
+  WITH RECURSIVE ${restsOnSql(`SELECT unnest(${ids}) AS id`)}
+  SELECT 1 FROM rests r
+  JOIN public.processing_proposal_match pm ON pm.proposal_id=r.id
+  JOIN public.processing_match m ON m.lot_id=pm.lot_id
+  WHERE m.outcome_revision<>pm.outcome_revision OR m.identity_revision<>pm.identity_revision
+    OR public.processing_match_binding(pm.lot_id) IS DISTINCT FROM pm.binding)`
+
+/**
+ * Whether any of these proposals, a SQL array of ids, reads as stale: what
+ * `proposalCurrentnessFacts` gives, in SQL. Some causes, a replaced note among them, write no
+ * stale row.
+ */
+export const readsStaleSql = (ids: string) => `(${anyFailingSql(ids)} OR ${movedOutcomeSql(ids)})`
+
 /** Each proposal in scope with each proposal it rests on that fails; see `failingSql`. */
 export function selectFailingProposals(
   client: PoolClient,

@@ -2,6 +2,7 @@ import { eq, sql } from 'drizzle-orm'
 import type { PoolClient } from 'pg'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { versionRemovedSql } from '#/media/removal/removals.repository.ts'
+import { readsStaleSql } from './inputs.repository.ts'
 import { NEWEST_FOR_LOT } from './lot-order.ts'
 import type { CropRow } from './model.ts'
 import { processingProposals } from './schema.ts'
@@ -227,7 +228,7 @@ export function selectBatchProposalImages(client: PoolClient, batchId: string) {
   )
 }
 
-/** Whether the newest stage output the attempt published for the lot still holds. */
+/** A row when the newest stage output the attempt published for the lot isn't stale. */
 export function selectInForceLotProposal(client: PoolClient, attemptId: string, lotId: string) {
   return client.query(
     `SELECT 1 FROM (
@@ -237,12 +238,7 @@ export function selectInForceLotProposal(client: PoolClient, attemptId: string, 
          AND convert_from(p.value_bytes,'UTF8')::jsonb->>'subject_id'=$2::text
          AND convert_from(p.value_bytes,'UTF8')::jsonb->>'schema_version' = ANY($3::text[])
        ORDER BY msg.sequence DESC, p.id DESC LIMIT 1) newest
-     WHERE NOT EXISTS (SELECT 1 FROM public.processing_proposal_stale s WHERE s.proposal_id=newest.id)
-       AND EXISTS (SELECT 1 FROM public.processing_proposal_match pm
-                   JOIN public.processing_match m ON m.lot_id=pm.lot_id
-                   WHERE pm.proposal_id=newest.id AND pm.outcome_revision=m.outcome_revision
-                     AND pm.identity_revision=m.identity_revision
-                     AND public.processing_match_binding(pm.lot_id) IS NOT DISTINCT FROM pm.binding)`,
+     WHERE NOT ${readsStaleSql('ARRAY[newest.id]')}`,
     [attemptId, lotId, ['research/1', 'images/1']],
   )
 }
@@ -294,14 +290,13 @@ export function selectLotProposals(
 ) {
   return client.query<LotProposalRow>(
     `SELECT p.id, p.value_bytes, p.value_digest,
-       st.proposal_id IS NOT NULL OR public.processing_match_binding(pm.lot_id) IS DISTINCT FROM pm.binding AS stale
+       ${readsStaleSql('ARRAY[p.id]')} AS stale
      FROM public.processing_proposal p
      JOIN public.processing_proposal_match pm ON pm.proposal_id = p.id
      JOIN public.processing_message m ON m.id = p.message_id
      LEFT JOIN public.processing_attempt a ON a.id = p.attempt_id
      LEFT JOIN public.processing_attempt_lot member
        ON member.attempt_id = a.id AND member.job_id = public.processing_proposal_job(p.id)
-     LEFT JOIN public.processing_proposal_stale st ON st.proposal_id = p.id
      WHERE pm.lot_id = $1 AND pm.outcome_revision = $2 AND pm.identity_revision = $3
      ORDER BY ${NEWEST_FOR_LOT}`,
     [lotId, facts.outcome_revision, facts.identity_revision],
@@ -312,7 +307,7 @@ export function selectLotProposals(
 export function selectCurrentLotProposals(client: PoolClient, lotId: string) {
   return client.query<LotProposalRow>(
     `SELECT p.id, p.value_bytes, p.value_digest,
-       st.proposal_id IS NOT NULL OR public.processing_match_binding(pm.lot_id) IS DISTINCT FROM pm.binding AS stale
+       ${readsStaleSql('ARRAY[p.id]')} AS stale
      FROM public.processing_proposal p
      JOIN public.processing_proposal_match pm ON pm.proposal_id = p.id
      JOIN public.processing_match current ON current.lot_id = pm.lot_id
@@ -322,7 +317,6 @@ export function selectCurrentLotProposals(client: PoolClient, lotId: string) {
      LEFT JOIN public.processing_attempt a ON a.id = p.attempt_id
      LEFT JOIN public.processing_attempt_lot member
        ON member.attempt_id = a.id AND member.job_id = public.processing_proposal_job(p.id)
-     LEFT JOIN public.processing_proposal_stale st ON st.proposal_id = p.id
      WHERE pm.lot_id = $1
      ORDER BY ${NEWEST_FOR_LOT}`,
     [lotId],

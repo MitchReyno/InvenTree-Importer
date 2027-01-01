@@ -10,8 +10,10 @@ import { recordsWithProcessing } from './records-read.ts'
 import { shownJobs } from './shown-outputs.ts'
 import { citations, result, tools } from './stage-outputs.ts'
 import { inputOf, running } from './stage-sessions.ts'
+import { sha256 } from '#/digest.ts'
 import { setSessionState } from '#/agents/session/session-transition.service.ts'
 import { transaction } from '#/db/database.ts'
+import { editMedia } from '#/media/edit.service.ts'
 import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
 import { applyPendingIdentityWork } from '#/processing/match/identity-work.service.ts'
 
@@ -93,6 +95,21 @@ export async function researchingLot(t: TestHooks, { grouped = false } = {}) {
       }),
     )
   }
+  /** The note of the batch's photo, with its media's revision. */
+  const photoNote = async () => {
+    const { rows } = await pool.query<{
+      id: string
+      text: string
+      evidence_id: string
+      revision: string
+    }>(
+      `SELECT n.id, n.text, n.evidence_id, m.revision::text FROM media_evidence_note n
+       JOIN media_batch m ON m.batch_id=n.batch_id
+       WHERE n.batch_id=$1 ORDER BY n.revision DESC LIMIT 1`,
+      [batchId],
+    )
+    return rows[0]!
+  }
   const said = async (value: object) => {
     const manifest = await manifestOf((await now()).attempt!)
     return { ...value, ...EVIDENCE, sources: [citations(manifest).note] }
@@ -113,12 +130,24 @@ export async function researchingLot(t: TestHooks, { grouped = false } = {}) {
         part_subject_id: parts.find((part) => part.label === label)!.id,
       })
     },
-    /** Research's own output, naming the Part and maybe its datasheet; undefined when refused. */
-    publish: async (name: string, datasheet?: string) => {
+    /**
+     * Research's own output, naming the Part and maybe its datasheet, and citing the photo's note
+     * when asked to; undefined when refused.
+     */
+    publish: async (name: string, datasheet?: string, { citesPhoto = false } = {}) => {
       const { observation } = await observed()
       const manifest = await manifestOf((await now()).attempt!)
       const { note, reliesOn } = citations(manifest)
       const page = datasheet ? { kind: 'web_page', url: datasheet } : undefined
+      const cited: object[] = [note]
+      if (citesPhoto) {
+        const { id, text } = await photoNote()
+        cited.push({
+          kind: 'note',
+          note_id: id,
+          text_sha256: sha256(Buffer.from(text, 'utf8')).toString('hex'),
+        })
+      }
       const counted = observation && {
         kind: 'evidence_observation',
         evidence_observation_id: observation.id,
@@ -129,7 +158,10 @@ export async function researchingLot(t: TestHooks, { grouped = false } = {}) {
         summary: 'A red LED.',
         relies_on: { ...reliesOn, sources: [...reliesOn.sources, ...(counted ? [counted] : [])] },
         name: await said({ text: name }),
-        ...(page ? { sources: [note, page], datasheet: { url: page.url, sources: [page] } } : {}),
+        sources: cited,
+        ...(page
+          ? { sources: [...cited, page], datasheet: { url: page.url, sources: [page] } }
+          : {}),
       })
       return published.ok ? String(published.id) : undefined
     },
@@ -226,6 +258,14 @@ export async function researchingLot(t: TestHooks, { grouped = false } = {}) {
           visible_count,
         })
       }
+    },
+    /** The operator rewrites the note of the batch's photo. */
+    replaceNote: async (text: string) => {
+      const { evidence_id, revision } = await photoNote()
+      await editMedia(pool, fixture.config, batchId, randomUUID(), {
+        expected_revision: revision,
+        change: { kind: 'evidence_note', evidence_id, text },
+      })
     },
     /** The operator moves what was seen of the lot to another. */
     regroup: async () => {
