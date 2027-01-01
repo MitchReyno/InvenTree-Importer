@@ -8,9 +8,9 @@ import { ownedResources, ownedTask } from '@invimport/test-kit/owned'
 import { formedBatch, photoWithNote } from '#test/support/lot-pipeline.ts'
 import { running, withClients, type StageToolResult } from '#test/support/stage-sessions.ts'
 import { fakeRenderer, figureQuestion } from '#test/support/question-figures.ts'
-import { photo, removePhoto } from '#test/support/batch-photo.ts'
-import { stageJob } from '#test/support/stage-outputs.ts'
 import { fakeImageOperations } from '#test/support/fake-image-operations.ts'
+import { batchPhoto, removeBatchPhoto } from '#test/support/batch-photo.ts'
+import { stageJob } from '#test/support/stage-outputs.ts'
 import { sessionTools } from '#/agents/tools/handlers.service.ts'
 import type { SessionToolOutput } from '#/agents/tools/session-tool-context.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
@@ -54,7 +54,7 @@ describe('image-tools', () => {
   }
 
   function recipe(
-    source: Awaited<ReturnType<typeof photo>>,
+    source: Awaited<ReturnType<typeof batchPhoto>>,
     region = { x: 100, y: 50, width: 300, height: 200 },
     view: Partial<MediaLitViewRecipeDto['view']> = {},
   ): MediaLitViewRecipeDto {
@@ -77,7 +77,7 @@ describe('image-tools', () => {
 
   /** Fetches the photo for the session and records its release, so the session may cite it. */
   async function fetched(batch: Batch, session: ReturnType<typeof tools>, attempt: string) {
-    const source = await photo(batch)
+    const source = await batchPhoto(batch)
     const shown = await result(
       session.fetch_evidence(await running(batch.fixture, attempt), {
         evidence_id: source.evidence_id,
@@ -140,7 +140,7 @@ describe('image-tools', () => {
     const images = await stageJob(batch, '16 mhz crystal', 'images')
     const research = await stageJob(batch, '16 mhz crystal', 'research')
     const imager = await running(batch.fixture, images.attemptId)
-    const source = await photo(batch)
+    const source = await batchPhoto(batch)
 
     const grid = await session.inspect_region(imager, {
       evidence_id: source.evidence_id,
@@ -218,7 +218,7 @@ describe('image-tools', () => {
     const session = tools(batch, fakeImageOperations(calls))
     const images = await stageJob(batch, '16 mhz crystal', 'images')
     const imager = await running(batch.fixture, images.attemptId)
-    const source = await photo(batch)
+    const source = await batchPhoto(batch)
 
     const unknown = await result(
       session.inspect_region(imager, { evidence_id: '00000000-0000-4000-8000-0000000000aa' }),
@@ -278,7 +278,7 @@ describe('image-tools', () => {
     const b = await stageJob(batch, 'led 0603 red', 'images')
     assert.strictEqual(a.attemptId, b.attemptId)
     const token = await running(fixture, a.attemptId)
-    const shared = await photo(batch)
+    const shared = await batchPhoto(batch)
     const session = tools(batch, fakeImageOperations())
     // Each lot alone was given one more version through its own evidence inbox.
     const privatePhoto = async (jobId: string, label: string) => {
@@ -350,7 +350,7 @@ describe('image-tools', () => {
       const b = await stageJob(batch, 'led 0603 red', 'images')
       assert.strictEqual(a.attemptId, b.attemptId)
       const token = await running(fixture, a.attemptId)
-      const photoSource = await photo(batch)
+      const photoSource = await batchPhoto(batch)
       const context = {
         pool: fixture.runner.pool,
         config: fixture.config,
@@ -434,7 +434,7 @@ describe('image-tools', () => {
     const b = await stageJob(batch, 'led 0603 red', 'images')
     assert.strictEqual(a.attemptId, b.attemptId)
     const token = await running(batch.fixture, a.attemptId)
-    const shared = await photo(batch)
+    const shared = await batchPhoto(batch)
     const session = tools(batch, fakeImageOperations())
     const view = await result(
       session.fetch_evidence(token, {
@@ -476,7 +476,7 @@ describe('image-tools', () => {
     const images = await stageJob(batch, '16 mhz crystal', 'images')
     const research = await stageJob(batch, '16 mhz crystal', 'research')
     const cited = await fetched(batch, session, images.attemptId)
-    const source = await photo(batch)
+    const source = await batchPhoto(batch)
     const imager = await running(fixture, images.attemptId)
     const proposal = {
       schema_version: 'images/1',
@@ -629,7 +629,7 @@ describe('image-tools', () => {
     const session = tools(batch, fakeImageOperations())
     const images = await stageJob(batch, '16 mhz crystal', 'images')
     const cited = await fetched(batch, session, images.attemptId)
-    const source = await photo(batch)
+    const source = await batchPhoto(batch)
     const imager = await running(fixture, images.attemptId)
     const base = {
       schema_version: 'images/1',
@@ -705,7 +705,7 @@ describe('image-tools', () => {
       'inline',
     )
     const over = await result(
-      spent.inspect_region(imager, { evidence_id: (await photo(batch)).evidence_id }),
+      spent.inspect_region(imager, { evidence_id: (await batchPhoto(batch)).evidence_id }),
     )
     assert.strictEqual(over.error, 'capacity_reached')
     assert.deepEqual(calls, [])
@@ -713,7 +713,7 @@ describe('image-tools', () => {
     const fileCalls: string[] = []
     const fileBudget = new Map([[sha256Hex(imager), 8 * 1024 * 1024]])
     const filed = tools(batch, fakeImageOperations(fileCalls), fileBudget, 'file')
-    const evidenceId = (await photo(batch)).evidence_id
+    const evidenceId = (await batchPhoto(batch)).evidence_id
     const opened = await result(filed.inspect_region(imager, { evidence_id: evidenceId }))
     assert.strictEqual(opened.ok, true, JSON.stringify(opened))
     assert.strictEqual(fileBudget.get(sha256Hex(imager)), 8 * 1024 * 1024)
@@ -726,7 +726,7 @@ describe('image-tools', () => {
     const session = tools(batch, fakeImageOperations())
     const images = await stageJob(batch, '16 mhz crystal', 'images')
     const cited = await fetched(batch, session, images.attemptId)
-    const source = await photo(batch)
+    const source = await batchPhoto(batch)
     const imager = await running(fixture, images.attemptId)
     const note = (
       await fixture.db.pool.query<{ id: string; text: string }>(
@@ -755,7 +755,7 @@ describe('image-tools', () => {
 
     const published = await result(session.propose_images(imager, { proposal: proposal([cited]) }))
     assert.strictEqual(published.ok, true, JSON.stringify(published))
-    await removePhoto(batch)
+    await removeBatchPhoto(batch)
     const stale = await fixture.db.pool.query<{ reason: string }>(
       'SELECT reason FROM processing_proposal_stale WHERE proposal_id=$1',
       [published.id],
@@ -776,7 +776,7 @@ describe('image-tools', () => {
     const session = tools(batch, fakeImageOperations(calls))
     const images = await stageJob(batch, '16 mhz crystal', 'images')
     const imager = await running(batch.fixture, images.attemptId)
-    const source = await photo(batch)
+    const source = await batchPhoto(batch)
     const label = '🔧'.repeat(21)
     const grid = await result(
       session.inspect_region(imager, {
@@ -828,7 +828,7 @@ describe('image-tools', () => {
     })
     const images = await stageJob(batch, '16 mhz crystal', 'images')
     const imager = await running(batch.fixture, images.attemptId)
-    const source = await photo(batch)
+    const source = await batchPhoto(batch)
     const first = session.inspect_region(imager, { evidence_id: source.evidence_id })
     const second = session.inspect_region(imager, { evidence_id: source.evidence_id })
     for (let tries = 0; entered < 2 && tries < 200; tries += 1) {
@@ -850,7 +850,7 @@ describe('image-tools', () => {
     const session = tools(batch, fakeImageOperations())
     const images = await stageJob(batch, '16 mhz crystal', 'images')
     const cited = await fetched(batch, session, images.attemptId)
-    const source = await photo(batch)
+    const source = await batchPhoto(batch)
     const imager = await running(fixture, images.attemptId)
     const publish = async (
       summary: string,

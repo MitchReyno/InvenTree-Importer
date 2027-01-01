@@ -4,9 +4,9 @@ import type { MediaLitViewRecipeDto } from '@invimport/contracts'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
 import { running, type StageToolResult } from '#test/support/stage-sessions.ts'
 import { childImageOperations } from '#test/support/decoder-child.ts'
-import { photo, removePhoto } from '#test/support/batch-photo.ts'
-import { stageJob } from '#test/support/stage-outputs.ts'
 import { fakeImageOperations } from '#test/support/fake-image-operations.ts'
+import { batchPhoto, removeBatchPhoto } from '#test/support/batch-photo.ts'
+import { stageJob } from '#test/support/stage-outputs.ts'
 import { sessionTools } from '#/agents/tools/handlers.service.ts'
 import type { SessionImageOperations } from '#/agents/tools/image-tools.service.ts'
 
@@ -30,7 +30,7 @@ describe('image-tools', () => {
   }
 
   function recipe(
-    source: Awaited<ReturnType<typeof photo>>,
+    source: Awaited<ReturnType<typeof batchPhoto>>,
     region = { x: 100, y: 50, width: 300, height: 200 },
   ): MediaLitViewRecipeDto {
     return {
@@ -52,7 +52,7 @@ describe('image-tools', () => {
 
   test('an image rendered while its photo was removed is not returned', async (t) => {
     const batch = await formedBatch(t, { images: true })
-    const source = await photo(batch)
+    const source = await batchPhoto(batch)
     const real = childImageOperations()
     let release: () => void = () => {}
     const started = new Promise<void>((resolve) => {
@@ -75,7 +75,7 @@ describe('image-tools', () => {
     const imager = await running(batch.fixture, images.attemptId)
     const call = session.inspect_region(imager, { evidence_id: source.evidence_id })
     await isRendering
-    await removePhoto(batch)
+    await removeBatchPhoto(batch)
     release()
     const output = await call
     assert.strictEqual((output.result as Result).error, 'media_evidence_removed')
@@ -88,7 +88,7 @@ describe('image-tools', () => {
     const research = await stageJob(batch, '16 mhz crystal', 'research')
     const imager = await running(batch.fixture, images.attemptId)
     const researcher = await running(batch.fixture, research.attemptId)
-    const source = await photo(batch)
+    const source = await batchPhoto(batch)
 
     const realSession = tools(batch, childImageOperations())
     const fakeSession = tools(batch, fakeImageOperations())

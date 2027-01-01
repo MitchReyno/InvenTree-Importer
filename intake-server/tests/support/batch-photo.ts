@@ -1,11 +1,12 @@
-// A batch's one photo, for suites that read, crop or remove it.
+// The one photo of a Processing batch, as the image tools' suites use it.
 import { randomUUID } from 'node:crypto'
 import type { Batch } from './lot-pipeline.ts'
+
 import { editMedia } from '#/media/edit.service.ts'
 import { grantMedia } from '#/media/grants.ts'
 
 /** The batch's one photo, as a recipe names it. */
-export async function photo(batch: Batch) {
+export async function batchPhoto(batch: Batch) {
   const rows = await batch.fixture.db.pool.query<{
     evidence_id: string
     id: string
@@ -22,7 +23,7 @@ export async function photo(batch: Batch) {
 }
 
 /** Removes the batch's photo as the operator would, through the media edit. */
-export async function removePhoto(batch: Batch) {
+export async function removeBatchPhoto(batch: Batch) {
   const { fixture, batchId } = batch
   await grantMedia(fixture.db.pool, fixture.api.name, 'api')
   const media = await fixture.db.pool.query<{ revision: string }>(
@@ -31,6 +32,6 @@ export async function removePhoto(batch: Batch) {
   )
   await editMedia(fixture.api.pool, fixture.config, batchId, randomUUID(), {
     expected_revision: media.rows[0].revision,
-    change: { kind: 'remove', evidence_ids: [(await photo(batch)).evidence_id] },
+    change: { kind: 'remove', evidence_ids: [(await batchPhoto(batch)).evidence_id] },
   })
 }

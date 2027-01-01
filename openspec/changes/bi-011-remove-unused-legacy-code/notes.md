@@ -1034,7 +1034,7 @@ BI-042 and BI-043 are archived, so the specs they held are free for this change 
 - **Before round 2.**
   - Searched for readers of the old Records reason, the removed refusal and the removed fixture option: none left.
   - Ran the corrected executor flows in process, as functional tests run only in CI, and the image tools suite on its shared helpers.
-  - Merged `main` up to #1739. It failed `lint:tests` on its own: #1405 and #1744 had left three helpers copied between the image tools' tests. They are shared here (`tests/support/batch-photo.ts`).
+  - Merged `main` up to #1739. It failed `lint:tests` on its own: #1405 and #1744 had left three helpers copied between the image tools' tests. They are shared here, in the same files and words as #1758, which makes the fix on `main`.
 
 - **Round 2** (`1fe70cdd5`): nothing blocking, two non-blocking, both fixed. The second restart comparison in `manual-runner.functional` still started the runner before its read. `media.md` said an unknown upload can only be checked, but one with no known ID waits for the operator's answer.
 
