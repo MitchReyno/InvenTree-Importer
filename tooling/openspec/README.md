@@ -20,7 +20,7 @@ Stop issuance if the workflow changes or proof is unavailable. Preserve unmerged
 
 `verify.cjs` and `verify-bi.yml` may change through a reviewed PR. The allocator, its workflow, `sequence.json` and the shared parsers may not.
 Main’s copy judges the PR and the previous copy judges its push, so neither change can weaken its own check.
-A push runs its own copy of the workflow, so only the exact versions listed in `invocations` count as proof. To change `verify-bi.yml`, check that it still runs the previous verifier, then append its `git hash-object` value. Run the new copy against the repository’s real history before merging.
+A push runs its own copy of the workflow, so only the exact versions listed in `invocations` count as proof. To change `verify-bi.yml`, check that it still runs the previous verifier and can’t succeed without it. Merge a PR that only appends its `git hash-object` value, then a second one with the change itself. Main’s verifier refuses a version it doesn’t list yet.
 
 ## Review a checkpoint
 

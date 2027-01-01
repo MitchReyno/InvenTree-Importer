@@ -27,15 +27,14 @@ function checkTarget(pr, { base, head, parents }) {
     throw Error('Stale or unrelated merge')
   }
 }
-/** The pull request has a newer commit than the CI run that asked. That commit's own run is checked. */
-class Superseded extends Error {
-  constructor(head) {
-    super('A newer commit replaced ' + head)
-  }
-}
+/** The CI run that asked is out of date. A newer commit's own run, or the push that merged it, is checked. */
+class Superseded extends Error {}
 function confirmTarget(number, target, ciHead, get = api) {
   const pr = get('pulls/' + number)
-  if (ciHead && pr.head?.sha !== ciHead) throw new Superseded(ciHead)
+  if (ciHead && pr.head?.sha !== ciHead) {
+    throw new Superseded('A newer commit replaced ' + ciHead)
+  }
+  if (ciHead && pr.state === 'closed') throw new Superseded('The pull request is closed.')
   if (ciHead !== undefined && ciHead !== target.head) throw Error('Stale CI head')
   checkTarget(pr, target)
 }
@@ -192,7 +191,7 @@ function preserved(anchor, files) {
 // exact versions count, newest last. Add one only after checking that it runs the previous verifier.
 const invocations = [
   '921aaf32ef1f8bd508cefc9401c88f2ab95694ad',
-  'b59ba13b614677c75394a0664d5461b99b566589',
+  '4faf966d80f8cfd07c6f2a2bdf1c27ac09d84c10',
 ]
 function keepsVerifier(before, files) {
   for (const path of [entry, verifier]) {

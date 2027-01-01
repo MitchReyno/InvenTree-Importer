@@ -53,11 +53,6 @@ jobs:
           gh auth setup-git --hostname github.com
           if [[ "$GITHUB_EVENT_NAME" == push ]]; then
             git fetch --no-tags origin "$GITHUB_SHA"
-            if [[ ! -f tooling/openspec/verify.cjs ]]; then
-              git cat-file -e "$GITHUB_SHA:tooling/openspec/verify.cjs"
-              echo "No prior verifier. Check the initial installation manually."
-              exit 0
-            fi
           else
             if [[ ! "$PR_NUMBER" =~ ^[1-9][0-9]*$ || -n "$SECOND_PR" ]]; then
               echo "Need exactly one PR. Run manually on main with its number."

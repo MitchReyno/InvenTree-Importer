@@ -126,15 +126,19 @@ test('first-parent history rejects damaged ownership until restoration and suppo
   const script = require.resolve('../openspec/verify.cjs')
   const workflow = fs.readFileSync(join(__dirname, '../../.github/workflows/verify-bi.yml'), 'utf8')
   const olderWorkflow = workflow + '# older\n'
+  // The fixture's own list, so that a version listed ahead of its change does not matter here.
+  const versions = [olderWorkflow, workflow].map((text) =>
+    run('git', ['hash-object', '--stdin'], {}, text),
+  )
   const compareTree = (base, head, mode = 'ok') =>
     run(process.execPath, [
       '-e',
-      `const get=(${pushEvidence})('${require('../openspec/allocation.cjs').repo}',process.argv[4]);const verifier=require(process.argv[1]);verifier.invocations.unshift(process.argv[5]);console.log(verifier.verifyHistory(process.argv[2],process.argv[3],get))`,
+      `const get=(${pushEvidence})('${require('../openspec/allocation.cjs').repo}',process.argv[4]);const verifier=require(process.argv[1]);verifier.invocations.splice(0,Infinity,...process.argv.slice(5));console.log(verifier.verifyHistory(process.argv[2],process.argv[3],get))`,
       script,
       base,
       head,
       mode,
-      run('git', ['hash-object', '--stdin'], {}, olderWorkflow),
+      ...versions,
     ])
   git('init', '-qb', 'main')
   const sequence = 'tooling/openspec/sequence.json'
@@ -251,7 +255,9 @@ test('first-parent history rejects damaged ownership until restoration and suppo
       if(path!=='actions/runs/1234'||!Number(process.argv[5]))throw Error('Missing evidence')
       return {workflow_id:123,repository:{full_name:repo},head_repository:{full_name:repo},id:1234,path:workflow,event:'workflow_dispatch',head_branch:'main',display_title:'BI ${incoming.allocation.request} next',status:'completed',conclusion:'success',head_sha:'b'.repeat(40),run_number:Number(process.argv[5])}
     }
-    console.log(require(process.argv[2]).verifyHistory(process.argv[3],process.argv[4],get))
+    const verifier=require(process.argv[2])
+    verifier.invocations.splice(0,Infinity,...process.argv.slice(7))
+    console.log(verifier.verifyHistory(process.argv[3],process.argv[4],get))
   `,
       require.resolve('../openspec/allocation.cjs'),
       script,
@@ -259,6 +265,7 @@ test('first-parent history rejects damaged ownership until restoration and suppo
       head,
       String(number),
       mode,
+      ...versions,
     ])
   assert.throws(() => replay(introduction, introduction, 4), /Unverified new identity/)
   assert.throws(() => replay(introduction, introduction, 0), /Missing evidence/)

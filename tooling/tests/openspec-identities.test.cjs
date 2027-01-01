@@ -292,6 +292,14 @@ test('only an intact main invocation may verify a fresh merge', () => {
   confirmTarget('1124', target, 'head', get)
   // A CI run of an older commit is left to the newer one's run.
   assert.throws(() => confirmTarget('1124', target, 'old', get), Superseded)
+  assert.throws(
+    () => confirmTarget('1124', target, 'head', () => ({ ...pr, state: 'closed' })),
+    Superseded,
+  )
+  assert.throws(
+    () => confirmTarget('1124', target, undefined, () => ({ ...pr, state: 'closed' })),
+    /Stale or unrelated/,
+  )
   // With the pull request at that commit, it is the merge that is out of date, or the run is unknown.
   const behind = { base: 'base', head: 'old', parents: 'base old' }
   assert.throws(() => confirmTarget('1124', behind, 'head', get), /Stale CI head/)
@@ -321,10 +329,13 @@ test('only an intact main invocation may verify a fresh merge', () => {
   assert.match(yaml.jobs.verify.steps[0].with.ref, /refs\/heads\/main/)
   assert.ok(yaml.on.workflow_dispatch.inputs.pr.required)
   assert.equal(yaml.jobs.verify.steps.at(-1).if, undefined)
-  // Only a listed version of the workflow counts as proof.
+  // Only a listed version of the workflow counts as proof. The next one is listed before it lands.
   const oid = execFileSync('git', ['hash-object', entry], { encoding: 'utf8' }).trim()
-  assert.equal(invocations.at(-1), oid)
+  assert.ok(invocations.includes(oid), oid)
   const { run } = yaml.jobs.verify.steps.at(-1)
+  // A push has no way to succeed without the verifier.
+  const [, pushSteps] = run.match(/== push \]\]; then\n([^]*?)\n *else\n/)
+  assert.equal(pushSteps.trim(), 'git fetch --no-tags origin "$GITHUB_SHA"')
   assert.match(run, /node tooling\/openspec\/verify.cjs/)
   // One fetch, so main is never older than the merge's base. The merge is first, as FETCH_HEAD.
   assert.match(
