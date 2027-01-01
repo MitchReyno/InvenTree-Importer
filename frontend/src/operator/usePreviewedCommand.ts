@@ -27,16 +27,17 @@ interface Preview<I> {
   noted: boolean
 }
 
+/** A preview of a command, or its apply with what the preview said it does. */
+export type Sent =
+  | { expected_revision: string; preview: true }
+  | { expected_revision: string; preview: false; previewed: OperatorImpactDto }
+
 interface Options<I, T extends FieldValues> {
   batch: CaptureSnapshotDto
   /** The batch the draft was begun on. */
   opened: CaptureSnapshotDto
   read: () => Promise<CaptureSnapshotDto>
-  send: (
-    input: I,
-    sent: { expected_revision: string; preview: boolean },
-    key: string,
-  ) => Promise<OperatorOutcomeDto>
+  send: (input: I, sent: Sent, key: string) => Promise<OperatorOutcomeDto>
   /** The lots and Parts an input names. */
   names: (input: I) => string[]
   /** What the draft lacks on a batch, which stops its preview; empty when nothing. */
@@ -46,6 +47,9 @@ interface Options<I, T extends FieldValues> {
 
 const newest = (read: CaptureSnapshotDto | null, batch: CaptureSnapshotDto) =>
   read && read.id === batch.id && BigInt(read.revision) > BigInt(batch.revision) ? read : batch
+
+/** Refusals of an apply that no longer does what its preview said. */
+const MOVED_ON = new Set(['revision_conflict', 'impact_changed'])
 
 const isConflict = (error: unknown) => classifyFailure(error).kind === 'conflict'
 
@@ -98,10 +102,9 @@ export function usePreviewedCommand<I, T extends FieldValues>({
   const [latest, setLatest] = useState<CaptureSnapshotDto | null>(null)
   const draft = useRef(0)
   const noted = useRef(false)
-  // TODO(#1769): a review made since the preview leaves the revision, so this can undo it unseen.
   const gate = useWriteGate()
-  const command = useRetainedCommand(({ input, batch: on }: Preview<I>, key: string) =>
-    send(input, { expected_revision: on.revision, preview: false }, key),
+  const command = useRetainedCommand(({ input, impact, batch: on }: Preview<I>, key: string) =>
+    send(input, { expected_revision: on.revision, preview: false, previewed: impact }, key),
   )
 
   const present = useCallback((value: Preview<I> | null) => {
@@ -153,7 +156,7 @@ export function usePreviewedCommand<I, T extends FieldValues>({
           return
         }
         try {
-          const sent = { expected_revision: on.revision, preview: true }
+          const sent = { expected_revision: on.revision, preview: true as const }
           const { impact } = await send(input, sent, crypto.randomUUID())
           if (!left()) {
             const changed = changedSince(opened, on, names(input))
@@ -189,7 +192,7 @@ export function usePreviewedCommand<I, T extends FieldValues>({
     // This send's outcome is its own: lost, it may have been applied.
     present({ ...shown, refused: '' })
     const result = await press()
-    if (!result && command.failureNow()?.code === 'revision_conflict') {
+    if (!result && MOVED_ON.has(command.failureNow()?.code ?? '')) {
       command.discard()
       await previewOn(
         shown.input,

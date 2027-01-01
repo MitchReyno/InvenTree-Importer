@@ -41792,47 +41792,100 @@
         }
       },
       "BulkEdit": {
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "expected_revision",
-          "preview",
-          "lot_ids",
-          "change"
-        ],
-        "properties": {
-          "expected_revision": {
-            "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
-            "format": "int64",
-            "type": "string"
-          },
-          "preview": {
-            "type": "boolean"
-          },
-          "lot_ids": {
-            "minItems": 1,
-            "maxItems": 100,
-            "uniqueItems": true,
-            "type": "array",
-            "items": {
-              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
-              "type": "string"
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "expected_revision",
+              "preview",
+              "lot_ids",
+              "change"
+            ],
+            "properties": {
+              "expected_revision": {
+                "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                "format": "int64",
+                "type": "string"
+              },
+              "preview": {
+                "const": true,
+                "type": "boolean"
+              },
+              "lot_ids": {
+                "minItems": 1,
+                "maxItems": 100,
+                "uniqueItems": true,
+                "type": "array",
+                "items": {
+                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                  "type": "string"
+                }
+              },
+              "change": {
+                "additionalProperties": false,
+                "minProperties": 1,
+                "type": "object",
+                "properties": {
+                  "quantity": {
+                    "$ref": "#/components/schemas/CaptureQuantity"
+                  },
+                  "location": {
+                    "$ref": "#/components/schemas/CaptureLocation"
+                  }
+                }
+              }
             }
           },
-          "change": {
+          {
             "additionalProperties": false,
-            "minProperties": 1,
             "type": "object",
+            "required": [
+              "expected_revision",
+              "preview",
+              "previewed",
+              "lot_ids",
+              "change"
+            ],
             "properties": {
-              "quantity": {
-                "$ref": "#/components/schemas/CaptureQuantity"
+              "expected_revision": {
+                "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                "format": "int64",
+                "type": "string"
               },
-              "location": {
-                "$ref": "#/components/schemas/CaptureLocation"
+              "preview": {
+                "const": false,
+                "type": "boolean"
+              },
+              "previewed": {
+                "$ref": "#/components/schemas/OperatorImpact"
+              },
+              "lot_ids": {
+                "minItems": 1,
+                "maxItems": 100,
+                "uniqueItems": true,
+                "type": "array",
+                "items": {
+                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                  "type": "string"
+                }
+              },
+              "change": {
+                "additionalProperties": false,
+                "minProperties": 1,
+                "type": "object",
+                "properties": {
+                  "quantity": {
+                    "$ref": "#/components/schemas/CaptureQuantity"
+                  },
+                  "location": {
+                    "$ref": "#/components/schemas/CaptureLocation"
+                  }
+                }
               }
             }
           }
-        }
+        ]
       },
       "OperatorImpact": {
         "additionalProperties": false,
@@ -41984,210 +42037,426 @@
         }
       },
       "Restructure": {
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "expected_revision",
-          "preview",
-          "change"
-        ],
-        "properties": {
-          "expected_revision": {
-            "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
-            "format": "int64",
-            "type": "string"
-          },
-          "preview": {
-            "type": "boolean"
-          },
-          "change": {
-            "anyOf": [
-              {
-                "additionalProperties": false,
-                "type": "object",
-                "required": [
-                  "kind",
-                  "lot_id",
-                  "children"
-                ],
-                "properties": {
-                  "kind": {
-                    "const": "split_lot",
-                    "type": "string"
-                  },
-                  "lot_id": {
-                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
-                    "type": "string"
-                  },
-                  "children": {
-                    "minItems": 2,
-                    "maxItems": 10,
-                    "type": "array",
-                    "items": {
-                      "additionalProperties": false,
-                      "type": "object",
-                      "required": [
-                        "label",
-                        "quantity"
-                      ],
-                      "properties": {
-                        "label": {
-                          "minLength": 1,
-                          "maxLength": 256,
-                          "type": "string"
-                        },
-                        "quantity": {
-                          "pattern": "^(?=.*[1-9])(0|[1-9][0-9]{0,12})(\\.[0-9]{0,5}[1-9])?(?![\\s\\S])",
-                          "type": "string"
-                        },
-                        "observation_ids": {
-                          "maxItems": 100,
-                          "uniqueItems": true,
-                          "type": "array",
-                          "items": {
-                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
-                            "type": "string"
-                          }
-                        }
-                      }
-                    }
-                  }
-                }
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "expected_revision",
+              "preview",
+              "change"
+            ],
+            "properties": {
+              "expected_revision": {
+                "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                "format": "int64",
+                "type": "string"
               },
-              {
-                "additionalProperties": false,
-                "type": "object",
-                "required": [
-                  "kind",
-                  "lot_ids",
-                  "label",
-                  "quantity",
-                  "part_subject_id",
-                  "confirm_same_physical_contribution"
-                ],
-                "properties": {
-                  "kind": {
-                    "const": "merge_lots",
-                    "type": "string"
-                  },
-                  "lot_ids": {
-                    "minItems": 2,
-                    "maxItems": 10,
-                    "uniqueItems": true,
-                    "type": "array",
-                    "items": {
-                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
-                      "type": "string"
-                    }
-                  },
-                  "label": {
-                    "minLength": 1,
-                    "maxLength": 256,
-                    "type": "string"
-                  },
-                  "quantity": {
-                    "pattern": "^(?=.*[1-9])(0|[1-9][0-9]{0,12})(\\.[0-9]{0,5}[1-9])?(?![\\s\\S])",
-                    "type": "string"
-                  },
-                  "part_subject_id": {
-                    "anyOf": [
-                      {
+              "preview": {
+                "const": true,
+                "type": "boolean"
+              },
+              "change": {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "kind",
+                      "lot_id",
+                      "children"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "const": "split_lot",
+                        "type": "string"
+                      },
+                      "lot_id": {
                         "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
                         "type": "string"
                       },
-                      {
-                        "type": "null"
+                      "children": {
+                        "minItems": 2,
+                        "maxItems": 10,
+                        "type": "array",
+                        "items": {
+                          "additionalProperties": false,
+                          "type": "object",
+                          "required": [
+                            "label",
+                            "quantity"
+                          ],
+                          "properties": {
+                            "label": {
+                              "minLength": 1,
+                              "maxLength": 256,
+                              "type": "string"
+                            },
+                            "quantity": {
+                              "pattern": "^(?=.*[1-9])(0|[1-9][0-9]{0,12})(\\.[0-9]{0,5}[1-9])?(?![\\s\\S])",
+                              "type": "string"
+                            },
+                            "observation_ids": {
+                              "maxItems": 100,
+                              "uniqueItems": true,
+                              "type": "array",
+                              "items": {
+                                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                "type": "string"
+                              }
+                            }
+                          }
+                        }
                       }
-                    ]
-                  },
-                  "confirm_same_physical_contribution": {
-                    "const": true,
-                    "type": "boolean"
-                  }
-                }
-              },
-              {
-                "additionalProperties": false,
-                "type": "object",
-                "required": [
-                  "kind",
-                  "lot_ids",
-                  "destination"
-                ],
-                "properties": {
-                  "kind": {
-                    "const": "move_lots",
-                    "type": "string"
-                  },
-                  "lot_ids": {
-                    "minItems": 1,
-                    "maxItems": 100,
-                    "uniqueItems": true,
-                    "type": "array",
-                    "items": {
-                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
-                      "type": "string"
                     }
                   },
-                  "destination": {
-                    "anyOf": [
-                      {
-                        "additionalProperties": false,
-                        "type": "object",
-                        "required": [
-                          "kind",
-                          "part_subject_id"
-                        ],
-                        "properties": {
-                          "kind": {
-                            "const": "existing",
-                            "type": "string"
-                          },
-                          "part_subject_id": {
+                  {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "kind",
+                      "lot_ids",
+                      "label",
+                      "quantity",
+                      "part_subject_id",
+                      "confirm_same_physical_contribution"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "const": "merge_lots",
+                        "type": "string"
+                      },
+                      "lot_ids": {
+                        "minItems": 2,
+                        "maxItems": 10,
+                        "uniqueItems": true,
+                        "type": "array",
+                        "items": {
+                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                          "type": "string"
+                        }
+                      },
+                      "label": {
+                        "minLength": 1,
+                        "maxLength": 256,
+                        "type": "string"
+                      },
+                      "quantity": {
+                        "pattern": "^(?=.*[1-9])(0|[1-9][0-9]{0,12})(\\.[0-9]{0,5}[1-9])?(?![\\s\\S])",
+                        "type": "string"
+                      },
+                      "part_subject_id": {
+                        "anyOf": [
+                          {
                             "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
                             "type": "string"
-                          }
-                        }
-                      },
-                      {
-                        "additionalProperties": false,
-                        "type": "object",
-                        "required": [
-                          "kind",
-                          "label"
-                        ],
-                        "properties": {
-                          "kind": {
-                            "const": "new",
-                            "type": "string"
                           },
-                          "label": {
-                            "minLength": 1,
-                            "maxLength": 256,
-                            "type": "string"
+                          {
+                            "type": "null"
                           }
+                        ]
+                      },
+                      "confirm_same_physical_contribution": {
+                        "const": true,
+                        "type": "boolean"
+                      }
+                    }
+                  },
+                  {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "kind",
+                      "lot_ids",
+                      "destination"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "const": "move_lots",
+                        "type": "string"
+                      },
+                      "lot_ids": {
+                        "minItems": 1,
+                        "maxItems": 100,
+                        "uniqueItems": true,
+                        "type": "array",
+                        "items": {
+                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                          "type": "string"
                         }
                       },
-                      {
-                        "additionalProperties": false,
-                        "type": "object",
-                        "required": [
-                          "kind"
-                        ],
-                        "properties": {
-                          "kind": {
-                            "const": "none",
-                            "type": "string"
+                      "destination": {
+                        "anyOf": [
+                          {
+                            "additionalProperties": false,
+                            "type": "object",
+                            "required": [
+                              "kind",
+                              "part_subject_id"
+                            ],
+                            "properties": {
+                              "kind": {
+                                "const": "existing",
+                                "type": "string"
+                              },
+                              "part_subject_id": {
+                                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                "type": "string"
+                              }
+                            }
+                          },
+                          {
+                            "additionalProperties": false,
+                            "type": "object",
+                            "required": [
+                              "kind",
+                              "label"
+                            ],
+                            "properties": {
+                              "kind": {
+                                "const": "new",
+                                "type": "string"
+                              },
+                              "label": {
+                                "minLength": 1,
+                                "maxLength": 256,
+                                "type": "string"
+                              }
+                            }
+                          },
+                          {
+                            "additionalProperties": false,
+                            "type": "object",
+                            "required": [
+                              "kind"
+                            ],
+                            "properties": {
+                              "kind": {
+                                "const": "none",
+                                "type": "string"
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "expected_revision",
+              "preview",
+              "previewed",
+              "change"
+            ],
+            "properties": {
+              "expected_revision": {
+                "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                "format": "int64",
+                "type": "string"
+              },
+              "preview": {
+                "const": false,
+                "type": "boolean"
+              },
+              "previewed": {
+                "$ref": "#/components/schemas/OperatorImpact"
+              },
+              "change": {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "kind",
+                      "lot_id",
+                      "children"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "const": "split_lot",
+                        "type": "string"
+                      },
+                      "lot_id": {
+                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                        "type": "string"
+                      },
+                      "children": {
+                        "minItems": 2,
+                        "maxItems": 10,
+                        "type": "array",
+                        "items": {
+                          "additionalProperties": false,
+                          "type": "object",
+                          "required": [
+                            "label",
+                            "quantity"
+                          ],
+                          "properties": {
+                            "label": {
+                              "minLength": 1,
+                              "maxLength": 256,
+                              "type": "string"
+                            },
+                            "quantity": {
+                              "pattern": "^(?=.*[1-9])(0|[1-9][0-9]{0,12})(\\.[0-9]{0,5}[1-9])?(?![\\s\\S])",
+                              "type": "string"
+                            },
+                            "observation_ids": {
+                              "maxItems": 100,
+                              "uniqueItems": true,
+                              "type": "array",
+                              "items": {
+                                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                "type": "string"
+                              }
+                            }
                           }
                         }
                       }
-                    ]
+                    }
+                  },
+                  {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "kind",
+                      "lot_ids",
+                      "label",
+                      "quantity",
+                      "part_subject_id",
+                      "confirm_same_physical_contribution"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "const": "merge_lots",
+                        "type": "string"
+                      },
+                      "lot_ids": {
+                        "minItems": 2,
+                        "maxItems": 10,
+                        "uniqueItems": true,
+                        "type": "array",
+                        "items": {
+                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                          "type": "string"
+                        }
+                      },
+                      "label": {
+                        "minLength": 1,
+                        "maxLength": 256,
+                        "type": "string"
+                      },
+                      "quantity": {
+                        "pattern": "^(?=.*[1-9])(0|[1-9][0-9]{0,12})(\\.[0-9]{0,5}[1-9])?(?![\\s\\S])",
+                        "type": "string"
+                      },
+                      "part_subject_id": {
+                        "anyOf": [
+                          {
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "confirm_same_physical_contribution": {
+                        "const": true,
+                        "type": "boolean"
+                      }
+                    }
+                  },
+                  {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "kind",
+                      "lot_ids",
+                      "destination"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "const": "move_lots",
+                        "type": "string"
+                      },
+                      "lot_ids": {
+                        "minItems": 1,
+                        "maxItems": 100,
+                        "uniqueItems": true,
+                        "type": "array",
+                        "items": {
+                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                          "type": "string"
+                        }
+                      },
+                      "destination": {
+                        "anyOf": [
+                          {
+                            "additionalProperties": false,
+                            "type": "object",
+                            "required": [
+                              "kind",
+                              "part_subject_id"
+                            ],
+                            "properties": {
+                              "kind": {
+                                "const": "existing",
+                                "type": "string"
+                              },
+                              "part_subject_id": {
+                                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                "type": "string"
+                              }
+                            }
+                          },
+                          {
+                            "additionalProperties": false,
+                            "type": "object",
+                            "required": [
+                              "kind",
+                              "label"
+                            ],
+                            "properties": {
+                              "kind": {
+                                "const": "new",
+                                "type": "string"
+                              },
+                              "label": {
+                                "minLength": 1,
+                                "maxLength": 256,
+                                "type": "string"
+                              }
+                            }
+                          },
+                          {
+                            "additionalProperties": false,
+                            "type": "object",
+                            "required": [
+                              "kind"
+                            ],
+                            "properties": {
+                              "kind": {
+                                "const": "none",
+                                "type": "string"
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    }
                   }
-                }
+                ]
               }
-            ]
+            }
           }
-        }
+        ]
       },
       "RestructureResult": {
         "$ref": "#/components/schemas/BulkEditResult"

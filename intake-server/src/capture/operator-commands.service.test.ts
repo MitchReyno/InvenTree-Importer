@@ -78,7 +78,7 @@ function batch(choices: ReturnType<typeof boughtAs>[] = []) {
   /** Restructures the batch and reads the lots it made back as the next command would. */
   const restructure = async (change: RestructureDto['change']) => {
     const scope = await open()
-    const input = { expected_revision: '1', preview: false, change }
+    const input = { expected_revision: '1', change }
     const { createdLots } = await applyRestructure(client, scope, input)
     const after = await scope.commit(input)
     return createdLots.map(({ lot_id }) => {

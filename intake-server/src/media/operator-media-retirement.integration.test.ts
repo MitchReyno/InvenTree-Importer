@@ -5,7 +5,7 @@ import sharp from 'sharp'
 import { validate, type MediaReceiptDto } from '@invimport/contracts'
 import { editMedia } from '#/media/edit.service.ts'
 import { CaptureError } from '#/capture/model.ts'
-import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
+import { previewedCommands } from '#test/support/previewed-commands.ts'
 import { createServer } from '#/api/server.ts'
 import { registerMediaRoutes } from '#/media/routes.ts'
 import { mediaWorld } from '#test/support/media-world.ts'
@@ -54,9 +54,8 @@ describe('operator-media-retirement', () => {
         origin: 'http://127.0.0.1:9',
         credentialRef: 'owned-test',
       }
-      await operatorReviewService(db.pool, operatorConfig).restructure(batch.id, randomUUID(), {
+      await previewedCommands(db.pool, operatorConfig).restructure(batch.id, randomUUID(), {
         expected_revision: batch.revision,
-        preview: false,
         change: {
           kind: 'split_lot',
           lot_id: lotId,
