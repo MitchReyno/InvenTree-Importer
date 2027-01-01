@@ -224,6 +224,8 @@ A PostgreSQL case covers the combination the round named.
 
 **Archive PR, round 3 (Codex), on `b5e2ddbfc`:** a scenario promised that an earlier output stays as it was beside a new amendment, though merging the amendment can make it stale. Introduced and fixed. The outcomes of the other scenarios were then checked against what can happen after them: none promises more than the read at that moment.
 
+**Archive PR, round 4 (Codex), on `8a7e554ca`:** the rule on confirmed fills called an output that was only replaced "not stale", though Processing shows it as stale. Introduced and fixed. Every other "stale" in both deltas was checked: one in the kept-output scenario had the same fault, and the rest mean what Processing shows.
+
 ## Final open items
 
 None belongs to this change. Each has its own issue, and all are Pre-existing:

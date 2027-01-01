@@ -3374,7 +3374,7 @@ An output a session kept SHALL count as the newest of its kind for its lot, and 
 
 #### Scenario: An older output still holds
 
-- **GIVEN** a lot whose session published output A and then output B, and B goes stale while A doesn't
+- **GIVEN** a lot whose session published output A and then output B, and what B relies on changes while what A relies on doesn't
 - **WHEN** the session keeps A
 - **THEN** a copy of A is stored and is the lot's only output of that kind that counts.
 

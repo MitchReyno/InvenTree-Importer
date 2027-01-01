@@ -613,7 +613,7 @@ A Part's value, its name included, and a lot's packaging, date code, condition a
 
 ### Requirement: A confirmed fill follows the newest output
 
-A parameter value the operator confirmed from Research SHALL be planned only while the lot's newest Research output isn't stale and gives that value. Otherwise it SHALL wait, until the operator confirms a value or, while the output they confirmed it from isn't stale, the newest one gives it again.
+A parameter value the operator confirmed from Research SHALL be planned only while the lot's newest Research output isn't stale and gives that value. Otherwise it SHALL wait, until the operator confirms a value or the newest output gives it again. The latter SHALL be enough only while nothing that the output they confirmed it from relies on has changed.
 
 #### Scenario: Research gives another value
 
@@ -623,7 +623,7 @@ A parameter value the operator confirmed from Research SHALL be planned only whi
 
 #### Scenario: Research gives the confirmed value again
 
-- **GIVEN** that lot, whose 16 MHz output still isn't stale
+- **GIVEN** that lot, where nothing the first 16 MHz output relies on has changed
 - **WHEN** Research publishes once more, with 16 MHz
 - **THEN** the plan fills 16 MHz, which the operator confirmed, without asking again.
 
