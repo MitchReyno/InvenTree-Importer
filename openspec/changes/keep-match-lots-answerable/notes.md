@@ -104,6 +104,10 @@ None.
 
 - **2027-01-01, task 2, round 6, own attempt to break it:** the same MPN confirmed by a drafted manufacturer over Examine's identity, then a closer one; a name-only draft cleared, before and after a New Part decision; a name held from an earlier draft, with the new one untouched, named and cleared; a conflict on a lot whose MPN both the operator and Research gave. Each failed before its fix.
 
+- **2027-01-01, task 2, round 7, impact:** went through every function that reads what the operator gave, not only every filter on a company's ID: `operatorKeysNow`, `keptIdentifiers`, `correctionKeys`, `confirmedIdentifiers`, `confirmsMergedIdentity`, `operatorIdentity`, `correctedIdentity`, `followCorrections`, `applyAmendment`, Match's read and the order's numbers. Two compared keys with Research's merged in, and now share `madeFromOperatorKeys`. `stillConfirms` asked the same again after `recordIdentityCorrections` had acted on it, so it is gone. `confirmedSearched` does ask about everything searched, as it should.
+
+- **2027-01-01, task 2, round 7, own attempt to break it:** an identifier taken back in part and in full while an amendment that outlives the edit gives the same one, on a lot the operator added and on a correction; both failed before the fix. The identifiers sequence now has Research repeat the operator's MPN or name a closer one, drafted manufacturers and a draft cleared in full. It passed once at the deep count, 60 cases.
+
 ## Review findings
 
 - **Round 1 (`7663fc473`), Codex, three blocking and two others, all fixed:**
@@ -164,3 +168,6 @@ None.
   - Pre-existing: an MPN confirmed with a drafted manufacturer, agreeing with Examine's identity, was not protected from a closer one. Round 4 had found the same kind of case. Both came from a second idea of what the operator confirmed, so there is now one (DA-5). #1810 is the last place without it.
   - Introduced: clearing a draft that gave only a name left the name as a search key.
   - Introduced: a conflict question named the operator's part more than once.
+- **Task 2, round 6 (`bb4a48ff3`), Codex, one blocking, one other, both fixed:**
+  - Pre-existing: an identifier the operator took back stayed theirs while an amendment gave the same. The third round in a row with this class. The round 6 impact check above had found `stillConfirms` and misread it as comparing two companies.
+  - Introduced: the saved-draft test wrote a Part's choices on a lot, with drafts Capture wouldn't save.

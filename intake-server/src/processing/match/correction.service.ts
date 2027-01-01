@@ -1,5 +1,4 @@
 import type { PoolClient } from 'pg'
-import { canonicalRecord } from '@invimport/contracts/json'
 import {
   confirmedSearched,
   type CaptureSnapshotDto,
@@ -7,12 +6,7 @@ import {
   type MatchKeyDto,
   type MergedIdentityFieldDto,
 } from '@invimport/contracts'
-import {
-  identityProposals,
-  keysOfIdentity,
-  mergeIdentity,
-  searchKeysOf,
-} from './identity.service.ts'
+import { identityProposals, mergeIdentity, searchKeysOf } from './identity.service.ts'
 import { stableIdentityOf } from '#/processing/stable-identity.service.ts'
 import { companiesAgree, mpnKey, namesCompany, operatorKeys, operatorLot } from './keys.ts'
 import { keptIdentifiers } from './kept-identifiers.service.ts'
@@ -23,6 +17,7 @@ import {
   operatorKeysOf,
   readMatch,
   requestSearch,
+  madeFromOperatorKeys,
   requestKeysDigest,
   keysDigest,
   type MatchRow,
@@ -168,11 +163,9 @@ export async function correctedIdentity(
 ) {
   const confirmed = await correctionKeys(client, snapshot, lot, row)
   const known = decodeIdentity(row)
-  const before = known.kind === 'operator' ? await keysOfIdentity(client, known, confirmed) : []
-  const previous = await requestedKeys(client, row)
-  const same = JSON.stringify(sortedKeys(before)) === JSON.stringify(sortedKeys(previous))
   /** What the operator said is as it was, whatever became of the amendments to it. */
-  const unrevised = known.kind === 'operator' && same
+  const unrevised =
+    known.kind === 'operator' && (await madeFromOperatorKeys(client, row.lotId, known, confirmed))
   const identity: MatchIdentityDto = unrevised
     ? await withoutStaleAmendments(client, known)
     : {
@@ -185,11 +178,6 @@ export async function correctedIdentity(
     unrevised,
     ...(await searchKeysOf(client, identity, confirmed)),
   }
-}
-
-/** A key set as text, whatever order its keys and their fields were built in. */
-function sortedKeys(keys: readonly MatchKeyDto[]) {
-  return keys.map((key) => canonicalRecord(key)).sort()
 }
 
 /** The keys the lot's latest request searched with. */
@@ -265,40 +253,12 @@ export async function recordIdentityCorrections(client: PoolClient, after: Captu
 }
 
 /**
- * Whether a correction still confirms every operator key its latest search used: an MPN with the
- * company the operator chose, or a SKU with its supplier. A key the draft no longer confirms means
- * the correction was weakened below what was searched.
- */
-function stillConfirms(confirmed: readonly MatchKeyDto[], searched: readonly MatchKeyDto[]) {
-  return searched.every((key) => {
-    if (key.kind === 'mpn' && key.manufacturer_pk !== undefined) {
-      return confirmed.some(
-        (other) =>
-          other.kind === 'mpn' &&
-          mpnKey(other.mpn) === mpnKey(key.mpn) &&
-          other.manufacturer_pk === key.manufacturer_pk,
-      )
-    }
-    if (key.kind === 'sku' && key.supplier_pk !== undefined) {
-      return confirmed.some(
-        (other) =>
-          other.kind === 'sku' &&
-          mpnKey(other.sku) === mpnKey(key.sku) &&
-          other.supplier_pk === key.supplier_pk,
-      )
-    }
-    return true
-  })
-}
-
-/**
- * After an operator's Capture edit of a batch, an Examine lot's operator correction that the
- * draft no longer supports is replaced, so its outcome is no longer in force. With confirmed
- * identifiers left but fewer than its search used, the correction is searched again with what
- * remains at a new revision. With none left (the last removed or weakened) it lapses: the lot
- * returns to Examine's identity at a new revision, or, with no current Examine identity, is
- * searched with nothing so Match asks. Only a lot still on a new Part is followed, whether or not
- * its draft is filled in. Caller holds the capture lock, in the edit's transaction.
+ * After an operator's Capture edit of a batch, an Examine lot's operator correction whose draft
+ * confirms nothing any more lapses, so its outcome is no longer in force: the lot returns to
+ * Examine's identity at a new revision, or, with no current Examine identity, is searched with
+ * nothing so Match asks. One that still confirms something was followed by
+ * `recordIdentityCorrections`, which runs first. Only a lot still on a new Part is followed,
+ * whether or not its draft is filled in. Caller holds the capture lock, in the edit's transaction.
  */
 export async function followCorrections(client: PoolClient, after: CaptureSnapshotDto) {
   const examineLots = after.lots
@@ -316,22 +276,7 @@ export async function followCorrections(client: PoolClient, after: CaptureSnapsh
     if (!part || part.choice.mode === 'set') {
       continue
     }
-    const confirmed = await correctionKeys(client, after, lot, row)
     if (await correctionStands(client, after, lot, row)) {
-      if (stillConfirms(confirmed, await requestedKeys(client, row))) {
-        continue
-      }
-      const identity: MatchIdentityDto = {
-        kind: 'operator',
-        revision: (BigInt(known.revision) + 1n).toString(),
-      }
-      await requestSearch(client, {
-        batchId: after.id,
-        lotId: lot.id,
-        identity,
-        ...(await searchKeysOf(client, identity, confirmed)),
-        reason: 'operator',
-      })
       continue
     }
     const lapsed = await lapsedIdentity(client, after.id, lot.id, known.revision)

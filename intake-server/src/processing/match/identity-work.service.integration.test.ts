@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { assert, describe, test, type TestContext } from 'vitest'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { applyIdentifyResults, formedBatch, settleMatch } from '#test/support/lot-pipeline.ts'
@@ -166,16 +167,18 @@ describe('identity-work.service', () => {
       }
       const note = async (key: { kind: string; value: string }) =>
         assert.deepEqual(await offerNote(key), ['merged'])
-      /** It reads this part number. */
-      const amend = (mpn: string) =>
+      /** It reads this part number, and its maker when given one, from the markings alone. */
+      const amend = (mpn: string, manufacturer?: string) =>
         publish((manifest) => {
           const { note: source } = citations(manifest)
+          const evidence = { confidence: 'high', sources: [source] }
           return {
             ...researchOutput(a.id, manifest),
             schema_version: 'research-identity/1',
             resolution: 'resolved',
-            mpn,
-            mpn_evidence: { confidence: 'high', sources: [source] },
+            relies_on: { fields: ['markings'], sources: [source] },
+            ...{ mpn, mpn_evidence: evidence },
+            ...(manufacturer ? { manufacturer, manufacturer_evidence: evidence } : {}),
           }
         })
       /** It reads another part number than the lot's, which Match asks about. */
@@ -380,6 +383,31 @@ describe('identity-work.service', () => {
       },
     )
 
+    test('an MPN the operator takes back is no longer theirs, though Research read the same', async (t) => {
+      const lot = await withResearch(t, 'HOUSE-10K', 'clear')
+      const { fixture, batchId, part } = lot
+      const maker = randomUUID()
+      const drafts = [{ draft_id: maker, kind: 'manufacturer', value: { name: 'New Maker' } }]
+      await edit(fixture, batchId, { kind: 'catalogue_draft', op: 'create', drafts })
+      const draft = async (change: (spec: object) => object) => {
+        const { parts } = await snapshotOf(fixture, batchId)
+        const { choice } = parts.find(({ id }) => id === part.id)!
+        assert.ok(choice.mode === 'create')
+        await edit(fixture, batchId, { kind: 'part', id: part.id, choice: change(choice.spec) })
+        await lot.sweep()
+      }
+      const company = { draft_id: maker, kind: 'manufacturer' }
+      await draft((spec) => ({
+        mode: 'create',
+        spec: { ...spec, manufacturer: { company, mpn: 'NM-10K' } },
+      }))
+      await lot.amend('NM-10K', 'New Maker')
+      assert.deepEqual(await lot.apply(), ['merged'])
+      await lot.settle()
+      await draft(() => ({ mode: 'unset' }))
+      assert.deepEqual((await lot.now()).keys, [])
+    })
+
     describe('decided again as New Part', () => {
       /** An operator lot moved off an existing Part by that decision, and ways to fill its new draft. */
       async function movedLot(t: TestHooks) {
@@ -394,14 +422,27 @@ describe('identity-work.service', () => {
           (await snapshotOf(fixture, batchId)).lots.find(({ id }) => id === a.id)!.part_subject_id!
         return {
           ...lot,
-          /** Gives the lot's draft this name and MPN. */
-          draft: async (name: string, mpn: string | null) => {
-            const manufacturer = mpn === null ? null : { ...spec.manufacturer!, mpn }
+          /** Gives the lot's draft this name and MPN, by InvenTree's maker or a drafted one. */
+          draft: async (name: string, mpn: string | null, by?: string) => {
+            let { company } = spec.manufacturer!
+            if (by) {
+              const id = randomUUID()
+              const drafts = [{ draft_id: id, kind: 'manufacturer', value: { name: by } }]
+              await edit(fixture, batchId, { kind: 'catalogue_draft', op: 'create', drafts })
+              company = { draft_id: id, kind: 'manufacturer' }
+            }
+            const manufacturer = mpn === null ? null : { company, mpn }
             await edit(fixture, batchId, {
               kind: 'part',
               id: await partOf(),
               choice: { mode: 'create', spec: { ...spec, name, manufacturer } },
             })
+            await lot.sweep()
+          },
+          /** Clears everything the lot's draft gives. */
+          empty: async () => {
+            const choice = { mode: 'unset' }
+            await edit(fixture, batchId, { kind: 'part', id: await partOf(), choice })
             await lot.sweep()
           },
           /** Whether its Part is one InvenTree has. */
@@ -496,9 +537,9 @@ describe('identity-work.service', () => {
         assert.strictEqual((await lot.open())?.kind, 'unresolved')
       })
 
-      // Random orders of the decisions, edits, notes and moves that decide whose identifiers the lot
-      // has, each settled or not before the next: once it settles, they are the last ones the
-      // operator gave it, and never a note's.
+      // Random orders of the decisions, edits, moves and Research's outputs that decide whose
+      // identifiers the lot has, each settled or not before the next: once it settles, they are the
+      // last ones the operator gave it, never Research's, and it asks before it reads a closer one.
       test(
         'in any order, the lot’s identifiers are the last the operator gave it',
         { timeout: process.env.TEST_PROFILE === 'deep' ? 1_800_000 : 300_000 },
@@ -507,9 +548,13 @@ describe('identity-work.service', () => {
             'addStock',
             'newPart',
             'give',
+            'giveDrafted',
             'clear',
+            'empty',
             'move',
             'note',
+            'repeat',
+            'closer',
             'edit',
             'check',
           ] as const
@@ -521,6 +566,7 @@ describe('identity-work.service', () => {
               const { fixture, batchId, a } = lot
               /** What the operator last gave the lot, and whether its draft was ever given one. */
               let own: string | null = MPN
+              let maker = 'Yageo'
               let given = false
               let count = 0
               const onDraft = async () => !(await lot.targeted())
@@ -553,14 +599,27 @@ describe('identity-work.service', () => {
                   if (await onDraft()) {
                     // Every other one is the MPN InvenTree has, so add stock can be offered again.
                     own = count % 2 ? MPN : `RC0603-${count}`
-                    given = true
+                    ;[given, maker] = [true, 'Yageo']
                     await lot.draft('A resistor', own)
+                  }
+                },
+                giveDrafted: async () => {
+                  if (await onDraft()) {
+                    own = `NM-${count}`
+                    ;[given, maker] = [true, `New Maker ${count}`]
+                    await lot.draft('A resistor', own, maker)
                   }
                 },
                 clear: async () => {
                   if (await onDraft()) {
                     own = given ? null : own
                     await lot.draft('A resistor', null)
+                  }
+                },
+                empty: async () => {
+                  if (await onDraft()) {
+                    own = given ? null : own
+                    await lot.empty()
                   }
                 },
                 move: async () => {
@@ -577,9 +636,26 @@ describe('identity-work.service', () => {
                     await lot.offerNote({ kind: 'mpn', value: `NOTE-${count}` })
                   }
                 },
+                repeat: async () => {
+                  if (own !== null && (await lot.gate('research')).allowed) {
+                    await lot.amend(own, maker)
+                    assert.deepEqual(await lot.apply(), ['merged'])
+                  }
+                },
+                closer: async () => {
+                  if (own !== null && (await lot.gate('research')).allowed) {
+                    await lot.amend(`${own}-T5`, maker)
+                    assert.deepEqual(await lot.apply(), ['question'])
+                  }
+                },
                 edit: () =>
                   edit(fixture, batchId, { kind: 'add_part', label: `Unrelated ${count}` }),
-                check: () => lot.checkAgain(),
+                // A conflict Research opened waits for its answer, not for another search.
+                check: async () => {
+                  if ((await lot.open())?.kind !== 'conflict') {
+                    await lot.checkAgain()
+                  }
+                },
               }
               for (const [name, settles] of [...order, ['edit', true] as const]) {
                 count += 1
@@ -597,6 +673,8 @@ describe('identity-work.service', () => {
             [['edit', 'clear', 'addStock', 'newPart', 'edit'], true],
             [['give', 'clear', 'edit', 'give', 'addStock', 'note', 'newPart', 'check'], true],
             [['give', 'clear', 'newPart', 'check', 'edit'], false],
+            [['repeat', 'newPart', 'closer', 'newPart'], true],
+            [['giveDrafted', 'repeat', 'empty', 'giveDrafted', 'closer'], true],
           ] as [Event[], boolean][]) {
             await testStep(t, order.join(', '), () => run(order.map((name) => [name, settles])))
           }

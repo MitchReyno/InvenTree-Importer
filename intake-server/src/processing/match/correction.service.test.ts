@@ -23,7 +23,7 @@ const MAKER = { observation_id: 'maker', pk: '7' }
 const SHOP = { observation_id: 'shop', pk: '8' }
 const examine: MatchIdentityDto = { kind: 'examine', proposal_id: PROPOSAL }
 const operator: MatchIdentityDto = { kind: 'operator', revision: '3' }
-const [STALE, CURRENT] = [testId('7', 1), testId('7', 2)]
+const [STALE, CURRENT, SAME] = [testId('7', 1), testId('7', 2), testId('7', 3)]
 const sources = [examineIdentity().sources[0]!]
 /** What Research's amendments say: nothing that adds a key. */
 const AMENDMENT = {
@@ -33,6 +33,13 @@ const AMENDMENT = {
   sources,
   relies_on: { fields: ['identity'], sources },
   resolution: 'resolved',
+}
+/** One that reads the part of `captured`'s drafted manufacturer. */
+const evidence = { confidence: 'high', sources }
+const REPEATED = {
+  ...AMENDMENT,
+  ...{ mpn: 'LM358', mpn_evidence: evidence },
+  ...{ manufacturer: 'New Maker', manufacturer_evidence: evidence },
 }
 
 /** A lot Examine made, on a draft Part with these identifiers or, given none, an existing Part. */
@@ -102,8 +109,8 @@ function client(row: ReturnType<typeof matchRow> | undefined, keys: MatchKeyDto[
       reply: ([id]) =>
         id === PROPOSAL
           ? [{ value_bytes: Buffer.from(canonicalRecord(proposal)) }]
-          : [STALE, CURRENT].includes(String(id))
-            ? [{ value_bytes: Buffer.from(canonicalRecord(AMENDMENT)) }]
+          : [STALE, CURRENT, SAME].includes(String(id))
+            ? [{ value_bytes: Buffer.from(canonicalRecord(id === SAME ? REPEATED : AMENDMENT)) }]
             : [],
     },
     {
@@ -219,6 +226,15 @@ describe('correction.service', () => {
       [amended.identity, amended.changed, amended.unrevised],
       [{ ...operator, amendments: [CURRENT] }, true, true],
     )
+    // An identifier taken back isn't theirs because an amendment gives the same key.
+    const draft = { company: { draft_id: 'draft' }, mpn: 'LM358' }
+    const supplier = { sku: 'S1', company: SHOP }
+    const both = confirmedIdentifiers(...captured({ manufacturer: draft, supplier }))
+    const row = matchRow({ ...operator, amendments: [SAME] })
+    const less = captured({ supplier })
+    const withdrawn = await correctedIdentity(client(row, both), ...less, row)
+    assert.deepEqual(withdrawn.identity, { kind: 'operator', revision: '4' })
+    assert.deepEqual(withdrawn.keys, confirmedIdentifiers(...less))
     const moved = await corrected(operator, [{ ...key, mpn: 'LM324' }])
     assert.deepEqual(
       [moved.identity, moved.changed, moved.unrevised],

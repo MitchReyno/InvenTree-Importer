@@ -55,6 +55,8 @@ After a New Part decision, the lot's identifiers stay the ones Match holds for t
 
 - An identifier is the operator's when it names its company, by InvenTree's ID or by a drafted name (`namesCompany`). Research's amendments are compared with those the draft gives (`confirmedIdentifiers`) and those Match holds, whoever's identity the lot has and whatever was merged since. Match's read still has a filter of its own (#1810).
 
+- Whether the operator's identifiers changed is asked of theirs alone (`madeFromOperatorKeys`), for a lot they added and for a correction. Compared with Research's merged in, one they took back stayed theirs when an amendment gave the same.
+
 - A correction stands on whatever identifiers Match holds as the operator's, whether or not the lot had photos when it was last searched. Match used to ignore those of a lot searched without photos, as they could have been Examine's. By DA-6 they no longer can.
 
 - A correction lapses when its draft is cleared in full, as it does when only the identifiers are.
