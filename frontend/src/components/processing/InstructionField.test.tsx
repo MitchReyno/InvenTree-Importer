@@ -57,17 +57,20 @@ test('a confirmed save sends the draft and then follows the saved text again', a
   expect(field()).toHaveValue('Later')
 })
 
-test('a failed save keeps the draft and the guard', async () => {
+test('a save that fails, and fails again, keeps the draft and the guard', async () => {
   const user = userEvent.setup()
-  const { field, onDirtyChange } = renderField(
+  const { field, instruct, onDirtyChange } = renderField(
     'One',
     vi.fn(async () => Promise.reject(new Error('down'))),
   )
   await user.type(field(), ' two')
-  await user.click(screen.getByRole('button', { name: 'Save instructions' }))
-  expect(await screen.findByRole('alert')).toHaveTextContent('Your draft is kept.')
-  expect(field()).toHaveValue('One two')
-  expect(onDirtyChange).toHaveBeenLastCalledWith(true)
+  for (const attempt of [1, 2]) {
+    await user.click(screen.getByRole('button', { name: 'Save instructions' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Your draft is kept.')
+    expect(instruct).toHaveBeenCalledTimes(attempt)
+    expect(field()).toHaveValue('One two')
+    expect(onDirtyChange).toHaveBeenLastCalledWith(true)
+  }
 })
 
 test('leaving with a draft releases the guard', async () => {
