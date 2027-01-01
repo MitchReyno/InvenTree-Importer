@@ -16,13 +16,17 @@ The reason says why the wait failed, and stays until the lot is queued again. So
 
 ### DA-2. Media over a limit doesn't make a job superseded
 
-Media over a limit keeps a lot from a new session. What its last session did stands, so the job keeps its state, with the limit as its reason. Media that isn't ready still makes the job read as superseded, as before.
+Media over a limit keeps a lot from a new session. What its last session did stands, so the job keeps its state, with the limit as its reason. Media that isn't ready still makes the job read as superseded, as before, unless the lot is also over a limit.
 
 Readers of this state (search: `git grep -n "inputCurrency\|effectiveJobStates\|currentJobState\|staleOpenQuestion" -- intake-server/src`):
 
 - The Processing read, the header's activity and the summaries show the job in its own state, so a session still running on a lot that grew too large now reads as running.
 - Open questions stay open, in the read, the session's brief and the questions that block approval. They could not be answered before, and answering one needs no media.
 - Cancel and Start fresh don't read it.
+
+### DA-3. Text that counts failures doesn't call them attempts
+
+A listed failed wait had no attempt. So Needs you says that the session couldn't start, and the stage row counts failed lots. Start fresh's two size refusals say what to remove, since a lot whose notes alone are over the input limit has no other reason on its card.
 
 ## Architecture, contracts and state
 

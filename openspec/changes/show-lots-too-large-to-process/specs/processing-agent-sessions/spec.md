@@ -58,5 +58,5 @@ For a notice, the system SHALL take a finished lot from its last session's attem
 
 - **GIVEN** a lot left Done by its first session, which finished it and then failed, with a photo still being decoded
 - **WHEN** the operator corrects a count that its output relied on
-- **THEN** the lot's job stays Done, and Processing shows it as superseded, as it does any job whose photos aren't ready, with its out-of-date output
+- **THEN** the lot's job stays Done, and Processing shows it as superseded, as it does any job whose photos aren't ready and aren't over a session's limits, with its out-of-date output
 - **AND** once the photo is decoded, the lot is queued again.

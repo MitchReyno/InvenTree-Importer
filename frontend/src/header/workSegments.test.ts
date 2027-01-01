@@ -225,6 +225,19 @@ describe('stage rows', () => {
     expect(stageReason('research', 'done', working)).toBe('Every lot is done')
   })
 
+  it('says how many lots failed, as some never had an attempt', () => {
+    const failed = counts({
+      research: { failed: 2 },
+      images: { failed: 1 },
+      examine: { failed: 1 },
+    })
+
+    expect(stageReason('research', 'failed', failed)).toMatch(/^2 lots failed;/)
+    expect(stageReason('images', 'failed', failed)).toMatch(/^1 lot failed;/)
+    expect(stageReason('examine', 'failed', failed)).toMatch(/^This step failed;/)
+    expect(stageReason('research', 'failed', undefined)).toMatch(/^This step failed;/)
+  })
+
   const session = (overrides: Partial<Session>): Session => ({
     attempt_id: 'a0000000-0000-4000-8000-000000000001',
     batch_id: batch,

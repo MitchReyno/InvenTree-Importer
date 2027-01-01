@@ -510,6 +510,23 @@ describe('projection', () => {
     )
   })
 
+  test('a lot that failed before a session took it is not called a failed attempt', () => {
+    const { attempt_id: _attempt, ...waited } = job(4, 'research', [])
+    const attention = projectAttention({
+      batchId: batch,
+      processing: {
+        ...processing,
+        jobs: [{ ...waited, state: 'failed' }],
+      } as unknown as ProcessingSnapshotDto,
+      review,
+      manual,
+      records,
+    })
+
+    const [failed] = attention.items.filter((item) => item.group === 'failed_job')
+    assert.strictEqual(failed?.title, 'A Research session couldn’t start')
+  })
+
   test('works without processing, as in setups with no runner', () => {
     const attention = projectAttention({
       batchId: batch,

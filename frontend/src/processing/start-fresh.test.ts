@@ -20,6 +20,9 @@ describe('start-fresh', () => {
     for (const code of START_FRESH_REFUSALS) {
       expect(refusal(code)).toBe(START_FRESH_REFUSAL_TEXT[code])
     }
+    for (const code of ['media_input_capacity', 'processing_input_capacity']) {
+      expect(refusal(code)).toMatch(/Remove some.*shorten the notes/)
+    }
     expect(refusal('stale_attempt')).toMatch(/^The session changed/)
     expect(refusal('revision_conflict')).toMatch(/^The batch changed/)
     expect(refusal('internal_error')).toBeUndefined()

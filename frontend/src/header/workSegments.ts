@@ -763,9 +763,10 @@ export function stageReason(
   }
   switch (state) {
     case 'failed':
-      return own && own.failed > 1
-        ? `${own.failed} attempts failed; open the step to see why`
-        : 'An attempt failed; open the step to see why'
+      // A lot can fail before any session takes it, so this counts lots, not attempts.
+      return own && own.failed > 0 && stage !== 'examine'
+        ? `${plural(own.failed, 'lot')} failed; open the step to see why`
+        : 'This step failed; open it to see why'
     case 'working':
       return 'An agent is working on this step'
     case 'paused':

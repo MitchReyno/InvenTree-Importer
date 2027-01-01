@@ -11,3 +11,9 @@
 - **Who ends a wait as failed** (search: `git grep -n "'failed')" -- intake-server/src/processing`, and every caller of `endUnclaimedLot`): only the claim, after `claimable` or `claimGroup` found the lot over a limit. So `failed` with no attempt always means its size.
 - **Readers of the job's state:** listed in DA-2. An open question on such a lot holds approval again, as it did before the lot grew.
 - **What was tried:** each job state over the media limit, live and archived; media both over the limit and not ready, which reads as over the limit; a first wait cancelled, and one that failed; a retired lot; notes cut down and the lot queued again. Listing only lots a session had had fails the new PostgreSQL case.
+
+**Round 1 (Codex), on `3dbe2fdb7`:** two blocking findings and one lesser, all Introduced and fixed.
+
+- Needs you and the stage row called a failed wait an attempt (DA-3). Search for siblings: `git grep -nE "attempts? failed|Failed attempts" -- frontend/src intake-server/src`. The other matches are about sessions' real attempts.
+- Start fresh's refusals for size gave no advice. Both now do.
+- The guide and spec said unready media always makes a job superseded. They now give the exception for a lot also over a limit.
