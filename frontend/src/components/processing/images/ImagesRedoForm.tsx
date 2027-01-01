@@ -50,6 +50,9 @@ function failureText(failure: CommandFailure) {
   if (failure.kind === 'boundary' || isAccessFailure(failure)) {
     return failureMessage(failure)
   }
+  if (failure.code === 'message_not_committed') {
+    return 'It was never queued, so Images hasn’t been asked. Send it again if you still want it.'
+  }
   return 'Couldn’t send: the session didn’t accept it. It may have finished; open the session to check.'
 }
 
@@ -124,7 +127,7 @@ export function ImagesRedoForm({
           variant="primary"
           busy={busy}
           disabled={failure?.kind === 'boundary'}
-          disabledReason={closedReason ?? waitReason}
+          disabledReason={pending ? undefined : (closedReason ?? waitReason)}
           reasonDisplay={closedReason ? 'beside' : 'quiet'}
         >
           {pending ? 'Retry' : 'Send to Images'}

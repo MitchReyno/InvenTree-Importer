@@ -485,9 +485,15 @@ describe('server', () => {
     })
     const app = createServer(config)
     // Schema validation refuses these bodies before any query, so no database is reached.
-    registerProcessing(app, {} as Pool, processingConfig(config, {}), (async () => {
-      throw new Error('not reached')
-    }) as unknown as LockCapture)
+    registerProcessing(
+      app,
+      {} as Pool,
+      processingConfig(config, {}),
+      (async () => {
+        throw new Error('not reached')
+      }) as unknown as LockCapture,
+      async () => null,
+    )
     try {
       const host = { host: '127.0.0.1:4310' }
       const csrf = (await app.inject({ url: '/api/v1/bootstrap', headers: host })).json().csrf_token

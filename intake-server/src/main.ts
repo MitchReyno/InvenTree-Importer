@@ -285,7 +285,13 @@ async function main(configure: typeof processingConfig) {
       }
       const manualConfig = { ...config, ...runtime }
       const headerConfig = { ...manualConfig, ...processing }
-      registerProcessing(server, db.pool, processing, lockCaptureForEdit)
+      const readRecords = recordsReader(db.pool, config, processing, runtime.mediaEnabled, {
+        stageEffects: stageEffectsDeployed(manualConfig),
+        stockDetails: stockDetailsDeployed(manualConfig),
+        catalogueCreation: catalogueDraftsDeployed(manualConfig),
+        existingPartChanges: existingPartChangesDeployed(manualConfig),
+      })
+      registerProcessing(server, db.pool, processing, lockCaptureForEdit, readRecords.subjectsOf)
       // Match's searches run here, the process that holds the target-bound reader.
       const reader = targetReads
         ? matchReader({
@@ -341,12 +347,6 @@ async function main(configure: typeof processingConfig) {
           },
         )
       }
-      const readRecords = recordsReader(db.pool, config, processing, runtime.mediaEnabled, {
-        stageEffects: stageEffectsDeployed(manualConfig),
-        stockDetails: stockDetailsDeployed(manualConfig),
-        catalogueCreation: catalogueDraftsDeployed(manualConfig),
-        existingPartChanges: existingPartChangesDeployed(manualConfig),
-      })
       registerAttention(
         server,
         config,

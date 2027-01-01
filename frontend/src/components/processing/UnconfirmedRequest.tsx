@@ -1,0 +1,50 @@
+import styled from 'styled-components'
+import { Button, Small } from '#/components/ui'
+import { space } from '#/theme/generated/tokens'
+
+/**
+ * A message to an agent whose send went unconfirmed: it may be queued, so it can only be sent again
+ * exactly or let go. Shown wherever its form was, even once the session it names takes no more.
+ */
+export function UnconfirmedRequest({
+  text,
+  problem,
+  busy = false,
+  onRetry,
+  onDiscard,
+}: {
+  text: string
+  /** What stopped the last retry, when more is known than that it is unconfirmed. */
+  problem?: string
+  busy?: boolean
+  onRetry: () => void
+  onDiscard: () => void
+}) {
+  return (
+    <Notice role="alert">
+      <Small>
+        Sending “{text}” was not confirmed. It may already be queued; Retry can’t queue it twice.
+        {problem && ` ${problem}`}
+      </Small>
+      <Row>
+        <Button size="sm" busy={busy} onClick={onRetry}>
+          Retry this message
+        </Button>
+        <Button size="sm" variant="ghost" disabled={busy} onClick={onDiscard}>
+          Discard
+        </Button>
+      </Row>
+    </Notice>
+  )
+}
+
+const Notice = styled.div`
+  display: grid;
+  gap: ${space[2]};
+`
+
+const Row = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  gap: ${space[3]};
+`

@@ -265,13 +265,13 @@ Verify each action, check it, and stage the `tasks.md` update in the same commit
 
 ## 6. Inbox attempt binding and receipt-only retries
 
-- PR delivery: PR-B4.
+- PR delivery: PR-B4a (the sends: attempt on every message, retained requests, receipt-only Retry, the inbox checks and the Ask source) and PR-B4b (the composers: their gate on the Processing read with `chat_eligible` and `archived`, outside the history-loading branch, and drafts bound to an attempt with an explicit retarget). Split because each is reviewable alone, and PR-B4b changes no write.
 
 - Outcome: every operator inbox send names the attempt it was written against, and both chat surfaces gate, recheck and keep their drafts through the exact Processing read (including its `archived` flag), and that attempt (with a Records Ask's originating record and Capture revision) joins its receipt identity. The inbox replays a committed receipt, then refuses a new insert for an attempt that is no longer eligible. Pending-send recovery is separate from new-send controls, and Retry that can't insert uses a receipt-only mode.
 
 - Scope and approach:
   - Keep an unconfirmed send's notice and Discard visible in the cancelled composer; fence an inserting Retry until a qualifying read (receipt-only Retry is never fenced), reusing the exact text and key.
-  - Extend PR-B4's inbox migration to persist the Records source (`source_record_id`, `source_capture_revision`) as server-only receipt metadata beside `expected_attempt_id`, which migration `0094` already added. Test an exact replay after restart, and refusal when the same key, text and attempt name a different record or revision.
+  - Extend PR-B4's inbox migration to persist the Records source (`source_record_key`, `source_capture_revision`) as server-only receipt metadata beside `expected_attempt_id`, which migration `0094` already added. Test an exact replay after restart, and refusal when the same key, text and attempt name a different record or revision.
   - Records Ask retries pin the originating record and Capture revision with the original request; both are part of receipt identity, and Retry never rebuilds them from a newer view. If the original source no longer qualifies, only receipt lookup or Discard is offered. Test a committed and an uncommitted send across a relink.
   - Records Ask: require the exact Records and Processing reads to be settled after their relevant hints and to agree on the Capture revision before choosing a recipient. A new insert names its originating record and Capture revision, and the server revalidates the record-to-recipient relationship under the batch lock; committed receipts still replay. Test a lot relink with Records held after the hint, and with the hint withheld.
   - Every operator inbox send names its attempt: the two chat composers, Tell Examine, Ask for a sharper photo, Records Ask and Images redo. PR-B4 owns the shared request DTO and route. The inbox transaction (`intake-server/src/agents/tools/inbox.ts`) checks authorization, scope and request identity, then replays a committed receipt. Under the Processing locks it refuses a new chat insert when the attempt is no longer current, the Processing attempt is `cancelled` or `superseded`, the agent session is `cancelling`, or the batch is archived. `expected_attempt_id` is stored and part of the receipt identity since `0094` (design, "Built ahead of PR-B4"), as is who is given a named message; keep both when the other callers name their attempt. Finished, failed and interrupted sessions stay sendable; answers and server notices are unchanged. A request without an attempt can only replay, and is otherwise refused with update-required.
@@ -291,6 +291,8 @@ Verify each action, check it, and stage the `tasks.md` update in the same commit
 - Verification: `pnpm contracts:check`, `pnpm test:intake`, `pnpm --filter @invimport/intake-server test:pg`, frontend checks as task 2.
 
 - Risks and decisions: this PR carries the inbox migration, so its rollback is restoring a pre-PR-B4 archive into a pre-PR-B4 build (design, Migration).
+
+- PR-B4a ships the sends part of 6.1–6.4; the boxes stay open until PR-B4b.
 
 - [ ] 6.1 RED: inbox transaction and per-caller tests from the scope above and the shared test list.
 
@@ -463,8 +465,9 @@ This list is a reference, not a checklist. A scenario is owned by the PR that sh
 - [x] PR-B1: local review rounds clean on the exact head; independent exact-head review; selected CI green; merged. Merged as #336 after three review rounds and a focused check of the last fix; every finding was fixed with a regression test.
 - [x] PR-B2: local review rounds clean on the exact head; independent exact-head review; selected CI green; merged as [#369](https://github.com/MitchReyno/InvenTree-Importer/pull/369).
 - [x] PR-B2b: local review rounds clean on the exact head; independent exact-head review; selected CI green; merged as [#376](https://github.com/MitchReyno/InvenTree-Importer/pull/376).
-- [ ] PR-B3: local review rounds clean on the exact head; independent exact-head review; selected CI green; merged.
-- [ ] PR-B4: local review rounds clean on the exact head; independent exact-head review; selected CI green; merged.
+- [x] PR-B3: local review rounds clean on the exact head; independent exact-head review; selected CI green; merged as [#1763](https://github.com/MitchReyno/InvenTree-Importer/pull/1763).
+- [ ] PR-B4a: local review rounds clean on the exact head; independent exact-head review; selected CI green; merged.
+- [ ] PR-B4b: local review rounds clean on the exact head; independent exact-head review; selected CI green; merged.
 - [ ] PR-B5: local review rounds clean on the exact head; independent exact-head review; selected CI green; merged.
 - [ ] PR-C: local review rounds clean on the exact head; independent exact-head review; selected CI green; merged.
 

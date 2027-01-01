@@ -490,6 +490,7 @@ test('a drawer pinned to its session reads and sends to that session', async () 
       H.job,
       expect.objectContaining({ text: 'Check the reel label', attempt_id: H.attempt }),
       expect.any(String),
+      {},
     ),
   )
 })
@@ -530,11 +531,12 @@ test('an unconfirmed send stays with its session, and its retry names that sessi
       H.job,
       { idempotency_key: key, text: 'Check the reel label', attempt_id: H.attempt },
       key,
+      { receipt_only: 'true' },
     ),
   )
 })
 
-test('an unconfirmed send can’t be retried while a read is pending or the batch is archived', async () => {
+test('an unconfirmed send asks only for its receipt while a read is pending or the batch is archived', async () => {
   const reply = vi.fn(() => Promise.reject(new Error('lost acknowledgement')))
   const client = mount(() => Promise.resolve(history([])), reply)
   await screen.findByLabelText('Message Research')
@@ -544,17 +546,16 @@ test('an unconfirmed send can’t be retried while a read is pending or the batc
 
   const reason = 'Resume the batch to send messages.'
   client.show({ attemptId: H.attempt, sendUnavailable: reason })
-  expect(screen.getByRole('button', { name: 'Retry this message' })).toHaveAccessibleDescription(
-    reason,
-  )
   fireEvent.click(screen.getByRole('button', { name: 'Retry this message' }))
-  expect(reply).toHaveBeenCalledTimes(1)
+  await waitFor(() => expect(client.chat).toHaveBeenCalledTimes(2))
+  expect(client.chat.mock.calls[1].slice(4)).toEqual([{ receipt_only: 'true' }])
   // What is typed is kept, with Send closed for the same reason.
   expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled()
 
   client.show({ attemptId: H.attempt })
-  fireEvent.click(screen.getByRole('button', { name: 'Retry this message' }))
-  await waitFor(() => expect(reply).toHaveBeenCalledTimes(2))
+  fireEvent.click(await screen.findByRole('button', { name: 'Retry this message' }))
+  await waitFor(() => expect(client.chat).toHaveBeenCalledTimes(3))
+  expect(client.chat.mock.calls[2]).toEqual(client.chat.mock.calls[0])
 })
 
 test('a group’s unconfirmed send shows through another lot, and retries through its own', async () => {
@@ -588,7 +589,7 @@ test('a group’s unconfirmed send shows through another lot, and retries throug
   expect(screen.getByLabelText('Message Research')).toHaveValue('')
   fireEvent.click(screen.getByRole('button', { name: 'Retry this message' }))
   expect(await screen.findByRole('alert')).toHaveTextContent(
-    '“Check the reel” wasn’t sent: this session isn’t reading messages from the lot it went through now.',
+    '“Check the reel” is back in the message box of the lot it went through. It wasn’t sent: that session isn’t reading these messages now.',
   )
   const [first, second] = chat.mock.calls
   expect(first[1]).toBe(H.job)
@@ -635,7 +636,7 @@ test('a send the session refuses says it wasn’t sent', async () => {
   await screen.findByLabelText('Message Research')
   send('Check the reel label')
   expect(await screen.findByRole('alert')).toHaveTextContent(
-    /“Check the reel label” wasn’t sent: this session isn’t reading this lot’s messages now/,
+    /“Check the reel label” is back in the message box\. It wasn’t sent: that session isn’t reading these messages now/,
   )
   expect(screen.queryByText(/was not confirmed/)).toBeNull()
 })

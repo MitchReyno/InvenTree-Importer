@@ -3,7 +3,7 @@ import { forgetSent, keepSent, sentKey } from '#/records/sent-answers'
 import userEvent from '@testing-library/user-event'
 import { act, render, screen, within } from '@testing-library/react'
 import { StrictMode } from 'react'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { render as renderInApp } from '#/test/render'
 import { setDebugMode } from '#/test/debug-mode'
 import type {
@@ -12,7 +12,9 @@ import type {
   ProcessingSnapshotDto,
 } from '@invimport/contracts'
 import { examinedFacts, examinedIdentity, examineIds } from '#/test/examine-records'
-import { createSharperRequestStore, ExamineView } from './ExamineView'
+import { createSharperRequestStore, ExamineView, type SharperAsk } from './ExamineView'
+import { IntakeRequestError } from '@invimport/contracts/client'
+import type { AgentRequest } from '#/processing/agent-requests'
 
 const pixels = {
   kind: 'pixels',
@@ -59,6 +61,15 @@ const batch = {
     observation('o3', 'v2', 'LED 0603 red', 'led'),
   ],
 } as unknown as CaptureSnapshotDto
+
+/** The lead session taking messages, with how each request to it is answered. */
+function sharperAsk(
+  send: SharperAsk['send'] = async () => undefined,
+  more: Partial<SharperAsk> = {},
+): SharperAsk {
+  return { recipient: { jobId: 'j', attemptId: 'a' }, readyNow: () => true, send, ...more }
+}
+
 const lead = {
   id: 'j',
   stage: 'examine',
@@ -360,7 +371,7 @@ it('corrects a photo’s readings, marking the correction and the lot to re-exam
       edit={async (change) => {
         edits.push(change)
       }}
-      askSharper={async () => {}}
+      sharper={sharperAsk()}
     />,
   )
   const first = screen.getByLabelText('Photo 1')
@@ -394,9 +405,9 @@ it('asks the lead session for a sharper photo', async () => {
       batch={batch}
       lead={lead}
       edit={async () => {}}
-      askSharper={async (name) => {
-        asked.push(name)
-      }}
+      sharper={sharperAsk(async ({ text }) => {
+        asked.push(text)
+      })}
     />,
   )
   await user.click(
@@ -404,7 +415,9 @@ it('asks the lead session for a sharper photo', async () => {
       name: 'Ask for a sharper photo',
     }),
   )
-  expect(asked).toEqual(['Photo 2'])
+  expect(asked).toEqual([
+    'Please ask for a sharper photo of “Photo 2”: its markings are hard to read.',
+  ])
 })
 
 it('reports an unsaved reading and locks other corrections until it is saved or discarded', async () => {
@@ -415,7 +428,7 @@ it('reports an unsaved reading and locks other corrections until it is saved or 
       batch={batch}
       lead={lead}
       edit={async () => false}
-      askSharper={async () => {}}
+      sharper={sharperAsk()}
       onDirtyChange={(value) => dirty.push(value)}
     />,
   )
@@ -444,69 +457,107 @@ it('retries an unconfirmed sharper-photo request with the same key, and says whe
       batch={batch}
       lead={lead}
       edit={async () => {}}
-      askSharper={async (_name, key) => {
+      sharper={sharperAsk(async ({ key }) => {
         keys.push(key)
         if (fail) {
           throw new Error('lost')
         }
-      }}
+      })}
     />,
   )
   const second = screen.getByLabelText('Photo 2')
   await user.click(within(second).getByRole('button', { name: 'Ask for a sharper photo' }))
   expect(within(second).getByRole('alert')).toHaveTextContent(/not confirmed/)
   fail = false
-  await user.click(within(second).getByRole('button', { name: 'Retry the request' }))
+  await user.click(within(second).getByRole('button', { name: 'Retry this message' }))
   expect(keys).toHaveLength(2)
   expect(keys[1]).toBe(keys[0])
   expect(within(second).getByRole('status')).toHaveTextContent('Asked Examine for a sharper photo')
 })
 
+it('keeps an unconfirmed request recoverable once the lead session ends, asking only for its receipt', async () => {
+  const user = userEvent.setup()
+  const send = vi.fn<SharperAsk['send']>().mockRejectedValueOnce(new Error('lost'))
+
+  const view = (more?: Partial<SharperAsk>) => (
+    <ExamineView batch={batch} lead={lead} sharper={sharperAsk(send, more)} />
+  )
+
+  const mounted = render(view())
+  const photo = screen.getByLabelText('Photo 2')
+  await user.click(within(photo).getByRole('button', { name: 'Ask for a sharper photo' }))
+  await within(photo).findByText(/was not confirmed/)
+  mounted.rerender(view({ recipient: undefined }))
+  expect(within(photo).queryByRole('button', { name: 'Ask for a sharper photo' })).toBeNull()
+
+  send.mockRejectedValueOnce(new IntakeRequestError(409, 'message_not_committed'))
+  await user.click(within(photo).getByRole('button', { name: 'Retry this message' }))
+  expect(await within(photo).findByText(/It was never queued/)).toBeVisible()
+  const [first, second] = send.mock.calls
+  expect(first[1]).toBe(false)
+  expect(second).toEqual([first[0], true])
+})
+
+it('asks the newer lead session only for the receipt of a request sent to the last one', async () => {
+  const user = userEvent.setup()
+  const send = vi.fn<SharperAsk['send']>().mockRejectedValueOnce(new Error('lost'))
+
+  const view = (attemptId: string) => (
+    <ExamineView
+      batch={batch}
+      lead={lead}
+      sharper={sharperAsk(send, { recipient: { jobId: 'j', attemptId } })}
+    />
+  )
+
+  const mounted = render(view('a'))
+  const photo = screen.getByLabelText('Photo 2')
+  await user.click(within(photo).getByRole('button', { name: 'Ask for a sharper photo' }))
+  await within(photo).findByText(/was not confirmed/)
+  mounted.rerender(view('later'))
+  await user.click(within(photo).getByRole('button', { name: 'Retry this message' }))
+  expect(send.mock.calls[1]).toEqual([expect.objectContaining({ attemptId: 'a' }), true])
+})
+
 it('keeps a failed request with its photo when the photo’s name arrives', async () => {
   const user = userEvent.setup()
-  const sent: [string, string][] = []
+  const sent: AgentRequest[] = []
   let fail = true
 
-  const askSharper = async (name: string, key: string) => {
-    sent.push([name, key])
+  const sharper = sharperAsk(async (request) => {
+    sent.push(request)
     if (fail) {
       throw new Error('lost')
     }
-  }
+  })
 
-  const view = render(<ExamineView batch={batch} lead={lead} askSharper={askSharper} />)
+  const view = render(<ExamineView batch={batch} lead={lead} sharper={sharper} />)
   const unnamed = screen.getByLabelText('Photo 2')
   await user.click(within(unnamed).getByRole('button', { name: 'Ask for a sharper photo' }))
-  view.rerender(<ExamineView batch={batch} lead={lead} media={media} askSharper={askSharper} />)
+  view.rerender(<ExamineView batch={batch} lead={lead} media={media} sharper={sharper} />)
   fail = false
   const named = screen.getByRole('region', { name: 'reel.jpg' })
   expect(within(named).getByRole('alert')).toHaveTextContent(/not confirmed/)
-  await user.click(within(named).getByRole('button', { name: 'Retry the request' }))
+  await user.click(within(named).getByRole('button', { name: 'Retry this message' }))
   expect(sent).toEqual([sent[0], sent[0]])
 })
 
 it('a request still sending when the view remounts settles in the new view', async () => {
   const user = userEvent.setup()
-  const sent: [string, string][] = []
+  const sent: AgentRequest[] = []
   let settle: { resolve: () => void; reject: (reason: Error) => void } | null = null
 
-  const askSharper = (name: string, key: string) => {
-    sent.push([name, key])
+  const sharper = sharperAsk((request) => {
+    sent.push(request)
     return new Promise<void>((resolve, reject) => {
       settle = { resolve, reject }
     })
-  }
+  })
 
   const store = createSharperRequestStore()
 
   const view = () => (
-    <ExamineView
-      batch={batch}
-      lead={lead}
-      media={media}
-      askSharper={askSharper}
-      requestStore={store}
-    />
+    <ExamineView batch={batch} lead={lead} media={media} sharper={sharper} requestStore={store} />
   )
 
   const first = render(view())
@@ -518,7 +569,7 @@ it('a request still sending when the view remounts settles in the new view', asy
   render(view())
   expect(within(reel()).getByRole('button', { name: 'Ask for a sharper photo' })).toBeDisabled()
   await act(async () => settle!.reject(new Error('lost')))
-  await user.click(within(reel()).getByRole('button', { name: 'Retry the request' }))
+  await user.click(within(reel()).getByRole('button', { name: 'Retry this message' }))
   expect(sent).toEqual([sent[0], sent[0]])
   await act(async () => settle!.resolve())
   expect(within(reel()).getByRole('status')).toHaveTextContent('Asked Examine for a sharper photo')
@@ -759,7 +810,7 @@ it('releases the guard when Examine unmounts with an unsaved reading', async () 
       batch={batch}
       lead={lead}
       edit={async () => false}
-      askSharper={async () => {}}
+      sharper={sharperAsk()}
       onDirtyChange={(value) => dirty.push(value)}
     />,
   )
@@ -779,7 +830,7 @@ it('a confirmed reading save releases the guard and the other corrections', asyn
       batch={batch}
       lead={lead}
       edit={async () => true}
-      askSharper={async () => {}}
+      sharper={sharperAsk()}
       onDirtyChange={(value) => dirty.push(value)}
     />,
   )
@@ -799,7 +850,7 @@ it('typing a reading back to its saved text, or discarding it, releases the guar
       batch={batch}
       lead={lead}
       edit={async () => false}
-      askSharper={async () => {}}
+      sharper={sharperAsk()}
       onDirtyChange={(value) => dirty.push(value)}
     />,
   )
@@ -825,7 +876,7 @@ it('readings that catch up with an unconfirmed draft release the guard', async (
       batch={current}
       lead={lead}
       edit={async () => false}
-      askSharper={async () => {}}
+      sharper={sharperAsk()}
       onDirtyChange={(value) => dirty.push(value)}
     />
   )
@@ -858,7 +909,7 @@ it('readings that change under a clean editor leave it clean', async () => {
       batch={current}
       lead={lead}
       edit={async () => false}
-      askSharper={async () => {}}
+      sharper={sharperAsk()}
       onDirtyChange={(value) => dirty.push(value)}
     />
   )
@@ -892,7 +943,7 @@ it('after a confirmed save, readings that catch up with a later unconfirmed save
       batch={current}
       lead={lead}
       edit={async () => results.shift() ?? false}
-      askSharper={async () => {}}
+      sharper={sharperAsk()}
       onDirtyChange={(value) => dirty.push(value)}
     />
   )
@@ -929,7 +980,7 @@ it('after a confirmed save, a region read again reports the editor unsaved', asy
       batch={current}
       lead={lead}
       edit={async () => true}
-      askSharper={async () => {}}
+      sharper={sharperAsk()}
       onDirtyChange={(value) => dirty.push(value)}
     />
   )
@@ -974,7 +1025,7 @@ it('a confirmed save of an untidy draft stays clean when the batch reloads its s
         mounted.rerender(view())
         return true
       }}
-      askSharper={async () => {}}
+      sharper={sharperAsk()}
       onDirtyChange={(value) => dirty.push(value)}
     />
   )
@@ -1012,7 +1063,7 @@ it('an untidy unconfirmed draft is released when the readings catch up with its 
       batch={current}
       lead={lead}
       edit={async () => false}
-      askSharper={async () => {}}
+      sharper={sharperAsk()}
       onDirtyChange={(value) => dirty.push(value)}
     />
   )
@@ -1037,7 +1088,7 @@ it('discarding after a confirmed save returns to the saved form', async () => {
       batch={batch}
       lead={lead}
       edit={async () => true}
-      askSharper={async () => {}}
+      sharper={sharperAsk()}
       onDirtyChange={(value) => dirty.push(value)}
     />,
   )
@@ -1069,7 +1120,7 @@ it('clearing every marking saves an empty reading that stays clean after the rel
         mounted.rerender(view())
         return true
       }}
-      askSharper={async () => {}}
+      sharper={sharperAsk()}
       onDirtyChange={(value) => dirty.push(value)}
     />
   )
@@ -1092,7 +1143,7 @@ it('under StrictMode a reading reports unsaved, typed back and unmounted correct
         batch={batch}
         lead={lead}
         edit={async () => false}
-        askSharper={async () => {}}
+        sharper={sharperAsk()}
         onDirtyChange={(value) => dirty.push(value)}
       />
     </StrictMode>,
@@ -1129,7 +1180,7 @@ it('opening the editor on an agent reading with stray spacing reports nothing un
       batch={untidy}
       lead={lead}
       edit={async () => false}
-      askSharper={async () => {}}
+      sharper={sharperAsk()}
       onDirtyChange={(value) => dirty.push(value)}
     />,
   )

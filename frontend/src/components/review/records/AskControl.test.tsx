@@ -1,18 +1,27 @@
-import { act, screen } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
 import { render } from '#/test/render'
+import { IntakeRequestError } from '@invimport/contracts/client'
+import type { RecordAsk } from '#/processing/agent-requests'
+import { recordAsk } from '#/test/record-ask'
 import { AskControl } from './AskControl'
 
 let keys = 0
 
 function renderAsk(
-  send: (text: string, key: string) => Promise<void> = vi.fn(async () => undefined),
+  send: RecordAsk['send'] = vi.fn(async () => undefined),
   value: string | null = 'Resistor',
 ) {
   const report = vi.fn()
   const storeKey = `ask-test:${keys++}`
-  const props = { step: 'Research', prefill: 'Please check.', storeKey, send, report }
+  const props = {
+    step: 'Research',
+    prefill: 'Please check.',
+    storeKey,
+    ask: recordAsk({ send }),
+    report,
+  }
   const view = render(<AskControl {...props} value={value} />)
   return { ...view, props, report, send }
 }
@@ -33,7 +42,16 @@ test('a confirmed send shows Asked and releases the guard until the value change
   const { report, send, props, rerender } = renderAsk()
   await user.click(screen.getByRole('button', { name: 'Ask Research' }))
   await user.click(screen.getByRole('button', { name: 'Send to Research' }))
-  expect(send).toHaveBeenCalledWith('Please check.', expect.any(String))
+  expect(send).toHaveBeenCalledWith(
+    {
+      jobId: 'research-job',
+      attemptId: 'research-attempt',
+      text: 'Please check.',
+      key: expect.any(String),
+      source: { recordKey: 'part:1', captureRevision: '8' },
+    },
+    false,
+  )
   expect(await screen.findByRole('status')).toHaveTextContent('Asked Research')
   expect(report).toHaveBeenLastCalledWith(false)
   rerender(<AskControl {...props} value="Resistor" />)
@@ -49,11 +67,98 @@ test('a send that is not confirmed keeps the message and the guard', async () =>
   const { report } = renderAsk(vi.fn(async () => Promise.reject(new Error('lost'))))
   await user.click(screen.getByRole('button', { name: 'Ask Research' }))
   await user.click(screen.getByRole('button', { name: 'Send to Research' }))
-  expect(await screen.findByRole('alert')).toHaveTextContent('Not confirmed')
-  expect(screen.getByLabelText('Message to Research')).toBeEnabled()
-  expect(screen.getByRole('button', { name: 'Send to Research' })).toBeEnabled()
-  expect(screen.getByLabelText('Message to Research')).toBeVisible()
+  expect(await screen.findByRole('alert')).toHaveTextContent('was not confirmed')
+  // It may be queued as written, so it can't be edited into another message.
+  expect(screen.getByLabelText('Message to Research')).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Retry this message' })).toBeEnabled()
   expect(report).toHaveBeenLastCalledWith(true)
+})
+
+test('an unconfirmed ask keeps its session and record, whatever the page shows at the retry', async () => {
+  const user = userEvent.setup()
+  const send = vi.fn<RecordAsk['send']>().mockRejectedValueOnce(new Error('lost'))
+  const { props, rerender } = renderAsk(send)
+  await user.click(screen.getByRole('button', { name: 'Ask Research' }))
+  await user.click(screen.getByRole('button', { name: 'Send to Research' }))
+  await screen.findByText(/was not confirmed/)
+
+  // The record moved on, and its step's session ended.
+  const ask = recordAsk({
+    send,
+    recipient: undefined,
+    source: { recordKey: 'part:2', captureRevision: '9' },
+  })
+  rerender(<AskControl {...props} ask={ask} value="Capacitor" />)
+  send.mockRejectedValueOnce(new IntakeRequestError(409, 'message_not_committed'))
+  await user.click(screen.getByRole('button', { name: 'Retry this message' }))
+  await waitFor(() => expect(send).toHaveBeenCalledTimes(2))
+  const [first, second] = send.mock.calls
+  expect(second).toEqual([first[0], true])
+})
+
+test('a refused ask says why, and sends again as a new message', async () => {
+  const user = userEvent.setup()
+  const send = vi
+    .fn<RecordAsk['send']>()
+    .mockRejectedValueOnce(new IntakeRequestError(409, 'ask_source_changed'))
+    .mockResolvedValueOnce(undefined)
+  renderAsk(send)
+  await user.click(screen.getByRole('button', { name: 'Ask Research' }))
+  await user.click(screen.getByRole('button', { name: 'Send to Research' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('this record has changed since')
+  expect(screen.getByLabelText('Message to Research')).toBeEnabled()
+  await user.click(screen.getByRole('button', { name: 'Send to Research' }))
+  await screen.findByText('Asked Research')
+  expect(send.mock.calls[1][0].key).not.toBe(send.mock.calls[0][0].key)
+})
+
+test('a message nobody would read any more is hidden without holding the page', async () => {
+  const user = userEvent.setup()
+  const { props, report, rerender } = renderAsk()
+  await user.click(screen.getByRole('button', { name: 'Ask Research' }))
+  await user.type(screen.getByLabelText('Message to Research'), ' Thanks')
+  rerender(<AskControl {...props} ask={recordAsk({ recipient: undefined })} value="Resistor" />)
+  expect(screen.queryByRole('textbox')).toBeNull()
+  expect(report).toHaveBeenLastCalledWith(false)
+  rerender(<AskControl {...props} value="Resistor" />)
+  expect(screen.getByLabelText('Message to Research')).toHaveValue('Please check. Thanks')
+  expect(report).toHaveBeenLastCalledWith(true)
+})
+
+test('a refusal keeps the message on screen once its session has ended', async () => {
+  const user = userEvent.setup()
+  const send = vi
+    .fn<RecordAsk['send']>()
+    .mockRejectedValueOnce(new IntakeRequestError(409, 'session_not_reading'))
+  const { props, rerender } = renderAsk(send)
+  await user.click(screen.getByRole('button', { name: 'Ask Research' }))
+  await user.click(screen.getByRole('button', { name: 'Send to Research' }))
+  await screen.findByRole('alert')
+  const ask = recordAsk({ send, recipient: undefined })
+  rerender(<AskControl {...props} ask={ask} value="Resistor" />)
+  expect(screen.getByRole('alert')).toHaveTextContent('It wasn’t sent')
+  expect(screen.getByLabelText('Message to Research')).toHaveValue('Please check.')
+  await user.click(screen.getByRole('button', { name: 'Cancel' }))
+  expect(screen.queryByRole('textbox')).toBeNull()
+})
+
+test('the box can be emptied and written again', async () => {
+  const user = userEvent.setup()
+  renderAsk()
+  await user.click(screen.getByRole('button', { name: 'Ask Research' }))
+  const box = screen.getByLabelText('Message to Research')
+  await user.clear(box)
+  expect(box).toHaveValue('')
+  await user.type(box, 'Why?')
+  expect(box).toHaveValue('Why?')
+})
+
+test('offers nothing where no session of the step would read it', () => {
+  const ask = recordAsk({ recipient: undefined })
+  render(
+    <AskControl step="Research" value={null} prefill="Please check." storeKey="none" ask={ask} />,
+  )
+  expect(screen.queryByRole('button')).toBeNull()
 })
 
 test('closing the record with an open message releases the guard', async () => {

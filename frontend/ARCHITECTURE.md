@@ -130,3 +130,6 @@ It submits the exact job/attempt and capture/job revisions through the validated
 History and queued input stay on the same lineage; messages the old session wasn't given, sent through that lot, move to the new one, and both histories say so.
 Unconfirmed sends are held by session (`processing/pending-sends.ts`), so any lot of a group finds them; each keeps the lot it went through for its retry, and drafts stay with the lot they were typed for. Opening the session or refreshing retained state never triggers replacement; unavailable reads, an outstanding send or a busy/unavailable runner disable the action.
 The server remains authoritative for revision, scope and physical-slot checks.
+
+Every message to an agent (both chat surfaces, Tell Examine, a sharper photo, Records Ask, Images redo) follows `processing/agent-requests.ts`. It names its session, and its request is kept whole (job, attempt, text, key, and an Ask's record and revision), so Retry repeats it whatever the page shows by then.
+An unconfirmed request keeps Retry and Discard even once its form has no session to send to. Where the page couldn't send a new message, Retry asks only for the receipt, so it queues nothing. A refusal that proves nothing was queued is never shown as unconfirmed.

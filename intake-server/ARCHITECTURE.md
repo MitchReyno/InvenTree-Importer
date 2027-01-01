@@ -158,6 +158,8 @@ Processing refuses new starts with `subject_retired` and treats their existing w
 
 [Processing](src/processing/ARCHITECTURE.md) owns attempts, input currentness, questions, cancellation, Match and lot succession. Human answers commit the edit, inbox message and events together. An attempt ending logically does not prove its child is gone.
 
+An operator's message names the attempt it was written for, and a Records Ask also its record and Capture revision. The [inbox](src/agents/tools/README.md) replays a committed receipt first, then checks those under the Processing locks; a page that can't know its session still reads asks only for the receipt.
+
 ## Live projections and operational recovery
 
 Live frames invalidate scoped observations. Read state and stream heads together. Recover gaps through a fresh HTTP read. Use [stream consistency](live.md) for projection ordering and [quarantine](operations.md#coherent-archive-and-quarantined-restore) before restoring retained work.

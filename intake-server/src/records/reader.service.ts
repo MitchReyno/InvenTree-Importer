@@ -123,6 +123,24 @@ export function recordsReader(
   return Object.assign(standalone, {
     /** With what attention counts, in the caller's `readTransaction`, beside its other reads. */
     withProcessing: (client: PoolClient, batchId: string) => read(client, batchId, true),
+    /**
+     * The lots and Parts one record is about, in the caller's transaction, which holds the batch's
+     * lock; null when the batch is past `revision` or has no such record.
+     */
+    subjectsOf: async (client: PoolClient, batchId: string, key: string, revision: string) => {
+      await prepareMediaTransaction(client)
+      const { snapshot } = await captureInTransaction(client, binding, batchId)
+      if (snapshot.revision !== revision) {
+        return null
+      }
+      const { records } = await recordsIn(
+        client,
+        { binding, processingConfig, mediaEnabled, options },
+        snapshot,
+      )
+      const record = records.records.find((candidate) => candidate.key === key)
+      return record ? new Set([...record.part_ids, ...record.lot_ids]) : null
+    },
   })
 }
 

@@ -4,29 +4,33 @@ import {
   confirmPending,
   editPending,
   hasPendingMessages,
+  holdRequest,
   pendingMessage,
-  sendKey,
+  releaseRequest,
   subscribePendingMessages,
 } from './pending-messages'
 
 describe('pending-messages', () => {
   afterEach(() => clearPending(''))
 
-  it('sends the same text again under the same key', () => {
-    editPending('batch/a', 'Try the label')
-    const key = sendKey('batch/a', 'Try the label')
+  const request = { jobId: 'job', attemptId: 'attempt', text: 'Try the label', key: 'key' }
 
-    expect(pendingMessage('batch/a')).toEqual({ text: 'Try the label', key })
-    expect(sendKey('batch/a', 'Try the label')).toBe(key)
-    expect(sendKey('batch/b', 'Try the label')).not.toBe(key)
+  it('keeps the request a message was sent as, until it is let go', () => {
+    editPending('batch/a', 'Try the label')
+    holdRequest('batch/a', request, 'unconfirmed')
+    expect(pendingMessage('batch/a')).toEqual({
+      text: 'Try the label',
+      request: { ...request, state: 'unconfirmed' },
+    })
+    expect(pendingMessage('batch/b').request).toBeNull()
+    releaseRequest('batch/a')
+    expect(pendingMessage('batch/a')).toEqual({ text: 'Try the label', request: null })
   })
 
   it('makes edited text a new message', () => {
-    const key = sendKey('batch/a', 'Try the label')
+    holdRequest('batch/a', request, 'unconfirmed')
     editPending('batch/a', 'Try the back')
-
-    expect(pendingMessage('batch/a')).toEqual({ text: 'Try the back', key: null })
-    expect(sendKey('batch/a', 'Try the back')).not.toBe(key)
+    expect(pendingMessage('batch/a')).toEqual({ text: 'Try the back', request: null })
   })
 
   it('holds a draft until it is confirmed, emptied or discarded', () => {
@@ -37,7 +41,7 @@ describe('pending-messages', () => {
     expect(hasPendingMessages()).toBe(true)
     confirmPending('batch/a')
     expect(hasPendingMessages()).toBe(false)
-    expect(pendingMessage('batch/a')).toEqual({ text: '', key: null })
+    expect(pendingMessage('batch/a')).toEqual({ text: '', request: null })
     editPending('batch/a', 'Again')
     editPending('batch/a', '')
     expect(hasPendingMessages()).toBe(false)

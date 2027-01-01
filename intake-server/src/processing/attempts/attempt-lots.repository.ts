@@ -1,10 +1,10 @@
-import type { MatchBindingDto } from '@invimport/contracts'
+import type { MatchBindingDto, SessionStateDto } from '@invimport/contracts'
 import { and, eq, sql } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { matchHolds } from '#/processing/match/held.repository.ts'
 import type { MembershipEnd } from '#/processing/model.ts'
-import { processingAttemptLots, processingJobs } from '#/processing/schema.ts'
+import { processingAttemptLots, processingAttempts, processingJobs } from '#/processing/schema.ts'
 
 export function selectMemberOpenQuestion(client: PoolClient, attemptId: string) {
   return client.query(
@@ -88,8 +88,13 @@ export function selectJobMembership(client: PoolClient, attemptId: string, id: s
                                        WHERE g.attempt_id = ${attemptId}::uuid)`,
         membership: processingAttemptLots.state,
         held: sql<boolean>`${matchHolds(queryDatabase(client))}`,
+        subjectId: processingJobs.subjectId,
+        attemptState: processingAttempts.state,
+        sessionState: sql<SessionStateDto | null>`(SELECT s.session_state FROM public.agent_session s
+                                                    WHERE s.attempt_id = ${attemptId}::uuid)`,
       })
       .from(processingJobs)
+      .innerJoin(processingAttempts, eq(processingAttempts.id, processingJobs.currentAttemptId))
       .leftJoin(
         processingAttemptLots,
         and(

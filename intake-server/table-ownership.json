@@ -1488,7 +1488,7 @@
         {
           "file": "src/processing/attempts/attempt-lots.repository.ts",
           "function": "selectJobMembership",
-          "fingerprint": "6c2cfdc4ead6b198",
+          "fingerprint": "653b439b4473d979",
           "count": 1
         },
         {
@@ -2727,6 +2727,20 @@
     },
     {
       "file": "src/processing/attempts/attempt-lots.repository.ts",
+      "fingerprint": "653b439b4473d979",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "agent_session": "agents",
+        "processing_attempt": "processing",
+        "processing_attempt_lot": "processing",
+        "processing_job": "processing",
+        "processing_lot_group": "processing"
+      },
+      "reason": "Reads whether a session can still be sent a lot's message from the job, its attempt, its membership and that session's state together, so a send is checked against one moment."
+    },
+    {
+      "file": "src/processing/attempts/attempt-lots.repository.ts",
       "fingerprint": "34f56dfafa280e6e",
       "count": 1,
       "access": "read",
@@ -2832,7 +2846,7 @@
     },
     {
       "file": "src/processing/attempts/attempts.repository.ts",
-      "fingerprint": "73451d23541726cb",
+      "fingerprint": "763c3ee758a51543",
       "count": 1,
       "access": "read",
       "tables": {

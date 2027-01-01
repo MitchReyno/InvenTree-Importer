@@ -37,7 +37,7 @@ export function registrations(
     registerReadiness: () => registerReadiness(app, pool, config, true, undefined),
     registerLive: () => registerLive(app, pool, config, undefined),
     registerCapture: () => registerCapture(app, pool, config),
-    registerProcessing: () => registerProcessing(app, pool, processing, lockCaptureForEdit),
+    registerProcessing: () => registerProcessing(app, pool, processing, lockCaptureForEdit, read),
     registerAgents: () => registerAgents(app, pool, processing, read, {} as never),
     registerHeader: () =>
       registerHeader(

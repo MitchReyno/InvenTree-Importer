@@ -1,12 +1,17 @@
 import { useSyncExternalStore } from 'react'
+import type { AgentRequest } from './agent-requests'
+
+/** A request in flight, or one whose send went unconfirmed and may be queued. */
+export type HeldRequest = AgentRequest & { state: 'sending' | 'unconfirmed' }
 
 /**
  * Unsent messages to a session, kept outside the components so leaving the page keeps both the
- * text and its idempotency key: sending it again after an unconfirmed send cannot queue it twice.
+ * text and the request it was sent as: sending that again cannot queue it twice.
  */
-export type PendingMessage = { text: string; key: string | null }
+export type PendingMessage = { text: string; request: HeldRequest | null }
 export type HeldPendingMessage = { id: string; text: string }
 
+const NOTHING: PendingMessage = { text: '', request: null }
 const pending = new Map<string, PendingMessage>()
 const listeners = new Set<() => void>()
 const NONE: readonly HeldPendingMessage[] = []
@@ -31,26 +36,35 @@ export function subscribePendingMessages(listener: () => void) {
 }
 
 export function pendingMessage(storeKey: string): PendingMessage {
-  return pending.get(storeKey) ?? { text: '', key: null }
+  return pending.get(storeKey) ?? NOTHING
 }
 
-/** Editing the text starts a new message, so it drops any earlier key. */
+/** Editing the text starts a new message, so it drops any earlier request. */
 export function editPending(storeKey: string, text: string) {
   if (text) {
-    pending.set(storeKey, { text, key: null })
+    pending.set(storeKey, { text, request: null })
   } else {
     pending.delete(storeKey)
   }
   refreshHeldSnapshot()
 }
 
-/** The key for sending the kept text, made once and reused until the send is confirmed. */
-export function sendKey(storeKey: string, text: string) {
-  const current = pending.get(storeKey)
-  const key = current?.key ?? crypto.randomUUID()
-  pending.set(storeKey, { text, key })
+/** Keeps what was sent, from before its request starts until it is confirmed or let go. */
+export function holdRequest(storeKey: string, request: AgentRequest, state: HeldRequest['state']) {
+  const { jobId, attemptId, text, key, source } = request
+  pending.set(storeKey, {
+    text,
+    request: { jobId, attemptId, text, key, ...(source ? { source } : {}), state },
+  })
   refreshHeldSnapshot()
-  return key
+}
+
+/** Keeps the text of a request that queued nothing, as an unsent message again. */
+export function releaseRequest(storeKey: string) {
+  const current = pending.get(storeKey)
+  if (current?.request) {
+    editPending(storeKey, current.text)
+  }
 }
 
 export function confirmPending(storeKey: string) {
@@ -67,6 +81,14 @@ export function hasPendingMessages() {
 /** Reactive read of a kept draft by `storeKey`, surviving read-driven remounts. */
 export function usePendingMessage(storeKey: string): string {
   return useSyncExternalStore(subscribePendingMessages, () => pending.get(storeKey)?.text ?? '')
+}
+
+/** The kept message's request, in flight or unconfirmed. */
+export function usePendingRequest(storeKey: string): HeldRequest | null {
+  return useSyncExternalStore(
+    subscribePendingMessages,
+    () => pending.get(storeKey)?.request ?? null,
+  )
 }
 
 /** Scope-owned unsent drafts kept readable even when their originating composer is unmounted. */

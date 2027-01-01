@@ -3880,7 +3880,11 @@ export interface paths {
         put?: never;
         post: {
             parameters: {
-                query?: never;
+                query?: {
+                    receipt_only?: "true";
+                    record_key?: string;
+                    capture_revision?: string;
+                };
                 header?: never;
                 path: {
                     id: string;
@@ -16573,6 +16577,13 @@ export interface components {
             /** Format: int64 */
             seq: string;
         };
+        SessionInboxQuery: {
+            /** @constant */
+            receipt_only?: "true";
+            record_key?: string;
+            /** Format: int64 */
+            capture_revision?: string;
+        };
         SessionFailure: {
             id: string;
             category: "authentication" | "configuration" | "tool_policy" | "validation" | "evidence" | "provider_network" | "timeout" | "interrupted" | "resources" | "internal";
@@ -19884,6 +19895,7 @@ export type SessionPhotoView = components['schemas']['SessionPhotoView']
 export type SessionInboxItem = components['schemas']['SessionInboxItem']
 export type SessionInboxSubmission = components['schemas']['SessionInboxSubmission']
 export type SessionInboxReceipt = components['schemas']['SessionInboxReceipt']
+export type SessionInboxQuery = components['schemas']['SessionInboxQuery']
 export type SessionFailure = components['schemas']['SessionFailure']
 export type SessionFailureSummary = components['schemas']['SessionFailureSummary']
 export type SessionFailureCause = components['schemas']['SessionFailureCause']

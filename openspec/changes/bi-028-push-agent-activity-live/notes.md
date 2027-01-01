@@ -439,3 +439,19 @@ In progress. PR-A (tasks 1–2) merged as #321, PR-B1 (task 3) as #336, and PR-B
   - Round 5 (`00994324`): nothing blocking. Its two minor findings, about a refused retry's text in a box that isn't on screen, are in `#1359`.
   - Merging `#1347`, which took read level 8 and client level 5: this change's history fields are read level 9, and client level is 6 because the same chat request now reaches only the session it names. The older-build schema model had never listed these fields; it now does, and both history tests check a level 8 build over HTTP.
   - Merging `#1350`, `#1360` and `#1370`, which took migrations `0091` to `0093`: this change's migration is `0094`, with its SQL unchanged. Older `#1348` commits use the earlier numbers.
+
+- PR-B3 merged as #1763 (`065a2ceac`).
+
+- PR-B4 is split into PR-B4a and PR-B4b (tasks, section 6). Departures in PR-B4a:
+  - Receipt-only and the Ask source are query options, because the inbox body is frozen for older tabs (`contracts/TESTING.md`, "Changing a browser write").
+  - The Ask source is the record's key, not an ID: records have no stored ID of their own.
+  - A receipt-only miss frees the text for a new message rather than leaving only Discard, since the server has said nothing was queued.
+  - Only the HTTP route treats a message that names no session as an older tab's. Callers inside the server still may name none.
+  - The Images read now fills its `attempt_id`, which was optional and never sent. Its session links therefore open the session that made the crops, not the lot's latest.
+  - Fixed here: `#1729`, `#464`, and the three message callers of `#1439` (its token row stays open). `#461` and `#1359`, both about drafts, go with PR-B4b.
+  - Numbers: this PR uses client level 20 and migration `0131`, as does BI-011's open #1784. The ledger refuses a skipped level, so whichever merges second renumbers.
+  - Pre-review pass (sends, each caller, each refusal, a session ending mid-send, a form closed mid-send). Found and fixed, each with a test:
+    - A refusal followed by the session's end hid the form with its reason and the operator's text, in Tell Examine and Records Ask. Both now stay while there is a failure to read.
+    - A form closed and opened again during a send kept showing the sent text after it arrived, so Send would have queued it twice. Both forms now read their text from the store.
+    - Records Ask could hold the navigation guard with nothing on screen.
+  - Readers checked: every user of `pending-messages.ts` and `pending-sends.ts`, and every HTTP sender to the inbox route (searched `/inbox` across the repository); all name their session.

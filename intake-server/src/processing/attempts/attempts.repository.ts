@@ -63,7 +63,7 @@ export function updateCancelledAttempt(
 
 export function selectImagesProposals(client: PoolClient, batchId: string) {
   return client.query<ImagesProposalRow>(
-    `SELECT p.id, j.id AS job_id, p.value_bytes, p.value_digest, o.created_at
+    `SELECT p.id, j.id AS job_id, p.attempt_id, p.value_bytes, p.value_digest, o.created_at
        FROM public.processing_proposal p
        JOIN public.processing_attempt a ON a.id=p.attempt_id
        JOIN public.processing_attempt_lot m ON m.attempt_id=a.id AND m.job_id=public.processing_proposal_job(p.id)

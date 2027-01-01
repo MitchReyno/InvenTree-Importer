@@ -62,7 +62,15 @@ describe('ReviewMapStage', () => {
     const chat = vi.fn(() => new Promise((resolve) => (sent = resolve)))
     const processing = {
       read: vi.fn(async () => ({
-        jobs: [{ id: 'lead', stage: 'examine', subject_id: null, session_state: 'running' }],
+        jobs: [
+          {
+            id: 'lead',
+            attempt_id: 'lead-attempt',
+            stage: 'examine',
+            subject_id: null,
+            session_state: 'running',
+          },
+        ],
       })),
       session: vi.fn(),
       chat,
@@ -93,7 +101,15 @@ describe('ReviewMapStage', () => {
   it('numbers the evidence and puts Tell Examine inside the Lots column', async () => {
     const processing = {
       read: vi.fn(async () => ({
-        jobs: [{ id: 'lead', stage: 'examine', subject_id: null, session_state: 'running' }],
+        jobs: [
+          {
+            id: 'lead',
+            attempt_id: 'lead-attempt',
+            stage: 'examine',
+            subject_id: null,
+            session_state: 'running',
+          },
+        ],
       })),
       session: vi.fn(),
       chat: vi.fn(),

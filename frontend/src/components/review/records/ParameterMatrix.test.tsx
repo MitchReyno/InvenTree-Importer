@@ -3,6 +3,7 @@ import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { BatchRecordDto, CapturePartSpecDto, CaptureSnapshotDto } from '@invimport/contracts'
 import { describe, expect, it, vi } from 'vitest'
+import { recordAsk } from '#/test/record-ask'
 import { render } from '#/test/render'
 import { ParameterMatrix } from './ParameterMatrix'
 
@@ -212,7 +213,6 @@ describe('ParameterMatrix', () => {
   it('marks a disputed value and a template the category needs, and resolves the dispute', async () => {
     const user = userEvent.setup()
     const edit = vi.fn(async () => true)
-    const send = vi.fn(async () => undefined)
     render(
       <ParameterMatrix
         batch={batch}
@@ -220,7 +220,7 @@ describe('ParameterMatrix', () => {
         open={vi.fn()}
         edit={edit}
         ask={(record, step) =>
-          record.key === 'parameter:c:5' && step === 'research' ? send : undefined
+          record.key === 'parameter:c:5' && step === 'research' ? recordAsk() : undefined
         }
       />,
     )
@@ -273,7 +273,7 @@ describe('ParameterMatrix', () => {
         records={records}
         open={vi.fn()}
         edit={vi.fn(async () => true)}
-        ask={(record) => (record.key === 'parameter:c:5' ? vi.fn() : undefined)}
+        ask={(record) => (record.key === 'parameter:c:5' ? recordAsk() : undefined)}
         disabled
         reportFor={reportFor}
       />,

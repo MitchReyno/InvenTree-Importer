@@ -15,13 +15,14 @@
  * which can hold later changes, not as what that write made;
  * level 17 says whether a round attaches the batch's photos and documents to its order;
  * level 18 says which supplier part a lot was bought as;
- * level 19 recovers a round by its steps alone, not by stock lines or attachments.
+ * level 19 recovers a round by its steps alone, not by stock lines or attachments;
+ * level 20 names the session every message is for, and the record an Ask was written about.
  *
  * `contracts/tests/fixtures/client-write-levels.json` records each level with a digest of what
  * writes accept and answer. A new level needs an entry there, and the test beside this file fails
  * when that contract changes without one.
  */
-export const CLIENT_LEVEL = 19
+export const CLIENT_LEVEL = 20
 export const CLIENT_LEVEL_HEADER = 'x-intake-client-level'
 /**
  * The read contract a browser build speaks, sent with every request. An older build validates

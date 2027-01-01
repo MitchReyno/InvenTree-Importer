@@ -13,12 +13,11 @@ import { OutcomeValue } from '#/components/operator/OutcomeValue'
 import { valueWhy } from '#/records/outcome-words'
 import { AgentValueChip } from '#/components/operator/AgentValueChip'
 import { knownSources } from '#/operator/value-evidence'
+import type { RecordAsk } from '#/processing/agent-requests'
 import { AskControl } from './AskControl'
 import { parameterTarget } from './ParameterEditor'
 import { useRecordSave, type Save } from './draft'
 import { useRecordSaving } from '#/context'
-
-type Send = (text: string, key: string) => Promise<void>
 
 type Props = {
   batch: CaptureSnapshotDto
@@ -27,7 +26,7 @@ type Props = {
   /** Applies "Use <value>" as the parameter's record edit. */
   edit?: Save
   /** The proposing step's session for a record, when one will read a message. */
-  ask?: (record: BatchRecordDto, step: string) => Send | undefined
+  ask?: (record: BatchRecordDto, step: string) => RecordAsk | undefined
   /** Records are stale, refreshing or archived, so nothing here may save. */
   disabled?: boolean
   /** Registers an unsent conflict question with the page's navigation guard. */
@@ -167,7 +166,7 @@ export function ParameterMatrix({
                 return []
               }
               const record = records.find((item) => item.key === cell.recordKey)
-              const send = record ? ask?.(record, conflict.step) : undefined
+              const recordAsk = record ? ask?.(record, conflict.step) : undefined
               const step = STEP_LABELS[conflict.step]
               return [
                 <ConflictRow
@@ -199,12 +198,12 @@ export function ParameterMatrix({
                       })}
                     />
                   )}
-                  {send && record && (
+                  {recordAsk && record && (
                     <AskControl
                       step={step}
                       value={cell.value ?? null}
                       prefill={`The sources disagree on the ${template.label.toLowerCase()} of ${row.label}; please check which is right.`}
-                      send={send}
+                      ask={recordAsk}
                       storeKey={`${batch.id}:ask:${record.key}:conflict`}
                       report={reportFor?.(`matrix:${record.key}:conflict`)}
                     />

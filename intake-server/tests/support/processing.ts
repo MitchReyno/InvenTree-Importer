@@ -21,6 +21,7 @@ import { fieldQuestionHooks } from '#/processing/field-questions.service.ts'
 import { registerMatchSweep } from '#/processing/match/sweep.service.ts'
 import type { MatchReader } from '#/inventory/match-reads.ts'
 import { lockCaptureForEdit } from '#/capture/capture.service.ts'
+import { recordsReader } from '#/records/reader.service.ts'
 import { registerAgents } from '#/agents/routes.ts'
 import { registerProcessing } from '#/processing/routes.ts'
 import { grantAgentWriter, grantProcessing } from '#/processing/grants.ts'
@@ -254,7 +255,8 @@ export async function processingFixture(options: ProcessingFixtureOptions = {}) 
         ...matchCaptureHooks(config),
         ...fieldQuestionHooks(config),
       })
-      registerProcessing(app, api.pool, config, lockCaptureForEdit)
+      const records = recordsReader(api.pool, config, config, web.mediaStore !== undefined)
+      registerProcessing(app, api.pool, config, lockCaptureForEdit, records.subjectsOf)
       if (web.matchSweep) {
         registerMatchSweep(app, api.url, config, web.matchSweep.reader, systemClock)
       }

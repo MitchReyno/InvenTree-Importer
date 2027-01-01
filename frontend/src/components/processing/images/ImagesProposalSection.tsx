@@ -6,8 +6,6 @@ import type {
   ProcessingImageCropDto,
   ProcessingImageSelectionDto,
   ProcessingImagesProposalDto,
-  SessionInboxReceiptDto,
-  SessionInboxSubmissionDto,
 } from '@invimport/contracts'
 import { MEDIA_STOCK_IMAGES_MAX } from '@invimport/contracts'
 import {
@@ -25,6 +23,7 @@ import { batchHref, sessionPageHref } from '#/navigation/batch-route'
 import { reportDirty, type DirtyReport, type UnsavedChange } from '#/navigation/unsaved-changes'
 import { useReportDirty } from '#/navigation/useReportDirty'
 import { failureMessage, type CommandFailure } from '#/operator/command-failure'
+import type { AgentRecipient, AgentRequest } from '#/processing/agent-requests'
 import { useRetainedCommand } from '#/operator/useRetainedCommand'
 import {
   confirmRemovals,
@@ -41,13 +40,6 @@ import { color, space } from '#/theme/generated/tokens'
 import { ImagesCropCard, type CropControl } from './ImagesCropCard'
 import { ImagesRedoForm, type RedoDraft } from './ImagesRedoForm'
 
-/** Sends a chat message to a session, named by its job. */
-export type SendChat = (
-  jobId: string,
-  input: SessionInboxSubmissionDto,
-  key: string,
-) => Promise<SessionInboxReceiptDto>
-
 /** How Confirm reaches the media, and how a confirmed receipt is taken in. */
 export type ImagesMedia = {
   client: MediaClient
@@ -62,7 +54,11 @@ export type ReadGate = {
 }
 
 /** The lot's Images session chat, for "Ask Images to redo one". */
-export type ImagesChat = ReadGate & { send: SendChat }
+export type ImagesChat = ReadGate & {
+  /** Whether the session still takes messages, by the read the page shows. */
+  takes: (recipient: AgentRecipient) => boolean
+  send: (request: AgentRequest, receiptOnly: boolean) => Promise<unknown>
+}
 
 type Props = {
   batchId: string
@@ -85,7 +81,7 @@ type Props = {
 /** The read the operator's choices were made on: its proposal and its media revision. */
 type Basis = { proposal: ProcessingImagesProposalDto; mediaRevision: string }
 
-type RedoRequest = { jobId: string; text: string }
+type RedoRequest = Omit<AgentRequest, 'key'>
 
 function confirmFailureText(failure: CommandFailure) {
   if (failure.kind === 'conflict') {
@@ -163,7 +159,8 @@ export function ImagesProposalSection({
     if (!chat) {
       throw new Error('chat_unavailable')
     }
-    return chat.send(request.jobId, { idempotency_key: key, text: request.text }, key)
+    // Only a retry reaches here for a session that no longer takes messages: it asks for its receipt.
+    return chat.send({ ...request, key }, !(chat.takes(request) && chat.readyNow()))
   })
 
   // The pinned proposal, refreshed from the read while it is still the newest.
@@ -369,6 +366,20 @@ export function ImagesProposalSection({
     }
   }
 
+  /** The session that made a proposal, which a redo of its crops goes to. */
+  function redoRecipient(target: ProcessingImagesProposalDto): AgentRecipient | undefined {
+    const recipient = target.attempt_id && { jobId: target.job_id, attemptId: target.attempt_id }
+
+    return recipient && chat?.takes(recipient) ? recipient : undefined
+  }
+
+  /** Why a new redo of this proposal's crops can't be sent; one already sent can still be resolved. */
+  function redoClosedReason(target: ProcessingImagesProposalDto) {
+    const ended = 'The session that made these crops no longer takes messages.'
+
+    return closedReason ?? (chat?.waitReason || redoRecipient(target) ? undefined : ended)
+  }
+
   function handleRedoDraft(next: RedoDraft) {
     setRedoDraft({ ...next, edited: true })
     setRedoSent(false)
@@ -391,19 +402,24 @@ export function ImagesProposalSection({
   }
 
   async function handleRedoSend(draft: RedoDraft) {
-    if (closedReason || !chat || !chat.readyNow()) {
+    const target = draft.target
+    const recipient = redoRecipient(target)
+    if (redo.pending) {
+      await finishRedo(draft, await redo.retry())
       return
     }
-    const target = draft.target
+    if (closedReason || !chat || !recipient || !chat.readyNow()) {
+      return
+    }
     const crop =
       target.crops.find((item) => String(item.index) === draft.cropIndex) ?? target.crops[0]
     setRedoSent(false)
     reportRedo(false, true)
-    // A pending request is retried exactly; a new one names the draft's own proposal's session.
-    const receipt = await redo.submit({
-      jobId: target.job_id,
-      text: redoMessage(target, crop, draft.change),
-    })
+    const text = redoMessage(target, crop, draft.change)
+    await finishRedo(draft, await redo.submit({ ...recipient, text }))
+  }
+
+  async function finishRedo(draft: RedoDraft, receipt: unknown) {
     if (receipt === null) {
       reportRedo(draft.edited, redo.hasPendingIntent())
       return
@@ -543,7 +559,7 @@ export function ImagesProposalSection({
           failure={redo.failure}
           sent={redoSent}
           waitReason={chat.waitReason}
-          closedReason={closedReason}
+          closedReason={redoClosedReason(redoDraft.target)}
           onSend={() => void handleRedoSend(redoDraft)}
           onDiscard={handleRedoDiscard}
           onDiscardDraft={handleDiscardRedoDraft}

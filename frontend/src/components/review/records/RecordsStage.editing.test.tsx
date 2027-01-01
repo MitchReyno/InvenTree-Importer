@@ -840,8 +840,15 @@ describe('RecordsStage', () => {
     const chat = vi.fn(async () => ({ id: 'inbox' }))
     const processing = {
       read: vi.fn(async () => ({
+        capture_revision: batch.revision,
         jobs: [
-          { id: 'research-job', stage: 'research', subject_id: partA, session_state: 'running' },
+          {
+            id: 'research-job',
+            attempt_id: 'research-attempt',
+            stage: 'research',
+            subject_id: partA,
+            session_state: 'running',
+          },
           { id: 'other-job', stage: 'research', subject_id: id(99), session_state: 'running' },
         ],
       })),
@@ -875,8 +882,10 @@ describe('RecordsStage', () => {
       {
         idempotency_key: expect.any(String),
         text: 'Please check the category of Carbon film resistor.',
+        attempt_id: 'research-attempt',
       },
       expect.any(String),
+      { record_key: expect.any(String), capture_revision: batch.revision },
     )
     expect(await within(category).findByText('Asked Research')).toBeVisible()
     // A field set by the operator has no step to ask.
@@ -1031,8 +1040,15 @@ describe('RecordsStage', () => {
     )
     const processing = {
       read: vi.fn(async () => ({
+        capture_revision: batch.revision,
         jobs: [
-          { id: 'research-job', stage: 'research', subject_id: partA, session_state: 'running' },
+          {
+            id: 'research-job',
+            attempt_id: 'research-attempt',
+            stage: 'research',
+            subject_id: partA,
+            session_state: 'running',
+          },
         ],
       })),
       session: vi.fn(),
@@ -1085,8 +1101,15 @@ describe('RecordsStage', () => {
     }
     const processing = {
       read: vi.fn(async () => ({
+        capture_revision: batch.revision,
         jobs: [
-          { id: 'research-job', stage: 'research', subject_id: partA, session_state: 'running' },
+          {
+            id: 'research-job',
+            attempt_id: 'research-attempt',
+            stage: 'research',
+            subject_id: partA,
+            session_state: 'running',
+          },
         ],
       })),
       session: vi.fn(),
@@ -1123,8 +1146,15 @@ describe('RecordsStage', () => {
     const onDirtyChange = vi.fn()
     const processing = {
       read: vi.fn(async () => ({
+        capture_revision: batch.revision,
         jobs: [
-          { id: 'research-job', stage: 'research', subject_id: partA, session_state: 'running' },
+          {
+            id: 'research-job',
+            attempt_id: 'research-attempt',
+            stage: 'research',
+            subject_id: partA,
+            session_state: 'running',
+          },
         ],
       })),
       session: vi.fn(),
@@ -1167,8 +1197,15 @@ describe('RecordsStage', () => {
     const user = userEvent.setup()
     const processing = {
       read: vi.fn(async () => ({
+        capture_revision: batch.revision,
         jobs: [
-          { id: 'research-job', stage: 'research', subject_id: partA, session_state: 'running' },
+          {
+            id: 'research-job',
+            attempt_id: 'research-attempt',
+            stage: 'research',
+            subject_id: partA,
+            session_state: 'running',
+          },
         ],
       })),
       session: vi.fn(),
@@ -1202,8 +1239,15 @@ describe('RecordsStage', () => {
     const user = userEvent.setup()
     const processing = {
       read: vi.fn(async () => ({
+        capture_revision: batch.revision,
         jobs: [
-          { id: 'research-job', stage: 'research', subject_id: partA, session_state: 'cancelled' },
+          {
+            id: 'research-job',
+            attempt_id: 'research-attempt',
+            stage: 'research',
+            subject_id: partA,
+            session_state: 'cancelled',
+          },
         ],
       })),
       session: vi.fn(),

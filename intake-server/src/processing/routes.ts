@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify'
-import type { Pool } from 'pg'
+import type { Pool, PoolClient } from 'pg'
 import {
   Id,
   schemas,
@@ -7,12 +7,13 @@ import {
   type ProcessingStartDto,
   type ProcessingAnswerDto,
   type ProcessingCancellationDto,
+  type SessionInboxQueryDto,
   type SessionInboxSubmissionDto,
   type SessionReplacementDto,
 } from '@invimport/contracts'
 import { commandKey } from '#/api/request.ts'
 import { replaceSession } from './sessions/session-replacement.service.ts'
-import { submitSessionInbox } from '#/agents/tools/inbox.service.ts'
+import { submitSessionInbox, type AskSource } from '#/agents/tools/inbox.service.ts'
 import { readSessionBrief, readSessionHistory } from '#/agents/tools/history.service.ts'
 import { readBatchActivity } from '#/agents/tools/activity.service.ts'
 import { readImagesReview } from './images-review.service.ts'
@@ -38,6 +39,50 @@ function id(request: FastifyRequest, field = 'id') {
   return value
 }
 
+/**
+ * The lots and Parts a batch's record is about, in the caller's transaction, or null when the batch
+ * is past that Capture revision or has no such record.
+ */
+export type RecordSubjects = (
+  client: PoolClient,
+  batchId: string,
+  recordKey: string,
+  captureRevision: string,
+) => Promise<ReadonlySet<string> | null>
+
+/**
+ * Whether a send may only replay its receipt, and for whom. Every page names the session it writes
+ * to, so one that doesn't was loaded before they did.
+ */
+function replayOf(
+  request: FastifyRequest<{ Body: SessionInboxSubmissionDto; Querystring: SessionInboxQueryDto }>,
+) {
+  if (outdatedWrite(request) || request.body.attempt_id === undefined) {
+    return { replay: 'outdated' as const }
+  }
+  return request.query.receipt_only ? { replay: 'receipt' as const } : {}
+}
+
+function askSource(
+  batchId: string,
+  { record_key: recordKey, capture_revision: captureRevision }: SessionInboxQueryDto,
+  subjects: RecordSubjects,
+): { source?: AskSource } {
+  if (recordKey === undefined && captureRevision === undefined) {
+    return {}
+  }
+  if (recordKey === undefined || captureRevision === undefined) {
+    fail('invalid_ask_source', 400)
+  }
+  return {
+    source: {
+      recordKey,
+      captureRevision,
+      subjects: (client) => subjects(client, batchId, recordKey, captureRevision),
+    },
+  }
+}
+
 /** Explicit protected browser routes; no runner channel, worker startup or inference. */
 function processingRefusalMessage(code: string) {
   if (code === 'stale_question') {
@@ -46,6 +91,9 @@ function processingRefusalMessage(code: string) {
   if (code === 'update_required') {
     return UPDATE_REQUIRED_MESSAGE
   }
+  if (code === 'message_not_committed') {
+    return 'This message was not queued.'
+  }
   return 'Processing request could not be accepted.'
 }
 
@@ -53,6 +101,7 @@ const REFRESH_RECOVERY = new Set([
   'stale_question',
   'revision_conflict',
   'stale_attempt',
+  'ask_source_changed',
   'update_required',
 ])
 
@@ -66,6 +115,7 @@ export function registerProcessing(
   pool: Pool,
   config: ProcessingConfig,
   lockCapture: LockCapture,
+  recordSubjects: RecordSubjects,
 ) {
   const repository = processingService(pool, config, lockCapture)
   app.register(async (scope) => {
@@ -220,10 +270,11 @@ export function registerProcessing(
             ),
           ),
     )
-    scope.post<{ Body: SessionInboxSubmissionDto }>(
+    scope.post<{ Body: SessionInboxSubmissionDto; Querystring: SessionInboxQueryDto }>(
       '/api/v1/batches/:id/processing/:jobId/inbox',
       {
         schema: {
+          querystring: schemas.SessionInboxQuery,
           body: schemas.SessionInboxSubmission,
           response: { 200: schemas.SessionInboxReceipt },
         },
@@ -237,8 +288,9 @@ export function registerProcessing(
           idempotencyKey: `chat:${request.body.idempotency_key}`,
           kind: 'chat',
           payload: { text: request.body.text },
-          receiptOnly: outdatedWrite(request),
+          ...replayOf(request),
           ...(request.body.attempt_id ? { attemptId: request.body.attempt_id } : {}),
+          ...askSource(id(request), request.query, recordSubjects),
         }),
     )
   })

@@ -3,6 +3,7 @@ import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import type { BatchRecordDto, CaptureSnapshotDto } from '@invimport/contracts'
+import { recordAsk } from '#/test/record-ask'
 import { render } from '#/test/render'
 import { taggedCapture, taggedRecord } from '#/test/suggested-tags'
 import { ReloadContext } from '#/context'
@@ -632,7 +633,7 @@ describe('LocationProposal', () => {
       observed_at: '2026-11-30T00:00:00.000Z',
     }
     const observe = vi.fn(async () => observed)
-    const ask = vi.fn(() => vi.fn(async () => undefined))
+    const ask = vi.fn(() => recordAsk())
     render(
       <RecordDetail
         batch={batch}

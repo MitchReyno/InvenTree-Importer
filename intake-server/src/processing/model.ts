@@ -62,6 +62,7 @@ export interface Candidate {
 export interface ImagesProposalRow {
   id: string
   job_id: string
+  attempt_id: string
   value_bytes: Buffer
   value_digest: Buffer
   created_at: Date

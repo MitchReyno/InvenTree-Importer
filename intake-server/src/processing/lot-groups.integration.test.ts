@@ -787,15 +787,19 @@ describe('lot-groups', () => {
       [held.status, (held.value as { code: string }).code],
       [409, 'session_not_reading'],
     )
-    // A receipt already given stays the same, for the session it was sent to only; a lot's own
-    // message, not addressed to a session, waits.
+    // A receipt already given stays the same, for the session it was sent to only. A message that
+    // names no session is never queued.
     assert.deepEqual((await send(b, replayed)).value, first.value)
     const elsewhere = await send(b, replayed, randomUUID())
     assert.deepEqual(
       [elsewhere.status, (elsewhere.value as { code: string }).code],
       [409, 'idempotency_conflict'],
     )
-    assert.strictEqual((await send(a, randomUUID(), null)).status, 200)
+    const unnamed = await send(a, randomUUID(), null)
+    assert.deepEqual(
+      [unnamed.status, (unnamed.value as { code: string }).code],
+      [409, 'update_required'],
+    )
     assert.strictEqual((await send(c)).status, 200)
     assert.strictEqual((await send(c, randomUUID(), randomUUID())).status, 409)
 

@@ -385,7 +385,7 @@ export async function manualFixture(
       registerAgents(app, api.pool, config as never)
     }
     if (options.processing) {
-      registerProcessing(app, api.pool, config as never, lockCaptureForEdit)
+      registerProcessing(app, api.pool, config as never, lockCaptureForEdit, readRecords.subjectsOf)
       registerAttention(app, config, attentionReader(api.pool, config, readRecords.withProcessing))
     }
     config.origin = await app.listen({ host: '127.0.0.1', port: 0 })

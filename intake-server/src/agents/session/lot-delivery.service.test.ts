@@ -174,6 +174,8 @@ async function world() {
               row.actor_id,
               row.created_at,
               row.expected_attempt_id,
+              row.source_record_key,
+              row.source_capture_revision,
             ]),
       },
       // `selectWithdrawnOnly`, whose first two values are `wakingInboxItem`'s periods. No item here
@@ -271,6 +273,8 @@ async function world() {
       actor_id: kind === 'chat' ? FAKE_BINDING.actorId : null,
       created_at: '2026-01-01 00:00:00+00',
       expected_attempt_id: null,
+      source_record_key: null,
+      source_capture_revision: null,
     })
     return id
   }

@@ -1,5 +1,13 @@
 import { useRef, useState, useSyncExternalStore } from 'react'
 import styled from 'styled-components'
+import { useWriteGate } from '#/context'
+import {
+  attemptSend,
+  sameRecipient,
+  type AgentRecipient,
+  type AgentRequest,
+} from '#/processing/agent-requests'
+import { UnconfirmedRequest } from './UnconfirmedRequest'
 import type {
   BatchRecordDto,
   CaptureSnapshotDto,
@@ -89,10 +97,22 @@ function photoNames(media: MediaSnapshotDto | undefined) {
   return names
 }
 
+/** A photo's request and how it stands; `refused` queued nothing, so asking again is a new one. */
 export type SharperRequests = Record<
   string,
-  { key: string; name: string; state: 'sending' | 'failed' | 'sent' }
+  { request: AgentRequest; state: 'sending' | 'unconfirmed' | 'refused' | 'sent'; problem?: string }
 >
+
+/** Asking the Examine lead session, through its chat, for a sharper photo. */
+export interface SharperAsk {
+  /** The lead session, while it takes messages. */
+  recipient?: AgentRecipient
+  /** Why asking waits, such as the read naming the lead session still landing. */
+  reason?: string
+  /** Whether that read is still current, asked at the press. */
+  readyNow: () => boolean
+  send: (request: AgentRequest, receiptOnly: boolean) => Promise<unknown>
+}
 
 /** Sharper-photo requests by evidence version; every mounted view sees each update. */
 export function createSharperRequestStore() {
@@ -102,6 +122,11 @@ export function createSharperRequestStore() {
     get: () => current,
     set(version: string, entry: SharperRequests[string]) {
       current = { ...current, [version]: entry }
+      listeners.forEach((listener) => listener())
+    },
+    clear(version: string) {
+      const { [version]: _cleared, ...rest } = current
+      current = rest
       listeners.forEach((listener) => listener())
     },
     subscribe(listener: () => void) {
@@ -123,8 +148,7 @@ export function ExamineView({
   media,
   questionedLots = new Set(),
   edit,
-  askSharper,
-  askSharperReason,
+  sharper,
   onDirtyChange,
   locked = false,
   requestStore,
@@ -139,10 +163,8 @@ export function ExamineView({
   questionedLots?: ReadonlySet<string>
   /** Corrects a reading or region through the capture edit `kind: 'observation'`. */
   edit?: CaptureEdit
-  /** Asks the Examine lead session, through its chat, for a sharper photo of the named file. */
-  askSharper?: (name: string, key: string) => Promise<void>
-  /** Why asking waits, such as the read naming the lead session still landing. */
-  askSharperReason?: string
+  /** Absent where sessions take no chat. */
+  sharper?: SharperAsk
   /** Reports an unsaved correction to the navigation guard. */
   onDirtyChange?: (dirty: boolean) => void
   /** Another unsaved Processing draft would be lost when a correction reloads Processing. */
@@ -178,20 +200,41 @@ export function ExamineView({
   const store = requestStore ?? ownStore
   const requests = useSyncExternalStore(store.subscribe, store.get)
   const record = store.set
+  const gate = useWriteGate()
   // The last evidence seen per version, so a failed media read keeps an open region editor.
   const seenEvidence = useRef(new Map<string, NonNullable<typeof media>['evidence'][number]>())
 
-  async function requestSharper(version: string, shownName: string) {
-    const previous = requests[version]
-    const retry = previous?.state === 'failed' ? previous : null
-    const request = { key: retry?.key ?? crypto.randomUUID(), name: retry?.name ?? shownName }
-    record(version, { ...request, state: 'sending' })
-    try {
-      await askSharper!(request.name, request.key)
-      record(version, { ...request, state: 'sent' })
-    } catch {
-      record(version, { ...request, state: 'failed' })
+  async function sendSharper(version: string, request: AgentRequest, receiptOnly?: boolean) {
+    record(version, { request, state: 'sending' })
+    const result = await attemptSend(() => sharper!.send(request, receiptOnly === true), {
+      sentBefore: receiptOnly !== undefined,
+      gate,
+    })
+    // One discarded while it was out stays gone.
+    if (store.get()[version]?.request.key !== request.key) {
+      return
     }
+    if (result.outcome === 'saved') {
+      record(version, { request, state: 'sent' })
+    } else {
+      record(version, { request, state: result.outcome, problem: result.problem })
+    }
+  }
+
+  function askForSharper(version: string, name: string) {
+    if (!sharper?.recipient || sharper.reason || !sharper.readyNow()) {
+      return
+    }
+    void sendSharper(version, {
+      ...sharper.recipient,
+      key: crypto.randomUUID(),
+      text: `Please ask for a sharper photo of “${name}”: its markings are hard to read.`,
+    })
+  }
+
+  function retrySharper(version: string, request: AgentRequest) {
+    const current = sharper!.readyNow() && sameRecipient(request, sharper!.recipient)
+    void sendSharper(version, request, !current)
   }
 
   const observations = batch.evidence_observations.filter((item) => item.status === 'active')
@@ -336,31 +379,29 @@ export function ExamineView({
                       )}
                     </>
                   )}
-                  {askSharper && (
+                  {sharper?.recipient && requests[version]?.state !== 'unconfirmed' && (
                     <Button
                       size="sm"
                       variant="ghost"
                       disabled={requests[version]?.state === 'sending'}
                       reasonDisplay="quiet"
-                      disabledReason={askSharperReason}
-                      onClick={() =>
-                        void requestSharper(version, named?.name ?? `Photo ${index + 1}`)
-                      }
+                      disabledReason={sharper.reason}
+                      onClick={() => askForSharper(version, named?.name ?? `Photo ${index + 1}`)}
                     >
-                      {requests[version]?.state === 'failed'
-                        ? 'Retry the request'
-                        : 'Ask for a sharper photo'}
+                      Ask for a sharper photo
                     </Button>
                   )}
                 </PhotoHead>
-                {/* TODO(#1439): a request refused for access was never queued. */}
-                {requests[version]?.state === 'failed' && (
-                  <div role="alert">
-                    <Small>
-                      The request was not confirmed and may already be queued; retrying sends the
-                      same request.
-                    </Small>
-                  </div>
+                {sharper && requests[version]?.state === 'unconfirmed' && (
+                  <UnconfirmedRequest
+                    text={requests[version].request.text}
+                    problem={requests[version].problem}
+                    onRetry={() => retrySharper(version, requests[version].request)}
+                    onDiscard={() => store.clear(version)}
+                  />
+                )}
+                {requests[version]?.state === 'refused' && (
+                  <Small role="alert">{requests[version].problem}</Small>
                 )}
                 {requests[version]?.state === 'sent' && (
                   <Small role="status">Asked Examine for a sharper photo.</Small>

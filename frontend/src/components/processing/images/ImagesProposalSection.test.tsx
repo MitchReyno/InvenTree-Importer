@@ -5,6 +5,7 @@ import { fixtureScope, render } from '#/test/render'
 import { serverQueryKey } from '#/queries/scope'
 import { deferred } from '#/test/deferred'
 import { createServerQueryClient } from '#/queries/client'
+import type { SessionGate } from './ImagesReview'
 import { ProcessingImages } from './ProcessingImages'
 import { IntakeRequestError } from '@invimport/contracts/client'
 import { WriteGateContext } from '#/context'
@@ -133,6 +134,7 @@ function proposalReview(
       {
         proposal_id: 'proposal',
         job_id: 'images-job',
+        attempt_id: 'images-attempt',
         lot_id: 'lot',
         summary: 'Proposed by Images from 3 photos',
         created_at: '2026-11-27T01:00:00.000Z',
@@ -148,6 +150,9 @@ function proposalReview(
 // Polled separately, and newer than the review: Confirm never sends its revision.
 const mediaAtRevision: MediaSnapshotDto = { ...saved, revision: '9' }
 
+/** Every session still takes messages, by a current read. */
+const openSessions: SessionGate = { takes: () => true, readyNow: () => true }
+
 function mountReview(
   review: ProcessingImagesReviewDto,
   {
@@ -156,7 +161,8 @@ function mountReview(
       item_id: 'item',
       seq: '4',
     })),
-  }: { edit?: EditMock; chat?: ChatMock } = {},
+    sessions = openSessions,
+  }: { edit?: EditMock; chat?: ChatMock; sessions?: SessionGate } = {},
 ) {
   const media = {
     snapshot: vi.fn(async () => mediaAtRevision),
@@ -175,6 +181,7 @@ function mountReview(
       batchId="batch"
       client={media}
       processing={processing}
+      sessions={sessions}
       lotLabel={(id) => (id === 'lot' ? 'GE S2CN1 diodes' : undefined)}
       onDirtyChange={onDirtyChange}
     />,
@@ -228,7 +235,7 @@ test('the Images review shows each proposed crop with its role, source, region, 
   expect(screen.getByText('Proposed by Images from 3 photos')).toBeVisible()
   expect(screen.getByRole('link', { name: 'Open session' })).toHaveAttribute(
     'href',
-    '#batch/processing/images/sessions/images-job',
+    '#batch/processing/images/sessions/images-job/images-attempt',
   )
 
   const part = await findCard('Crop 1: Part image')
@@ -459,6 +466,7 @@ test('asking Images to redo one sends a chat message naming the crop to the prop
   expect(jobId).toBe('images-job')
   expect(input).toEqual({
     idempotency_key: key,
+    attempt_id: 'images-attempt',
     text: 'Please redo crop 2 of proposal proposal (Stock image, from IMG_3009 · region 100, 200, 2400 × 3000 · page 1): keep the whole label in frame',
   })
   expect(await screen.findByRole('status', { name: 'Redo request' })).toHaveTextContent(
@@ -675,6 +683,39 @@ test('an unconfirmed redo request survives closing its form and a newer proposal
   expect(await screen.findByRole('status', { name: 'Redo request' })).toHaveTextContent(
     'Sent to Images',
   )
+})
+
+test('a redo waits for the session that made the crop, and one already sent asks only for its receipt', async () => {
+  const user = userEvent.setup()
+  const chat: ChatMock = vi.fn()
+  chat.mockRejectedValueOnce(new TypeError('connection reset'))
+  const open = { now: true }
+  const { reread } = mountReview(proposalReview(), {
+    chat,
+    sessions: { takes: () => open.now, readyNow: () => true },
+  })
+  await user.click(await screen.findByRole('button', { name: 'Ask Images to redo one' }))
+  const form = screen.getByRole('form', { name: 'Ask Images to redo a crop' })
+  const send = within(form).getByRole('button', { name: 'Send to Images' })
+  await vi.waitFor(() => expect(send).not.toHaveAttribute('aria-disabled', 'true'))
+  await user.click(send)
+  await within(form).findByText(/Couldn’t send for certain/)
+
+  open.now = false
+  await reread(proposalReview())
+  chat.mockRejectedValueOnce(new IntakeRequestError(409, 'message_not_committed'))
+  await user.click(within(form).getByRole('button', { name: 'Retry' }))
+  expect(await within(form).findByText(/It was never queued/)).toBeVisible()
+  const [first, second] = chat.mock.calls
+  expect(second).toEqual([...first.slice(0, 4), { receipt_only: 'true' }])
+
+  // Nothing is held any more, and a new request has no session to go to.
+  const again = within(form).getByRole('button', { name: 'Send to Images' })
+  expect(again).toHaveAccessibleDescription(
+    'The session that made these crops no longer takes messages.',
+  )
+  await user.click(again)
+  expect(chat).toHaveBeenCalledTimes(2)
 })
 
 test('a chosen crop that stops rendering blocks Confirm until it is unticked', async () => {
@@ -1099,6 +1140,7 @@ test('retains an unedited default redo request across a restore boundary until e
         batchId="batch"
         client={media}
         processing={processing}
+        sessions={openSessions}
         lotLabel={(id) => (id === 'lot' ? 'GE S2CN1 diodes' : undefined)}
         onDirtyChange={onDirtyChange}
       />
