@@ -6,6 +6,8 @@ import type {
   OperatorOutcomeDto,
 } from '@invimport/contracts'
 import { same } from '#/capture/replan'
+import { useWriteGate } from '#/context'
+import { WritesBlocked } from '#/lifecycle/write-gate'
 import { classifyFailure, failureMessage } from './command-failure'
 import { useRetainedCommand } from './useRetainedCommand'
 
@@ -84,6 +86,7 @@ export function usePreviewedCommand<I, T extends FieldValues>({
   const draft = useRef(0)
   const noted = useRef(false)
   // TODO(#1769): a review made since the preview leaves the revision, so this can undo it unseen.
+  const gate = useWriteGate()
   const command = useRetainedCommand(({ input, batch: on }: Preview<I>, key: string) =>
     send(input, { expected_revision: on.revision, preview: false }, key),
   )
@@ -105,7 +108,13 @@ export function usePreviewedCommand<I, T extends FieldValues>({
     }
   }, [watch, present])
 
-  async function previewOn(input: I, first: () => Promise<CaptureSnapshotDto>, refused = '') {
+  /** `accessHeld` covers the whole press: nothing is sent by itself once access has lapsed. */
+  async function previewOn(
+    input: I,
+    first: () => Promise<CaptureSnapshotDto>,
+    accessHeld = gate?.watchAccess(),
+    refused = '',
+  ) {
     // A draft edited, discarded or closed meanwhile is told nothing of this one.
     const asked = draft.current
 
@@ -116,6 +125,9 @@ export function usePreviewedCommand<I, T extends FieldValues>({
     try {
       let on = await first()
       for (let reread = 0; !left(); reread += 1) {
+        if (accessHeld?.() === false) {
+          throw new WritesBlocked('no_access')
+        }
         setLatest(on)
         const lacking = missing?.(on)
         if (lacking) {
@@ -150,13 +162,15 @@ export function usePreviewedCommand<I, T extends FieldValues>({
     }
   }
 
-  async function settle(shown: Preview<I>, sent: Promise<OperatorOutcomeDto | null>) {
-    const result = await sent
+  async function settle(shown: Preview<I>, press: () => Promise<OperatorOutcomeDto | null>) {
+    const accessHeld = gate?.watchAccess()
+    const result = await press()
     if (!result && command.failureNow()?.code === 'revision_conflict') {
       command.discard()
       await previewOn(
         shown.input,
         read,
+        accessHeld,
         'The batch changed, so nothing was applied. Check what the change does now, then apply it. ',
       )
     }
@@ -178,7 +192,7 @@ export function usePreviewedCommand<I, T extends FieldValues>({
       present(null)
       setProblem('')
     },
-    apply: async () => (preview ? settle(preview, command.submit(preview)) : null),
-    retry: async () => (preview ? settle(preview, command.retry()) : null),
+    apply: async () => (preview ? settle(preview, () => command.submit(preview)) : null),
+    retry: async () => (preview ? settle(preview, command.retry) : null),
   }
 }

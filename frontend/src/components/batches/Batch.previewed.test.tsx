@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { IntakeRequestError } from '@invimport/contracts/client'
+import { createWriteGate, type WriteGate } from '#/lifecycle/write-gate'
 import { deferred } from '#/test/deferred'
 import { mountFollowed, observedBatch } from '#/test/followed-batch'
 import { a, b, installOperatorReviewTest } from '#/test/operator-review'
@@ -10,8 +11,8 @@ import { a, b, installOperatorReviewTest } from '#/test/operator-review'
 installOperatorReviewTest()
 
 /** Two lots selected in the Table, with a quantity typed for both. */
-async function typeBulk() {
-  const page = mountFollowed('review/lots')
+async function typeBulk(gate?: WriteGate) {
+  const page = mountFollowed('review/lots', undefined, undefined, gate)
   const user = userEvent.setup()
   await user.click(await screen.findByRole('button', { name: 'Table' }))
   await user.click(screen.getByRole('checkbox', { name: 'Select Packet A' }))
@@ -261,4 +262,26 @@ test('an applied bulk edit whose reply is lost is confirmed by its retry, on any
   await waitFor(() => expect(screen.getByLabelText('Quantity')).toHaveValue('keep'))
   expect(quantities()).toEqual(['12', '12'])
   expect(screen.queryByText(NOT_APPLIED)).not.toBeInTheDocument()
+})
+
+test('a change is not previewed again by itself once access has lapsed', async () => {
+  const gate = createWriteGate()
+  const { page, preview, apply } = await typeBulk(gate)
+  await preview()
+  await screen.findByRole('button', { name: 'Apply to 2 lots' })
+  page.addLotUnread()
+  page.client.read.mockImplementationOnce(async () => {
+    gate.setAccess(false)
+    gate.setAccess(true)
+    return page.saved()
+  })
+  const sent = vi.mocked(page.operator.bulkEdit).mock.calls.length
+  await apply()
+  const said = await screen.findByText(NOT_APPLIED)
+  expect(said).toHaveTextContent('can’t confirm your access')
+  // The apply itself, and nothing after it.
+  expect(page.operator.bulkEdit).toHaveBeenCalledTimes(sent + 1)
+
+  await preview()
+  expect(await screen.findByRole('button', { name: 'Apply to 2 lots' })).toBeEnabled()
 })

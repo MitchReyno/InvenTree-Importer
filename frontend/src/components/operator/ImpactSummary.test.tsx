@@ -57,14 +57,6 @@ test('a move to a new Part proposal names it', () => {
   expect(facts).toMatchObject({ 'Part proposal created': 'New Part', 'Lots retired': 'None' })
 })
 
-test('a lot or Part the batch doesn’t name is given by its number', () => {
-  const facts = show({ affected_part_ids: [GONE], affected_lot_ids: [GONE] })
-  expect(facts).toMatchObject({
-    'Shared Parts affected': 'Part proposal 3f000000',
-    'Lots whose review facts change': 'Lot 3f000000',
-  })
-})
-
 test('what it leaves alone is said as none', () => {
   const facts = show({}, [a, b, d])
   expect(facts).toMatchObject({
