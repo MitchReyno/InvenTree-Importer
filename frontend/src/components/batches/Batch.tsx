@@ -544,7 +544,7 @@ export function Batch({
         editIntent.current = null
         setError(refusal.message)
         void queryClient.invalidateQueries({ queryKey })
-      } else if (refusal.kind === 'proposal_changed') {
+      } else if (refusal.kind === 'not_offered') {
         // Nothing was applied. Records is read again for what the agents propose now.
         editIntent.current = null
         setError(refusal.message)

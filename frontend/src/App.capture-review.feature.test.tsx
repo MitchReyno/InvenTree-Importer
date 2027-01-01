@@ -571,7 +571,7 @@ function askedQuantityServer(field: 'quantity' | 'manufacturer' = 'quantity') {
   return { server, answers, refused, keys, moving, lost }
 }
 
-test('a proposed value replaced before it was confirmed saves nothing, and the new one can be', async () => {
+test('a proposed value whose photo was removed before it was confirmed saves nothing, and goes', async () => {
   const user = userEvent.setup()
   const server = batchServer(
     editedRead(fixture, (read) => ({
@@ -579,14 +579,12 @@ test('a proposed value replaced before it was confirmed saves nothing, and the n
       lots: [{ ...read.lots[0], quantity: { mode: 'inherit' as const } }],
     })),
   )
-  let estimate = '45'
-
-  const change = () => ({
+  const change = {
     kind: 'lot' as const,
     id: lotId,
-    quantity: { mode: 'set' as const, value: estimate },
-  })
-
+    quantity: { mode: 'set' as const, value: '45' },
+  }
+  const photo = { removed: false }
   server.on('GET /api/v1/batches/{id}/records', () => {
     const read = projectRecords({
       settings: DEFAULT_DECISION_SETTINGS,
@@ -597,50 +595,40 @@ test('a proposed value replaced before it was confirmed saves nothing, and the n
     const value = {
       field: 'quantity' as const,
       label: 'Quantity',
-      value: estimate,
+      value: '45',
       step: 'examine' as const,
       state: 'proposed' as const,
-      confirm: change(),
+      confirm: change,
     }
     return {
       ...read,
       records: read.records.map((record) =>
-        record.type === 'stock_item' && server.batch.lots[0].quantity.mode === 'inherit'
+        record.type === 'stock_item' && !photo.removed
           ? { ...record, proposed_values: [value] }
           : record,
       ),
     }
   })
   const sent: CaptureEditDto[] = []
-  // As `checkProposed` refuses it (intake-server/src/records/reader.service.ts).
   server.on('POST /api/v1/batches/{id}/edits', (request) => {
-    const edit = request.body as CaptureEditDto
-    sent.push(edit)
-    // Examine published again just before, and the page hasn't heard.
-    estimate = '50'
-    if (JSON.stringify(edit.change) !== JSON.stringify(change())) {
-      return fail(409, 'proposal_changed', 'refresh')
-    }
-    server.batch = nextCapture(
-      server.batch,
-      { events: 1, batch: 1, lots: { [lotId]: 1 } },
-      (read) => ({ ...read, lots: [{ ...read.lots[0], quantity: change().quantity }] }),
-    )
-    return server.batch
+    sent.push(request.body as CaptureEditDto)
+    // Removed in another tab just before: an event with no new revision, which withdraws what relied
+    // on the photo. `checkProposed` then refuses it (intake-server/src/records/reader.service.ts).
+    photo.removed = true
+    server.batch = nextCapture(server.batch, { events: 1 }, (read) => read)
+    return fail(409, 'proposal_changed', 'refresh')
   })
 
   location.hash = `${batchId}/review/records/stock_item/${lotId}`
   render(<App />)
-
-  const confirm = () => user.click(screen.getByRole('button', { name: 'Confirm' }))
-
   await screen.findByRole('listitem', { name: 'Quantity: 45' })
-  await confirm()
+  await user.click(screen.getByRole('button', { name: 'Confirm' }))
+
   expect(await screen.findByText(/propose here changed since it was shown/)).toBeVisible()
-  await screen.findByRole('listitem', { name: 'Quantity: 50' })
-  await confirm()
-  await waitFor(() => expect(server.batch.lots[0].quantity).toEqual(change().quantity))
-  expect(sent.map((edit) => edit.confirms_proposed)).toEqual([true, true])
+  await waitFor(() => expect(screen.queryByRole('listitem', { name: 'Quantity: 45' })).toBeNull())
+  expect(sent).toEqual([
+    { expected_revision: server.batch.revision, change, confirms_proposed: true },
+  ])
 })
 
 test('an unsure quantity is asked in Changes, answered on its record, and is then the operator’s', async () => {

@@ -25,7 +25,7 @@ export function captureCommandRefusal(
   | { kind: 'conflict' }
   | { kind: 'question_changed' }
   | { kind: 'region_changed'; message: string }
-  | { kind: 'proposal_changed'; message: string }
+  | { kind: 'not_offered'; message: string }
   | { kind: 'company_ambiguous'; message: string }
   | { kind: 'refused'; message: string }
   | { kind: 'unknown' } {
@@ -39,8 +39,11 @@ export function captureCommandRefusal(
   if (failure.code === 'field_question_changed') {
     return { kind: 'question_changed' }
   }
-  if (failure.code === 'region_changed' || failure.code === 'proposal_changed') {
-    return { kind: failure.code, message: failureMessage(failure) }
+  if (failure.code === 'region_changed') {
+    return { kind: 'region_changed', message: failureMessage(failure) }
+  }
+  if (failure.code === 'proposal_changed' || failure.code === 'proposed_values_unavailable') {
+    return { kind: 'not_offered', message: failureMessage(failure) }
   }
   if (failure.code === 'company_ambiguous' && error instanceof IntakeRequestError) {
     return {

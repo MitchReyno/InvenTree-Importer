@@ -40,10 +40,13 @@ describe('captureCommandRefusal', () => {
     })
   })
 
-  it('says what is proposed changed, and to check it', () => {
-    expect(captureCommandRefusal(new IntakeRequestError(409, 'proposal_changed'))).toEqual({
-      kind: 'proposal_changed',
-      message: expect.stringMatching(/propose here changed.*nothing was saved/),
+  it.each([
+    ['proposal_changed', /propose here changed.*nothing was saved/],
+    ['proposed_values_unavailable', /can’t be read now.*nothing was saved/],
+  ])('reads %s as a proposed value not offered, in its own words', (code, words) => {
+    expect(captureCommandRefusal(new IntakeRequestError(409, code))).toEqual({
+      kind: 'not_offered',
+      message: expect.stringMatching(words),
     })
   })
 

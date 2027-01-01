@@ -54,6 +54,7 @@ const REFUSALS: Record<string, string> = {
   revision_conflict: 'Another client saved first. Your unsaved input has not been applied.',
   region_changed: 'The region or its photos changed after it was chosen. Nothing was saved.',
   proposal_changed: 'What is proposed changed after it was shown. Nothing was saved.',
+  proposed_values_unavailable: 'What is proposed can’t be read now. Nothing was saved.',
 }
 
 /** Explicit registration: no connections, discovery, identity provisioning or target writes. */

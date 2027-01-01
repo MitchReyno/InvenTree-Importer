@@ -134,7 +134,7 @@ describe('reader.service', () => {
     await expect(reader()(BATCH)).rejects.toThrow('retained_bytes_corrupt')
   })
 
-  test('confirming what no record offers is refused, also without agents or a readable Processing', async () => {
+  test('confirming what no record offers is refused, and says so if Processing can’t be read', async () => {
     const { pool, config, reader, state } = world()
     const change = {
       kind: 'lot' as const,
@@ -155,7 +155,10 @@ describe('reader.service', () => {
     state.broken = () => {
       throw new ProcessingError('processing_capacity', 409)
     }
-    await expect(confirm(reader())).rejects.toMatchObject(refused)
+    await expect(confirm(reader())).rejects.toMatchObject({
+      code: 'proposed_values_unavailable',
+      statusCode: 409,
+    })
   })
 
   test('whether it has a deployment is asked in the read’s own snapshot', async () => {

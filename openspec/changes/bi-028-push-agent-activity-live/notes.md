@@ -678,10 +678,15 @@ In progress. PR-A (tasks 1–2) merged as #321, PR-B1 (task 3) as #336, and PR-B
   - The plan had the edit name its proposal and subject. Confirm all and a merged identity come from several proposals, so the edit says `confirms_proposed` instead, and the server requires Records, worked out again under the lock, to still offer exactly that change (`stillOffered` in `contracts/src/records-offered.ts`). A newer proposal of the same value for the same subject is accepted, since what the operator read is still what is proposed.
   - Publishing a proposal and removing a photo take the same batch lock, so neither can land between the check and the save. The check reads Records as approval's checks do, inside the edit's transaction.
   - "Add all tags" moved to the contracts, so the page and the server build it with one function.
-  - If Processing can't be read, Records offers nothing of its own, and the edit is refused.
+  - If Processing or Match can't be read, Records may leave the proposal out, so the edit is refused as unavailable, not as changed.
   - Values typed by hand, a start form prefilled from a proposal, and answers to questions are not confirmations. The first two are the operator's, and answers have their own basis.
   - Other edits that act on what was proposed already have a check: `confirm_fill`, `confirm_location` and `confirm_company_part` carry what they were shown.
   - Departure from the plan: confirming doesn't wait for a Records read made since the last live hint. That wait is for commands the server can't check, and this one it now checks in full. With agents working, hints arrive constantly, and the wait dropped presses on a value still offered (seen in the page test).
   - Client level 28, no migration.
   - Impact check: searched every user of `confirm`, `confirm_all` and `field_basis`. Adversarial pass: an old offer after a newer publish, a removed photo or a saved edit; the same value published again; a lost answer retried; one tag, several and more than fit; a change no record ever offered; Processing unreadable; a deployment without agents; old and current offers mixed through random publishes, answers and settings.
   - Deep run of `field-outcomes-sequence`: all 40 sequences passed their checks, with 18 old offers refused and 14 current ones saved. The run then failed in cleanup, because the local test server had run out of space (#1869, pre-existing).
+  - Round 1 (`d23da650f`): three called blocking, all introduced; two fixed, one declined. One minor, fixed.
+    - Fixed: an unreadable Processing was reported as a changed proposal. It has its own refusal, `proposed_values_unavailable`, and Records is read again for either.
+    - Fixed: the plan still gave the steps this PR replaced. They are rewritten in place in the design, tasks and proposal.
+    - Declined: a settings save committing between the check and the edit's commit. A settings save reads nothing of the batch, so the result is the same as confirming just before it, when the value was offered.
+    - Fixed: the page test replaced an estimate without the new revision the server gives it. It now removes the photo, as the PostgreSQL test does.

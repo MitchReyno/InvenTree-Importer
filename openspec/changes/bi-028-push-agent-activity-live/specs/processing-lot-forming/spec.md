@@ -6,15 +6,21 @@ An edit that confirms proposed values, one of them or several at once, SHALL say
 
 #### Scenario: Suggestion since replaced
 
-- **GIVEN** an estimated quantity proposed by attempt A, and a different estimate published by its replacement, attempt B, while its hint has not reached the browser
-- **WHEN** the operator confirms A's estimate
-- **THEN** the edit is refused as changed and the lot's quantity is unchanged.
+- **GIVEN** a tag suggested by attempt A, and its replacement, attempt B, publishing suggestions without it, while the hint has not reached the browser
+- **WHEN** the operator adds A's tag
+- **THEN** the edit is refused as changed and the Part's tags are unchanged.
 
 #### Scenario: Evidence removed without a new attempt
 
 - **GIVEN** a proposed value that relies on a photo, and that photo removed without replacing the attempt or changing the Capture revision, with the hint not yet delivered
 - **WHEN** the operator confirms the value
 - **THEN** the edit is refused as changed.
+
+#### Scenario: What is proposed can't be read
+
+- **GIVEN** a proposed value on screen, and Processing or Match since unreadable on the server
+- **WHEN** the operator confirms it
+- **THEN** the edit is refused as unavailable, without saying that the proposal changed.
 
 #### Scenario: Tags proposed for a Part
 
