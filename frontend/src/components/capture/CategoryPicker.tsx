@@ -84,7 +84,7 @@ export function CategoryPicker({
     // Also ends it when the picker goes before the read does.
     return () => latestReading.current?.(false)
   }, [isReading])
-  const { matches, searching, searchFailed } = useReferenceMatches({
+  const { matches, answered, searching, searchFailed } = useReferenceMatches({
     input,
     candidates: catalogue.candidates,
     status: catalogue.status,
@@ -93,7 +93,13 @@ export function CategoryPicker({
 
   const forPart = use === 'part'
   const records = useMemo(() => matches.map(({ record }) => record), [matches])
-  const held = heldCategories(batch, { forPart, value, exclude, records })
+  const held = heldCategories(batch, {
+    forPart,
+    value,
+    exclude,
+    records,
+    answered,
+  })
   const fixedOptions = [...(clearable ? NOT_CHOSEN : []), ...fixed].map((choice) => ({
     ...choice,
     known: [{ name: choice.label }],
@@ -101,7 +107,6 @@ export function CategoryPicker({
   }))
   const own: CategoryOption[] = [...fixedOptions, ...held]
   const found = unreadCategories(batch, records, { forPart, exclude })
-  // TODO(#1514): new option objects return the arrow keys' place to the first when the search answers.
   const groups = matchingGroups(own, found, records, input).filter(({ options }) => options.length)
   const options = groups.length === 1 && !groups[0].label ? groups[0].options : groups
 

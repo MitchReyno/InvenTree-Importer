@@ -7,13 +7,7 @@ import {
   type ReactNode,
   type Ref,
 } from 'react'
-import Select, {
-  type GroupBase,
-  type InputActionMeta,
-  type OptionsOrGroups,
-  type SelectInstance,
-  type StylesConfig,
-} from 'react-select'
+import type { GroupBase, InputActionMeta, OptionsOrGroups, StylesConfig } from 'react-select'
 import styled from 'styled-components'
 import {
   color,
@@ -31,6 +25,7 @@ import { visuallyHidden } from '#/components/ui/VisuallyHidden'
 import { media } from '#/components/ui/media'
 import { DescribedInput } from './DescribedInput'
 import { Label } from './inputs'
+import { PickerSelect } from './PickerSelect'
 
 export type SearchablePickerProps<O> = {
   label: string
@@ -115,10 +110,10 @@ export function SearchablePicker<O>({
   // Stable for the picker's life: a new Input component would remount the field and lose focus.
   const parts = useMemo(() => ({ Input: DescribedInput<O> }), [])
   const styles = useMemo(() => pickerStyles<O>(compact), [compact])
-  // With in-menu actions the picker owns the menu, so such a pick leaves it open.
   const [menuOpen, setMenuOpen] = useState(false)
-  const ownsMenu = keepsMenuOpen !== undefined
-  const select = useRef<SelectInstance<O, false, GroupBase<O>>>(null)
+  // With in-menu actions the picker closes the menu on a pick itself, so such an action leaves it open.
+  const closesItself = keepsMenuOpen !== undefined
+  const select = useRef<PickerSelect<O>>(null)
 
   // A click with the pointer at rest picks a row the arrow keys have since left. The row that
   // acted becomes the keyboard's place, as a hover makes it, so the next Enter lands on it.
@@ -133,7 +128,7 @@ export function SearchablePicker<O>({
   function changeInput(next: string, meta: InputActionMeta) {
     if (meta.action === 'input-change') {
       onInputChange(next)
-    } else if (meta.action === 'set-value' && ownsMenu) {
+    } else if (meta.action === 'set-value' && closesItself) {
       // Cleared in `pick`, once it is known whether the option chose anything.
     } else if (
       meta.action === 'set-value' ||
@@ -165,7 +160,7 @@ export function SearchablePicker<O>({
       <PickerLabel id={`${id}-label`} htmlFor={id} $hidden={labelHidden}>
         {label}
       </PickerLabel>
-      <Select<O, false, GroupBase<O>>
+      <PickerSelect<O>
         ref={select}
         inputId={id}
         components={parts}
@@ -183,34 +178,29 @@ export function SearchablePicker<O>({
           if (!option) {
             return
           }
-          if (ownsMenu && !keepsMenuOpen(option)) {
+          if (closesItself && !keepsMenuOpen(option)) {
             onInputChange('')
             setMenuOpen(false)
-          } else if (ownsMenu) {
+          } else if (closesItself) {
             // TODO(#1020): the live region announces an action that disables itself as a failed pick.
             placeOn(option)
           }
           onChange(option)
         }}
-        {...(ownsMenu
-          ? {
-              menuIsOpen: menuOpen,
-              onMenuOpen: () => {
-                setMenuOpen(true)
-                onMenuOpen?.()
-              },
-              onMenuClose: () => {
-                setMenuOpen(false)
-                onMenuClose?.()
-              },
-              closeMenuOnSelect: false,
-              // A touch device's pick would blur the field, closing the menu an in-menu action keeps.
-              blurInputOnSelect: false,
-            }
-          : {
-              onMenuOpen,
-              onMenuClose,
-            })}
+        menuIsOpen={menuOpen}
+        onMenuOpen={() => {
+          setMenuOpen(true)
+          onMenuOpen?.()
+        }}
+        onMenuClose={() => {
+          setMenuOpen(false)
+          onMenuClose?.()
+        }}
+        {...(closesItself && {
+          closeMenuOnSelect: false,
+          // A touch device's pick would blur the field, closing the menu an in-menu action keeps.
+          blurInputOnSelect: false,
+        })}
         filterOption={null}
         // Tab leaves the field, as it does a native select; only Enter or a click picks.
         tabSelectsValue={false}

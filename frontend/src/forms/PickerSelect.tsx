@@ -1,0 +1,88 @@
+import type { GroupBase } from 'react-select'
+import Select from 'react-select/base'
+
+type Base<O> = Select<O, false, GroupBase<O>>
+type Derived = typeof Select.getDerivedStateFromProps
+
+/** `place` is the value of the option the operator put the highlight on; null when they haven't. */
+type Placed = { place: string | null }
+
+/**
+ * react-select with a highlight that survives its list being built again. react-select keeps the
+ * highlight only on the same option object, so an answer from InvenTree moved it to the first
+ * option just as Enter was pressed.
+ *
+ * - An option reached by the keys or the pointer, or the chosen one the menu opened on, stays
+ *   highlighted by its value. While it isn't listed nothing is, so Enter picks nothing unseen.
+ * - Otherwise the first option is highlighted, so a better match that arrives above takes over.
+ * - Typing, or closing the menu, starts over.
+ */
+export class PickerSelect<O> extends Select<O, false, GroupBase<O>> {
+  declare state: Base<O>['state'] & Placed
+
+  constructor(props: Base<O>['props']) {
+    super(props)
+    this.state = { ...this.state, place: null }
+    const hover = this.onOptionHover
+    this.onOptionHover = (option) => {
+      hover(option)
+      if (!this.blockOptionHover) {
+        this.placeOnHighlight()
+      }
+    }
+  }
+
+  static getDerivedStateFromProps(
+    props: Parameters<Derived>[0],
+    state: Parameters<Derived>[1] & Placed,
+  ) {
+    // Given only when the list may have changed, which react-select's types leave out.
+    const next: ReturnType<Derived> &
+      Partial<Pick<Parameters<Derived>[1], 'focusableOptionsWithIds'>> =
+      Select.getDerivedStateFromProps(props, state)
+    const before = state.prevProps
+    if (!before || !next.focusableOptionsWithIds) {
+      return next
+    }
+    const startsOver =
+      props.inputValue !== before.inputValue || (before.menuIsOpen && !props.menuIsOpen)
+    const place = startsOver ? null : state.place
+    const listed = next.focusableOptionsWithIds
+    const highlighted =
+      place === null ? listed[0] : listed.find(({ data }) => props.getOptionValue(data) === place)
+    return {
+      ...next,
+      place,
+      focusedOption: highlighted?.data ?? null,
+      focusedOptionId: highlighted?.id ?? null,
+    }
+  }
+
+  componentDidUpdate(prevProps: Base<O>['props'], prevState?: { focusedOptionId?: string | null }) {
+    const moved = prevState?.focusedOptionId !== this.state.focusedOptionId
+    if (this.state.place !== null && moved && prevProps.options !== this.props.options) {
+      this.scrollToFocusedOptionOnUpdate = true
+    }
+    super.componentDidUpdate(prevProps)
+  }
+
+  focusOption(direction?: Parameters<Base<O>['focusOption']>[0]) {
+    super.focusOption(direction)
+    this.placeOnHighlight()
+  }
+
+  openMenu(from: 'first' | 'last') {
+    super.openMenu(from)
+    this.placeOnHighlight(
+      (option) => from === 'last' || this.isOptionSelected(option, this.state.selectValue),
+    )
+  }
+
+  /** Queued after react-select's own update, so it reads the highlight that update leaves. */
+  private placeOnHighlight(when: (option: O) => boolean = () => true) {
+    this.setState((state) => {
+      const option = state.focusedOption
+      return option && when(option) ? { ...state, place: this.props.getOptionValue(option) } : null
+    })
+  }
+}

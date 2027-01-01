@@ -170,10 +170,18 @@ describe('matchingGroups', () => {
 
   const all = NAMES.map((name, index) => record(String(index + 100), path(name)))
 
-  /** What is listed for the typed text, with InvenTree answering `records`, near spellings too. */
-  function listed(typed: string, batch: CaptureSnapshotDto, records = all) {
+  /**
+   * What is listed for the typed text, with InvenTree answering `records`, near spellings too, and
+   * `loaded` the categories the page had from it before.
+   */
+  function listed(
+    typed: string,
+    batch: CaptureSnapshotDto,
+    records = all,
+    loaded: typeof all = [],
+  ) {
     return matchingGroups(
-      heldCategories(batch, { ...forPart, records }),
+      heldCategories(batch, { ...forPart, records, answered: [...loaded, ...records] }),
       unreadCategories(batch, records, { forPart: true }),
       records,
       typed,
@@ -215,6 +223,42 @@ describe('matchingGroups', () => {
       expect(listed('smd passives', batch, tree)[0].pk).toBe('3')
       expect(listed('resistances', batch, tree)[0].pk).toBe('5')
     }
+  })
+
+  describe('a category made where the batch read another', () => {
+    const SMD = 'Resistors/SMD'
+    // InvenTree refuses two of one name under one parent (category_create_duplicate_under_parent.json).
+    const there = record('2', SMD)
+    const held = read(1, '1', 'SMD', { path: SMD })
+
+    it.each([
+      ['moved', SMD, [record('1', 'Passives/SMD')]],
+      ['renamed', SMD, [record('1', 'Resistors/Surface mount')]],
+      ['renamed', 'SMD', [record('1', 'Resistors/Surface mount')]],
+      ['moved, the page having loaded it before that', SMD, [record('2', 'Old'), record('1', SMD)]],
+      ['moved or renamed, InvenTree having more than the page loads', SMD, []],
+      ['renamed, InvenTree having more than the page loads', 'SMD', []],
+    ])('leads the one since %s, for “%s”', (_how, typed, loaded) => {
+      const options = listed(typed, holding(held), [there], loaded)
+      expect(options.map(({ pk }) => pk)).toEqual(['2', '1'])
+    })
+
+    it('leads it once the batch has read both', () => {
+      const batch = holding(held, read(2, '2', 'SMD', { path: SMD }))
+      const options = listed(SMD, batch, [there], [record('1', 'Passives/SMD')])
+      expect(options.map(({ value }) => value)).toEqual([identityId(2), identityId(1)])
+    })
+
+    it('doesn’t lead one that was moved and still has the name typed', () => {
+      const moved = record('1', 'Passives/SMD')
+      expect(listed('smd', holding(held), [there, moved])[0]!.value).toBe(identityId(1))
+    })
+
+    it('doesn’t lead the one the batch read where it still is', () => {
+      const memory = read(1, '1', 'SMD', { path: 'Passives/SMD' })
+      const records = [record('1', 'Passives/SMD'), there]
+      expect(listed('smd', holding(memory), records)[0]!.value).toBe(identityId(1))
+    })
   })
 
   it('a typed name leads, whichever others the batch holds', () => {

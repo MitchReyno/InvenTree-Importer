@@ -9,6 +9,9 @@ import { categoryChoices } from './catalogue-drafts'
 
 type CatalogueCategory = Extract<CatalogueRecordDto, { kind: 'category' }>
 
+/** `outdated` marks the batch's read of a category that has since moved or been renamed. */
+type KnownName = { name: string; path?: string; outdated?: boolean }
+
 /** A category the picker lists: one the batch holds, or an InvenTree one it would read. */
 export type CategoryOption = {
   /** The batch's value for it, or `inventree:<pk>` for one not read yet. */
@@ -17,7 +20,7 @@ export type CategoryOption = {
    * Each name it goes by, with its path when known: as the batch read it and as InvenTree has it
    * now, which differ once it is moved or renamed, or was read before paths were kept.
    */
-  known: readonly { name: string; path?: string }[]
+  known: readonly KnownName[]
   label: string
   /** Its InvenTree ID, which a typed ID matches; a draft has none. */
   pk?: string
@@ -29,6 +32,8 @@ export type CategoryOption = {
 type Rules = {
   /** What InvenTree just answered, which corrects a held category's kind. */
   records?: readonly CatalogueRecordDto[]
+  /** All InvenTree has answered, matching or not, oldest first; `records` when left out. */
+  answered?: readonly CatalogueRecordDto[]
   /** A Part can't go in a category that holds only subcategories; a new category can. */
   forPart: boolean
   /** The chosen value, which stays listed when a later read of the same category replaced it. */
@@ -74,7 +79,7 @@ function changedKinds(batch: CaptureSnapshotDto, records: readonly CatalogueReco
 /** The batch's categories, then its category drafts. */
 export function heldCategories(
   batch: CaptureSnapshotDto,
-  { forPart, value, exclude, records = [] }: Rules,
+  { forPart, value, exclude, records = [], answered = records }: Rules,
 ): CategoryOption[] {
   const observations = new Map(batch.observations.map((item) => [item.id, item]))
   const excluded = exclude && referenceKey(exclude)
@@ -93,7 +98,7 @@ export function heldCategories(
   const drafts = new Map(
     batch.catalogue_drafts.map((draft) => [`draft:${draft.draft_id}`, draft.value]),
   )
-  const current = new Map(records.map((record) => [record.pk, record]))
+  const current = currentCategories(answered)
   const options = choices.flatMap((choice) => {
     const pk = heldPk(batch, choice.reference)
     const replaced = pk !== null && changed.has(pk) && choice.value !== value
@@ -106,12 +111,15 @@ export function heldCategories(
     return [
       {
         value: choice.value,
-        known: [
-          observation
-            ? { name: observation.label, path: observation.path }
-            : { name: draftName(drafts.get(choice.value)) ?? choice.label },
-          ...inventreeNames(current.get(pk ?? '')),
-        ],
+        known:
+          observation && pk
+            ? heldNames(observation, current)
+            : [
+                {
+                  name: draftName(drafts.get(choice.value)) ?? choice.label,
+                  path: observation?.path,
+                },
+              ],
         label: optionLabel(name, parentOnly),
         ...(observation ? { pk: observation.pk } : {}),
         disabled: parentOnly,
@@ -130,8 +138,37 @@ export function heldCategories(
   )
 }
 
-function inventreeNames(record: CatalogueRecordDto | undefined) {
-  return record?.kind === 'category' ? [{ name: record.name, path: record.path }] : []
+type CurrentCategories = {
+  byPk: ReadonlyMap<string, CatalogueCategory>
+  /** The ID last seen at each path. Names under one parent differ, so a path has one category. */
+  atPath: ReadonlyMap<string, string>
+}
+
+/** InvenTree's categories from its answers, oldest first: the last of each counts. */
+function currentCategories(answered: readonly CatalogueRecordDto[]): CurrentCategories {
+  const categories = answered.filter((record) => record.kind === 'category')
+  const byPk = new Map(categories.map((record) => [record.pk, record]))
+  const latest = categories.filter((record) => byPk.get(record.pk) === record)
+  return { byPk, atPath: new Map(latest.map(({ pk, path }) => [path, pk])) }
+}
+
+/**
+ * How a held category is known: as the batch read it, and as InvenTree last had it. The batch's
+ * read is outdated when the two differ, and either is when another category is at its path since.
+ */
+function heldNames(
+  { pk, label, path }: CaptureSnapshotDto['observations'][number],
+  { byPk, atPath }: CurrentCategories,
+): KnownName[] {
+  const now = byPk.get(pk)
+
+  const replaced = (at: string | undefined) => at !== undefined && (atPath.get(at) ?? pk) !== pk
+
+  const changed = now && (now.name !== label || (path !== undefined && now.path !== path))
+  return [
+    { name: label, path, outdated: Boolean(changed) || replaced(path) },
+    ...(now ? [{ name: now.name, path: now.path, outdated: replaced(now.path) }] : []),
+  ]
 }
 
 /** A draft's name alone; its label adds that it is new. */
@@ -169,7 +206,7 @@ export function unreadCategories(
     return [
       {
         value: `inventree:${record.pk}`,
-        known: inventreeNames(record),
+        known: [{ name: record.name, path: record.path }],
         label: optionLabel(`${placed(record.name, record.path)} · #${record.pk}`, parentOnly),
         pk: record.pk,
         disabled: parentOnly,
@@ -181,47 +218,52 @@ export function unreadCategories(
 
 const UNMATCHED = 5
 
-type Closeness = [tier: number, length: number]
+type Closeness = [tier: number, length: number, outdated: number]
 
-const byCloseness = (left: Closeness, right: Closeness) => left[0] - right[0] || left[1] - right[1]
+const byCloseness = (left: Closeness, right: Closeness) =>
+  left[0] - right[0] || left[1] - right[1] || left[2] - right[2]
 
 /**
  * How closely an option answers the typed text: a tier, 0 the best, then how much longer than the
- * text it is. The tiers are its ID, whole name or whole path; the start of its name; every word in
- * its name; every word in its path, one of them in its name; every word in its path, so the words
- * may name only its parents.
+ * text it is, then whether only an outdated name or path matched.
+ *
+ * The tiers are its ID, whole name or whole path; the start of its name; every word in its name;
+ * every word in its path, one of them in its name; every word in its path, so the words may name
+ * only its parents.
  */
 function closeness({ known, pk }: CategoryOption, typed: string): Closeness {
   const text = normalizeReferenceText(typed)
   return pk === text
-    ? [0, 0]
+    ? [0, 0, 0]
     : known.map((named) => nameCloseness(named, text)).sort(byCloseness)[0]
 }
 
-function nameCloseness({ name, path }: CategoryOption['known'][number], text: string): Closeness {
+function nameCloseness({ name, path, outdated }: KnownName, text: string): Closeness {
+  const late = Number(outdated ?? false)
   const own = normalizeReferenceText(name)
   const place = normalizeReferenceText(path ?? name)
   const words = text.split(/[\s/]+/).filter(Boolean)
   if (own === text || place === text) {
-    return [0, 0]
+    return [0, 0, late]
   }
   if (own.startsWith(text)) {
-    return [1, own.length]
+    return [1, own.length, late]
   }
   if (words.every((word) => own.includes(word))) {
-    return [2, own.length]
+    return [2, own.length, late]
   }
   if (words.every((word) => place.includes(word))) {
-    return [words.some((word) => own.includes(word)) ? 3 : 4, place.length]
+    return [words.some((word) => own.includes(word)) ? 3 : 4, place.length, late]
   }
-  return [UNMATCHED, 0]
+  return [UNMATCHED, 0, 0]
 }
 
 /**
  * The options for the typed text, in groups: the batch's `own` and InvenTree's `found`. A held
  * category InvenTree matched stays listed though its own text doesn't match, since InvenTree also
  * matches descriptions and near spellings. Each group lists its closest first and the group with
- * the closest leads, so Enter takes the closest of all; the batch's own lead when two are equal.
+ * the closest leads, so Enter takes the closest of all; the batch's own lead when two are equal,
+ * unless only a name or path it no longer has matched.
  */
 export function matchingGroups(
   own: readonly CategoryOption[],
@@ -237,7 +279,7 @@ export function matchingGroups(
 
   const compare = (left: CategoryOption | undefined, right: CategoryOption | undefined) => {
     const [a, b] = [left, right].map((option): Closeness =>
-      option ? closeness(option, typed) : [UNMATCHED + 1, 0],
+      option ? closeness(option, typed) : [UNMATCHED + 1, 0, 0],
     )
     return byCloseness(a, b)
   }
@@ -250,7 +292,6 @@ export function matchingGroups(
   const held = { options: listed.sort(compare) }
   inventree.options.sort(compare)
   // One that can't be chosen brings its group no further forward; Enter on it does nothing.
-  // TODO(#1516): a held category's outdated path ties with the category there now, and leads.
   const [ownBest, foundBest] = [held, inventree].map(({ options }) =>
     options.find(({ disabled }) => !disabled),
   )

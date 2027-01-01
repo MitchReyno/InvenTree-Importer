@@ -1,0 +1,130 @@
+import { useState } from 'react'
+import { act, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { expect, test, vi } from 'vitest'
+import { picker } from '#/test/picker'
+import { SearchablePicker } from './SearchablePicker'
+
+type Shelf = { id: string }
+
+// New objects each time, as a picker that searches builds its options again on each answer.
+const shelves = (ids: string) => [...ids].map((id): Shelf => ({ id }))
+
+/** A picker of one-letter shelves, whose list `answer` replaces while it is in use. */
+function show(first: string, chosen?: string) {
+  const onChange = vi.fn<(id: string) => void>()
+
+  let answer: (ids: string) => void = () => {}
+
+  function Picker() {
+    const [options, setOptions] = useState(() => shelves(first))
+    const [typed, setTyped] = useState('')
+    answer = (ids) => setOptions(shelves(ids))
+    return (
+      <SearchablePicker<Shelf>
+        label="Shelf"
+        options={options}
+        value={options.find(({ id }) => id === chosen) ?? null}
+        inputValue={typed}
+        onInputChange={setTyped}
+        onChange={({ id }) => onChange(id)}
+        getOptionLabel={({ id }) => id}
+        getOptionValue={({ id }) => id}
+        noOptionsMessage={() => 'No shelves'}
+        placeholder="Choose"
+      />
+    )
+  }
+
+  render(<Picker />)
+  return {
+    user: userEvent.setup(),
+    onChange,
+    answer: (ids: string) => act(() => answer(ids)),
+  }
+}
+
+/** The highlighted option, as the search field gives it to assistive technology. */
+function highlighted() {
+  const id = picker('Shelf').getAttribute('aria-activedescendant')
+  return id ? document.getElementById(id)?.textContent : null
+}
+
+test('the option the arrow keys reached stays highlighted when the list is built again', async () => {
+  const { user, onChange, answer } = show('abc')
+  await user.type(picker('Shelf'), 's{ArrowDown}{ArrowDown}')
+  answer('xaybzc')
+  expect(highlighted()).toBe('c')
+  await user.keyboard('{ArrowUp}')
+  expect(highlighted()).toBe('z')
+  await user.keyboard('{Enter}')
+  expect(onChange.mock.calls).toEqual([['z']])
+})
+
+test('a first option the keys came back to stays highlighted below a new one', async () => {
+  const { user, answer } = show('abc')
+  await user.type(picker('Shelf'), 's{ArrowDown}{ArrowUp}')
+  answer('xabc')
+  expect(highlighted()).toBe('a')
+})
+
+test('a first option nobody moved to gives way to the new first', async () => {
+  const { user, onChange, answer } = show('abc')
+  await user.type(picker('Shelf'), 's')
+  answer('xabc')
+  expect(highlighted()).toBe('x')
+  await user.keyboard('{Enter}')
+  expect(onChange.mock.calls).toEqual([['x']])
+})
+
+test('the option the pointer reached stays highlighted too', async () => {
+  const { user, answer } = show('abc')
+  await user.click(picker('Shelf'))
+  await user.hover(screen.getByRole('option', { name: 'b' }))
+  answer('xabc')
+  expect(highlighted()).toBe('b')
+})
+
+test('typing again starts from the first option', async () => {
+  const { user, answer } = show('abc')
+  await user.type(picker('Shelf'), 's{ArrowDown}t')
+  answer('bac')
+  answer('xbac')
+  expect(highlighted()).toBe('x')
+})
+
+test('a menu opened on the chosen option stays there', async () => {
+  const { user, answer } = show('abc', 'b')
+  await user.click(picker('Shelf'))
+  answer('xabc')
+  expect(highlighted()).toBe('b')
+})
+
+test('Enter picks nothing once the option reached is gone, until the keys move again', async () => {
+  const { user, onChange, answer } = show('abc')
+  await user.type(picker('Shelf'), 's{ArrowDown}')
+  answer('ac')
+  expect(highlighted()).toBeNull()
+  await user.keyboard('{Enter}')
+  expect(onChange).not.toHaveBeenCalled()
+  answer('acb')
+  expect(highlighted()).toBe('b')
+  answer('ac')
+  await user.keyboard('{ArrowDown}{Enter}')
+  expect(onChange.mock.calls).toEqual([['a']])
+})
+
+test('a menu opened again starts from the first option', async () => {
+  const { user, answer } = show('abc')
+  await user.click(picker('Shelf'))
+  await user.keyboard('{ArrowDown}{Escape}{ArrowDown}')
+  answer('xabc')
+  expect(highlighted()).toBe('x')
+})
+
+test('a menu opened upwards stays on the last option', async () => {
+  const { user, answer } = show('abc')
+  await user.type(picker('Shelf'), '{Escape}{ArrowUp}')
+  answer('abcx')
+  expect(highlighted()).toBe('c')
+})

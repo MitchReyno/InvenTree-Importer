@@ -76,9 +76,16 @@ export function useReferenceMatches({ input, candidates, status, search }: Asked
     }
   }, [input, search, status])
 
+  const query = input.trim()
+  const current = remote?.search === search && remote.query === query ? remote : null
+
+  /** All InvenTree has answered for this text, matching or not, oldest first. */
+  const answered = useMemo<CatalogueRecordDto[]>(
+    () => [...candidates, ...(current?.results ?? []), ...(current?.exact ? [current.exact] : [])],
+    [candidates, current],
+  )
+
   const matches = useMemo<ReferenceMatch[]>(() => {
-    const query = input.trim()
-    const current = remote?.search === search && remote.query === query ? remote : null
     const merged = new Map(candidates.map((record) => [record.pk, record]))
     for (const record of current?.results ?? []) {
       merged.set(record.pk, record)
@@ -95,9 +102,7 @@ export function useReferenceMatches({ input, candidates, status, search }: Asked
       ...(exact ? [{ record: exact, tier: 'detail' as const }] : []),
       ...ranked.map(({ record, tier }) => ({ record: merged.get(record.pk)!, tier })),
     ]
-  }, [candidates, input, remote, search])
+  }, [candidates, current, query])
 
-  const searchFailed = remote?.search === search && remote.failed && remote.query === input.trim()
-
-  return { matches, searching, searchFailed }
+  return { matches, answered, searching, searchFailed: current?.failed ?? false }
 }

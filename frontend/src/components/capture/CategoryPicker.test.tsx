@@ -133,6 +133,34 @@ describe('CategoryPicker', () => {
     expect(observe).toHaveBeenCalledExactlyOnceWith('category', '78')
   })
 
+  it('Enter takes the category the keys reached when InvenTree answers just before it', async () => {
+    const answer = deferred<void>()
+    const catalogue = categoryCatalogue(
+      [...tree, category('9', 'Memory')],
+      fixtureScope.targetContextId,
+    )
+    const search = vi.fn<typeof catalogue.search>(async (...asked) => {
+      await answer.promise
+      return catalogue.search(...asked)
+    })
+    const { user, observe } = show({
+      catalogue: {
+        ...catalogue,
+        // Only the search finds the closer one, as when InvenTree has more than the list loads.
+        candidates: categoryCatalogue(tree, fixtureScope.targetContextId).candidates,
+        search,
+      },
+    })
+    await user.type(picker('Category'), 'memory')
+    await screen.findByRole('option', { name: /#34/ })
+    await user.keyboard('{ArrowDown}')
+    await waitFor(() => expect(search).toHaveBeenCalled())
+    answer.resolve()
+    await waitFor(() => expect(listedOptions()[0]).toBe('Memory · #9'))
+    await user.keyboard('{Enter}')
+    expect(observe).toHaveBeenCalledExactlyOnceWith('category', '34')
+  })
+
   it('keeps the earlier choice when the category read holds only subcategories by now', async () => {
     const { user, onChange } = show({
       read: async () => ({ ...observationOf('12', 'ICs/Memory'), structural: true }),
