@@ -3,12 +3,17 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { picker, pickerText } from '#/test/picker'
 import { expect, onTestFinished, test, vi } from 'vitest'
-import type { CaptureSnapshotDto, MediaSnapshotDto } from '@invimport/contracts'
+import type {
+  CaptureSnapshotDto,
+  MediaRemovalImpactDto,
+  MediaSnapshotDto,
+} from '@invimport/contracts'
 import { IntakeRequestError } from '@invimport/contracts/client'
 import { fixtureScope, render } from '#/test/render'
 import { createServerQueryClient } from '#/queries/client'
 import { serverQueryKey } from '#/queries/scope'
 import { ServerStateProvider } from '#/components/query/ServerStateProvider'
+import type { RemovalImpact } from '#/media/removal'
 import type { MediaClient } from '#/media/types'
 import { MediaWorkspace } from './MediaWorkspace'
 
@@ -95,6 +100,41 @@ const afterRemoval: MediaSnapshotDto = {
 /** The batch once the deleted file is restored. */
 const restored: MediaSnapshotDto = { ...present, revision: '6' }
 
+/**
+ * What deleting these changes: the front alone supports Loose reel, and the pair Packet A too
+ * (`combinedRemovalImpact` in `intake-server/src/media/removal/removal-impact.ts`).
+ */
+function impactOf(ids: readonly string[]): MediaRemovalImpactDto {
+  const both = ids.includes(front) && ids.includes(back)
+  const impact: RemovalImpact = ids.includes(front)
+    ? {
+        lot_ids: [lotA, lotB],
+        sole_evidence_lot_ids: both ? [lotA, lotB] : [lotB],
+        cleared_image_lot_ids: [],
+        selected_attachment_of: [{ subject_id: partX, destination: 'part_attachment' }],
+      }
+    : {
+        lot_ids: [],
+        sole_evidence_lot_ids: [],
+        cleared_image_lot_ids: [],
+        selected_attachment_of: [],
+      }
+  return { evidence_ids: [...ids], ...impact }
+}
+
+/** The change a confirmed delete of these sends. */
+function removalOf(...ids: string[]) {
+  const { evidence_ids, ...confirmed_impact } = impactOf(ids)
+  return { kind: 'remove', evidence_ids, confirmed_impact }
+}
+
+/** Presses Delete once the dialog has read what it would change. */
+async function confirmDelete(user: ReturnType<typeof userEvent.setup>, name = 'Delete file') {
+  const confirm = await screen.findByRole('button', { name })
+  await waitFor(() => expect(confirm).toBeEnabled())
+  await user.click(confirm)
+}
+
 function mediaClient(snapshot = present): MediaClient {
   return {
     snapshot: vi.fn(async () => snapshot),
@@ -102,12 +142,7 @@ function mediaClient(snapshot = present): MediaClient {
     upload: vi.fn(async () => {
       throw new Error('unused_upload')
     }),
-    removalImpact: vi.fn(async (_batchId: string, ids: readonly string[]) => ({
-      evidence_ids: [...ids],
-      lot_ids: [lotA, lotB],
-      sole_evidence_lot_ids: [lotA, lotB],
-      selected_attachment_of: [],
-    })),
+    removalImpact: vi.fn(async (_batchId: string, ids: readonly string[]) => impactOf(ids)),
   }
 }
 
@@ -173,7 +208,7 @@ test('the delete dialog names the lots, the lot left without evidence and the cl
   await chooseDelete(user, 'Front label')
 
   const dialog = await screen.findByRole('dialog', { name: 'Delete Front label?' })
-  expect(within(dialog).getByRole('list', { name: 'Lots that use it' })).toHaveTextContent(
+  expect(await within(dialog).findByRole('list', { name: 'Lots that use it' })).toHaveTextContent(
     /Packet A.*Loose reel/,
   )
   expect(within(dialog).getByText(/Loose reel will have no supporting evidence/)).toHaveTextContent(
@@ -182,7 +217,7 @@ test('the delete dialog names the lots, the lot left without evidence and the cl
   expect(
     within(dialog).getByRole('list', { name: 'Attachment choices it clears' }),
   ).toHaveTextContent('1N4148 · Part attachment')
-  expect(client.removalImpact).not.toHaveBeenCalled()
+  expect(client.removalImpact).toHaveBeenCalledExactlyOnceWith(batch.id, [front])
   expect(client.edit).not.toHaveBeenCalled()
 
   await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
@@ -198,13 +233,13 @@ test('a confirmed delete sends remove, and Undo sends restore and focuses the fi
   renderWorkspace(client)
   await chooseDelete(user, 'Front label')
   vi.mocked(client.snapshot).mockResolvedValue(afterRemoval)
-  const dialog = await screen.findByRole('dialog', { name: 'Delete Front label?' })
-  await user.click(within(dialog).getByRole('button', { name: 'Delete file' }))
+  await screen.findByRole('dialog', { name: 'Delete Front label?' })
+  await confirmDelete(user)
 
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   expect(vi.mocked(client.edit).mock.calls[0][1]).toEqual({
     expected_revision: '4',
-    change: { kind: 'remove', evidence_ids: [front] },
+    change: removalOf(front),
   })
   expect(screen.queryByRole('button', { name: 'Open Front label' })).toBeNull()
   expect(screen.getByRole('region', { name: /Packet A/ })).toHaveFocus()
@@ -230,9 +265,9 @@ test('the delete dialog closes once the delete is saved, before the page reads t
   const reread = deferred<MediaSnapshotDto>()
   renderWorkspace(client)
   await chooseDelete(user, 'Front label')
-  const dialog = await screen.findByRole('dialog', { name: 'Delete Front label?' })
+  await screen.findByRole('dialog', { name: 'Delete Front label?' })
   vi.mocked(client.snapshot).mockReturnValueOnce(reread.promise)
-  await user.click(within(dialog).getByRole('button', { name: 'Delete file' }))
+  await confirmDelete(user)
   expect(await screen.findByText('Deleted Front label')).toBeVisible()
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 
@@ -305,7 +340,7 @@ test('a refused delete keeps the file and says why', async () => {
   vi.mocked(client.edit).mockRejectedValueOnce(new IntakeRequestError(409, 'media_removal_refused'))
   renderWorkspace(client)
   await chooseDelete(user, 'Front label')
-  await user.click(await screen.findByRole('button', { name: 'Delete file' }))
+  await confirmDelete(user)
 
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   expect(screen.getByRole('button', { name: 'Open Front label' })).toBeVisible()
@@ -313,6 +348,30 @@ test('a refused delete keeps the file and says why', async () => {
   expect(screen.queryByText('Deleted Front label')).toBeNull()
   expect(screen.getByRole('button', { name: 'Actions for Front label' })).toHaveFocus()
 })
+
+test.each(['at once', 'on a retry'])(
+  'a delete refused %s because it would change other lots says so, and deletes nothing',
+  async (when) => {
+    const user = userEvent.setup()
+    const client = mediaClient()
+    if (when === 'on a retry') {
+      vi.mocked(client.edit).mockRejectedValueOnce(new Error('lost'))
+    }
+    vi.mocked(client.edit).mockRejectedValueOnce(new IntakeRequestError(409, 'impact_changed'))
+    renderWorkspace(client)
+    await chooseDelete(user, 'Front label')
+    await confirmDelete(user)
+    if (when === 'on a retry') {
+      await user.click(await screen.findByRole('button', { name: 'Retry exact media request' }))
+    }
+
+    expect(await screen.findByText(/would change in the lots has changed/)).toBeVisible()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Retry exact media request' })).toBeNull()
+    expect(screen.queryByText('Deleted Front label')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Open Front label' })).toBeVisible()
+  },
+)
 
 test('Delete N files reads the combined impact and removes the selection in one command', async () => {
   const user = userEvent.setup()
@@ -327,13 +386,15 @@ test('Delete N files reads the combined impact and removes the selection in one 
     await within(dialog).findByText(/Packet A and Loose reel will have no supporting evidence/),
   ).toBeVisible()
   expect(client.removalImpact).toHaveBeenCalledWith(batch.id, [front, back])
-  expect(within(dialog).queryByRole('list', { name: 'Attachment choices it clears' })).toBeNull()
-  await user.click(within(dialog).getByRole('button', { name: 'Delete 2 files' }))
+  expect(
+    within(dialog).getByRole('list', { name: 'Attachment choices they clear' }),
+  ).toHaveTextContent('1N4148 · Part attachment')
+  await confirmDelete(user, 'Delete 2 files')
 
   await waitFor(() => expect(client.edit).toHaveBeenCalledOnce())
   expect(vi.mocked(client.edit).mock.calls[0][1]).toEqual({
     expected_revision: '4',
-    change: { kind: 'remove', evidence_ids: [front, back] },
+    change: removalOf(front, back),
   })
 })
 
@@ -427,7 +488,7 @@ test('Undo leaves the toast and Restore is disabled once the batch is archived',
   const view = renderWorkspace(client)
   await chooseDelete(user, 'Front label')
   vi.mocked(client.snapshot).mockResolvedValue(afterRemoval)
-  await user.click(await screen.findByRole('button', { name: 'Delete file' }))
+  await confirmDelete(user)
   expect(await screen.findByRole('button', { name: 'Undo' })).toBeVisible()
 
   view.archive()
@@ -516,7 +577,7 @@ test('a held selection moves at the revision a delete confirmed', async () => {
   await user.click(await screen.findByRole('checkbox', { name: 'Select Back marking' }))
   await chooseDelete(user, 'Front label')
   vi.mocked(client.snapshot).mockResolvedValue(afterRemoval)
-  await user.click(await screen.findByRole('button', { name: 'Delete file' }))
+  await confirmDelete(user)
   await screen.findByText('Deleted Front label')
 
   expect(screen.getByRole('checkbox', { name: 'Select Back marking' })).toBeChecked()
@@ -555,7 +616,7 @@ test('an uncertain delete confirmed by Retry shows its toast and keeps the rest 
   await user.click(await screen.findByRole('checkbox', { name: 'Select Front label' }))
   await user.click(screen.getByRole('checkbox', { name: 'Select Back marking' }))
   await chooseDelete(user, 'Front label')
-  await user.click(await screen.findByRole('button', { name: 'Delete file' }))
+  await confirmDelete(user)
   vi.mocked(client.snapshot).mockResolvedValue(afterRemoval)
   await user.click(await screen.findByRole('button', { name: 'Retry exact media request' }))
 
@@ -572,7 +633,7 @@ test('Delete N files refuses a selection made before a change that a retry broug
   renderWorkspace(client)
   await user.click(await screen.findByRole('checkbox', { name: 'Select Back marking' }))
   await chooseDelete(user, 'Front label')
-  await user.click(await screen.findByRole('button', { name: 'Delete file' }))
+  await confirmDelete(user)
   vi.mocked(client.snapshot).mockResolvedValue(later)
   await user.click(await screen.findByRole('button', { name: 'Retry exact media request' }))
   await screen.findByText('Deleted Front label')
@@ -672,6 +733,7 @@ test('reopening Delete N files reads the impact again before Delete is enabled',
       evidence_ids: [front, back],
       lot_ids: [],
       sole_evidence_lot_ids: [],
+      cleared_image_lot_ids: [],
       selected_attachment_of: [],
     }),
   )
@@ -879,7 +941,7 @@ test('the delete dialog mentions a note only when the file has one', async () =>
 
   const dialog = await screen.findByRole('dialog', { name: 'Delete Back marking?' })
   expect(dialog).toHaveTextContent('It leaves the batch and what agents read.')
-  expect(dialog).not.toHaveTextContent(/note/)
+  expect(dialog).not.toHaveTextContent(/its note goes with it/)
 })
 
 test('deleting several files counts only the notes they have', async () => {
@@ -915,7 +977,7 @@ test('the group focused after a confirmed delete shows its ring until focus leav
   expect(region).not.toHaveAttribute('data-focus-ring')
   await chooseDelete(user, 'Front label')
   vi.mocked(client.snapshot).mockResolvedValue(afterRemoval)
-  await user.click(await screen.findByRole('button', { name: 'Delete file' }))
+  await confirmDelete(user)
 
   await waitFor(() => expect(region).toHaveFocus())
   expect(region).toHaveAttribute('data-focus-ring')

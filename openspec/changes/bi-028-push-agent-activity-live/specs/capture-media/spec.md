@@ -2,7 +2,7 @@
 
 ### Requirement: Delete confirms a current removal impact
 
-A delete request SHALL carry the removal impact it was confirmed against, as part of its idempotency identity. An exact retry of a committed delete SHALL return its receipt. A receipt-only request SHALL never edit. For a new delete, under its lock, the server SHALL recompute the impact and refuse, with nothing removed, if it differs. The browser SHALL enable Delete only while the removal-impact read it shows is current after the latest relevant hint.
+A delete request SHALL carry the removal impact it was confirmed against, as part of its idempotency identity. An exact retry of a committed delete SHALL return its receipt. For a new delete, under its lock, the server SHALL recompute the impact and refuse, with nothing removed, if it differs. The browser SHALL enable Delete only while the removal-impact read it shows is current after the latest relevant hint.
 
 #### Scenario: Relink changes the impact
 
@@ -16,11 +16,11 @@ A delete request SHALL carry the removal impact it was confirmed against, as par
 - **WHEN** the browser retries with the same key and confirmed impact
 - **THEN** the server returns the original receipt without recomputing the impact; the same key with a different confirmed impact is refused as a conflict.
 
-#### Scenario: Receipt-only retry
+#### Scenario: Retry of a delete that never arrived
 
-- **GIVEN** a retained delete whose outcome is unknown, with the dialog closed
-- **WHEN** the browser asks in receipt-only mode with the original request identity
-- **THEN** a committed delete returns its receipt, and a miss returns without any edit.
+- **GIVEN** a retained delete whose outcome is unknown, which the server never received
+- **WHEN** the operator retries it after a lot's evidence changed what it would do
+- **THEN** the server refuses it, nothing is removed, and the browser says that what it would do changed; if nothing changed, the files are removed.
 
 #### Scenario: Impact unchanged
 

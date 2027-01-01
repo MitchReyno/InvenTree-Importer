@@ -19,7 +19,7 @@ import { matchGate } from '#/processing/match/gate.service.ts'
 import { transaction } from '#/db/database.ts'
 import { replacedNoteSql } from '#/processing/inputs.repository.ts'
 import { onBrokenBasis } from '#/processing/identity-basis.service.ts'
-import { editMedia } from '#/media/edit.service.ts'
+import { confirmedEdit } from '#test/support/media-removal.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { recordsReader } from '#/records/reader.service.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
@@ -415,7 +415,7 @@ async function run(
     )
     const { revision, evidence_id: evidenceId } = rows.rows[0]
     const text = `LED 0603 red; 16 MHz crystal, corrected at ${revision}`
-    return editMedia(fixture.api.pool, fixture.config, batchId, randomUUID(), {
+    return confirmedEdit(fixture.api.pool, fixture.config, batchId, randomUUID(), {
       expected_revision: revision,
       change:
         kind === 'note'

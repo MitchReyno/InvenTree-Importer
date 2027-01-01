@@ -9,7 +9,7 @@ import {
 } from '#test/support/lot-pipeline.ts'
 import { running, inputOf } from '#test/support/stage-sessions.ts'
 import { transaction } from '#/db/database.ts'
-import { editMedia } from '#/media/edit.service.ts'
+import { confirmedEdit } from '#test/support/media-removal.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { proposalCurrentnessFacts } from './read.service.ts'
 import { sha256 } from '#/db/authority.ts'
@@ -58,7 +58,7 @@ describe('what a removed photo makes stale', () => {
      WHERE b.batch_id=$1 AND o.id=$2`,
       [batchId, crystal.evidence_observation_ids[0]],
     )
-    await editMedia(fixture.api.pool, fixture.config, batchId, randomUUID(), {
+    await confirmedEdit(fixture.api.pool, fixture.config, batchId, randomUUID(), {
       expected_revision: media.rows[0].revision,
       change: { kind: 'remove', evidence_ids: [media.rows[0].evidence_id] },
     })
@@ -124,7 +124,7 @@ describe('what a removed photo makes stale', () => {
      JOIN media_version v ON v.batch_id=b.batch_id WHERE b.batch_id=$1 AND v.id=$2`,
       [batchId, reelVersion],
     )
-    await editMedia(fixture.api.pool, fixture.config, batchId, randomUUID(), {
+    await confirmedEdit(fixture.api.pool, fixture.config, batchId, randomUUID(), {
       expected_revision: media.rows[0].revision,
       change: { kind: 'remove', evidence_ids: [media.rows[0].evidence_id] },
     })
@@ -196,7 +196,7 @@ describe('what a removed photo makes stale', () => {
      JOIN media_version v ON v.batch_id=b.batch_id WHERE b.batch_id=$1 AND v.id=$2`,
       [batchId, reelVersion],
     )
-    await editMedia(fixture.api.pool, fixture.config, batchId, randomUUID(), {
+    await confirmedEdit(fixture.api.pool, fixture.config, batchId, randomUUID(), {
       expected_revision: media.rows[0].revision,
       change: { kind: 'remove', evidence_ids: [media.rows[0].evidence_id] },
     })
@@ -229,7 +229,7 @@ describe('what a removed photo makes stale', () => {
       [batchId],
     )
     await grantMedia(fixture.db.pool, fixture.api.name, 'api')
-    await editMedia(fixture.api.pool, fixture.config, batchId, randomUUID(), {
+    await confirmedEdit(fixture.api.pool, fixture.config, batchId, randomUUID(), {
       expected_revision: bag.rows[0].revision,
       change: { kind: 'evidence_note', evidence_id: bag.rows[0].evidence_id, text: '12k resistor' },
     })
@@ -272,7 +272,7 @@ describe('what a removed photo makes stale', () => {
       researchAttempt: research.attemptId,
       change: async () => {
         await grantMedia(fixture.db.pool, fixture.api.name, 'api')
-        await editMedia(fixture.api.pool, fixture.config, batchId, randomUUID(), {
+        await confirmedEdit(fixture.api.pool, fixture.config, batchId, randomUUID(), {
           expected_revision: await mediaRevision(fixture, batchId),
           change: {
             kind: 'evidence_note',
@@ -295,16 +295,22 @@ describe('what a removed photo makes stale', () => {
       // The tray photo sits in a group with a note before the lead seals its brief.
       beforeExamine: async (fixture, batchId) => {
         await grantMedia(fixture.db.pool, fixture.api.name, 'api')
-        const grouped = await editMedia(fixture.db.pool, fixture.config, batchId, randomUUID(), {
-          expected_revision: await mediaRevision(fixture, batchId),
-          change: { kind: 'group', label: 'Tray' },
-        })
+        const grouped = await confirmedEdit(
+          fixture.db.pool,
+          fixture.config,
+          batchId,
+          randomUUID(),
+          {
+            expected_revision: await mediaRevision(fixture, batchId),
+            change: { kind: 'group', label: 'Tray' },
+          },
+        )
         groupId = (grouped as { groups: { id: string }[] }).groups[0].id
         const evidence = await fixture.db.pool.query<{ id: string }>(
           'SELECT id FROM media_evidence WHERE batch_id=$1',
           [batchId],
         )
-        await editMedia(fixture.db.pool, fixture.config, batchId, randomUUID(), {
+        await confirmedEdit(fixture.db.pool, fixture.config, batchId, randomUUID(), {
           expected_revision: await mediaRevision(fixture, batchId),
           change: {
             kind: 'move_many',
@@ -431,7 +437,7 @@ describe('what a removed photo makes stale', () => {
       researchAttempt: research.attemptId,
       change: async () => {
         await grantMedia(fixture.db.pool, fixture.api.name, 'api')
-        await editMedia(fixture.api.pool, fixture.config, batchId, randomUUID(), {
+        await confirmedEdit(fixture.api.pool, fixture.config, batchId, randomUUID(), {
           expected_revision: await mediaRevision(fixture, batchId),
           change: {
             kind: 'evidence_note',
@@ -468,7 +474,7 @@ describe('what a removed photo makes stale', () => {
       name: 'ungrouping the photos of a group note an identity relies on stales it',
       arrange: (t) =>
         groupNoteCase(t, async (fixture, batchId, groupId) => {
-          await editMedia(fixture.db.pool, fixture.config, batchId, randomUUID(), {
+          await confirmedEdit(fixture.db.pool, fixture.config, batchId, randomUUID(), {
             expected_revision: await mediaRevision(fixture, batchId),
             change: { kind: 'ungroup', group_id: groupId },
           })
