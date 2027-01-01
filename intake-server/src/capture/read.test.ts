@@ -2,6 +2,7 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, expect, test, describe } from 'vitest'
 import { captureRead } from '#/capture/read.ts'
 import { captureLogs } from '#test/support/logs.ts'
+import { caseNamed } from '#test/support/inventree-recordings.ts'
 
 useSystemClock()
 
@@ -33,6 +34,36 @@ describe('capture-read', () => {
       }),
       { label: 'Drawer 4' },
     )
+  })
+
+  test('a Part InvenTree has no category for is read as one without, and only null says so', async () => {
+    const recorded = caseNamed('part_read_without_category').response.body as Record<
+      string,
+      unknown
+    >
+    const read = (change: object, includeTags?: true) =>
+      captureRead(async () => new Response(JSON.stringify({ ...recorded, ...change })))({
+        model: 'part',
+        pk: '2',
+        ...(includeTags ? { includeTags } : {}),
+      })
+
+    assert.strictEqual(recorded.category, null)
+    assert.deepEqual(await read({}), {
+      label: 'Loose part',
+      partIdentity: { category_id: null },
+    })
+    assert.deepEqual(await read({ tags: ['smd'] }, true), {
+      label: 'Loose part',
+      partIdentity: { category_id: null, tags: ['smd'] },
+    })
+    assert.deepEqual((await read({ category: 81 })).partIdentity, { category_id: '81' })
+    for (const category of [0, -1, 1.5, '', 'null', false, {}, [], '9223372036854775808']) {
+      await expect(read({ category }), JSON.stringify(category)).rejects.toThrow(
+        /inventory_read_unavailable/,
+      )
+    }
+    await expect(read({ tags: 'smd' }, true)).rejects.toThrow(/inventory_read_unavailable/)
   })
 
   test('a category read keeps its path and kind beside its mapping', async () => {

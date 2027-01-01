@@ -502,6 +502,8 @@ export const FieldQuestionMaterial = object({
   free_text: Type.Boolean(),
 })
 
+const EXAMINE_CANDIDATES_MAX = 8
+
 /** What Match searches with: Examine's identity of one lot, each value with its level and sources. */
 export const ExamineIdentityV2 = object({
   schema_version: Type.Literal('examine-identity/2'),
@@ -516,7 +518,7 @@ export const ExamineIdentityV2 = object({
       reason: Type.Optional(stageNote),
       sources: valueSources,
     }),
-    { maxItems: 8 },
+    { maxItems: EXAMINE_CANDIDATES_MAX },
   ),
   // TODO(#1338): no reason, though the Examine pack asks for one when the maker is inferred.
   maker: Type.Optional(object({ ...makerFound, confidence: Confidence, sources: valueSources })),
@@ -1122,8 +1124,11 @@ export { ASKING_FIELDS, AskingFieldName, type AskingField } from './asking-field
 /** A typed stock-field answer; the stock field's own limit is checked when it is applied. */
 export const FIELD_ANSWER_TEXT_MAX_CHARACTERS = 200
 
-/** At most the agent's value and seven alternatives are named as what the agent read. */
-export const FIELD_QUESTION_READ_AS_MAX_ENTRIES = 8
+/**
+ * The most a question names as what the agent read: an MPN question's own MPN, with the
+ * manufacturer shown, Examine's maker and each candidate's manufacturer.
+ */
+export const FIELD_QUESTION_READ_AS_MAX_ENTRIES = EXAMINE_CANDIDATES_MAX + 3
 export const FIELD_QUESTION_READ_AS_MAX_CHARACTERS = 80
 
 /**
