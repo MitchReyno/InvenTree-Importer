@@ -597,3 +597,5 @@ In progress. PR-A (tasks 1–2) merged as #321, PR-B1 (task 3) as #336, and PR-B
     - A send confirmed after its session was cancelled wasn't said to be queued, since a closed box hid it.
 
   - Impact check before round 9: every end of a send (queued, refused, unknown, discarded) against the box being open, closed, moved to another session or gone, for first sends and retries; and everything that drops a draft (`confirmPending`, `clearDrafts`, `clearPending`), which outside the box are the restore boundary, sign-out and an explicit discard.
+
+  - Round 9 (`cbb150aca`): one blocking, fixed. A replaced session's drawer closed as its first send was confirmed, without saying so. Rounds 7 to 9 each found one way a first send's result went untold, because only a retry's was stored. Both now take one route (`confirm` in `SessionChatPanel.tsx`), which runs before the send settles: a box on screen for a current session says it in place, and anything else stores it for the lot.

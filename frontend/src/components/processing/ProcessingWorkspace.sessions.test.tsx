@@ -772,8 +772,8 @@ test.each(['the Processing read', 'the history'])(
   },
 )
 
-/** A Research drawer whose message is lost as another tab replaces its session. */
-async function drawerOfReplacedSession() {
+/** A Research drawer whose session another tab replaces while its message is out. */
+async function replacedWhileSending() {
   const user = userEvent.setup()
   const cache = createServerQueryClient()
   const read = groupRead([], false)
@@ -790,10 +790,24 @@ async function drawerOfReplacedSession() {
   client.read.mockResolvedValue(replaced)
   await act(async () => cache.invalidateQueries())
   await within(drawer).findByText(/This lot has moved on from this session/)
-  await act(async () => out.reject(new TypeError('connection reset')))
-  expect(await within(drawer).findByText(/was not confirmed/)).toBeVisible()
-  return { user, client, drawer }
+  return { user, client, drawer, out }
 }
+
+/** The same drawer, once that message's answer is lost. */
+async function drawerOfReplacedSession() {
+  const { out, ...opened } = await replacedWhileSending()
+  await act(async () => out.reject(new TypeError('connection reset')))
+  expect(await within(opened.drawer).findByText(/was not confirmed/)).toBeVisible()
+  return opened
+}
+
+test('a replaced session’s drawer says its message was queued before it closes', async () => {
+  const { user, drawer, out } = await replacedWhileSending()
+  await act(async () => out.resolve({ item_id: laterAttempt, seq: '3' }))
+  expect(within(drawer).getByText('“Look again” was queued.')).toBeVisible()
+  await user.click(within(drawer).getByRole('button', { name: 'Dismiss' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+})
 
 test('a drawer stays for its message, and says how that ended, until it is closed', async () => {
   const { user, client, drawer } = await drawerOfReplacedSession()

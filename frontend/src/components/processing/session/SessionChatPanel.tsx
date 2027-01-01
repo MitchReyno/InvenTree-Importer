@@ -106,8 +106,8 @@ async function deliver(
   {
     sentBefore,
     gate,
-    recoveredAt,
-  }: { sentBefore: boolean; gate: WriteGate | undefined; recoveredAt: string },
+    onSaved,
+  }: { sentBefore: boolean; gate: WriteGate | undefined; onSaved: () => void },
 ): Promise<SendResult<{ seq: string }> | { outcome: 'gone' }> {
   const { text, key, jobId, after } = item
   startPendingSend(session, { text, key, jobId, after, status: 'sending' })
@@ -116,10 +116,8 @@ async function deliver(
     return { outcome: 'gone' }
   }
   if (result.outcome === 'saved') {
-    if (sentBefore) {
-      // Told where Retry was pressed, which can be another lot of the group.
-      noteQueued(recoveredAt, text)
-    }
+    // Before the send settles, so a drawer open only for it never sees neither.
+    onSaved()
     // Kept until the history reads cover the saved row, so it neither vanishes nor shows twice.
     settlePendingSend(session.storeKey, {
       text,
@@ -205,14 +203,14 @@ export function SessionChatPanel({
   const gate = useWriteGate()
   const writesBlocked = useWritesBlocked()
   const [message, setMessage] = useState('')
-  const mounted = useRef(true)
-  // Whether this box is still on screen when an answer comes, which React doesn't say.
+  // Whether this box is still on screen for a current session when an answer comes.
+  const live = useRef(false)
   useEffect(() => {
-    mounted.current = true
+    live.current = !past
     return () => {
-      mounted.current = false
+      live.current = false
     }
-  }, [])
+  }, [past])
   // Kept outside this box, which another view's can replace before the answer comes.
   const recoveredAt = recoveredKey(storeKey, jobId)
   const recovered = usePendingQueued(recoveredAt)
@@ -284,7 +282,6 @@ export function SessionChatPanel({
     item: Pick<PendingSend, 'text' | 'key' | 'jobId' | 'after'>,
     to: PendingSendSession,
     result: Awaited<ReturnType<typeof deliver>>,
-    { retried = false } = {},
   ) => {
     setRetryProblem({
       key: item.key,
@@ -297,13 +294,17 @@ export function SessionChatPanel({
       dropPendingSend(to.storeKey, item.key)
       setRefused({ jobId: item.jobId, text: item.text, problem })
     }
-    if (result.outcome === 'saved' && !retried) {
-      if (mounted.current) {
-        setMessage(CHAT_CONFIRMATION)
-      } else {
-        // This box has gone, as when the full page opens; the lot's next one says it.
-        noteQueued(recoveredAt, item.text)
-      }
+  }
+
+  /**
+   * Says a message was queued: in place, or by name where that could be missed, for a retry or a box
+   * that has gone or is past. The name is kept for this lot, where it was sent from.
+   */
+  const confirm = (text: string, retried: boolean) => {
+    if (retried || !live.current) {
+      noteQueued(recoveredAt, text)
+    } else {
+      setMessage(CHAT_CONFIRMATION)
     }
   }
 
@@ -324,7 +325,7 @@ export function SessionChatPanel({
     void deliver(session, item, () => send(text, item.key, jobId, false, attemptId), refresh, {
       sentBefore: false,
       gate,
-      recoveredAt,
+      onSaved: () => confirm(text, false),
     }).then((result) => settled(item, session, result))
     return true
   }
@@ -346,8 +347,8 @@ export function SessionChatPanel({
       item,
       () => send(item.text, item.key, item.jobId, receiptOnly, item.session.attemptId),
       refresh,
-      { sentBefore: true, gate, recoveredAt },
-    ).then((result) => settled(item, item.session, result, { retried: true }))
+      { sentBefore: true, gate, onSaved: () => confirm(item.text, true) },
+    ).then((result) => settled(item, item.session, result))
   }
 
   return (
