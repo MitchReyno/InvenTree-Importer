@@ -121,6 +121,31 @@ test('unit writes temporary files and SQLite through real and logical paths', (t
     ),
   )
 })
+test('unit may write a scratch file that another call creates while the guard looks for it', (t) => {
+  // Runs `appears` once, straight after the guard's first look at `scratch` found nothing.
+  const during = (appears) => `
+    const real=fs.realpathSync
+    let appeared=false
+    fs.realpathSync=(path,...rest)=>{
+      try{return real(path,...rest)}catch(error){
+        if(path===scratch&&!appeared){appeared=true;${appears}}
+        throw error
+      }
+    }
+    t.after(()=>{fs.realpathSync=real})
+    await fs.promises.writeFile(scratch,'mine')
+    if(!appeared)throw Error('nothing appeared')`
+  passes(run(t, unit, during("fs.writeFileSync(scratch,'other')")))
+  refuses(run(t, unit, during("fs.symlinkSync(process.cwd()+'/absent',scratch)")), 'fs-write')
+})
+
+test('unit cannot write through a dangling symlink', (t) => {
+  for (const target of ["process.cwd()+'/absent'", "os.tmpdir()+'/absent'"]) {
+    const write = `fs.symlinkSync(${target},scratch);fs.writeFileSync(scratch,'x')`
+    refuses(run(t, unit, write), 'fs-write')
+  }
+})
+
 test('unit may remove a scratch symlink but cannot write through it into the package', (t) => {
   const link = 'fs.symlinkSync(process.cwd(),scratch)'
   passes(run(t, unit, link + ';fs.unlinkSync(scratch)'))
