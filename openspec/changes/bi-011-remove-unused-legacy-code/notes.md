@@ -984,6 +984,8 @@ BI-042 and BI-043 are archived, so the specs they held are free for this change 
 
 - **Departure: eleven journal tables go too.** With the stock loop and `attachments/` gone nothing reads or writes them. Each of their rows belongs to a run approved on a retired deployment, and that approval's foreign key refuses the migration first, so none can be dropped with data in it. A reserved effects run never wrote one.
 
+- **Open tabs.** The recover command loses two forms, so the client write level moves to 19. A tab open from before can't read a round until it reloads, as with PR-E's reads (D9).
+
 - **Dev profile.** `dev/state.ts` refuses a namespace whose saved profile names any `attachmentCapability`, or a capability before `/5` on the mock. The developer starts a fresh one.
 
 - **Witnesses.** The gate's restore check read create intents from the old journal as well. It now reads the effects and record-file journals only. A witness of a retired run has no intent left, so a gate that holds one refuses, as a restored database does. A wiped database with an unwiped gate refused before too.
