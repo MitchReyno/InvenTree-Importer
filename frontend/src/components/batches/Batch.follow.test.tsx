@@ -15,6 +15,7 @@ import { createServerQueryClient } from '#/queries/client'
 import { serverQueryKey } from '#/queries/scope'
 import { deferred } from '#/test/deferred'
 import {
+  a,
   b,
   batchId,
   c,
@@ -288,6 +289,46 @@ test('the Review header reads unused files itself, and says when they or the cou
   expect(await header.findByText('Status unavailable', {}, { timeout: 5000 })).toBeVisible()
   expect(header.queryByRole('link', { name: 'Map, 1 unused file' })).toBeNull()
   expect(header.queryByText('Nothing needs you')).toBeNull()
+})
+
+test('a split made elsewhere under a draft leaves the unused files counted, unless its history can’t be read', async () => {
+  const user = userEvent.setup()
+  const files: MediaSnapshotDto = {
+    batch_id: batchId,
+    revision: splitBatch.revision,
+    groups: [],
+    evidence: [
+      photoEvidence(1, 'Spare photo'),
+      photoEvidence(2, 'Split bag', { linked_subject_ids: [a] }),
+    ],
+    attachments: [],
+    derivations: [],
+  }
+  validate('MediaSnapshot', files)
+  const media = { snapshot: vi.fn(async () => files) } as unknown as MediaClient
+  let counted = splitBatch.revision
+  const attention = { read: async () => countsAt(counted) }
+  const page = mountFollowed(`review/lots/${a}`, splitBatch, undefined, undefined, media, attention)
+  const header = within(await screen.findByRole('banner'))
+  const badge = { name: 'Map, 1 unused file' }
+  expect(await header.findByRole('link', badge)).toBeVisible()
+  await user.click(await screen.findByRole('button', { name: 'Edit lot values' }))
+  await user.type(screen.getByLabelText('Exact pieces'), '3')
+
+  page.splits(a)
+  counted = page.saved().revision
+  await page.readAgain('attention')
+  await page.readAgain('capture')
+  await page.readAgain('operator-review')
+  expect(await screen.findByText(/changed since you started editing/)).toBeVisible()
+  // The two new lots share the split one's photo, so only the spare is unused.
+  await waitFor(() => expect(header.getByRole('link', badge)).toBeVisible())
+  await waitFor(() => expect(header.queryByText('Updating…')).toBeNull())
+
+  vi.mocked(page.operator.read).mockRejectedValue(new Error('offline'))
+  await page.readAgain('operator-review')
+  expect(await header.findByText('Status unavailable', {}, { timeout: 5000 })).toBeVisible()
+  expect(header.queryByRole('link', badge)).toBeNull()
 })
 
 test('a read that recovers after a move to Processing leaves its drawer open', async () => {

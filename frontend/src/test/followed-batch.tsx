@@ -16,6 +16,7 @@ import {
 import { canonicalRecord } from '@invimport/contracts/json'
 import { captureLot, nextCapture } from '@invimport/contracts/testing'
 import { IntakeRequestError } from '@invimport/contracts/client'
+import type { AttentionClient } from '#/attention/useBatchAttention'
 import type { Client } from '#/capture/client'
 import { Batch } from '#/components/batches/Batch'
 import { RetainedPollIntervalContext, WriteGateContext } from '#/context'
@@ -118,6 +119,7 @@ export function mountFollowed(
   firstReview?: Promise<OperatorReviewDto>,
   gate?: WriteGate,
   media?: MediaClient,
+  attention?: AttentionClient,
 ) {
   history.replaceState(null, '', `#${batchId}/${tab}`)
   const cache = createServerQueryClient()
@@ -465,7 +467,7 @@ export function mountFollowed(
 
   const view = render(page(tab), {
     cache,
-    clients: { operator, processing: processing as unknown as ProcessingClient, media },
+    clients: { operator, processing: processing as unknown as ProcessingClient, media, attention },
   })
 
   const readAgain = (resource: QueryFamily) =>

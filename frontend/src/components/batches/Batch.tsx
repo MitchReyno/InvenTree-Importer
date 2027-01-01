@@ -745,14 +745,14 @@ export function Batch({
   }
 
   const operatorReviewFailed = operatorQuery.isError || operatorQuery.fetchStatus === 'paused'
-  const currentOperatorReview =
-    batch &&
+  const readOperatorReview =
     operatorQuery.isFetchedAfterMount &&
     operatorQuery.isSuccess &&
-    operatorQuery.fetchStatus !== 'paused' &&
-    operatorQuery.data?.revision === batch.revision
+    operatorQuery.fetchStatus !== 'paused'
       ? operatorQuery.data
       : undefined
+  const currentOperatorReview =
+    batch && readOperatorReview?.revision === batch.revision ? readOperatorReview : undefined
   const acceptedOperatorReview = useAcceptedOperatorReview(currentOperatorReview)
   // Keep draft owners mounted, but fence new commands when the latest projection is unavailable.
   const operatorReview =
@@ -831,12 +831,15 @@ export function Batch({
   const predecessors = useMemo(() => predecessorLotIds(lineageReview), [lineageReview])
   const rounds = useMemo(() => lastRounds(lineageReview), [lineageReview])
   // While lineage is unknown, inherited files would read as unused, as the Map also holds.
+  const newestReview =
+    newest && readOperatorReview?.revision === newest.revision ? readOperatorReview : undefined
+  const lineageUnknown = operator !== undefined && !newestReview && gone.size > 0
   const unusedFiles = useMemo(
     () =>
-      reviewing && newest && mediaShown && !(operatorUnavailable && gone.size > 0)
-        ? unusedEvidenceCount(newest, mediaShown.evidence, gone, predecessors)
+      reviewing && newest && mediaShown && !lineageUnknown
+        ? unusedEvidenceCount(newest, mediaShown.evidence, gone, predecessorLotIds(newestReview))
         : undefined,
-    [reviewing, newest, mediaShown, gone, predecessors, operatorUnavailable],
+    [reviewing, newest, mediaShown, gone, newestReview, lineageUnknown],
   )
   const applicationAvailable = useApplicationAvailable(captureQuery.dataUpdatedAt, readUnavailable)
   // Values are shown but can't be read now: only a network read started since clears this.
@@ -1020,6 +1023,7 @@ export function Batch({
     ? headerBatch.lots.filter((lot) => !lot.retired)
     : (newest?.lots.filter((lot) => !gone.has(lot.id)) ?? [])
   // Everything the header counts, by the reads it is shown from.
+  const lineageStanding = operatorReviewFailed ? 'unavailable' : 'updating'
   const headerStanding =
     newest && !restoredHeader
       ? worstStanding([
@@ -1033,6 +1037,7 @@ export function Batch({
           // failed attention read itself.
           attention && !attentionShown && !attentionUnavailable ? 'updating' : 'current',
           reviewing && media ? mediaFresh.standing : 'current',
+          reviewing && media && lineageUnknown ? lineageStanding : 'current',
         ])
       : 'updating'
 
