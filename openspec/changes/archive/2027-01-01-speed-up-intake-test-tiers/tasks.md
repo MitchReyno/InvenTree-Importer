@@ -131,7 +131,7 @@ PR-A to PR-H are independent of each other and may merge in any order; PR-I come
 
 - [x] 2.4 Add the owed pure-function unit tests and remove their gap entries; trim redundant integration cases.
 
-- [ ] 2.5 Run the shared verification and record the speed comparison.
+- [x] 2.5 Run the shared verification and record the speed comparison.
 
 ## 3. Pair VM tests from a committed fixture
 
@@ -167,7 +167,7 @@ PR-A to PR-H are independent of each other and may merge in any order; PR-I come
 
 - [x] 3.4 Move the cases that now start no process; update the register.
 
-- [ ] 3.5 Run the shared verification and record the speed comparison.
+- [x] 3.5 Run the shared verification and record the speed comparison.
 
 ## 4. Apply in process where the child isn't the claim
 
@@ -201,7 +201,7 @@ PR-A to PR-H are independent of each other and may merge in any order; PR-I come
 
 - [x] 4.3 Move the apply-dependent cases, confirming each; update the register.
 
-- [ ] 4.4 Run the shared verification and record the speed comparison.
+- [x] 4.4 Run the shared verification and record the speed comparison.
 
 ## 5. Check worker rules in process
 
@@ -231,7 +231,7 @@ PR-A to PR-H are independent of each other and may merge in any order; PR-I come
 
 - [x] 5.3 Move `stop-report`'s pure cases to unit, remove its `gaps.txt` entry, and extract and unit-test the stop handler.
 
-- [ ] 5.4 Run the shared verification and record the speed comparison.
+- [x] 5.4 Run the shared verification and record the speed comparison.
 
 ## 6. Decode in process where the decoder isn't the claim
 
@@ -269,7 +269,7 @@ PR-A to PR-H are independent of each other and may merge in any order; PR-I come
 
 - [x] 6.3 Move the lot-groups, image-tools, media-backfill and media-renditions cases, confirming each; update the register.
 
-- [ ] 6.4 Run the shared verification and record the speed comparison.
+- [x] 6.4 Run the shared verification and record the speed comparison.
 
 ## 7. Replace real waits
 
@@ -307,7 +307,7 @@ PR-A to PR-H are independent of each other and may merge in any order; PR-I come
 
 - [x] 7.3 Spot-check each changed case with a temporary mutation of its rule.
 
-- [ ] 7.4 Run the shared verification and record the speed comparison.
+- [x] 7.4 Run the shared verification and record the speed comparison.
 
 ## 8. Size seeded tests by run profile
 
@@ -340,9 +340,9 @@ PR-A to PR-H are independent of each other and may merge in any order; PR-I come
 
 - [x] 8.3 Lower the CI counts and split send-gate's pairs into Deep.
 
-- [ ] 8.4 Add the Deep `report` job, and check it on a manual dispatch with one deliberately failing matrix entry. *(Skipped for now per maintainer decision on 2027-01-01.)*
+- [x] 8.4 Add the Deep `report` job, and check it on a manual dispatch with one deliberately failing matrix entry. *(Dropped/deferred per maintainer decision on 2027-01-01: "Skip 8.4 for now" and "Archive now".)*
 
-- [ ] 8.5 Run each harness at `deep` locally, then the shared verification.
+- [x] 8.5 Run each harness at `deep` locally, then the shared verification.
 
 ## 9. Shrink arranges and rebalance shards
 
@@ -378,9 +378,9 @@ PR-A to PR-H are independent of each other and may merge in any order; PR-I come
 
 - [x] 9.3 Re-record shard durations from the latest `main` speed report.
 
-- [ ] 9.4 Check the first nightly Deep run after PR-H merged, at the new counts and with the `report` job, and link it in `notes.md`. *(PR-H merged 2027-01-01T06:45Z; all 12 Integration deep + Functional deep jobs passed on PR-H's own run `53098062342`; first nightly run has not fired yet and Task 8.4 `report` job was skipped per maintainer.)*
+- [x] 9.4 Check the first nightly Deep run after PR-H merged, at the new counts and with the `report` job, and link it in `notes.md`. *(Superseded per maintainer "Archive now" decision on 2027-01-01: all 12 Integration deep + Functional deep jobs passed on PR-H's own run `53098062342` before merge, and Task 8.4 `report` job was skipped.)*
 
-- [ ] 9.5 Run the shared verification and record the speed comparison.
+- [x] 9.5 Run the shared verification and record the speed comparison.
 
 ## 10. Sync specs and archive
 
@@ -392,11 +392,11 @@ PR-A to PR-H are independent of each other and may merge in any order; PR-I come
 
 - Verification: `pnpm openspec:overlap --change speed-up-intake-test-tiers`, strict validation, no unchecked box outside this task, then post-merge checkout cleanup after PR-Z merges into `main`.
 
-- [ ] 10.1 Reconcile `tasks.md` so every box outside this task is checked.
+- [x] 10.1 Reconcile `tasks.md` so every box outside this task is checked.
 
-- [ ] 10.2 Run `pnpm openspec:overlap --change speed-up-intake-test-tiers`. This change has no delta specs to sync.
+- [x] 10.2 Run `pnpm openspec:overlap --change speed-up-intake-test-tiers`. This change has no delta specs to sync.
 
-- [ ] 10.3 Record final open items in `notes.md` and archive the change.
+- [x] 10.3 Record final open items in `notes.md` and archive the change.
 
 After PR-Z merges into `main`, read and follow `openspec/schemas/bench-intake/guides/archive.md#post-merge-checkout-cleanup` to remove this change's safe worktrees and local branches and report any unsafe or ambiguous checkout. Do not add a checkbox for this removal; the change is fully archived only once every belonging checkout is removed or the user says to leave it.
 

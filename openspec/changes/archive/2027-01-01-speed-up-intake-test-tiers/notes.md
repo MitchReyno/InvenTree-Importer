@@ -693,3 +693,24 @@ Review round 2 (GPT-6.2 Sol on `74164b121`): 1 blocking, fixed: this section rec
 
 - **Verdict:** `BLOCKING: 0 | NON-BLOCKING: 5`. Confirmed `finishedSessions` SQL/triggers/ordering, `operations.functional` real/fake split, `lot-claim.service.pacing` settings equivalence, `mcp-proxy.figure-previews` widths (`1300` → `1,181,365 B`, `1412` → `1,282,214 B`), `image-delivery.service.test.ts` coverage, and shard balance.
 - **Addressed all 5 non-blocking notes:** merged `origin/main` (`afc4a0648`), pruned 3 removed files from `shard-durations.json`, corrected artifact provenance wording (N1/N2), noted shared `input_id` in `finishedSessions` doc comment (N3), clarified `settledLots` doc comment (N4), and documented mutation spot-check scope (N5).
+
+## PR-Z archive summary and final open items (Task 10, 2027-01-01)
+
+### Delivered PR bundles
+
+- **PR-A (Task 1 — per-case costs):** [#1099](https://github.com/MitchReyno/InvenTree-Importer/pull/1099) (`727c326dd`)
+- **PR-B (Task 2 — moves with no new stand-in):** [#1280](https://github.com/MitchReyno/InvenTree-Importer/pull/1280) (`422b44a11`)
+- **PR-C (Task 3 — VM pairing fixtures):** [#1309](https://github.com/MitchReyno/InvenTree-Importer/pull/1309)
+- **PR-D (Task 4 — apply in process):** [#1391](https://github.com/MitchReyno/InvenTree-Importer/pull/1391)
+- **PR-E (Task 5 — check worker rules in process):** [#1399](https://github.com/MitchReyno/InvenTree-Importer/pull/1399) (updated `#996`)
+- **PR-F (Task 6 — decode in process):** [#1405](https://github.com/MitchReyno/InvenTree-Importer/pull/1405) (`d65d07056`; commented on `#956`)
+- **PR-G (Task 7 — replace real waits):** [#1536](https://github.com/MitchReyno/InvenTree-Importer/pull/1536) (`3e31b8911`)
+- **PR-H (Task 8 — size seeded tests by run profile):** [#1742](https://github.com/MitchReyno/InvenTree-Importer/pull/1742) (`d4f6c8ef8`; all 12 `Integration deep` + `Functional deep` jobs passed on run `53098062342`)
+- **PR-I (Task 9 — shrink arranges and rebalance shards):** [#1773](https://github.com/MitchReyno/InvenTree-Importer/pull/1773) (`e52955ec7`)
+
+### Final open items
+
+- **Known issue [#1097](https://github.com/MitchReyno/InvenTree-Importer/issues/1097) (`TODO(#1097)`):** Production Processing read cost identified in Task 1 (PR-A).
+- **Task 8.4 (nightly Deep `report` job):** Dropped/deferred per maintainer decision on 2027-01-01 ("Skip 8.4 for now" and "Archive now").
+- **Task 9.4 (first nightly Deep run check):** Superseded per maintainer "Archive now" decision on 2027-01-01; PR-H's own full Deep run (`53098062342`) passed all 12 `Integration deep` jobs and `Functional deep` before merge.
+- **Overlap check:** `pnpm openspec:overlap --change speed-up-intake-test-tiers` reported `no sync conflicts with the main specs or other active changes`; this change has no delta specs to sync.
