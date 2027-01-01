@@ -19,7 +19,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { serverQueryKey } from '#/queries/scope'
 import { useCachedData } from '#/queries/useCachedData'
 import { freshReads, readReplacingCancels } from '#/queries/fresh-reads'
-import { useFreshRead } from '#/queries/useFreshRead'
+import { useFreshRead, useRecoveryInterval } from '#/queries/useFreshRead'
 import type { DirtyReport, UnsavedChange } from '#/navigation/unsaved-changes'
 import { useMountSignal } from '#/lifecycle/useMountSignal'
 import { useRestoredSnapshot, useSnapshotWriter } from '#/queries/useSnapshot'
@@ -225,11 +225,13 @@ export function Batch({
     requestProcessingRead,
   )
   const operatorKey = serverQueryKey(scope, 'operator-review', id)
+  // What is typed in Review waits while this can't be read.
+  const operatorInterval = useRecoveryInterval(operatorKey, operator !== undefined, pollInterval)
   const operatorQuery = useQuery({
     queryKey: operatorKey,
     queryFn: () => operator!.read(id),
     enabled: operator !== undefined,
-    refetchInterval: pollInterval,
+    refetchInterval: operatorInterval,
   })
   // This is accepted edit authority, not a mirror of the latest cache value.
   const [accepted, setAccepted] = useState<AcceptedBatch | null>(null)

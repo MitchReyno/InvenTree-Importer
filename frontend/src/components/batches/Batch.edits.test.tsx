@@ -15,6 +15,7 @@ import {
   manualClient,
   operatorClient,
 } from '#/test/operator-review'
+import { FAILED_READ_RECOVERY_MS } from '#/queries/useFreshRead'
 import { deferred } from '#/test/deferred'
 import { mountFollowed, observedBatch } from '#/test/followed-batch'
 import { render } from '#/test/render'
@@ -262,6 +263,25 @@ test('the lot editor is locked too while the operator review can’t be read', a
   await page.readAgain('operator-review')
   await waitFor(() => expect(label).toBeEnabled())
   expect(label).toHaveValue('Packet A!')
+})
+
+test('a failed operator review is read again by itself, so what is typed can be saved', async () => {
+  const { page, quantity, save } = await openLot()
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  try {
+    vi.mocked(page.operator.read).mockRejectedValueOnce(
+      new IntakeRequestError(500, 'internal_error'),
+    )
+    await page.readAgain('operator-review')
+    await waitFor(() => expect(quantity).toBeDisabled())
+    await act(() => vi.advanceTimersByTimeAsync(FAILED_READ_RECOVERY_MS))
+    await waitFor(() => expect(quantity).toBeEnabled())
+  } finally {
+    vi.useRealTimers()
+  }
+  expect(quantity).toHaveValue('40')
+  await save()
+  await waitFor(() => expect(page.saved().lots[0].quantity).toEqual({ mode: 'set', value: '40' }))
 })
 
 test('a value typed for a lot split since is kept, and says the lot is gone', async () => {
