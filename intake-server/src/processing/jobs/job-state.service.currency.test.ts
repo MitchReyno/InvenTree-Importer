@@ -4,8 +4,10 @@ import type { CaptureSnapshotDto } from '@invimport/contracts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { sealed } from '#/processing/model.ts'
 import { manualInputFixture } from '#test/support/processing-input.ts'
+import { BATCH, LOTS } from '#test/support/fake-lot-group.ts'
+import { fakeProcessingRead } from '#test/support/fake-processing-read.ts'
 import { sessionPrincipal } from '#test/support/session-principals.ts'
-import { currentJobState, inputCurrency, type SelectedJob } from './job-state.service.ts'
+import { currentJobState, endedJobs, inputCurrency, type SelectedJob } from './job-state.service.ts'
 
 describe('input currency', () => {
   const available = { available: true as const, batchScoped: true as const }
@@ -111,5 +113,17 @@ describe('input currency', () => {
       () => inputCurrency(config('synthetic-session/1'), job, capture, available),
       /^invalid_contract$/,
     )
+  })
+})
+
+describe('a wait that ended', () => {
+  test('a failed wait reads as superseded in an archived batch', async () => {
+    const { client, job } = await fakeProcessingRead()
+    Object.assign(job(LOTS[0]!.job)!, { state: 'failed', current_attempt_id: null })
+    const states = async (archived: boolean) =>
+      (await endedJobs(client, { id: BATCH, archived })).map(({ state }) => state)
+
+    assert.deepEqual(await states(false), ['failed'])
+    assert.deepEqual(await states(true), ['superseded'])
   })
 })

@@ -17,3 +17,11 @@
 - Needs you and the stage row called a failed wait an attempt (DA-3). Search for siblings: `git grep -nE "attempts? failed|Failed attempts" -- frontend/src intake-server/src`. The other matches are about sessions' real attempts.
 - Start fresh's refusals for size gave no advice. Both now do.
 - The guide and spec said unready media always makes a job superseded. They now give the exception for a lot also over a limit.
+
+**Round 2 (Codex), on `34d934f9a`:** two blocking findings and one lesser, all Introduced and fixed.
+
+- The header counted an archived batch's failed waits, which Processing shows as superseded. The rule is now in `endedJobs`, which both read.
+- The requirement promised the reason where nothing measures the lot. A waiting lot over the media limit now has it. The requirement leaves out text measured only when a session is due.
+- A test used a job the server can't send. It uses the contract builder.
+
+`main` at `51eb1df6c` was merged in after this round.

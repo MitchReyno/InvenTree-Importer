@@ -8,6 +8,7 @@ import {
   type LotFlagDto,
   type ProcessingSnapshotDto,
 } from '@invimport/contracts'
+import { processingJob } from '@invimport/contracts/testing'
 import { projectAttention } from '#/attention/projection.ts'
 
 describe('projection', () => {
@@ -511,13 +512,10 @@ describe('projection', () => {
   })
 
   test('a lot that failed before a session took it is not called a failed attempt', () => {
-    const { attempt_id: _attempt, ...waited } = job(4, 'research', [])
+    const waited = processingJob({ stage: 'research', state: 'failed' }, { ended: true })
     const attention = projectAttention({
       batchId: batch,
-      processing: {
-        ...processing,
-        jobs: [{ ...waited, state: 'failed' }],
-      } as unknown as ProcessingSnapshotDto,
+      processing: { ...processing, jobs: [waited] } as ProcessingSnapshotDto,
       review,
       manual,
       records,

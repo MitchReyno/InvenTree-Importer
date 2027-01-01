@@ -352,7 +352,11 @@ function waitingBlocker(
 ) {
   const own = job.subjectId === null ? undefined : media.get(job.subjectId)
   if (!own?.available) {
-    return own?.partAttachment ? ('unsupported_processing_input' as const) : undefined
+    if (own?.partAttachment) {
+      return 'unsupported_processing_input' as const
+    }
+    // The claim fails it for this, but only once a session has a free slot.
+    return own?.blockedCode === 'media_input_capacity' ? own.blockedCode : undefined
   }
   return waitingInputBlocker(capture, job.subjectId!, {
     manifest: own.inputs.bytes.toString('utf8'),
@@ -379,7 +383,7 @@ export async function processingSnapshot(
   const retainedJobs = await selectedJobs(client, capture.id)
   const waiting = await unclaimedJobs(client, capture.id)
   const retired = retiredLotIds(capture)
-  const ended = (await endedJobs(client, capture.id)).filter((job) => !retired.has(job.subjectId))
+  const ended = (await endedJobs(client, capture)).filter((job) => !retired.has(job.subjectId))
   const unattached = [...waiting, ...ended]
   const media = await readProcessingMediaScopes(
     client,
@@ -554,11 +558,10 @@ export async function processingSnapshot(
     })
   }
   for (const job of ended) {
-    const state = capture.archived ? 'superseded' : job.state
     jobs.push({
-      ...(await detached(job, state)),
+      ...(await detached(job, job.state)),
       // Only the claim fails a waiting lot, for inputs over what one session takes.
-      ...(state === 'failed' ? { blocked_code: 'media_input_capacity' as const } : {}),
+      ...(job.state === 'failed' ? { blocked_code: 'media_input_capacity' as const } : {}),
     })
   }
   const configured = Buffer.byteLength(config.channelSecret) >= MIN_CHANNEL_SECRET_BYTES
