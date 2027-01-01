@@ -35,7 +35,7 @@ All branches target `main`. This session's branch is used for each PR in turn.
 
 - Outcome: no read, write or check in the mock names two tables for one record.
 
-- Scope and approach: design D1 to D6.
+- Scope and approach: design D1 to D6 and D8.
 
 - Prerequisites: None.
 
