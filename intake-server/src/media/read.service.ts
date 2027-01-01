@@ -3,7 +3,7 @@ import { activeMediaGroups, enrichMediaNotes } from './context.service.ts'
 import { prepareMediaTransaction } from './transaction.ts'
 import type { PoolClient } from 'pg'
 import { validate, type MediaRemovalImpactDto, type MediaSnapshotDto } from '@invimport/contracts'
-import { captureInTransaction } from '#/capture/capture.service.ts'
+import { captureInTransaction, scopedBatchInTransaction } from '#/capture/capture.service.ts'
 import { fail, type CaptureBinding } from '#/capture/model.ts'
 import { selectMediaRevision } from './batches.repository.ts'
 import {
@@ -98,22 +98,26 @@ export async function mediaSnapshot(
   binding: CaptureBinding,
   batchId: string,
 ): Promise<MediaSnapshotDto> {
-  return (await authorizedMediaSnapshot(client, binding, batchId)).snapshot
+  await prepareMediaTransaction(client)
+  await scopedBatchInTransaction(client, binding, batchId)
+  return projectedMedia(client, batchId)
 }
 
-async function authorizedMediaSnapshot(
-  client: PoolClient,
-  binding: CaptureBinding,
-  batchId: string,
-) {
-  await prepareMediaTransaction(client)
-  const capture = await captureInTransaction(client, binding, batchId)
+/** The batch's media, for a caller that has checked its scope. */
+async function projectedMedia(client: PoolClient, batchId: string): Promise<MediaSnapshotDto> {
   const snapshot = await enrichMediaNotes(
     client,
     projectMediaSnapshot(batchId, await readMediaRows(client, batchId)),
   )
   validate('MediaSnapshot', snapshot)
-  return { snapshot, capture: capture.snapshot }
+  return snapshot
+}
+
+/** The batch's media and the Capture facts it bears on, for what removing an item would change. */
+async function mediaWithCapture(client: PoolClient, binding: CaptureBinding, batchId: string) {
+  await prepareMediaTransaction(client)
+  const { snapshot: capture } = await captureInTransaction(client, binding, batchId)
+  return { snapshot: await projectedMedia(client, batchId), capture }
 }
 
 /**
@@ -125,7 +129,7 @@ export async function operatorMediaSnapshot(
   binding: CaptureBinding,
   batchId: string,
 ): Promise<MediaSnapshotDto> {
-  const { snapshot: projected, capture } = await authorizedMediaSnapshot(client, binding, batchId)
+  const { snapshot: projected, capture } = await mediaWithCapture(client, binding, batchId)
   const pins = await approvalPins(client, batchId)
   const context = await loadReviewContext(client, batchId)
   const impacts = removalImpacts({
@@ -155,7 +159,7 @@ export async function mediaRemovalImpact(
   batchId: string,
   evidenceIds: readonly string[],
 ): Promise<MediaRemovalImpactDto> {
-  const { snapshot, capture } = await authorizedMediaSnapshot(client, binding, batchId)
+  const { snapshot, capture } = await mediaWithCapture(client, binding, batchId)
   const present = new Set(snapshot.evidence.map((item) => item.id))
   const removed = new Set(snapshot.removed?.map((item) => item.id) ?? [])
   if (evidenceIds.some((id) => removed.has(id))) {

@@ -1,10 +1,6 @@
 import { prepareMediaTransaction } from './transaction.ts'
 import type { PoolClient } from 'pg'
-import type {
-  CaptureSnapshotDto,
-  MediaInputContextDto,
-  MediaSnapshotDto,
-} from '@invimport/contracts'
+import type { MediaInputContextDto, MediaSnapshotDto } from '@invimport/contracts'
 import {
   isUsableVersion,
   MEDIA_INPUT_MAX_BYTES,
@@ -14,8 +10,9 @@ import {
 import { canonicalMedia } from './canonical.ts'
 import type { MediaInputs, MediaInputVersion } from './input-manifest.ts'
 import { sha256 } from '#/digest.ts'
-import { captureInTransaction, scopedBatchInTransaction } from '#/capture/capture.service.ts'
+import { scopedBatchInTransaction } from '#/capture/capture.service.ts'
 import { fail, type CaptureBinding } from '#/capture/model.ts'
+import { subjectIds } from '#/capture/reads.service.ts'
 import { lockMediaRevision } from './batches.service.ts'
 import { isLeadEvidence } from './lead-evidence.ts'
 import { mediaSnapshot } from './read.service.ts'
@@ -28,16 +25,18 @@ export type MediaSubjectScope = readonly string[]
 // Bound repeated closure projection independently of each retained manifest's limits.
 const MAX_MEDIA_INPUT_SCOPES = 100
 
-function validatedScopes(
-  snapshot: CaptureSnapshotDto,
+/** The scopes' subjects, each of which must be a Part or lot of the batch, retired ones included. */
+async function validatedScopes(
+  client: PoolClient,
+  batchId: string,
   subjectScopes: readonly MediaSubjectScope[],
 ) {
   if (subjectScopes.length > MAX_MEDIA_INPUT_SCOPES) {
     throw new MediaInputUnavailableError('capacity')
   }
-  const available = new Set([...snapshot.parts, ...snapshot.lots].map((subject) => subject.id))
-  return subjectScopes.map((subjectIds) => {
-    const selected = [...new Set(subjectIds)].sort()
+  const available = new Set((await subjectIds(client, batchId)).map((subject) => subject.id))
+  return subjectScopes.map((scope) => {
+    const selected = [...new Set(scope)].sort()
     if (selected.some((subjectId) => !available.has(subjectId))) {
       fail('not_found', 404)
     }
@@ -57,8 +56,8 @@ async function readScopedMediaSnapshot(
   subjectScopes: readonly MediaSubjectScope[],
 ) {
   await prepareMediaTransaction(client)
-  const capture = await captureInTransaction(client, binding, batchId)
-  const selectedScopes = validatedScopes(capture.snapshot, subjectScopes)
+  await scopedBatchInTransaction(client, binding, batchId)
+  const selectedScopes = await validatedScopes(client, batchId, subjectScopes)
   const snapshot = await mediaSnapshot(client, binding, batchId)
   return { selectedScopes, snapshot }
 }
@@ -128,8 +127,8 @@ export async function resolveMediaInputScopes(
   subjectScopes: readonly MediaSubjectScope[],
 ): Promise<readonly MediaInputs[]> {
   await prepareMediaTransaction(client)
-  const capture = await captureInTransaction(client, binding, batchId, true)
-  const selectedScopes = validatedScopes(capture.snapshot, subjectScopes)
+  await scopedBatchInTransaction(client, binding, batchId, true)
+  const selectedScopes = await validatedScopes(client, batchId, subjectScopes)
   await lockMediaRevision(client, batchId)
   const snapshot = await mediaSnapshot(client, binding, batchId)
   return Object.freeze(selectedScopes.map((subjects) => scopeMediaInputs(snapshot, subjects)))

@@ -15,7 +15,12 @@ export interface FormedBatchTemplate {
 const TEMPLATES = Symbol.for('bench-intake.formed-batch-templates')
 const CLEANUP = Symbol.for('bench-intake.formed-batch-template-cleanup')
 
-type Cache = Map<string, Promise<FormedBatchTemplate>>
+/** What every sealed database's description names: the database itself. */
+interface SealedTemplate {
+  source: { databaseName: string }
+}
+
+type Cache = Map<string, Promise<SealedTemplate>>
 
 /** Vitest's worker state. The stop hook runs before the fork is killed with SIGTERM. */
 interface VitestWorkerStop {
@@ -85,17 +90,18 @@ async function namesToKeep(templates: Cache, key: string) {
 }
 
 /**
- * The sealed batch for `key` in this process. The first caller runs `build` and keeps that
- * database; later callers get the same description and clone it themselves.
+ * The sealed database for `key` in this process. The first caller runs `build` and keeps that
+ * database; later callers get the same description and clone it themselves. Each key belongs to one
+ * kind of template, so what it was built as is what it is read as.
  */
-export function takeFormedTemplate(
+export function takeFormedTemplate<T extends SealedTemplate>(
   key: string,
-  build: (templateName: string) => Promise<FormedBatchTemplate>,
-): Promise<FormedBatchTemplate> {
+  build: (templateName: string) => Promise<T>,
+): Promise<T> {
   const templates = cache()
   const existing = templates.get(key)
   if (existing) {
-    return existing
+    return existing as Promise<T>
   }
   const templateName = `intake_formed_${process.pid}_${randomBytes(8).toString('hex')}`
   const pending = (async () => {
