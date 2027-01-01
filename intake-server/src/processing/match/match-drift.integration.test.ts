@@ -31,7 +31,10 @@ describe('match drift scan', () => {
     '; ',
   )
 
-  /** Examine lots Match has settled clear, one per item. */
+  /**
+   * Returns `items.length` sorted lot IDs from the shared 4-lot template (all settled clear);
+   * item names are ignored because every lot in the template behaves identically when moved.
+   */
   async function settledLots(t: Parameters<typeof formedBatch>[0], items: string[]) {
     const batch = await formedBatch(t, { note: FOUR_LOTS })
     const lots = (await batch.read()).lots.filter((lot) => !lot.label.startsWith('Packet'))

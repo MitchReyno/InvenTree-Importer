@@ -76,7 +76,8 @@ export async function sessionChain(
 /**
  * Finished sessions on new lots of the batch, two steps a lot; the newest is queued last.
  * Seeds one real template lot and session, then clones the remaining rows in one bulk SQL
- * transaction so paging tests don't pay hundreds of sequential round trips.
+ * transaction so paging tests don't pay hundreds of sequential round trips. Cloned attempts
+ * share the first lot's `input_id` and are for paging and count fillers only.
  */
 export async function finishedSessions(f: Fixture, capture: Capture, count: number) {
   if (count <= 0) {
