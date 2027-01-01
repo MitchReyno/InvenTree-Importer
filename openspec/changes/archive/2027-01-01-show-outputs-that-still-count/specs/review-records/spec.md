@@ -30,7 +30,7 @@ A Part's value, its name included, and a lot's packaging, date code, condition a
 
 ### Requirement: A confirmed fill follows the newest output
 
-A parameter value the operator confirmed from Research SHALL be planned only while the lot's newest Research output is current and gives that value. Otherwise it SHALL wait, until the operator confirms a value or the newest output gives the confirmed one again.
+A parameter value the operator confirmed from Research SHALL be planned only while the lot's newest Research output is current and gives that value. Otherwise it SHALL wait, until the operator confirms a value or, while the output they confirmed it from isn't stale, the newest one gives it again.
 
 #### Scenario: Research gives another value
 

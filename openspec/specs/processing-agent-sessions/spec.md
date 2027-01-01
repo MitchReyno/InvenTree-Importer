@@ -1726,7 +1726,7 @@ Grouped media tools SHALL infer the lot when exactly one active member holds all
 
 ### Requirement: Lots leave a group individually
 
-A lot whose identity is changed after the claim by anyone but the group's own session SHALL be released and requeued, with the session told. A failed session's incomplete lots SHALL be requeued one by one, and Start fresh on a lot SHALL move it to a new session.
+A lot whose identity is changed after the claim by anyone but the group's own session SHALL be released and requeued, with the session told. A failed session's incomplete lots SHALL be requeued one by one, each once in a row, and Start fresh on a lot SHALL move it to a new session.
 
 #### Scenario: Amendment releases one Images lot
 
@@ -3341,7 +3341,7 @@ On publishing, the server SHALL record for each tag whether the session's own se
 
 ### Requirement: Outputs count by lot, not by attempt
 
-The Processing read SHALL show the newest output of each kind for its lot, as current or as stale, whichever of the lot's attempts published it. Newest SHALL mean from the attempt that took the lot last, then published last. An older output, or one of a retired lot, SHALL be shown only while its attempt is the job's current one, and then as stale. Review's values, field questions and plans SHALL use only outputs shown as current.
+The Processing read SHALL show the newest output of each kind for its lot, as current, provisional or stale, whichever of the lot's attempts published it. Newest SHALL mean from the attempt that took the lot last, then published last. An older output, or one of a retired lot, SHALL be shown only while its attempt is the job's current one, and then as stale. Review's values, field questions and plans SHALL use no output shown as stale.
 
 #### Scenario: A lot started fresh
 
@@ -3525,9 +3525,9 @@ Start fresh SHALL measure a lot's input as the lot's next claim would seal it fo
 
 A lot that a live session keeps through an identity change SHALL NOT be given another session for the notice of that change. If that session fails before it publishes under the new identity, the lot is unfinished. It SHALL then be queued once more, unless its group before also failed without finishing it, with no Start fresh since.
 
-#### Scenario: A live session keeps the lot through a new identity
+#### Scenario: A live session kept the lot through a new identity
 
-- **GIVEN** a lot's first session, still running, that published its output for the lot
-- **WHEN** the lot gets a new identity, and Match tells the session what to do with it
-- **THEN** the lot stays in that session, and no other session starts for that notice
+- **GIVEN** a lot's first session, still running, that published its output for the lot and kept the lot when it got a new identity
+- **WHEN** Match tells the session what to do with it
+- **THEN** no other session starts for that notice
 - **AND** if the session then fails without publishing again, the lot is queued once. Its next session works under the new identity, and is given the notice only if no session has acknowledged it.

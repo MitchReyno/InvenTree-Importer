@@ -218,6 +218,8 @@ A PostgreSQL case covers the combination the round named.
 
 **Round 24 (Codex), on `cdc322cfd`, the commit that merged:** no fault in the code. Four points of wording, all Introduced and corrected in the archive PR before the specs were synced, as the manager of this work decided: a changed Capture binding lifts the limits as a new Match outcome does, a provisional output is in force too, a scenario left out that its session was the lot's first, and the sequence's outputs cite the growing note only while their session's input holds it.
 
+**Archive PR, round 1 (Codex), on `87215f25d`:** four points about the synced text and one about the tasks, all Introduced and fixed in both the archived deltas and the main specs. The output rule left out provisional outputs, the rule on confirmed fills left out that the confirmed output mustn't be stale, the failed-session rule left out the retry limit, and a scenario here said that a lot stays in its session, which the main specs will say only once `revalidate-stale-lots-in-session` is synced. The scenario now starts from a session that kept its lot. That change's own copy of the failed-session rule still leaves out the limit.
+
 ## Final open items
 
 None belongs to this change. Each has its own issue, and all are Pre-existing:

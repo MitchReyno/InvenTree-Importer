@@ -2,7 +2,7 @@
 
 ### Requirement: Outputs count by lot, not by attempt
 
-The Processing read SHALL show the newest output of each kind for its lot, as current or as stale, whichever of the lot's attempts published it. Newest SHALL mean from the attempt that took the lot last, then published last. An older output, or one of a retired lot, SHALL be shown only while its attempt is the job's current one, and then as stale. Review's values, field questions and plans SHALL use only outputs shown as current.
+The Processing read SHALL show the newest output of each kind for its lot, as current, provisional or stale, whichever of the lot's attempts published it. Newest SHALL mean from the attempt that took the lot last, then published last. An older output, or one of a retired lot, SHALL be shown only while its attempt is the job's current one, and then as stale. Review's values, field questions and plans SHALL use no output shown as stale.
 
 #### Scenario: A lot started fresh
 
