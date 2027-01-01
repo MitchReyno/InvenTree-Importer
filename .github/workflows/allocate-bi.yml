@@ -1,0 +1,29 @@
+name: Allocate BI number
+run-name: BI ${{ inputs.request }} ${{ inputs.slug }}
+on:
+  workflow_dispatch:
+    inputs:
+      request:
+        description: Request UUID
+        required: true
+        type: string
+      slug:
+        description: Unnumbered change name
+        required: true
+        type: string
+permissions: {}
+jobs:
+  allocate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Validate request
+        env:
+          REQUEST: ${{ inputs.request }}
+          SLUG: ${{ inputs.slug }}
+        run: |
+          [[ "$GITHUB_REF" == refs/heads/main ]]
+          [[ "$REQUEST" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$ ]]
+          [[ "$SLUG" =~ ^[a-z][a-z0-9]*(-[a-z0-9]+)*$ && ! "$SLUG" =~ ^bi-[0-9] && "$SLUG" != archive ]]
+          (( ${#SLUG} <= 128 ))
+          echo "Allocation run $GITHUB_RUN_NUMBER" >> "$GITHUB_STEP_SUMMARY"

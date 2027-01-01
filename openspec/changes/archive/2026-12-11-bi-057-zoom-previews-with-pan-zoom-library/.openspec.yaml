@@ -1,0 +1,5 @@
+schema: bench-intake
+created: 2026-12-11
+x-planning:
+  id: BI-057
+  previousName: zoom-previews-with-pan-zoom-library

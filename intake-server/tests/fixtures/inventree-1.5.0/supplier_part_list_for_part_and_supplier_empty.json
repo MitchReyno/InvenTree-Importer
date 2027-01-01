@@ -1,0 +1,18 @@
+{
+  "source": "Recorded from the local development InvenTree 1.5.0 (API 530, tooling/inventree-dev) on 2026-12-10 UTC for import-parity-with-cli task 1. The origin is replaced by http://inventree.test; no tokens appear. The Part has two manufacturer parts and two supplier parts. Both are from another supplier than the one filtered on.",
+  "name": "supplier_part_list_for_part_and_supplier_empty",
+  "request": {
+    "method": "GET",
+    "path": "/api/company/part/?supplier_detail=true&part_detail=true&ordering=SKU&supplier=10&part=13&limit=100&offset=0",
+    "token": "writer"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "count": 0,
+      "next": null,
+      "previous": null,
+      "results": []
+    }
+  }
+}

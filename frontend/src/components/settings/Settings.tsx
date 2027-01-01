@@ -10,7 +10,8 @@ import {
   type SettingsSectionId,
 } from '#/navigation/app-route'
 import { settingsBack } from '#/navigation/settings-return'
-import { useCachedBatchReads } from '#/header/useCachedBatchReads'
+import { useKnownBatchTitle } from '#/header/useCachedBatchReads'
+import type { BeforeLeave } from '#/navigation/useNavigationGuard'
 import { AgentsSection } from './AgentsSection'
 import { AppearanceSection } from './AppearanceSection'
 import { BatchDefaultsSection } from './BatchDefaultsSection'
@@ -34,7 +35,7 @@ type Props = {
   /** Absent where this setup has no agent settings. */
   agents: ReturnType<typeof agentsClient> | null
   /** Reports unsaved input, with how to save what can be saved before leaving. */
-  onDirtyChange: (dirty: boolean, beforeLeave?: () => Promise<boolean>) => void
+  onDirtyChange: (dirty: boolean, beforeLeave?: BeforeLeave) => void
 }
 
 const SECTIONS: SettingsSection[] = [
@@ -53,6 +54,7 @@ const SECTIONS: SettingsSection[] = [
         label: 'Descriptions and naming',
         href: '#settings/agents/descriptions',
       },
+      { id: 'confidence', label: 'Unsure values', href: '#settings/agents/confidence' },
       { id: 'tags', label: 'Tag suggestions', href: '#settings/agents/tags' },
       { id: 'research', label: 'Web research', href: '#settings/agents/research' },
     ],
@@ -75,7 +77,7 @@ export function Settings({
   onDirtyChange,
 }: Props) {
   // The batch screen's own read names the batch; Settings never reads it again.
-  const { title } = useCachedBatchReads(routeBatchId(returnTo))
+  const title = useKnownBatchTitle(routeBatchId(returnTo))
   // Stacked, the nav isn't in view while the content scrolls, so the route alone decides.
   const stacked = useMediaQuery(media.stacked)
   const { inView, pause } = useSubsectionInView(

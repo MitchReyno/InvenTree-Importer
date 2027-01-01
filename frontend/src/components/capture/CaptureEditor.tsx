@@ -87,7 +87,7 @@ export function CaptureEditor({ batch, selected, frozen, dirty, onDirty, edit }:
               name="quantity"
               control={control}
               render={({ field }) => (
-                <QuantityField value={field.value} defaults={false} onChange={field.onChange} />
+                <QuantityField value={field.value} onChange={field.onChange} />
               )}
             />
             <Controller
@@ -120,7 +120,6 @@ export function CaptureEditor({ batch, selected, frozen, dirty, onDirty, edit }:
               render={({ field }) => (
                 <CaptureContextFields
                   value={field.value}
-                  defaults={false}
                   batch={batch}
                   disabled={locked}
                   observe={observe}

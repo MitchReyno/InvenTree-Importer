@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { performance } from 'node:perf_hooks'
+import { randomBytes } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { Pool } from 'pg'
+import type { LotSession } from './lot-sessions.ts'
 
 /**
  * The real-VM smoke modes' view of the dedicated qualification VM, through `limactl`, as
@@ -80,16 +82,19 @@ export function inVm(args: string[], input?: string, ms = VM_COMMAND_MS) {
   })
 }
 
+/** A session's files sit under its lot group's lineage, so only a session names them. */
+type SessionKey = Pick<LotSession, 'lineage'>
+
 const sessionDirectory = (lineage: string) => {
   assert.match(lineage, /^[0-9a-f-]{36}$/)
   return `${vm().guest}/tool-sessions/${lineage}`
 }
 
 /**
- * Writes `name` into the tool worker's session directory for `lineage` (a lot session's job),
- * where the fake CLI runs: `/home/node/sessions/<lineage>` in the worker.
+ * Writes `name` into the tool worker's session directory for the session's lineage, where the
+ * fake CLI runs: `/home/node/sessions/<lineage>` in the worker.
  */
-export async function writeSessionFile(lineage: string, name: string, content = '') {
+export async function writeSessionFile({ lineage }: SessionKey, name: string, content = '') {
   const directory = sessionDirectory(lineage)
   await inVm([
     'install',
@@ -109,7 +114,7 @@ export async function writeSessionFile(lineage: string, name: string, content = 
   )
 }
 
-export async function sessionFileExists(lineage: string, name: string, ms?: number) {
+export async function sessionFileExists({ lineage }: SessionKey, name: string, ms?: number) {
   const out = await inVm(
     ['sh', '-c', 'test -e "$1" && echo yes || true', 'sh', `${sessionDirectory(lineage)}/${name}`],
     undefined,
@@ -118,24 +123,26 @@ export async function sessionFileExists(lineage: string, name: string, ms?: numb
   return out.trim() === 'yes'
 }
 
-export async function sessionFile(lineage: string, name: string, ms?: number) {
+export async function sessionFile({ lineage }: SessionKey, name: string, ms?: number) {
   return inVm(['cat', `${sessionDirectory(lineage)}/${name}`], undefined, ms).catch(() => '')
 }
 
-/** The control requests the fake CLI recorded for `lineage`, in order. */
-export async function controlRequests(lineage: string, ms?: number) {
-  return (await sessionFile(lineage, 'controls.jsonl', ms))
+/** The control requests the fake CLI recorded for `session`, in order. */
+export async function controlRequests(session: SessionKey, ms?: number) {
+  return (await sessionFile(session, 'controls.jsonl', ms))
     .split('\n')
     .filter(Boolean)
     .map((line) => (JSON.parse(line) as { subtype: string }).subtype)
 }
 
 /**
- * The fake CLI's settings for `lineage`: always the `guest-tools` mode, so its `system/init`
- * reports the built-ins the sealed manifest passes, with the admission and hold options apart.
+ * The fake CLI's settings for `session`: the `guest-tools` mode unless another is given, so its
+ * `system/init` reports the built-ins the sealed manifest passes, with the admission and hold
+ * options apart. Another mode reports them too when `toolProfile` is set.
+ * Its intake tools are what the session's tool server lists.
  */
 export function configureFakeCli(
-  lineage: string,
+  session: SessionKey,
   options: {
     admission?: {
       subtype: 'initialize' | 'mcp_status'
@@ -146,10 +153,21 @@ export function configureFakeCli(
     /** Holds the provider start report (`system/init`) until the test creates this file. */
     holdStart?: string
     holdTurn?: string
+    /** Prints reasoning and the credentials it can see, those in `printFiles` included. */
+    canary?: boolean
+    printFiles?: string[]
+    mode?: 'ask-steps' | 'crash'
+    toolProfile?: true
+    /** The lot `ask-steps` asks about, which a stage opening does not name. */
+    subjectId?: string
+    /** The fields that question affects. */
+    fields?: string[]
+    /** The file, in the session's directory, the CLI logs its events to. */
+    log?: string
   },
 ) {
   return writeSessionFile(
-    lineage,
+    session,
     'fake-session.json',
     JSON.stringify({ mode: 'guest-tools', ...options }),
   )
@@ -351,7 +369,7 @@ export async function within(
   }
 }
 
-/** The containers `tool-turn.sh` starts for one launch: the worker, its peer and its egress. */
+/** The containers the turn keeper creates for one tool launch: the worker, its peer and its egress. */
 export function guestNames(runId: string) {
   return [`bench-tool-${runId}`, `bench-tool-${runId}-peer`, `bench-tool-${runId}-egress`]
 }
@@ -407,4 +425,28 @@ export async function failureCodes(pool: Pool, attemptId: string) {
     [attemptId],
   )
   return rows.rows
+}
+
+/**
+ * Publish a fresh fixture default as seed-versions.sh does. The running turn keeps
+ * its original directory mounted while later turns resolve the new version.
+ */
+export async function saveClaudeToken(token: string) {
+  await inVm(
+    [
+      'sh',
+      '-ec',
+      `umask 077
+      cd "$1"
+      mkdir "$2"
+      cat > "$2/secret"
+      chown -R 1000:1000 "$2"
+      printf '{"default":"%s"}' "$2" > store.json.next
+      mv store.json.next store.json`,
+      'sh',
+      `${vm().guest}/claude-versions/token`,
+      randomBytes(16).toString('hex'),
+    ],
+    token,
+  )
 }

@@ -1,3 +1,4 @@
+import { IntakeError } from '#/errors/intake-error.ts'
 import type { FastifyInstance } from 'fastify'
 import {
   MAX_INVENTORY_TOKEN_LENGTH,
@@ -5,11 +6,13 @@ import {
   type InventoryCredentialDto,
   type InventoryCredentialReplaceDto,
 } from '@invimport/contracts'
-import { readModelError } from '#/api/errors.ts'
+import { answerRefusals } from '#/api/errors.ts'
 import { fail } from '#/capture/model.ts'
 import { readBoundedBody } from '#/capture/bounded-body.ts'
+import { registerSecret } from '#/redaction/secrets.ts'
 import { deleteCredential, saveCredential, SecretStoreError } from './credential-store.ts'
 import type { ReadTarget } from './read-target.ts'
+import { log } from '#/events/log.ts'
 
 /**
  * The longest token with every character JSON-escaped (`"` and `\` take two bytes), plus the
@@ -33,13 +36,14 @@ async function storing<T>(run: () => Promise<T>): Promise<T> {
     return await run()
   } catch (error) {
     if (error instanceof SecretStoreError) {
+      // The refusal carries only the code, so the store's own cause is logged here.
+      log.warn({ event: 'credential_store_failed', refusal_code: error.code, error })
       fail(error.code, 503)
     }
     throw error
   }
 }
 
-/** Probes before saving: only a token InvenTree accepts is written. */
 /** Longest part list answer read while checking a token, in bytes. */
 const MAX_CHECK_BODY_BYTES = 64 * 1024
 /** How long the check's answer may take to arrive in full, in ms. */
@@ -55,10 +59,13 @@ async function requireAccepted(probeWith: ReadTarget['probeWith'], token: string
   let response
   try {
     response = await probeWith(token)
-  } catch {
+  } catch (error) {
+    // The refusal carries none of this, so the cause is logged here.
+    log.warn({ event: 'credential_probe_failed', refusal_code: 'target_unavailable', error })
     fail('target_unavailable', 503)
   }
   if (response.status === 401 || response.status === 403) {
+    // The refusal is decided; a failed cancel cannot change it.
     await response.body?.cancel().catch(() => undefined)
     fail('token_refused', 422)
   }
@@ -76,21 +83,62 @@ function isPart(entry: unknown) {
   return typeof pk === 'number' && Number.isSafeInteger(pk) && pk > 0
 }
 
+/** The check's answer proves nothing; the context says why, never what the body held. */
+class ProbeAnswerUnusable extends IntakeError {
+  readonly code = 'probe_answer_unusable'
+}
+
+/** Whether the answer is the part list in full; when it isn't, the reason is logged. */
 async function answersPartList(response: Response) {
+  try {
+    await requirePartList(response)
+    return true
+  } catch (error) {
+    // The refusal carries none of this, so the cause is logged here.
+    log.warn({ event: 'credential_probe_failed', refusal_code: 'target_unavailable', error })
+    return false
+  }
+}
+
+async function requirePartList(response: Response) {
   const json = /^application\/json(?:\s*;|$)/i.test(response.headers.get('content-type') ?? '')
   // Exactly 200: a 206 or other 2xx is not a whole answer.
   if (response.status !== 200 || !json || !response.body) {
+    // The answer is already unusable; a failed cancel cannot change that.
     await response.body?.cancel().catch(() => undefined)
-    return false
+    throw new ProbeAnswerUnusable('probe_answer_unusable', {
+      context: { status: response.status, json, body: response.body !== null },
+    })
   }
+  const bytes = await readBoundedBody(response.body, MAX_CHECK_BODY_BYTES, CHECK_BODY_DEADLINE_MS)
+  let text: string
   try {
-    const bytes = await readBoundedBody(response.body, MAX_CHECK_BODY_BYTES, CHECK_BODY_DEADLINE_MS)
-    const body: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes))
-    const results = Array.isArray(body) ? body : (body as { results?: unknown } | null)?.results
-    return Array.isArray(results) && results.every(isPart)
-  } catch {
-    return false
+    text = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+  } catch (error) {
+    // The decoder's message does not quote the body, so it is kept.
+    throw new ProbeAnswerUnusable('probe_answer_not_json', {
+      cause: error,
+      context: { status: 200 },
+    })
   }
+  let body: unknown
+  try {
+    body = JSON.parse(text)
+  } catch {
+    // The parser's message quotes the start of the body, so it is not kept as the cause.
+    throw new ProbeAnswerUnusable('probe_answer_not_json', { context: { status: 200 } })
+  }
+  const results = Array.isArray(body) ? body : (body as { results?: unknown } | null)?.results
+  if (!Array.isArray(results) || !results.every(isPart)) {
+    throw new ProbeAnswerUnusable('probe_answer_not_part_list', {
+      context: { status: 200, list: Array.isArray(results) },
+    })
+  }
+}
+
+/** An unexpected failure replacing or removing the read token; the original error is its cause. */
+class CredentialChangeFailed extends IntakeError {
+  readonly code = 'credential_change_failed'
 }
 
 /** Write-only replacement of the InvenTree read token. No response or error carries a token. */
@@ -146,7 +194,12 @@ export function registerInventoryCredential(
   }
 
   app.register(async (scope) => {
-    scope.setErrorHandler(readModelError('The read token could not be changed.'))
+    scope.setErrorHandler(
+      answerRefusals({
+        message: () => 'The read token could not be changed.',
+        wrap: (cause) => new CredentialChangeFailed('credential_change_failed', { cause }),
+      }),
+    )
     scope.put<{ Body: InventoryCredentialReplaceDto }>(
       '/api/v1/inventory-credential',
       {
@@ -156,7 +209,8 @@ export function registerInventoryCredential(
           response: { 200: schemas.InventoryCredential },
         },
       },
-      (request) => exclusive(() => replace(request.body.token)),
+      // Registered before anything can fail with it, so no record can quote it.
+      (request) => exclusive(() => replace(registerSecret(request.body.token, 'inventory token'))),
     )
     scope.delete(
       '/api/v1/inventory-credential',

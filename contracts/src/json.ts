@@ -1,8 +1,14 @@
 import { visit } from 'jsonc-parser'
 
+/**
+ * A document that isn't what its digest, its JSON or its contract says it is, or stored records that
+ * contradict each other.
+ */
+export class DecodeError extends Error {}
+
 const DEFAULT_MAX_BYTES = 262144
-// The largest limit a caller may ask for: one tool-session line carrying a delivered image.
-const MAX_EXPLICIT_BYTES = 8 * 1024 * 1024
+// The largest limit a caller may ask for: one host session line carrying a question preview.
+const MAX_EXPLICIT_BYTES = 12 * 1024 * 1024
 
 /** Reject duplicates (including escaped aliases), unsafe numbers and non-JSON syntax. */
 export function strictJson(text: string, maxBytes = DEFAULT_MAX_BYTES): unknown {
@@ -19,13 +25,13 @@ function parsedJson(text: string, exactNumbers: boolean, maxBytes = DEFAULT_MAX_
     throw new Error('invalid_json_limit')
   }
   if (text.length > maxBytes || new TextEncoder().encode(text).byteLength > maxBytes) {
-    throw new Error('json_too_large')
+    throw new DecodeError('json_too_large')
   }
   const stack: (Set<string> | null)[] = []
 
   const begin = (keys: Set<string> | null) => {
     if (stack.length >= 64) {
-      throw new Error('json_depth_exceeded')
+      throw new DecodeError('json_depth_exceeded')
     }
     stack.push(keys)
   }
@@ -44,10 +50,10 @@ function parsedJson(text: string, exactNumbers: boolean, maxBytes = DEFAULT_MAX_
       onObjectProperty: (key) => {
         const keys = stack.at(-1)!
         if (keys.has(key)) {
-          throw new Error('duplicate_json_key')
+          throw new DecodeError('duplicate_json_key')
         }
         if (['__proto__', 'prototype', 'constructor'].includes(key)) {
-          throw new Error('reserved_json_key')
+          throw new DecodeError('reserved_json_key')
         }
         keys.add(key)
       },
@@ -57,11 +63,11 @@ function parsedJson(text: string, exactNumbers: boolean, maxBytes = DEFAULT_MAX_
           typeof value === 'number' &&
           (!Number.isFinite(value) || (Number.isInteger(value) && !Number.isSafeInteger(value)))
         ) {
-          throw new Error('unsafe_json_number')
+          throw new DecodeError('unsafe_json_number')
         }
       },
       onError: () => {
-        throw new Error('invalid_json')
+        throw new DecodeError('invalid_json')
       },
     },
     { disallowComments: true, allowTrailingComma: false },

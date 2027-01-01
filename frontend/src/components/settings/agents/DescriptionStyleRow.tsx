@@ -1,32 +1,17 @@
-import type { AgentSettingsDto } from '@invimport/contracts'
 import { SettingRow, Small } from '#/components/ui'
+import { useAgentsPageDraft } from '#/context'
 import { TextArea } from '#/forms'
-import { SaveBar } from './SaveBar'
+import { FieldMark, FieldProblem } from './FieldMark'
 import { Stack } from './Stack'
-import { useSubsectionForm, type SubsectionFormProps } from './useSubsectionForm'
-import { storable } from './provider-form'
-import type { FieldKey } from './settings-fields'
 
 const MAX_STYLE = 500
 
-type Values = { style: string }
+const KEYS = ['part_description_style'] as const
 
-const KEYS: readonly FieldKey[] = ['part_description_style']
-
-const read = (settings: AgentSettingsDto): Values => ({ style: settings.part_description_style })
-
-const write = ({ style }: Values) => ({ part_description_style: style })
-
-/** The Part description style agents follow, saved on its own. */
-export function DescriptionStyleRow(props: SubsectionFormProps) {
-  const { form, markEdited, text } = useSubsectionForm({
-    ...props,
-    id: 'description-style',
-    read,
-    write,
-    keys: KEYS,
-  })
-  const length = [...form.watch('style')].length
+/** The Part description style agents follow. */
+export function DescriptionStyleRow() {
+  const { form, edited, busy } = useAgentsPageDraft()
+  const length = [...form.watch('part_description_style')].length
   const tooLong = length > MAX_STYLE
 
   return (
@@ -39,12 +24,9 @@ export function DescriptionStyleRow(props: SubsectionFormProps) {
           <TextArea
             rows={3}
             {...named}
-            readOnly={text.busy}
+            readOnly={busy}
             aria-invalid={tooLong ? true : undefined}
-            {...form.register('style', {
-              validate: (value) => [...value].length <= MAX_STYLE && storable(value),
-              onChange: () => markEdited('text'),
-            })}
+            {...form.register('part_description_style', { onChange: edited })}
           />
           <Small role={tooLong ? 'alert' : undefined}>
             {length} of {MAX_STYLE} characters
@@ -52,16 +34,8 @@ export function DescriptionStyleRow(props: SubsectionFormProps) {
               ? ': shorten it to save.'
               : '. Each description stays within 250, InvenTree’s limit.'}
           </Small>
-          <SaveBar
-            state={text.state}
-            busy={text.busy}
-            waiting={text.waiting}
-            onSave={() => text.save()}
-            onRetry={text.retry}
-            onReload={text.reload}
-            onDiscard={() => text.discard()}
-            dirty={text.dirty}
-          />
+          <FieldMark keys={KEYS} />
+          <FieldProblem keys={KEYS} />
         </Stack>
       )}
     </SettingRow>

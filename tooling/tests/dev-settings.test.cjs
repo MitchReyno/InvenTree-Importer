@@ -8,6 +8,10 @@ const {
 
 const VM = { INTAKE_VM_PAIR: '/pair', INTAKE_VM_PORT: '14313' }
 const STATE = { stateDirectory: '/state' }
+const REAL_VM_AGENTS = {
+  INTAKE_USE_MOCK_AI_AGENTS: 'false',
+  INTAKE_RUN_AGENTS_IN_VM: 'true',
+}
 const EXTERNAL = {
   INTAKE_INVENTREE_URL: 'https://inventory.example.invalid',
   INTAKE_INVENTREE_TOKEN: 'synthetic-read-token',
@@ -33,23 +37,11 @@ function refusal(settings, code) {
 
 test('the processing switches select each supported profile', () => {
   const cases = [
-    [{ INTAKE_USE_AGENT_SESSIONS: 'false' }, 'synthetic-research/2'],
     [{}, 'synthetic-session/1'],
-    [{ INTAKE_RUN_AGENTS_IN_VM: 'true', ...VM }, 'synthetic-session/1'],
-    [{ INTAKE_USE_MOCK_AI_AGENTS: 'false', INTAKE_USE_AGENT_SESSIONS: 'false' }, 'native-agent/1'],
-    [{ INTAKE_USE_MOCK_AI_AGENTS: 'false' }, 'native-agent/2'],
-    [
-      {
-        INTAKE_USE_MOCK_AI_AGENTS: 'false',
-        INTAKE_RUN_AGENTS_IN_VM: 'true',
-        INTAKE_VM_AGENT_TOOLS: 'false',
-        ...VM,
-      },
-      'shared-vm-agent/1',
-    ],
+    [{ INTAKE_USE_MOCK_AI_AGENTS: 'false' }, 'native-agent/3'],
     [
       { INTAKE_USE_MOCK_AI_AGENTS: 'false', INTAKE_RUN_AGENTS_IN_VM: 'true', ...VM },
-      'shared-vm-agent/3',
+      'shared-vm-agent/4',
     ],
   ]
   for (const [settings, profile] of cases) {
@@ -81,15 +73,65 @@ test('the secrets directory is an absolute path from the operator, or left for t
   )
 })
 
-test('VM agents need sessions; their pairing and port default under the state directory', () => {
-  refusal(
-    { INTAKE_RUN_AGENTS_IN_VM: 'true', INTAKE_USE_AGENT_SESSIONS: 'false', ...VM },
-    'unsupported_agent_settings',
-  )
-  const defaulted = resolveDevelopmentSettings({ INTAKE_RUN_AGENTS_IN_VM: 'true' }, STATE)
+test('scripted agents in the VM are refused, naming both switches', () => {
+  for (const settings of [
+    { INTAKE_RUN_AGENTS_IN_VM: 'true' },
+    { INTAKE_RUN_AGENTS_IN_VM: '1', INTAKE_USE_MOCK_AI_AGENTS: 'true', ...VM },
+    { INTAKE_RUN_AGENTS_IN_VM: 'true', INTAKE_VM_MANAGED: 'false' },
+    { INTAKE_RUN_AGENTS_IN_VM: 'true', INTAKE_VM_MANAGED: 'true' },
+    { INTAKE_RUN_AGENTS_IN_VM: 'true', INTAKE_SYNTHETIC_ROUTE: 'bridge' },
+  ]) {
+    assert.deepEqual(
+      refusedNames(settings, 'scripted_vm_agents_unsupported'),
+      ['INTAKE_USE_MOCK_AI_AGENTS', 'INTAKE_RUN_AGENTS_IN_VM'],
+      JSON.stringify(settings),
+    )
+  }
+})
+
+test('every profile runs on the local route, and any other route is refused', () => {
+  for (const settings of [{}, { INTAKE_USE_MOCK_AI_AGENTS: 'false' }, REAL_VM_AGENTS]) {
+    for (const route of [undefined, '', 'local']) {
+      const resolved = resolveDevelopmentSettings(
+        { ...settings, INTAKE_SYNTHETIC_ROUTE: route },
+        STATE,
+      )
+      assert.equal(resolved.syntheticRoute, 'local', JSON.stringify(settings))
+    }
+    for (const route of ['bridge', 'other']) {
+      assert.deepEqual(
+        refusedNames({ ...settings, INTAKE_SYNTHETIC_ROUTE: route }, 'synthetic_route_mismatch'),
+        ['INTAKE_SYNTHETIC_ROUTE'],
+        JSON.stringify(settings),
+      )
+    }
+  }
+})
+
+test('the sessions and VM tool switches are refused as unused, whatever they are set to', () => {
+  for (const name of ['INTAKE_USE_AGENT_SESSIONS', 'INTAKE_VM_AGENT_TOOLS']) {
+    for (const value of ['false', 'true', '0', 'maybe']) {
+      assert.throws(
+        () => resolveDevelopmentSettings({ ...REAL_VM_AGENTS, [name]: value }, STATE),
+        (error) => {
+          assert.ok(error instanceof DevelopmentSettingsError)
+          assert.equal(error.message, 'retired_development_setting')
+          assert.deepEqual(error.names, [{ name, hint: 'unused; remove it' }])
+          return true
+        },
+      )
+    }
+  }
+})
+
+test('VM pairing and port default under the state directory', () => {
+  const defaulted = resolveDevelopmentSettings(REAL_VM_AGENTS, STATE)
   assert.deepEqual(defaulted.vmPairing, { pair: '/state/vm-pair', port: '14313' })
-  assert.deepEqual(defaulted.defaulted, ['INTAKE_VM_PAIR', 'INTAKE_VM_PORT'])
-  const explicit = resolveDevelopmentSettings({ INTAKE_RUN_AGENTS_IN_VM: '1', ...VM }, STATE)
+  assert.deepEqual(defaulted.defaulted.slice(0, 2), ['INTAKE_VM_PAIR', 'INTAKE_VM_PORT'])
+  const explicit = resolveDevelopmentSettings(
+    { ...REAL_VM_AGENTS, INTAKE_VM_MANAGED: 'false', ...VM },
+    STATE,
+  )
   assert.deepEqual(explicit.vmPairing, { pair: '/pair', port: '14313' })
   assert.deepEqual(explicit.defaulted, [])
   assert.equal(resolveDevelopmentSettings({}, STATE).vmPairing, null)
@@ -97,7 +139,7 @@ test('VM agents need sessions; their pairing and port default under the state di
 
 test('a defaulted pairing needs the state directory from the caller', () => {
   assert.throws(
-    () => resolveDevelopmentSettings({ INTAKE_RUN_AGENTS_IN_VM: 'true' }),
+    () => resolveDevelopmentSettings(REAL_VM_AGENTS),
     /development_state_directory_required/,
   )
 })
@@ -105,7 +147,7 @@ test('a defaulted pairing needs the state directory from the caller', () => {
 test('an explicit VM port must be one the relay accepts', () => {
   for (const port of ['0', '65536', '14313x', '-1']) {
     const names = refusedNames(
-      { INTAKE_RUN_AGENTS_IN_VM: 'true', INTAKE_VM_PORT: port },
+      { ...REAL_VM_AGENTS, INTAKE_VM_PORT: port },
       'invalid_vm_launch_setting',
     )
     assert.deepEqual(names, ['INTAKE_VM_PORT'], port)
@@ -168,7 +210,7 @@ test('an explicit mock overrides the real-server settings and names them', () =>
   ])
 })
 
-test('the read-only switch applies to the mock and refuses writes to a real server', () => {
+test('the read-only switch applies to the mock and the local stack', () => {
   assert.equal(resolveDevelopmentSettings({ INTAKE_INVENTREE_READ_ONLY: 'true' }).readOnly, true)
   assert.equal(
     resolveDevelopmentSettings({
@@ -177,11 +219,155 @@ test('the read-only switch applies to the mock and refuses writes to a real serv
     }).readOnly,
     true,
   )
-  refusal(
-    { INTAKE_USE_LOCAL_INVENTREE: 'true', INTAKE_INVENTREE_READ_ONLY: 'false' },
-    'inventree_writes_not_supported',
+  const writable = resolveDevelopmentSettings({
+    INTAKE_USE_LOCAL_INVENTREE: 'true',
+    INTAKE_INVENTREE_READ_ONLY: 'false',
+  })
+  assert.equal(writable.readOnly, false)
+  assert.deepEqual(writable.targetSettings, { INTAKE_TARGET_PROFILE: 'local-inventree' })
+})
+
+const LIVE = {
+  ...EXTERNAL,
+  INTAKE_INVENTREE_READ_ONLY: 'false',
+  INTAKE_INVENTREE_WRITE_ORIGIN: EXTERNAL.INTAKE_INVENTREE_URL,
+  INTAKE_INVENTREE_WRITER_TOKEN_FILE: '/private/live/writer-token',
+  INTAKE_ACCESS_MODE: 'inventree-login',
+  INTAKE_USE_MOCK_AI_AGENTS: 'false',
+}
+const REPOSITORY = { repository: '/work/repository' }
+
+test('complete live settings make an external server writable, and nothing less does', () => {
+  const live = resolveDevelopmentSettings(LIVE, REPOSITORY)
+  assert.equal(live.readOnly, false)
+  assert.deepEqual(live.live, { writerTokenFile: '/private/live/writer-token' })
+  assert.equal(live.targetSettings.INTAKE_TARGET_PROFILE, 'read-only')
+
+  const without = (name) => {
+    const { [name]: _dropped, ...rest } = LIVE
+    return rest
+  }
+  const cases = [
+    [without('INTAKE_INVENTREE_WRITE_ORIGIN'), ['INTAKE_INVENTREE_WRITE_ORIGIN']],
+    [
+      { ...LIVE, INTAKE_INVENTREE_URL: 'https://another.example.invalid' },
+      ['INTAKE_INVENTREE_WRITE_ORIGIN'],
+    ],
+    [
+      { ...LIVE, INTAKE_INVENTREE_WRITE_ORIGIN: `${EXTERNAL.INTAKE_INVENTREE_URL}/` },
+      ['INTAKE_INVENTREE_WRITE_ORIGIN'],
+    ],
+    [without('INTAKE_INVENTREE_WRITER_TOKEN_FILE'), ['INTAKE_INVENTREE_WRITER_TOKEN_FILE']],
+    [
+      { ...LIVE, INTAKE_INVENTREE_WRITER_TOKEN_FILE: 'writer-token' },
+      ['INTAKE_INVENTREE_WRITER_TOKEN_FILE'],
+    ],
+    [
+      { ...LIVE, INTAKE_INVENTREE_WRITER_TOKEN_FILE: '/work/repository/.env.writer' },
+      ['INTAKE_INVENTREE_WRITER_TOKEN_FILE'],
+    ],
+    [
+      { ...LIVE, INTAKE_INVENTREE_WRITER_TOKEN_FILE: '/private/../work/repository/token' },
+      ['INTAKE_INVENTREE_WRITER_TOKEN_FILE'],
+    ],
+    [without('INTAKE_ACCESS_MODE'), ['INTAKE_ACCESS_MODE']],
+    [without('INTAKE_USE_MOCK_AI_AGENTS'), ['INTAKE_USE_MOCK_AI_AGENTS']],
+    [
+      { ...EXTERNAL, INTAKE_INVENTREE_READ_ONLY: '0' },
+      [
+        'INTAKE_INVENTREE_WRITE_ORIGIN',
+        'INTAKE_INVENTREE_WRITER_TOKEN_FILE',
+        'INTAKE_ACCESS_MODE',
+        'INTAKE_USE_MOCK_AI_AGENTS',
+      ],
+    ],
+  ]
+  for (const [settings, names] of cases) {
+    assert.throws(
+      () => resolveDevelopmentSettings(settings, REPOSITORY),
+      (error) => {
+        assert.equal(error.message, 'inventree_writes_need_designation')
+        assert.deepEqual(
+          error.names.map(({ name }) => name),
+          [...names, 'INTAKE_INVENTREE_READ_ONLY'],
+        )
+        const lines = settingsRefusalLines(error).join('\n')
+        assert.match(lines, /pnpm dev:designate/)
+        assert.doesNotMatch(lines, /synthetic-read-token|example\.invalid|\/private|\/work/)
+        return true
+      },
+      JSON.stringify(names),
+    )
+  }
+})
+
+test('writing to an external server needs HTTPS, whatever else is set', () => {
+  const plain = 'http://inventory.example.invalid'
+  assert.throws(
+    () =>
+      resolveDevelopmentSettings(
+        { ...LIVE, INTAKE_INVENTREE_URL: plain, INTAKE_INVENTREE_WRITE_ORIGIN: plain },
+        REPOSITORY,
+      ),
+    (error) => error.names.some(({ name }) => name === 'INTAKE_INVENTREE_URL'),
   )
-  refusal({ ...EXTERNAL, INTAKE_INVENTREE_READ_ONLY: '0' }, 'inventree_writes_not_supported')
+  for (const address of [
+    'https://inventory.example.invalid/',
+    'https://Inventory.example.invalid',
+    'https://inventory.example.invalid:443',
+  ]) {
+    const settings = {
+      ...LIVE,
+      INTAKE_INVENTREE_URL: address,
+      INTAKE_INVENTREE_WRITE_ORIGIN: address,
+    }
+    assert.throws(
+      () => resolveDevelopmentSettings(settings, REPOSITORY),
+      (error) => error.names[0].name === 'INTAKE_INVENTREE_URL',
+      address,
+    )
+  }
+  const loopback = 'http://127.0.0.1:8000'
+  assert.throws(
+    () =>
+      resolveDevelopmentSettings(
+        { ...LIVE, INTAKE_INVENTREE_URL: loopback, INTAKE_INVENTREE_WRITE_ORIGIN: loopback },
+        REPOSITORY,
+      ),
+    { message: 'inventree_writes_need_designation' },
+  )
+})
+
+test('live settings without the read-only switch still only read', () => {
+  const { INTAKE_INVENTREE_READ_ONLY: _dropped, ...rest } = LIVE
+  const resolved = resolveDevelopmentSettings(rest, REPOSITORY)
+  assert.equal(resolved.readOnly, true)
+  assert.equal(resolved.live, null)
+})
+
+test('the live settings mean nothing for the mock and are refused for the local stack', () => {
+  const live = {
+    INTAKE_INVENTREE_WRITE_ORIGIN: EXTERNAL.INTAKE_INVENTREE_URL,
+    INTAKE_INVENTREE_WRITER_TOKEN_FILE: '/private/live/writer-token',
+  }
+  assert.deepEqual(
+    resolveDevelopmentSettings({ INTAKE_USE_MOCK_INVENTREE: 'true', ...live }).ignored,
+    Object.keys(live),
+  )
+  assert.throws(() => resolveDevelopmentSettings({ INTAKE_USE_LOCAL_INVENTREE: 'true', ...live }), {
+    message: 'conflicting_development_target_settings',
+  })
+  assert.throws(() => resolveDevelopmentSettings(live), {
+    message: 'conflicting_development_target_settings',
+  })
+})
+
+test('the startup lines say that a live app writes and which commit it runs', () => {
+  const resolved = resolveDevelopmentSettings(LIVE, REPOSITORY)
+  const summary = startupSummary('read-only', resolved, { commit: 'a'.repeat(40) })
+  assert.match(summary, /^Inventory: external InvenTree \(LIVE: approvals add records to it\)\.$/m)
+  assert.match(summary, /^Code: commit aaaaaaaaaaaa, on main\.$/m)
+  assert.doesNotMatch(summary, /example\.invalid|writer-token/)
 })
 
 test('contradictory or incomplete inventory settings are refused', () => {
@@ -214,15 +400,15 @@ test('contradictory or incomplete inventory settings are refused', () => {
 
 test('switches accept true/false/1/0 in any case and treat empty as unset', () => {
   assert.equal(
-    resolveDevelopmentSettings({ INTAKE_USE_AGENT_SESSIONS: 'FALSE' }).profile,
-    'synthetic-research/2',
+    resolveDevelopmentSettings({ INTAKE_USE_MOCK_AI_AGENTS: 'FALSE' }).profile,
+    'native-agent/3',
   )
   assert.equal(
-    resolveDevelopmentSettings({ INTAKE_USE_AGENT_SESSIONS: '0' }).profile,
-    'synthetic-research/2',
+    resolveDevelopmentSettings({ INTAKE_USE_MOCK_AI_AGENTS: '0' }).profile,
+    'native-agent/3',
   )
   assert.equal(
-    resolveDevelopmentSettings({ INTAKE_USE_AGENT_SESSIONS: '' }).profile,
+    resolveDevelopmentSettings({ INTAKE_USE_MOCK_AI_AGENTS: '' }).profile,
     'synthetic-session/1',
   )
   assert.deepEqual(resolveDevelopmentSettings({ INTAKE_INVENTREE_URL: '' }).targetSettings, {
@@ -242,14 +428,15 @@ test('an invalid switch value names the variable without echoing the value', () 
   }
 })
 
-test('retired names are refused with their replacements, the unused one as unused, and no values', () => {
+test('retired names are refused with their replacements, the unused ones as unused, and no values', () => {
   try {
     resolveDevelopmentSettings({
       INTAKE_TARGET_PROFILE: 'local-inventree',
-      INTAKE_PROCESSING_PROFILE: 'native-agent/2',
+      INTAKE_PROCESSING_PROFILE: 'native-agent/3',
       INTAKE_READ_ORIGIN: 'https://inventory.example.invalid',
       INTAKE_DEV_API_KEY: 'synthetic-secret',
       INTAKE_PERSONAL_MANAGEMENT: '1',
+      INTAKE_USE_AGENT_SESSIONS: 'false',
     })
     assert.fail('expected a refusal')
   } catch (error) {
@@ -263,17 +450,22 @@ test('retired names are refused with their replacements, the unused one as unuse
         'INTAKE_READ_ORIGIN',
         'INTAKE_DEV_API_KEY',
         'INTAKE_PERSONAL_MANAGEMENT',
+        'INTAKE_USE_AGENT_SESSIONS',
       ],
     )
-    const replaced = error.names.filter((entry) => entry.name !== 'INTAKE_PERSONAL_MANAGEMENT')
+    const unusedNames = new Set(['INTAKE_PERSONAL_MANAGEMENT', 'INTAKE_USE_AGENT_SESSIONS'])
+    const replaced = error.names.filter((entry) => !unusedNames.has(entry.name))
     for (const entry of replaced) {
       assert.match(entry.replacement, /^INTAKE_[A-Z_]+/)
     }
+    const profile = error.names.find((entry) => entry.name === 'INTAKE_PROCESSING_PROFILE')
+    assert.equal(profile.replacement, 'INTAKE_USE_MOCK_AI_AGENTS, INTAKE_RUN_AGENTS_IN_VM')
     const unused = error.names.find((entry) => entry.name === 'INTAKE_PERSONAL_MANAGEMENT')
     assert.equal(unused.replacement, undefined)
     const lines = settingsRefusalLines(error)
     assert.ok(lines.includes('  INTAKE_PERSONAL_MANAGEMENT: unused; remove it'), lines.join('\n'))
     assert.doesNotMatch(lines.join('\n'), /INTAKE_PERSONAL_MANAGEMENT: use/)
+    assert.ok(lines.includes('  INTAKE_USE_AGENT_SESSIONS: unused; remove it'), lines.join('\n'))
     assert.doesNotMatch(
       JSON.stringify(error.names),
       /synthetic-secret|native-agent|local-inventree/,
@@ -377,24 +569,15 @@ test('scripted agents get no provider access; real agents get it; VM agents get 
     INTAKE_VM_PORT: '14313',
     INTAKE_AGENT_PROTECTED_ORIGINS: protectedOrigins,
   }
-  for (const settings of [
-    { INTAKE_RUN_AGENTS_IN_VM: 'true' },
-    { INTAKE_RUN_AGENTS_IN_VM: 'true', INTAKE_USE_MOCK_AI_AGENTS: 'false' },
-    {
-      INTAKE_RUN_AGENTS_IN_VM: 'true',
-      INTAKE_USE_MOCK_AI_AGENTS: 'false',
-      INTAKE_VM_MANAGED: 'false',
-    },
-  ]) {
+  for (const settings of [REAL_VM_AGENTS, { ...REAL_VM_AGENTS, INTAKE_VM_MANAGED: 'false' }]) {
     assert.deepEqual(worker({ ...settings, ...providers }), pairing, JSON.stringify(settings))
   }
   assert.equal(
-    worker({ INTAKE_RUN_AGENTS_IN_VM: 'true', INTAKE_VM_EVIDENCE_IMAGE: 'original' })
-      .INTAKE_VM_EVIDENCE_IMAGE,
+    worker({ ...REAL_VM_AGENTS, INTAKE_VM_EVIDENCE_IMAGE: 'original' }).INTAKE_VM_EVIDENCE_IMAGE,
     'original',
   )
   assert.equal(
-    worker({ INTAKE_RUN_AGENTS_IN_VM: 'true', INTAKE_VM_EVIDENCE_DELIVERY: 'inline' })
+    worker({ ...REAL_VM_AGENTS, INTAKE_VM_EVIDENCE_DELIVERY: 'inline' })
       .INTAKE_VM_EVIDENCE_DELIVERY,
     'inline',
   )
@@ -402,7 +585,7 @@ test('scripted agents get no provider access; real agents get it; VM agents get 
     refusedNames({ INTAKE_VM_EVIDENCE_IMAGE: 'large' }, 'invalid_development_setting'),
     ['INTAKE_VM_EVIDENCE_IMAGE'],
   )
-  const vmWorker = worker({ INTAKE_RUN_AGENTS_IN_VM: 'true', ...VM })
+  const vmWorker = worker({ ...REAL_VM_AGENTS, ...VM })
   assert.deepEqual(vmWorker, {
     INTAKE_VM_EVIDENCE_DELIVERY: 'file',
     INTAKE_VM_PAIR: '/pair',
@@ -435,12 +618,7 @@ test('the agent worker gets the app, tailnet and inventory origins to protect', 
 
 test('protected origins are refused when the app or inventory origin is missing', () => {
   assert.throws(
-    () =>
-      agentWorkerSettings(
-        resolveDevelopmentSettings({ INTAKE_RUN_AGENTS_IN_VM: 'true' }, STATE),
-        {},
-        undefined,
-      ),
+    () => agentWorkerSettings(resolveDevelopmentSettings(REAL_VM_AGENTS, STATE), {}, undefined),
     /protected_origins_unavailable/,
   )
   assert.throws(
@@ -461,13 +639,14 @@ test('the startup summary names the inventory, access, profile and ignored setti
   const overridden = resolveDevelopmentSettings({
     INTAKE_USE_MOCK_INVENTREE: 'true',
     INTAKE_INVENTREE_READ_ONLY: 'true',
-    INTAKE_RUN_AGENTS_IN_VM: 'true',
+    ...REAL_VM_AGENTS,
+    INTAKE_VM_MANAGED: 'false',
     INTAKE_USE_LOCAL_INVENTREE: 'true',
     ...VM,
   })
   assert.equal(
     startupSummary('fake', overridden),
-    'Inventory: mock (read-only).\nProcessing: synthetic-session/1 in the VM.\n' +
+    'Inventory: mock (read-only).\nProcessing: shared-vm-agent/4 in the VM.\n' +
       'Ignored because the mock inventory is selected: INTAKE_USE_LOCAL_INVENTREE.\n',
   )
   assert.match(
@@ -476,6 +655,16 @@ test('the startup summary names the inventory, access, profile and ignored setti
       resolveDevelopmentSettings({ INTAKE_USE_LOCAL_INVENTREE: 'true' }),
     ),
     /^Inventory: local InvenTree \(read-only\)\./,
+  )
+  assert.match(
+    startupSummary(
+      'local-inventree',
+      resolveDevelopmentSettings({
+        INTAKE_USE_LOCAL_INVENTREE: 'true',
+        INTAKE_INVENTREE_READ_ONLY: 'false',
+      }),
+    ),
+    /^Inventory: local InvenTree \(writable: approvals add records to it\)\./,
   )
 })
 
@@ -550,10 +739,6 @@ test('an empty admin URL is unset for the local target', () => {
   })
 })
 
-const REAL_VM_AGENTS = {
-  INTAKE_USE_MOCK_AI_AGENTS: 'false',
-  INTAKE_RUN_AGENTS_IN_VM: 'true',
-}
 const VM_EXPLICIT = {
   INTAKE_VM_PAIR: '/pair',
   INTAKE_VM_PORT: '14320',
@@ -570,7 +755,6 @@ test('real VM agents get a managed VM with every default', () => {
     image: 'bench-intake-runner:personal',
     pair: '/state/vm-pair',
     port: '14313',
-    tools: true,
     evidenceDelivery: 'file',
     keepRunning: false,
   })
@@ -591,16 +775,14 @@ test('explicit VM values win and are not marked as defaults', () => {
     image: 'bench-intake-runner:personal-test',
     pair: '/pair',
     port: '14320',
-    tools: true,
     evidenceDelivery: 'file',
     keepRunning: false,
   })
   assert.deepEqual(resolved.defaulted, [])
   const plan = resolveDevelopmentSettings(
-    { ...REAL_VM_AGENTS, INTAKE_VM_AGENT_TOOLS: 'false', INTAKE_VM_KEEP_RUNNING: '1' },
+    { ...REAL_VM_AGENTS, INTAKE_VM_KEEP_RUNNING: '1' },
     STATE,
   ).vm
-  assert.equal(plan.tools, false)
   assert.equal(plan.keepRunning, true)
 })
 
@@ -609,23 +791,19 @@ test('the pairing default follows the state directory it is given', () => {
   assert.equal(resolved.vm.pair, '/other/state/vm-pair')
 })
 
-test('management is off when opted out, and for scripted agents unless asked for', () => {
+test('management is off when opted out, and for scripted agents', () => {
   assert.equal(
     resolveDevelopmentSettings({ ...REAL_VM_AGENTS, INTAKE_VM_MANAGED: 'false' }, STATE).vm,
     null,
   )
-  assert.equal(resolveDevelopmentSettings({ INTAKE_RUN_AGENTS_IN_VM: 'true' }, STATE).vm, null)
   assert.equal(resolveDevelopmentSettings({}, STATE).vm, null)
   // A name alone no longer turns management on or off.
-  assert.equal(
-    resolveDevelopmentSettings({ INTAKE_RUN_AGENTS_IN_VM: 'true', INTAKE_VM_NAME: 'x' }, STATE).vm,
-    null,
-  )
+  assert.equal(resolveDevelopmentSettings({ INTAKE_VM_NAME: 'x' }, STATE).vm, null)
 })
 
 test('asking for management without real VM agents is refused', () => {
   for (const settings of [
-    { INTAKE_VM_MANAGED: 'true', INTAKE_RUN_AGENTS_IN_VM: 'true' },
+    { INTAKE_VM_MANAGED: 'true' },
     { INTAKE_VM_MANAGED: 'true', INTAKE_USE_MOCK_AI_AGENTS: 'false' },
   ]) {
     assert.deepEqual(
@@ -673,7 +851,7 @@ test('the startup summary names the managed VM and every default it filled in', 
   const summary = startupSummary('fake', resolveDevelopmentSettings(REAL_VM_AGENTS, STATE))
   assert.equal(
     summary,
-    'Inventory: mock (writable).\nProcessing: shared-vm-agent/3 in the VM.\n' +
+    'Inventory: mock (writable).\nProcessing: shared-vm-agent/4 in the VM.\n' +
       'VM: bench-agent, started with the app and stopped with it if this run starts it.\n' +
       'Defaults used: INTAKE_VM_PAIR=/state/vm-pair, INTAKE_VM_PORT=14313, ' +
       'INTAKE_VM_NAME=bench-agent, INTAKE_VM_GUEST_DIR=bench-intake-guest in the guest home, ' +
@@ -687,23 +865,18 @@ test('the startup summary names the managed VM and every default it filled in', 
     startupSummary('fake', kept),
     /VM: bench-agent-test, started with the app and kept running afterwards\.\n$/,
   )
-  const unmanaged = resolveDevelopmentSettings({ INTAKE_RUN_AGENTS_IN_VM: 'true', ...VM }, STATE)
+  const unmanaged = resolveDevelopmentSettings(
+    { ...REAL_VM_AGENTS, INTAKE_VM_MANAGED: 'false', ...VM },
+    STATE,
+  )
   assert.doesNotMatch(startupSummary('fake', unmanaged), /VM:|Defaults used/)
 })
 
-test('defaults are reported for unmanaged VM modes too', () => {
-  for (const settings of [
-    { INTAKE_RUN_AGENTS_IN_VM: 'true' },
-    { ...REAL_VM_AGENTS, INTAKE_VM_MANAGED: 'false' },
-  ]) {
-    const summary = startupSummary('fake', resolveDevelopmentSettings(settings, STATE))
-    assert.doesNotMatch(summary, /^VM:/m, JSON.stringify(settings))
-    assert.match(
-      summary,
-      /Defaults used: INTAKE_VM_PAIR=\/state\/vm-pair, INTAKE_VM_PORT=14313\.\n$/,
-      JSON.stringify(settings),
-    )
-  }
+test('defaults are reported for an unmanaged VM too', () => {
+  const settings = { ...REAL_VM_AGENTS, INTAKE_VM_MANAGED: 'false' }
+  const summary = startupSummary('fake', resolveDevelopmentSettings(settings, STATE))
+  assert.doesNotMatch(summary, /^VM:/m)
+  assert.match(summary, /Defaults used: INTAKE_VM_PAIR=\/state\/vm-pair, INTAKE_VM_PORT=14313\.\n$/)
 })
 
 test('VM evidence delivery validates and defaults before launch', () => {
@@ -718,5 +891,73 @@ test('VM evidence delivery validates and defaults before launch', () => {
   assert.deepEqual(
     refusedNames({ INTAKE_VM_EVIDENCE_DELIVERY: 'typo' }, 'invalid_development_setting'),
     ['INTAKE_VM_EVIDENCE_DELIVERY'],
+  )
+})
+
+test('the drain switch is refused as unused, whatever it is set to and whichever agents are selected', () => {
+  for (const value of ['true', 'false', '0', 'drain']) {
+    for (const agents of [{}, REAL_VM_AGENTS]) {
+      assert.throws(
+        () => resolveDevelopmentSettings({ ...agents, INTAKE_VM_AGENT_DRAIN: value }, STATE),
+        (error) => {
+          assert.ok(error instanceof DevelopmentSettingsError)
+          assert.equal(error.message, 'retired_development_setting')
+          assert.deepEqual(error.names, [
+            { name: 'INTAKE_VM_AGENT_DRAIN', hint: 'unused; remove it' },
+          ])
+          return true
+        },
+      )
+    }
+  }
+  // Control: unset or empty, real VM agents with tools serve the stage profile.
+  for (const value of ['', undefined]) {
+    const resolved = resolveDevelopmentSettings(
+      { ...REAL_VM_AGENTS, INTAKE_VM_AGENT_DRAIN: value },
+      STATE,
+    )
+    assert.equal(resolved.profile, 'shared-vm-agent/4')
+    assert.equal('drain' in resolved, false)
+    assert.doesNotMatch(startupSummary('fake', resolved), /Cutover/)
+  }
+})
+
+test('sign-in mode is refused where it cannot work, naming the setting and never its value', () => {
+  const signIn = { INTAKE_ACCESS_MODE: 'inventree-login' }
+  const local = { INTAKE_USE_LOCAL_INVENTREE: 'true' }
+  for (const [settings, code, name] of [
+    [signIn, 'sign_in_requires_inventree', 'INTAKE_ACCESS_MODE'],
+    [
+      { ...local, INTAKE_ACCESS_MODE: 'anyone' },
+      'invalid_development_setting',
+      'INTAKE_ACCESS_MODE',
+    ],
+    [
+      { ...signIn, INTAKE_INVENTREE_URL: 'http://other.example', INTAKE_INVENTREE_TOKEN: 'token' },
+      'invalid_development_setting',
+      'INTAKE_INVENTREE_URL',
+    ],
+    [
+      { ...local, ...signIn, INTAKE_PUBLIC_ORIGINS: 'https://other.example' },
+      'invalid_development_setting',
+      'INTAKE_PUBLIC_ORIGINS',
+    ],
+  ]) {
+    assert.throws(
+      () => resolveDevelopmentSettings(settings),
+      (error) => {
+        const lines = settingsRefusalLines(error).join('\n')
+        assert.equal(error.message, code)
+        assert.ok(lines.includes(name))
+        assert.ok(!lines.includes('anyone') && !lines.includes('other.example'))
+        return true
+      },
+    )
+  }
+  const resolved = resolveDevelopmentSettings({ ...local, ...signIn })
+  assert.match(startupSummary('local-inventree', resolved), /Access: sign-in with InvenTree\./)
+  assert.equal(
+    resolveDevelopmentSettings({ INTAKE_ACCESS_MODE: '' }).access.mode,
+    'development-key',
   )
 })

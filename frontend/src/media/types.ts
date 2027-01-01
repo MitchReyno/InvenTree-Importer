@@ -1,4 +1,6 @@
 import type {
+  AskingField,
+  MediaDatasheetFetchDto,
   MediaEditDto,
   MediaReceiptDto,
   MediaRemovalImpactDto,
@@ -15,6 +17,12 @@ export interface MediaClient {
     revision: string,
     label: string,
     bytes: Blob,
+    key: string,
+  ) => Promise<MediaReceiptDto>
+  /** Keeps a copy of the datasheet Research named for a lot; absent where nothing can be fetched. */
+  fetchDatasheet?: (
+    batchId: string,
+    input: MediaDatasheetFetchDto,
     key: string,
   ) => Promise<MediaReceiptDto>
 }
@@ -47,6 +55,18 @@ export function questionFigureImage(
 ) {
   const job = `${encodeURIComponent(batchId)}/processing/sessions/${encodeURIComponent(jobId)}`
   return `/api/v1/batches/${job}/questions/${encodeURIComponent(questionId)}/figures/${index}/${size}`
+}
+
+/** A field question's picture, by its place in the Examine record that gave it, from 1. */
+export function fieldQuestionFigureImage(
+  batchId: string,
+  proposalId: string,
+  field: AskingField,
+  index: number,
+  size: QuestionFigureSize,
+) {
+  const proposal = `${encodeURIComponent(batchId)}/processing/proposals/${encodeURIComponent(proposalId)}`
+  return `/api/v1/batches/${proposal}/figures/${field}/${index}/${size}`
 }
 
 /** A proposed Images crop as the app renders it from its original: the `view` or its `thumb`. */

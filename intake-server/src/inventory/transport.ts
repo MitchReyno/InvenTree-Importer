@@ -1,11 +1,34 @@
 import { createHash } from 'node:crypto'
-import { MEDIA_SOURCE_MAX_BYTES } from '@invimport/contracts/media'
-import { Digest, Id, PositivePk } from '@invimport/contracts'
+import { INVENTREE_UPLOAD_LIMIT_BYTES, MEDIA_SOURCE_MAX_BYTES } from '@invimport/contracts/media'
+import { Digest, Id, PositivePk, validParameterFillValue } from '@invimport/contracts'
 import { request as httpRequest } from 'node:http'
 import { request as httpsRequest } from 'node:https'
 import { Readable } from 'node:stream'
+import {
+  capabilityAdmits,
+  capabilityHeldBy,
+  type CapabilityKind,
+  type GatedCapability,
+} from '#/execution/effects/effects-capability.ts'
+import { RECORD_FILE_MODELS, type RecordFileModel } from '#/execution/record-files/model.ts'
+import { STOCK_DETAIL_FIELDS } from '#/execution/effects/stock-line-details.ts'
+import { STOCK_NOTE_TITLE } from './note-html.ts'
+import {
+  isOrderCreate,
+  ORDER_STOCK_FIELDS,
+  orderReadPath,
+  requireLinkedStock,
+  requireOrderCreate,
+  requireReceive,
+  type OrderCreateKind,
+  type OrderRead,
+  type ReadChecks,
+} from './order-requests.ts'
+import { approvedTagNamesValid } from './tags.ts'
+import { IntakeError } from '#/errors/intake-error.ts'
+import { timeoutSignal } from '#/time/clock.ts'
 
-export class InventoryTransportError extends Error {
+export class InventoryTransportError extends IntakeError {
   readonly code = 'target_redirect_refused'
 
   constructor() {
@@ -18,13 +41,41 @@ export interface TargetBinding {
   contextId: string
 }
 export interface TargetProfile extends TargetBinding {
-  kind: 'protected-read-only' | 'owned-disposable'
+  kind: 'protected-read-only' | 'owned-disposable' | 'designated-inventree'
   origin: string
+  /**
+   * A designated profile's origin as its deployment's designation records it. Only the runner sets
+   * it, after checking the designation; without it a designated profile cannot write.
+   */
+  designatedOrigin?: string
   protectedOrigins: readonly string[]
   credential: string
   attachmentCapability?: 'owned-fake-media/1'
-  effectsCapability?: 'owned-fake-effects/1' | 'owned-fake-effects/2' | 'owned-fake-effects/3'
+  effectsCapability?: Exclude<GatedCapability, 'owned-fake-media/1'>
 }
+
+/** The local development InvenTree, the one plain-HTTP origin a designation may name. */
+export const LOCAL_DESIGNATED_ORIGIN = 'http://127.0.0.1:4320'
+
+/** The HTTPS origins migration 0069's origin trigger admits: DNS-style lower-case host, optional port. */
+const DESIGNATED_HTTPS_ORIGIN =
+  /^https:\/\/[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:[1-9][0-9]{0,4})?$/
+
+/** A designated origin is the local development InvenTree or an HTTPS origin, spelled canonically. */
+export function isDesignatedOrigin(value: unknown): value is string {
+  if (typeof value !== 'string') {
+    return false
+  }
+  if (value === LOCAL_DESIGNATED_ORIGIN) {
+    return true
+  }
+  if (!URL.canParse(value)) {
+    return false
+  }
+  const url = new URL(value)
+  return url.origin === value && DESIGNATED_HTTPS_ORIGIN.test(value)
+}
+
 export type ReadOperation = {
   kind:
     | 'get_part'
@@ -42,7 +93,7 @@ export type ReadOperation = {
  * omitted limit would return the entire catalogue; every list request therefore carries one.
  */
 export type ListOperation = {
-  kind: 'list_locations' | 'list_supplier_companies'
+  kind: 'list_locations' | 'list_supplier_companies' | 'list_categories'
   limit: number
   offset: number
   search?: string
@@ -55,6 +106,8 @@ export const CONNECTION_PROBE_TIMEOUT_MS = 10_000
 const LIST_PATHS = {
   list_locations: { path: '/api/stock/location/', filters: [] },
   list_supplier_companies: { path: '/api/company/', filters: [['is_supplier', 'true']] },
+  // With no parent filter InvenTree lists its whole tree (`CategoryFilter`, part/api.py).
+  list_categories: { path: '/api/part/category/', filters: [] },
 } as const
 
 function listPath(operation: ListOperation) {
@@ -89,6 +142,57 @@ function listPath(operation: ListOperation) {
   return `${target.path}?${query.toString()}`
 }
 
+/** The page size of a Part's newest stock, small because each row carries the item's notes. */
+export const NEWEST_STOCK_PAGE = 25
+
+/**
+ * One Part's own stock created after a day began, newest first. InvenTree 1.5.0 orders by
+ * `creation_date` (stock/api.py:1344) and adds the stock of the Part's variants unless told not to
+ * (stock/api.py:631-660). The day also leaves out items with no creation date, which PostgreSQL
+ * would list before every other.
+ */
+function newestStockPath({ part, createdAfter, offset }: NewestStockRead) {
+  const dayGiven = /^\d{4}-\d{2}-\d{2}$/.test(createdAfter)
+  if (!isPk(part) || !dayGiven || !validPage({ limit: NEWEST_STOCK_PAGE, offset })) {
+    throw new Error('list_operation_refused')
+  }
+  const query = new URLSearchParams({
+    part,
+    include_variants: 'false',
+    created_after: createdAfter,
+    ordering: '-creation_date',
+    limit: String(NEWEST_STOCK_PAGE),
+    offset: String(offset),
+  })
+  return `/api/stock/?${query.toString()}`
+}
+
+interface NewestStockRead {
+  part: string
+  /** `YYYY-MM-DD`, whose midnight is the server's own (`InvenTreeDateFilter`). */
+  createdAfter: string
+  offset: number
+}
+
+/**
+ * A record's attachments, newest first. InvenTree filters by model and orders by the day of upload
+ * (1.7.8's API schema, and common/api.py:754-807 in 1.5.0), so a file sent today is among the first
+ * unless a hundred others were too.
+ */
+export function newestAttachmentsPath(model: RecordFileModel, pk: string) {
+  if (!RECORD_FILE_MODELS.includes(model) || !isPk(pk)) {
+    throw new Error('list_operation_refused')
+  }
+  const query = new URLSearchParams({
+    model_type: model,
+    model_id: pk,
+    ordering: '-upload_date',
+    limit: String(LIST_MAX_PAGE_SIZE),
+    offset: '0',
+  })
+  return `/api/attachment/?${query.toString()}`
+}
+
 interface MatchPage {
   limit: number
   offset: number
@@ -112,7 +216,23 @@ export type MatchListOperation =
   | ({ kind: 'list_stock'; part?: string; batch?: string; nsn_tag?: string } & MatchPage)
   | ({ kind: 'list_part_parameters'; part: string } & MatchPage)
   | ({ kind: 'list_part_attachments'; part: string } & MatchPage)
+  | ({ kind: 'list_manufacturer_part_attachments'; manufacturer_part: string } & MatchPage)
   | { kind: 'list_category_parameters'; category: string }
+  /** The categories directly under one parent, and those at the top level. */
+  | ({ kind: 'list_child_categories'; parent: string; name?: string; search?: string } & MatchPage)
+  | ({ kind: 'list_top_categories'; name?: string; search?: string } & MatchPage)
+  /** InvenTree's text search, which finds a template's name in any case. */
+  | ({ kind: 'search_parameter_templates'; search: string } & MatchPage)
+  /** Companies whatever their roles, since a name and email are unique across them. */
+  | ({ kind: 'list_companies'; name?: string; search?: string } & MatchPage)
+  /** The entries in use of the selection list a template takes its values from. */
+  | ({ kind: 'list_selection_entries'; selection_list: string; value?: string } & MatchPage)
+  /** A template's values on any record, found by InvenTree's text search. */
+  | ({ kind: 'search_template_values'; template: string; search?: string } & MatchPage)
+  /** The Parts whose value for a template equals this one, as InvenTree converts and compares it. */
+  | ({ kind: 'list_parts_by_value'; template: string; value: string } & MatchPage)
+  /** The tags on any record, by name, or those whose names hold a search. */
+  | ({ kind: 'list_tags'; search?: string } & MatchPage)
 export type MatchListKind = MatchListOperation['kind']
 /**
  * The pinned API offers no ordering for category mappings, so they are read in one response of
@@ -123,13 +243,15 @@ export const CATEGORY_PARAMETERS_MAX = 100
 export const NSN_TAG_PATTERN = /^nsn:[0-9]{4}-[0-9]{2}-[0-9]{3}-[0-9]{4}$/
 const MAX_PK = 9223372036854775807n
 
-type MatchValue = 'pk' | 'text' | 'nsn_tag'
+type MatchValue = 'pk' | 'text' | 'nsn_tag' | 'parameter_value'
 type MatchQueryEntry =
   | { fixed: string; value: string }
   | { param: string; property: string; value: MatchValue; required: boolean }
 
 interface MatchListShape {
   path: string
+  /** The property whose PK stands for `:pk` in the path and in the parameters' names. */
+  keyed?: string
   /** Paged kinds take the caller's limit and offset; the others send one fixed bound. */
   paged: boolean
   /** At least one optional filter must be present, so no kind can list a whole table. */
@@ -218,11 +340,89 @@ const MATCH_LISTS: Record<MatchListKind, MatchListShape> = {
       fixed('ordering', 'upload_date'),
     ],
   },
+  list_manufacturer_part_attachments: {
+    path: '/api/attachment/',
+    paged: true,
+    needsFilter: false,
+    query: [
+      fixed('model_type', 'manufacturerpart'),
+      filter('manufacturer_part', 'model_id', 'pk', true),
+      fixed('ordering', 'upload_date'),
+    ],
+  },
   list_category_parameters: {
     path: '/api/part/category/parameters/',
     paged: false,
     needsFilter: false,
     query: [filter('category', 'category', 'pk', true)],
+  },
+  list_child_categories: {
+    path: '/api/part/category/',
+    paged: true,
+    needsFilter: false,
+    query: [
+      filter('parent', 'parent', 'pk', true),
+      filter('name', 'name', 'text'),
+      filter('search', 'search', 'text'),
+      fixed('ordering', 'name'),
+    ],
+  },
+  list_top_categories: {
+    path: '/api/part/category/',
+    paged: true,
+    needsFilter: true,
+    query: [
+      fixed('top_level', 'true'),
+      filter('name', 'name', 'text'),
+      filter('search', 'search', 'text'),
+      fixed('ordering', 'name'),
+    ],
+  },
+  search_parameter_templates: {
+    path: '/api/parameter/template/',
+    paged: true,
+    needsFilter: false,
+    query: [filter('search', 'search', 'text', true), fixed('ordering', 'name')],
+  },
+  list_companies: {
+    path: '/api/company/',
+    paged: true,
+    needsFilter: true,
+    query: [
+      filter('name', 'name', 'text'),
+      filter('search', 'search', 'text'),
+      fixed('ordering', 'name'),
+    ],
+  },
+  list_tags: {
+    path: '/api/tag/',
+    paged: true,
+    needsFilter: false,
+    query: [filter('search', 'search', 'text'), fixed('ordering', 'name')],
+  },
+  list_selection_entries: {
+    path: '/api/selection/:pk/entry/',
+    keyed: 'selection_list',
+    paged: true,
+    needsFilter: false,
+    query: [fixed('active', 'true'), filter('value', 'value', 'parameter_value')],
+  },
+  search_template_values: {
+    path: '/api/parameter/',
+    paged: true,
+    needsFilter: false,
+    query: [
+      filter('template', 'template', 'pk', true),
+      filter('search', 'search', 'text'),
+      fixed('ordering', 'data'),
+    ],
+  },
+  list_parts_by_value: {
+    path: '/api/part/',
+    keyed: 'template',
+    paged: true,
+    needsFilter: false,
+    query: [filter('value', 'parameter_:pk', 'parameter_value', true), fixed('ordering', 'name')],
   },
 }
 
@@ -257,6 +457,8 @@ function validPage(operation: Record<string, unknown>) {
   )
 }
 
+const READ_CHECKS: ReadChecks = { isPk, isSearchText, validPage }
+
 function validMatchValue(kind: MatchValue, value: unknown) {
   if (kind === 'pk') {
     return isPk(value)
@@ -264,7 +466,7 @@ function validMatchValue(kind: MatchValue, value: unknown) {
   if (kind === 'nsn_tag') {
     return typeof value === 'string' && NSN_TAG_PATTERN.test(value)
   }
-  return isSearchText(value)
+  return kind === 'parameter_value' ? validParameterFillValue(value) : isSearchText(value)
 }
 
 function refuseMatchList(): never {
@@ -288,6 +490,16 @@ export function matchListPath(operation: MatchListOperation, timeoutMs = LIST_MA
   }
   const shape = MATCH_LISTS[fields.kind as MatchListKind]
   const allowed = new Set(['kind'])
+  const key = shape.keyed === undefined ? '' : fields[shape.keyed]
+  if (shape.keyed !== undefined) {
+    allowed.add(shape.keyed)
+    if (!isPk(key)) {
+      refuseMatchList()
+    }
+  }
+
+  const named = (text: string) => text.replace(':pk', key as string)
+
   if (shape.paged) {
     allowed.add('limit')
     allowed.add('offset')
@@ -316,7 +528,7 @@ export function matchListPath(operation: MatchListOperation, timeoutMs = LIST_MA
     if (!validMatchValue(entry.value, value)) {
       refuseMatchList()
     }
-    query.set(entry.param, value as string)
+    query.set(named(entry.param), value as string)
     filters += 1
   }
   if (shape.needsFilter && filters === 0) {
@@ -324,7 +536,7 @@ export function matchListPath(operation: MatchListOperation, timeoutMs = LIST_MA
   }
   query.set('limit', String(shape.paged ? fields.limit : CATEGORY_PARAMETERS_MAX))
   query.set('offset', String(shape.paged ? fields.offset : 0))
-  return `${shape.path}?${query.toString()}`
+  return `${named(shape.path)}?${query.toString()}`
 }
 
 const READ_PATHS = {
@@ -423,11 +635,29 @@ export interface TransportOptions {
   refuseEcho?: boolean
 }
 
-export class TokenEchoError extends Error {
+export class TokenEchoError extends IntakeError {
   readonly code = 'target_echoed_token'
 
   constructor() {
     super('target_echoed_token')
+  }
+}
+
+/** Stateful chunk scanner that reports whether a stream echoes the request's token. */
+function tokenEchoScanner(token: string) {
+  const forms = [...new Set([token, JSON.stringify(token).slice(1, -1)])].map((form) =>
+    Buffer.from(form, 'utf8'),
+  )
+  const overlap = Math.max(...forms.map((form) => form.length)) - 1
+  let tail = Buffer.alloc(0)
+  return (chunk: Uint8Array): boolean => {
+    // The previous chunk's end is kept, so a token split across chunks is still found.
+    const joined = Buffer.concat([tail, chunk])
+    if (forms.some((form) => joined.includes(form))) {
+      return true
+    }
+    tail = joined.subarray(Math.max(0, joined.length - overlap))
+    return false
   }
 }
 
@@ -439,21 +669,14 @@ export function withoutEcho(response: Response, token: string): Response {
   if (!response.body || token === '') {
     return response
   }
-  const forms = [...new Set([token, JSON.stringify(token).slice(1, -1)])].map((form) =>
-    Buffer.from(form, 'utf8'),
-  )
-  const overlap = Math.max(...forms.map((form) => form.length)) - 1
-  let tail = Buffer.alloc(0)
+  const hasEcho = tokenEchoScanner(token)
   const scan = new TransformStream<Uint8Array, Uint8Array>({
     transform(chunk, controller) {
-      // The previous chunk's end is kept, so a token split across chunks is still found.
-      const joined = Buffer.concat([tail, chunk])
-      if (forms.some((form) => joined.includes(form))) {
+      if (hasEcho(chunk)) {
         controller.error(new TokenEchoError())
         return
       }
       controller.enqueue(chunk)
-      tail = joined.subarray(Math.max(0, joined.length - overlap))
     },
   })
   return new Response(response.body.pipeThrough(scan), {
@@ -461,6 +684,83 @@ export function withoutEcho(response: Response, token: string): Response {
     headers: response.headers,
   })
 }
+
+/**
+ * Ties a transport timeout cancellation to full body completion, error, or cancellation on the
+ * original upstream reader, optionally scanning each chunk for an echoed request token.
+ */
+function cancelOnBodyEnd(response: Response, cancel: () => void, echoToken?: string): Response {
+  if (!response.body) {
+    cancel()
+    return response
+  }
+  const hasEcho = echoToken ? tokenEchoScanner(echoToken) : undefined
+  const reader = response.body.getReader()
+  let streamController: ReadableStreamDefaultController<Uint8Array> | undefined
+  let finished = false
+
+  const finish = () => {
+    if (finished) {
+      return
+    }
+    finished = true
+    cancel()
+  }
+
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      streamController = controller
+      void reader.closed.then(
+        () => {
+          finish()
+        },
+        (error: unknown) => {
+          finish()
+          streamController?.error(error)
+        },
+      )
+    },
+    async pull(controller) {
+      try {
+        const { done, value } = await reader.read()
+        if (done) {
+          finish()
+          controller.close()
+          return
+        }
+        if (hasEcho?.(value)) {
+          finish()
+          const error = new TokenEchoError()
+          controller.error(error)
+          void reader.cancel(error).catch(() => undefined)
+          return
+        }
+        controller.enqueue(value)
+      } catch (error) {
+        finish()
+        controller.error(error)
+      }
+    },
+    async cancel(reason) {
+      try {
+        await reader.cancel(reason)
+      } finally {
+        finish()
+      }
+    },
+  })
+  return new Response(stream, {
+    status: response.status,
+    statusText: response.statusText,
+    headers: response.headers,
+  })
+}
+
+/** A request's time when it sends or reads this many bytes: five seconds, and one for each 512 KiB. */
+export const transferTimeoutMs = (bytes: number) => 5000 + Math.ceil((bytes / (512 * 1024)) * 1000)
+
+/** For a file InvenTree holds, which is never larger than it takes. */
+const FILE_TIMEOUT_MS = transferTimeoutMs(INVENTREE_UPLOAD_LIMIT_BYTES)
 
 /**
  * Transport defense in depth, NOT approval or request-journal authority. Only T03 apply may receive this closure.
@@ -475,6 +775,7 @@ export function inventoryTransport(
   const currentCredential = options.credential ?? (() => profile.credential)
   const destination = origin(profile.origin)
   const protectedHosts = profile.protectedOrigins.map((value) => host(origin(value)))
+  const protectedExactOrigins = profile.protectedOrigins.map((value) => origin(value).origin)
 
   const assertBinding = (binding: TargetBinding) => {
     if (binding.targetId !== profile.targetId || binding.contextId !== profile.contextId) {
@@ -487,50 +788,111 @@ export function inventoryTransport(
     method: 'GET' | 'POST' | 'PATCH',
     body?: string | Uint8Array<ArrayBuffer>,
     headers: Record<string, string> = {},
-    timeoutMs = 5000,
+    timeoutMs = transferTimeoutMs(body?.length ?? 0),
     signal?: AbortSignal,
   ): Promise<Response> {
     const token = currentCredential()
-    const response = await send(new URL(path, destination), {
-      method,
-      body,
-      redirect: 'manual',
-      signal: signal
-        ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)])
-        : AbortSignal.timeout(timeoutMs),
-      headers: {
-        authorization: `Token ${token}`,
-        'content-type': 'application/json',
-        ...headers,
-      },
-    })
+    const timeout = timeoutSignal(timeoutMs, signal ? { signal } : undefined)
+    let response: Response
+    try {
+      response = await send(new URL(path, destination), {
+        method,
+        body,
+        redirect: 'manual',
+        signal: timeout.signal,
+        headers: {
+          authorization: `Token ${token}`,
+          'content-type': 'application/json',
+          ...headers,
+        },
+      })
+    } catch (error) {
+      timeout.cancel()
+      throw error
+    }
     if (response.status >= 300 && response.status < 400) {
-      await response.body?.cancel()
+      try {
+        await response.body?.cancel().catch(() => undefined)
+      } finally {
+        timeout.cancel()
+      }
       throw new InventoryTransportError()
     }
-    return options.refuseEcho ? withoutEcho(response, token) : response
+    try {
+      return cancelOnBodyEnd(response, timeout.cancel, options.refuseEcho ? token : undefined)
+    } catch (error) {
+      timeout.cancel()
+      throw error
+    }
   }
 
-  function requireOwnedMutationTarget() {
-    // A new deployment's origin is always 127.0.0.1; a retained one may be [::1]. Apply only ever
-    // sends to its deployment row's exact origin, whose listener the 0065 trigger binds to one target.
-    const literalLoopback =
-      destination.protocol === 'http:' && ['127.0.0.1', '[::1]'].includes(destination.hostname)
-    const protectedDestination = protectedHosts.includes(host(destination))
-    if (
-      profile.kind !== 'owned-disposable' ||
-      !profile.protectedOrigins.length ||
-      !literalLoopback ||
-      protectedDestination
-    ) {
+  function ownedTargetWritable() {
+    // The one spelling an owned deployment's origin may have; the database binds it to one target.
+    const literalLoopback = destination.protocol === 'http:' && destination.hostname === '127.0.0.1'
+    return literalLoopback && !protectedHosts.includes(host(destination))
+  }
+
+  function designatedTargetWritable() {
+    // Exact origins, not loopback grouping: the app and the fake share the local stack's loopback.
+    const designatedHere =
+      isDesignatedOrigin(profile.designatedOrigin) &&
+      destination.origin === profile.designatedOrigin
+    return designatedHere && !protectedExactOrigins.includes(destination.origin)
+  }
+
+  function targetWritable() {
+    if (profile.kind === 'owned-disposable') {
+      return ownedTargetWritable()
+    }
+    if (profile.kind === 'designated-inventree') {
+      return designatedTargetWritable()
+    }
+    return false
+  }
+
+  function requireWritableTarget() {
+    if (!profile.protectedOrigins.length || !targetWritable()) {
       throw new Error('mutation_target_refused')
+    }
+  }
+
+  /** The stock and media plans predate capability gating and write only to the owned fake. */
+  function requireOwnedTarget() {
+    requireWritableTarget()
+    if (profile.kind !== 'owned-disposable') {
+      throw new Error('mutation_target_refused')
+    }
+  }
+
+  /** A stock create names only fields the capability admits; its tags are never among them. */
+  function requireAdmittedStock(bytes: string) {
+    const body = JSON.parse(bytes) as Record<string, unknown>
+    const fields = Object.keys(body)
+    const ordered = effectsAllowed(profile, profile.effectsCapability, 'purchase_order')
+    const detailed = effectsAllowed(profile, profile.effectsCapability, 'stock_details')
+    const admitted: readonly string[] = [
+      ...STOCK_FIELDS,
+      ...(detailed ? STOCK_DETAIL_FIELDS : []),
+      ...(ordered ? ORDER_STOCK_FIELDS : []),
+    ]
+    if (!fields.every((field) => admitted.includes(field))) {
+      throw new Error('stock_create_fields_refused')
+    }
+    requireLinkedStock(body, READ_CHECKS)
+  }
+
+  function requireOrders(binding: TargetBinding) {
+    assertBinding(binding)
+    requireWritableTarget()
+    if (!effectsAllowed(profile, profile.effectsCapability, 'purchase_order')) {
+      throw new Error('effects_capability_refused')
     }
   }
 
   function requireOwnedMedia(binding: TargetBinding) {
     assertBinding(binding)
-    requireOwnedMutationTarget()
-    if (profile.attachmentCapability !== 'owned-fake-media/1') {
+    requireOwnedTarget()
+    if (!effectsAllowed(profile, profile.attachmentCapability, 'stock_attachment')) {
       throw new Error('attachment_capability_refused')
     }
   }
@@ -551,10 +913,23 @@ export function inventoryTransport(
         signal,
       )
     },
-    /** The API root names the server's version; it is read beside, never instead of, the probe. */
+    /**
+     * The API root names the server's version. The probe reads beside it, never instead of it, and
+     * designation and the writer check read it first.
+     */
     async serverVersion(binding: TargetBinding, signal?: AbortSignal) {
       assertBinding(binding)
       return request('/api/', 'GET', undefined, {}, CONNECTION_PROBE_TIMEOUT_MS, signal)
+    },
+    /** The user this profile's token authenticates as, for designation and the writer check. */
+    async currentUser(binding: TargetBinding) {
+      assertBinding(binding)
+      return request('/api/user/me/', 'GET')
+    },
+    /** The role map of this profile's token's user, read once when designating a server. */
+    async currentUserRoles(binding: TargetBinding) {
+      assertBinding(binding)
+      return request('/api/user/me/roles/', 'GET')
     },
     async read(binding: TargetBinding, operation: ReadOperation) {
       assertBinding(binding)
@@ -593,9 +968,31 @@ export function inventoryTransport(
       assertBinding(binding)
       return request(matchListPath(operation, timeoutMs), 'GET', undefined, {}, timeoutMs)
     },
+    async listNewestStock(binding: TargetBinding, input: NewestStockRead) {
+      assertBinding(binding)
+      const path = newestStockPath(input)
+      return request(path, 'GET', undefined, {}, LIST_MAX_TIMEOUT_MS)
+    },
+    async listNewestAttachments(binding: TargetBinding, model: RecordFileModel, pk: string) {
+      assertBinding(binding)
+      const path = newestAttachmentsPath(model, pk)
+      return request(path, 'GET', undefined, {}, LIST_MAX_TIMEOUT_MS)
+    },
+    /** An order, its lines, or a setting it depends on; under the same timeout rule as `list`. */
+    async readOrders(
+      binding: TargetBinding,
+      operation: OrderRead,
+      timeoutMs = LIST_MAX_TIMEOUT_MS,
+    ) {
+      assertBinding(binding)
+      if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > LIST_MAX_TIMEOUT_MS) {
+        throw new Error('order_read_refused')
+      }
+      return request(orderReadPath(operation, READ_CHECKS), 'GET', undefined, {}, timeoutMs)
+    },
     async sendStock(binding: TargetBinding, retainedRequestBytes: string) {
       assertBinding(binding)
-      requireOwnedMutationTarget()
+      requireOwnedTarget()
       return request('/api/stock/', 'POST', retainedRequestBytes)
     },
 
@@ -617,7 +1014,7 @@ export function inventoryTransport(
         }
       }
       const path = qualifiedAttachmentPath(input.path, destination)
-      return request(path, 'GET')
+      return request(path, 'GET', undefined, {}, FILE_TIMEOUT_MS)
     },
     /** The file a Part's retained `image` field names, only under same-origin `/media/part_images/`. */
     async readPartImageFile(binding: TargetBinding, input: { partPk: string; path: string }) {
@@ -625,13 +1022,14 @@ export function inventoryTransport(
       if (!isPk(input.partPk)) {
         throw new Error('part_image_read_refused')
       }
-      return request(qualifiedMediaPath(input.path, destination, '/media/part_images/'), 'GET')
+      const path = qualifiedMediaPath(input.path, destination, '/media/part_images/')
+      return request(path, 'GET', undefined, {}, FILE_TIMEOUT_MS)
     },
     async sendPartAttachment(binding: TargetBinding, body: Buffer, contentType: string) {
       assertBinding(binding)
-      requireOwnedMutationTarget()
+      requireWritableTarget()
       if (
-        !effectsAllowed(profile.effectsCapability, 'part_attachment') ||
+        !effectsAllowed(profile, profile.effectsCapability, 'part_attachment') ||
         body.length > MEDIA_SOURCE_MAX_BYTES + 8192 ||
         !/^multipart\/form-data; boundary=bench-[a-f0-9-]+$/.test(contentType)
       ) {
@@ -641,11 +1039,135 @@ export function inventoryTransport(
         'content-type': contentType,
       })
     },
+    /**
+     * The scan of one run's own `bi1:` key: classed as a read because it changes no inventory
+     * record. Any other value or body field is refused before transport.
+     */
+    async scanOwnKey(binding: KeyedBinding, body: unknown) {
+      assertBinding(binding)
+      const barcode = ownKeyScanBody(body, binding.originalSourceKey)
+      requireWritableTarget()
+      if (!effectsAllowed(profile, profile.effectsCapability, 'link_stock_barcode')) {
+        throw new Error('effects_capability_refused')
+      }
+      return request('/api/barcode/', 'POST', JSON.stringify({ barcode }))
+    },
+    /** Links the run's own key to one stock item, named as a number as InvenTree requires. */
+    async sendStockLink(binding: KeyedBinding, barcode: string, stockPk: string) {
+      assertBinding(binding)
+      requireWritableTarget()
+      if (!effectsAllowed(profile, profile.effectsCapability, 'link_stock_barcode')) {
+        throw new Error('effects_capability_refused')
+      }
+      if (
+        !ownKey(barcode, binding.originalSourceKey) ||
+        !isPk(stockPk) ||
+        !Number.isSafeInteger(Number(stockPk))
+      ) {
+        throw new Error('barcode_link_refused')
+      }
+      return request(
+        '/api/barcode/link/',
+        'POST',
+        JSON.stringify({ barcode, stockitem: Number(stockPk) }),
+      )
+    },
+    /** One stock item with its tags, read before and after its tags update. */
+    async readTaggedStock(binding: TargetBinding, stockPk: string) {
+      assertBinding(binding)
+      requireWritableTarget()
+      if (!effectsAllowed(profile, profile.effectsCapability, 'stock_tags') || !isPk(stockPk)) {
+        throw new Error('effects_read_refused')
+      }
+      return request(inventoryPath('stock', stockPk, true), 'GET')
+    },
+    /** Replaces one stock item's tags; no other field may be named. */
+    async sendStockTags(binding: TargetBinding, stockPk: string, tags: readonly string[]) {
+      assertBinding(binding)
+      requireWritableTarget()
+      if (!effectsAllowed(profile, profile.effectsCapability, 'stock_tags')) {
+        throw new Error('effects_capability_refused')
+      }
+      if (!isPk(stockPk) || !tags.length || !approvedTagNamesValid(tags)) {
+        throw new Error('stock_tags_send_refused')
+      }
+      return request(inventoryPath('stock', stockPk, true), 'PATCH', JSON.stringify({ tags }))
+    },
+    /** A stock attachment: one multipart create naming `stockitem` on the shared endpoint. */
+    async sendStockAttachment(binding: TargetBinding, body: Buffer, contentType: string) {
+      assertBinding(binding)
+      requireWritableTarget()
+      if (!effectsAllowed(profile, profile.effectsCapability, 'stock_attachment')) {
+        throw new Error('effects_capability_refused')
+      }
+      if (body.length > MEDIA_SOURCE_MAX_BYTES + 8192 || !MULTIPART.test(contentType)) {
+        throw new Error('stock_attachment_send_refused')
+      }
+      return request('/api/attachment/', 'POST', new Uint8Array(body), {
+        'content-type': contentType,
+      })
+    },
+    /** A manufacturer part's datasheet: one multipart create naming `manufacturerpart`. */
+    async sendManufacturerDatasheet(binding: TargetBinding, body: Buffer, contentType: string) {
+      assertBinding(binding)
+      requireWritableTarget()
+      if (!effectsAllowed(profile, profile.effectsCapability, 'manufacturer_datasheet')) {
+        throw new Error('effects_capability_refused')
+      }
+      if (body.length > MEDIA_SOURCE_MAX_BYTES + 8192 || !MULTIPART.test(contentType)) {
+        throw new Error('manufacturer_datasheet_send_refused')
+      }
+      return request('/api/attachment/', 'POST', new Uint8Array(body), {
+        'content-type': contentType,
+      })
+    },
+    /** A provenance file or an order's archive: one multipart create naming its record's model. */
+    async sendRecordFile(binding: TargetBinding, body: Buffer, contentType: string) {
+      assertBinding(binding)
+      requireWritableTarget()
+      if (!effectsAllowed(profile, profile.effectsCapability, 'record_file')) {
+        throw new Error('effects_capability_refused')
+      }
+      if (body.length > INVENTREE_UPLOAD_LIMIT_BYTES + 8192 || !MULTIPART.test(contentType)) {
+        throw new Error('record_file_send_refused')
+      }
+      return request('/api/attachment/', 'POST', new Uint8Array(body), {
+        'content-type': contentType,
+      })
+    },
+    /** Issues or completes one order. Nothing may be named, so lines outstanding are never accepted. */
+    async sendOrderAction(
+      binding: TargetBinding,
+      action: 'issue' | 'complete',
+      orderPk: string,
+      retainedRequestBytes: string,
+    ) {
+      requireOrders(binding)
+      if (
+        !['issue', 'complete'].includes(action) ||
+        !isPk(orderPk) ||
+        retainedRequestBytes !== '{}'
+      ) {
+        throw new Error('order_send_refused')
+      }
+      return request(`/api/order/po/${orderPk}/${action}/`, 'POST', retainedRequestBytes)
+    },
+    /** Receives one line of an order under the run's own key. */
+    async sendReceive(binding: KeyedBinding, orderPk: string, retainedRequestBytes: string) {
+      requireOrders(binding)
+      if (!isPk(orderPk)) {
+        throw new Error('order_send_refused')
+      }
+      requireReceive(retainedRequestBytes, READ_CHECKS, (value) =>
+        ownKey(value, binding.originalSourceKey),
+      )
+      return request(`/api/order/po/${orderPk}/receive/`, 'POST', retainedRequestBytes)
+    },
     async sendCompanyWithImage(binding: TargetBinding, body: Buffer, contentType: string) {
       assertBinding(binding)
-      requireOwnedMutationTarget()
+      requireWritableTarget()
       if (
-        !effectsAllowed(profile.effectsCapability, 'create_company') ||
+        !effectsAllowed(profile, profile.effectsCapability, 'create_company') ||
         body.length > MEDIA_SOURCE_MAX_BYTES + 8192 ||
         !/^multipart\/form-data; boundary=bench-[a-f0-9-]+$/.test(contentType)
       ) {
@@ -658,8 +1180,8 @@ export function inventoryTransport(
     /** Sets an existing or just-created Part's image: one multipart PATCH of its `image` field. */
     async sendPartImage(binding: TargetBinding, partPk: string, body: Buffer, contentType: string) {
       assertBinding(binding)
-      requireOwnedMutationTarget()
-      if (!effectsAllowed(profile.effectsCapability, 'part_image')) {
+      requireWritableTarget()
+      if (!effectsAllowed(profile, profile.effectsCapability, 'part_image')) {
         throw new Error('effects_capability_refused')
       }
       if (
@@ -676,8 +1198,8 @@ export function inventoryTransport(
     /** A datasheet fill's one multipart Part attachment create. */
     async sendDatasheet(binding: TargetBinding, body: Buffer, contentType: string) {
       assertBinding(binding)
-      requireOwnedMutationTarget()
-      if (!effectsAllowed(profile.effectsCapability, 'datasheet_fill')) {
+      requireWritableTarget()
+      if (!effectsAllowed(profile, profile.effectsCapability, 'datasheet_fill')) {
         throw new Error('effects_capability_refused')
       }
       if (body.length > MEDIA_SOURCE_MAX_BYTES + 8192 || !MULTIPART.test(contentType)) {
@@ -694,8 +1216,8 @@ export function inventoryTransport(
       retainedRequestBytes: string,
     ) {
       assertBinding(binding)
-      requireOwnedMutationTarget()
-      if (!effectsAllowed(profile.effectsCapability, 'parameter_fill')) {
+      requireWritableTarget()
+      if (!effectsAllowed(profile, profile.effectsCapability, 'parameter_fill')) {
         throw new Error('effects_capability_refused')
       }
       if (target.mode === 'create') {
@@ -706,20 +1228,41 @@ export function inventoryTransport(
       }
       return request(inventoryPath('parameter', target.pk), 'PATCH', retainedRequestBytes)
     },
+    /** A changed parameter: a PATCH of one row's value and nothing else. */
+    async sendParameterChange(binding: TargetBinding, pk: string, retainedRequestBytes: string) {
+      assertBinding(binding)
+      requireWritableTarget()
+      if (!effectsAllowed(profile, profile.effectsCapability, 'existing_part_change')) {
+        throw new Error('effects_capability_refused')
+      }
+      if (!isPk(pk)) {
+        throw new Error('parameter_change_send_refused')
+      }
+      return request(inventoryPath('parameter', pk), 'PATCH', retainedRequestBytes)
+    },
     async sendSupported(
       binding: TargetBinding,
       kind: SupportedMutationKind,
       retainedRequestBytes: string,
     ) {
       assertBinding(binding)
-      requireOwnedMutationTarget()
+      requireWritableTarget()
       if (
-        !effectsAllowed(profile.effectsCapability, kind) ||
+        !effectsAllowed(profile, profile.effectsCapability, gateOf(kind)) ||
         kind === 'part_attachment' ||
         STAGE_KINDS.includes(kind) ||
         !Object.hasOwn(SUPPORTED_PATHS, kind)
       ) {
         throw new Error('effects_capability_refused')
+      }
+      if (kind === 'create_stock') {
+        requireAdmittedStock(retainedRequestBytes)
+      }
+      if (kind === 'stock_note') {
+        requireStockNote(retainedRequestBytes)
+      }
+      if (isOrderCreate(kind)) {
+        requireOrderCreate(kind, retainedRequestBytes, READ_CHECKS)
       }
       return request(
         inventoryPath(
@@ -733,9 +1276,9 @@ export function inventoryTransport(
     },
     async readSupported(binding: TargetBinding, kind: SupportedMutationKind, pk: string) {
       assertBinding(binding)
-      requireOwnedMutationTarget()
+      requireWritableTarget()
       if (
-        !effectsAllowed(profile.effectsCapability, kind) ||
+        !effectsAllowed(profile, profile.effectsCapability, gateOf(kind)) ||
         kind === 'part_attachment' ||
         kind === 'datasheet_fill' ||
         !Object.hasOwn(SUPPORTED_PATHS, kind) ||
@@ -747,7 +1290,8 @@ export function inventoryTransport(
         inventoryPath(
           SUPPORTED_PATHS[kind as keyof typeof SUPPORTED_PATHS],
           pk,
-          kind === 'create_part',
+          // InvenTree leaves tags out of a plain read of either.
+          kind === 'create_part' || kind === 'create_order',
         ),
         'GET',
       )
@@ -820,6 +1364,35 @@ function checkedAttachmentWire(metadata: AttachmentWire, bytes: Buffer) {
   }
 }
 
+/** A binding that names the run's source, whose `bi1:` keys are the only barcodes it may send. */
+type KeyedBinding = TargetBinding & { originalSourceKey: string }
+
+const ID = new RegExp(Id.pattern!)
+
+/** `bi1:<originalSourceKey>:<contributionKey>` (`contributionBarcode`), for this run's source. */
+function ownKey(value: unknown, originalSourceKey: string): value is string {
+  if (typeof value !== 'string' || !ID.test(originalSourceKey)) {
+    return false
+  }
+  const parts = value.split(':')
+  return (
+    parts.length === 3 && parts[0] === 'bi1' && parts[1] === originalSourceKey && ID.test(parts[2])
+  )
+}
+
+function ownKeyScanBody(body: unknown, originalSourceKey: string) {
+  if (
+    !body ||
+    typeof body !== 'object' ||
+    Array.isArray(body) ||
+    Object.keys(body).join(',') !== 'barcode' ||
+    !ownKey((body as { barcode: unknown }).barcode, originalSourceKey)
+  ) {
+    throw new Error('barcode_scan_refused')
+  }
+  return (body as { barcode: string }).barcode
+}
+
 function inventoryPath(family: string, pk?: string, tags = false) {
   const path = pk ? `/api/${family}/${pk}/` : `/api/${family}/`
   return tags ? `${path}?tags=true` : path
@@ -834,49 +1407,108 @@ export type SupportedMutationKind =
   | 'part_attachment'
   | 'create_location'
   | 'create_company'
+  | CatalogueMutationKind
+  | ExistingPartMutationKind
+  | OrderCreateKind
   | 'part_image'
   | 'datasheet_fill'
   | 'parameter_fill'
-const RECORD_KINDS: readonly SupportedMutationKind[] = ['create_location', 'create_company']
+  | 'link_stock_barcode'
+  | 'stock_tags'
+  | 'stock_note'
+  | 'stock_attachment'
+  | 'manufacturer_datasheet'
+/** The creates of a batch's catalogue drafts, all admitted together as `catalogue_create`. */
+type CatalogueMutationKind =
+  'create_category' | 'create_template' | 'create_category_link' | 'create_manufacturer'
+const CATALOGUE_KINDS: readonly string[] = [
+  'create_category',
+  'create_template',
+  'create_category_link',
+  'create_manufacturer',
+] satisfies CatalogueMutationKind[]
+
+/** The changes to what an existing Part has, all admitted together as `existing_part_change`. */
+type ExistingPartMutationKind = 'parameter_change' | 'add_manufacturer_part' | 'add_supplier_part'
+const EXISTING_PART_KINDS: readonly string[] = [
+  'parameter_change',
+  'add_manufacturer_part',
+  'add_supplier_part',
+] satisfies ExistingPartMutationKind[]
+
+/** The gate a supported create or its read is admitted under. */
+function gateOf(kind: SupportedMutationKind): CapabilityKind {
+  if (CATALOGUE_KINDS.includes(kind)) {
+    return 'catalogue_create'
+  }
+  if (isOrderCreate(kind)) {
+    return 'purchase_order'
+  }
+  return EXISTING_PART_KINDS.includes(kind)
+    ? 'existing_part_change'
+    : (kind as Exclude<
+        SupportedMutationKind,
+        CatalogueMutationKind | ExistingPartMutationKind | OrderCreateKind
+      >)
+}
+
+/** A note goes on one stock item, with the one title, and names nothing else. */
+function requireStockNote(bytes: string) {
+  const note = JSON.parse(bytes) as Record<string, unknown>
+  const { model_type: model, model_id: item, title, content } = note
+  if (
+    Object.keys(note).length !== 4 ||
+    model !== 'stockitem' ||
+    !Number.isSafeInteger(item) ||
+    !isPk(String(item)) ||
+    title !== STOCK_NOTE_TITLE ||
+    typeof content !== 'string' ||
+    !content
+  ) {
+    throw new Error('stock_note_refused')
+  }
+}
+
+const STOCK_FIELDS = ['part', 'quantity', 'location', 'barcode'] as const
 const STAGE_KINDS: readonly SupportedMutationKind[] = [
   'part_image',
   'datasheet_fill',
   'parameter_fill',
+  'parameter_change',
 ]
 const MULTIPART = /^multipart\/form-data; boundary=bench-[a-f0-9-]+$/
 
-/**
- * Part image and gaps fills need `/3`; record creation `/2` or `/3`; every other effect runs
- * under any effects version.
- */
+/** A send needs a capability its manifest admits it under, held by this profile's kind. */
 function effectsAllowed(
-  capability: TargetProfile['effectsCapability'],
-  kind: SupportedMutationKind,
+  profile: Pick<TargetProfile, 'kind'>,
+  capability: string | undefined,
+  kind: CapabilityKind,
 ) {
-  if (STAGE_KINDS.includes(kind)) {
-    return capability === 'owned-fake-effects/3'
-  }
-  if (RECORD_KINDS.includes(kind)) {
-    return capability === 'owned-fake-effects/2' || capability === 'owned-fake-effects/3'
-  }
-  return (
-    capability === 'owned-fake-effects/1' ||
-    capability === 'owned-fake-effects/2' ||
-    capability === 'owned-fake-effects/3'
-  )
+  return capabilityHeldBy(capability, profile.kind) && capabilityAdmits(capability, kind)
 }
 
 const SUPPORTED_PATHS = {
   part_image: 'part',
   parameter_fill: 'parameter',
+  parameter_change: 'parameter',
+  add_manufacturer_part: 'company/part/manufacturer',
+  add_supplier_part: 'company/part',
   create_location: 'stock/location',
   create_company: 'company',
+  create_category: 'part/category',
+  create_template: 'parameter/template',
+  create_category_link: 'part/category/parameters',
+  create_manufacturer: 'company',
   create_part: 'part',
   parameter: 'parameter',
   manufacturer: 'company/part/manufacturer',
   supplier: 'company/part',
   part_attachment: 'attachment',
   create_stock: 'stock',
+  stock_note: 'note',
+  create_order: 'order/po',
+  create_order_line: 'order/po-line',
+  order_note: 'note',
 } as const satisfies Partial<Record<SupportedMutationKind, string>>
 
 /** Only metadata-bound same-origin local media is supported; signed/custom storage URLs fail closed. */

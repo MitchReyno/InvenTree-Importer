@@ -3,20 +3,104 @@
 
 const { readdir } = require('node:fs/promises')
 const { spawn } = require('node:child_process')
-const { resolve } = require('node:path')
+const { join, relative, resolve, sep } = require('node:path')
 const { developmentAdmin } = require('#/dev/pg-identity.ts')
 const { developmentEnvironment } = require('../../tooling/dev/environment.cjs')
 
-async function testFiles(directory) {
-  const entries = await readdir(resolve(__dirname, '..', directory), { withFileTypes: true })
-  return entries
-    .filter((entry) => entry.isFile() && entry.name.endsWith('.test.ts'))
-    .map((entry) => `${directory}/${entry.name}`)
-    .sort()
+const PACKAGE = resolve(__dirname, '..')
+const LAUNCHER = resolve(__dirname, 'run-test-files.cjs')
+
+// These database journeys still belong to all-pg even though they also launch processes.
+const formerPg = new Set([
+  'tests/agents/agent-effort.functional.test.ts',
+  'src/agents/tools/image-tools.service.functional.test.ts',
+  'src/agents/model-catalog/model-catalog.functional.test.ts',
+  'tests/capture/capture-process.functional.test.ts',
+  'tests/execution/designation.functional.test.ts',
+  'src/execution/executor.functional.test.ts',
+  'src/inbox/inbox.functional.test.ts',
+  'src/inventory/inventory-credential-process.functional.test.ts',
+  'src/live/live-bounds-process.functional.test.ts',
+  'tests/media/batch-settings-journey.functional.test.ts',
+  'src/media/media-admission.functional.test.ts',
+  'src/media/media-renditions.functional.test.ts',
+  'tests/media/media-startup-authority.functional.test.ts',
+  'src/media/media.functional.test.ts',
+  'src/operations/operations.functional.test.ts',
+  'tests/processing/lot-groups-more.functional.test.ts',
+  'tests/processing/lot-groups.functional.test.ts',
+  'src/processing/processing-suggestions.functional.test.ts',
+  'tests/processing/stage-preparation.functional.test.ts',
+  'tests/records/record-effects.functional.test.ts',
+  'src/review/manual.functional.test.ts',
+  'src/agents/raw-output/storage.service.functional.test.ts',
+  'tests/media/host-decoder.functional.test.ts',
+  'src/media/media-backfill.functional.test.ts',
+  'src/media/media-busy-decoder.functional.test.ts',
+  'src/media/media-image-selection.functional.test.ts',
+])
+async function tierFiles(tier) {
+  const files = []
+  for (const root of ['src', 'tests']) {
+    const entries = await readdir(join(PACKAGE, root), { recursive: true, withFileTypes: true })
+    for (const entry of entries) {
+      if (!entry.isFile()) continue
+      const file = relative(PACKAGE, join(entry.parentPath, entry.name)).split(sep).join('/')
+      if (tier === 'pg') {
+        if (formerPg.has(file) || file.endsWith('.integration.test.ts')) {
+          files.push(file)
+        }
+      } else if (
+        !formerPg.has(file) &&
+        file.endsWith(tier === 'serial' ? '.functional.serial.test.ts' : '.functional.test.ts')
+      ) {
+        files.push(file)
+      }
+    }
+  }
+  return files.sort()
+}
+const SUITES = {
+  retention: 'src/media/media.functional.test.ts',
+  renditions: 'src/media/media-renditions.functional.test.ts',
+  backfill: 'src/media/media-backfill.functional.test.ts',
+  inputs: 'src/media/media-input-scopes.integration.test.ts',
+  executor: 'src/media/media-executor.integration.test.ts',
+  browser: 'tests/fixtures/media-browser.ts',
+  startup: 'tests/media/media-startup-authority.functional.test.ts',
+  'all-pg': null,
+  'all-functional': null,
+}
+
+/** The files a suite runs. Serial functional tests run after the parallel ones. */
+async function suiteFiles(suite) {
+  if (!Object.hasOwn(SUITES, suite)) {
+    throw new Error('unknown_media_pg_suite')
+  }
+  if (suite === 'all-pg') {
+    return tierFiles('pg')
+  }
+  if (suite === 'all-functional') {
+    return [...(await tierFiles('process')), ...(await tierFiles('serial'))]
+  }
+  return [SUITES[suite]]
 }
 
 /** Reuses retained helper credentials silently. Never starts, stops or migrates a service. */
 async function main() {
+  if (process.argv[2] === '--help') {
+    console.log(
+      'run-media-pg.cjs PATTERN SUITE. The pattern matches the whole name chain, including suite names.',
+    )
+    return
+  }
+  // `--list <suite>` prints the suite's files and runs nothing.
+  if (process.argv[2] === '--list') {
+    const listed = await suiteFiles(process.argv[3] ?? 'retention')
+    process.stdout.write(`${listed.join('\n')}\n`)
+    return
+  }
+  // TODO(#783): a test runner must not load root `.env`; only the state directory is needed.
   const settings = await developmentEnvironment(resolve(__dirname, '../..'))
   const url = await developmentAdmin({ INTAKE_DEV_STATE: settings.INTAKE_DEV_STATE })
   const environment = {
@@ -30,42 +114,20 @@ async function main() {
     }
   }
   const suite = process.argv[3] ?? 'retention'
-  const suites = {
-    retention: 'tests/pg/media.test.ts',
-    renditions: 'tests/pg/media-renditions.test.ts',
-    backfill: 'tests/pg/media-backfill.test.ts',
-    inputs: 'tests/pg/media-input-scopes.test.ts',
-    research: 'tests/pg/research.test.ts',
-    'research-processing': 'tests/process/research-processing.test.ts',
-    executor: 'tests/pg/media-executor.test.ts',
-    browser: 'tests/fixtures/media-browser.ts',
-    startup: 'tests/pg/media-startup-authority.test.ts',
-    'all-pg': 'tests/pg',
-    'all-process': 'tests/process',
-    'processing-browser': 'tests/fixtures/processing-browser.ts',
-  }
-  if (!Object.hasOwn(suites, suite)) {
-    throw new Error('unknown_media_pg_suite')
-  }
   const selectedPattern = process.argv[2]
-  const testOptions = selectedPattern ? ['--test-name-pattern', selectedPattern] : []
-  const browserSuite = suite === 'browser' || suite === 'processing-browser'
-  let files = [suites[suite]]
-  if (suite === 'all-pg' || suite === 'all-process') {
-    files = await testFiles(suites[suite])
-    if (suite === 'all-process') {
-      // Serial-only process tests live one level down and run after the rest.
-      files.push(...(await testFiles(`${suites[suite]}/serial`)))
-    }
-    if (files.length === 0) {
-      throw new Error('owned_pg_test_suite_empty')
-    }
+  const filter = selectedPattern ? [`--name-pattern=${selectedPattern}`] : []
+  const browserSuite = suite === 'browser'
+  const files = await suiteFiles(suite)
+  if (files.length === 0) {
+    throw new Error('owned_pg_test_suite_empty')
   }
+  // Test files go through the launcher: one at a time, and with no database sweep on the shared
+  // development server.
   const childArguments = browserSuite
     ? [require.resolve('tsx/cli'), ...files]
-    : [require.resolve('tsx/cli'), '--test', '--test-concurrency=1', ...testOptions, ...files]
+    : [LAUNCHER, '--no-sweep', '--concurrency=1', ...filter, '--', ...files]
   const child = spawn(process.execPath, childArguments, {
-    cwd: resolve(__dirname, '..'),
+    cwd: PACKAGE,
     env: environment,
     stdio: 'inherit',
   })

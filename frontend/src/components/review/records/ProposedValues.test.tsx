@@ -1,8 +1,10 @@
+import { AGENT_LOT, EMPTY_CAPTURE } from '@invimport/contracts/testing'
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import type { BatchRecordDto, CaptureSnapshotDto } from '@invimport/contracts'
 import { render } from '#/test/render'
+import { taggedCapture, taggedRecord } from '#/test/suggested-tags'
 import { ReloadContext } from '#/context'
 import { RecordDetail } from './RecordDetail'
 
@@ -20,15 +22,17 @@ const ref = (n: number, model: string, pk: string) => ({
 })
 
 const batch = {
+  ...EMPTY_CAPTURE,
   id: id(1),
   title: 'Bench drawer',
   revision: '9',
   archived: false,
   target_context_id: context,
-  defaults: { quantity: { mode: 'unset' }, location: { mode: 'unset' } },
+  defaults: { location: { mode: 'unset' } },
   parts: [],
   lots: [
     {
+      ...AGENT_LOT,
       id: lotId,
       label: 'Crystal tray',
       revision: '1',
@@ -36,7 +40,6 @@ const batch = {
       part_subject_id: null,
       quantity: { mode: 'inherit' },
       location: { mode: 'inherit' },
-      origin: 'agent',
     },
   ],
   observations: [],
@@ -122,6 +125,195 @@ describe('ProposedValues', () => {
     expect(save).toHaveBeenCalledWith(proposedPart.confirm_all)
   })
 
+  it('gives the agent’s reason, and says a value came from the manufacturer’s page', async () => {
+    const user = userEvent.setup()
+    const reasoned = structuredClone(proposedPart)
+    const page = {
+      count: 1,
+      kinds: [{ kind: 'web_page', count: 1 }],
+      entries: [{ kind: 'web_page', url: 'https://example.com/hc49', title: 'HC-49 crystals' }],
+      conflict: false,
+      conflicting: 0,
+      others: [],
+    }
+    Object.assign(reasoned.proposed_values![1], {
+      confidence: 'high',
+      sources: page,
+      source_kind: 'manufacturer_page',
+      stated_reason: 'Printed under the logo.',
+    })
+    render(
+      <RecordDetail
+        batch={batch}
+        record={reasoned}
+        save={vi.fn(async () => true)}
+        disabled={false}
+        reportFor={reportFor}
+      />,
+    )
+    const frequency = screen.getByRole('listitem', { name: 'Frequency: 16 MHz' })
+    expect(frequency).toHaveTextContent('From Research · Manufacturer page')
+    await user.click(within(frequency).getByRole('button', { name: /^Frequency: High confidence/ }))
+    expect(screen.getByText('Printed under the logo.')).toBeInTheDocument()
+  })
+
+  it('shows a value’s level and its sources counted by kind, with each listed in its details', async () => {
+    const user = userEvent.setup()
+    const counted = structuredClone(proposedPart)
+    Object.assign(counted.proposed_values![1], {
+      confidence: 'high',
+      sources: {
+        count: 2,
+        kinds: [
+          { kind: 'photo', count: 1 },
+          { kind: 'web_page', count: 1 },
+        ],
+        entries: [
+          { kind: 'web_page', url: 'https://example.com/hc49.pdf', title: 'HC-49 datasheet' },
+          { kind: 'photo', evidence_id: id(801), version_id: id(802) },
+        ],
+        conflict: false,
+        conflicting: 0,
+        others: [],
+      },
+    })
+    render(
+      <RecordDetail
+        batch={batch}
+        record={counted}
+        save={vi.fn()}
+        disabled={false}
+        reportFor={reportFor}
+      />,
+    )
+    const frequency = within(screen.getByRole('region', { name: 'Proposed values' })).getByRole(
+      'listitem',
+      { name: 'Frequency: 16 MHz' },
+    )
+    expect(within(frequency).getByText(/^From Research/)).toBeTruthy()
+    await user.click(
+      within(frequency).getByRole('button', {
+        name: 'Frequency: High confidence, 2 sources. Show details.',
+      }),
+    )
+
+    const details = await screen.findByRole('dialog', { name: 'Frequency: confidence and sources' })
+    expect(details).not.toHaveTextContent('No sources.')
+    expect(
+      within(within(details).getByRole('list', { name: 'Sources' }))
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual(['Web pageHC-49 datasheet · agent-reported', 'PhotoOpen in Capture'])
+  })
+
+  it('shows the manufacturer proposed with an MPN, with its own level and the stages that disagree', async () => {
+    const user = userEvent.setup()
+    const withMaker = structuredClone(proposedPart)
+    Object.assign(withMaker.proposed_values![1], {
+      manufacturer: {
+        value: 'Motorola',
+        stated_reason: 'The page is under their name',
+        step: 'research',
+        confidence: 'medium',
+        sources: {
+          count: 1,
+          kinds: [{ kind: 'web_page', count: 1 }],
+          entries: [{ kind: 'web_page', url: 'https://example.com/mc.pdf', title: 'Datasheet' }],
+          conflict: true,
+          conflicting: 2,
+          others: [
+            {
+              value: 'Texas Instruments',
+              from: [{ step: 'examine', proposal_id: id(900), alternative: false, sources: [] }],
+            },
+          ],
+        },
+      },
+    })
+    render(
+      <RecordDetail
+        batch={batch}
+        record={withMaker}
+        save={vi.fn()}
+        disabled={false}
+        reportFor={reportFor}
+      />,
+    )
+    const maker = within(screen.getByRole('region', { name: 'Proposed values' })).getByLabelText(
+      'Manufacturer: Motorola',
+    )
+    await user.click(
+      within(maker).getByRole('button', {
+        name: 'Manufacturer: Medium confidence, sources conflict, 2 different values. Show details.',
+      }),
+    )
+
+    const details = await screen.findByRole('dialog', {
+      name: 'Manufacturer: confidence and sources',
+    })
+    expect(details).toHaveTextContent('Motorola · shown, from Research')
+    expect(details).toHaveTextContent('The page is under their name.')
+    expect(details).toHaveTextContent('Texas Instruments · from Examine')
+  })
+
+  it('says in each source popover why the MPN and its manufacturer are unconfirmed', async () => {
+    const user = userEvent.setup()
+    const evidence = {
+      count: 1,
+      kinds: [{ kind: 'photo', count: 1 }],
+      entries: [],
+      conflict: false,
+      conflicting: 0,
+      others: [],
+    }
+    const record = {
+      ...proposedPart,
+      proposed_values: [
+        {
+          field: 'mpn',
+          label: 'MPN',
+          value: 'LTST-C191KRKT',
+          step: 'examine',
+          proposal_id: id(900),
+          confidence: 'low',
+          sources: evidence,
+          used: 'provisional',
+          reasons: ['low'],
+          state: 'proposed',
+          confirm: null,
+          manufacturer: {
+            value: 'Lite-On',
+            step: 'examine',
+            confidence: 'high',
+            sources: evidence,
+            used: 'provisional',
+            waits_on: 'mpn',
+          },
+        },
+      ],
+    } as unknown as BatchRecordDto
+    render(
+      <RecordDetail
+        batch={batch}
+        record={record}
+        save={vi.fn()}
+        disabled={false}
+        reportFor={reportFor}
+      />,
+    )
+    const list = within(screen.getByRole('region', { name: 'Proposed values' }))
+    expect(list.getByText('Lite-On')).toHaveAttribute('data-used', 'provisional')
+    await user.click(list.getByRole('button', { name: /^MPN: Low/ }))
+    expect(await screen.findByRole('dialog', { name: /^MPN/ })).toHaveTextContent(
+      'Unconfirmed because its confidence is Low.',
+    )
+    await user.keyboard('{Escape}')
+    await user.click(list.getByRole('button', { name: /^Manufacturer: High/ }))
+    expect(await screen.findByRole('dialog', { name: /^Manufacturer/ })).toHaveTextContent(
+      'Unconfirmed because the MPN it is saved with is.',
+    )
+  })
+
   it('keeps the operator’s value and offers a differing proposal as a suggestion', async () => {
     const save = vi.fn(async () => true)
     const suggestion = {
@@ -134,7 +326,11 @@ describe('ProposedValues', () => {
       confirm: {
         kind: 'record',
         target: { kind: 'part', part_subject_id: id(11) },
-        operation: { op: 'set_name', value: 'Fast switching diode SOD-123' },
+        operation: {
+          op: 'set_name',
+          value: 'Fast switching diode SOD-123',
+          base: 'Switching diode',
+        },
       },
     }
     const record = {
@@ -209,6 +405,46 @@ describe('ProposedValues', () => {
     expect(save).toHaveBeenCalledWith(suggestion.confirm)
   })
 
+  it('offers each suggested tag by itself or all at once, and waits for a saved one to be read', async () => {
+    const user = userEvent.setup()
+    const save = vi.fn(async () => true)
+
+    const record = taggedRecord(['Bench'], ['SMD', 'Timing'])
+    const [first] = record.proposed_values!.filter(({ field }) => field === 'tag')
+
+    const detail = (held: string[]) => (
+      <RecordDetail
+        batch={taggedCapture(held)}
+        record={record}
+        save={save}
+        disabled={false}
+        reportFor={reportFor}
+      />
+    )
+
+    const { rerender } = render(detail(['Bench']))
+
+    const smd = screen.getByRole('listitem', { name: 'Tag: SMD' })
+    expect(smd).toHaveTextContent('InvenTree already has this tag.')
+    expect(smd).not.toHaveTextContent('Your value stays')
+    expect(screen.getByRole('listitem', { name: 'Tag: Timing' })).toHaveTextContent('New tag')
+    await user.click(within(smd).getByRole('button', { name: 'Add this tag' }))
+    expect(save).toHaveBeenLastCalledWith(first.confirm)
+
+    await user.click(screen.getByRole('button', { name: 'Add all 2 tags' }))
+    expect(save).toHaveBeenLastCalledWith({
+      ...first.confirm,
+      operation: { op: 'set_tags', tags: ['Bench', 'SMD', 'Timing'], base: ['Bench'] },
+    })
+
+    // The batch has the saved tag before its records are read again.
+    rerender(detail(['Bench', 'SMD']))
+    expect(screen.getByRole('button', { name: 'Add all 2 tags' })).toBeDisabled()
+    for (const button of screen.getAllByRole('button', { name: 'Add this tag' })) {
+      expect(button).toBeDisabled()
+    }
+  })
+
   it('keeps a proposal after a revision conflict and offers to load current values', async () => {
     const save = vi.fn(async () => false)
     const reload = vi.fn(async () => true)
@@ -245,7 +481,7 @@ describe('ProposedValues', () => {
       lot_ids: [lotId],
       decision: null,
       mapped: { model: 'part', pk: '144' },
-      match_target: { decision: 'add_stock', part_pk: '144', name: 'RES-0144' },
+      match_target: { decision: 'add_stock', part_pk: '144', name: 'RES-0144', lot_ids: [lotId] },
       fills: [
         {
           kind: 'part_image',
@@ -291,7 +527,7 @@ describe('ProposedValues', () => {
       part_ids: [id(12)],
       lot_ids: [lotId],
       decision: null,
-      match_target: { decision: 'add_stock', part_pk: '144', name: 'RES-0144' },
+      match_target: { decision: 'add_stock', part_pk: '144', name: 'RES-0144', lot_ids: [lotId] },
       fills: [
         {
           kind: 'part_image',
@@ -343,7 +579,12 @@ describe('ProposedValues', () => {
       part_ids: [id(12)],
       lot_ids: [lotId, second],
       decision: null,
-      match_target: { decision: 'fill_gaps', part_pk: '12', name: 'MCU-0012' },
+      match_target: {
+        decision: 'fill_gaps',
+        part_pk: '12',
+        name: 'MCU-0012',
+        lot_ids: [lotId, second],
+      },
       fills: [fill(lotId), fill(second)],
     } as unknown as BatchRecordDto
     render(
@@ -381,7 +622,7 @@ describe('LocationProposal', () => {
     },
   } as unknown as BatchRecordDto
 
-  it('shows no Inventory ask box on a /7 batch, and reads the location before setting it', async () => {
+  it('offers no message to an agent, and reads the location before setting it', async () => {
     const save = vi.fn(async () => true)
     const observed = {
       id: id(950),
@@ -402,11 +643,10 @@ describe('LocationProposal', () => {
         disabled={false}
         reportFor={reportFor}
         ask={ask}
-        pipeline="match"
       />,
       { commands: { observe } },
     )
-    expect(screen.queryByRole('textbox', { name: /Message Inventory|Ask Inventory/ })).toBeNull()
+    expect(screen.queryByRole('textbox', { name: /^Message |^Ask / })).toBeNull()
     expect(screen.getByText(/proposed from RES-0144’s existing stock/)).toBeTruthy()
     await userEvent.click(screen.getByRole('button', { name: 'Confirm for Crystal tray' }))
     expect(observe).toHaveBeenCalledWith('location', '44', context)
@@ -433,7 +673,6 @@ describe('LocationProposal', () => {
         save={save}
         disabled={false}
         reportFor={reportFor}
-        pipeline="match"
       />,
       { commands: { observe: async () => null } },
     )

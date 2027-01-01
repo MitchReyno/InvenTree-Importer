@@ -1,0 +1,21 @@
+schema: bench-intake
+created: 2026-12-19
+x-planning:
+  # planning.json estimate: L — the Processing read, the results budget and every frontend reader of proposal values.
+  type: Improvement
+  priority: Medium
+  size: L
+  decision: Proposed
+  prerequisites:
+    - bi-070-confidence-and-sources-on-every-value
+  conditions: Needs BI-070 PR-B, which raises the limits this replaces.
+  intent: The Processing snapshot carries every retained proposal's value for the
+    whole batch, and a per-batch retained-results budget keeps it under the
+    snapshot limit, so batch size bounds how much the agents can publish.
+    Research's outputs count toward the same budget as Examine's. BI-070 adds a
+    facts record per lot, and its 33-lot measurement needed the limits raised as
+    a stopgap (snapshot 240 → 512 KiB, retained results 120 → 384 KiB). This
+    item moves proposal values out of the batch snapshot into per-lot reads with
+    a per-lot budget, so a larger batch no longer runs out of room.
+  id: BI-073
+  previousName: read-proposals-per-lot

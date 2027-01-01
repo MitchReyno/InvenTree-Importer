@@ -14,7 +14,8 @@ const {
 const { tmpdir } = require('node:os')
 const { join } = require('node:path')
 const { pathToFileURL } = require('node:url')
-const { appStateRoot, prepareCodexHome, runCodexLogin } = require('../codex-login.cjs')
+const { prepareCodexHome, runCodexLogin } = require('../codex-login.cjs')
+const { appStateRoot } = require('../dev/app-state.cjs')
 
 const repository = join(__dirname, '../..')
 const intake = join(repository, 'intake-server')
@@ -220,7 +221,7 @@ test('a local InvenTree namespace includes the instance id and does not print it
   await chmod(stateDir, 0o700)
   const serverId = 'abcdef0123456789'.repeat(2)
   const instanceId = 'fedcba9876543210'.repeat(2)
-  const token = `inv-${'A'.repeat(24)}-20261107`
+  const token = `inv-2-${'a'.repeat(20)}.${'b'.repeat(40)}-20261107`
   await writeFile(join(stateDir, 'inventree-db.json'), serverState(serverId), { mode: 0o600 })
   await writeFile(
     join(stateDir, 'inventree-dev.json'),
@@ -267,6 +268,10 @@ test('a symlinked parent is refused without creating or chmodding its target', a
 test('a retired setting is refused before any state is touched', async () => {
   await assert.rejects(
     appStateRoot({ INTAKE_APP_STATE: '/nonexistent', INTAKE_TARGET_PROFILE: 'local-inventree' }),
+    /retired_development_setting/,
+  )
+  await assert.rejects(
+    appStateRoot({ INTAKE_APP_STATE: '/nonexistent', INTAKE_VM_AGENT_TOOLS: 'true' }),
     /retired_development_setting/,
   )
 })
@@ -319,6 +324,15 @@ test('VM agents with a defaulted pairing resolve the same namespace as without t
   await rm(stateDir, { recursive: true })
 })
 
+test('a login refuses the agent settings `pnpm dev` refuses', async () => {
+  await assert.rejects(appStateRoot({ INTAKE_RUN_AGENTS_IN_VM: 'true' }), {
+    message: 'scripted_vm_agents_unsupported',
+  })
+  await assert.rejects(appStateRoot({ INTAKE_SYNTHETIC_ROUTE: 'bridge' }), {
+    message: 'synthetic_route_mismatch',
+  })
+})
+
 test('an empty app-state override counts as unset', async () => {
   const stateDir = await tempDirectory()
   await chmod(stateDir, 0o700)
@@ -330,4 +344,44 @@ test('an empty app-state override counts as unset', async () => {
     await appStateRoot(settings),
   )
   await rm(stateDir, { recursive: true })
+})
+
+test('live settings lead every command to the live app, and never to the one that only reads', async () => {
+  const stateDir = await tempDirectory()
+  await chmod(stateDir, 0o700)
+  await writeFile(join(stateDir, 'inventree-db.json'), serverState('0123456789abcdef'.repeat(2)), {
+    mode: 0o600,
+  })
+  const reading = {
+    INTAKE_DEV_STATE: stateDir,
+    INTAKE_INVENTREE_URL: 'https://inventory.example.invalid',
+    INTAKE_INVENTREE_TOKEN: 'synthetic-read-token',
+  }
+  const live = {
+    ...reading,
+    INTAKE_INVENTREE_READ_ONLY: 'false',
+    INTAKE_INVENTREE_WRITE_ORIGIN: reading.INTAKE_INVENTREE_URL,
+    INTAKE_INVENTREE_WRITER_TOKEN_FILE: '/private/live/writer-token',
+    INTAKE_ACCESS_MODE: 'inventree-login',
+    INTAKE_USE_MOCK_AI_AGENTS: 'false',
+  }
+  try {
+    assert.match(await appStateRoot(live), /\/live-[a-f0-9]{32}$/)
+    assert.match(await appStateRoot(reading), /\/read-only-[a-f0-9]{32}$/)
+    for (const [kind, matching, other] of [
+      [true, live, reading],
+      [undefined, reading, live],
+    ]) {
+      const root = await tempDirectory()
+      await writeFile(join(root, 'app.json'), JSON.stringify({ target: { live: kind } }))
+      const named = { INTAKE_APP_STATE: root }
+      assert.equal(await appStateRoot({ ...matching, ...named }), root)
+      await assert.rejects(appStateRoot({ ...other, ...named }), {
+        message: 'development_target_binding_changed',
+      })
+      await rm(root, { recursive: true })
+    }
+  } finally {
+    await rm(stateDir, { recursive: true })
+  }
 })

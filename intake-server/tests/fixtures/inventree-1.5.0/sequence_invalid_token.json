@@ -1,0 +1,18 @@
+{
+  "source": "Recorded from the local development InvenTree 1.5.0 (API 530, tooling/inventree-dev) on 2026-12-10 UTC for write-to-real-inventree task 3. The origin is replaced by http://inventree.test; no tokens appear. Each identity read sent a well-formed token that names no user. Replies are whole.",
+  "name": "sequence_invalid_token",
+  "steps": [
+    {
+      "request": { "method": "GET", "path": "/api/", "token": "invalid" },
+      "response": { "status": 401, "body": { "detail": "Invalid token." } }
+    },
+    {
+      "request": { "method": "GET", "path": "/api/user/me/", "token": "invalid" },
+      "response": { "status": 401, "body": { "detail": "Invalid token." } }
+    },
+    {
+      "request": { "method": "GET", "path": "/api/user/me/roles/", "token": "invalid" },
+      "response": { "status": 401, "body": { "detail": "Invalid token." } }
+    }
+  ]
+}

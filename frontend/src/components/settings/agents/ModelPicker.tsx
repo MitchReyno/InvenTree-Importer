@@ -8,6 +8,10 @@ import {
   chosenOption,
   modelMenu,
   modelOptionText,
+  menuRows,
+  olderCount,
+  readLabel,
+  type MenuLive,
   type ModelChoice,
   type ModelOption,
 } from './model-options'
@@ -28,8 +32,8 @@ type Props = {
   catalogs: CatalogViews
   /** Null picks Default. */
   onChange: (choice: ModelChoice | null) => void
-  /** Try again, inside a list whose last read failed. */
-  onRetry: (provider: AgentProviderId) => void
+  /** Read again or Try again, inside a list: reads that provider's list again. */
+  onReadAgain: (provider: AgentProviderId) => void
   labelHidden?: boolean
   disabled?: boolean
 }
@@ -50,20 +54,43 @@ export function ModelPicker({
   fallback,
   catalogs,
   onChange,
-  onRetry,
+  onReadAgain,
   labelHidden = false,
   disabled = false,
 }: Props) {
   const [input, setInput] = useState('')
   const [olderOpen, setOlderOpen] = useState(CLOSED)
+  // The action rows of this search. The picker sets the search on every key and every close, so
+  // they start over then: new objects, none kept.
+  const [rows, setRows] = useState(menuRows)
   const now = useMinute()
   const single = providers.length === 1
   const query = input.trim()
 
   const options = useMemo(
-    () => modelMenu({ providers, selectable, catalogs, value, fallback, query, olderOpen, now }),
-    [providers, selectable, catalogs, value, fallback, query, olderOpen, now],
+    () =>
+      modelMenu({
+        providers,
+        selectable,
+        catalogs,
+        value,
+        fallback,
+        query,
+        olderOpen,
+        rows,
+        now,
+      }),
+    [providers, selectable, catalogs, value, fallback, query, olderOpen, rows, now],
   )
+
+  const live: MenuLive = { catalogs, query, olderOpen, now }
+
+  function keep(option: Extract<ModelOption, { kind: 'read' | 'older' }>) {
+    setRows(({ actions, acted }) => ({
+      actions,
+      acted: { ...acted, [option.provider]: { ...acted[option.provider], [option.kind]: true } },
+    }))
+  }
 
   function pick(option: ModelOption) {
     switch (option.kind) {
@@ -74,10 +101,12 @@ export function ModelPicker({
       case 'exact':
         onChange({ provider: option.provider, model: option.model })
         return
-      case 'retry':
-        onRetry(option.provider)
+      case 'read':
+        keep(option)
+        onReadAgain(option.provider)
         return
       case 'older':
+        keep(option)
         setOlderOpen((open) => ({ ...open, [option.provider]: !open[option.provider] }))
         return
       case 'note':
@@ -92,7 +121,7 @@ export function ModelPicker({
       case 'invalid':
         return option.kind
       case 'note':
-      case 'retry':
+      case 'read':
       case 'older':
         return `${option.kind}:${option.provider}`
       case 'model':
@@ -115,17 +144,24 @@ export function ModelPicker({
       options={options}
       value={shown}
       inputValue={input}
-      onInputChange={setInput}
+      onInputChange={(next) => {
+        setInput(next)
+        setRows(menuRows())
+      }}
       onChange={pick}
-      getOptionLabel={modelOptionText}
+      getOptionLabel={(option) => modelOptionText(option, live)}
       getOptionValue={optionKey}
       formatOptionLabel={(option, context) => (
-        <ModelOptionLabel option={option} context={context} single={single} />
+        <ModelOptionLabel option={option} context={context} single={single} live={live} />
       )}
-      keepsMenuOpen={(option) => option.kind === 'retry' || option.kind === 'older'}
+      keepsMenuOpen={(option) => option.kind === 'read' || option.kind === 'older'}
       isOptionDisabled={(option) =>
         option.kind === 'invalid' ||
         option.kind === 'note' ||
+        (option.kind === 'read' && readLabel(option.provider, live).busy) ||
+        (option.kind === 'older' &&
+          !olderOpen[option.provider] &&
+          olderCount(option.provider, live) === 0) ||
         (option.kind === 'model' && !selectable[option.provider])
       }
       disabled={disabled}

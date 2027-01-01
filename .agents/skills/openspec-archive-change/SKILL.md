@@ -130,18 +130,28 @@ In both branches, never create the root as a side effect: do not run `openspec i
      limit whose behaviour this change built, has a known issue cited by its
      number. Search open and closed issues before adding one, and do not add
      a duplicate. Add any that are missing, each with an issue type, the
-     `known-issue` label, and the Priority field set to Critical, High,
+     `known-issue` label, a label for each module most relevant to it, and the
+     Priority field set to Critical, High,
      Medium, or Low. Do not add a `priority:` label. Use the known-issue form or
-     `gh issue create` as `docs/KNOWN_ISSUES.md` describes. Set Effort only
-     when a rough estimate can be given, and leave Start date and Target date
-     empty unless a real date applies. Link a related issue, and add a
+     `gh issue create` as `docs/KNOWN_ISSUES.md` describes. Set Effort
+     (XS, S, M, L or XL) when the size is clear from what is already known,
+     and leave it unset when sizing would need investigation. Leave Start
+     date and Target date empty unless a real date applies. State its origin,
+     `Introduced` by this change or `Pre-existing`, with the evidence and the pull
+     request that introduced it when easily found. Link a related issue, and add a
      sub-issue when the new one is part of an existing one, as that guide says.
+   - Technical debt the change leaves in merged code has a Tech Debt issue, and
+     each one the change planned to clear is closed or now describes only what
+     is left, as `docs/tech-debt.md` says.
    - Each one about behaviour still unbuilt is not a known issue: the final
      notes link the follow-up plan or backlog item that owns it. Add any
      missing links.
    - Every issue the change fixed has its `TODO(#n)` comments gone, and the
-     pull request says `Fixes #n`; run `pnpm test:known-issues`.
-   - Report what was added or closed. A failing check stops the archive until
+     pull request says `Fixes #n`. When docs alone fixed it, the pull request
+     says `Related: #n` instead, and the issue is closed by hand after the
+     merge. Run `pnpm test:known-issues`.
+   - Report what was added or closed, with introduced and pre-existing issues
+     listed separately. A failing check stops the archive until
      it is fixed or the user decides otherwise.
 
 4. **Assess delta spec sync state**

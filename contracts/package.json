@@ -9,13 +9,17 @@
     "./client": "./generated/client.ts",
     "./api": "./generated/api.d.ts",
     "./media": "./src/media.ts",
-    "./research": "./src/research.ts"
+    "./testing": "./src/testing/index.ts"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit",
-    "test": "node --max-opt=1 --import tsx --test tests/*.test.ts",
+    "check:generated": "node scripts/generate.cjs --check",
     "generate": "node scripts/generate.cjs",
-    "check:generated": "node scripts/generate.cjs --check"
+    "test": "vitest run --project unit --project policy --project contract --project integration",
+    "test:deep": "vitest run --project deep",
+    "test:other": "vitest run --project policy --project integration",
+    "test:policy": "vitest run --project policy --passWithNoTests",
+    "test:unit": "vitest run --project unit --project contract",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@sinclair/typebox": "0.34.52",
@@ -25,8 +29,8 @@
   },
   "devDependencies": {
     "@types/node": "24.19.2",
-    "tsx": "4.23.15",
     "typescript": "6.0.3",
-    "@invimport/openapi-generator": "workspace:*"
+    "@invimport/openapi-generator": "workspace:*",
+    "@invimport/test-kit": "workspace:*"
   }
 }

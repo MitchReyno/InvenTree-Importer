@@ -1,29 +1,30 @@
 import { initializePartAttachmentFake, partAttachmentFakeRequest } from './part-attachment-fake.ts'
+import { fullPart, unpurchaseablePart } from './inventory-match-lists.ts'
+import { ownRecordExists } from './inventree-1.5.0-fake.ts'
+import {
+  answer,
+  FIRST_PKS,
+  IMAGE_REFUSED,
+  locationDeleted,
+  missingPk,
+  notFound,
+  partDeleted,
+  type FakeBehaviour,
+} from './inventree-1.5.0-shared.ts'
+import { companiesNamed } from './inventree-1.5.0-pickers.ts'
+import { unseededCatalogue } from './unseeded-catalogue.ts'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Pool } from 'pg'
 import { createHash } from 'node:crypto'
 
-// Records with distinct shapes for record-edit tests; every other pk keeps the defaults.
-const CATEGORY_NAMES: Record<string, string> = { '82': 'Capacitors' }
-const TEMPLATE_NAMES: Record<string, string> = { '202': 'Resistor type' }
-const CATEGORY_PARAMETERS: Record<string, { category: string; template: string }> = {
-  '311': { category: '81', template: '202' },
-  '312': { category: '82', template: '201' },
-  '313': { category: '82', template: '202' },
-}
-const COMPANY_ROLES: Record<string, { is_manufacturer: boolean; is_supplier: boolean }> = {
-  '601': { is_manufacturer: true, is_supplier: false },
-  '602': { is_manufacturer: false, is_supplier: true },
-}
-
-/** Created locations and companies start here; these PKs are served only from stored rows. */
-export const FIRST_RECORD_PK = 12001
-
 export async function initializeEffectsFake(pool: Pool) {
-  await pool.query(`CREATE TABLE IF NOT EXISTS fake_part(pk bigint GENERATED ALWAYS AS IDENTITY(START WITH 8101) PRIMARY KEY,request_id bigint NOT NULL REFERENCES fake_request(id),body jsonb NOT NULL);
-  CREATE TABLE IF NOT EXISTS fake_supported(pk bigint GENERATED ALWAYS AS IDENTITY(START WITH 9101) PRIMARY KEY,family text NOT NULL,request_id bigint NOT NULL REFERENCES fake_request(id),body jsonb NOT NULL);
+  await pool.query(`CREATE TABLE IF NOT EXISTS fake_part(pk bigint GENERATED ALWAYS AS IDENTITY(START WITH ${FIRST_PKS.part}) PRIMARY KEY,request_id bigint NOT NULL REFERENCES fake_request(id),body jsonb NOT NULL);
+  CREATE TABLE IF NOT EXISTS fake_supported(pk bigint GENERATED ALWAYS AS IDENTITY(START WITH ${FIRST_PKS.supported}) PRIMARY KEY,family text NOT NULL,request_id bigint NOT NULL REFERENCES fake_request(id),body jsonb NOT NULL);
   CREATE TABLE IF NOT EXISTS fake_part_image(path text PRIMARY KEY,part text NOT NULL,bytes bytea NOT NULL);
-  CREATE TABLE IF NOT EXISTS fake_record(pk bigint GENERATED ALWAYS AS IDENTITY(START WITH ${FIRST_RECORD_PK}) PRIMARY KEY,family text NOT NULL CHECK(family IN ('location','company')),request_id bigint NOT NULL REFERENCES fake_request(id),body jsonb NOT NULL,image_sha256 text);`)
+  CREATE TABLE IF NOT EXISTS fake_record(pk bigint GENERATED ALWAYS AS IDENTITY(START WITH ${FIRST_PKS.record}) PRIMARY KEY,family text NOT NULL CHECK(family IN ('location','company')),request_id bigint NOT NULL REFERENCES fake_request(id),body jsonb NOT NULL,image_sha256 text);
+  CREATE TABLE IF NOT EXISTS fake_deleted_part(pk text PRIMARY KEY);
+  CREATE TABLE IF NOT EXISTS fake_deleted_location(pk text PRIMARY KEY);
+  CREATE TABLE IF NOT EXISTS fake_part_default(part text PRIMARY KEY,location text NOT NULL);`)
   await initializePartAttachmentFake(pool)
 }
 
@@ -35,6 +36,7 @@ export async function effectsFakeRequest(
   bytes: Buffer,
   fault: string,
   requestId: string,
+  behaviour: FakeBehaviour = 'owned-fake',
 ): Promise<boolean> {
   if (await partAttachmentFakeRequest(pool, request, response, bytes, fault, requestId)) {
     return true
@@ -44,6 +46,17 @@ export async function effectsFakeRequest(
   // InvenTree's optional `tags` serializer field exists only when the request opts in with ?tags=true.
   const tagsField = url.searchParams.get('tags') === 'true'
   response.setHeader('content-type', 'application/json')
+  const detail = /^\/api\/part\/([1-9][0-9]*)\/$/.exec(path)
+  if (detail && (await partDeleted(pool, detail[1]))) {
+    // Both behaviours answer a deleted Part as recorded, since recovery settles only on that shape.
+    notFound(response, 'Part')
+    return true
+  }
+  const location = /^\/api\/stock\/location\/([1-9][0-9]*)\/$/.exec(path)
+  if (location && (await locationDeleted(pool, location[1]))) {
+    notFound(response, 'StockLocation')
+    return true
+  }
   if (await recordFakeRequest(pool, request, response, path, bytes, fault, requestId)) {
     return true
   }
@@ -64,22 +77,7 @@ export async function effectsFakeRequest(
       response.writeHead(503).end('{}')
       return true
     }
-    const body =
-      family === 'part/category'
-        ? { pk, name: CATEGORY_NAMES[pk] ?? 'Resistors', structural: false }
-        : family === 'parameter/template'
-          ? { pk, name: TEMPLATE_NAMES[pk] ?? 'Resistance', model_type: 'part.part', enabled: true }
-          : family === 'part/category/parameters'
-            ? {
-                pk,
-                ...(CATEGORY_PARAMETERS[pk] ?? { category: '81', template: '201' }),
-                default_value: '',
-              }
-            : {
-                pk,
-                name: `Company ${pk}`,
-                ...(COMPANY_ROLES[pk] ?? { is_manufacturer: true, is_supplier: true }),
-              }
+    const body = unseededCatalogue(family, pk)
     if (fault === 'mapping_incomplete' && family === 'parameter/template') {
       response.end(JSON.stringify({ pk, name: 'Resistance' }))
       return true
@@ -106,11 +104,21 @@ export async function effectsFakeRequest(
       return false
     }
     const { tags, ...fields } = row.body
+    // `part_read.json`: 1.5.0 answers PKs as numbers, which Match's reads insist on.
+    const unsent = { description: '', category: null, image: null, active: true, variant_of: null }
+    const whole =
+      behaviour === 'inventree-1.5.0'
+        ? {
+            ...fullPart({ ...unsent, ...fields, ipn: fields.IPN, pk: row.pk }),
+            purchaseable: !(await unpurchaseablePart(pool, String(row.pk))),
+          }
+        : {}
     response.end(
       JSON.stringify({
         pk: row.pk,
         image: null,
         ...fields,
+        ...whole,
         ...(tagsField ? { tags: tags ?? [] } : {}),
       }),
     )
@@ -135,8 +143,21 @@ export async function effectsFakeRequest(
       return true
     }
     const requested = JSON.parse(bytes.toString('utf8'))
+    if (family === 'manufacturer' || family === 'supplier') {
+      const refusal = await missingRelation(pool, requested)
+      if (refusal) {
+        response.writeHead(400).end(JSON.stringify(refusal))
+        return true
+      }
+    }
     const { tags: _ignoredTags, ...withoutTags } = requested
-    const body = family === 'part' && !tagsField ? withoutTags : requested
+    // `sequence_part_tag_writes.json`: 1.5.0 stores and echoes a Part's tags with or without
+    // ?tags=true; the owned fake keeps them only when the request opts in.
+    const partTags = tagsField || behaviour === 'inventree-1.5.0'
+    const sent = family === 'part' && !partTags ? withoutTags : requested
+    // `parameter_create.json`: 1.5.0 reads a parameter's model back as its dotted content type.
+    const dotted = behaviour === 'inventree-1.5.0' && family === 'parameter'
+    const body = dotted ? { ...sent, model_type: 'part.part' } : sent
     const row =
       family === 'part'
         ? (
@@ -167,14 +188,17 @@ export async function effectsFakeRequest(
       response.end(JSON.stringify([{ pk: row.pk }, { pk: '7777' }, { pk: 'invalid' }]))
       return true
     }
-    if (fault === 'part_malformed' && family === 'part') {
+    if (
+      // `part_malformed`, `parameter_malformed`, `manufacturer_malformed`, `supplier_malformed`
+      fault === `${family}_malformed`
+    ) {
       response.end(JSON.stringify({ pk: row.pk }))
       return true
     }
     if (family === 'part') {
       const { tags, ...fields } = body
       response.end(
-        JSON.stringify({ pk: row.pk, ...fields, ...(tagsField ? { tags: tags ?? [] } : {}) }),
+        JSON.stringify({ pk: row.pk, ...fields, ...(partTags ? { tags: tags ?? [] } : {}) }),
       )
       return true
     }
@@ -203,11 +227,38 @@ export async function effectsFakeRequest(
         family,
       ])
     ).rows[0]
-    response.statusCode = row ? 200 : 404
-    response.end(JSON.stringify(row ? { pk: row.pk, ...row.body } : {}))
+    if (!row) {
+      notFound(response, SUPPORTED_MODELS[family])
+      return true
+    }
+    response.end(JSON.stringify({ pk: row.pk, ...row.body }))
     return true
   }
   return false
+}
+
+const SUPPORTED_MODELS = {
+  parameter: 'Parameter',
+  manufacturer: 'ManufacturerPart',
+  supplier: 'SupplierPart',
+} as const
+
+/**
+ * The refusal of a manufacturer or supplier Part naming a deleted Part or manufacturer Part. Both
+ * are related fields of their serializers (company/serializers.py), so DRF's
+ * `PrimaryKeyRelatedField` finds no such row (rest_framework/relations.py; not recorded).
+ */
+async function missingRelation(
+  pool: Pool,
+  { part, manufacturer_part: maker }: { part: string; manufacturer_part?: string | null },
+) {
+  if (await partDeleted(pool, part)) {
+    return { part: [missingPk(part)] }
+  }
+  if (maker && !(await ownRecordExists(pool, 'manufacturer', maker))) {
+    return { manufacturer_part: [missingPk(maker)] }
+  }
+  return null
 }
 
 /** A Match-seeded parameter row in InvenTree's generic parameter shape. */
@@ -251,6 +302,10 @@ async function updateFakeRequest(
       response.writeHead(400).end('{}')
       return true
     }
+    if (fault === 'reject_part_image') {
+      response.writeHead(400).end(JSON.stringify(IMAGE_REFUSED))
+      return true
+    }
     const digest = createHash('sha256').update(image).digest('hex').slice(0, 16)
     const url = `/media/part_images/bench-${part[1]}-${digest}.png`
     await pool.query(
@@ -281,6 +336,10 @@ async function updateFakeRequest(
   }
   const parameter = /^\/api\/parameter\/([1-9][0-9]*)\/$/.exec(path)
   if (parameter) {
+    if (fault === 'reject_parameter') {
+      response.writeHead(400).end(JSON.stringify({ data: ['Enter a valid value.'] }))
+      return true
+    }
     const { data } = JSON.parse(bytes.toString('utf8')) as { data: string }
     const updated = await pool.query('UPDATE fake_match_parameter SET data=$2 WHERE pk=$1', [
       parameter[1],
@@ -300,7 +359,11 @@ async function updateFakeRequest(
     const row = created?.rows[0]
       ? { pk: created.rows[0].pk, ...created.rows[0].body }
       : await seededParameter(pool, parameter[1])
-    response.writeHead(row ? 200 : 404).end(JSON.stringify(row ? onAnotherPart(row, fault) : {}))
+    if (!row) {
+      notFound(response, 'Parameter')
+      return true
+    }
+    response.writeHead(200).end(JSON.stringify(onAnotherPart(row, fault)))
     return true
   }
   return false
@@ -359,11 +422,19 @@ async function recordFakeRequest(
         family,
       ])
     ).rows[0]
-    if (!row && BigInt(created[2]) < BigInt(FIRST_RECORD_PK)) {
+    if (!row && BigInt(created[2]) < BigInt(FIRST_PKS.record)) {
       return false
     }
-    response.statusCode = row ? 200 : 404
-    response.end(JSON.stringify(row ? { pk: row.pk, ...row.body } : {}))
+    if (!row) {
+      notFound(response, family === 'company' ? 'Company' : 'StockLocation')
+      return true
+    }
+    response.end(JSON.stringify({ pk: row.pk, ...row.body }))
+    return true
+  }
+  const { searchParams: query } = new URL(request.url ?? '/', 'http://effects-fake.invalid')
+  if (request.method === 'GET' && path === '/api/company/' && query.has('name')) {
+    answer(response, await companiesNamed({ client: pool, request, query, fault }))
     return true
   }
   const family =

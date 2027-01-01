@@ -1,9 +1,11 @@
-const { spawnSync } = require('node:child_process')
+const { spawn, spawnSync } = require('node:child_process')
+const { statSync } = require('node:fs')
 const { mkdir, writeFile, rename } = require('node:fs/promises')
-const { resolve } = require('node:path')
+const { isAbsolute, relative, resolve } = require('node:path')
 const { randomBytes } = require('node:crypto')
 const { Pool } = require('pg')
 // Reuse the runtime grant contract and dev identity through pinned Node's native type stripping.
+const { grantAccess } = require('#/access/grants.ts')
 const { grantFoundation } = require('#/operations/grants.ts')
 const {
   PG,
@@ -19,8 +21,8 @@ const {
 // The same allowlisted root .env as `pnpm dev`, so both agree on INTAKE_DEV_STATE.
 const { developmentEnvironment } = require('../../tooling/dev/environment.cjs')
 const {
+  DockerNotRunningError,
   dockerPath,
-  isDockerNotRunning,
   jsonLines,
   labels,
   requireDockerDaemon,
@@ -31,16 +33,17 @@ const {
 const { ensureTestPg, TEST_PG } = require('./test-pg.cjs')
 
 /** Tiers that run against the disposable test server rather than the shared one. */
-const TEST_ACTIONS = { test: 'test:pg', 'test:process': 'test:process' }
+const TEST_ACTIONS = { test: 'test:pg', 'test:functional': 'test:functional' }
 
-const ACTIONS = [
-  'start',
-  'test',
-  'migrate',
-  'test:process',
-  'preview:manual',
-  'preview:attachments',
-]
+/** Named files against the test server: what a change runs locally, since CI runs the tiers. */
+const TEST_FILES = 'test:files'
+const TEST_FILE = /\.(integration|functional|functional\.serial)\.test\.ts$/
+const TEST_FILES_LAUNCHER = 'scripts/run-test-files.cjs'
+
+/** A command given in a way it doesn't take, whose message is safe to show as it is. */
+class UsageError extends Error {}
+
+const ACTIONS = ['start', 'test', TEST_FILES, 'e2e', 'migrate', 'test:functional', 'preview:manual']
 
 function drifted(inspected) {
   const port = inspected.HostConfig?.PortBindings?.['5432/tcp']
@@ -69,29 +72,108 @@ async function writePrivate(path, content) {
   await rename(temporary, path)
 }
 
+/** A tier runs whole, so a file named after it would be ignored. */
+function refuseTierArguments(action, argv) {
+  if (argv.some((argument) => argument !== '--')) {
+    throw new UsageError(
+      `${action} runs the whole tier and takes no arguments. To run named files, use: pnpm db:intake ${TEST_FILES} <files>`,
+    )
+  }
+}
+
 async function runTestTier(command, env, docker, run) {
   const adminUrl = await ensureTestPg(env, docker, run)
   process.stdout.write('Test PostgreSQL ready: bench-intake-test-pg; secrets retained privately.\n')
   const result = spawnSync('pnpm', ['--filter', '@invimport/intake-server', command], {
     stdio: 'inherit',
-    env: {
-      ...env,
-      INTAKE_TEST_ADMIN_URL: adminUrl,
-      INTAKE_TEST_ALLOW_CREATE_DATABASE: 'owned-sandbox',
-      // Backup and restore tests run pg_dump and pg_restore inside the server's own container.
-      INTAKE_TEST_PG_CONTAINER: TEST_PG.container,
-    },
+    env: testPgEnvironment(env, adminUrl),
   })
   process.exitCode = result.status ?? 1
 }
 
+/** The files to run, as package paths: each an existing integration or functional test in it. */
+function testFiles(argv) {
+  const packageRoot = resolve(__dirname, '..')
+  const files = (argv[0] === '--' ? argv.slice(1) : argv).map((file) =>
+    relative(packageRoot, resolve(packageRoot, file)),
+  )
+  const valid = (file) =>
+    TEST_FILE.test(file) &&
+    !file.startsWith('..') &&
+    !isAbsolute(file) &&
+    statSync(resolve(packageRoot, file), { throwIfNoEntry: false })?.isFile()
+  if (!files.length || !files.every(valid))
+    throw new Error('test_files_must_be_integration_or_functional_files')
+  return files
+}
+
+async function runTestFiles(files, env, docker, run) {
+  const adminUrl = await ensureTestPg(env, docker, run)
+  process.stdout.write('Test PostgreSQL ready: bench-intake-test-pg; secrets retained privately.\n')
+  // The launcher runs each file under the runner that owns it, after the sweep of databases a
+  // stopped run left: two files at a time, then any serial files one at a time.
+  const result = spawnSync(
+    'pnpm',
+    ['--filter', '@invimport/intake-server', 'exec', 'node', TEST_FILES_LAUNCHER, '--', ...files],
+    { stdio: 'inherit', env: testPgEnvironment(env, adminUrl) },
+  )
+  process.exitCode = result.status ?? 1
+}
+
+/** The test server's admin configuration, as every tier on it receives it. */
+function testPgEnvironment(env, adminUrl) {
+  return {
+    ...env,
+    INTAKE_TEST_ADMIN_URL: adminUrl,
+    INTAKE_TEST_ALLOW_CREATE_DATABASE: 'owned-sandbox',
+    // Backup and restore tests run pg_dump and pg_restore inside the server's own container.
+    INTAKE_TEST_PG_CONTAINER: TEST_PG.container,
+  }
+}
+
+/**
+ * Runs an end-to-end script (`test` unless one is named) against the test server, passing on any
+ * further arguments, such as Playwright's `-g`. The run is spawned, not run synchronously, so a
+ * SIGTERM can be passed on and its fixture can drop its database.
+ */
+async function runEndToEnd(script, rest, env, docker, run) {
+  const adminUrl = await ensureTestPg(env, docker, run)
+  process.stdout.write('Test PostgreSQL ready: bench-intake-test-pg; secrets retained privately.\n')
+  const child = spawn('pnpm', ['--filter', '@invimport/e2e', script, ...rest], {
+    stdio: 'inherit',
+    env: testPgEnvironment(env, adminUrl),
+  })
+  // A terminal's Ctrl-C already reaches the child's group, so SIGINT only waits for it to finish.
+  const wait = () => {}
+  const forward = () => child.kill('SIGTERM')
+  process.on('SIGINT', wait)
+  process.on('SIGTERM', forward)
+  const [code, signal] = await new Promise((resolve, reject) => {
+    child.once('error', reject)
+    child.once('exit', (exitCode, exitSignal) => resolve([exitCode, exitSignal]))
+  })
+  process.off('SIGINT', wait)
+  process.off('SIGTERM', forward)
+  process.exitCode = code ?? (signal ? 1 : 0)
+}
+
 async function main() {
-  const settings = await developmentEnvironment(resolve(__dirname, '../..'))
+  const action = process.argv[2] ?? 'status'
+  // Refused before anything is inspected or started.
+  if (TEST_ACTIONS[action]) {
+    refuseTierArguments(action, process.argv.slice(3))
+  }
+  const files = action === TEST_FILES ? testFiles(process.argv.slice(3)) : []
+  // Tests never read root `.env`; the test server keeps no checkout state to find through it.
+  const settings =
+    TEST_ACTIONS[action] || action === TEST_FILES || action === 'e2e'
+      ? {}
+      : await developmentEnvironment(resolve(__dirname, '../..'))
   const env = {
     ...process.env,
     ...(settings.INTAKE_DEV_STATE ? { INTAKE_DEV_STATE: settings.INTAKE_DEV_STATE } : {}),
   }
-  if (process.argv[2] === 'identity') {
+  if (action === 'identity') {
     // Docker-free and read-only: names the provisioned server, never creates it.
     process.stdout.write(`${await serverIdentity(env)}\n`)
     return
@@ -105,11 +187,26 @@ async function main() {
     `Inspected containers: ${JSON.stringify(containers.map(({ Names, Image, Status, Ports }) => ({ Names, Image, Status, Ports })))}\n`,
   )
   process.stdout.write(run('compose', 'ls'))
-  const action = process.argv[2] ?? 'status'
   if (action === 'status') return
   if (!ACTIONS.includes(action)) throw new Error('unsupported_service_action')
   if (TEST_ACTIONS[action]) {
     await runTestTier(TEST_ACTIONS[action], env, docker, run)
+    return
+  }
+  if (action === TEST_FILES) {
+    await runTestFiles(files, env, docker, run)
+    return
+  }
+  if (action === 'e2e') {
+    // pnpm may keep the `--` that separated these arguments from its own.
+    const rest = process.argv.slice(4)
+    await runEndToEnd(
+      process.argv[3] ?? 'test',
+      rest[0] === '--' ? rest.slice(1) : rest,
+      env,
+      docker,
+      run,
+    )
     return
   }
 
@@ -226,6 +323,7 @@ async function main() {
       const owner = new Pool({ connectionString: migratorUrl, max: 1 })
       try {
         await grantFoundation(owner, 'intake_dev_app')
+        await grantAccess(owner, 'intake_dev_app')
       } finally {
         await owner.end()
       }
@@ -233,11 +331,16 @@ async function main() {
   }
 }
 main().catch((error) => {
-  if (isDockerNotRunning(error)) {
+  if (error instanceof DockerNotRunningError) {
     if (!error.explained) {
       process.stderr.write(`${DOCKER_NOT_RUNNING_MESSAGE}\n`)
     }
     process.exitCode = DOCKER_NOT_RUNNING_STATUS
+    return
+  }
+  if (error instanceof UsageError) {
+    process.stderr.write(`${error.message}\n`)
+    process.exitCode = 1
     return
   }
   // Driver/child-process diagnostics may carry configuration; surface only safe codes.

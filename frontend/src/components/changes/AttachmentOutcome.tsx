@@ -1,17 +1,20 @@
 import styled from 'styled-components'
 import { color, space } from '#/theme/generated/tokens'
 import type { ManualRunDto } from '@invimport/contracts'
-import { Paragraph, Button, DebugDetails } from '#/components/ui'
+import { Paragraph, DebugDetails } from '#/components/ui'
+import { CommandButton } from './CommandButton'
 
 type Attachment = NonNullable<ManualRunDto['attachments']>[number]
 
 interface Props {
   attachment: Attachment
+  /** The file's name, once the batch's files are read. */
+  file?: string
   busy: boolean
   recover: () => void
 }
 
-export function AttachmentOutcome({ attachment, busy, recover }: Props) {
+export function AttachmentOutcome({ attachment, file, busy, recover }: Props) {
   let status = 'No attachment effect is confirmed.'
   if (attachment.certainty === 'confirmed') {
     status = `Attachment #${attachment.remote_pk} was verified against its approved bytes and stock destination.`
@@ -22,6 +25,7 @@ export function AttachmentOutcome({ attachment, busy, recover }: Props) {
     <AttachmentRow>
       <strong>
         {attachment.lot_label} · {attachment.kind} attachment
+        {file && `: ${file}`}
       </strong>
       <Paragraph>{status}</Paragraph>
       {attachment.verification === 'missing_or_changed' && (
@@ -38,11 +42,11 @@ export function AttachmentOutcome({ attachment, busy, recover }: Props) {
         ]}
       />
       {attachment.recovery_action && (
-        <Button disabled={busy} onClick={recover}>
+        <CommandButton disabled={busy} onClick={recover}>
           {attachment.recovery_action === 'verify_attachment'
             ? `Verify original attachment: ${attachment.lot_label}`
             : `Repair original attachment: ${attachment.lot_label}`}
-        </Button>
+        </CommandButton>
       )}
     </AttachmentRow>
   )

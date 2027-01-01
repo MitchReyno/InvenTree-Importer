@@ -1,9 +1,10 @@
 import { createHash, randomUUID } from 'node:crypto'
 import type { Pool } from 'pg'
-import type { MediaLitViewRecipeDto } from '@invimport/contracts'
+import type { MediaLitViewRecipeDto, PdfExtractRecipeDto } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
-import type { BlobStore } from '#/media/blob-store.ts'
-import { canonicalMedia } from '#/media/encoding.ts'
+import type { BlobStore } from '#/media/blobs/blob-store.service.ts'
+import { sha256 } from '#/digest.ts'
+import { canonicalMedia } from '#/media/encoding.service.ts'
 
 /**
  * Confirmed images seeded as the decoder and `select_images` leave them, for preparation tests:
@@ -76,6 +77,64 @@ export async function seedOriginal(
 export type Original = Awaited<ReturnType<typeof seedOriginal>>
 
 /**
+ * `count` more photos of one ready original's bytes, as separate uploads leave them, each linked to
+ * the subject and with a note of `noteLength` characters when one is given. Decoding them is still
+ * waiting unless `decoded`.
+ */
+export async function seedLinkedPhotos(
+  fixture: Fixture,
+  batchId: string,
+  subjectId: string,
+  count: number,
+  { noteLength = 0, decoded = true } = {},
+) {
+  const { digest } = await seedOriginal(fixture, batchId)
+  const actor = fixture.identity.actor
+  const evidence = Array.from({ length: count }, () => randomUUID())
+  const versions = evidence.map(() => randomUUID())
+  const decodes = evidence.map(() => randomUUID())
+  const ids = () => evidence.map(() => randomUUID())
+  await transaction(fixture.db.pool, async (client) => {
+    await client.query(
+      `INSERT INTO media_evidence(id,batch_id,label,actor_id)
+       SELECT id,$2,'Bench photo',$3 FROM unnest($1::uuid[]) id`,
+      [evidence, batchId, actor],
+    )
+    await client.query(
+      `INSERT INTO media_version(id,batch_id,evidence_id,kind,blob_digest,media_type,actor_id)
+       SELECT version,$3,item,'original',decode($4,'hex'),'image/png',$5
+       FROM unnest($1::uuid[],$2::uuid[]) photo(version,item)`,
+      [versions, evidence, batchId, digest, actor],
+    )
+    await client.query(
+      `INSERT INTO media_decode_command(id,batch_id,version_id,build)
+       SELECT id,$3,version,'stage-preparation/1' FROM unnest($1::uuid[],$2::uuid[]) photo(id,version)`,
+      [decodes, versions, batchId],
+    )
+    if (decoded) {
+      await client.query(
+        `INSERT INTO media_decode_result(command_id,state,decoder_build)
+         SELECT id,'ready','stage-preparation/1' FROM unnest($1::uuid[]) id`,
+        [decodes],
+      )
+    }
+    await client.query(
+      `INSERT INTO media_subject_link(id,batch_id,evidence_id,subject_id,linked,revision,actor_id)
+       SELECT id,$3,item,$4,true,1,$5 FROM unnest($1::uuid[],$2::uuid[]) photo(id,item)`,
+      [ids(), evidence, batchId, subjectId, actor],
+    )
+    if (noteLength) {
+      await client.query(
+        `INSERT INTO media_evidence_note(id,batch_id,evidence_id,revision,text,actor_id)
+         SELECT id,$3,item,1,repeat('n',$4),$5 FROM unnest($1::uuid[],$2::uuid[]) photo(id,item)`,
+        [ids(), evidence, batchId, noteLength, actor],
+      )
+    }
+  })
+  return evidence
+}
+
+/**
  * A crop of the original as the media worker leaves it once decoded (or failed), with the recipe
  * `select_images` names to reuse it.
  */
@@ -86,8 +145,6 @@ export async function seedDecodedCrop(
   state = 'ready',
 ) {
   unique += 1
-  const bytes = Buffer.concat([PNG, Buffer.from(`crop ${unique}`)])
-  const digest = createHash('sha256').update(bytes).digest()
   const recipe: MediaLitViewRecipeDto = {
     version: 'bench-intake-view/2',
     source_version_id: original.version,
@@ -107,6 +164,50 @@ export async function seedDecodedCrop(
       sharpen: false,
     },
   }
+  const bytes = Buffer.concat([PNG, Buffer.from(`crop ${unique}`)])
+  const file = { recipe, bytes, mediaType: 'image/png' as const }
+  return { derivation: await seedDerived(fixture, batchId, original, file, state), recipe }
+}
+
+/** Pages 3 and 4 of the original PDF, as the media worker leaves them once cut. */
+export async function seedPages(
+  fixture: Fixture,
+  batchId: string,
+  original: { evidence: string; version: string; digest: string },
+) {
+  unique += 1
+  const recipe: PdfExtractRecipeDto = {
+    version: 'pdf-page-extract/1',
+    source_version_id: original.version,
+    source_digest: original.digest,
+    first_page: 3,
+    last_page: 4,
+  }
+  const bytes = Buffer.from(`%PDF-1.7\n% pages ${unique}`)
+  const file = { recipe, bytes, mediaType: 'application/pdf' as const }
+  return {
+    ...original,
+    version: await seedDerived(fixture, batchId, original, file, 'ready'),
+    digest: sha256(bytes).toString('hex'),
+    byteSize: String(bytes.length),
+    recipeDigest: sha256(canonicalMedia(recipe)).toString('hex'),
+  }
+}
+
+/** Resolves with the derivation's ID, which is also its version's. */
+async function seedDerived(
+  fixture: Fixture,
+  batchId: string,
+  original: { evidence: string; version: string },
+  file: {
+    recipe: MediaLitViewRecipeDto | PdfExtractRecipeDto
+    bytes: Buffer
+    mediaType: 'image/png' | 'application/pdf'
+  },
+  state: string,
+) {
+  const { recipe, bytes, mediaType } = file
+  const digest = createHash('sha256').update(bytes).digest()
   const recipeBytes = Buffer.from(canonicalMedia(recipe))
   const recipeDigest = createHash('sha256').update(recipeBytes).digest()
   const ids = { derivation: randomUUID(), decode: randomUUID() }
@@ -136,7 +237,7 @@ export async function seedDecodedCrop(
       )
       await client.query(
         `INSERT INTO media_version(id,batch_id,evidence_id,kind,blob_digest,media_type,source_version_id,recipe_bytes,recipe_digest,actor_id)
-         VALUES($1,$2,$3,'derived',$4,'image/png',$5,$6,$7,$8)`,
+         VALUES($1,$2,$3,'derived',$4,$9,$5,$6,$7,$8)`,
         [
           ids.derivation,
           batchId,
@@ -146,6 +247,7 @@ export async function seedDecodedCrop(
           recipeBytes,
           recipeDigest,
           fixture.identity.actor,
+          mediaType,
         ],
       )
     }
@@ -154,7 +256,7 @@ export async function seedDecodedCrop(
       [ids.decode, state],
     )
   })
-  return { derivation: ids.derivation, recipe }
+  return ids.derivation
 }
 
 /** A crop of the original, decoded as the media worker leaves it, or failed. */

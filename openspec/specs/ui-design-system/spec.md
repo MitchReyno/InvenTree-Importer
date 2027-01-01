@@ -44,7 +44,7 @@ The UI SHALL use Public Sans for text and IBM Plex Mono for part numbers, IPNs, 
 
 ### Requirement: Provenance on demand
 
-Screens SHALL use bench language and InvenTree nouns. These internal values SHALL appear only when debug mode is on, in a marked debug block or the screen's Debug panel, and never inline in normal content: IDs, digests, revisions, versions, actor identities and raw state codes. InvenTree record numbers and links are operator-facing and are not internal values. Uncertainty SHALL be described in words ("Likely — check", "Sources disagree"), never as a percentage.
+Screens SHALL use bench language and InvenTree nouns. These internal values SHALL appear only when debug mode is on, in a marked debug block or the screen's Debug panel, and never inline in normal content: IDs, digests, revisions, versions, actor identities and raw state codes. The one exception is an agent session's raw output, opened on purpose through its Raw output button, for a failed attempt, including an earlier one of a session that has run again, or for any session's current attempt while debug mode is on, and shown in a dialog marked as raw output; it is never shown inline. InvenTree record numbers and links are operator-facing and are not internal values. Uncertainty SHALL be described in words ("Medium confidence", "2 values conflict", "No sources"), never as a percentage.
 
 #### Scenario: No internal identifiers inline
 
@@ -57,6 +57,12 @@ Screens SHALL use bench language and InvenTree nouns. These internal values SHAL
 - **GIVEN** the same tile and lot with debug mode on
 - **WHEN** they render
 - **THEN** the evidence ID, digest, revision and actor appear in marked debug blocks, set apart from the operator content
+
+#### Scenario: Raw output opened from a failed session
+
+- **GIVEN** a failed agent session and debug mode off
+- **WHEN** the operator activates its Raw output button
+- **THEN** the output opens in a dialog titled and marked as raw output, and the rest of the screen still shows no internal identifiers
 
 ### Requirement: Limits stated once
 
@@ -252,19 +258,43 @@ The AI sparkle (`AiMark`, `ai` on `ai-weak`) SHALL mark the places where the ope
 
 ### Requirement: Short source chips with details on demand
 
-A source chip SHALL show the source and an info indicator, plus a leading glyph when the certainty needs attention: `?` for Likely — check or Estimate, `×` for Sources disagree, `✎` for the operator's edit. It SHALL be a button whose accessible name gives the source and certainty. Activating it SHALL open a popover with the field and value, the certainty, one sentence on why, the evidence it came from and where else the value appears, and Open evidence and Edit value actions. The full "source · certainty" text SHALL be available as its tooltip.
+An agent's value SHALL show one chip in two halves: its confidence (High, Medium or Low, each with a level mark that differs in shape) and its sources (a sources icon and their number, `!` No sources, or `×` and the number of values in conflict, as in "2 values conflict"), then an info indicator. A warning SHALL mark only the sources half. Where space is tight the sources half SHALL shorten to an icon and the number, with the warning glyph in the icon's place; for a conflict the number SHALL be the count of different values in conflict, the shown one included, and a value two steps both gave SHALL count once. Any other value's chip SHALL stay as it is: the source and an info indicator, plus a leading glyph when the certainty needs attention (`?` for an Estimate, `×` for Sources conflict, `✎` for the operator's edit). A chip SHALL be a button whose accessible name and tooltip give, for an agent's value, the confidence level and the state of the sources, including how many values conflict when they do, and for any other value its source and certainty. Activating it SHALL open a popover with the field and value, the confidence level (the certainty, for any other value), why, in the agent's own words where it gave a reason, each source with its kind and its crop where it has one, where else the value appears, and Open evidence and Edit value actions.
 
 #### Scenario: Read why a value is trusted
 
-- **GIVEN** a Resistance value read from a packet label and the packing slip
-- **WHEN** the operator activates its "Packet label" chip
-- **THEN** the popover says "Label and slip agree", explains both sources, shows the label crop, and offers Open evidence
+- **GIVEN** a Resistance value read from a packet label and the packing slip, given with High confidence
+- **WHEN** the operator activates its chip, which reads "High" and "2 sources"
+- **THEN** the popover says High confidence with the reason, lists both sources by kind, shows the label crop, and offers Open evidence
+
+#### Scenario: Two versions of one photo
+
+- **GIVEN** a value citing a photo's original and a crop of it
+- **WHEN** the operator opens its popover
+- **THEN** each source is named by its own version, such as "packet.jpg · original" and "packet.jpg · crop 1", and opens Capture's viewer at that version
+
+#### Scenario: A deleted photo
+
+- **GIVEN** a value citing a photo the operator has since deleted
+- **WHEN** the operator opens its popover
+- **THEN** the source still reads as a photo, by its name, and says it is deleted
 
 #### Scenario: Attention survives without colour
 
-- **GIVEN** a value whose sources disagree
+- **GIVEN** an agent's value whose sources conflict
 - **WHEN** it renders in either theme
-- **THEN** its chip shows `×` before the source, so the warning doesn't rely on colour
+- **THEN** the sources half of its full chip shows `×` and how many values conflict, such as "2 values conflict", so the warning doesn't rely on colour
+
+#### Scenario: No sources
+
+- **GIVEN** an agent's value with no sources
+- **WHEN** it renders in either theme
+- **THEN** the sources half of its full chip shows `!` and "No sources", and its accessible name says the value has no sources
+
+#### Scenario: A compact chip in a table
+
+- **GIVEN** the parameter table, with a High value that has two sources, a Medium value with none, and a Medium value that two steps give differently
+- **WHEN** the table renders
+- **THEN** the first chip reads "High" with the sources icon and 2, the second reads "Medium" with `!` and 0, the third reads "Medium" with `×` and 2, and each tooltip gives the words in full
 
 ### Requirement: Help instead of helper text
 
@@ -469,3 +499,45 @@ Behind the whole window, the Settings nav and its idle links SHALL have no backg
 - **GIVEN** the In the bar style
 - **WHEN** Settings opens
 - **THEN** the nav looks as it does today, on the plain page.
+
+### Requirement: A value's outcome shows on the value
+
+An agent's value SHALL keep its chip as it is and show its outcome on the value itself. A provisional value SHALL be italic with a dashed underline and a trailing `?` that is not part of the copied text, and a full row SHALL add "Unconfirmed" after it. A held value SHALL be muted, without the underline. No outcome SHALL rely on colour alone, and the reason a value is provisional SHALL be read in its chip's popover.
+
+#### Scenario: A provisional value
+
+- **GIVEN** a condition "new, unused" at Medium
+- **WHEN** the lot's row renders
+- **THEN** the condition is italic with a dashed underline and a trailing `?`, copying it gives "new, unused", and its chip's popover gives the reason it is unconfirmed
+
+#### Scenario: A provisional value that does not block
+
+- **GIVEN** a started Part with Research's parameter "Package SOD-123" at Medium
+- **WHEN** the operator opens its chip's popover
+- **THEN** the popover gives the reason it is unconfirmed and says it is not imported unless confirmed
+
+### Requirement: Questions and holds show under the row
+
+A field that is asked about or holds work SHALL have a line under its row with an icon, a label naming what waits ("Question", "Holds Research and Images", "Holds approval"), the question on one line with the full text in its tooltip, and an Answer button. A question that holds work SHALL show only as the hold. In a compact table the line SHALL be a sub-row with an "Answer ›" pill, and the whole sub-row SHALL open the question.
+
+#### Scenario: A provisional value with a question
+
+- **GIVEN** a quantity of 50 at Low, while Low values are provisional
+- **WHEN** the lot's row renders
+- **THEN** 50 is italic with a dashed underline and a trailing `?`, "Unconfirmed" follows it, and a question line under the row reads "Question" with the prompt and an Answer button
+
+#### Scenario: A hold in a table
+
+- **GIVEN** a lot whose MPN is Low while Low values hold
+- **WHEN** the records table renders
+- **THEN** the MPN cell is muted and a sub-row under it reads "Holds Research and Images" with the prompt and an "Answer ›" pill
+
+### Requirement: Questions and holds have their own colours
+
+A question's line SHALL use the accent colour and a hold's the hold colour, a status colour used only for what holds work or approval, in both themes. Their text SHALL meet a contrast of 4.5:1 on its ground.
+
+#### Scenario: A question and a hold in one lot
+
+- **GIVEN** a lot with a question on its quantity and a hold on its MPN
+- **WHEN** the lot's rows render
+- **THEN** the question's line is blue and the hold's orange, each with its own icon and label

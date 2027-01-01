@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { BriefEntryDto } from '@invimport/contracts'
+import { briefLot } from '#/test/brief'
 import {
   briefObservation,
   briefRef,
@@ -7,7 +8,14 @@ import {
   historyBrief,
   researchBriefEntries,
 } from '#/test/session-history'
-import { briefRefSummary, briefView, quantityWords, readingText, regionWords } from './brief-view'
+import {
+  briefLotLabel,
+  briefRefSummary,
+  briefView,
+  quantityWords,
+  readingText,
+  regionWords,
+} from './brief-view'
 
 function correction(revision: string, before: string[], after: string[]): BriefEntryDto {
   return {
@@ -38,6 +46,32 @@ describe('a brief as the session page shows it', () => {
     expect(view.corrections).toEqual([])
   })
 
+  it('names a lot by its label, or by whether it is the brief’s own', () => {
+    const label = briefLotLabel(
+      { lots: [briefLot({ lot_id: H.otherLot, label: 'Packet B' })] },
+      H.lot,
+    )
+
+    expect(label(H.otherLot)).toBe('Packet B')
+    expect(label(H.lot)).toBe('This lot')
+    expect(briefLotLabel({ lots: [] }, null)(H.lot)).toBe('A lot')
+  })
+
+  it('lists the lot’s values', () => {
+    const slot = { value: null, from: null, used: 'blank' as const, ref: 'c'.repeat(64) }
+    const quantity = { ...slot, field: 'quantity' as const }
+    const values = [
+      quantity,
+      { ...slot, field: 'packaging' as const },
+      { ...slot, field: 'date_code' as const },
+      { ...slot, field: 'condition' as const },
+    ]
+    const entry: BriefEntryDto = { kind: 'values', lot_id: H.lot, values }
+
+    expect(briefView(historyBrief([entry]).brief).values).toEqual(values)
+    expect(briefView(historyBrief().brief).values).toEqual([])
+  })
+
   it('lists a correction to an observation the brief doesn’t carry on its own', () => {
     const entries = [briefObservation(H.observation2, ['10k']), correction('7', ['10K'], ['10k'])]
     const view = briefView(historyBrief(entries).brief)
@@ -55,13 +89,15 @@ describe('a brief as the session page shows it', () => {
 
   it('says what quantity a lot edit left', () => {
     expect(quantityWords({ mode: 'set', value: '480' })).toBe('quantity 480')
-    expect(quantityWords({ mode: 'inherit' })).toBe('quantity from the batch')
+    expect(quantityWords({ mode: 'inherit' })).toBe('quantity not given')
   })
 
   it('summarises the brief at the start from its sealed counts, leaving out what it doesn’t hold', () => {
     expect(briefRefSummary(briefRef())).toBe(
-      'Brief at start · Examine’s findings · 2 observations · 3 of your facts · 1 question already asked',
+      'Brief at start · Examine’s findings · 2 observations · 3 saved facts · 1 question already asked',
     )
+    const one = { ...briefRef(), sections: [{ name: 'human' as const, count: 1 }] }
+    expect(briefRefSummary(one)).toBe('Brief at start · Examine’s findings · 1 saved fact')
     const lead = briefRef()
     expect(
       briefRefSummary({

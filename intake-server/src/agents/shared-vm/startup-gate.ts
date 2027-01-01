@@ -1,3 +1,5 @@
+import { clock } from '#/time/clock.ts'
+
 /** Lets one turn start at a time; ends its own hold once a release is due, so none blocks others. */
 export class StartupGate {
   private held = false
@@ -29,11 +31,13 @@ export class StartupGate {
         }
       }
 
-      const timer = setTimeout(() => {
-        leave()
-        cleanup()
-        resolve(false)
-      }, waitMs)
+      let cancelTimer: (() => void) | undefined
+
+      const cleanup = () => {
+        cancelTimer?.()
+        cancelTimer = undefined
+        signal.removeEventListener('abort', abort)
+      }
 
       const abort = () => {
         leave()
@@ -41,10 +45,11 @@ export class StartupGate {
         reject(signal.reason)
       }
 
-      const cleanup = () => {
-        clearTimeout(timer)
-        signal.removeEventListener('abort', abort)
-      }
+      cancelTimer = clock.after(waitMs, () => {
+        leave()
+        cleanup()
+        resolve(false)
+      })
 
       signal.addEventListener('abort', abort, { once: true })
       this.waiting.push(wake)
@@ -64,13 +69,15 @@ export class StartupGate {
 
   private holdFor() {
     let released = false
+    let cancelBound: (() => void) | undefined
 
     const release = () => {
       if (released) {
         return
       }
       released = true
-      clearTimeout(bound)
+      cancelBound?.()
+      cancelBound = undefined
       const next = this.waiting.shift()
       if (next) {
         next()
@@ -79,8 +86,7 @@ export class StartupGate {
       }
     }
 
-    const bound = setTimeout(release, this.holdMs)
-    bound.unref()
+    cancelBound = clock.after(this.holdMs, release, { unref: true })
     return release
   }
 }

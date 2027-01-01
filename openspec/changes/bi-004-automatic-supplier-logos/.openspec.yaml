@@ -1,0 +1,16 @@
+schema: bench-intake
+created: 2026-11-04
+x-planning:
+  type: Feature
+  priority: Unassessed
+  size: Unknown
+  decision: Proposed
+  conditions: Unknown — discovery sources, image handling and execution support
+    need assessment; BI-003 supplies the planned entry point as a disabled Find
+    automatically control; automatic discovery is not implemented.
+  intent: Find a suitable supplier logo automatically when creating a supplier.
+    This is a minimal future-work placeholder; the Batch settings overhaul shows
+    a disabled Find automatically checkbox with a coming-soon explanation, and
+    no proposal is planned yet.
+  id: BI-004
+  previousName: automatic-supplier-logos

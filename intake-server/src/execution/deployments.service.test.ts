@@ -1,0 +1,55 @@
+import type { PoolClient } from 'pg'
+import { testId } from '@invimport/contracts/testing'
+import { fakePool } from '@invimport/test-kit/fake-pool'
+import { assert, describe, test } from 'vitest'
+import { insertDesignatedDeployment } from './deployments.service.ts'
+import type { Designation } from './designation.service.ts'
+import { FIFTH_EFFECTS_BUILD } from './effects/effects-plan.ts'
+
+/** A connection that keeps the deployment rows it is given, by column. */
+function deployments() {
+  const rows: Record<string, unknown>[] = []
+  const { pool } = fakePool([
+    {
+      match: 'INSERT INTO executor_deployment',
+      reply: (values, text) => {
+        const columns = /\(([^)]+)\)/.exec(text)![1]!.split(',')
+        rows.push(Object.fromEntries(columns.map((name, index) => [name.trim(), values[index]])))
+        return []
+      },
+    },
+  ])
+  return { client: pool as unknown as PoolClient, rows }
+}
+
+describe('deployments.service', () => {
+  test('a designated deployment is a new epoch of the fifth effects build', async () => {
+    const { client, rows } = deployments()
+    const designation: Designation = {
+      deploymentId: testId('b', 2),
+      targetId: testId('b', 3),
+      contextId: testId('b', 4),
+      origin: 'https://inventree.invalid',
+      capability: 'inventree-effects/2',
+      kind: 'development',
+      label: 'Workshop',
+      writerUsername: 'intake',
+      writerUserId: '3',
+      apiVersion: 570,
+    } as unknown as Designation
+
+    await insertDesignatedDeployment(client, designation)
+    await insertDesignatedDeployment(client, designation)
+
+    assert.deepInclude(rows[0], {
+      id: designation.deploymentId,
+      target_id: designation.targetId,
+      context_id: designation.contextId,
+      origin: designation.origin,
+      capability: designation.capability,
+      continuity: 'designated-inventree-1',
+      build: FIFTH_EFFECTS_BUILD,
+    })
+    assert.notStrictEqual(rows[0]!.epoch, rows[1]!.epoch)
+  })
+})

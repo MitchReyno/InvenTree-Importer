@@ -104,6 +104,11 @@ export const MatchPartCandidate = object({
   missing: Type.Array(MatchMissing, { maxItems: 104 }),
   /** Whether the category's key parameters could be read; when not, none is listed as missing. */
   parameters_known: Type.Boolean(),
+  /**
+   * False for a Part InvenTree doesn't mark purchaseable. It refuses to list such a Part's
+   * manufacturer and supplier Parts, so neither is listed as missing nor known to be there.
+   */
+  company_parts_apply: Type.Optional(Type.Literal(false)),
   /** The Part's stock with the lot's batch code. */
   stock: Type.Array(
     object({ pk: PositivePk, batch: keyText, quantity: Type.Union([Quantity, Type.Literal('0')]) }),
@@ -283,10 +288,47 @@ export const MatchQuestion = object({
 export const BatchMatch = object({
   batch_id: Id,
   capture_revision: Revision,
-  /** Whether the batch's pipeline is `/7`'s, with Match in place of the Inventory step. */
-  pipeline: Type.Union([Type.Literal('match'), Type.Literal('inventory')]),
   lots: Type.Array(MatchLot, { maxItems: 100 }),
   questions: Type.Array(MatchQuestion, { maxItems: 200 }),
+})
+
+const workCount = Type.Integer({ minimum: 0, maximum: 100000 })
+
+/** One stage's share of a batch's Match work: the live lots whose Match belongs to it. */
+const MatchStageWork = object({
+  /** Open match questions the operator can answer now: their lot isn't searching again or unavailable. */
+  questions: workCount,
+  /**
+   * Open match questions Match can't take an answer for until it searches again: asked of an
+   * identity, note or binding that has since changed.
+   */
+  waiting_questions: workCount,
+  /** Lots being searched. */
+  searching: workCount,
+  /** Lots whose search couldn't reach InvenTree. */
+  unavailable: workCount,
+  /** Lots whose Match hasn't settled with a clear verdict or a decision, one with no Match yet included. */
+  unsettled: workCount,
+})
+
+/**
+ * A batch's Match work for the activity popover. A lot's Match belongs to Examine until the
+ * lot's Research has run, then to Research.
+ */
+const MatchStageHeld = object({ choice: workCount, other: workCount })
+
+export const MatchWork = object({
+  examine: MatchStageWork,
+  research: MatchStageWork,
+  /** Every open match question, as the Match read lists it and the heading counts it. */
+  open_questions: workCount,
+  /**
+   * Per successor stage, the live lots it hasn't finished that Match holds it for: for the
+   * operator's choice (a question or Something else), or for anything else Match is doing.
+   */
+  held: object({ research: MatchStageHeld, images: MatchStageHeld }),
+  /** The batch is archived: its questions wait for Resume archived batch before a choice. */
+  archived_batch: Type.Optional(Type.Literal(true)),
 })
 
 /** An answer to one match question: its one step's value. */
@@ -336,6 +378,7 @@ export const matchSchemas = {
   MatchLot,
   MatchQuestion,
   BatchMatch,
+  MatchWork,
   MatchAnswer,
   MatchBatchAnswer,
   MatchAnswerReceipt,
@@ -356,6 +399,7 @@ export type MergedIdentityFieldDto = Static<typeof MergedIdentityField>
 export type MatchStateDto = Static<typeof MatchState>
 export type MatchStageDto = Static<typeof MatchStage>
 export type MatchLotDto = Static<typeof MatchLot>
+export type MatchWorkDto = Static<typeof MatchWork>
 export type MatchQuestionKindDto = Static<typeof MatchQuestionKind>
 export type MatchQuestionNoteDto = Static<typeof MatchQuestionNote>
 export type MatchAnswerRecordDto = Static<typeof MatchAnswerRecord>

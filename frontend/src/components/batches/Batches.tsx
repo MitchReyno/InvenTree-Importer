@@ -75,6 +75,14 @@ function mergeInboxPages(
   }
 }
 
+/** A failed read says nothing of whether a batch can be read, so an earlier read's marks don't stay. */
+const withoutMarks = (page: { batches: InboxBatch[]; truncated: boolean }) => ({
+  ...page,
+  batches: page.batches.map((batch) =>
+    batch.workflow === null ? { ...batch, workflow: undefined } : batch,
+  ),
+})
+
 function inboxListPhase(
   hasBatches: boolean,
   hasIdentitiesClient: boolean,
@@ -120,14 +128,15 @@ export function Batches({ client, onDirtyChange }: Props) {
   })
   const identitiesQuery = identitiesFresh.query
   const batchesQuery = fresh.query
-  const batches = mergeInboxPages(
+  const merged = mergeInboxPages(
     identitiesQuery.data,
     batchesQuery.data,
     identitiesQuery.dataUpdatedAt,
     batchesQuery.dataUpdatedAt,
   )
   const enrichmentFailed =
-    batches !== undefined && (batchesQuery.isError || batchesQuery.fetchStatus === 'paused')
+    merged !== undefined && (batchesQuery.isError || batchesQuery.fetchStatus === 'paused')
+  const batches = enrichmentFailed ? withoutMarks(merged) : merged
   const enrichmentPending =
     batches !== undefined &&
     (batchesQuery.isPending || batchesQuery.isFetching) &&
@@ -225,7 +234,7 @@ export function Batches({ client, onDirtyChange }: Props) {
       {continued && (
         <ContinueCard
           batch={continued}
-          enrichmentPending={enrichmentPending && !continued.workflow}
+          enrichmentPending={enrichmentPending && continued.workflow === undefined}
         />
       )}
       <ListCard aria-labelledby="retained-batches">
@@ -282,7 +291,10 @@ export function Batches({ client, onDirtyChange }: Props) {
             <BatchList>
               {visible.map((b) => (
                 <li key={b.id}>
-                  <BatchRow batch={b} enrichmentPending={enrichmentPending && !b.workflow} />
+                  <BatchRow
+                    batch={b}
+                    enrichmentPending={enrichmentPending && b.workflow === undefined}
+                  />
                 </li>
               ))}
             </BatchList>

@@ -1,0 +1,66 @@
+{
+  "source": "Recorded from the local development InvenTree 1.5.0 (API 530, tooling/inventree-dev) on 2026-12-10 UTC for import-parity-with-cli task 1. The origin is replaced by http://inventree.test; no tokens appear. Steps in order: read a Part parameter created with data 5%; PATCH its data to 1%; read it back. Reply bodies are trimmed to the fields shown.",
+  "name": "sequence_parameter_update",
+  "steps": [
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/parameter/3/",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "pk": 3,
+          "template": 164,
+          "model_type": "part.part",
+          "model_id": 13,
+          "data": "5%",
+          "data_numeric": null,
+          "updated_by": 3
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "PATCH",
+        "path": "/api/parameter/3/",
+        "token": "writer",
+        "body": {
+          "data": "1%"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "pk": 3,
+          "template": 164,
+          "model_type": "part.part",
+          "model_id": 13,
+          "data": "1%",
+          "data_numeric": null,
+          "updated_by": 3
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/parameter/3/",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "pk": 3,
+          "template": 164,
+          "model_type": "part.part",
+          "model_id": 13,
+          "data": "1%",
+          "data_numeric": null,
+          "updated_by": 3
+        }
+      }
+    }
+  ]
+}

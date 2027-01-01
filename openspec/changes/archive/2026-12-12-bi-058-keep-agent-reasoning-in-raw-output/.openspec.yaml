@@ -1,0 +1,5 @@
+schema: bench-intake
+created: 2026-12-11
+x-planning:
+  id: BI-058
+  previousName: keep-agent-reasoning-in-raw-output

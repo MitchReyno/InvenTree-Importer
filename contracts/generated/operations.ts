@@ -26,6 +26,39 @@ export const clientOperations = new Map<string, ClientOperation>([
     }
   ],
   [
+    "POST /api/v1/session/sign-in",
+    {
+      "timeoutMs": 10000,
+      "errorMode": "typed",
+      "responseSchema": "SignInStarted",
+      "requestSchema": "SignInStart"
+    }
+  ],
+  [
+    "POST /api/v1/session/activity",
+    {
+      "timeoutMs": 10000,
+      "errorMode": "typed",
+      "responseSchema": "SignInActivity"
+    }
+  ],
+  [
+    "POST /api/v1/session/check",
+    {
+      "timeoutMs": 10000,
+      "errorMode": "typed",
+      "responseSchema": "SignInChecked"
+    }
+  ],
+  [
+    "POST /api/v1/session/sign-out",
+    {
+      "timeoutMs": 10000,
+      "errorMode": "typed",
+      "responseSchema": "SignedOut"
+    }
+  ],
+  [
     "GET /api/v1/inbox",
     {
       "timeoutMs": 45000,
@@ -73,6 +106,15 @@ export const clientOperations = new Map<string, ClientOperation>([
       "errorMode": "typed",
       "responseSchema": "CaptureSnapshot",
       "requestSchema": "CaptureEdit"
+    }
+  ],
+  [
+    "POST /api/v1/batches/{id}/field-answers",
+    {
+      "timeoutMs": 10000,
+      "errorMode": "typed",
+      "responseSchema": "CaptureSnapshot",
+      "requestSchema": "FieldAnswer"
     }
   ],
   [
@@ -200,11 +242,44 @@ export const clientOperations = new Map<string, ClientOperation>([
     }
   ],
   [
+    "GET /api/v1/agent-sessions/{attemptId}/raw-output",
+    {
+      "timeoutMs": 10000,
+      "errorMode": "typed",
+      "responseSchema": "RawOutputTurnList"
+    }
+  ],
+  [
+    "GET /api/v1/agent-sessions/{attemptId}/raw-output/{turn}",
+    {
+      "timeoutMs": 10000,
+      "errorMode": "typed",
+      "responseSchema": "RawOutputTurn"
+    }
+  ],
+  [
     "GET /api/v1/agent-sessions",
     {
       "timeoutMs": 10000,
       "errorMode": "typed",
       "responseSchema": "AgentSessionList"
+    }
+  ],
+  [
+    "POST /api/v1/agents/providers/{provider}/check",
+    {
+      "timeoutMs": 100000,
+      "errorMode": "typed",
+      "responseSchema": "ProviderCheckResult",
+      "requestSchema": "ProviderCheck"
+    }
+  ],
+  [
+    "GET /api/v1/agents/readiness",
+    {
+      "timeoutMs": 10000,
+      "errorMode": "typed",
+      "responseSchema": "AgentReadiness"
     }
   ],
   [
@@ -216,38 +291,47 @@ export const clientOperations = new Map<string, ClientOperation>([
     }
   ],
   [
-    "GET /api/v1/agents/credentials/claude",
+    "GET /api/v1/agents/credentials/holds",
     {
-      "timeoutMs": 25000,
+      "timeoutMs": 10000,
       "errorMode": "typed",
-      "responseSchema": "ClaudeCredential"
+      "responseSchema": "CredentialHolds"
     }
   ],
   [
-    "POST /api/v1/agents/credentials/claude",
+    "POST /api/v1/agents/credentials/holds",
     {
-      "timeoutMs": 25000,
+      "timeoutMs": 100000,
       "errorMode": "typed",
-      "responseSchema": "ClaudeCredentialChangeResult",
-      "requestSchema": "ClaudeCredentialChange"
+      "responseSchema": "CredentialHold",
+      "requestSchema": "CredentialCheck"
     }
   ],
   [
-    "POST /api/v1/agents/credentials/codex",
+    "POST /api/v1/agents/credentials/holds/release",
+    {
+      "timeoutMs": 25000,
+      "errorMode": "typed",
+      "responseSchema": "CredentialReleased",
+      "requestSchema": "CredentialRelease"
+    }
+  ],
+  [
+    "POST /api/v1/agents/credentials/holds/codex",
     {
       "timeoutMs": 100000,
       "errorMode": "typed",
       "responseSchema": "CodexSignInCommandResult",
-      "requestSchema": "CodexSignInCommand"
+      "requestSchema": "CodexHoldCommand"
     }
   ],
   [
-    "POST /api/v1/agents/credentials/codex/status",
+    "POST /api/v1/agents/credentials/holds/codex/status",
     {
       "timeoutMs": 100000,
       "errorMode": "typed",
-      "responseSchema": "CodexSignInStatus",
-      "requestSchema": "CodexSignInPoll"
+      "responseSchema": "CodexHoldStatus",
+      "requestSchema": "CodexHoldPoll"
     }
   ],
   [
@@ -324,6 +408,31 @@ export const clientOperations = new Map<string, ClientOperation>([
       "errorMode": "typed",
       "responseSchema": "ProcessingCommandReceipt",
       "requestSchema": "ProcessingStart"
+    }
+  ],
+  [
+    "GET /api/v1/batches/{id}/field-questions",
+    {
+      "timeoutMs": 10000,
+      "errorMode": "typed",
+      "responseSchema": "FieldQuestions"
+    }
+  ],
+  [
+    "GET /api/v1/batches/{id}/flags",
+    {
+      "timeoutMs": 10000,
+      "errorMode": "typed",
+      "responseSchema": "LotFlags"
+    }
+  ],
+  [
+    "POST /api/v1/batches/{id}/flags/{flagId}/resolution",
+    {
+      "timeoutMs": 10000,
+      "errorMode": "typed",
+      "responseSchema": "FlagResolutionReceipt",
+      "requestSchema": "FlagResolution"
     }
   ],
   [
@@ -464,6 +573,15 @@ export const clientOperations = new Map<string, ClientOperation>([
     }
   ],
   [
+    "POST /api/v1/batches/{batchId}/media/datasheets",
+    {
+      "timeoutMs": 60000,
+      "errorMode": "typed",
+      "responseSchema": "MediaReceipt",
+      "requestSchema": "MediaDatasheetFetch"
+    }
+  ],
+  [
     "POST /api/v1/batches/{batchId}/media/originals",
     {
       "timeoutMs": 45000,
@@ -489,6 +607,14 @@ export const clientOperations = new Map<string, ClientOperation>([
     }
   ],
   [
+    "GET /api/v1/batches/{id}/lots/{lot_id}/bought-as",
+    {
+      "timeoutMs": 20000,
+      "errorMode": "typed",
+      "responseSchema": "LotBoughtAs"
+    }
+  ],
+  [
     "POST /api/v1/batches/{id}/reviews",
     {
       "timeoutMs": 45000,
@@ -503,7 +629,7 @@ export const clientOperations = new Map<string, ClientOperation>([
       "timeoutMs": 45000,
       "errorMode": "typed",
       "responseSchema": "ManualPreparationResult",
-      "requestSchema": "ManualScope"
+      "requestSchema": "ManualPrepareScope"
     }
   ],
   [
@@ -567,6 +693,24 @@ export const clientOperations = new Map<string, ClientOperation>([
     }
   ],
   [
+    "POST /api/v1/runs/{id}/attach-record-files",
+    {
+      "timeoutMs": 45000,
+      "errorMode": "typed",
+      "responseSchema": "ManualAccepted",
+      "requestSchema": "ManualRunCommand"
+    }
+  ],
+  [
+    "POST /api/v1/runs/{id}/stop-record-files",
+    {
+      "timeoutMs": 45000,
+      "errorMode": "typed",
+      "responseSchema": "ManualAccepted",
+      "requestSchema": "ManualRunCommand"
+    }
+  ],
+  [
     "GET /api/v1/batches/{id}/operator-review",
     {
       "timeoutMs": 45000,
@@ -605,6 +749,14 @@ export const clientOperations = new Map<string, ClientOperation>([
       "errorMode": "typed",
       "responseSchema": "RecordExistingValues",
       "requestSchema": "RecordExistingLookupRequest"
+    }
+  ],
+  [
+    "GET /api/v1/batches/{id}/records/existing/parts/{part_pk}",
+    {
+      "timeoutMs": 20000,
+      "errorMode": "typed",
+      "responseSchema": "ExistingPartHoldings"
     }
   ],
   [

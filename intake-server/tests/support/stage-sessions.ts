@@ -1,15 +1,52 @@
-import { claimLotGroups } from '#/processing/lot-claim.ts'
+// The VM smoke tests load this module in an image without Vitest, so it asserts with Node's.
+import assert from 'node:assert/strict'
+import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
+import { UNPACED } from './claim-pacing.ts'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
-import type { SealedMatchDto, SessionToolResultDto } from '@invimport/contracts'
+import type {
+  ProcessingInputV7Dto,
+  SealedMatchDto,
+  SessionToolResultDto,
+} from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
-import { captureInTransaction } from '#/capture/repository.ts'
-import { issueSessionCapability } from '#/agents/tools/capability.ts'
-import { closeWithin } from '#/agents/session/session-runner.ts'
+import { captureInTransaction } from '#/capture/capture.service.ts'
+import { issueSessionCapability } from '#/agents/tools/capability.service.ts'
+import { closeWithin } from '#/agents/session/session-runner.service.ts'
 import { prepareMediaTransaction } from '#/media/transaction.ts'
-import { queueJob } from '#/processing/jobs.ts'
-import { currentBinding, currentOutcome, readMatch } from '#/processing/match/state.ts'
-import { reserveProcessingMedia, reservedMediaFor } from '#/processing/media.ts'
+import { queueJob } from '#/processing/jobs/job-queue.service.ts'
+import { currentBinding, currentOutcome, readMatch } from '#/processing/match/state.service.ts'
+import { reserveProcessingMedia, reservedMediaFor } from '#/processing/media.service.ts'
+import { decodeSessionInput } from '#/processing/session-input.ts'
 import type { Fixture } from './lot-pipeline.ts'
+
+/** The input an attempt sealed. */
+export async function inputOf(fixture: Fixture, attemptId: string) {
+  const rows = await fixture.db.pool.query<{
+    id: string
+    manifest_bytes: Buffer
+    manifest_digest: Buffer
+  }>(
+    `SELECT i.id,i.manifest_bytes,i.manifest_digest FROM processing_attempt a
+     JOIN processing_input i ON i.id=a.input_id WHERE a.id=$1`,
+    [attemptId],
+  )
+  const row = rows.rows[0]
+  return {
+    inputId: row.id,
+    bytes: row.manifest_bytes,
+    digest: row.manifest_digest.toString('hex'),
+    manifest: decodeSessionInput(row.manifest_bytes, row.manifest_digest),
+  }
+}
+
+type LotInput = Extract<ProcessingInputV7Dto, { subject_id: string }>
+
+/** `inputOf`, for a Research or Images attempt. */
+export async function lotInputOf(fixture: Fixture, attemptId: string) {
+  const { manifest, ...input } = await inputOf(fixture, attemptId)
+  assert.ok(manifest.subject_id !== null, 'the attempt works on a lot')
+  return { ...input, manifest: manifest as LotInput }
+}
 
 /** Puts a queued or settled session in a running turn and returns its capability. */
 export async function running(fixture: Fixture, attemptId: string) {
@@ -23,7 +60,8 @@ export async function running(fixture: Fixture, attemptId: string) {
   return transaction(fixture.runner.pool, (client) => issueSessionCapability(client, attemptId))
 }
 
-async function connect(url: string, token: string) {
+/** An MCP client on the session tool server, which the caller closes. */
+export async function connect(url: string, token: string) {
   const client = new Client({ name: 'stage-session-test', version: '1' })
   await client.connect(
     new StreamableHTTPClientTransport(new URL(url), {
@@ -73,7 +111,7 @@ export async function withClients(
 }
 
 /**
- * Queues a `/7` lot stage again, pinned to the identities given, in the mode given. With no
+ * Queues a lot stage again, pinned to the identities given, in the mode given. With no
  * outcome given, it seals the lot's current Match outcome and Capture binding, so Match's claim
  * gate lets it run; a
  * mode the outcome wouldn't set is how tests reach the other modes. The job's earlier attempt is
@@ -89,16 +127,17 @@ export async function requeueLot(
 ) {
   return transaction(fixture.writer.pool, async (client) => {
     const capture = await captureInTransaction(client, fixture.config, batchId, true)
-    const row = match.outcome === null ? await readMatch(client, lotId) : undefined
-    const current = row ? await currentOutcome(client, row) : undefined
+    const row = await readMatch(client, lotId)
+    const identity = row ? { identity_revision: row.identityRevision.toString() } : {}
+    const current = row && match.outcome === null ? await currentOutcome(client, row) : undefined
     const sealed: SealedMatchDto = current
       ? {
           outcome: { revision: current.outcome.revision, basis: current.outcome.basis },
           mode: match.mode,
           binding: await currentBinding(client, lotId),
-          identity_revision: row!.identityRevision.toString(),
+          ...identity,
         }
-      : match
+      : { ...identity, ...match }
     await prepareMediaTransaction(client)
     const media = reservedMediaFor(
       await reserveProcessingMedia(client, fixture.config, capture.snapshot, [lotId]),
@@ -110,17 +149,16 @@ export async function requeueLot(
       capture.snapshot,
       lotId,
       stage,
-      [],
       media,
       pinnedProposalIds,
-      { lockSettings: false, inputVersion: 'bench-intake-input/7', match: sealed, ungrouped: true },
+      { lockSettings: false, match: sealed, ungrouped: true },
     )
     return queued.attemptId!
   })
 }
 
 /**
- * The attempts a Start or Start fresh receipt led to: those it names, or, for `/7` lots that waited
+ * The attempts a Start or Start fresh receipt led to: those it names, or, for lots that waited
  * unclaimed (a `/2` receipt names none), the attempts the session worker's claim gave their jobs.
  */
 export async function receiptAttempts(fixture: Fixture, receipt: unknown): Promise<string[]> {
@@ -131,7 +169,7 @@ export async function receiptAttempts(fixture: Fixture, receipt: unknown): Promi
   if (attemptIds.length) {
     return attemptIds
   }
-  await claimLotGroups(fixture.writer.pool, fixture.config)
+  await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(), UNPACED)
   const rows = await fixture.db.pool.query<{ id: string; attempt: string }>(
     'SELECT id, current_attempt_id AS attempt FROM processing_job WHERE id = ANY($1::uuid[])',
     [jobIds],

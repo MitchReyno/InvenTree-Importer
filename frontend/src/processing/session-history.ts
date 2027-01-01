@@ -13,7 +13,7 @@ type Entry = SessionHistoryEntryDto
 export type HeldHistory = {
   session: SessionHistoryDto['session']
   entries: Entry[]
-  /** Where the briefs of `/7` attempts the held pages carried sit, newest first. */
+  /** Where the briefs of attempts the held pages carried sit, newest first. */
   briefs?: SessionHistoryBriefRefDto[]
   before?: string
   /** The newest page's place in the history read order (`nextHistoryOrder`). */
@@ -33,7 +33,7 @@ type EntryRow = Exclude<HistoryItem, { kind: 'elided' }>
 
 /**
  * A row of the session page's conversation: the history's rows plus a divider per attempt, and
- * after a `/7` attempt's divider the brief it started from.
+ * after an attempt's divider the brief it started from.
  */
 export type ConversationItem =
   | HistoryItem
@@ -289,7 +289,7 @@ export function shownUnder(item: ConversationItem, filter: ConversationFilter) {
 
 /**
  * The session page's conversation, oldest first: grouped actions, chat, questions and inputs,
- * with a divider where each attempt was queued, and a `/7` attempt's brief straight after it.
+ * with a divider where each attempt was queued, and the attempt's brief straight after it.
  * Entries are grouped only between dividers, so an attempt's actions never sit above its own
  * divider. While older entries remain to load, an attempt gets its divider only when it was
  * queued within the loaded entries or owns one of them.
@@ -460,25 +460,16 @@ export function earlierAttemptsOf(
 }
 
 /**
- * Why the history's lot can't message the session it shows while that session goes on: the lot
- * has left it, or Match holds the lot, so the session doesn't read the lot's messages.
+ * Why the history's lot can't message the session it shows, from the server's continuation: the
+ * session doesn't read this lot's messages. Where to send instead is the continuation's advice.
+ * Without a continuation (an older server) there is none, and the inbox's refusal says why.
  */
 export function sessionSendReason(session: SessionHistoryDto['session']) {
   const shown = session.attempts.find((attempt) => attempt.id === session.current_attempt_id)
-  const own = shown?.lots?.find((lot) => lot.job_id === session.job_id)
-
-  const working = (lot: { membership: string; held: boolean }) =>
-    lot.membership === 'active' && !lot.held
-
-  const goesOn = shown?.lots?.some((lot) => lot.membership === 'active') === true
-  if (!own || !goesOn || working(own)) {
-    return undefined
-  }
-
-  return own.membership === 'active'
-    ? 'Match is holding this lot, so this session isn’t reading its messages. Send from a lot still working in it.'
-    : 'This lot has left this session. Send messages from a lot still in it.'
+  return shown?.continuation?.lot ? SESSION_NOT_READING : undefined
 }
+
+export const SESSION_NOT_READING = 'This session isn’t reading this lot’s messages.'
 
 /** A drawer's session: its job's attempt as the history lists it, or the history's current one. */
 export function drawerAttemptOf(

@@ -1,14 +1,23 @@
-import { Type, type Static, type TProperties } from '@sinclair/typebox'
+import { Type, type Static, type TProperties, type TSchema } from '@sinclair/typebox'
 import { Digest, Id, IsoTime, PositivePk, Quantity, Revision } from './scalars.ts'
 import { CaptureDefaults, CaptureQuantity, LotExclusion } from './capture.ts'
 import { InventoryMapping } from './effects.ts'
 import { note } from './capture-primitives.ts'
+import { CATEGORY_PATH_MAX_CHARACTERS } from './catalogue.ts'
 import {
   CaptureEvidenceObservation,
   EvidenceReadings,
   EvidenceRegion,
 } from './evidence-observations.ts'
-import { RetainedSessionProposal } from './processing.ts'
+import {
+  AmendedIdentityField,
+  ExamineFactsV1,
+  ExamineIdentityV2,
+  ProposalStaleReason,
+  ResearchIdentityV1,
+} from './processing.ts'
+import { SEAL_STATES, StockBatch, StockCondition, StockPackaging } from './capture-stock.ts'
+import type { ValueUse } from './value-outcome.ts'
 import { StepInstructionsText } from './step-instructions.ts'
 import { MatchLot } from './match.ts'
 
@@ -16,9 +25,9 @@ const object = <T extends TProperties>(properties: T) =>
   Type.Object(properties, { additionalProperties: false })
 
 /**
- * A `/7` session's brief: what it is given before it starts, sealed into its input. The shared
+ * A session's brief: what it is given before it starts, sealed into its input. The shared
  * sections come first, then its stage's. The Match section holds the lot's Match state, or every
- * lot's for Examine.
+ * lot's for Examine, and for Examine and Research the amendments that left their identities.
  */
 export const BRIEF_SHARED_SECTIONS = ['batch', 'human', 'asked', 'evidence', 'match'] as const
 export const BRIEF_STAGE_SECTIONS = {
@@ -119,7 +128,7 @@ export const BriefAnswerEntry = object({
   answered_at: IsoTime,
   steps: Type.Array(
     object({
-      step_id: Type.Union([Type.String(), Type.Null()]),
+      step_id: Type.String(),
       prompt: shortText,
       value: longText,
     }),
@@ -168,15 +177,14 @@ export const BriefQuestionEntry = object({
   question_id: Id,
   job_id: Id,
   subject_id: Type.Union([Id, Type.Null()]),
-  /** Empty for an earlier runner question, which named none. */
-  fields: Type.Array(briefField, { maxItems: 5 }),
+  fields: Type.Array(briefField, { minItems: 1, maxItems: 5 }),
   state: Type.Union([Type.Literal('open'), Type.Literal('answered'), Type.Literal('superseded')]),
   title: shortText,
   steps: Type.Array(
     object({
       id: Type.String({ minLength: 1, maxLength: 64 }),
       prompt: shortText,
-      assumption: Type.Union([shortText, Type.Null()]),
+      assumption: shortText,
     }),
     { minItems: 1, maxItems: 4 },
   ),
@@ -253,12 +261,107 @@ export const BriefPartEntry = object({
   revision: Revision,
 })
 
-/** Research: an identity the session was pinned to, by its id, with the proposal as published. */
+/** Research: a proposal the lot's identity is made of, by its id, as published. */
 export const BriefIdentityEntry = object({
   kind: Type.Literal('identity'),
   proposal_id: Id,
   stale: Type.Boolean(),
-  proposal: RetainedSessionProposal,
+  proposal: Type.Union([ExamineIdentityV2, ResearchIdentityV1]),
+})
+
+/**
+ * Research: the lot's current facts record (Examine's quantity, packaging, date code, condition
+ * and NOS signals), by its id, with the proposal as published.
+ */
+export const BriefFactsEntry = object({
+  kind: Type.Literal('facts'),
+  proposal_id: Id,
+  stale: Type.Boolean(),
+  proposal: ExamineFactsV1,
+})
+
+const valueText = Type.String({ minLength: 1, maxLength: 256 })
+/** Examine's packaging as Review's Keep confirms it, or as Examine gave it when Keep can't. */
+const examinedPackaging = object({
+  kind: valueText,
+  seal: Type.Optional(
+    Type.Union([...SEAL_STATES, 'unknown' as const].map((seal) => Type.Literal(seal))),
+  ),
+})
+
+const uses = (list: readonly ValueUse[]) => Type.Union(list.map((use) => Type.Literal(use)))
+
+const cleared = object({ cleared: Type.Literal(true) })
+const unknownValue = object({ unknown: Type.Literal(true) })
+// The four facts come only from Examine's `examine-facts/1`.
+const examined = object({
+  kind: Type.Literal('agent'),
+  stage: Type.Literal('examine'),
+  proposal_id: Id,
+})
+
+/**
+ * One of a lot's four facts in force, in the record's form, with who gave it and how BI-071's rule
+ * uses it: nothing is blank; the operator's value is accepted; Examine's is accepted, provisional
+ * or held, or blank when its record is stale or withdrawn (D1); one it could not determine is held
+ * or blank. `held` is what Capture can hold; `typed` also takes what Review's Keep can't confirm.
+ * `ref` is what `relies_on.values` names.
+ */
+const lotValue = <F extends string, H extends TSchema, V extends TSchema>(
+  field: F,
+  held: H,
+  typed: V,
+) => {
+  const slot = <T extends TSchema, R extends TSchema, U extends TSchema>(
+    given: T,
+    from: R,
+    used: U,
+  ) => object({ field: Type.Literal(field), value: given, from, used, ref: Digest })
+
+  return Type.Union([
+    slot(Type.Null(), Type.Null(), Type.Literal('blank')),
+    slot(
+      Type.Union([held, cleared, unknownValue]),
+      object({ kind: Type.Literal('operator') }),
+      Type.Literal('accepted'),
+    ),
+    slot(typed, examined, uses(['accepted', 'provisional', 'held', 'blank'])),
+    slot(unknownValue, examined, uses(['held', 'blank'])),
+  ])
+}
+
+/** One schema for each of `RELIED_VALUE_FIELDS`, in its order. */
+const LOT_VALUE_SCHEMAS = [
+  lotValue('quantity', Quantity, Quantity),
+  lotValue('packaging', StockPackaging, examinedPackaging),
+  lotValue('date_code', StockBatch, valueText),
+  lotValue('condition', StockCondition, valueText),
+] as const
+type LotSlot = Static<(typeof LOT_VALUE_SCHEMAS)[number]>
+type BlankSlot = Extract<LotSlot, { from: null }>
+/**
+ * A list of any slot, so the generated client's tuple is assignable to it. That client drops a
+ * property whose only type is null, so a blank slot's `value` and `from` are optional here.
+ */
+type LotValues = (
+  Exclude<LotSlot, BlankSlot> | (Omit<BlankSlot, 'value' | 'from'> & { value?: null; from?: null })
+)[]
+
+/**
+ * Research: a lot's quantity, packaging, date code and condition in force, each with who gave it,
+ * how it is used and the reference an output names when it uses it, in that order.
+ */
+export const BriefValuesEntry = object({
+  kind: Type.Literal('values'),
+  lot_id: Id,
+  // `prefixItems`, as `Type.Tuple` writes draft-07's array `items`, which strict 2020 AJV refuses.
+  values: Type.Unsafe<LotValues>({
+    type: 'array',
+    prefixItems: LOT_VALUE_SCHEMAS,
+    items: false,
+    minItems: LOT_VALUE_SCHEMAS.length,
+    maxItems: LOT_VALUE_SCHEMAS.length,
+  }),
 })
 
 /** Images: another lot's item seen on the same evidence, to keep out of frame. */
@@ -295,10 +398,38 @@ export const BriefVocabularyEntry = object({
   }),
   label: Type.String({ minLength: 1, maxLength: 256 }),
   mapping: Type.Optional(InventoryMapping),
+  /** A category's place in InvenTree's tree, which tells apart two that share a name. */
+  path: Type.Optional(Type.String({ minLength: 1, maxLength: CATEGORY_PATH_MAX_CHARACTERS })),
 })
 
 /** A lot's Match state: what it was searched with, what was found and what runs in which mode. */
 export const BriefMatchEntry = object({ kind: Type.Literal('match'), match: MatchLot })
+
+/**
+ * Examine and Research: an amendment Research made to a lot's identity that went stale, so it no
+ * longer counts towards it. Context for the next identity, never a source: nothing may cite it.
+ */
+export const BriefDroppedAmendmentEntry = object({
+  kind: Type.Literal('dropped_amendment'),
+  use: Type.Literal('context_only'),
+  lot_id: Id,
+  proposal_id: Id,
+  /** `evidence_removed` also covers an observation that left the lot. */
+  stale_reason: ProposalStaleReason,
+  /** What it gave the identity. */
+  fields: Type.Array(AmendedIdentityField, { maxItems: 6, uniqueItems: true }),
+  /** The amendment as published; null when `withheld` says why it is left out. */
+  proposal: Type.Union([ResearchIdentityV1, Type.Null()]),
+  /**
+   * Why what it said is left out: evidence it rests on was deleted, or it couldn't be fully checked
+   * whether that evidence was.
+   */
+  withheld: Type.Union([
+    Type.Literal('evidence_deleted'),
+    Type.Literal('evidence_unchecked'),
+    Type.Null(),
+  ]),
+})
 
 export const BriefEntry = Type.Union([
   BriefBatchEntry,
@@ -315,9 +446,12 @@ export const BriefEntry = Type.Union([
   BriefLotEntry,
   BriefPartEntry,
   BriefIdentityEntry,
+  BriefFactsEntry,
+  BriefValuesEntry,
   BriefVocabularyEntry,
   BriefKeepOutEntry,
   BriefMatchEntry,
+  BriefDroppedAmendmentEntry,
 ])
 
 export const BriefSections = Type.Array(
@@ -375,7 +509,7 @@ export const BriefPageToken = Type.String({
   pattern: '^[A-Za-z0-9_-]+$',
 })
 
-/** What `read_lot` and `read_batch` return for a `/7` session: one page of a brief. */
+/** What `read_lot` and `read_batch` return: one page of a brief. */
 export const SessionBriefPage = object({
   view: Type.Union([Type.Literal('sealed'), Type.Literal('current')]),
   stage: BriefStage,
@@ -397,10 +531,10 @@ const briefRead = {
   page_token: Type.Optional(BriefPageToken),
 }
 
-/** Research and Images under `/7`: read a lot of the session's brief. */
+/** Research and Images: read a lot of the session's brief. */
 export const SessionReadLotArgs = object({ lot_id: Id, ...briefRead })
 
-/** `read_batch` for a `/7` Examine lead, which pages its brief; earlier leads take no arguments. */
+/** `read_batch`: the Examine lead pages its brief. */
 export const SessionReadBriefBatchArgs = object({ ...briefRead })
 
 /** A stage guide section's name, as the guide table stores it. */
@@ -417,15 +551,122 @@ export const VOCABULARY_PAGE_MAX_ENTRIES = 50
 /** The longest `read_vocabulary` search, matched against labels regardless of case. */
 export const VOCABULARY_SEARCH_MAX_CHARACTERS = 100
 
+/** The kinds a `read_vocabulary` search also looks for in InvenTree. Links are listed by category. */
+export const CATALOGUE_SEARCH_KINDS = [
+  'category',
+  'parameter_template',
+  'company',
+] as const satisfies readonly Static<typeof VocabularyKind>[]
+
+/** The most InvenTree records one `read_vocabulary` search returns. */
+export const CATALOGUE_LOOKUP_MAX_RESULTS = 25
+
+/** The most template links one category's listing returns; InvenTree is asked for no more. */
+export const CATALOGUE_LINKS_MAX_RESULTS = 100
+
+const foundRecord = {
+  pk: PositivePk,
+  name: Type.String({ minLength: 1, maxLength: 256 }),
+  /** The reference to cite, when the batch holds it. */
+  reference: Type.Optional(BriefVocabularyEntry.properties.reference),
+}
+
+const templateFacts = {
+  units: Type.Optional(Type.String({ minLength: 1, maxLength: 256 })),
+  /** InvenTree has it disabled or for another model, so a Part's parameter can't use it. */
+  unusable: Type.Optional(Type.Literal(true)),
+}
+
+const searchedKind = <K extends VocabularyKindDto, R extends TSchema>(
+  kind: K,
+  result: R,
+  maxItems = CATALOGUE_LOOKUP_MAX_RESULTS,
+) =>
+  object({
+    state: Type.Literal('searched'),
+    kind: Type.Literal(kind),
+    results: Type.Array(result, { maxItems }),
+    /** At least how many match in InvenTree; more than `results` holds means the list is partial. */
+    total: Type.Integer({ minimum: 0 }),
+  })
+
+/** What a `read_vocabulary` search found in InvenTree, or why InvenTree wasn't searched. */
+export const CatalogueLookup = Type.Union([
+  searchedKind(
+    'category',
+    object({
+      ...foundRecord,
+      path: Type.String({ minLength: 1, maxLength: CATEGORY_PATH_MAX_CHARACTERS }),
+      /** It holds only subcategories, so a Part can't go in it. */
+      parent_only: Type.Optional(Type.Literal(true)),
+    }),
+  ),
+  searchedKind(
+    'company',
+    object({
+      ...foundRecord,
+      /** InvenTree doesn't have it set up as a manufacturer. */
+      not_manufacturer: Type.Optional(Type.Literal(true)),
+    }),
+  ),
+  searchedKind('parameter_template', object({ ...foundRecord, ...templateFacts })),
+  searchedKind(
+    'category_parameter',
+    object({
+      /** The link's own ID, and its template's name. */
+      ...foundRecord,
+      ...templateFacts,
+      template: PositivePk,
+      template_reference: Type.Optional(BriefVocabularyEntry.properties.reference),
+      /** The link is to a category above, so a parameter cites the template alone. */
+      inherited: Type.Optional(Type.Literal(true)),
+    }),
+    CATALOGUE_LINKS_MAX_RESULTS,
+  ),
+  object({
+    state: Type.Literal('not_searched'),
+    reason: Type.Union([Type.Literal('unavailable'), Type.Literal('limit_reached')]),
+  }),
+])
+
 /**
  * `read_vocabulary`: the batch's catalogue records, optionally of one kind and matching a search,
- * a page at a time. A page token continues the same kind and search.
+ * a page at a time. A page token continues the same kind and search. The first page of a search for
+ * a kind of `CATALOGUE_SEARCH_KINDS` also searches InvenTree, and `pk`, sent with its kind alone,
+ * reads that one record into the batch, a link with its template. `category`, sent with the kind
+ * `category_parameter` alone, lists the templates InvenTree links to it.
  */
 export const SessionReadVocabularyArgs = object({
   kind: Type.Optional(VocabularyKind),
   search: Type.Optional(Type.String({ minLength: 1, maxLength: VOCABULARY_SEARCH_MAX_CHARACTERS })),
   page_token: Type.Optional(BriefPageToken),
+  pk: Type.Optional(PositivePk),
+  category: Type.Optional(PositivePk),
 })
+
+/** The most tags one `read_tags` call returns; InvenTree is asked for no more. */
+export const TAG_LOOKUP_MAX_RESULTS = 100
+
+/** `read_tags`: the tags InvenTree has whose names hold the search, or every tag with none. */
+export const SessionReadTagsArgs = object({
+  search: Type.Optional(Type.String({ minLength: 1, maxLength: VOCABULARY_SEARCH_MAX_CHARACTERS })),
+})
+
+/** The tags InvenTree has, by name, or why it wasn't searched. */
+export const TagLookup = Type.Union([
+  object({
+    state: Type.Literal('searched'),
+    names: Type.Array(Type.String({ minLength: 1, maxLength: 256 }), {
+      maxItems: TAG_LOOKUP_MAX_RESULTS,
+    }),
+    /** How many match in InvenTree; more than `names` holds means the list is partial. */
+    total: Type.Integer({ minimum: 0 }),
+  }),
+  object({
+    state: Type.Literal('not_searched'),
+    reason: Type.Union([Type.Literal('unavailable'), Type.Literal('limit_reached')]),
+  }),
+])
 
 export const briefSchemas = {
   SessionBrief,
@@ -436,6 +677,9 @@ export const briefSchemas = {
   SessionReadBriefBatchArgs,
   SessionReadGuideArgs,
   SessionReadVocabularyArgs,
+  CatalogueLookup,
+  SessionReadTagsArgs,
+  TagLookup,
 }
 
 export type BriefStageDto = Static<typeof BriefStage>
@@ -443,6 +687,7 @@ export type BriefSectionNameDto = Static<typeof BriefSectionName>
 export type BriefEntryDto = Static<typeof BriefEntry>
 export type BriefQuestionEntryDto = Static<typeof BriefQuestionEntry>
 export type BriefAnswerEntryDto = Static<typeof BriefAnswerEntry>
+export type BriefValuesEntryDto = Static<typeof BriefValuesEntry>
 export type SessionBriefDto = Static<typeof SessionBrief>
 export type SealedBriefDto = Static<typeof SealedBrief>
 export type BriefPageDto = Static<typeof BriefPage>
@@ -451,5 +696,9 @@ export type SessionReadLotArgsDto = Static<typeof SessionReadLotArgs>
 export type SessionReadGuideArgsDto = Static<typeof SessionReadGuideArgs>
 export type SessionReadVocabularyArgsDto = Static<typeof SessionReadVocabularyArgs>
 export type BriefVocabularyEntryDto = Static<typeof BriefVocabularyEntry>
+export type SessionReadTagsArgsDto = Static<typeof SessionReadTagsArgs>
+export type TagLookupDto = Static<typeof TagLookup>
+export type CatalogueLookupDto = Static<typeof CatalogueLookup>
+export type CatalogueSearchKindDto = (typeof CATALOGUE_SEARCH_KINDS)[number]
 export type VocabularyKindDto = Static<typeof VocabularyKind>
 export type SessionReadBriefBatchArgsDto = Static<typeof SessionReadBriefBatchArgs>

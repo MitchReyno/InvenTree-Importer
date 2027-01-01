@@ -6,19 +6,21 @@ import { batchHref } from '#/navigation/batch-route'
 import { useServerScope } from '#/context'
 import { serverQueryKey } from '#/queries/scope'
 import {
+  batchQuestions,
   PLANNED,
   batchPaused,
   batchState,
+  countedBatchState,
+  hasActiveRow,
   batchStepCounts,
   jobState,
   processingSegments,
   segmentSteps,
-  slotHeld,
   workState,
   type BatchCounts,
   type RetainedState,
 } from '#/header/workSegments'
-import { workSummary } from '#/header/workSummary'
+import { countedElsewhere, openBatchView, type OpenBatchView } from '#/header/openBatch'
 import {
   EventTime,
   media,
@@ -72,11 +74,23 @@ export function ActivityPopover({
   countsFromAttention,
 }: Props) {
   const scope = useServerScope()
+  // The open batch's display, from the same function and reads as the chip's.
+  const view = openBatchView({
+    data,
+    batchId,
+    batchTitle,
+    attention,
+    countsFromAttention,
+    unavailable,
+    fresh: current,
+  })
   const work = data?.work ?? []
   const sessions = data?.active_sessions ?? []
   const processing = work.filter((item) => item.kind === 'processing')
   const imports = work.filter((item) => item.kind === 'import')
   const paused = data?.paused_batches ?? []
+  // Counted work no job or session stands for, such as a match choice.
+  const elsewhere = data ? countedElsewhere(data, batchId) : []
   // One Processing entry per batch, the open batch first; each import run is its own entry. A
   // paused batch gets one even with no work listed, so it can be resumed, and so does a batch whose
   // work was cut from the bounded list while its sessions were not.
@@ -85,6 +99,10 @@ export function ActivityPopover({
       ...processing.map((item) => item.batch_id),
       ...paused.map((entry) => entry.batch_id),
       ...sessions.map((session) => session.batch_id),
+      ...elsewhere,
+      // The open batch's counted work, Match's or jobs queued for a claim, is listed with or
+      // without an agent job.
+      ...(batchId && view.listed ? [batchId] : []),
     ]),
   ].sort((a, b) => Number(b === batchId) - Number(a === batchId))
   const workKey = serverQueryKey(scope, 'header-work', batchId ?? 'all')
@@ -105,16 +123,16 @@ export function ActivityPopover({
 
   // Inside a batch only the proven idle summary says no agents work; outside one, other batches'
   // settled failures are not in the read, so it only says nothing active is listed.
-  const idle = workSummary({ data, batchId, batchTitle, unavailable, fresh: current }).idle
+  const idle = view.summary.idle
   const nothingListed =
     batchId === undefined &&
     current &&
     !!data &&
     !work.length &&
     !sessions.length &&
+    !elsewhere.length &&
     !data.work_truncated &&
-    !data.sessions_truncated &&
-    !data.lane_occupied
+    !data.sessions_truncated
 
   return (
     <>
@@ -139,9 +157,16 @@ export function ActivityPopover({
             paused={batchPaused(data, batch, counts)}
             sessions={sessionsOf(batch)}
             moving={moving}
+            view={batch === batchId && view.counts ? view : undefined}
             statusCurrent={statusCurrent}
             workKey={workKey}
-            resumeUnavailable={resumeUnavailable}
+            // Resume sends only for a batch the header read lists as paused; the button says so.
+            resumeUnavailable={
+              resumeUnavailable ??
+              (paused.some((entry) => entry.batch_id === batch)
+                ? undefined
+                : 'The workflow read doesn’t list this batch as paused.')
+            }
           />
         )
       })}
@@ -152,11 +177,6 @@ export function ActivityPopover({
         ))}
       {idle && <Note>No agents working</Note>}
       {nothingListed && <Note>No active work listed</Note>}
-      {data?.lane_occupied && !sessions.some((session) => session.occupies_lane) && (
-        <Note>
-          Processing lane occupied; session details are not available in this authorized projection.
-        </Note>
-      )}
       <Footer>
         <Small>
           Last work read: {data ? <EventTime at={data.observed_at} /> : 'Not yet observed'}
@@ -164,6 +184,12 @@ export function ActivityPopover({
         {data?.work_truncated && (
           <Small>
             Work coverage is partial. Open the owning views for additional retained work.
+          </Small>
+        )}
+        {data?.waiting_truncated && (
+          <Small>
+            More batches have work waiting than are listed here. Open them from{' '}
+            <Link href="#">Batches</Link>.
           </Small>
         )}
         {data?.paused_truncated && (
@@ -197,6 +223,7 @@ function ProcessingJob({
   statusCurrent,
   workKey,
   resumeUnavailable,
+  view,
 }: {
   batch: string
   title: string
@@ -209,39 +236,54 @@ function ProcessingJob({
   statusCurrent: boolean
   workKey: QueryKey
   resumeUnavailable?: string
+  /** The open batch's counted display, whose rows and pill this job shows. */
+  view?: OpenBatchView
 }) {
-  const steps = processingSegments(jobs, counts, paused, sessions)
+  const steps = view?.rows ?? processingSegments(jobs, counts, paused, sessions)
   // From the same read as the rows' counts, so the heading never disagrees with them.
   let questions = attention?.processing.questions ?? 0
   if (!attention && counts) {
-    questions = PLANNED.reduce((total, stage) => total + counts.steps[stage].questions, 0)
+    questions = batchQuestions(counts)
   }
   let state: WorkState = questions > 0 ? 'waiting_for_you' : batchState(jobs)
-  if (questions === 0 && jobs.length === 0) {
+  if (counts) {
+    state = countedBatchState(steps, jobs)
+  } else if (questions === 0 && jobs.length === 0) {
     state = sessionsState(sessions)
   }
-  // A slot held by a job that stopped working says so beside Working.
-  const held = !jobs.some((job) => workState(job.state) === 'working') && jobs.some(slotHeld)
+  // The open batch's pill is its most pressing active row, with none when no row is active.
+  const pill = view ? view.pill : state
   let detail: string | undefined
-  if (questions > 0) {
+  if (pill === 'waiting_for_you' && questions > 0) {
     detail = String(questions)
-  } else if (state === 'working' && held) {
-    detail = 'slot held'
   }
 
   return (
     <JobBody aria-label={`${title} · Processing`}>
       <Head>
         <b>{title}</b>
-        {(jobs.length > 0 || questions > 0 || sessions.length > 0) && (
-          <StatePill state={state} detail={detail} />
-        )}
+        {view
+          ? pill && <StatePill state={pill} detail={detail} />
+          : (jobs.length > 0 ||
+              questions > 0 ||
+              sessions.length > 0 ||
+              (!!counts && hasActiveRow(steps))) && <StatePill state={state} detail={detail} />}
       </Head>
       {paused && (
         <PausedRow>
           <StatePill state="paused" />
-          <span>No session starts new work until you resume.</span>
-          <ResumeBatch batchId={batch} readKey={workKey} unavailable={resumeUnavailable} />
+          {counts?.archived ? (
+            // Restoring an archived batch leaves its agents paused, so both steps are needed.
+            <span>
+              Resume archived batch from its page, then resume its agents here before any session
+              starts new work.
+            </span>
+          ) : (
+            <>
+              <span>No session starts new work until you resume.</span>
+              <ResumeBatch batchId={batch} readKey={workKey} unavailable={resumeUnavailable} />
+            </>
+          )}
         </PausedRow>
       )}
       <ProgressSegments steps={steps} size="lg" still={!moving} />
@@ -253,7 +295,8 @@ function ProcessingJob({
             stage={stage}
             step={steps[index]}
             counts={counts}
-            sessions={sessions}
+            // A status line explains a row only from the read its counts came from.
+            sessions={attention ? [] : sessions}
           />
         ))}
       </StageRows>
@@ -266,11 +309,7 @@ function ProcessingJob({
           (job) =>
             job.kind === 'processing' && (
               <p key={job.id}>
-                {job.stage} · {stateWord(job.state)} ·{' '}
-                {job.occupies_lane
-                  ? 'Physical lane occupied'
-                  : 'No physical occupancy reported for this attempt'}{' '}
-                ·{' '}
+                {job.stage} · {WORK_STATE[jobState(job)].word} ·{' '}
                 {job.input_current === null
                   ? 'Input currency unknown'
                   : job.input_current

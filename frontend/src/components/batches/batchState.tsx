@@ -4,8 +4,11 @@ import styled from 'styled-components'
 import { color, radius, space, typeVar } from '#/theme/generated/tokens'
 import { Pill } from '#/components/ui'
 
-/** A batch as the Batches list reads it, with its saved workflow counts when present. */
-export type InboxBatch = CaptureList['batches'][number] & { workflow?: InboxWorkflowDto }
+/**
+ * A batch as the Batches list reads it. Its saved workflow counts are absent until they are read,
+ * and null when its saved records can't be.
+ */
+export type InboxBatch = CaptureList['batches'][number] & { workflow?: InboxWorkflowDto | null }
 
 /** Rounds that stopped short; their lots are approved but not known to be in InvenTree. */
 const RECOVERY = new Set(['recovery_required', 'settled_incomplete'])
@@ -17,7 +20,10 @@ function addedComplete(workflow: InboxWorkflowDto) {
 }
 
 /** A batch's one-word state, from its saved workflow counts and its latest import round. */
-export function BatchState({ workflow }: { workflow?: InboxWorkflowDto }) {
+export function BatchState({ workflow }: Pick<InboxBatch, 'workflow'>) {
+  if (workflow === null) {
+    return <Pill status="failed">Can’t be read</Pill>
+  }
   if (!workflow) {
     return null
   }
@@ -26,20 +32,23 @@ export function BatchState({ workflow }: { workflow?: InboxWorkflowDto }) {
     // `active_jobs` counts queued jobs too, so this does not claim an agent has started.
     return <Pill status="processing">Processing</Pill>
   }
-  if (workflow.open_questions > 0) {
+  const round = workflow.latest_round
+  const added = workflow.lots > 0 && workflow.approved >= workflow.lots
+  // A question may be left when its lot is approved, so it never hides how the round went.
+  const outranked = added || (round && RECOVERY.has(round.state))
+  if (workflow.open_questions > 0 && !outranked) {
     return <Pill status="needs-answer">{workflow.open_questions} need you</Pill>
   }
   if (workflow.lots === 0) {
     return <Pill status="draft">Draft</Pill>
   }
-  const round = workflow.latest_round
   if (round && RECOVERY.has(round.state)) {
     return <Pill status="failed">Needs recovery</Pill>
   }
   if (round && !SETTLED.has(round.state)) {
-    return <Pill status="processing">Adding to InvenTree</Pill>
+    return <Pill status="processing">Working in InvenTree</Pill>
   }
-  if (workflow.approved >= workflow.lots) {
+  if (added) {
     return addedComplete(workflow) ? (
       <Pill status="complete">Complete</Pill>
     ) : (
@@ -64,7 +73,6 @@ export function BatchState({ workflow }: { workflow?: InboxWorkflowDto }) {
 const LATER_STEPS = [
   ['research', 'Research'],
   ['images', 'Images'],
-  ['inventory', 'Inventory'],
 ] as const
 
 /** What the batch's agents are doing now: "Sorting into lots · 5 found so far", "Research · 3 of 5". */
@@ -105,7 +113,7 @@ export function evidenceLine(workflow: InboxWorkflowDto) {
 }
 
 /** How much of the batch is approved, as a thin bar; it turns green only once added complete. */
-export function AddedBar({ workflow }: { workflow?: InboxWorkflowDto }) {
+export function AddedBar({ workflow }: Pick<InboxBatch, 'workflow'>) {
   if (!workflow || workflow.lots === 0) {
     return null
   }

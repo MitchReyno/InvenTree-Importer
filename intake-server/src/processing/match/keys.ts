@@ -1,81 +1,29 @@
-import { MAX_MATCH_KEYS } from '@invimport/contracts'
+import {
+  MAX_MATCH_KEYS,
+  companiesAgree,
+  companyKey,
+  companyWords,
+  isDraftReference,
+  isPlaceholderSku,
+  partNumber,
+  supplierDraft,
+} from '@invimport/contracts'
 import type {
   CaptureSnapshotDto,
-  ExamineIdentityV1Dto,
+  ExamineIdentityV2Dto,
   MatchKeyDto,
   IdentifierKindDto,
   MatchNoteDto,
   ResearchIdentityV1Dto,
 } from '@invimport/contracts'
 
-/** A lot's identity carries at most this many keys into a search. */
 /** The longest identity text Examine or a draft can give, so no key is dropped as too long. */
 const KEY_MAX_CHARACTERS = 256
 
-/**
- * How Match compares part numbers: case and whitespace are ignored, punctuation is kept, since
- * `1N4148W-7-F` and `1N4148W7F` can be different orderable parts.
- */
-export function mpnKey(value: string) {
-  return value.normalize('NFKC').toUpperCase().replace(/\s+/g, '')
-}
+/** How Match compares part numbers: the contracts' rule, shared with Review's records. */
+export const mpnKey = partNumber
 
-const COMPANY_SUFFIXES = new Set([
-  'inc',
-  'incorporated',
-  'corp',
-  'corporation',
-  'co',
-  'company',
-  'ltd',
-  'limited',
-  'llc',
-  'gmbh',
-  'ag',
-  'sa',
-  'plc',
-  'nv',
-  'bv',
-  'semiconductor',
-  'semiconductors',
-  'electronics',
-  'technology',
-  'technologies',
-  'international',
-  'group',
-])
-
-/** A company name's case-folded words, without trailing legal or trade suffixes. */
-export function companyWords(name: string) {
-  const words = name
-    .normalize('NFKC')
-    .toLowerCase()
-    .split(/[^\p{L}\p{N}]+/u)
-    .filter(Boolean)
-  while (words.length > 1 && COMPANY_SUFFIXES.has(words[words.length - 1])) {
-    words.pop()
-  }
-  return words
-}
-
-/** A company name as Match compares it: case-folded words without legal or trade suffixes. */
-export function companyKey(name: string) {
-  return companyWords(name).join('')
-}
-
-/** Two company names agree when their keys are equal or one starts the other (three or more). */
-export function companiesAgree(left: string, right: string) {
-  const a = companyKey(left)
-  const b = companyKey(right)
-  if (!a || !b) {
-    return false
-  }
-  if (a === b) {
-    return true
-  }
-  const [shorter, longer] = a.length <= b.length ? [a, b] : [b, a]
-  return shorter.length >= 3 && longer.startsWith(shorter)
-}
+export { companiesAgree, companyKey, companyWords }
 
 /** Whether a key alone can find the lot's Part: an MPN or type with its maker, NSN, IPN or SKU. */
 export function strongKey(key: MatchKeyDto) {
@@ -106,13 +54,16 @@ export function searchable(keys: readonly MatchKeyDto[]) {
   return keys.some(strongKey)
 }
 
-/** Trimmed text a key can carry, or nothing when it is blank or too long to search with. */
+/**
+ * Trimmed text a key can carry, or nothing when it is blank or too long to search with, or a
+ * number the app made up, which names no Part.
+ */
 export function keyText(value: string | undefined) {
   const trimmed = value?.trim().replace(/\s+/g, ' ')
   if (!trimmed || [...trimmed].length > KEY_MAX_CHARACTERS || /[\x00-\x1f\x7f]/.test(trimmed)) {
     return undefined
   }
-  return trimmed
+  return isPlaceholderSku(trimmed) ? undefined : trimmed
 }
 
 function identityOf(key: MatchKeyDto) {
@@ -151,9 +102,19 @@ export function distinctKeys(keys: readonly MatchKeyDto[], bound = MAX_MATCH_KEY
   return [...unique.filter(strongKey), ...unique.filter((key) => !strongKey(key))].slice(0, bound)
 }
 
+/**
+ * Whether keys grown from `held` find more than it did: a new key, or one that was weak and is now
+ * strong, as when a searched house number turns out to be a supplier's SKU.
+ */
+export function addsKey(held: readonly MatchKeyDto[], grown: readonly MatchKeyDto[]) {
+  return (
+    grown.length > held.length || grown.filter(strongKey).length > held.filter(strongKey).length
+  )
+}
+
 /** Keys from one of an Examine identity's ranked candidates. */
 function candidateKeys(
-  candidate: ExamineIdentityV1Dto['candidates'][number],
+  candidate: ExamineIdentityV2Dto['candidates'][number],
   maker: string | undefined,
 ): MatchKeyDto[] {
   const manufacturer = keyText(candidate.manufacturer) ?? maker
@@ -222,13 +183,13 @@ function noteKey(note: MatchNoteDto, maker: string | undefined): MatchKeyDto[] {
  * The keys an Examine identity offers Match: each candidate's MPN (with the candidate's or the
  * lot's maker) and its type with a maker, a visible NSN, and the keys of its match notes.
  */
-export function examineKeys(identity: ExamineIdentityV1Dto): MatchKeyDto[] {
+export function examineKeys(identity: ExamineIdentityV2Dto): MatchKeyDto[] {
   const maker = keyText(identity.maker?.name)
   const keys: MatchKeyDto[] = identity.candidates.flatMap((candidate) =>
     candidateKeys(candidate, maker),
   )
   if (identity.nsn) {
-    keys.push({ kind: 'nsn', nsn: identity.nsn })
+    keys.push({ kind: 'nsn', nsn: identity.nsn.value })
   }
   for (const note of identity.match_notes ?? []) {
     keys.push(...noteKey(note, maker))
@@ -266,9 +227,7 @@ type Lot = CaptureSnapshotDto['lots'][number]
 
 /** A lot the operator added with no evidence for Examine, whose identity is theirs. */
 export function operatorLot(lot: Lot) {
-  return (
-    lot.retired !== true && lot.origin !== 'agent' && !(lot.evidence_observation_ids ?? []).length
-  )
+  return !lot.retired && lot.origin !== 'agent' && !lot.evidence_observation_ids.length
 }
 
 /**
@@ -276,6 +235,13 @@ export function operatorLot(lot: Lot) {
  * manufacturer's MPN and the supplier's SKU, with the companies they chose. A name with no
  * manufacturer may be the MPN, but alone it isn't a strong key.
  */
+function companyDraftName(snapshot: CaptureSnapshotDto, draftId: string) {
+  const draft = snapshot.catalogue_drafts.find((item) => item.draft_id === draftId)
+  return draft?.kind === 'manufacturer'
+    ? draft.value.name
+    : supplierDraft(snapshot, draftId)?.value.name
+}
+
 export function operatorKeys(snapshot: CaptureSnapshotDto, lot: Lot): MatchKeyDto[] {
   const part = snapshot.parts.find((candidate) => candidate.id === lot.part_subject_id)
   if (!part || part.choice.mode !== 'create') {
@@ -289,22 +255,34 @@ export function operatorKeys(snapshot: CaptureSnapshotDto, lot: Lot): MatchKeyDt
   const keys: MatchKeyDto[] = []
   const mpn = keyText(spec.manufacturer?.mpn)
   if (spec.manufacturer && mpn) {
-    const manufacturer = keyText(companyName(spec.manufacturer.company.observation_id))
+    const company = spec.manufacturer.company
+    // A new manufacturer is matched by its drafted name; it has no PK yet.
+    const manufacturer = keyText(
+      isDraftReference(company)
+        ? companyDraftName(snapshot, company.draft_id)
+        : companyName(company.observation_id),
+    )
     keys.push({
       kind: 'mpn',
       mpn,
       ...(manufacturer ? { manufacturer } : {}),
-      manufacturer_pk: spec.manufacturer.company.pk,
+      ...(isDraftReference(company) ? {} : { manufacturer_pk: company.pk }),
     })
   }
   const sku = keyText(spec.supplier?.sku)
   if (spec.supplier && sku) {
-    const supplier = keyText(companyName(spec.supplier.company.observation_id))
+    const { company } = spec.supplier
+    // A new supplier, like a new manufacturer, is matched by its name.
+    const supplier = keyText(
+      isDraftReference(company)
+        ? companyDraftName(snapshot, company.draft_id)
+        : companyName(company.observation_id),
+    )
     keys.push({
       kind: 'sku',
       sku,
       ...(supplier ? { supplier } : {}),
-      supplier_pk: spec.supplier.company.pk,
+      ...(isDraftReference(company) ? {} : { supplier_pk: company.pk }),
     })
   }
   const name = keyText(spec.name)

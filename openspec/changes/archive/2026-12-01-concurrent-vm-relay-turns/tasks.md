@@ -2,7 +2,7 @@
 
 ## Plan context
 
-Plan: [proposal](proposal.md), [design](design.md), and deltas for [shared-vm-execution](specs/shared-vm-execution/spec.md) and [processing-agent-sessions](specs/processing-agent-sessions/spec.md). No dependency is added (proposal, reuse assessment). Change name `concurrent-vm-relay-turns`; linked item [BI-026](../../../../docs/PLANNED_FUNCTIONALITY.md#bi-026--run-several-vm-turns-per-provider-at-once).
+Plan: [proposal](proposal.md), [design](design.md), and deltas for [shared-vm-execution](specs/shared-vm-execution/spec.md) and [processing-agent-sessions](specs/processing-agent-sessions/spec.md). No dependency is added (proposal, reuse assessment). Change name `concurrent-vm-relay-turns`; linked item [BI-026](../../bi-026-qualify-vm-relay-concurrency/).
 
 ## Completion and commit ordering
 

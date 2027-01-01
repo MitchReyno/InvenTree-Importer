@@ -1,0 +1,15 @@
+{
+  "source": "Recorded from the local development InvenTree 1.5.0 (API 530, tooling/inventree-dev) on 2026-12-11 UTC for write-to-real-inventree task 7. The origin is replaced by http://inventree.test; no tokens appear. The recording created a stock item of its own, deleted it with the writer token (204), then read it. The reply is whole.",
+  "name": "stock_read_deleted",
+  "request": {
+    "method": "GET",
+    "path": "/api/stock/41/",
+    "token": "writer"
+  },
+  "response": {
+    "status": 404,
+    "body": {
+      "detail": "No StockItem matches the given query."
+    }
+  }
+}

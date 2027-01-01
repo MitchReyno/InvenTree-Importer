@@ -1,12 +1,14 @@
+import { EMPTY_CAPTURE, OPERATOR_LOT } from '@invimport/contracts/testing'
 import { describe, expect, it } from 'vitest'
 import type { CaptureSnapshotDto, OperatorReviewDto } from '@invimport/contracts'
-import { proposedLots } from './proposed-lots'
+import { lotCrops, proposedLots } from './proposed-lots'
 
 const batchId = 'b0000000-0000-4000-8000-000000000001'
 
 const lot = (n: number) => `a0000000-0000-4000-8000-00000000000${n}`
 
 const batch = {
+  ...EMPTY_CAPTURE,
   id: batchId,
   lots: [1, 2, 3, 4, 5, 6].map((n) => ({ id: lot(n), label: `Lot ${n}` })),
 } as unknown as CaptureSnapshotDto
@@ -58,13 +60,14 @@ describe('proposedLots for lead-session lots', () => {
       id: 'b',
       lots: [
         {
+          ...OPERATOR_LOT,
           id: 'l1',
           label: 'LED 0603 red',
           origin: 'agent',
           agent_session_id: 's',
           evidence_observation_ids: ['o1', 'o2'],
         },
-        { id: 'l2', label: 'Packet A', operator_edited: true },
+        { ...OPERATOR_LOT, id: 'l2', label: 'Packet A', operator_edited: true },
       ],
       evidence_observations: [
         {
@@ -99,12 +102,36 @@ describe('proposedLots for lead-session lots', () => {
   })
 })
 
+it('asks for a cover size when a crop fills its tile, and the tile width when it is fitted', () => {
+  const observation = (id: string, width: number, height: number) => ({
+    id,
+    evidence_version_id: 'v',
+    page: 1,
+    region: { kind: 'pixels', x: 0, y: 0, width, height },
+  })
+
+  const batch = {
+    ...EMPTY_CAPTURE,
+    id: 'b',
+    evidence_observations: [observation('label', 1500, 1000), observation('slip', 2700, 300)],
+  } as unknown as CaptureSnapshotDto
+  const lot = {
+    ...OPERATOR_LOT,
+    evidence_observation_ids: ['label', 'slip'],
+  } as CaptureSnapshotDto['lots'][number]
+  expect(lotCrops(batch, lot, { width: 48, height: 48 }).map((crop) => crop.sizes)).toEqual([
+    '72px',
+    '48px',
+  ])
+})
+
 it('leaves out lots the snapshot marks retired', () => {
   const batch = {
+    ...EMPTY_CAPTURE,
     id: 'b',
     lots: [
-      { id: 'l1', label: 'Kept' },
-      { id: 'l2', label: 'Merged away', retired: true },
+      { ...OPERATOR_LOT, id: 'l1', label: 'Kept' },
+      { ...OPERATOR_LOT, id: 'l2', label: 'Merged away', retired: true },
     ],
   } as unknown as Parameters<typeof proposedLots>[0]
   expect(proposedLots(batch, undefined, new Set()).map((lot) => lot.label)).toEqual(['Kept'])

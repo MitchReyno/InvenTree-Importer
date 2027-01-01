@@ -1,0 +1,80 @@
+{
+  "source": "Recorded from the local development InvenTree 1.5.0 (API 530, tooling/inventree-dev) on 2026-12-10 UTC for import-parity-with-cli task 1. The origin is replaced by http://inventree.test; no tokens appear. Steps in order: read a stock item created with only part, quantity and location; PATCH its batch, packaging, status, notes, purchase price and currency; read it back. Reply bodies are trimmed to the fields shown.",
+  "name": "sequence_stock_patch_details",
+  "steps": [
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/stock/31/",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "pk": 31,
+          "quantity": 3,
+          "batch": "",
+          "packaging": null,
+          "status": 10,
+          "status_text": "OK",
+          "status_custom_key": 10,
+          "notes": null,
+          "purchase_price": null,
+          "purchase_price_currency": "USD"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "PATCH",
+        "path": "/api/stock/31/",
+        "token": "writer",
+        "body": {
+          "batch": "9001",
+          "packaging": "Reel, opened",
+          "status": 55,
+          "notes": "Patched notes",
+          "purchase_price": "1.25",
+          "purchase_price_currency": "USD"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "pk": 31,
+          "quantity": 3,
+          "batch": "9001",
+          "packaging": "Reel, opened",
+          "status": 55,
+          "status_text": "Damaged",
+          "status_custom_key": 55,
+          "notes": "Patched notes",
+          "purchase_price": 1.25,
+          "purchase_price_currency": "USD"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/stock/31/",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "pk": 31,
+          "quantity": 3,
+          "batch": "9001",
+          "packaging": "Reel, opened",
+          "status": 55,
+          "status_text": "Damaged",
+          "status_custom_key": 55,
+          "notes": "Patched notes",
+          "purchase_price": 1.25,
+          "purchase_price_currency": "USD"
+        }
+      }
+    }
+  ]
+}

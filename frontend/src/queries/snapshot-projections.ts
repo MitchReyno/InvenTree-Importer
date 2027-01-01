@@ -99,7 +99,6 @@ export const SNAPSHOT_KINDS: { [K in SnapshotKind]: SnapshotProjection<K> } = {
         jobs: read.jobs.map((job) => displayJob(job, standIn)),
         cursor: read.cursor,
         ...(read.paused ? { paused: read.paused } : {}),
-        ...(read.pipeline ? { pipeline: read.pipeline } : {}),
       }
     },
   },
@@ -133,16 +132,19 @@ export const SNAPSHOT_KINDS: { [K in SnapshotKind]: SnapshotProjection<K> } = {
       target_context_id: read.target_context_id,
       defaults: read.defaults,
       parts: read.parts,
-      ...(read.group_locations ? { group_locations: read.group_locations } : {}),
-      lots: read.lots.map(({ agent_session_id: _session, ...lot }) => lot),
-      ...(read.evidence_observations
-        ? {
-            evidence_observations: read.evidence_observations.map((observation) => ({
-              ...observation,
-              agent_session_id: null,
-            })),
-          }
-        : {}),
+      context: [],
+      settings_intent: null,
+      setting_notes: [],
+      reference_drafts: [],
+      catalogue_drafts: [],
+      creation_notices: [],
+      stock: { defaults: {}, lots: [] },
+      group_locations: read.group_locations,
+      lots: read.lots.map((lot) => ({ ...lot, agent_session_id: null })),
+      evidence_observations: read.evidence_observations.map((observation) => ({
+        ...observation,
+        agent_session_id: null,
+      })),
       notes: read.notes,
       observations: read.observations,
       cursor: read.cursor,

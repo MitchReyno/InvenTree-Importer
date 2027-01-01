@@ -5,10 +5,11 @@ import {
   type HeaderWorkDto,
   type HeaderWorkQueryDto,
 } from '@invimport/contracts'
-import { readModelError } from '#/api/errors.ts'
+import { answerRefusals } from '#/api/errors.ts'
 import { bootstrap, type DevConfig } from '#/config.ts'
 import { connectionStatus, type ConnectionStatusReader } from './connection.ts'
 import { fail } from '#/capture/model.ts'
+import { IntakeError } from '#/errors/intake-error.ts'
 
 /** Older clients validate a closed response schema. Only callers opting in receive the root observation. */
 function formatObservation(result: ConnectionStatusDto, format: unknown) {
@@ -18,6 +19,11 @@ function formatObservation(result: ConnectionStatusDto, format: unknown) {
   const target = { ...result.target }
   delete target.root_responded
   return { ...result, target }
+}
+
+/** An unexpected failure reading the header's observations; the original error is its cause. */
+class HeaderReadFailed extends IntakeError {
+  readonly code = 'header_read_failed'
 }
 
 export function registerHeader(
@@ -30,7 +36,12 @@ export function registerHeader(
   const configured = bootstrap(config).status === 'configured'
   const unconfigured = connectionStatus(config, undefined)
   app.register(async (scope) => {
-    scope.setErrorHandler(readModelError('Header observation is unavailable.'))
+    scope.setErrorHandler(
+      answerRefusals({
+        message: () => 'Header observation is unavailable.',
+        wrap: (cause) => new HeaderReadFailed('header_read_failed', { cause }),
+      }),
+    )
     scope.get(
       '/api/v1/connection-status',
       { schema: { response: { 200: schemas.ConnectionStatus } } },

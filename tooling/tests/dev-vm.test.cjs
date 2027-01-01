@@ -20,7 +20,6 @@ const PLAN = {
   guestDir: '/var/tmp/bench-paired',
   image: 'bench-intake-runner:personal-test',
   port: '14313',
-  tools: true,
   keepRunning: false,
 }
 const CONTEXT = {
@@ -113,14 +112,19 @@ test('stopping runs limactl stop and reports a failure without the command outpu
   await assert.rejects(stopVm(PLAN, { exec: failing.exec }), { message: 'vm_stop_failed' })
 })
 
-test('one relay per provider starts with tools, and no credential tunnel or forward', () => {
+test('one relay per provider and method starts, and no credential tunnel or forward', () => {
   const { launch, launched } = fakeLaunch()
   const items = startVmChildren(PLAN, { ...CONTEXT, launch })
   assert.deepEqual(
     items.map((item) => item.name),
-    ['vm-relay-claude', 'vm-relay-codex'],
+    ['vm-relay-claude', 'vm-relay-codex', 'vm-relay-claude-key', 'vm-relay-codex-key'],
   )
-  assert.deepEqual(VM_CHILD_NAMES, ['vm-relay-claude', 'vm-relay-codex'])
+  assert.deepEqual(VM_CHILD_NAMES, [
+    'vm-relay-claude',
+    'vm-relay-codex',
+    'vm-relay-claude-key',
+    'vm-relay-codex-key',
+  ])
   assert.ok(launched.every((item) => item.command !== 'ssh'))
   const everyArg = launched.flatMap((item) => item.args).join(' ')
   for (const port of ['14315', '14317']) {
@@ -128,7 +132,11 @@ test('one relay per provider starts with tools, and no credential tunnel or forw
   }
 
   const [claude, codex] = launched
-  for (const relay of [claude, codex]) {
+  assert.deepEqual(
+    launched.slice(2).map((r) => r.options.env.INTAKE_VM_API_KEY_PROVIDER),
+    ['claude', 'codex'],
+  )
+  for (const relay of launched) {
     assert.equal(relay.command, '/opt/node/bin/node')
     assert.deepEqual(relay.args, [
       '/checkout/tooling/deployment/bridge/relay.mjs',
@@ -138,7 +146,6 @@ test('one relay per provider starts with tools, and no credential tunnel or forw
       'bench-intake-runner:personal-test',
     ])
     assert.equal(relay.options.cwd, '/checkout')
-    assert.equal(relay.options.env.INTAKE_VM_BUILTIN_TOOLS, '1')
     assert.equal(relay.options.env.PATH, '/usr/bin')
   }
   assert.equal(claude.options.env.INTAKE_VM_CLAUDE_SUBSCRIPTION, '1')
@@ -147,15 +154,15 @@ test('one relay per provider starts with tools, and no credential tunnel or forw
   assert.equal(codex.options.env.INTAKE_VM_CLAUDE_SUBSCRIPTION, undefined)
 })
 
-test('relays start without tools when tools are off, and honour LIMA_HOME', () => {
+test('relays honour LIMA_HOME', () => {
   const { launch, launched } = fakeLaunch()
-  startVmChildren(
-    { ...PLAN, tools: false },
-    { ...CONTEXT, baseEnv: { ...CONTEXT.baseEnv, LIMA_HOME: '/lima' }, launch },
-  )
-  const [claude, codex] = launched
-  for (const relay of [claude, codex]) {
-    assert.equal(relay.options.env.INTAKE_VM_BUILTIN_TOOLS, undefined)
+  startVmChildren(PLAN, {
+    ...CONTEXT,
+    baseEnv: { ...CONTEXT.baseEnv, LIMA_HOME: '/lima' },
+    launch,
+  })
+  assert.equal(launched.length, 4)
+  for (const relay of launched) {
     assert.equal(relay.options.env.LIMA_HOME, '/lima')
   }
 })
@@ -374,10 +381,27 @@ test('a second Ctrl-C while the VM still needs stopping is held, a third forces 
   assert.equal(source.listenerCount('SIGHUP'), 0)
 })
 
+test('a live app holds a second Ctrl-C too, with or without a VM', () => {
+  for (const [plan, booted] of [
+    [null, false],
+    [PLAN, false],
+  ]) {
+    const { source, on, off } = signalSource()
+    const { lines, write } = recordingWrites()
+    const exit = () => assert.fail('the first one is held')
+    const release = guardVmStop(plan, booted, { liveApp: true, on, off, write, exit })
+    source.emit('SIGINT', 'SIGINT')
+    assert.match(lines.err[0], /^Stopping the app first;/)
+    release()
+    assert.equal(source.listenerCount('SIGINT'), 0)
+  }
+})
+
 test('no guard is installed when the VM will not be stopped', () => {
   for (const [plan, booted] of [
     [PLAN, false],
     [{ ...PLAN, keepRunning: true }, true],
+    [null, false],
   ]) {
     const { source, on, off } = signalSource()
     const release = guardVmStop(plan, booted, { on, off, write: recordingWrites().write })
@@ -504,7 +528,7 @@ test('the guest lookup runs the real limactl on PATH by default', async (t) => {
 test('both provider relays receive the explicit evidence delivery mode', () => {
   const { launch, launched } = fakeLaunch()
   startVmChildren({ ...PLAN, evidenceDelivery: 'file' }, { ...CONTEXT, launch })
-  assert.equal(launched.length, 2)
+  assert.equal(launched.length, 4)
   for (const relay of launched) {
     assert.equal(relay.options.env.INTAKE_VM_EVIDENCE_DELIVERY, 'file')
   }
@@ -523,7 +547,11 @@ test(
     const relayPath = resolve(__dirname, '../deployment/bridge/relay.mjs')
     const args = [relayPath, 'test-vm', '14313', '/guest', 'runner:test']
     const invalid = spawnSync(process.execPath, args, {
-      env: { PATH: process.env.PATH, INTAKE_VM_EVIDENCE_DELIVERY: 'invalid' },
+      env: {
+        PATH: process.env.PATH,
+        INTAKE_VM_CODEX_SUBSCRIPTION: '1',
+        INTAKE_VM_EVIDENCE_DELIVERY: 'invalid',
+      },
       encoding: 'utf8',
       timeout: 3000,
     })
@@ -535,7 +563,7 @@ test(
       join(dir, 'limactl'),
       [
         '#!/usr/bin/env node',
-        "if (process.argv.includes('docker')) process.exit(0)",
+        "if (process.argv.includes('stop')) process.exit(0)",
         "process.stdout.write(JSON.stringify(process.argv.slice(2))+'\\n')",
         "process.stdin.resume().on('end', () => process.exit(0))",
       ].join('\n'),
@@ -551,7 +579,6 @@ test(
       env: {
         PATH: dir + ':' + process.env.PATH,
         INTAKE_VM_CODEX_SUBSCRIPTION: '1',
-        INTAKE_VM_BUILTIN_TOOLS: '1',
         INTAKE_VM_EVIDENCE_DELIVERY: 'file',
       },
       stdio: ['ignore', 'ignore', 'pipe'],
@@ -562,13 +589,16 @@ test(
     t.after(() => socket.destroy())
     // The lane offers itself first; its guest starts once asked.
     const [offer] = await once(socket, 'data')
-    assert.equal(offer.toString(), 'bench-lane/1 codex tools\n')
-    socket.write('go\n')
+    assert.equal(offer.toString(), 'bench-lane/2 codex subscription tools\n')
+    socket.write('go default\n')
     const [bytes] = await once(socket, 'data')
     const guestArgs = JSON.parse(bytes.toString())
-    assert.deepEqual(guestArgs.slice(-5, -1), ['/guest', 'runner:test', 'codex', guestArgs.at(-2)])
-    assert.match(guestArgs.at(-2), /^[a-f0-9-]{36}$/)
-    assert.equal(guestArgs.at(-1), 'file')
+    // The keeper's client: bench-turn launch RUN ROUTE KIND DELIVERY GUEST_DIRECTORY IMAGE
+    // SELECTOR.
+    const [command, verb, runId, ...rest] = guestArgs.slice(guestArgs.indexOf('bench-turn'))
+    assert.deepEqual([command, verb], ['bench-turn', 'launch'])
+    assert.match(runId, /^[a-f0-9-]{36}$/)
+    assert.deepEqual(rest, ['codex', 'tools', 'file', '/guest', 'runner:test', 'default'])
     relay.kill('SIGTERM')
     assert.deepEqual(await ended, [0, null])
   },

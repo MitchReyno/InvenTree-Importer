@@ -1,29 +1,29 @@
-import { Type, type Static, type TProperties } from '@sinclair/typebox'
+import { Type, type Static, type TProperties, type TSchema } from '@sinclair/typebox'
+import { ASKING_FIELDS, AskingFieldName } from './asking-fields.ts'
 import { CursorSequence, Digest, Id, IsoTime, Quantity, Revision } from './scalars.ts'
-import { CaptureDefaults, CaptureSnapshot } from './capture.ts'
-import { captureTags } from './capture-primitives.ts'
-import { AgentSelection, OneTurnAgentSelection } from './agent-selection.ts'
-import { ResearchReceiptSource } from './research.ts'
+import { OUTPUT_PATCH_MAX_OPERATIONS } from './output-patch.ts'
+import { CategoryCheck, TagChecks } from './category-check.ts'
 import { mappedReference } from './effects.ts'
-import { valueEvidence } from './value-evidence.ts'
+import { Confidence, ValueSourceReference, valueEvidence } from './value-evidence.ts'
 import { MediaLitViewRecipe, MediaViewGeometry, MediaViewMarks } from './media.ts'
-import { StepInstructionsText } from './step-instructions.ts'
+import { SessionContinuation } from './session-continuation.ts'
+import { START_FRESH_REFUSALS } from './start-fresh-refusals.ts'
 
 const object = <T extends TProperties>(properties: T) =>
   Type.Object(properties, { additionalProperties: false })
 
 const text = Type.String({ minLength: 1, maxLength: 2048 })
-const stages = ['reading', 'identifying', 'research', 'images', 'inventory'] as const
-export const ProcessingStage = Type.Union(stages.map((stage) => Type.Literal(stage)))
-/** Stages of the session profiles. Earlier input versions keep `ProcessingStage` unchanged. */
+const lotStages = ['research', 'images'] as const
+/** The stages a start command may name: a lot's own. */
+export const ProcessingStage = Type.Union(lotStages.map((stage) => Type.Literal(stage)))
+/** Every stage a job has: the batch's Examine lead and a lot's stages. */
 export const ProcessingStageV2 = Type.Union(
-  (['examine', ...stages] as const).map((stage) => Type.Literal(stage)),
+  (['examine', ...lotStages] as const).map((stage) => Type.Literal(stage)),
 )
-const lotStages = ['research', 'images', 'inventory'] as const
 export const ProcessingState = Type.Union(
   (
     [
-      // A `/7` lot job queued for a lot group: no attempt until a claim takes it.
+      // A lot job queued for a lot group: no attempt until a claim takes it.
       'unclaimed',
       'queued',
       'running',
@@ -56,252 +56,33 @@ export const SessionState = Type.Union(
     ] as const
   ).map((state) => Type.Literal(state)),
 )
+/** The most subjects one Start may name. */
+export const MAX_START_SUBJECTS = 20
+
 export const ProcessingStart = object({
   schema_version: Type.Literal('bench-intake-processing/1'),
   expected_capture_revision: Revision,
-  subject_ids: Type.Array(Id, { minItems: 1, maxItems: 20, uniqueItems: true }),
-  stages: Type.Array(ProcessingStage, { minItems: 1, maxItems: 5, uniqueItems: true }),
+  subject_ids: Type.Array(Id, { minItems: 1, maxItems: MAX_START_SUBJECTS, uniqueItems: true }),
+  stages: Type.Array(ProcessingStage, { minItems: 1, maxItems: 2, uniqueItems: true }),
 })
-export const ProcessingInputV1 = object({
-  schema_version: Type.Literal('bench-intake-input/1'),
-  batch_id: Id,
-  source_id: Id,
-  capture_revision: Revision,
-  subject_id: Id,
-  stage: ProcessingStage,
-  dependencies: Type.Array(Id, { maxItems: 5, uniqueItems: true }),
-  answer_id: Type.Union([Id, Type.Null()]),
-  defaults: CaptureDefaults,
-  subject: Type.Union([
-    CaptureSnapshot.properties.lots.items,
-    CaptureSnapshot.properties.parts.items,
-  ]),
-  linked_part: Type.Union([CaptureSnapshot.properties.parts.items, Type.Null()]),
-  notes: Type.Array(CaptureSnapshot.properties.notes.items, { minItems: 1, maxItems: 1000 }),
-  observations: CaptureSnapshot.properties.observations,
-  profile_id: Type.Literal('synthetic-research/1'),
-  instruction_version: Type.Literal('restricted-synthetic/1'),
-  instruction_sha256: Digest,
-  tool_profile_version: Type.Literal('restricted-no-tools/1'),
-  media: Type.Array(Id, { maxItems: 0 }),
-})
-export const ProcessingInputV2 = object({
-  ...ProcessingInputV1.properties,
-  schema_version: Type.Literal('bench-intake-input/2'),
-  profile_id: Type.Literal('synthetic-research/2'),
-  instruction_version: Type.Literal('restricted-synthetic/2'),
-  notes: Type.Array(CaptureSnapshot.properties.notes.items, { maxItems: 1000 }),
-  media: object({ manifest: Type.String({ minLength: 1, maxLength: 245760 }), sha256: Digest }),
-})
-export const ProcessingInputV3 = object({
-  ...ProcessingInputV2.properties,
-  schema_version: Type.Literal('bench-intake-input/3'),
-  profile_id: Type.Literal('restricted-research-stub/1'),
-  instruction_version: Type.Literal('restricted-research-stub/1'),
-  tool_profile_version: Type.Literal('restricted-research-tools/1'),
-  source_urls: Type.Array(Type.String({ minLength: 1, maxLength: 2048 }), {
-    maxItems: 16,
-    uniqueItems: true,
-  }),
-})
-export const ProcessingInputV4 = object({
-  ...ProcessingInputV2.properties,
-  schema_version: Type.Literal('bench-intake-input/4'),
-  profile_id: Type.Literal('native-agent/1'),
-  instruction_version: Type.Literal('native-agent/1'),
-  tool_profile_version: Type.Literal('native-no-tools/1'),
-  agent: OneTurnAgentSelection,
-  settings_revision: Revision,
-})
-/**
- * The synthetic `/2` handler's input when the subject or its linked Part chooses to create a new
- * Part, so suggestions for that Part stay current. Older versions never carry a create choice.
- */
-export const ProcessingInputV5 = object({
-  ...ProcessingInputV2.properties,
-  schema_version: Type.Literal('bench-intake-input/5'),
-})
-/** The fields every session input shares; `/7` adds to them (`stage-input.ts`). */
-export const inputV6Shared = {
-  schema_version: Type.Literal('bench-intake-input/6'),
-  batch_id: Id,
-  source_id: Id,
-  capture_revision: Revision,
-  defaults: CaptureDefaults,
-  notes: ProcessingInputV2.properties.notes,
-  observations: CaptureSnapshot.properties.observations,
-  instruction_sha256: Digest,
-  media: ProcessingInputV2.properties.media,
-  /** Proposals a successor started from; later revisions arrive as inbox items. */
-  pinned_proposal_ids: Type.Array(Id, { maxItems: 16, uniqueItems: true }),
-  /** Web settings sealed at queue time; absent on earlier attempts, which run with both off. */
-  web: Type.Optional(
-    object({
-      public_pages: Type.Boolean(),
-      prefer_datasheets: Type.Boolean(),
-    }),
-  ),
-  /** The saved Part description style, sealed at queue time; absent when none was saved. */
-  part_description_style: Type.Optional(Type.String({ minLength: 1, maxLength: 500 })),
-  /**
-   * The operator's saved instructions for this input's step, sealed at queue time; absent when
-   * none were saved, for a step that takes none, and on earlier attempts.
-   */
-  stage_instructions: Type.Optional(StepInstructionsText),
-}
-/** Each profile seals its own tool profile; only `shared-vm-agent/3` has the web tools. */
-const sessionTools = Type.Literal('native-session-tools/1')
-const inputV6Profiles = [
-  {
-    profile_id: Type.Literal('native-agent/2'),
-    instruction_version: Type.Literal('native-agent/2'),
-    tool_profile_version: sessionTools,
-    agent: AgentSelection,
-    settings_revision: Revision,
-  },
-  {
-    profile_id: Type.Literal('shared-vm-agent/1'),
-    instruction_version: Type.Literal('shared-vm-agent/1'),
-    tool_profile_version: sessionTools,
-    agent: AgentSelection,
-    settings_revision: Revision,
-  },
-  {
-    profile_id: Type.Literal('shared-vm-agent/2'),
-    instruction_version: Type.Literal('shared-vm-agent/2'),
-    tool_profile_version: sessionTools,
-    agent: AgentSelection,
-    settings_revision: Revision,
-  },
-  {
-    profile_id: Type.Literal('shared-vm-agent/3'),
-    instruction_version: Type.Literal('shared-vm-agent/3'),
-    tool_profile_version: Type.Literal('native-session-web-tools/1'),
-    agent: AgentSelection,
-    settings_revision: Revision,
-  },
-  {
-    profile_id: Type.Literal('synthetic-session/1'),
-    instruction_version: Type.Literal('synthetic-session/1'),
-    tool_profile_version: sessionTools,
-    agent: Type.Null(),
-    settings_revision: Type.Null(),
-  },
-]
-/** The lead's and a lot session's scope fields, as `/6` seals them. */
-export const inputV6Scopes = [
-  {
-    stage: Type.Literal('examine'),
-    subject_id: Type.Null(),
-    subject: Type.Null(),
-    linked_part: Type.Null(),
-  },
-  {
-    stage: Type.Union(lotStages.map((stage) => Type.Literal(stage))),
-    subject_id: Id,
-    subject: ProcessingInputV2.properties.subject,
-    linked_part: ProcessingInputV2.properties.linked_part,
-  },
-]
-/**
- * A session's opening manifest: the batch-level Examine lead session, or one per-lot session.
- * Only the session handler decodes it, so it is not part of `ProcessingInput`.
- */
-export const ProcessingInputV6 = Type.Union(
-  inputV6Profiles.flatMap((profile) =>
-    inputV6Scopes.map((scope) => object({ ...inputV6Shared, ...profile, ...scope })),
-  ),
-)
-export const ProcessingInput = Type.Union([
-  ProcessingInputV1,
-  ProcessingInputV2,
-  ProcessingInputV5,
-  ProcessingInputV3,
-  ProcessingInputV4,
-  ProcessingInputV5,
-])
-
-export const ProcessingCommandV1 = object({
-  schema_version: Type.Literal('bench-intake-processing-command/1'),
+export const ProcessingCommandV5 = object({
+  schema_version: Type.Literal('bench-intake-processing-command/5'),
   job_id: Id,
   attempt_id: Id,
   input_id: Id,
   input_sha256: Digest,
-  profile_id: Type.Literal('synthetic-research/1'),
-  handler_version: Type.Literal('processing/1'),
-  command_id: Id,
-})
-export const ProcessingCommandV2 = object({
-  ...ProcessingCommandV1.properties,
-  schema_version: Type.Literal('bench-intake-processing-command/2'),
-  profile_id: Type.Literal('synthetic-research/2'),
-  handler_version: Type.Literal('processing/2'),
-})
-export const ProcessingCommandV3 = object({
-  ...ProcessingCommandV2.properties,
-  schema_version: Type.Literal('bench-intake-processing-command/3'),
-  profile_id: Type.Literal('restricted-research-stub/1'),
-  handler_version: Type.Literal('processing/3'),
-})
-export const ProcessingCommandV4 = object({
-  ...ProcessingCommandV2.properties,
-  schema_version: Type.Literal('bench-intake-processing-command/4'),
-  profile_id: Type.Literal('native-agent/1'),
-  handler_version: Type.Literal('processing/4'),
-})
-export const ProcessingCommandV5 = object({
-  ...ProcessingCommandV2.properties,
-  schema_version: Type.Literal('bench-intake-processing-command/5'),
   profile_id: Type.Union([
-    Type.Literal('native-agent/2'),
-    Type.Literal('shared-vm-agent/1'),
-    Type.Literal('shared-vm-agent/2'),
-    Type.Literal('shared-vm-agent/3'),
+    Type.Literal('native-agent/3'),
     Type.Literal('shared-vm-agent/4'),
     Type.Literal('synthetic-session/1'),
   ]),
   handler_version: Type.Literal('processing/5'),
+  command_id: Id,
 })
-export const ProcessingCommand = Type.Union([
-  ProcessingCommandV5,
-  ProcessingCommandV4,
-  ProcessingCommandV1,
-  ProcessingCommandV2,
-  ProcessingCommandV3,
-])
-
 export const ProcessingCancellation = object({
   expected_revision: Revision,
   /** Absent only for an unclaimed lot job, which has no attempt yet. */
   attempt_id: Type.Optional(Id),
-})
-export const ProcessingQuestionValue = Type.Union([
-  object({
-    kind: Type.Literal('quantity'),
-    value: Quantity,
-    basis: Type.Union([Type.Literal('counted'), Type.Literal('estimated')]),
-  }),
-  object({ kind: Type.Literal('clarification'), text }),
-])
-/** An answer to an earlier runner question or a `/1` session question: one value. */
-export const ProcessingAnswerV1 = object({
-  schema_version: Type.Literal('bench-intake-answer/1'),
-  expected_question_revision: Revision,
-  expected_capture_revision: Revision,
-  attempt_id: Id,
-  input_sha256: Digest,
-  value: ProcessingQuestionValue,
-})
-export const ProcessingQuestionSpec = object({
-  kind: Type.Union([Type.Literal('quantity'), Type.Literal('clarification')]),
-  subject_id: Id,
-  prompt: text,
-  reason: text,
-})
-export const ProcessingProposalV1 = object({
-  subject_id: Id,
-  summary: text,
-  source_note_ids: Type.Array(Id, { minItems: 1, maxItems: 100, uniqueItems: true }),
 })
 export const ProcessingMediaSource = object({
   kind: Type.Literal('media_version'),
@@ -315,28 +96,6 @@ export const ProcessingSource = Type.Union([
   object({ kind: Type.Literal('note'), note_id: Id, text_sha256: Digest }),
   ProcessingMediaSource,
 ])
-export const ProcessingProposalV2 = object({
-  schema_version: Type.Literal('bench-intake-proposal/2'),
-  subject_id: Id,
-  summary: text,
-  sources: Type.Array(ProcessingSource, { minItems: 1, maxItems: 100, uniqueItems: true }),
-})
-export const ProcessingSourceV3 = Type.Union([ProcessingSource, ResearchReceiptSource])
-export const ProcessingProposalV3 = object({
-  ...ProcessingProposalV2.properties,
-  schema_version: Type.Literal('bench-intake-proposal/3'),
-  sources: Type.Array(ProcessingSourceV3, { minItems: 1, maxItems: 100, uniqueItems: true }),
-})
-/**
- * Reviewable suggestions bound to the same evidence as `/2`. A quantity is only ever an
- * estimate for a human to accept or correct; tags apply only when Auto tags were requested.
- */
-export const ProcessingProposalV4 = object({
-  ...ProcessingProposalV2.properties,
-  schema_version: Type.Literal('bench-intake-proposal/4'),
-  quantity: Type.Optional(object({ value: Quantity, status: Type.Literal('estimated') })),
-  tags: Type.Optional(captureTags),
-})
 export const ProcessingField = Type.Union(
   (['markings', 'identity', 'quantity', 'research', 'images'] as const).map((field) =>
     Type.Literal(field),
@@ -347,6 +106,20 @@ export const ProcessingFields = Type.Array(ProcessingField, {
   maxItems: 5,
   uniqueItems: true,
 })
+
+/** A lot's values the operator may give in place of an agent's: its identity and its facts. */
+export const LOT_VALUE_FIELDS = [
+  'mpn',
+  'manufacturer',
+  'quantity',
+  'packaging',
+  'date_code',
+  'condition',
+] as const
+export const LotValueField = Type.Union(LOT_VALUE_FIELDS.map((field) => Type.Literal(field)))
+/** The values an output relies on by reference; MPN and manufacturer pin the identity instead. */
+export const RELIED_VALUE_FIELDS = ['quantity', 'packaging', 'date_code', 'condition'] as const
+export const ReliedValueField = Type.Union(RELIED_VALUE_FIELDS.map((field) => Type.Literal(field)))
 
 /** Agent-chosen step and option IDs: short, stable and readable in the agent's own answers. */
 export const QuestionStepId = Type.String({ pattern: '^[a-z0-9][a-z0-9_-]{0,39}$' })
@@ -419,6 +192,8 @@ export const QuestionFigures = Type.Array(QuestionFigure, {
   maxItems: QUESTION_MAX_FIGURES,
 })
 export const QuestionTitle = shownText(QUESTION_TITLE_MAX_CHARACTERS)
+/** Why the agent asks. */
+export const QuestionReason = text
 /**
  * One step's answer. A number step takes a quantity or, answered in words, text; every other step
  * takes the value of its own kind.
@@ -437,7 +212,7 @@ export const QuestionStepValue = Type.Union([
   QuestionNumberValue,
   QuestionTextValue,
 ])
-/** An answer to a `/2` session question: one value per step, sent together. */
+/** An answer to a session question: one value per step, sent together. */
 export const ProcessingAnswerV2 = object({
   schema_version: Type.Literal('bench-intake-answer/2'),
   expected_question_revision: Revision,
@@ -449,7 +224,10 @@ export const ProcessingAnswerV2 = object({
     maxItems: QUESTION_MAX_STEPS,
   }),
 })
-export const ProcessingAnswer = Type.Union([ProcessingAnswerV1, ProcessingAnswerV2])
+/** The answer the answer route takes: the one version questions are asked in. */
+export const ProcessingAnswer = ProcessingAnswerV2
+/** One of a lot's values an output used, by the reference that changes only when the value does. */
+export const ReliedValue = object({ lot_id: Id, field: ReliedValueField, ref: Digest })
 /** What a session proposal relies on; it stays current while every source is current. */
 export const ProcessingReliance = object({
   fields: ProcessingFields,
@@ -467,6 +245,14 @@ export const ProcessingReliance = object({
     ]),
     { minItems: 1, maxItems: 200, uniqueItems: true },
   ),
+  /** The lot values a Research output used, each by the reference its brief gave. */
+  values: Type.Optional(
+    Type.Array(ReliedValue, {
+      minItems: 1,
+      maxItems: RELIED_VALUE_FIELDS.length,
+      uniqueItems: true,
+    }),
+  ),
 })
 const catalogueSources = Type.Array(ProcessingSource, {
   minItems: 1,
@@ -475,12 +261,17 @@ const catalogueSources = Type.Array(ProcessingSource, {
 })
 const catalogueText = Type.String({ minLength: 1, maxLength: 256 })
 
-const catalogueChoice = <M extends 'category' | 'company'>(model: M) =>
+type ValueSources = typeof catalogueSources | typeof researchValueSources
+
+const catalogueChoice = <M extends 'category' | 'company', S extends ValueSources>(
+  model: M,
+  sources: S,
+) =>
   Type.Union([
     object({
       choice: Type.Literal('existing'),
       reference: mappedReference(model),
-      sources: catalogueSources,
+      sources,
       ...valueEvidence,
       /** Why this one, and the other choice the step considered. */
       reason: Type.Optional(text),
@@ -490,39 +281,49 @@ const catalogueChoice = <M extends 'category' | 'company'>(model: M) =>
       choice: Type.Literal('proposed_new'),
       name: catalogueText,
       reason: text,
-      sources: catalogueSources,
+      sources,
       ...valueEvidence,
     }),
   ])
+
+/** Other values a value's sources gave, each with its own level and sources. */
+const valueAlternatives = <T extends TSchema, S extends ValueSources>(value: T, sources: S) =>
+  Type.Optional(
+    Type.Array(object({ value, sources, ...valueEvidence }), { minItems: 1, maxItems: 4 }),
+  )
+
+const catalogueParameterOf = <S extends ValueSources>(sources: S) =>
+  object({
+    name: catalogueText,
+    value: catalogueText,
+    /** Null proposes a new template, or a template not yet mapped to the category. */
+    template: Type.Union([mappedReference('parameter_template'), Type.Null()]),
+    category_mapping: Type.Union([mappedReference('category_parameter'), Type.Null()]),
+    sources,
+    ...valueEvidence,
+    /** Other values the sources gave for it, each with its own sources. */
+    alternatives: valueAlternatives(catalogueText, sources),
+    /** Why this value was used over its alternatives. */
+    chosen_because: Type.Optional(text),
+  })
+
+const catalogueManufacturerOf = <S extends ValueSources>(sources: S) =>
+  object({
+    company: catalogueChoice('company', sources),
+    mpn: catalogueText,
+    sources,
+    ...valueEvidence,
+  })
 
 /**
  * Catalogue values with their sources. Whether a value can enter a Part spec is assessed
  * against target observations; unsupported values stay here and are shown with a reason.
  */
 export const CatalogueProposal = object({
-  category: Type.Union([catalogueChoice('category'), Type.Null()]),
-  parameters: Type.Array(
-    object({
-      name: catalogueText,
-      value: catalogueText,
-      /** Null proposes a new template, or a template not yet mapped to the category. */
-      template: Type.Union([mappedReference('parameter_template'), Type.Null()]),
-      category_mapping: Type.Union([mappedReference('category_parameter'), Type.Null()]),
-      sources: catalogueSources,
-      ...valueEvidence,
-      /** Other values the sources gave for it, each with its own sources. */
-      alternatives: Type.Optional(
-        Type.Array(object({ value: catalogueText, sources: catalogueSources, ...valueEvidence }), {
-          minItems: 1,
-          maxItems: 4,
-        }),
-      ),
-      /** Why this value was used over its alternatives. */
-      chosen_because: Type.Optional(text),
-    }),
-    { maxItems: 32 },
-  ),
+  category: Type.Union([catalogueChoice('category', catalogueSources), Type.Null()]),
+  parameters: Type.Array(catalogueParameterOf(catalogueSources), { maxItems: 32 }),
   /** The nearest existing Part the step chose not to reuse, and why. */
+  // TODO(#1447): no output fills this, `required_missing` or the supplier.
   not_reused: Type.Optional(
     object({ part: mappedReference('part'), label: catalogueText, reason: text }),
   ),
@@ -538,18 +339,10 @@ export const CatalogueProposal = object({
       { maxItems: 32 },
     ),
   ),
-  manufacturer: Type.Union([
-    object({
-      company: catalogueChoice('company'),
-      mpn: catalogueText,
-      sources: catalogueSources,
-      ...valueEvidence,
-    }),
-    Type.Null(),
-  ]),
+  manufacturer: Type.Union([catalogueManufacturerOf(catalogueSources), Type.Null()]),
   supplier: Type.Union([
     object({
-      company: catalogueChoice('company'),
+      company: catalogueChoice('company', catalogueSources),
       sku: Type.Union([catalogueText, Type.Null()]),
       price: Type.Union([
         object({ amount: Quantity, currency: Type.String({ pattern: '^[A-Z]{3}$' }) }),
@@ -565,14 +358,6 @@ export const CatalogueProposal = object({
     Type.Null(),
   ]),
 })
-/** A session proposal: `/4` plus what it relies on and a structured catalogue block. */
-export const ProcessingProposalV5 = object({
-  ...ProcessingProposalV4.properties,
-  schema_version: Type.Literal('bench-intake-proposal/5'),
-  relies_on: ProcessingReliance,
-  catalogue: Type.Optional(CatalogueProposal),
-})
-
 /** Agent-reported web pages hold no saved copy, so a URL longer than this is refused. */
 export const WEB_PAGE_URL_MAX_CHARACTERS = 2048
 /**
@@ -616,20 +401,14 @@ export function webPageUrlAccepted(value: string): boolean {
 }
 
 /**
- * `/5` plus agent-reported web pages in its top-level sources only; `relies_on` and catalogue
- * sources still cite delivered evidence.
+ * A Research value's sources: delivered evidence, or a web page its own proposal lists among its
+ * top-level sources, which the publish check holds it to (CS-5).
  */
-export const ProcessingProposalV6 = object({
-  ...ProcessingProposalV5.properties,
-  schema_version: Type.Literal('bench-intake-proposal/6'),
-  sources: Type.Array(Type.Union([...ProcessingSource.anyOf, WebPageSource]), {
-    minItems: 1,
-    maxItems: 100,
-    uniqueItems: true,
-  }),
+const researchValueSources = Type.Array(Type.Union([...ProcessingSource.anyOf, WebPageSource]), {
+  minItems: 1,
+  maxItems: 32,
+  uniqueItems: true,
 })
-/** The proposal versions a session may publish. */
-export const SessionProposal = Type.Union([ProcessingProposalV5, ProcessingProposalV6])
 
 const stageText = Type.String({ minLength: 1, maxLength: 256 })
 const stageNote = Type.String({ minLength: 1, maxLength: 512 })
@@ -640,7 +419,7 @@ const researchSources = Type.Array(Type.Union([...ProcessingSource.anyOf, WebPag
   maxItems: 100,
   uniqueItems: true,
 })
-/** Every typed stage output names its lot, says what it found, cites and relies as `/5` does. */
+/** Every typed stage output names its lot, says what it found and what it relies on. */
 const stageBase = {
   subject_id: Id,
   summary: text,
@@ -678,75 +457,188 @@ export const MatchNote = object({
 })
 const matchNotes = Type.Optional(Type.Array(MatchNote, { minItems: 1, maxItems: 16 }))
 
+const examineMarkings = Type.Array(
+  object({
+    observation_id: Id,
+    text: Type.Array(stageNote, { minItems: 1, maxItems: 32 }),
+  }),
+  { minItems: 1, maxItems: 100 },
+)
+const candidateNames = {
+  mpn: Type.Optional(stageText),
+  manufacturer: Type.Optional(stageText),
+  type: Type.Optional(stageText),
+  description: Type.Optional(stageText),
+}
+const makerFound = {
+  name: stageText,
+  /** The logo set's identifier, when a logo was matched. */
+  logo_id: Type.Optional(stageText),
+  method: Type.Union(
+    (['text', 'logo', 'logo_match', 'inferred'] as const).map((method) => Type.Literal(method)),
+  ),
+}
+const packagingFound = object({
+  kind: stageText,
+  seal: Type.Union([Type.Literal('sealed'), Type.Literal('opened'), Type.Literal('unknown')]),
+})
+const nosSignals = Type.Array(stageText, { minItems: 1, maxItems: 8 })
+const nsnText = Type.String({ pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{3}-[0-9]{4}$' })
+
+/** A value's own sources: entries of its proposal's `relies_on.sources`, named by reference. */
+const valueSources = Type.Array(ValueSourceReference, {
+  minItems: 1,
+  maxItems: 32,
+  uniqueItems: true,
+})
+
 /**
- * Examine's finding for one lot: each observation's markings verbatim, ranked identity
- * candidates, the maker, packaging, date code, condition, NOS signals, a visible NSN and the
- * quantity estimate, the only route for one under `/7`.
+ * What the app asks the operator about a doubtful field: the prompt, pictures showing what is in
+ * doubt, and whether a typed answer makes sense. The values to choose from are the field's own.
  */
-export const ExamineIdentityV1 = object({
-  schema_version: Type.Literal('examine-identity/1'),
+export const FieldQuestionMaterial = object({
+  prompt: shownText(QUESTION_STEP_PROMPT_MAX_CHARACTERS),
+  figures: Type.Optional(QuestionFigures),
+  free_text: Type.Boolean(),
+})
+
+/** What Match searches with: Examine's identity of one lot, each value with its level and sources. */
+export const ExamineIdentityV2 = object({
+  schema_version: Type.Literal('examine-identity/2'),
   ...stageBase,
   sources: stageSources,
-  markings: Type.Array(
-    object({
-      observation_id: Id,
-      text: Type.Array(stageNote, { minItems: 1, maxItems: 32 }),
-    }),
-    { minItems: 1, maxItems: 100 },
-  ),
+  markings: examineMarkings,
   /** Most likely first. */
   candidates: Type.Array(
     object({
-      mpn: Type.Optional(stageText),
-      manufacturer: Type.Optional(stageText),
-      type: Type.Optional(stageText),
-      description: Type.Optional(stageText),
-      confidence: Type.Union([Type.Literal('high'), Type.Literal('medium'), Type.Literal('low')]),
+      ...candidateNames,
+      confidence: Confidence,
       reason: Type.Optional(stageNote),
+      sources: valueSources,
     }),
     { maxItems: 8 },
   ),
-  maker: Type.Optional(
-    object({
-      name: stageText,
-      /** The logo set's identifier, when a logo was matched. */
-      logo_id: Type.Optional(stageText),
-      method: Type.Union(
-        (['text', 'logo', 'logo_match', 'inferred'] as const).map((method) => Type.Literal(method)),
-      ),
-    }),
+  // TODO(#1338): no reason, though the Examine pack asks for one when the maker is inferred.
+  maker: Type.Optional(object({ ...makerFound, confidence: Confidence, sources: valueSources })),
+  nsn: Type.Optional(object({ value: nsnText, confidence: Confidence, sources: valueSources })),
+  /** The MPN or manufacturer Examine looked for and could not read, with why. */
+  undetermined: Type.Optional(
+    Type.Object(
+      {
+        mpn: Type.Optional(object({ why: stageNote })),
+        manufacturer: Type.Optional(object({ why: stageNote })),
+      },
+      { additionalProperties: false, minProperties: 1 },
+    ),
   ),
-  packaging: Type.Optional(
-    object({
-      kind: stageText,
-      seal: Type.Union([Type.Literal('sealed'), Type.Literal('opened'), Type.Literal('unknown')]),
-    }),
+  /** What to ask the operator about a doubtful MPN or manufacturer. */
+  questions: Type.Optional(
+    Type.Object(
+      {
+        mpn: Type.Optional(FieldQuestionMaterial),
+        manufacturer: Type.Optional(FieldQuestionMaterial),
+      },
+      { additionalProperties: false, minProperties: 1 },
+    ),
   ),
-  date_code: Type.Optional(stageText),
-  condition: Type.Optional(stageText),
-  nos_signals: Type.Optional(Type.Array(stageText, { minItems: 1, maxItems: 8 })),
-  nsn: Type.Optional(Type.String({ pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{3}-[0-9]{4}$' })),
-  /** An estimate for the operator to accept or replace, never a count. */
-  quantity: Type.Optional(object({ value: Quantity, basis: stageNote })),
   match_notes: matchNotes,
 })
+
+/** A field Examine looked for and could not read, with why. */
+const undetermined = object({
+  determined: Type.Literal(false),
+  why: stageNote,
+  question: Type.Optional(FieldQuestionMaterial),
+})
+
+/** Other values the field's sources gave, each with its level and the sources that gave it. */
+const factAlternatives = <T extends TSchema>(value: T) =>
+  Type.Optional(
+    Type.Array(object({ value, confidence: Confidence, sources: valueSources }), {
+      minItems: 1,
+      maxItems: 4,
+    }),
+  )
+
+/** One of a lot's facts: a value with its level and, optionally, its sources; or not determined. */
+const fact = <T extends TSchema>(value: T) =>
+  Type.Union([
+    object({
+      value,
+      confidence: Confidence,
+      sources: Type.Optional(valueSources),
+      alternatives: factAlternatives(value),
+      why: Type.Optional(stageNote),
+      question: Type.Optional(FieldQuestionMaterial),
+    }),
+    undetermined,
+  ])
+
+const FACT_FIELDS = ['quantity', 'packaging', 'date_code', 'condition', 'nos_signals'] as const
+
+/**
+ * The rest of a lot's fields, apart from its identity. A field left out is not recorded yet, so
+ * each record repeats every field recorded before. A quantity is an estimate with its basis.
+ */
+export const ExamineFactsV1 = Type.Object(
+  {
+    schema_version: Type.Literal('examine-facts/1'),
+    ...stageBase,
+    sources: stageSources,
+    quantity: Type.Optional(
+      Type.Union([
+        object({
+          value: Quantity,
+          basis: stageNote,
+          confidence: Confidence,
+          sources: valueSources,
+          alternatives: factAlternatives(Quantity),
+          why: Type.Optional(stageNote),
+          question: Type.Optional(FieldQuestionMaterial),
+        }),
+        undetermined,
+      ]),
+    ),
+    packaging: Type.Optional(fact(packagingFound)),
+    date_code: Type.Optional(fact(stageText)),
+    condition: Type.Optional(fact(stageText)),
+    nos_signals: Type.Optional(fact(nosSignals)),
+  },
+  {
+    additionalProperties: false,
+    // A record with no field would replace the lot's facts with nothing.
+    anyOf: FACT_FIELDS.map((field) => ({ required: [field], properties: { [field]: true } })),
+  },
+)
 
 /**
  * Research's identity amendment: the canonical MPN, the manufacturer and every alias it sourced,
  * in identify mode or any later one. An unresolved amendment says what it tried.
  */
-export const ResearchIdentityV1 = object({
+/** An identity value's level and sources, beside the value Match reads as text. */
+const identityEvidence = object({ confidence: Confidence, sources: researchValueSources })
+
+const researchIdentityProperties = {
   schema_version: Type.Literal('research-identity/1'),
   ...stageBase,
   sources: researchSources,
   resolution: Type.Union([Type.Literal('resolved'), Type.Literal('unresolved')]),
   mpn: Type.Optional(stageText),
+  /** The MPN's level and sources; present exactly when the MPN is. */
+  mpn_evidence: Type.Optional(identityEvidence),
   manufacturer: Type.Optional(stageText),
+  /** The manufacturer's level and sources; present exactly when the manufacturer is. */
+  manufacturer_evidence: Type.Optional(identityEvidence),
   aliases: Type.Optional(
-    Type.Array(object({ value: stageText, kind: IdentifierKind, sources: catalogueSources }), {
-      minItems: 1,
-      maxItems: 32,
-    }),
+    Type.Array(
+      object({
+        value: stageText,
+        kind: IdentifierKind,
+        sources: researchValueSources,
+        confidence: Confidence,
+      }),
+      { minItems: 1, maxItems: 32 },
+    ),
   ),
   cross_references: Type.Optional(
     Type.Array(
@@ -758,31 +650,87 @@ export const ResearchIdentityV1 = object({
           Type.Literal('replacement'),
           Type.Literal('similar'),
         ]),
-        sources: catalogueSources,
+        sources: researchValueSources,
+        confidence: Confidence,
       }),
       { minItems: 1, maxItems: 16 },
     ),
   ),
   tried: Type.Optional(Type.Array(stageNote, { minItems: 1, maxItems: 16 })),
   match_notes: matchNotes,
+}
+/** Research's identity amendment, with each value's evidence required beside it. */
+export const ResearchIdentityV1 = Type.Object(researchIdentityProperties, {
+  additionalProperties: false,
+  dependentRequired: {
+    mpn: ['mpn_evidence'],
+    mpn_evidence: ['mpn'],
+    manufacturer: ['manufacturer_evidence'],
+    manufacturer_evidence: ['manufacturer'],
+  },
 })
 
-const sourcedText = object({ text: stageText, sources: catalogueSources, ...valueEvidence })
-const catalogueParameter = CatalogueProposal.properties.parameters.items
+/** What an identity amendment can add or change. */
+export const AmendedIdentityField = Type.Union(
+  (
+    ['mpn', 'manufacturer', 'aliases', 'cross_references', 'resolution', 'match_notes'] as const
+  ).map((field) => Type.Literal(field)),
+)
+
+const sourcedText = object({
+  text: stageText,
+  sources: researchValueSources,
+  ...valueEvidence,
+  alternatives: valueAlternatives(stageText, researchValueSources),
+})
+const catalogueParameter = catalogueParameterOf(researchValueSources)
+
+/** The most tags one Research output suggests. */
+export const SUGGESTED_TAGS_MAX = 8
 
 /**
- * Research's Part values, each with its sources: what a new Part needs in full mode, or only the
- * fields gaps mode names. A web page may be a top-level source only.
+ * A tag Research suggests for a new Part. InvenTree's name is at most 100 characters and its tag
+ * filter splits at commas, so a name has none. Its handler refuses one tag in two spellings.
+ */
+const suggestedTag = object({
+  name: Type.String({
+    minLength: 1,
+    maxLength: 100,
+    pattern: '^[^\\s\\p{C}\\p{Z},](?:[^\\p{C}\\p{Zl}\\p{Zp},]*[^\\s\\p{C}\\p{Z},])?$',
+    description: 'The tag, with no comma. Use InvenTree’s own spelling for one it has.',
+  }),
+  sources: researchValueSources,
+  ...valueEvidence,
+  /** Why it is worth a tag, when that isn't plain. */
+  reason: Type.Optional(stageNote),
+})
+
+/**
+ * Research's Part values, each with its level and sources: what a new Part needs in full mode, or
+ * only the fields gaps mode names. A value may cite a web page the proposal lists.
  */
 export const ResearchV1 = object({
   schema_version: Type.Literal('research/1'),
   ...stageBase,
   sources: researchSources,
-  category: Type.Optional(catalogueChoice('category')),
+  category: Type.Optional(catalogueChoice('category', researchValueSources)),
   name: Type.Optional(sourcedText),
   type: Type.Optional(sourcedText),
-  manufacturer: Type.Optional(CatalogueProposal.properties.manufacturer.anyOf[0]),
-  description: Type.Optional(object({ text, sources: catalogueSources, ...valueEvidence })),
+  manufacturer: Type.Optional(
+    object({
+      ...catalogueManufacturerOf(researchValueSources).properties,
+      /** Other part numbers its sources gave. */
+      alternatives: valueAlternatives(catalogueText, researchValueSources),
+    }),
+  ),
+  description: Type.Optional(
+    object({
+      text,
+      sources: researchValueSources,
+      ...valueEvidence,
+      alternatives: valueAlternatives(text, researchValueSources),
+    }),
+  ),
   parameters: Type.Optional(
     Type.Array(
       object({
@@ -803,7 +751,7 @@ export const ResearchV1 = object({
       pages: Type.Optional(
         Type.Array(Type.Integer({ minimum: 1, maximum: 10000 }), { minItems: 1, maxItems: 32 }),
       ),
-      sources: catalogueSources,
+      sources: researchValueSources,
     }),
   ),
   notes: Type.Optional(
@@ -821,11 +769,13 @@ export const ResearchV1 = object({
         field: stageText,
         values: Type.Array(stageText, { minItems: 2, maxItems: 4 }),
         note: Type.Optional(stageNote),
-        sources: catalogueSources,
+        sources: researchValueSources,
       }),
       { minItems: 1, maxItems: 16 },
     ),
   ),
+  /** Only from a session of a batch with Auto tags on. Nothing applies one but the operator. */
+  tags: Type.Optional(Type.Array(suggestedTag, { minItems: 1, maxItems: SUGGESTED_TAGS_MAX })),
   /** What the target's configuration lacks for this Part, such as a missing category. */
   config_gaps: Type.Optional(
     Type.Array(
@@ -864,118 +814,29 @@ export const ImagesV1 = object({
   ),
 })
 
-/** The typed outputs of `/7` stage sessions. */
+/** The typed outputs of stage sessions: every proposal one publishes and its readers decode. */
 export const StageProposal = Type.Union([
-  ExamineIdentityV1,
+  ExamineIdentityV2,
+  ExamineFactsV1,
   ResearchIdentityV1,
   ResearchV1,
   ImagesV1,
 ])
-/** What `propose` publishes in a `/7` session; Images publishes with its own tool. */
+/** What `propose` publishes; Images publishes with its own tool. */
 export const StagePublishedProposal = Type.Union([
-  ExamineIdentityV1,
+  ExamineIdentityV2,
+  ExamineFactsV1,
   ResearchIdentityV1,
   ResearchV1,
 ])
-/** Every proposal a session has published and its readers decode, whatever its input. */
-export const RetainedSessionProposal = Type.Union([
-  ...SessionProposal.anyOf,
-  ...StageProposal.anyOf,
-])
-/** Every retained proposal version, as Processing shows it; each producer's envelope narrows it. */
-export const ProcessingProposal = Type.Union([
-  ProcessingProposalV1,
-  ProcessingProposalV2,
-  ProcessingProposalV3,
-  ProcessingProposalV4,
-  ProcessingProposalV5,
-  ProcessingProposalV6,
-  ...StageProposal.anyOf,
-])
 
-const runnerBinding = {
-  schema_version: Type.Literal('bench-intake-runner/1'),
-  job_id: Id,
-  attempt_id: Id,
-  command_id: Id,
-  input_sha256: Digest,
-  profile_id: Type.Literal('synthetic-research/1'),
-  handler_version: Type.Literal('processing/1'),
-  sequence: Revision,
-}
-const terminalPayload = object({
-  state: Type.Union([
-    Type.Literal('ready'),
-    Type.Literal('failed'),
-    Type.Literal('waiting_for_login'),
-    Type.Literal('waiting_for_capacity'),
-    Type.Literal('interrupted'),
-  ]),
-})
-
-export const ProcessingEnvelopeV1 = Type.Union(
-  [
-    object({ ...runnerBinding, kind: Type.Literal('proposal'), payload: ProcessingProposalV1 }),
-    object({ ...runnerBinding, kind: Type.Literal('question'), payload: ProcessingQuestionSpec }),
-    object({
-      ...runnerBinding,
-      kind: Type.Literal('terminal'),
-      payload: terminalPayload,
-    }),
-  ],
-  { $schema: 'https://json-schema.org/draft/2020-12/schema' },
-)
-const runnerBindingV2 = {
-  ...runnerBinding,
-  schema_version: Type.Literal('bench-intake-runner/2'),
-  profile_id: Type.Literal('synthetic-research/2'),
-  handler_version: Type.Literal('processing/2'),
-}
-export const ProcessingEnvelopeV2 = Type.Union([
-  object({
-    ...runnerBindingV2,
-    kind: Type.Literal('proposal'),
-    payload: Type.Union([ProcessingProposalV2, ProcessingProposalV4]),
-  }),
-  object({ ...runnerBindingV2, kind: Type.Literal('question'), payload: ProcessingQuestionSpec }),
-  object({
-    ...runnerBindingV2,
-    kind: Type.Literal('terminal'),
-    payload: terminalPayload,
-  }),
-])
-const runnerBindingV3 = {
-  ...runnerBindingV2,
-  schema_version: Type.Literal('bench-intake-runner/3'),
-  profile_id: Type.Literal('restricted-research-stub/1'),
-  handler_version: Type.Literal('processing/3'),
-}
-export const ProcessingEnvelopeV3 = Type.Union([
-  object({ ...runnerBindingV3, kind: Type.Literal('proposal'), payload: ProcessingProposalV3 }),
-  object({ ...runnerBindingV3, kind: Type.Literal('question'), payload: ProcessingQuestionSpec }),
-  object({ ...runnerBindingV3, kind: Type.Literal('terminal'), payload: terminalPayload }),
-])
-const runnerBindingV4 = {
-  ...runnerBindingV2,
-  schema_version: Type.Literal('bench-intake-runner/4'),
-  profile_id: Type.Literal('native-agent/1'),
-  handler_version: Type.Literal('processing/4'),
-}
-export const ProcessingEnvelopeV4 = Type.Union([
-  object({ ...runnerBindingV4, kind: Type.Literal('proposal'), payload: ProcessingProposalV2 }),
-  object({ ...runnerBindingV4, kind: Type.Literal('question'), payload: ProcessingQuestionSpec }),
-  object({ ...runnerBindingV4, kind: Type.Literal('terminal'), payload: terminalPayload }),
-])
-export const ProcessingEnvelope = Type.Union([
-  ProcessingEnvelopeV4,
-  ProcessingEnvelopeV1,
-  ProcessingEnvelopeV2,
-  ProcessingEnvelopeV3,
-])
 export const ProcessingBlocker = Type.Union([
   Type.Literal('media_not_ready'),
   Type.Literal('media_input_capacity'),
   Type.Literal('worker_version_conflict'),
+  // Only for an unclaimed lot: no session takes its inputs until the operator changes them.
+  Type.Literal('unsupported_processing_input'),
+  Type.Literal('retained_evidence_required'),
 ])
 
 /** What an answer changed in capture: a lot's quantity, a note, or both. */
@@ -1003,7 +864,7 @@ export const AnswerDelivery = object({
 const summaryText = Type.String({ maxLength: ANSWER_SUMMARY_TEXT_MAX_CHARACTERS })
 /**
  * An answered question's answer: in full, or, when the snapshot has no room for its values, only
- * its time and delivery. `delivery` is absent for an earlier runner question, which has no inbox.
+ * its time and delivery. `delivery` is absent when the answer has no inbox item.
  */
 export const ProcessingAnswerSummary = Type.Union([
   object({
@@ -1011,7 +872,7 @@ export const ProcessingAnswerSummary = Type.Union([
     answered_at: IsoTime,
     values: Type.Array(
       object({
-        step_id: Type.Union([QuestionStepId, Type.Null()]),
+        step_id: QuestionStepId,
         prompt: summaryText,
         text: summaryText,
         /** The value's text was cut; the full answer stays in the session history. */
@@ -1028,6 +889,39 @@ export const ProcessingAnswerSummary = Type.Union([
     delivery: Type.Optional(AnswerDelivery),
   }),
 ])
+
+export const QUESTION_CLOSURE_NOTE_MAX_CHARACTERS = 500
+/** Why a session closed its own question: a change answered it, made it invalid or redundant. */
+export const QuestionClosureReason = Type.Union(
+  (['answered_by_change', 'invalid', 'redundant'] as const).map((reason) => Type.Literal(reason)),
+)
+export const QuestionClosureNote = shownText(QUESTION_CLOSURE_NOTE_MAX_CHARACTERS)
+/** How the session that asked a question closed it; the question's state is `superseded`. */
+export const QuestionClosure = object({
+  reason: QuestionClosureReason,
+  note: Type.Union([QuestionClosureNote, Type.Null()]),
+  closed_at: IsoTime,
+})
+/** What a retained question adds for a lot whose identity can change while it is open. */
+export const questionIdentityFields = {
+  /** The lot's identity revision the asking session worked under; absent before it had one. */
+  identity_revision: Type.Optional(Revision),
+  closure: Type.Optional(QuestionClosure),
+}
+/** What a retained output adds when its session kept an earlier one for a new identity. */
+export const keptOutputFields = {
+  /** The earlier output this one was kept from. */
+  kept_from: Type.Optional(Id),
+  /** The lot's identity revision it was kept under. */
+  kept_under: Type.Optional(Revision),
+  /** The output's own members the patch changed, sorted; none when it was kept whole. */
+  patched_fields: Type.Optional(
+    Type.Array(Type.String({ minLength: 1, maxLength: 64 }), {
+      maxItems: OUTPUT_PATCH_MAX_OPERATIONS,
+      uniqueItems: true,
+    }),
+  ),
+}
 
 const questionBase = {
   id: Id,
@@ -1046,19 +940,10 @@ const questionBase = {
   session_history: Type.Optional(Type.Boolean()),
   /** The later question of the same job that named this one as the question it replaces. */
   replaced_by: Type.Optional(Id),
+  /** The lot can't be approved while this question is open. */
+  blocks_approval: Type.Optional(Type.Literal(true)),
+  ...questionIdentityFields,
 }
-/** An earlier runner question or a `/1` session question: one quantity or clarification prompt. */
-export const ProcessingQuestionV1 = object({
-  ...questionBase,
-  spec: object({
-    kind: ProcessingQuestionSpec.properties.kind,
-    prompt: ProcessingQuestionSpec.properties.prompt,
-    reason: ProcessingQuestionSpec.properties.reason,
-  }),
-  /** Session questions only: the fields affected and the assumption the agent continues with. */
-  fields: Type.Optional(ProcessingFields),
-  assumption: Type.Optional(Type.String({ minLength: 1, maxLength: 2048 })),
-})
 /**
  * A question's picture as the read shows it. `ready` pictures are served by the figure route;
  * `preparing` is still being rendered, `failed` couldn't be made and `removed` names a photo
@@ -1075,20 +960,20 @@ export const ProcessingQuestionFigure = object({
   page_width: Type.Integer({ minimum: 1 }),
   page_height: Type.Integer({ minimum: 1 }),
 })
-/** A `/2` session question: its steps carry their own prompts, answer kinds and assumptions. */
+/** A session question: its steps carry their own prompts, answer kinds and assumptions. */
 export const ProcessingQuestionV2 = object({
   ...questionBase,
   schema_version: Type.Literal('bench-intake-question/2'),
   fields: ProcessingFields,
   title: Type.Optional(QuestionTitle),
-  reason: text,
+  reason: QuestionReason,
   steps: QuestionSteps,
   figures: Type.Optional(
     Type.Array(ProcessingQuestionFigure, { minItems: 1, maxItems: QUESTION_MAX_FIGURES }),
   ),
 })
-/** Each question's content is sent once, in its version's shape; `questionView` normalises it. */
-export const ProcessingQuestion = Type.Union([ProcessingQuestionV1, ProcessingQuestionV2])
+/** A question as the Processing read sends it: the one version questions are asked in. */
+export const ProcessingQuestion = ProcessingQuestionV2
 
 /** Orders questions oldest first; a question retained before its time was kept comes last. */
 export function oldestQuestionFirst(a: { asked_at?: string }, b: { asked_at?: string }): number {
@@ -1125,26 +1010,6 @@ export const ProposalStaleReason = Type.Union(
   ).map((reason) => Type.Literal(reason)),
 )
 /** Every refusal Start fresh makes before its first write, in the order it checks them. */
-export const START_FRESH_REFUSALS = [
-  'unsupported_processing_profile',
-  'batch_archived',
-  'subject_retired',
-  'media_not_ready',
-  'media_input_capacity',
-  'session_not_replaceable',
-  'session_reap_pending',
-  'inventory_waiting',
-  'identity_waiting',
-  'match_waiting',
-  'agent_profile_retired',
-  'unsupported_processing_stage',
-  'agent_settings_required',
-  'retained_evidence_required',
-  'unsupported_processing_input',
-  'processing_input_capacity',
-  'processing_channel_unconfigured',
-] as const
-export type StartFreshRefusal = (typeof START_FRESH_REFUSALS)[number]
 /**
  * Whether Start fresh would be accepted now, from a read-only run of the command's checks. The
  * command stays authoritative and checks again; agent settings are not on a batch's event stream.
@@ -1182,8 +1047,15 @@ export const ProcessingJob = object({
   ),
   can_cancel: Type.Optional(Type.Boolean()),
   blocked_code: Type.Optional(ProcessingBlocker),
+  /**
+   * The job waits for the operator but its attempt doesn't: a lot group member left waiting when
+   * its group's turn ended, for Match or for its automatic continuation. It is queued, not asking.
+   */
+  parked: Type.Optional(Type.Literal(true)),
   /** Present for session profiles: the state of the job's latest session. */
   session_state: Type.Optional(SessionState),
+  /** Session profiles only: how the job's session continues. */
+  continuation: Type.Optional(SessionContinuation),
   /** The latest session's newest status line, when it has posted one. */
   latest_status: Type.Optional(
     object({
@@ -1207,7 +1079,12 @@ export const ProcessingJob = object({
     object({
       id: Id,
       message_id: Id,
-      value: ProcessingProposal,
+      value: StageProposal,
+      /** Research's new category only; absent on one published before this was recorded. */
+      category_check: Type.Optional(CategoryCheck),
+      /** Research's suggested tags only: one check for each, in their order. */
+      tag_checks: Type.Optional(TagChecks),
+      ...keptOutputFields,
       /**
        * Session proposals only. Stale when a source it relies on changed; provisional while a
        * question about one of its fields is open.
@@ -1227,6 +1104,89 @@ export const ProcessingJob = object({
   ),
   questions: Type.Array(ProcessingQuestion, { maxItems: 100 }),
 })
+export { ASKING_FIELDS, AskingFieldName, type AskingField } from './asking-fields.ts'
+
+/** A typed stock-field answer; the stock field's own limit is checked when it is applied. */
+export const FIELD_ANSWER_TEXT_MAX_CHARACTERS = 200
+
+/** At most the agent's value and seven alternatives are named as what the agent read. */
+export const FIELD_QUESTION_READ_AS_MAX_ENTRIES = 8
+export const FIELD_QUESTION_READ_AS_MAX_CHARACTERS = 80
+
+/**
+ * A field question's picture, with the Examine record and the place in its material that the figure
+ * route serves it by: a removed photo's figure is left out, so its place in the list isn't enough.
+ */
+export const FieldQuestionFigure = object({
+  ...ProcessingQuestionFigure.properties,
+  proposal_id: Id,
+  index: Type.Integer({ minimum: 1, maximum: QUESTION_MAX_FIGURES }),
+})
+
+/**
+ * A question the app works out from a doubtful field each time it is read; nothing stores it.
+ * `basis` is opaque: the client echoes it with the answer, and the server refuses an answer whose
+ * basis no longer matches the field.
+ */
+export const FieldQuestion = object({
+  lot_id: Id,
+  field: AskingFieldName,
+  prompt: Type.String({ minLength: 1, maxLength: QUESTION_STEP_PROMPT_MAX_CHARACTERS }),
+  /** Values the agent read that the field's edit can't take, so they are named, not offered. */
+  read_as: Type.Optional(
+    Type.Array(Type.String({ minLength: 1, maxLength: FIELD_QUESTION_READ_AS_MAX_CHARACTERS }), {
+      minItems: 1,
+      maxItems: FIELD_QUESTION_READ_AS_MAX_ENTRIES,
+    }),
+  ),
+  step: QuestionStep,
+  figures: Type.Optional(
+    Type.Array(FieldQuestionFigure, { minItems: 1, maxItems: QUESTION_MAX_FIGURES }),
+  ),
+  /**
+   * On an MPN or manufacturer question, the values Review's identity edit is prefilled with: each
+   * step option's in full, since a label is shortened and may read "Keep …", an MPN's with the
+   * manufacturer read beside it, if any; and the agent's current MPN and manufacturer, whether or
+   * not each is asked.
+   */
+  identity: Type.Optional(
+    object({
+      options: Type.Array(object({ value: stageText, manufacturer: Type.Optional(stageText) }), {
+        maxItems: 6,
+      }),
+      mpn: Type.Optional(stageText),
+      manufacturer: Type.Optional(stageText),
+    }),
+  ),
+  basis: Digest,
+})
+
+/** The fields answered by the field-answer route; MPN and manufacturer are answered in Review. */
+export const ANSWERED_FIELDS = ['quantity', 'packaging', 'date_code', 'condition'] as const
+
+/**
+ * The operator's answer to a quantity or stock-field question: the option they chose, which stands
+ * for the value at its index in the field's model, or the value they typed. `basis` is echoed from
+ * the question as shown, and the answer is refused as changed when the question is no longer it.
+ */
+export const FieldAnswer = object({
+  lot_id: Id,
+  field: Type.Union(ANSWERED_FIELDS.map((field) => Type.Literal(field))),
+  basis: Digest,
+  expected_capture_revision: Revision,
+  answer: Type.Union([
+    object({ kind: Type.Literal('choice'), option_id: QuestionStepId }),
+    object({ kind: Type.Literal('number'), value: Quantity }),
+    object({ kind: Type.Literal('text'), text: shownText(FIELD_ANSWER_TEXT_MAX_CHARACTERS) }),
+  ]),
+})
+export type FieldAnswerDto = Static<typeof FieldAnswer>
+
+/** What a `field_question_changed` refusal carries: the lot's questions as they are now. */
+export const FieldQuestionChanged = object({
+  questions: Type.Array(FieldQuestion, { maxItems: ASKING_FIELDS.length }),
+})
+
 export const ProcessingSnapshot = object({
   runner_status: Type.Union([
     Type.Literal('unconfigured'),
@@ -1241,16 +1201,28 @@ export const ProcessingSnapshot = object({
   paused: Type.Optional(Type.Literal(true)),
   /** Whether the batch is archived, from the same read as its jobs. */
   archived: Type.Optional(Type.Boolean()),
-  /** Present when the batch follows `/7`'s pipeline, whose Match step replaces Inventory. */
-  pipeline: Type.Optional(Type.Literal('match')),
 })
+
+/** A batch's asked fields, at most one question for each asking field of its hundred lots. */
+const MAX_FIELD_QUESTIONS = 100 * ASKING_FIELDS.length
+
+/**
+ * A batch's field questions, in a read of their own: they are worked out each time, so they take no
+ * room from the agents' retained results or the polled Processing snapshot.
+ */
+export const FieldQuestions = object({
+  batch_id: Id,
+  capture_revision: Revision,
+  questions: Type.Array(FieldQuestion, { maxItems: MAX_FIELD_QUESTIONS }),
+})
+export type FieldQuestionsDto = Static<typeof FieldQuestions>
 export const ProcessingReceipt = object({
   batch_id: Id,
   job_ids: Type.Array(Id, { minItems: 1, maxItems: 100 }),
   attempt_ids: Type.Array(Id, { minItems: 1, maxItems: 100 }),
 })
 /**
- * A Start or cancel receipt that may name no attempt: `/7` lot jobs wait unclaimed until a
+ * A Start or cancel receipt that may name no attempt: lot jobs wait unclaimed until a
  * claim groups them, so the jobs it accepted are listed and the attempts that exist, maybe none.
  */
 export const ProcessingReceiptV2 = object({
@@ -1276,70 +1248,44 @@ export const ProcessingActivity = object({
       attempt_id: Id,
       state: ProcessingState,
       input_current: Type.Boolean(),
-      occupies_lane: Type.Boolean(),
       blocked_code: Type.Optional(ProcessingBlocker),
+      /**
+       * The job waits for the operator but its attempt doesn't: a lot group member left waiting when
+       * its group's turn ended, for Match or for its automatic continuation. It is queued, not asking.
+       */
+      parked: Type.Optional(Type.Literal(true)),
     }),
     { maxItems: 100 },
   ),
-  lane_occupied: Type.Boolean(),
   truncated: Type.Boolean(),
 })
 export const processingSchemas = {
   ProcessingStageV2,
-  ProcessingInputV6,
   ProcessingCommandV5,
   ProcessingField,
   ProcessingReliance,
   CatalogueProposal,
-  ProcessingProposalV5,
-  ProcessingProposalV6,
-  SessionProposal,
-  ExamineIdentityV1,
+  ExamineIdentityV2,
+  ExamineFactsV1,
   ResearchIdentityV1,
   ResearchV1,
   ImagesV1,
   StageProposal,
   StagePublishedProposal,
-  RetainedSessionProposal,
   MatchNote,
   WebPageSource,
-  ProcessingInputV4,
-  ProcessingCommandV4,
-  ProcessingEnvelopeV4,
-  ProcessingInputV1,
-  ProcessingInputV2,
-  ProcessingInputV3,
-  ProcessingCommandV1,
-  ProcessingCommandV2,
-  ProcessingCommandV3,
-  ProcessingProposalV1,
-  ProcessingProposalV2,
-  ProcessingProposalV3,
   ProcessingSource,
-  ProcessingSourceV3,
-  ProcessingEnvelopeV1,
-  ProcessingEnvelopeV2,
-  ProcessingEnvelopeV3,
   ProcessingBlocker,
-  ProcessingInput,
-  ProcessingCommand,
   ProcessingActivity,
   ProcessingStage,
   ProcessingState,
   ProcessingStart,
   ProcessingCancellation,
-  ProcessingQuestionValue,
   ProcessingAnswer,
-  ProcessingAnswerV1,
   ProcessingAnswerV2,
   QuestionStepValue,
   QuestionStep,
-  ProcessingQuestionSpec,
-  ProcessingProposal,
-  ProcessingProposalV4,
-  ProcessingEnvelope,
   ProcessingQuestion,
-  ProcessingQuestionV1,
   ProcessingQuestionV2,
   ProcessingAnswerSummary,
   AnswerDelivery,
@@ -1349,83 +1295,53 @@ export const processingSchemas = {
   ProcessingReceiptV2,
   ProcessingCommandReceipt,
   ProcessingAnswerReceipt,
+  FieldQuestion,
+  FieldQuestions,
+  FieldAnswer,
+  FieldQuestionChanged,
 }
+export type QuestionClosureDto = Static<typeof QuestionClosure>
 export type ProcessingStartDto = Static<typeof ProcessingStart>
 export type ProcessingCancellationDto = Static<typeof ProcessingCancellation>
 export type ProcessingAnswerDto = Static<typeof ProcessingAnswer>
-export type ProcessingAnswerV1Dto = Static<typeof ProcessingAnswerV1>
 export type ProcessingAnswerV2Dto = Static<typeof ProcessingAnswerV2>
-export type ProcessingQuestionValueDto = Static<typeof ProcessingQuestionValue>
 export type QuestionStepDto = Static<typeof QuestionStep>
 export type QuestionStepAnswerDto = Static<typeof QuestionStepAnswer>
 export type QuestionStepValueDto = Static<typeof QuestionStepValue>
-export type QuestionOptionDto = Static<typeof QuestionOption>
-export type ProcessingQuestionSpecDto = Static<typeof ProcessingQuestionSpec>
-export type ProcessingEnvelopeDto = Static<typeof ProcessingEnvelope>
 export type ProcessingSnapshotDto = Static<typeof ProcessingSnapshot>
 export type ProcessingReceiptDto = Static<typeof ProcessingReceipt>
-export type ProcessingReceiptV2Dto = Static<typeof ProcessingReceiptV2>
 export type ProcessingCommandReceiptDto = Static<typeof ProcessingCommandReceipt>
 export type ProcessingAnswerReceiptDto = Static<typeof ProcessingAnswerReceipt>
 
 export type ProcessingActivityDto = Static<typeof ProcessingActivity>
 
-export type ProcessingInputDto = Static<typeof ProcessingInput>
-export type ProcessingCommandDto = Static<typeof ProcessingCommand>
-export type ProcessingProposalDto = Static<typeof ProcessingProposal>
-
 export type ProcessingStateDto = Static<typeof ProcessingState>
 export type ProcessingJobDto = Static<typeof ProcessingJob>
 export type ProcessingQuestionDto = Static<typeof ProcessingQuestion>
-export type ProcessingQuestionV1Dto = Static<typeof ProcessingQuestionV1>
 export type ProcessingQuestionV2Dto = Static<typeof ProcessingQuestionV2>
 export type QuestionFigureDto = Static<typeof QuestionFigure>
 export type ProcessingQuestionFigureDto = Static<typeof ProcessingQuestionFigure>
+export type FieldQuestionFigureDto = Static<typeof FieldQuestionFigure>
 export type ProcessingAnswerSummaryDto = Static<typeof ProcessingAnswerSummary>
 export type AnswerDeliveryDto = Static<typeof AnswerDelivery>
 export type AnswerEffectDto = Static<typeof AnswerEffect>
 
-export type ProcessingInputV1Dto = Static<typeof ProcessingInputV1>
-export type ProcessingInputV2Dto = Static<typeof ProcessingInputV2>
-export type ProcessingInputV5Dto = Static<typeof ProcessingInputV5>
-export type ProcessingCommandV1Dto = Static<typeof ProcessingCommandV1>
-export type ProcessingCommandV2Dto = Static<typeof ProcessingCommandV2>
-export type ProcessingProposalV1Dto = Static<typeof ProcessingProposalV1>
-export type ProcessingProposalV2Dto = Static<typeof ProcessingProposalV2>
 export type ProcessingSourceDto = Static<typeof ProcessingSource>
-export type ProcessingEnvelopeV1Dto = Static<typeof ProcessingEnvelopeV1>
-export type ProcessingEnvelopeV2Dto = Static<typeof ProcessingEnvelopeV2>
 export type ProcessingBlockerDto = Static<typeof ProcessingBlocker>
 
-export type ProcessingInputV3Dto = Static<typeof ProcessingInputV3>
-
-export type ProcessingCommandV3Dto = Static<typeof ProcessingCommandV3>
-
-export type ProcessingProposalV3Dto = Static<typeof ProcessingProposalV3>
-
-export type ProcessingSourceV3Dto = Static<typeof ProcessingSourceV3>
-
-export type ProcessingEnvelopeV3Dto = Static<typeof ProcessingEnvelopeV3>
-
-export type ProcessingInputV4Dto = Static<typeof ProcessingInputV4>
-export type ProcessingCommandV4Dto = Static<typeof ProcessingCommandV4>
-export type ProcessingEnvelopeV4Dto = Static<typeof ProcessingEnvelopeV4>
-
 export type ProcessingStageV2Dto = Static<typeof ProcessingStageV2>
-export type ProcessingInputV6Dto = Static<typeof ProcessingInputV6>
 export type ProcessingCommandV5Dto = Static<typeof ProcessingCommandV5>
 export type ProcessingFieldDto = Static<typeof ProcessingField>
 export type ProcessingRelianceDto = Static<typeof ProcessingReliance>
 export type CatalogueProposalDto = Static<typeof CatalogueProposal>
-export type ProcessingProposalV5Dto = Static<typeof ProcessingProposalV5>
-export type ProcessingProposalV6Dto = Static<typeof ProcessingProposalV6>
-export type ExamineIdentityV1Dto = Static<typeof ExamineIdentityV1>
+export type ExamineIdentityV2Dto = Static<typeof ExamineIdentityV2>
+export type ExamineFactsV1Dto = Static<typeof ExamineFactsV1>
+export type FieldQuestionMaterialDto = Static<typeof FieldQuestionMaterial>
 export type ResearchIdentityV1Dto = Static<typeof ResearchIdentityV1>
 export type ResearchV1Dto = Static<typeof ResearchV1>
-export type ImagesV1Dto = Static<typeof ImagesV1>
 export type StageProposalDto = Static<typeof StageProposal>
-export type StagePublishedProposalDto = Static<typeof StagePublishedProposal>
-export type RetainedSessionProposalDto = Static<typeof RetainedSessionProposal>
 export type MatchNoteDto = Static<typeof MatchNote>
 export type IdentifierKindDto = Static<typeof IdentifierKind>
-export type SessionProposalDto = Static<typeof SessionProposal>
+
+export type FieldQuestionDto = Static<typeof FieldQuestion>
+export type FieldQuestionChangedDto = Static<typeof FieldQuestionChanged>

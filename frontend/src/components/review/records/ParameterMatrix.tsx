@@ -1,11 +1,20 @@
 import { useId } from 'react'
 import styled from 'styled-components'
-import type { BatchRecordDto, CaptureSnapshotDto, SourceKindDto } from '@invimport/contracts'
+import {
+  type BatchRecordDto,
+  type CaptureSnapshotDto,
+  type SourceKindDto,
+} from '@invimport/contracts'
 import { parameterMatrix, type MatrixConflict } from '#/records/parameter-matrix'
 import { STEP_LABELS } from '#/records/model'
 import { color, font, radius, space, type, typeVar } from '#/theme/generated/tokens'
 import { Button, Pill, Small, VisuallyHidden, raisedOnField } from '#/components/ui'
+import { OutcomeValue } from '#/components/operator/OutcomeValue'
+import { valueWhy } from '#/records/outcome-words'
+import { AgentValueChip } from '#/components/operator/AgentValueChip'
+import { knownSources } from '#/operator/value-evidence'
 import { AskControl } from './AskControl'
+import { parameterTarget } from './ParameterEditor'
 import { useRecordSave, type Save } from './draft'
 import { useRecordSaving } from '#/context'
 
@@ -30,6 +39,8 @@ const SOURCE_PHRASE: Record<SourceKindDto, string> = {
   packing_slip: 'the packing slip',
   handwriting: 'the handwriting',
   distributor_page: 'a distributor page',
+  manufacturer_page: 'the manufacturer’s page',
+  datasheet: 'the datasheet',
 }
 
 /** "the label says 25 V; a distributor page says 35 V." */
@@ -54,6 +65,7 @@ export function ParameterMatrix({
   reportFor,
 }: Props) {
   const ids = useId()
+  const known = knownSources(batch)
   const groups = parameterMatrix(batch, records)
   if (!groups.length) {
     return null
@@ -105,22 +117,40 @@ export function ParameterMatrix({
                           </td>
                         )
                       }
+                      const said = cell.said
+                      const value = cell.recordKey ? (
+                        <Button
+                          size="sm"
+                          variant="link"
+                          aria-label={`${row.label}, ${template.label}: ${cell.value}${cell.conflict ? ', sources disagree' : ''}${cell.outcome?.used === 'provisional' ? ', unconfirmed' : ''}`}
+                          onClick={() => open(cell.recordKey!)}
+                        >
+                          <OutcomeValue used={cell.outcome?.used}>{cell.value}</OutcomeValue>
+                          {cell.conflict && !said && <Conflict aria-hidden="true"> ◆</Conflict>}
+                        </Button>
+                      ) : (
+                        cell.value
+                      )
                       return (
                         <td key={template.pk} data-added={cell.added || undefined}>
-                          {cell.recordKey ? (
-                            <Button
-                              size="sm"
-                              variant="link"
-                              aria-label={`${row.label}, ${template.label}: ${cell.value}${cell.conflict ? ', sources disagree' : ''}`}
-                              onClick={() => open(cell.recordKey!)}
-                            >
-                              {cell.value}
-                              {cell.conflict && <Conflict aria-hidden="true"> ◆</Conflict>}
-                            </Button>
-                          ) : (
-                            cell.value
-                          )}
-                          {cell.added && <VisuallyHidden> (your edit)</VisuallyHidden>}
+                          <CellStack>
+                            <span>
+                              {value}
+                              {cell.added && <VisuallyHidden> (your edit)</VisuallyHidden>}
+                            </span>
+                            {said && !cell.added && cell.value !== undefined && (
+                              <AgentValueChip
+                                known={known}
+                                field={`${row.label}, ${template.label}`}
+                                value={cell.value}
+                                step={said.step}
+                                confidence={said.confidence}
+                                sources={said.sources}
+                                why={valueWhy(said.why, cell.outcome ?? {})}
+                                compact
+                              />
+                            )}
+                          </CellStack>
                         </td>
                       )
                     })}
@@ -158,16 +188,13 @@ export function ParameterMatrix({
                       values={conflict.alternatives.map((other) => other.value)}
                       change={(value) => ({
                         kind: 'record',
-                        target: {
-                          kind: 'parameter',
-                          part_subject_id: row.partId,
-                          template_pk: template.pk,
-                        },
+                        target: parameterTarget(row.partId, conflict.template),
                         operation: {
                           op: 'set_parameter',
                           template: conflict.template,
                           category_mapping: conflict.categoryMapping,
                           value,
+                          base: conflict.read,
                         },
                       })}
                     />
@@ -189,8 +216,10 @@ export function ParameterMatrix({
         </Group>
       ))}
       <Small>
-        <Added>underline</Added>: your edit · ◆ sources disagree · missing: another Part in the
-        category has this template · ! missing: the category needs it.
+        <Added>underline</Added>: your edit · the chip: the agent’s confidence and its sources · ◆
+        sources disagree · <OutcomeValue used="provisional">value</OutcomeValue>: not imported
+        unless confirmed on its Part · missing: another Part in the category has this template · !
+        missing: the category needs it.
       </Small>
     </Matrix>
   )
@@ -292,6 +321,13 @@ const Table = styled.table`
     text-decoration-thickness: 2px;
   }
 `
+const CellStack = styled.span`
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+`
+
 const Conflict = styled.span`
   color: ${color.warn};
 `

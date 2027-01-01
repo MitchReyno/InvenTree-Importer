@@ -1,0 +1,111 @@
+{
+  "source": "Recorded from a disposable InvenTree 1.7.8 (API 570, image sha256:01d8279b07bf, its own database, plugins off) on 2026-12-27 UTC for bi-085-write-to-inventree-1-7 task 1. The origin is replaced by http://inventree.test; no tokens appear. Read the new item; link key A; read; link key B to the same item; read; scan key A. Item reads are trimmed to the fields shown.",
+  "name": "sequence_link_replaces_key",
+  "steps": [
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/stock/24/",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "pk": 24,
+          "barcode_hash": ""
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/barcode/link/",
+        "token": "writer",
+        "body": {
+          "barcode": "bi1:bi085-recording:a",
+          "stockitem": 24
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "success": "Assigned barcode to stockitem instance",
+          "stockitem": {
+            "pk": 24
+          },
+          "barcode_data": "bi1:bi085-recording:a",
+          "barcode_hash": "acf0dac8699173bf09a8673ee00725cf"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/stock/24/",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "pk": 24,
+          "barcode_hash": "acf0dac8699173bf09a8673ee00725cf"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/barcode/link/",
+        "token": "writer",
+        "body": {
+          "barcode": "bi1:bi085-recording:b",
+          "stockitem": 24
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "success": "Assigned barcode to stockitem instance",
+          "stockitem": {
+            "pk": 24
+          },
+          "barcode_data": "bi1:bi085-recording:b",
+          "barcode_hash": "627b59cbba5ca1edcf43ae406ecf053a"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/stock/24/",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "pk": 24,
+          "barcode_hash": "627b59cbba5ca1edcf43ae406ecf053a"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/barcode/",
+        "token": "writer",
+        "body": {
+          "barcode": "bi1:bi085-recording:a"
+        }
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "plugin": "None",
+          "barcode_data": "bi1:bi085-recording:a",
+          "barcode_hash": "acf0dac8699173bf09a8673ee00725cf",
+          "error": "No match found for barcode data"
+        }
+      }
+    }
+  ]
+}

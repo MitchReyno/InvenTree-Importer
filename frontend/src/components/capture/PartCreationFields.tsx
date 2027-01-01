@@ -1,10 +1,15 @@
 import type { Control, UseFormRegister } from 'react-hook-form'
 import { Controller, useFieldArray } from 'react-hook-form'
-import type { CaptureObservationDto } from '@invimport/contracts'
+import {
+  specReferenceLabel,
+  supplierDrafts,
+  type CaptureObservationDto,
+} from '@invimport/contracts'
 import type { CaptureEditorValues } from '#/capture/editor-model'
 import type { Snapshot } from '#/capture/types'
 import { Small, Button } from '#/components/ui'
 import { ChoicePicker, Input, Label, Field, type PickerChoice } from '#/forms'
+import { CategoryPicker } from './CategoryPicker'
 import { MappingReader } from './MappingReader'
 import type { CaptureObserve } from '#/capture/types'
 
@@ -28,6 +33,16 @@ function observed(
     .map((item) => ({ value: item.id, label: `${item.label} (#${item.pk})` }))
 }
 
+/** The batch's catalogue drafts of `kind`, so a Part that uses one keeps it when saved here. */
+function drafted(batch: Snapshot, kind: string): PickerChoice[] {
+  return batch.catalogue_drafts
+    .filter((item) => item.kind === kind)
+    .map((item) => ({
+      value: `draft:${item.draft_id}`,
+      label: specReferenceLabel(batch, { draft_id: item.draft_id, kind: item.kind }) ?? 'Draft',
+    }))
+}
+
 export function PartCreationFields({
   batch,
   control,
@@ -47,14 +62,14 @@ export function PartCreationFields({
       <Controller
         name="categoryId"
         control={control}
-        rules={{ required: 'Choose an observed category.' }}
+        rules={{ required: 'Choose a category.' }}
         render={({ field, fieldState }) => (
-          <ChoicePicker
+          <CategoryPicker
+            batch={batch}
             label="Existing category"
+            use="part"
+            placeholder="Search categories by name or ID"
             clearable
-            noun="categories"
-            placeholder="Select an observed category"
-            choices={observed(batch, (item) => item.model === 'category')}
             value={field.value}
             disabled={disabled}
             status={fieldState.error?.message}
@@ -80,7 +95,10 @@ export function PartCreationFields({
                 clearable
                 noun="templates"
                 placeholder="Select observed template"
-                choices={observed(batch, (item) => item.model === 'parameter_template')}
+                choices={[
+                  ...observed(batch, (item) => item.model === 'parameter_template'),
+                  ...drafted(batch, 'parameter_template'),
+                ]}
                 value={field.value}
                 disabled={disabled}
                 status={fieldState.error?.message}
@@ -104,7 +122,10 @@ export function PartCreationFields({
                 clearable
                 noun="mappings"
                 placeholder="Select observed mapping"
-                choices={observed(batch, (item) => item.model === 'category_parameter')}
+                choices={[
+                  ...observed(batch, (item) => item.model === 'category_parameter'),
+                  ...drafted(batch, 'category_parameter'),
+                ]}
                 value={field.value}
                 disabled={disabled}
                 status={fieldState.error?.message}
@@ -156,6 +177,7 @@ export function PartCreationFields({
                 batch,
                 (item) => item.mapping?.kind === 'company' && item.mapping.manufacturer,
               ),
+              ...drafted(batch, 'manufacturer'),
             ]}
             value={field.value}
             disabled={disabled}
@@ -184,6 +206,10 @@ export function PartCreationFields({
                 batch,
                 (item) => item.mapping?.kind === 'company' && item.mapping.supplier,
               ),
+              ...supplierDrafts(batch).map(({ draft_id, value }) => ({
+                value: `draft:${draft_id}`,
+                label: `${value.name} (new)`,
+              })),
             ]}
             value={field.value}
             disabled={disabled}

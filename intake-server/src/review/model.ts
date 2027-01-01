@@ -1,23 +1,55 @@
+import { issue } from './issue.ts'
+import { lotStockDetails, reviewedStockDetails, type LotStockDetails } from './stock-details.ts'
 import { captureContextRecords } from '#/capture/context-input.ts'
 import { validatePartSpec, PartSpecError } from '#/capture/part-spec.ts'
 import { locationCreateKey, logicalEffectKey } from '#/execution/effects/effects-plan.ts'
-import type { InventoryPartSpecDto } from '@invimport/contracts'
+import type { CapturePartSpecDto } from '@invimport/contracts'
+import {
+  manufacturerDraft,
+  neededDrafts,
+  refusedDraftIssue,
+  reviewedDrafts,
+  type MaterialCatalogueDraft,
+} from './catalogue-material.ts'
+import type { LotPartChanges } from './existing-part-choices.ts'
 import type { CaptureSnapshotDto, ManualEffectDto, ManualIssueDto } from '@invimport/contracts'
 import {
+  agentIssues,
+  type LotAgentUse,
   defaultLocationDraft as sharedDefaultLocationDraft,
+  batchSupplierDraftId,
+  mappedPartSpec,
+  partSpecSupplierDraftId,
   resolveLotLocation,
+  supplierDraft,
+  storedPartSpec,
+  storedText,
   type LotLocationGroups,
   type LotLocationResolution,
+  type AgentStock,
+  type AgentValueSource,
 } from '@invimport/contracts'
-import { canonical } from '@invimport/contracts/json'
+import { canonical, strictJson } from '@invimport/contracts/json'
+import { failDamaged } from '#/capture/model.ts'
 import { sha256 } from '#/db/authority.ts'
-import type { MediaInputs, MediaInputVersion } from '#/media/inputs.ts'
+import type { PartAgentUse } from '#/processing/field-questions.service.ts'
+import { sessionBlockIssues, type SessionBlocks } from '#/processing/flags/session-blocks.ts'
+import type { MediaInputs, MediaInputVersion } from '#/media/inputs.service.ts'
 import { contributionBarcode } from '#/execution/plan.ts'
 import {
   EMPTY_REVIEW_CONTEXT,
   type CaptureReviewContext,
   type IssueDispositionRecord,
-} from '#/capture/review-context.ts'
+} from '#/capture/review-context.service.ts'
+
+export { issue }
+
+/**
+ * The most bytes one subject's review holds: the `manual_review` check, and what `strictJson`
+ * reads by default. A lot's facts repeat parts of its snapshot (at most 240 KiB); anything added
+ * from outside it must have a small fixed bound.
+ */
+export const MAX_REVIEW_BYTES = 256 * 1024
 
 export interface SubjectDependency {
   subjectId: string
@@ -51,10 +83,12 @@ export interface MaterialCompany {
   logo: { evidence_id: string; version_id: string } | null
   /** The ready logo version, then its original when it is a crop; set only with media. */
   logoVersions?: MediaInputVersion[]
+  /** Parts name it and the batch's settings don't. */
+  onlyForParts?: true
 }
 
 /**
- * What a `/7` lot's plan takes from outside its Capture facts: its confirmed images (each role,
+ * What a lot's plan takes from outside its Capture facts: its confirmed images (each role,
  * place and crop) and its confirmed key-parameter fills. Bound into the lot's review facts, so
  * changing either needs that lot reviewed again.
  */
@@ -67,16 +101,35 @@ export interface LotStageInputs {
     recipe_sha256: string
   }[]
   fills: { part_pk: string; template_pk: string; value: string }[]
+  /** What it changes of the existing Part it uses now; absent when nothing. */
+  changes?: LotPartChanges
+  /** The agent values the lot uses and what blocks it (design D9); absent when there are none. */
+  agent?: LotAgentUse
+  /**
+   * The output behind each accepted stock value. The plan keeps it; the lot's review doesn't, so an
+   * output that gives the same value again keeps the review.
+   */
+  sources?: AgentValueSource[]
+  /** The stock details its accepted agent values fill, bound as the lot's `stockDetails`. */
+  stock?: AgentStock
 }
 
 export interface ManualMaterial {
   selected: string[]
-  parts: { subjectId: string; spec: InventoryPartSpecDto }[]
-  /** Absent for legacy material; present only when a draft is reviewed for creation. */
-  locations?: MaterialLocation[]
-  companies?: MaterialCompany[]
+  parts: { subjectId: string; spec: CapturePartSpecDto }[]
+  /** The new-location and new-supplier drafts the selected lots would create. */
+  locations: MaterialLocation[]
+  companies: MaterialCompany[]
+  /** The catalogue drafts the new Parts need; none where the deployment can't create them. */
+  catalogue: MaterialCatalogueDraft[]
   partDestinations: Map<string, string | null>
   effects: ManualEffectDto[]
+  /** Each selected lot's stock details, which `stockDetailIssues` judges by the deployment. */
+  stockDetails: ReadonlyMap<string, LotStockDetails>
+  /** Each selected lot's confirmed changes to the existing Part it uses. */
+  partChanges: ReadonlyMap<string, LotPartChanges>
+  /** Each selected lot's confirmed gaps fills, for every Part it was matched to. */
+  partFills: ReadonlyMap<string, LotStageInputs['fills']>
   subjects: SubjectDependency[]
   issues: ManualIssueDto[]
   warnings: ReviewWarning[]
@@ -84,6 +137,11 @@ export interface ManualMaterial {
   digest: Buffer
   mediaConfigured?: true
   mediaInputs?: ReadonlyMap<string, MediaInputs>
+  /**
+   * The Parts whose attachment is chosen, as a file or as none. No review binds a declined one:
+   * it adds nothing to the plan, and approval reads it again.
+   */
+  partAttachments?: ReadonlyMap<string, 'selected' | 'declined'>
 }
 
 export const WARNING_CODES: readonly ReviewWarningCode[] = [
@@ -105,15 +163,6 @@ const MAX_LINEAGE_DEPTH = 100
 function clipReason(reason: string) {
   const characters = Array.from(reason)
   return characters.length > 200 ? `${characters.slice(0, 199).join('')}…` : reason
-}
-
-export function issue(
-  code: string,
-  message: string,
-  lotId: string | null = null,
-  runId: string | null = null,
-): ManualIssueDto {
-  return { code, message, lot_id: lotId, run_id: runId }
 }
 
 type Lot = CaptureSnapshotDto['lots'][number]
@@ -168,8 +217,7 @@ function hasSupportingEvidence(
   snapshot: CaptureSnapshotDto,
   context: CaptureReviewContext,
   lot: Lot,
-  mediaDigests: ReadonlyMap<string, string>,
-  linkedMediaSubjects: ReadonlySet<string>,
+  mediaSubjects: ReadonlySet<string>,
 ) {
   const evidenceSubjects = new Set([lot.id, ...ancestorLotIds(context, lot.id)])
   if (lot.part_subject_id) {
@@ -179,10 +227,7 @@ function hasSupportingEvidence(
     (note) =>
       note.subject_id !== null && evidenceSubjects.has(note.subject_id) && note.text.trim() !== '',
   )
-  const linked = [...evidenceSubjects].some(
-    (subjectId) => mediaDigests.has(subjectId) || linkedMediaSubjects.has(subjectId),
-  )
-  return noted || linked
+  return noted || [...evidenceSubjects].some((subjectId) => mediaSubjects.has(subjectId))
 }
 
 function currentDisposition(
@@ -200,6 +245,15 @@ function currentDisposition(
 
 const unresolvedLocation = { mode: 'unknown' } as const
 
+export type LocationDraft = NonNullable<ReturnType<typeof sharedDefaultLocationDraft>>['value']
+
+/** A new-location draft as a plan holds it. */
+export const locationSpec = ({ name, description, parent }: LocationDraft) => ({
+  name: storedText(name),
+  description: storedText(description),
+  parent: parent?.pk ?? null,
+})
+
 /** The Default-location draft, shaped for the plan; validity is shared with the records read. */
 function defaultLocationDraft(
   snapshot: CaptureSnapshotDto,
@@ -211,90 +265,158 @@ function defaultLocationDraft(
   return {
     location: {
       draftId: draft.draftId,
-      spec: {
-        name: draft.value.name,
-        description: draft.value.description,
-        parent: draft.value.parent?.pk ?? null,
-      },
+      spec: locationSpec(draft.value),
     },
-    label: `${draft.value.name} (new location)`,
+    label: `${storedText(draft.value.name) || draft.value.name} (new location)`,
     parentValid: draft.parentValid,
   }
 }
 
-/** A new-supplier draft is created once per run when the batch supplier selects it. */
-function supplierDraft(snapshot: CaptureSnapshotDto): MaterialCompany | null {
-  const supplier = snapshot.settings_intent?.value.supplier
-  if (!supplier || supplier.absent || supplier.selection.mode !== 'draft') {
-    return null
-  }
-  const draftId = supplier.selection.draft_id
-  const draft = snapshot.reference_drafts?.find(
-    (record) => record.draft_id === draftId && record.kind === 'company',
-  )
-  if (!draft || draft.kind !== 'company') {
+/** A new supplier as a plan holds it, once per run whatever names it. */
+function newSupplier(snapshot: CaptureSnapshotDto, draftId: string | null): MaterialCompany | null {
+  const draft = draftId === null ? undefined : supplierDraft(snapshot, draftId)
+  if (draftId === null || !draft) {
     return null
   }
   return {
     draftId,
     spec: {
-      name: draft.value.name,
-      description: draft.value.description,
+      name: storedText(draft.value.name),
+      description: storedText(draft.value.description),
       isManufacturer: draft.value.also_manufacturer,
     },
     logo: draft.value.logo,
   }
 }
 
+/** Null for a lot or batch source, which the lot and its effective location already show. */
 function locationSourceFact(resolution: LotLocationResolution) {
   if (resolution.status === 'resolved' && resolution.source === 'part') {
-    return { locationSource: { scope: 'part' } }
+    return { scope: 'part' }
   }
   if (resolution.status === 'resolved' && resolution.source === 'group') {
-    return { locationSource: { scope: 'group', groupIds: resolution.group_ids } }
+    return { scope: 'group', groupIds: resolution.group_ids }
   }
-  return {}
+  return null
 }
 
+const digestOf = (value: unknown) => sha256(Buffer.from(canonical(value))).toString('hex')
+
 /**
- * `/1` without media, `/2` with its media digest, `/3` once it also has confirmed images or
- * fills; earlier versions' bytes are unchanged, so their retained reviews still verify.
+ * Fills are held by digest: a lot keeps those confirmed for every Part it was matched to. So are
+ * the agent values the lot uses, whose texts come from outside the snapshot.
  */
-function lotFactsVersion(hasMedia: boolean, hasStageInputs: boolean) {
-  if (hasStageInputs) {
-    return 'manual-lot-review/3'
+function stageInputFacts(inputs: LotStageInputs | undefined) {
+  if (!inputs) {
+    return null
   }
-  return hasMedia ? 'manual-lot-review/2' : 'manual-lot-review/1'
+  const { images, fills, changes, agent } = inputs
+  return {
+    images,
+    fillsSha256: fills.length ? digestOf(fills) : null,
+    ...(changes ? { existingPartChangesSha256: digestOf(changes) } : {}),
+    ...(agent ? { agentSha256: digestOf(agent) } : {}),
+  }
+}
+
+function withAgentSpecs(
+  snapshot: CaptureSnapshotDto,
+  uses: ReadonlyMap<string, PartAgentUse>,
+): CaptureSnapshotDto {
+  if (!uses.size) {
+    return snapshot
+  }
+  return {
+    ...snapshot,
+    parts: snapshot.parts.map((part) => {
+      const spec = uses.get(part.id)?.filled?.spec
+      return spec && part.choice.mode === 'create'
+        ? { ...part, choice: { ...part.choice, spec } }
+        : part
+    }),
+  }
+}
+
+/** Accepted agent values by the subject they fill and the output that gave them (design D9). */
+function valueSources(sources: ReadonlyMap<string, readonly AgentValueSource[]>) {
+  return [...sources]
+    .sort(([left], [right]) => left.localeCompare(right))
+    .flatMap(([subjectId, values]) => {
+      const outputs = new Map<string, { stage: string; fields: string[] }>()
+      for (const { field, step, proposal_id: proposalId } of values) {
+        const output = outputs.get(proposalId) ?? { stage: step, fields: [] }
+        output.fields.push(field)
+        outputs.set(proposalId, output)
+      }
+      return [...outputs].map(([proposalId, { stage, fields }]) => ({
+        subjectId,
+        proposalId,
+        stage,
+        fields: fields.sort(),
+      }))
+    })
+}
+
+/** What stops a new Part's spec being used: a stale observation or draft, or a wrong pairing. */
+function partSpecIssue(snapshot: CaptureSnapshotDto, spec: CapturePartSpecDto, lotId: string) {
+  try {
+    validatePartSpec(
+      spec,
+      snapshot.target_context_id,
+      snapshot.observations,
+      snapshot.catalogue_drafts,
+      snapshot,
+    )
+    return null
+  } catch (error) {
+    if (!(error instanceof PartSpecError)) {
+      throw error
+    }
+    return issue(
+      error.code,
+      'Mapped category, parameter or company observations are incompatible.',
+      lotId,
+    )
+  }
 }
 
 /** Exact selected dependency closure: explicit overrides exclude irrelevant default changes. */
 export function materialize(
-  snapshot: CaptureSnapshotDto,
+  captured: CaptureSnapshotDto,
   selectedIds: string[],
   mediaDigests: ReadonlyMap<string, string> = new Map(),
   context: CaptureReviewContext = EMPTY_REVIEW_CONTEXT,
-  /** Subjects with linked media, including retired predecessors; presence only, never sealed. */
-  linkedMediaSubjects: ReadonlySet<string> = new Set(),
+  /** Subjects present media supports, including retired predecessors; never sealed. */
+  mediaSubjects: ReadonlySet<string> = new Set(),
   /** Groups holding each lot's linked evidence; null while media membership is unknown. */
   lotGroups: LotLocationGroups | null = null,
-  /** `/7` lots' confirmed images and fills; a lot with neither keeps its earlier fact bytes. */
+  /** Lots' confirmed images and fills; a lot with neither has no entry. */
   stageInputs: ReadonlyMap<string, LotStageInputs> = new Map(),
+  /** What Parts take from their agent values (design D9); one with none has no entry. */
+  partUses: ReadonlyMap<string, PartAgentUse> = new Map(),
+  /** What sessions raised that blocks a lot. No review binds it: settling one changes no fact. */
+  sessionBlocks: ReadonlyMap<string, SessionBlocks> = new Map(),
+  /** Whether the deployment can create catalogue drafts. */
+  createsCatalogue = false,
 ): ManualMaterial {
+  // The plan, and the Part's review, use the spec with its accepted values.
+  const snapshot = withAgentSpecs(captured, partUses)
   const selected = [...selectedIds].sort()
   const locationDraft = defaultLocationDraft(snapshot)
-  const supplier = supplierDraft(snapshot)
+  const supplier = newSupplier(snapshot, batchSupplierDraftId(snapshot.settings_intent?.value))
+  const partSuppliers = new Map<string, MaterialCompany>()
   const usedLocationDrafts = new Map<string, MaterialLocation>()
   const issues: ManualIssueDto[] = []
   const effects: ManualEffectDto[] = []
-  const newParts = new Map<string, InventoryPartSpecDto>()
+  const stockDetails = new Map<string, LotStockDetails>()
+  const newParts = new Map<string, CapturePartSpecDto>()
+  const catalogue = new Map<string, MaterialCatalogueDraft>()
+  const partChanges = new Map<string, LotPartChanges>()
   const partDestinations = new Map<string, string | null>()
   const subjects = new Map<string, SubjectDependency>()
   const warnings = new Map<string, ReviewWarning>()
 
-  /**
-   * Retained /1 and /2 bytes are unchanged when a subject has no lineage or dismissal.
-   * Otherwise /3 wraps the same facts with current dispositions and predecessor IDs.
-   */
+  /** Seals a subject's facts with its current dispositions and predecessor IDs. */
   function retain(
     subjectId: string,
     lotId: string | null,
@@ -303,7 +425,6 @@ export function materialize(
     predecessorLotIds: string[] = [],
     dismissalFacts: unknown = facts,
   ) {
-    const factBytes = Buffer.from(canonical(facts))
     const factDigest = sha256(Buffer.from(canonical(dismissalFacts)))
     const factHex = factDigest.toString('hex')
     const dispositions: IssueDispositionRecord[] = []
@@ -321,15 +442,6 @@ export function materialize(
         disposition,
       })
     }
-    if (!dispositions.length && !predecessorLotIds.length) {
-      subjects.set(subjectId, {
-        subjectId,
-        bytes: factBytes,
-        digest: sha256(factBytes),
-        factDigest,
-      })
-      return
-    }
     const bytes = Buffer.from(
       canonical({
         version: 'manual-subject-review/3',
@@ -343,6 +455,49 @@ export function materialize(
       }),
     )
     subjects.set(subjectId, { subjectId, bytes, digest: sha256(bytes), factDigest })
+  }
+
+  /** Adds a draft the lot's plan creates, or the issue that InvenTree would refuse it. */
+  function useDraft(draft: MaterialCatalogueDraft, lotId: string) {
+    catalogue.set(draft.record.draftId, draft)
+    const blocked = refusedDraftIssue(draft.record, lotId)
+    if (blocked) {
+      issues.push(blocked)
+    }
+  }
+
+  /** Adds a new supplier a Part names, unless the batch's own create makes it. */
+  function useSupplier(draftId: string | null) {
+    const named = newSupplier(snapshot, draftId)
+    if (named && named.draftId !== supplier?.draftId) {
+      partSuppliers.set(named.draftId, { ...named, onlyForParts: true })
+    }
+    return named !== null
+  }
+
+  /** A lot's changes to its existing Part, with the companies they draft. */
+  function useChanges(lotId: string, changes: LotPartChanges) {
+    partChanges.set(lotId, changes)
+    for (const { role, company } of changes.companies) {
+      if ('pk' in company) {
+        continue
+      }
+      if (role === 'supplier' && createsCatalogue && useSupplier(company.draft_id)) {
+        continue
+      }
+      const draft = manufacturerDraft(company.draft_id, snapshot.catalogue_drafts)
+      if (draft && createsCatalogue) {
+        useDraft(draft, lotId)
+      } else {
+        issues.push(
+          issue(
+            'catalogue_draft_unplanned',
+            `This lot’s ${role} part uses a new ${role}, which this deployment can’t create yet.`,
+            lotId,
+          ),
+        )
+      }
+    }
   }
 
   if (snapshot.archived) {
@@ -373,7 +528,14 @@ export function materialize(
       continue
     }
     const part = snapshot.parts.find((value) => value.id === lot.part_subject_id)
-    const quantity = lot.quantity.mode === 'inherit' ? snapshot.defaults.quantity : lot.quantity
+    const agent = stageInputs.get(lotId)?.agent
+    // An accepted agent quantity is planned as given; the field model decides whose quantity it is.
+    const quantity: CaptureSnapshotDto['lots'][number]['quantity'] =
+      agent?.quantity !== undefined
+        ? { mode: 'set', value: agent.quantity }
+        : lot.quantity.mode === 'inherit'
+          ? { mode: 'unset' }
+          : lot.quantity
     const resolution = resolveLotLocation(snapshot, lot, lotGroups)
     const location = resolution.status === 'resolved' ? resolution.location : unresolvedLocation
     const draftLocation =
@@ -399,19 +561,15 @@ export function materialize(
         ),
       )
     }
+    const agentBlocks = agentIssues(agent)
+    issues.push(
+      ...[...agentBlocks, ...sessionBlockIssues(sessionBlocks.get(lotId))].map(({ code, detail }) =>
+        issue(code, detail, lotId),
+      ),
+    )
     if (quantity.mode !== 'set') {
       issues.push(
         issue('quantity_required', 'Choose an exact positive quantity for this lot.', lotId),
-      )
-    } else if (lot.origin === 'agent' && lot.quantity.mode === 'inherit') {
-      // An AI lot's count is only an estimate: the operator accepts or replaces it on the lot,
-      // never through the batch default.
-      issues.push(
-        issue(
-          'quantity_required',
-          'Accept or replace the estimated quantity on this lot before approving it.',
-          lotId,
-        ),
       )
     }
     if (resolution.status === 'conflict') {
@@ -449,15 +607,29 @@ export function materialize(
       partDestinations.set(part.id, part.choice.value.pk)
     }
     if (part) {
-      const partContext = captureContextRecords(snapshot, null)
+      const use = partUses.get(part.id)
+      const drafts =
+        part.choice.mode === 'create'
+          ? reviewedDrafts(part.choice.spec, snapshot.catalogue_drafts)
+          : []
+      const partSupplier =
+        part.choice.mode === 'create'
+          ? newSupplier(snapshot, partSpecSupplierDraftId(part.choice.spec))
+          : null
       const partFacts = {
-        ...(partContext.length ? { captureContext: partContext } : {}),
-        version: mediaDigests.has(part.id) ? 'manual-part-review/2' : 'manual-part-review/1',
-        ...(mediaDigests.has(part.id) ? { mediaDigest: mediaDigests.get(part.id) } : {}),
+        version: 'manual-part-review/2',
+        captureContext: captureContextRecords(snapshot, null),
+        mediaDigest: mediaDigests.get(part.id) ?? null,
         batchId: snapshot.id,
         title: snapshot.title,
         targetContextId: snapshot.target_context_id,
-        part,
+        // The Part as captured; the agent values it uses, and any it is planned with, by digest.
+        part: captured.parts.find((value) => value.id === part.id),
+        ...(drafts.length ? { catalogueDrafts: drafts } : {}),
+        ...(partSupplier ? { supplierDraft: partSupplier } : {}),
+        ...(use
+          ? { agentSha256: digestOf({ values: use.values, spec: use.filled?.spec ?? null }) }
+          : {}),
         notes: snapshot.notes.filter(
           (value) => value.subject_id === null || value.subject_id === part.id,
         ),
@@ -468,13 +640,23 @@ export function materialize(
       }
       retain(part.id, null, partFacts, partWarnings)
     }
-    const lotContext = captureContextRecords(snapshot, lotId)
-    const lotStage = stageInputs.get(lotId)
+    const lotStock = lotStockDetails(snapshot.stock, lotId, stageInputs.get(lotId)?.stock)
+    stockDetails.set(lotId, lotStock)
+    const boundDetails = reviewedStockDetails(lotStock.details)
+    const added = lotStock.details ? { stock_details: lotStock.details } : {}
+    // A supplier part for the existing Part binds its new supplier here, which only its name shows in.
+    const chosenSupplier = stageInputs
+      .get(lotId)
+      ?.changes?.companies.find((item) => item.role === 'supplier')?.company
+    const changedSupplier =
+      chosenSupplier && 'draft_id' in chosenSupplier
+        ? newSupplier(snapshot, chosenSupplier.draft_id)
+        : null
     const lotFacts = {
-      ...(lotContext.length ? { captureContext: lotContext } : {}),
-      version: lotFactsVersion(mediaDigests.has(lotId), lotStage !== undefined),
-      ...(lotStage ? { stageInputs: lotStage } : {}),
-      ...(mediaDigests.has(lotId) ? { mediaDigest: mediaDigests.get(lotId) } : {}),
+      version: 'manual-lot-review/3',
+      captureContext: captureContextRecords(snapshot, lotId),
+      stageInputs: stageInputFacts(stageInputs.get(lotId)),
+      mediaDigest: mediaDigests.get(lotId) ?? null,
       batchId: snapshot.id,
       title: snapshot.title,
       sourceId: snapshot.source_id,
@@ -482,17 +664,18 @@ export function materialize(
       lot,
       effectiveQuantity: quantity,
       effectiveLocation: location,
-      // Only a lot that uses a new-location draft records it, so other fact bytes are unchanged.
+      // Its presence marks a lot that takes the draft, whose reused location needs no read receipt.
       ...(draftLocation ? { locationDraft: draftLocation.location } : {}),
       // A selected supplier draft is created for every lot's run, so its content binds review.
-      ...(supplier ? { supplierDraft: supplier } : {}),
-      // Lot and batch sources keep the original fact bytes; other sources are recorded.
-      ...locationSourceFact(resolution),
+      supplierDraft: supplier,
+      ...(changedSupplier ? { changedSupplier } : {}),
+      ...(boundDetails ? { stockDetails: boundDetails } : {}),
+      locationSource: locationSourceFact(resolution),
       partDigest: part ? subjects.get(part.id)!.digest.toString('hex') : null,
       notes,
     }
     const lotWarnings: ReviewWarningCode[] = []
-    if (!hasSupportingEvidence(snapshot, context, lot, mediaDigests, linkedMediaSubjects)) {
+    if (!hasSupportingEvidence(snapshot, context, lot, mediaSubjects)) {
       lotWarnings.push('no_supporting_evidence')
     }
     // A lot dismissal binds to the Part's facts, not to the Part's own dismissals.
@@ -509,21 +692,34 @@ export function materialize(
       lotDismissalFacts,
     )
     if (part?.choice.mode === 'create') {
-      try {
-        validatePartSpec(part.choice.spec, snapshot.target_context_id, snapshot.observations)
-      } catch (error) {
-        if (!(error instanceof PartSpecError)) {
-          throw error
-        }
-        issues.push(
-          issue(
-            error.code,
-            'Mapped category, parameter or company observations are incompatible.',
-            lotId,
-          ),
-        )
+      const { spec } = part.choice
+      const refused = partSpecIssue(snapshot, spec, lotId)
+      if (refused) {
+        issues.push(refused)
       }
-      newParts.set(part.id, part.choice.spec)
+      if (!mappedPartSpec(spec)) {
+        if (!createsCatalogue) {
+          issues.push(
+            issue(
+              'catalogue_draft_unplanned',
+              'This Part uses a new catalogue record, which this deployment can’t create yet.',
+              lotId,
+            ),
+          )
+        }
+        // A plan can hold a drafted Part only with every draft it names.
+        if (refused || !createsCatalogue) {
+          continue
+        }
+      }
+      for (const draft of neededDrafts(spec, snapshot.catalogue_drafts)) {
+        useDraft(draft, lotId)
+      }
+      useSupplier(partSpecSupplierDraftId(spec))
+      const planned = storedPartSpec(spec)
+      newParts.set(part.id, planned)
+      // Preparation blocks a name cleaning empties, and its effect still needs a label.
+      const partLabel = planned.name || spec.name
       if (quantity.mode === 'set' && draftLocation?.parentValid) {
         usedLocationDrafts.set(draftLocation.location.draftId, draftLocation.location)
         effects.push({
@@ -531,13 +727,14 @@ export function materialize(
           lot_label: lot.label,
           part_id: null,
           part_operation_key: logicalEffectKey(part.id, 'create_part'),
-          part_label: part.choice.spec.name,
+          part_label: partLabel,
           quantity: quantity.value,
           location_id: null,
           location_label: draftLocation.label,
           location_operation_key: locationCreateKey(draftLocation.location.draftId),
           contribution_key: lot.contribution_key,
           barcode: contributionBarcode(snapshot.source_id, lot.contribution_key),
+          ...added,
         })
       } else if (
         quantity.mode === 'set' &&
@@ -567,15 +764,20 @@ export function materialize(
             lot_label: lot.label,
             part_id: null,
             part_operation_key: logicalEffectKey(part.id, 'create_part'),
-            part_label: part.choice.spec.name,
+            part_label: partLabel,
             quantity: quantity.value,
             location_id: ref?.pk ?? null,
             location_label: observed?.label ?? 'No location',
             contribution_key: lot.contribution_key,
             barcode: contributionBarcode(snapshot.source_id, lot.contribution_key),
+            ...added,
           })
         }
       }
+    }
+    const changes = stageInputs.get(lotId)?.changes
+    if (part?.choice.mode === 'set' && changes) {
+      useChanges(lotId, changes)
     }
     if (part?.choice.mode === 'set' && quantity.mode === 'set' && draftLocation?.parentValid) {
       const partRef = part.choice.value
@@ -611,6 +813,7 @@ export function materialize(
         location_operation_key: locationCreateKey(draftLocation.location.draftId),
         contribution_key: lot.contribution_key,
         barcode: contributionBarcode(snapshot.source_id, lot.contribution_key),
+        ...added,
       })
     } else if (
       part?.choice.mode === 'set' &&
@@ -659,24 +862,28 @@ export function materialize(
         location_label: locationObservation?.label ?? 'No location',
         contribution_key: lot.contribution_key,
         barcode: contributionBarcode(snapshot.source_id, lot.contribution_key),
+        ...added,
       })
     }
   }
   const retainedSubjects = [...subjects.values()].sort((a, b) =>
     a.subjectId.localeCompare(b.subjectId),
   )
+  const agentValues = valueSources(
+    new Map([
+      ...selected.map((lotId) => [lotId, stageInputs.get(lotId)?.sources ?? []] as const),
+      ...[...newParts.keys()].map(
+        (partId) => [partId, partUses.get(partId)?.filled?.sources ?? []] as const,
+      ),
+    ]),
+  )
   const locations = [...usedLocationDrafts.values()]
-  const company = effects.length ? supplier : null
-  const companies = company ? [company] : []
-  // Record drafts are bound only when present, so legacy selection bytes are unchanged.
-  const records = locations.length || companies.length ? { locations, companies } : null
+  const companies = effects.length
+    ? [...(supplier ? [supplier] : []), ...partSuppliers.values()]
+    : []
   const bytes = Buffer.from(
     canonical({
-      version: records
-        ? 'manual-selection/3'
-        : mediaDigests.size
-          ? 'manual-selection/2'
-          : 'manual-selection/1',
+      version: 'manual-selection/3',
       batchId: snapshot.id,
       sourceId: snapshot.source_id,
       selected,
@@ -684,16 +891,23 @@ export function materialize(
         subjectId: value.subjectId,
         digest: value.digest.toString('hex'),
       })),
-      effects,
-      ...(records ? { records } : {}),
+      // Each lot's digest above already binds its stock details, whose notes can be long.
+      effects: effects.map(({ stock_details: _bound, ...effect }) => effect),
+      records: { locations, companies },
+      ...(agentValues.length ? { agentValues } : {}),
     }),
   )
   return {
     selected,
     partDestinations,
     parts: [...newParts.entries()].map(([subjectId, spec]) => ({ subjectId, spec })),
-    ...(records ?? {}),
+    locations,
+    companies,
+    catalogue: [...catalogue.values()],
     effects,
+    stockDetails,
+    partChanges,
+    partFills: new Map(selected.map((lotId) => [lotId, stageInputs.get(lotId)?.fills ?? []])),
     subjects: retainedSubjects,
     issues,
     warnings: [...warnings.values()],
@@ -702,7 +916,29 @@ export function materialize(
   }
 }
 
+/** Of the retained reviews, only a lot's that takes a new-location draft has this key. */
+export function usesLocationDraft(bytes: Buffer) {
+  const review: unknown = strictJson(bytes.toString('utf8'))
+  if (!review || typeof review !== 'object' || !('facts' in review)) {
+    failDamaged('retained_preparation_corrupt')
+  }
+  const { facts } = review
+  if (!facts || typeof facts !== 'object') {
+    failDamaged('retained_preparation_corrupt')
+  }
+  return 'locationDraft' in facts
+}
+
 /** Warnings without a current dismissal; they block marking the scope reviewed. */
 export function unresolvedWarnings(material: ManualMaterial): ReviewWarning[] {
   return material.warnings.filter((warning) => warning.disposition === null)
+}
+
+/** One Match list read's retained receipt, as its validation's read digest covers it. */
+export interface MatchReadReceipt {
+  id: string
+  sequence: number
+  intent: string
+  outcome: string
+  result: string
 }

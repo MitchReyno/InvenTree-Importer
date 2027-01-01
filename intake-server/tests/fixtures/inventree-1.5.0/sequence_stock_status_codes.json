@@ -1,0 +1,126 @@
+{
+  "source": "Recorded from the local development InvenTree 1.5.0 (API 530, tooling/inventree-dev) on 2026-12-10 UTC for import-parity-with-cli task 1. The origin is replaced by http://inventree.test; no tokens appear. Steps in order: for status 10, 55 and 75, create a stock item with that status and read it back (status 50 is in sequence_stock_create_details). Reply bodies are trimmed to the fields shown; a create reply stays a one-element list.",
+  "name": "sequence_stock_status_codes",
+  "steps": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/stock/",
+        "token": "writer",
+        "body": {
+          "part": 13,
+          "quantity": "3",
+          "location": 10,
+          "status": 10
+        }
+      },
+      "response": {
+        "status": 201,
+        "body": [
+          {
+            "pk": 32,
+            "status": 10,
+            "status_text": "OK",
+            "status_custom_key": 10
+          }
+        ]
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/stock/32/",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "pk": 32,
+          "status": 10,
+          "status_text": "OK",
+          "status_custom_key": 10
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/stock/",
+        "token": "writer",
+        "body": {
+          "part": 13,
+          "quantity": "3",
+          "location": 10,
+          "status": 55
+        }
+      },
+      "response": {
+        "status": 201,
+        "body": [
+          {
+            "pk": 33,
+            "status": 55,
+            "status_text": "Damaged",
+            "status_custom_key": 55
+          }
+        ]
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/stock/33/",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "pk": 33,
+          "status": 55,
+          "status_text": "Damaged",
+          "status_custom_key": 55
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/stock/",
+        "token": "writer",
+        "body": {
+          "part": 13,
+          "quantity": "3",
+          "location": 10,
+          "status": 75
+        }
+      },
+      "response": {
+        "status": 201,
+        "body": [
+          {
+            "pk": 34,
+            "status": 75,
+            "status_text": "Quarantined",
+            "status_custom_key": 75
+          }
+        ]
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/stock/34/",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "pk": 34,
+          "status": 75,
+          "status_text": "Quarantined",
+          "status_custom_key": 75
+        }
+      }
+    }
+  ]
+}

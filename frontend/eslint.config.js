@@ -4,15 +4,35 @@ import reactHooks from 'eslint-plugin-react-hooks'
 import tseslint from 'typescript-eslint'
 import readability from '../tooling/eslint/readability.mjs'
 import typedRules from '../tooling/eslint/typed-rules.mjs'
+import { frontendUnitTestFiles, unitTestImportRule } from '../tooling/test-placement/eslint.mjs'
+
+// Fixtures owe no unit test and count towards no coverage, so nothing the app runs may live there.
+const fixtureImports = {
+  patterns: [
+    {
+      regex: '(^|/)fixtures(/|$)',
+      message: 'Fixtures are for the proof pages and tests; move what the app needs out of them.',
+    },
+  ],
+}
 
 export default tseslint.config(
   { ignores: ['dist'] },
   readability,
   js.configs.recommended,
   ...tseslint.configs.recommended,
+  // That preset parses every file, including this config and the scripts. The editor loads
+  // the root ESLint config in the same process, so the parser will not choose a root itself.
+  {
+    languageOptions: {
+      parserOptions: { tsconfigRootDir: import.meta.dirname },
+    },
+  },
   {
     files: ['**/*.{ts,tsx}'],
-    languageOptions: { globals: { ...globals.browser, ...globals.node } },
+    languageOptions: {
+      globals: { ...globals.browser, ...globals.node },
+    },
     rules: {
       // Omitting props from a rest spread names them without using them.
       '@typescript-eslint/no-unused-vars': ['error', { ignoreRestSiblings: true }],
@@ -26,6 +46,10 @@ export default tseslint.config(
     rules: typedRules,
   },
   {
+    files: frontendUnitTestFiles,
+    rules: unitTestImportRule,
+  },
+  {
     files: ['**/*.{ts,tsx}'],
     plugins: { 'react-hooks': reactHooks },
     // Only the classic rules: the React Compiler rules in the plugin's preset assume the compiler.
@@ -33,6 +57,11 @@ export default tseslint.config(
       'react-hooks/rules-of-hooks': 'error',
       'react-hooks/exhaustive-deps': 'error',
     },
+  },
+  {
+    files: ['src/**/*.{ts,tsx}'],
+    ignores: ['src/**/*.test.{ts,tsx}', 'src/test/**', 'src/**/fixtures/**'],
+    rules: { 'no-restricted-imports': ['error', fixtureImports] },
   },
   {
     files: ['src/components/ui/**/*.{ts,tsx}', 'src/forms/**/*.{ts,tsx}'],
@@ -52,6 +81,7 @@ export default tseslint.config(
             name,
             message: 'Import the sibling module directly.',
           })),
+          ...fixtureImports,
         },
       ],
     },

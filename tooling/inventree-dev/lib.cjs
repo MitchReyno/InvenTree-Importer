@@ -10,17 +10,30 @@ const {
   writeFile,
 } = require('node:fs/promises')
 const { join } = require('node:path')
-const { createHash, randomBytes } = require('node:crypto')
+const { createHash, createHmac, randomBytes } = require('node:crypto')
 
 const PROJECT = 'bench-inventree-dev'
 const OWNER_LABEL = 'bench-intake.owner'
 const OWNER = 'inventree-dev'
+// InvenTree 1.7.8 (API 570), the release `inventree-1.7.8/` was recorded from.
 const IMAGE =
-  'inventree/inventree@sha256:36027b18ac12e428d0adeda1428325a79c915d571f9c22e2efa0d736f68a3d53'
+  'inventree/inventree@sha256:01d8279b07bf3aa61c9f56f54fbd43f7ea73814ab14185e7ae86c61fcdb0d3f7'
 const ORIGIN = 'http://127.0.0.1:4320'
+// Where the app receives sign-ins: `pnpm dev`'s default origin and the API's own.
+const REDIRECT_URIS = [
+  'http://127.0.0.1:4330/api/v1/session/callback',
+  'http://127.0.0.1:4310/api/v1/session/callback',
+]
 const DB_VOLUME = 'bench-inventree-dev-db'
 const DATA_VOLUME = 'bench-inventree-dev-data'
-const INVENTREE_SERVICES = ['inventree-server', 'inventree-worker', 'inventree-init']
+// Caddy in front of gunicorn, as InvenTree's own deployment runs it, so `/media/` downloads work.
+const PROXY_IMAGE = 'caddy@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d'
+const INVENTREE_SERVICES = [
+  'inventree-server',
+  'inventree-worker',
+  'inventree-init',
+  'inventree-proxy',
+]
 const FILES = {
   state: 'inventree-dev.json',
   env: 'inventree.env',
@@ -117,7 +130,28 @@ async function privateDirectory(path) {
 }
 
 const HEX = (length) => new RegExp(`^[a-f0-9]{${length}}$`)
-const TOKEN = /^inv-[A-Za-z0-9]{20,80}-\d{8}$/
+/** An API token since InvenTree 1.7: the identifier it stores, the secret it doesn't, and a date. */
+const TOKEN = /^inv-2-([a-f0-9]{20})\.([a-f0-9]{40})-\d{8}$/
+/** An API token from before 1.7, which only an instance made by an earlier image has. */
+const EARLIER_TOKEN = /^inv-[A-Za-z0-9]{20,80}-\d{8}$/
+
+function validSignIn(signIn) {
+  return (
+    HEX(40).test(signIn?.client_id ?? '') &&
+    HEX(64).test(signIn?.client_secret ?? '') &&
+    HEX(24).test(signIn?.owner_password ?? '') &&
+    HEX(24).test(signIn?.limited_password ?? '')
+  )
+}
+
+function newSignIn() {
+  return {
+    client_id: randomBytes(20).toString('hex'),
+    client_secret: randomBytes(32).toString('hex'),
+    owner_password: randomBytes(12).toString('hex'),
+    limited_password: randomBytes(12).toString('hex'),
+  }
+}
 
 function validState(state) {
   return (
@@ -129,6 +163,8 @@ function validState(state) {
     HEX(64).test(state.secret_key) &&
     HEX(24).test(state.admin_password) &&
     typeof state.initialized === 'boolean' &&
+    // Absent from a state written before the sign-in client existed.
+    (state.sign_in === undefined || validSignIn(state.sign_in)) &&
     (state.tokens === null ||
       (TOKEN.test(state.tokens?.reader ?? '') && TOKEN.test(state.tokens?.writer ?? '')))
   )
@@ -145,6 +181,16 @@ async function ownedVolume(ctx, name) {
   return Boolean(found)
 }
 
+/**
+ * Whether an image from before 1.7 made the instance. It is wiped for 1.7, never upgraded in place,
+ * and only a person decides that. One whose first init never finished has no tokens to tell by, so
+ * any other image counts: its server never started, and a reset loses nothing.
+ */
+function madeEarlier(state) {
+  const unfinished = state?.tokens === null && state.image !== IMAGE
+  return unfinished || EARLIER_TOKEN.test(state?.tokens?.reader ?? '')
+}
+
 async function readState(ctx) {
   const text = await readPrivate(join(ctx.stateDir, FILES.state))
   if (text === undefined) return undefined
@@ -153,6 +199,13 @@ async function readState(ctx) {
     state = JSON.parse(text)
   } catch {
     throw refuse('invalid_inventree_dev_state')
+  }
+  if (madeEarlier(state)) {
+    // Never on stdout, and without backticks: a shell evaluates what `env` prints.
+    ctx.warn(
+      'This local InvenTree needs a reset, because an earlier image made it and it is not upgraded. Add --database-server to wipe the intake databases too. To wipe it and start again, run:\n  pnpm dev:inventree:reset --write',
+    )
+    throw refuse('inventree_dev_reset_required')
   }
   if (!validState(state)) throw refuse('invalid_inventree_dev_state')
   return state
@@ -170,18 +223,24 @@ async function ensureState(ctx) {
   if (await ownedVolume(ctx, DATA_VOLUME)) {
     throw refuse('inventree_dev_state_missing_for_existing_volume')
   }
-  const state = {
+  const state = newInstance(randomBytes(16).toString('hex'))
+  await saveState(ctx, state)
+  return state
+}
+
+/** An instance that has not been set up yet: new secrets, and no tokens until init issues them. */
+function newInstance(instanceId) {
+  return {
     version: 1,
-    instance_id: randomBytes(16).toString('hex'),
+    instance_id: instanceId,
     image: IMAGE,
     db_password: randomBytes(24).toString('hex'),
     secret_key: randomBytes(32).toString('hex'),
     admin_password: randomBytes(12).toString('hex'),
     initialized: false,
     tokens: null,
+    sign_in: newSignIn(),
   }
-  await saveState(ctx, state)
-  return state
 }
 
 function secretsOf(ctx, state) {
@@ -191,6 +250,9 @@ function secretsOf(ctx, state) {
     state?.admin_password,
     state?.tokens?.reader,
     state?.tokens?.writer,
+    state?.sign_in?.client_secret,
+    state?.sign_in?.owner_password,
+    state?.sign_in?.limited_password,
     ...(ctx.extraSecrets ?? []),
   ].filter(Boolean)
 }
@@ -214,6 +276,11 @@ async function writeEnvFiles(ctx, state) {
       `BENCH_INTAKE_READER_TOKEN=${state.tokens?.reader ?? ''}`,
       `BENCH_INTAKE_WRITER_TOKEN=${state.tokens?.writer ?? ''}`,
       `BENCH_INTAKE_IMAGE=${IMAGE}`,
+      `BENCH_INTAKE_CLIENT_ID=${state.sign_in.client_id}`,
+      `BENCH_INTAKE_CLIENT_SECRET=${state.sign_in.client_secret}`,
+      `BENCH_INTAKE_OWNER_PASSWORD=${state.sign_in.owner_password}`,
+      `BENCH_INTAKE_LIMITED_PASSWORD=${state.sign_in.limited_password}`,
+      `BENCH_INTAKE_REDIRECT_URIS=${REDIRECT_URIS.join(' ')}`,
       '',
     ].join('\n'),
   )
@@ -240,7 +307,7 @@ async function assertCheckout(ctx) {
       values['com.docker.compose.project.working_dir'] !== ctx.composeDir
     ) {
       ctx.log(
-        `The InvenTree services belong to another checkout (${values['com.docker.compose.project.working_dir']}); run \`pnpm inventree:dev down\` there first.`,
+        `The InvenTree services belong to another checkout (${values['com.docker.compose.project.working_dir']}); run \`pnpm dev:inventree down\` there first.`,
       )
       throw refuse('inventree_dev_owned_by_other_checkout')
     }
@@ -277,6 +344,7 @@ function stampMatches(stamp, digest) {
   return (
     stamp?.image === IMAGE &&
     stamp?.bootstrap_sha256 === digest &&
+    stamp?.redirect_uris === REDIRECT_URIS.join(' ') &&
     Number.isInteger(stamp?.migrations) &&
     stamp.migrations > 0
   )
@@ -312,6 +380,12 @@ async function readReadyStamp(ctx) {
   }
 }
 
+/** The identifier and the digest of its secret, which are all InvenTree keeps of a token. */
+function storedToken(token, secretKey) {
+  const [, identifier, secret] = TOKEN.exec(token)
+  return [identifier, createHmac('sha256', secretKey).update(secret).digest('hex')]
+}
+
 /**
  * The same check bootstrap uses before it reuses a token. A lookup failure means that
  * state is gone, so init runs again rather than starting the server on it.
@@ -326,10 +400,16 @@ async function tokensStillValid(ctx, state) {
          AND NOT token.revoked
          AND token.expiry > CURRENT_DATE
          AND (
-           (owner.username = 'intake-reader' AND token.key = $1)
-           OR (owner.username = 'intake-writer' AND token.key = $2)
+           (owner.username = 'intake-reader' AND token.key = $1 AND token.hmac_digest = $2)
+           OR (owner.username = 'intake-writer' AND token.key = $3 AND token.hmac_digest = $4)
          )`,
-      { database: 'inventree', values: [state.tokens.reader, state.tokens.writer] },
+      {
+        database: 'inventree',
+        values: [
+          ...storedToken(state.tokens.reader, state.secret_key),
+          ...storedToken(state.tokens.writer, state.secret_key),
+        ],
+      },
     )
     const names = new Set((result.rows ?? []).map((row) => row.username))
     return names.has('intake-reader') && names.has('intake-writer')
@@ -494,13 +574,16 @@ async function upUnlocked(ctx, options = {}) {
   await assertCheckout(ctx)
   await ownedVolume(ctx, DATA_VOLUME)
   const state = await ensureState(ctx)
+  const signInMissing = !state.sign_in
+  // Saved only once init has created the client, so a failure before that runs init again.
+  state.sign_in ??= newSignIn()
   await writeEnvFiles(ctx, state)
   const database = await ensureDatabase(ctx, state)
   if (state.image !== IMAGE) {
     // The old image must not keep serving while init migrates the schema for the new one.
     await docker(ctx, composeArgs(ctx, 'rm', '-fsv', 'inventree-server', 'inventree-worker'))
   }
-  if (await needsInit(ctx, state, database)) {
+  if (signInMissing || (await needsInit(ctx, state, database))) {
     await runInit(ctx, state, { fresh: database.created })
     // The init run passed the tokens it reused or issued; keep init's env in step for next time.
     await writeEnvFiles(ctx, state)
@@ -509,27 +592,25 @@ async function upUnlocked(ctx, options = {}) {
       'InvenTree is already initialized for this image; skipped migrate, static files and bootstrap.',
     )
   }
-  const server = await ctx.docker(
-    composeArgs(
-      ctx,
-      'up',
-      '-d',
-      '--no-deps',
-      '--wait',
-      '--wait-timeout',
-      '60',
-      'inventree-server',
-      'inventree-worker',
-    ),
-    { quiet: true },
-  )
+  const started = (...services) =>
+    ctx.docker(
+      composeArgs(ctx, 'up', '-d', '--no-deps', '--wait', '--wait-timeout', '60', ...services),
+      { quiet: true },
+    )
+  // The proxy starts only once the server it passes requests to is healthy.
+  const server = await started('inventree-server', 'inventree-worker')
   if (server.status !== 0) {
     await logTail(ctx, 'inventree-server', state)
     throw refuse('inventree_server_unhealthy')
   }
+  const proxy = await started('inventree-proxy')
+  if (proxy.status !== 0) {
+    await logTail(ctx, 'inventree-proxy', state)
+    throw refuse('inventree_proxy_unhealthy')
+  }
   if (options.seed !== false) await ctx.seed(state)
   ctx.log(
-    `Local InvenTree ready at ${ORIGIN} (admin user: admin). Show credentials with \`pnpm inventree:dev credentials\`.`,
+    `Local InvenTree ready at ${ORIGIN} (admin user: admin). Show credentials with \`pnpm dev:credentials\`.`,
   )
   return state
 }
@@ -580,20 +661,39 @@ async function supervisorLocks(ctx, prefix = '') {
   return held
 }
 
+/**
+ * Wipes InvenTree and starts it again. A new ID makes the next app start in a fresh namespace.
+ * `keepApp` keeps the ID, and so the app with its settings. Its batches must be gone first, since
+ * they name records the reset removes.
+ */
 async function reset(ctx, options = {}) {
-  if (!options.yes) throw refuse('reset_requires_yes')
+  if (!options.write) throw refuse('reset_requires_write')
+  if (options.databaseServer && ctx.env.INTAKE_APP_STATE) {
+    throw refuse('reset_refused_explicit_app_state')
+  }
+  // Any app may use the database server; only local-inventree apps read this instance.
+  const apps = () => supervisorLocks(ctx, options.databaseServer ? '' : 'local-inventree-')
+  const running = await apps()
+  const resume = running.length > 0 ? await ctx.pauseApps(running) : async () => {}
+  try {
+    await resetPaused(ctx, options, apps)
+  } finally {
+    // After the lock is released: a starting app brings InvenTree up, which takes it.
+    await resume()
+  }
+}
+
+async function resetPaused(ctx, options, apps) {
   return withLock(ctx, async () => {
-    if (options.databaseServer && ctx.env.INTAKE_APP_STATE) {
-      throw refuse('reset_refused_explicit_app_state')
-    }
-    // Any app may use the database server; only local-inventree apps read this instance.
-    const held = await supervisorLocks(ctx, options.databaseServer ? '' : 'local-inventree-')
+    const held = await apps()
     if (held.length) {
       ctx.log(
         `A development app may be using ${options.databaseServer ? 'the database server' : 'this InvenTree'}:\n${held.map((path) => `  ${path}`).join('\n')}`,
       )
       throw refuse('reset_refused_supervisor_running')
     }
+    const kept = options.keepApp ? await readState(ctx) : undefined
+    if (options.keepApp && !kept) throw refuse('inventree_dev_not_ready_run_up')
     const hasData = await ownedVolume(ctx, DATA_VOLUME)
     const hasDatabase = await ownedVolume(ctx, DB_VOLUME)
     await docker(ctx, composeArgs(ctx, 'rm', '-fsv', ...INVENTREE_SERVICES))
@@ -609,7 +709,9 @@ async function reset(ctx, options = {}) {
       await ctx.query('DROP ROLE IF EXISTS inventree')
     }
     if (hasData) await docker(ctx, ['volume', 'rm', DATA_VOLUME])
-    for (const file of [FILES.state, FILES.env, FILES.initEnv]) {
+    // Replaced rather than removed, so a start that fails after this keeps the ID.
+    if (kept) await saveState(ctx, newInstance(kept.instance_id))
+    for (const file of [...(kept ? [] : [FILES.state]), FILES.env, FILES.initEnv]) {
       await rm(join(ctx.stateDir, file), { force: true })
     }
     ctx.log(
@@ -631,6 +733,16 @@ async function credentials(ctx) {
       `Admin password: ${state.admin_password}`,
       `Reader token:  ${state.tokens.reader}`,
       `Writer token:  ${state.tokens.writer}`,
+      ...(state.sign_in
+        ? [
+            '',
+            'Signing in to the app:',
+            `Owner:         intake-owner / ${state.sign_in.owner_password}`,
+            `View only:     intake-limited / ${state.sign_in.limited_password}`,
+            `Client ID:     ${state.sign_in.client_id}`,
+            `Client secret: ${state.sign_in.client_secret}`,
+          ]
+        : []),
     ].join('\n'),
   )
 }
@@ -654,10 +766,15 @@ async function status(ctx) {
       ])
     ).stdout,
   )
-  const state = await readState(ctx)
+  const ready = async () => ((await readState(ctx))?.tokens ? 'ready' : 'not set up')
+  // The containers are listed even when `readState` has just explained that a reset is needed.
+  const condition = await ready().catch((error) => {
+    if (error.message !== 'inventree_dev_reset_required') throw error
+    return 'needs a reset'
+  })
   ctx.log(
     [
-      `Local InvenTree: ${ORIGIN} (${state?.tokens ? 'ready' : 'not set up'})`,
+      `Local InvenTree: ${ORIGIN} (${condition})`,
       ...rows.map((row) => `  ${row.Names}: ${row.Status}`),
     ].join('\n'),
   )
@@ -665,12 +782,15 @@ async function status(ctx) {
 
 module.exports = {
   IMAGE,
+  INVENTREE_SERVICES,
+  PROXY_IMAGE,
   ORIGIN,
   TOKEN,
   PROJECT,
   FILES,
   InventreeDevError,
   READY_STAMP,
+  REDIRECT_URIS,
   bootstrapSha256,
   composeArgs,
   composeSubcommand,
@@ -684,4 +804,5 @@ module.exports = {
   seedCommand,
   status,
   up,
+  withLock,
 }

@@ -1,40 +1,54 @@
 import {
   MAX_ATTENTION_ITEMS,
   oldestQuestionFirst,
+  needsSomebody,
+  neverStarted,
+  onlyKept,
   questionView,
+  recoverable,
   type QuestionViewStep,
   type AttentionItemDto,
   type BatchAttentionDto,
   type BatchRecordsDto,
+  type FieldQuestionDto,
+  type LotFlagDto,
   type ManualWorkspaceDto,
   type OperatorReviewDto,
   type ProcessingSnapshotDto,
   type BatchMatchDto,
+  type MatchWorkDto,
 } from '@invimport/contracts'
 import { STEP_BY_STAGE, activeSubjectJobs, countStageWork } from '#/processing/steps.ts'
 
 export type AttentionSources = {
   batchId: string
   processing: ProcessingSnapshotDto | undefined
+  /** Each asked field's question, from the same snapshot as `processing`. */
+  fieldQuestions?: readonly FieldQuestionDto[]
+  /** The batch's open flags, oldest first, from the same snapshot as `processing`. */
+  flags?: readonly LotFlagDto[]
   review: OperatorReviewDto
   manual: ManualWorkspaceDto
   records: BatchRecordsDto
-  /** The batch's Match step, for a batch whose pipeline has one. */
+  /** The batch's Match step, when the read could give it. */
   match?: BatchMatchDto
+  /** The batch's Match work, counted in the same snapshot as `match`. */
+  matchWork?: MatchWorkDto
+  /** Live lots, stage counts and whether the batch is archived, from the same snapshot as `processing` and `matchWork`. */
+  stageWork?: { lots: number; archived: boolean; steps: ReturnType<typeof countStageWork> }
 }
 
 const STEP_LABEL: Record<string, string> = {
   examine: 'An Examine',
   research: 'A Research',
   images: 'An Images',
-  inventory: 'An Inventory',
 }
 
 const FAILED_JOB_STATES = new Set(['failed', 'interrupted'])
 
 const FAILED_RUN_STATES = new Set(['recovery_required', 'settled_incomplete'])
-const UNCERTAIN_CERTAINTY = new Set(['unknown', 'mixed'])
 
+/** Open agent questions: those that hold a lot's approval first, then the oldest. */
 function questionItems({ batchId, processing }: AttentionSources): AttentionItemDto[] {
   return (processing?.jobs ?? [])
     .flatMap((job) =>
@@ -42,7 +56,11 @@ function questionItems({ batchId, processing }: AttentionSources): AttentionItem
         .filter((question) => question.state === 'open')
         .map((question) => ({ job, question })),
     )
-    .sort((a, b) => oldestQuestionFirst(a.question, b.question))
+    .sort(
+      (a, b) =>
+        Number(b.question.blocks_approval ?? false) - Number(a.question.blocks_approval ?? false) ||
+        oldestQuestionFirst(a.question, b.question),
+    )
     .map(({ job, question }) => {
       const view = questionView(question)
       return {
@@ -55,6 +73,22 @@ function questionItems({ batchId, processing }: AttentionSources): AttentionItem
         route: `${batchId}/processing/${STEP_BY_STAGE[job.stage] ?? 'overview'}/${question.id}`,
       }
     })
+}
+
+/** Each asked field, routed to its lot in Review, where it is answered. */
+function fieldQuestionItems({
+  batchId,
+  fieldQuestions = [],
+}: AttentionSources): AttentionItemDto[] {
+  return fieldQuestions.map((question) => ({
+    key: `field:${question.lot_id}:${question.field}`,
+    group: 'question' as const,
+    tab: 'review' as const,
+    title: question.prompt,
+    detail: question.step.assumption,
+    question: { steps: [stepSummary(question.step)] },
+    route: `${batchId}/review/lots/${question.lot_id}`,
+  }))
 }
 
 /** Open match questions, oldest first, routed to the Match step. */
@@ -79,6 +113,34 @@ function stepSummary(step: Pick<QuestionViewStep, 'answer' | 'assumption'>) {
     ...(step.answer.kind === 'choice' ? { options: step.answer.options.length } : {}),
     assumption: step.assumption,
   }
+}
+
+/**
+ * Each open problem an agent flagged on a lot still to approve, routed to its line there. Every
+ * lot's oldest comes before any lot's next, so a cut list leaves out no lot it has room for.
+ */
+function problemItems({ batchId, flags = [], review }: AttentionSources): AttentionItemDto[] {
+  const labels = new Map(openLots(review).map((lot) => [lot.lot_id, lot.label]))
+  const seen = new Map<string, number>()
+  return flags
+    .flatMap((flag) => {
+      const label = labels.get(flag.lot_id)
+      if (flag.kind !== 'problem' || label === undefined) {
+        return []
+      }
+      const turn = seen.get(flag.lot_id) ?? 0
+      seen.set(flag.lot_id, turn + 1)
+      return [{ flag, label, turn }]
+    })
+    .sort((a, b) => a.turn - b.turn)
+    .map(({ flag, label }) => ({
+      key: `problem:${flag.id}`,
+      group: 'problem' as const,
+      tab: 'review' as const,
+      title: flag.text,
+      detail: label,
+      route: `${batchId}/review/lots/${flag.lot_id}?settle=problem`,
+    }))
 }
 
 function failedJobItems({ batchId, processing }: AttentionSources): AttentionItemDto[] {
@@ -119,10 +181,10 @@ function openLots(review: OperatorReviewDto) {
 }
 
 /**
- * Lots Review's Needs answer filter shows: not excluded, with an open Processing question on the lot
- * or on its Part, since a job can be about a Part that several lots share.
+ * Lots Review's Needs answer filter shows: not excluded, with an asked field or an open Processing
+ * question on the lot or on its Part, since a job can be about a Part that several lots share.
  */
-function lotsNeedingAnswer({ processing, review }: AttentionSources) {
+function lotsNeedingAnswer({ processing, fieldQuestions = [], review }: AttentionSources) {
   const asked = new Set(
     (processing?.jobs ?? [])
       .flatMap((job) => job.questions)
@@ -130,6 +192,9 @@ function lotsNeedingAnswer({ processing, review }: AttentionSources) {
       .map((question) => question.subject_id)
       .filter((subject): subject is string => Boolean(subject)),
   )
+  for (const question of fieldQuestions) {
+    asked.add(question.lot_id)
+  }
 
   return review.lots.filter((lot) => {
     const onPart = lot.part_subject_id !== null && asked.has(lot.part_subject_id)
@@ -156,43 +221,84 @@ function decisionItems({ batchId, records }: AttentionSources): AttentionItemDto
     }))
 }
 
+function runTitle(run: ManualWorkspaceDto['runs'][number]) {
+  if (neverStarted(run)) {
+    return 'A round is approved but not queued'
+  }
+  if (!FAILED_RUN_STATES.has(run.state)) {
+    return 'Some changes may or may not have been applied'
+  }
+  if (recoverable(run)) {
+    return 'A run needs recovery'
+  }
+  return onlyKept(run) ? 'You kept what InvenTree had' : 'Some changes weren’t made'
+}
+
 function resultItems({ batchId, manual }: AttentionSources): AttentionItemDto[] {
-  return manual.runs
-    .filter(
-      (run) => FAILED_RUN_STATES.has(run.state) || UNCERTAIN_CERTAINTY.has(run.effect_certainty),
-    )
-    .map((run) => ({
-      key: `result:${run.run_id}`,
-      group: 'result' as const,
-      tab: 'changes' as const,
-      title: FAILED_RUN_STATES.has(run.state)
-        ? 'A run needs recovery'
-        : 'Some changes may or may not have been applied',
-      detail: null,
-      route: `${batchId}/changes/added/${run.run_id}`,
-    }))
+  return manual.runs.filter(needsSomebody).map((run) => ({
+    key: `result:${run.run_id}`,
+    group: 'result' as const,
+    tab: 'changes' as const,
+    title: runTitle(run),
+    detail: null,
+    route: `${batchId}/changes/added/${run.run_id}`,
+  }))
 }
 
 /** Each step's work over the jobs of the batch's lead and active subjects. */
-function stepWork(processing: ProcessingSnapshotDto | undefined, review: OperatorReviewDto) {
+function stepWork({ processing, fieldQuestions = [], review }: AttentionSources) {
   const retired = new Set(review.retired_lots.map((lot) => lot.lot_id))
   const live = new Set(review.lots.map((lot) => lot.lot_id))
 
-  return countStageWork(activeSubjectJobs(processing?.jobs ?? [], retired), live)
+  return countStageWork(
+    activeSubjectJobs(processing?.jobs ?? [], retired),
+    live,
+    fieldQuestions.length,
+  )
+}
+
+/** The batch's Match work, counted as the header read counts it; undefined when it wasn't read. */
+function withMatchWork(work: MatchWorkDto | undefined) {
+  return work ? { match_work: work } : {}
+}
+
+/**
+ * The first items of every group, taking one from each in turn until the list is full, so a long
+ * group can't hide another.
+ */
+function withinLimit(groups: readonly AttentionItemDto[][]) {
+  const kept = groups.map(() => 0)
+  let room = MAX_ATTENTION_ITEMS
+  while (room > 0 && groups.some((group, index) => kept[index] < group.length)) {
+    for (const [index, group] of groups.entries()) {
+      if (room > 0 && kept[index] < group.length) {
+        kept[index] += 1
+        room -= 1
+      }
+    }
+  }
+  return groups.flatMap((group, index) => group.slice(0, kept[index]))
 }
 
 /** Tab counts and need-you items projected together, so badges and the panel agree. */
 export function projectAttention(sources: AttentionSources): BatchAttentionDto {
-  const questions = [...matchQuestionItems(sources), ...questionItems(sources)]
+  const questions = [
+    ...matchQuestionItems(sources),
+    ...questionItems(sources),
+    ...fieldQuestionItems(sources),
+  ]
   const failedJobs = failedJobItems(sources)
   const changed = changedLotItems(sources)
   const decisions = decisionItems(sources)
   const results = resultItems(sources)
-  const items = [...questions, ...failedJobs, ...changed, ...decisions, ...results]
+  const groups = [questions, problemItems(sources), failedJobs, changed, decisions, results]
+  const items = withinLimit(groups)
   const approved = new Set(
     sources.review.lots.filter((lot) => lot.approved).map((lot) => lot.lot_id),
   )
-  const failed = sources.manual.runs.filter((run) => FAILED_RUN_STATES.has(run.state)).length
+  const failed = sources.manual.runs.filter(
+    (run) => needsSomebody(run) && FAILED_RUN_STATES.has(run.state),
+  ).length
 
   return {
     batch_id: sources.batchId,
@@ -201,10 +307,11 @@ export function projectAttention(sources: AttentionSources): BatchAttentionDto {
       questions: questions.length,
       failed: failedJobs.length,
       running: (sources.processing?.jobs ?? []).filter((job) => job.state === 'running').length,
-      lots: sources.review.lots.length,
+      lots: sources.stageWork?.lots ?? sources.review.lots.length,
       paused: sources.processing?.paused === true,
-      steps: stepWork(sources.processing, sources.review),
-      ...(sources.match?.pipeline === 'match'
+      ...(sources.stageWork?.archived ? { batch_archived: true as const } : {}),
+      steps: sources.stageWork?.steps ?? stepWork(sources),
+      ...(sources.match
         ? {
             match: {
               questions: sources.match.questions.filter((question) => question.state === 'open')
@@ -213,6 +320,7 @@ export function projectAttention(sources: AttentionSources): BatchAttentionDto {
             },
           }
         : {}),
+      ...withMatchWork(sources.matchWork),
     },
     review: {
       to_check: openLots(sources.review).filter((lot) => lot.review_state !== 'reviewed').length,
@@ -226,10 +334,10 @@ export function projectAttention(sources: AttentionSources): BatchAttentionDto {
         (lot) => lot.reviewed && lot.issues.length === 0 && !approved.has(lot.lot_id),
       ).length,
       failed,
-      uncertain: results.length - failed,
+      uncertain: results.length - failed - sources.manual.runs.filter(neverStarted).length,
       runs: sources.manual.runs.length,
     },
-    items: items.slice(0, MAX_ATTENTION_ITEMS),
-    items_truncated: items.length > MAX_ATTENTION_ITEMS,
+    items,
+    items_truncated: groups.flat().length > items.length,
   }
 }

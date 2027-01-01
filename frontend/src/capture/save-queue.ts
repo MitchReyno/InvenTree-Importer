@@ -1,7 +1,13 @@
-import { classifyFailure, type CommandFailure } from '#/operator/command-failure'
+import {
+  classifyFailure,
+  leavesEarlierSendUnknown,
+  refusedForAccess,
+  type CommandFailure,
+} from '#/operator/command-failure'
 
 export type LaneStatus = 'saved' | 'pending' | 'saving' | 'invalid' | 'rejected'
-export type QueueBlock = 'conflict' | 'unconfirmed'
+/** `no_access`: nothing was applied, as the operator had no access; they choose when to try again. */
+export type QueueBlock = 'conflict' | 'unconfirmed' | 'no_access'
 
 export interface LaneSpec<P, R> {
   send: (payload: P, expectedRevision: string, key: string) => Promise<R>
@@ -47,11 +53,16 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
  * payload, expected revision and key; later edits wait for that acknowledgement and are sent
  * against the revision it produced. Uncertain outcomes block new commands until the exact
  * request is retried or the queue is explicitly reset; conflicts wait for an explicit rebase.
+ * Lost access holds every draft until the operator tries again, so none is sent by itself.
+ * `held` says so: losing access or a refusal for it sets it, and trying again or having nothing
+ * left to send, with access back, clears it.
  */
 export class SaveQueue {
   private revision: string
   private readonly debounceMs: number
   private connected = true
+  private access = true
+  private held = false
   private blocked: QueueBlock | null = null
   private failure: CommandFailure | null = null
   // Lane payload types differ; each lane keeps its own spec and payload together.
@@ -168,6 +179,8 @@ export class SaveQueue {
       lane.ready = false
       lane.rejected = null
     }
+    this.blocked = null
+    this.failure = null
     this.changed()
     return true
   }
@@ -195,6 +208,31 @@ export class SaveQueue {
     }
   }
 
+  /** While the operator has no access, and until they try again, nothing drafted is sent. */
+  setAccess(access: boolean) {
+    if (this.access === access) {
+      return
+    }
+    this.access = access
+    this.held ||= !access
+    this.changed()
+  }
+
+  /** The operator chose to save what lost access held back. */
+  tryAgain() {
+    if (!this.isHolding() || !this.access || !this.connected) {
+      return
+    }
+    this.held = false
+    this.failure = null
+    for (const lane of this.lanes.values()) {
+      clearTimeout(lane.timer)
+      lane.ready = lane.draft !== null && !lane.invalid
+    }
+    this.changed()
+    this.pump()
+  }
+
   /** Resends the exact uncertain request: same payload, revision and key. */
   retry() {
     if (
@@ -210,6 +248,22 @@ export class SaveQueue {
     this.blocked = null
     this.failure = null
     this.dispatch(request)
+  }
+
+  /**
+   * Sends a refused draft again once the user has settled why it was refused in a way its payload
+   * doesn't show, such as what it was edited from. The revision is unchanged, so a save from
+   * another client still conflicts.
+   */
+  resend(id: string) {
+    const lane = this.lane(id)
+    if (!lane.rejected || this.isInflight(id)) {
+      return
+    }
+    lane.rejected = null
+    lane.ready = lane.draft !== null && !lane.invalid
+    this.changed()
+    this.pump()
   }
 
   /** Explicit human decision to keep local drafts and send them against a newer revision. */
@@ -269,7 +323,8 @@ export class SaveQueue {
       return this.cached
     }
     const lanes: Record<string, LaneStatus> = {}
-    let dirty = this.inflight !== null || this.blocked !== null
+    const blocked = this.blocked ?? (this.isHolding() ? 'no_access' : null)
+    let dirty = this.inflight !== null || blocked !== null
     for (const [id, lane] of this.lanes) {
       lanes[id] = this.status(id, lane)
       dirty ||= lanes[id] !== 'saved'
@@ -277,7 +332,7 @@ export class SaveQueue {
     this.cached = {
       revision: this.revision,
       connected: this.connected,
-      blocked: this.blocked,
+      blocked,
       failure: this.failure,
       dirty,
       lanes,
@@ -321,12 +376,21 @@ export class SaveQueue {
     return lane as Lane<P, unknown>
   }
 
+  private hasDraft() {
+    return [...this.lanes.values()].some((lane) => lane.draft !== null)
+  }
+
+  private isHolding() {
+    return this.held && this.hasDraft()
+  }
+
   private isInflight(id: string) {
     return this.inflight?.lane === id
   }
 
   private pump() {
-    if (this.disposed || this.suspended || this.inflight || this.blocked || !this.connected) {
+    const waiting = this.blocked !== null || this.held || !this.connected
+    if (this.disposed || this.suspended || this.inflight || waiting) {
       return
     }
     for (const [id, lane] of this.lanes) {
@@ -379,18 +443,28 @@ export class SaveQueue {
         this.inflight = null
         const failure = classifyFailure(error)
         this.failure = failure
-        if (failure.kind === 'uncertain') {
+        // A refused retry's first attempt may still have applied, unless the refusal says not.
+        const unknown =
+          failure.kind === 'uncertain' ||
+          (this.uncertain !== null && !refusedForAccess(error) && leavesEarlierSendUnknown(error))
+        if (unknown) {
           this.uncertain = request
           this.blocked = 'unconfirmed'
+        } else if (refusedForAccess(error)) {
+          // A retry's first attempt may still have applied, so only that exact request may follow.
+          this.blocked = this.uncertain ? 'unconfirmed' : null
+          this.held = true
+          lane.draft ??= { payload: request.payload }
         } else if (failure.kind === 'conflict') {
           this.blocked = 'conflict'
           lane.draft ??= { payload: request.payload }
         } else {
+          this.uncertain = null
           lane.draft ??= { payload: request.payload }
           lane.rejected = { payload: request.payload }
         }
         this.changed()
-        if (failure.kind === 'rejected') {
+        if (!unknown && failure.kind === 'rejected' && !refusedForAccess(error)) {
           lane.spec.onRejected?.(request.payload)
         }
         this.pump()
@@ -399,6 +473,9 @@ export class SaveQueue {
   }
 
   private changed() {
+    if (this.access && !this.inflight && !this.hasDraft()) {
+      this.held = false
+    }
     this.cached = null
     for (const listener of this.listeners) {
       listener()

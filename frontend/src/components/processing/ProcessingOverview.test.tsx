@@ -11,7 +11,7 @@ import { eventTimeText } from '#/components/ui'
 
 const b = 'b0000000-0000-4000-8000-000000000001'
 
-const step = (name: 'examine' | 'research' | 'images' | 'inventory', label: string, jobs = 0) => ({
+const step = (name: 'examine' | 'research' | 'images', label: string, jobs = 0) => ({
   step: name,
   label,
   jobs,
@@ -30,7 +30,6 @@ const source: ProcessingSource = {
     { ...step('examine', 'Examine', 3), ready: 2, running: 1, questions: 1 },
     { ...step('research', 'Research', 1), failed: 1 },
     step('images', 'Images'),
-    step('inventory', 'Inventory'),
   ],
   questions: [
     {
@@ -80,16 +79,6 @@ const noSteps = {
     queued: 0,
     ready_lots: 0,
   },
-  inventory: {
-    questions: 0,
-    failed: 0,
-    jobs: 0,
-    ready: 0,
-    running: 0,
-    waiting: 0,
-    queued: 0,
-    ready_lots: 0,
-  },
 }
 
 /** The batch attention read: no agent questions, two Review decisions, so the header says 2. */
@@ -122,8 +111,6 @@ const attention: BatchAttentionDto = {
 
 const diodes = 'a0000000-0000-4000-8000-00000000000a'
 
-const notStarted = { state: 'not_started' as const, job: null, partId: null, hasOutput: false }
-
 const lots: LotSteps[] = [
   {
     lotId: diodes,
@@ -131,7 +118,6 @@ const lots: LotSteps[] = [
     steps: {
       research: { state: 'done', job: { id: 'j2' } as never, partId: null, hasOutput: true },
       images: { state: 'working', job: { id: 'j3' } as never, partId: 'p1', hasOutput: false },
-      inventory: notStarted,
     },
   },
 ]
@@ -146,6 +132,7 @@ function overview(overrides: Partial<Parameters<typeof ProcessingOverview>[0]> =
       activity={[]}
       attention={attention}
       lots={lots}
+      matchQuestions={0}
       {...overrides}
     />,
   )
@@ -252,7 +239,7 @@ describe('ProcessingOverview', () => {
     expect(empty).not.toHaveTextContent(/Updating…|Nothing needs you/)
   })
 
-  it('shows each lot’s Research, Images and Inventory as state pills linking to that lot’s step', () => {
+  it('shows each lot’s Research and Images as state pills linking to that lot’s step', () => {
     overview()
     const table = screen.getByRole('table', { name: 'Lots' })
     const row = within(table).getByRole('row', { name: /GE S2CN1 diodes/ })
@@ -265,7 +252,7 @@ describe('ProcessingOverview', () => {
       'href',
       `#${b}/processing/images?lot=${diodes}`,
     )
-    expect(within(row).getByRole('link', { name: 'Inventory: Not started' })).toBeVisible()
+    expect(within(row).getAllByRole('link')).toHaveLength(2)
     expect(screen.queryByRole('region', { name: 'Pipeline' })).toBeNull()
   })
 
@@ -673,13 +660,12 @@ describe('InstructionField', () => {
           { ...source.steps[0], jobs: 1, ready: 1, running: 0, questions: 0 },
           { ...source.steps[1], jobs: 4, running: 1, failed: 0, readyLots: 1, lots: 4 },
           { ...source.steps[2], jobs: 4, ready: 3, readyLots: 3, lots: 4 },
-          { ...source.steps[3], lots: 4 },
         ],
       },
     })
 
     const bars = [...container.querySelectorAll<HTMLElement>('[data-animated]')]
-    expect(bars.map((bar) => bar.dataset.state)).toEqual(['done', 'working', 'paused', 'paused'])
+    expect(bars.map((bar) => bar.dataset.state)).toEqual(['done', 'working', 'paused'])
     expect(bars[2].querySelector('i')).toHaveStyle({ width: '75%' })
     expect(bars.filter((bar) => bar.dataset.animated === 'true')).toHaveLength(1)
   })

@@ -1,0 +1,24 @@
+schema: bench-intake
+created: 2026-12-22
+x-planning:
+  id: BI-082
+  allocation:
+    request: 4b4d9105-26c1-47c2-8a91-2da17696872e
+    runId: "50887196837"
+  type: Feature
+  # Mitch decided on 2026-12-22 not to build this before external writes
+  # (BI-042 task 8, recommendation (a)): the hold follows only an interrupted
+  # run, the item and its key stay right, and a manual attach in InvenTree
+  # fixes it. Build it if operators report the hold.
+  priority: Low
+  # A new recovery for a held stock attachment in the executor and Review, an
+  # operator confirmation, an `apply-execution` delta and sequence-test cases.
+  size: M
+  decision: Planned
+  prerequisites:
+    - bi-042-write-to-real-inventree
+  intent: An operator can release a stock photo that the executor held because
+    its lot was found changed, missing or unverifiable, after confirming the
+    stock item is the right one, and the photo is then sent once. Today the
+    line settles `settled_incomplete` with the photo unsent, and the only
+    remedy is attaching it by hand in InvenTree.

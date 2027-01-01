@@ -2,6 +2,7 @@ import {
   bigint,
   boolean,
   customType,
+  index,
   integer,
   jsonb,
   pgTable,
@@ -11,6 +12,13 @@ import {
   timestamp,
   uuid,
 } from 'drizzle-orm/pg-core'
+import { sql } from 'drizzle-orm'
+import type {
+  CatalogueLookupModel,
+  CatalogueLookupState,
+  FoundRecord,
+  FoundTag,
+} from './catalogue-lookup/lookup-model.ts'
 import type {
   AgentSelectionDto,
   AgentSettingsDto,
@@ -34,9 +42,6 @@ export const agentSettings = pgTable(
     targetId: uuid('target_id').notNull(),
     targetContextId: uuid('target_context_id').notNull(),
     revision: bigint({ mode: 'bigint' }).notNull(),
-    provider: text().$type<AgentSelectionDto['provider']>().notNull(),
-    authentication: text().$type<AgentSelectionDto['authentication']>().notNull(),
-    model: text().notNull(),
     sessionConcurrency: smallint('session_concurrency').notNull().default(3),
     researchLotsPerSession: smallint('research_lots_per_session').notNull().default(5),
     imagesLotsPerSession: smallint('images_lots_per_session').notNull().default(8),
@@ -52,6 +57,14 @@ export const agentSettings = pgTable(
     newBatchInstructions: text('new_batch_instructions').notNull().default(''),
     partDescriptionStyle: text('part_description_style').notNull().default(''),
     autoTagsDefault: boolean('auto_tags_default').notNull().default(false),
+    lowConfidence: text('low_confidence')
+      .$type<AgentSettingsDto['low_confidence']>()
+      .notNull()
+      .default('provisional'),
+    importantFields: jsonb('important_fields')
+      .$type<AgentSettingsDto['important_fields']>()
+      .notNull()
+      .default(['quantity']),
     webPublicPages: boolean('web_public_pages').notNull().default(true),
     webPreferDatasheets: boolean('web_prefer_datasheets').notNull().default(true),
     /** The highest revision whose save receipt has been pruned; 0 while none has. */
@@ -112,6 +125,8 @@ export const agentSessions = pgTable('agent_session', {
   turnCount: bigint('turn_count', { mode: 'bigint' }).notNull().default(0n),
   /** Admission timeouts in a row that put the session back in the queue (migration `0049`). */
   startupTimeouts: integer('startup_timeouts').notNull().default(0),
+  /** Turns in a row that crashed by themselves (migration `0101`). */
+  crashedTurns: integer('crashed_turns').notNull().default(0),
   queuedSince: timestamp('queued_since', { withTimezone: true, precision: 3 })
     .notNull()
     .defaultNow(),
@@ -137,7 +152,12 @@ export const agentSessionInbox = pgTable('agent_session_inbox', {
   payload: jsonb().$type<SessionInboxItemDto['payload']>().notNull(),
   idempotencyKey: text('idempotency_key').notNull(),
   actorId: uuid('actor_id'),
-  createdAt: timestamp('created_at', { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+  /** When it was written, not when its transaction began: value notices settle from it. */
+  createdAt: timestamp('created_at', { withTimezone: true, precision: 3 })
+    .notNull()
+    .default(sql`clock_timestamp()`),
+  /** The session a chat message was sent to; null for an item any session holding the lot reads. */
+  expectedAttemptId: uuid('expected_attempt_id'),
 })
 
 export const agentSessionCursors = pgTable('agent_session_cursor', {
@@ -155,6 +175,8 @@ export const agentSessionAcks = pgTable(
     toSeq: bigint('to_seq', { mode: 'bigint' }).notNull(),
     /** Null for the baseline of a cursor acknowledged before advances were logged. */
     ackedAt: timestamp('acked_at', { withTimezone: true }),
+    /** The session that acknowledged; null for advances logged before it was kept. */
+    attemptId: uuid('attempt_id'),
   },
   (table) => [primaryKey({ columns: [table.sessionLineageId, table.toSeq] })],
 )
@@ -175,9 +197,60 @@ export const agentSlots = pgTable(
   (table) => [primaryKey({ columns: [table.actorId, table.slotIndex] })],
 )
 
+/**
+ * A Research session's request to look InvenTree's catalogue up, which the web process answers:
+ * a search (`query`) or a read of one record (`pk`), of one kind (`model`). It leaves `pending` once.
+ */
+export const agentCatalogueLookups = pgTable('agent_catalogue_lookup', {
+  id: uuid().primaryKey(),
+  attemptId: uuid('attempt_id').notNull(),
+  /** No foreign key: its share lock would follow the session's, against the global lock order. */
+  batchId: uuid('batch_id').notNull(),
+  actorId: uuid('actor_id').notNull(),
+  targetId: uuid('target_id').notNull(),
+  targetContextId: uuid('target_context_id').notNull(),
+  model: text().$type<CatalogueLookupModel>().notNull(),
+  query: text(),
+  pk: text(),
+  category: text(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  state: text().$type<CatalogueLookupState>().notNull().default('pending'),
+  settledAt: timestamp('settled_at', { withTimezone: true }),
+  matches: jsonb().$type<(FoundRecord | FoundTag)[]>(),
+  total: integer(),
+  observationId: uuid('observation_id'),
+  /** The template a link was read with. */
+  templateObservationId: uuid('template_observation_id'),
+})
+
 /** A batch whose agent sessions start no new work until resumed. */
 export const agentBatchPauses = pgTable('agent_batch_pause', {
   batchId: uuid('batch_id').primaryKey(),
   actorId: uuid('actor_id').notNull(),
   pausedAt: timestamp('paused_at', { withTimezone: true }).notNull().defaultNow(),
 })
+
+/**
+ * A settled turn's redacted raw output; written after settlement, swept after 14 days.
+ * @planned task 5.2 the bi-029-capture-agent-raw-output API reads select through it
+ */
+export const agentSessionRawOutput = pgTable(
+  'agent_session_raw_output',
+  {
+    /** No foreign key, so a store never locks the session's row; the insert checks it exists. */
+    attemptId: uuid('attempt_id').notNull(),
+    turnCount: bigint('turn_count', { mode: 'bigint' }).notNull(),
+    provider: text('provider').notNull(),
+    settledState: text('settled_state').$type<SessionStateDto>().notNull(),
+    /** Totals and flags, serialized; parsed by reads. */
+    meta: text('meta').notNull(),
+    /** The redacted stdout and stderr, serialized; never logged. */
+    capture: text('capture').notNull(),
+    capturedAt: timestamp('captured_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.attemptId, table.turnCount] }),
+    index('agent_session_raw_output_captured_at').on(table.capturedAt),
+  ],
+)

@@ -1,0 +1,73 @@
+{
+  "source": "Recorded from the local InvenTree 1.7.8 (API 570, image sha256:01d8279b07bf) on 2026-12-29 UTC for bi-005-purchase-order-support task 1, with automatic completion off unless said otherwise. No origin or token appears. Delete an order, read it, and list its lines; read an order that never was, and list its lines.",
+  "name": "sequence_order_deleted",
+  "steps": [
+    {
+      "request": {
+        "method": "DELETE",
+        "path": "/api/order/po/75/",
+        "token": "admin"
+      },
+      "response": {
+        "status": 204,
+        "body": null
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/order/po/75/",
+        "token": "writer"
+      },
+      "response": {
+        "status": 404,
+        "body": {
+          "detail": "No PurchaseOrder matches the given query."
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/order/po-line/?order=75&limit=100&offset=0",
+        "token": "writer"
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "order": [
+            "Select a valid choice. That choice is not one of the available choices."
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/order/po/99999999/",
+        "token": "writer"
+      },
+      "response": {
+        "status": 404,
+        "body": {
+          "detail": "No PurchaseOrder matches the given query."
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/order/po-line/?order=99999999&limit=100&offset=0",
+        "token": "writer"
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "order": [
+            "Select a valid choice. That choice is not one of the available choices."
+          ]
+        }
+      }
+    }
+  ]
+}

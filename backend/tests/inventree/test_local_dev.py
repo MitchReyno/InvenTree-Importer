@@ -15,14 +15,18 @@ from invimport.inventree.local_dev import (
     read_local_writer_token,
 )
 
-WRITER = "inv-" + "a" * 40 + "-20261118"
-READER = "inv-" + "b" * 40 + "-20261118"
+WRITER = f"inv-2-{'a' * 20}.{'c' * 40}-20261118"
+READER = f"inv-2-{'b' * 20}.{'d' * 40}-20261118"
 
 
 def write_state(directory, state=None, *, mode=0o600):
     path = directory / local_dev.STATE_FILE_NAME
-    content = state if isinstance(state, str) else json.dumps(
-        state or {"version": 1, "tokens": {"reader": READER, "writer": WRITER}}
+    content = (
+        state
+        if isinstance(state, str)
+        else json.dumps(
+            state or {"version": 1, "tokens": {"reader": READER, "writer": WRITER}}
+        )
     )
     path.write_text(content, encoding="utf-8")
     path.chmod(mode)
@@ -37,10 +41,16 @@ def apply(environ, directory):
 
 
 def test_the_state_directory_follows_the_launcher_rule(tmp_path, monkeypatch):
-    assert development_state_directory({"INTAKE_DEV_STATE": str(tmp_path)}) == tmp_path.resolve()
+    assert (
+        development_state_directory({"INTAKE_DEV_STATE": str(tmp_path)})
+        == tmp_path.resolve()
+    )
     monkeypatch.setenv("HOME", str(tmp_path))
     assert development_state_directory({}) == tmp_path / ".local/state/bench-intake"
-    assert development_state_directory({"INTAKE_DEV_STATE": ""}) == tmp_path / ".local/state/bench-intake"
+    assert (
+        development_state_directory({"INTAKE_DEV_STATE": ""})
+        == tmp_path / ".local/state/bench-intake"
+    )
 
 
 def test_a_ready_local_instance_becomes_the_default_and_the_token_is_never_reported(
@@ -76,7 +86,9 @@ def test_empty_settings_count_as_unset(development_state_directory):
         {"INVENTREE_PASSWORD": "secret"},
     ],
 )
-def test_any_configured_setting_leaves_the_environment_alone(development_state_directory, settings):
+def test_any_configured_setting_leaves_the_environment_alone(
+    development_state_directory, settings
+):
     write_state(development_state_directory)
     applied, environ, messages = apply(dict(settings), development_state_directory)
     assert not applied
@@ -102,7 +114,7 @@ def test_no_state_file_means_no_local_instance(development_state_directory):
         {"version": 1.0, "tokens": {"writer": WRITER}},
         {"version": 1, "tokens": {"writer": WRITER + "\n"}},
         '{"version": ' + "9" * 5000 + ', "tokens": {"writer": "' + WRITER + '"}}',
-        {"version": 1, "tokens": {"writer": "inv-" + "a" * 40 + "-2026111\u0663"}},
+        {"version": 1, "tokens": {"writer": WRITER[:-1] + "\u0663"}},
     ],
 )
 def test_an_invalid_state_file_is_not_used(development_state_directory, state):
@@ -117,14 +129,18 @@ def test_a_state_file_readable_by_others_is_not_used(development_state_directory
 
 def test_a_symlinked_state_file_is_not_used(development_state_directory, tmp_path):
     real = tmp_path / "elsewhere.json"
-    real.write_text(json.dumps({"version": 1, "tokens": {"writer": WRITER}}), encoding="utf-8")
+    real.write_text(
+        json.dumps({"version": 1, "tokens": {"writer": WRITER}}), encoding="utf-8"
+    )
     real.chmod(0o600)
     (development_state_directory / local_dev.STATE_FILE_NAME).symlink_to(real)
     assert read_local_writer_token(development_state_directory) is None
 
 
 def test_an_oversized_state_file_is_not_used(development_state_directory):
-    write_state(development_state_directory, json.dumps({"version": 1, "padding": "x" * 20000}))
+    write_state(
+        development_state_directory, json.dumps({"version": 1, "padding": "x" * 20000})
+    )
     assert read_local_writer_token(development_state_directory) is None
 
 
@@ -135,7 +151,9 @@ def test_a_state_directory_open_to_others_is_not_used(development_state_director
 
 
 @pytest.mark.skipif(os.getuid() == 0, reason="root reads files owned by anyone")
-def test_a_state_file_owned_by_someone_else_is_not_used(development_state_directory, monkeypatch):
+def test_a_state_file_owned_by_someone_else_is_not_used(
+    development_state_directory, monkeypatch
+):
     write_state(development_state_directory)
     real_uid = os.getuid()
     monkeypatch.setattr(local_dev.os, "getuid", lambda: real_uid + 1)
@@ -150,7 +168,7 @@ def test_connect_without_a_server_names_both_ways_to_configure_one(monkeypatch):
     with pytest.raises(InvenTreeNotConfigured) as refusal:
         connect()
     assert "INVENTREE_URL" in str(refusal.value)
-    assert "pnpm inventree:dev up" in str(refusal.value)
+    assert "pnpm dev:inventree up" in str(refusal.value)
 
 
 def test_connect_with_a_url_but_no_credentials_refuses_as_before(monkeypatch):
@@ -198,8 +216,10 @@ def test_a_connecting_command_without_a_server_prints_both_ways_to_configure_one
     for name in local_dev.INVENTREE_SETTINGS:
         monkeypatch.setenv(name, "")
         monkeypatch.delenv(name)
-    monkeypatch.setattr(api, "client", lambda *a, **k: pytest.fail("must not build an SDK client"))
+    monkeypatch.setattr(
+        api, "client", lambda *a, **k: pytest.fail("must not build an SDK client")
+    )
     assert cli(["--env-file", str(tmp_path / "absent.env"), "categories"]) == 1
     err = capsys.readouterr().err
     assert "INVENTREE_URL" in err
-    assert "pnpm inventree:dev up" in err
+    assert "pnpm dev:inventree up" in err

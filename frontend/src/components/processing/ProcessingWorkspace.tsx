@@ -1,21 +1,29 @@
-import { IntakeRequestError } from '@invimport/contracts/client'
+import {
+  classifyFailure,
+  failureMessage,
+  outcomeUnknown,
+  refusedForAccess,
+} from '#/operator/command-failure'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import styled from 'styled-components'
 import { color, radius, ring, size, space } from '#/theme/generated/tokens'
 import { useQueryClient } from '@tanstack/react-query'
 import { serverQueryKey } from '#/queries/scope'
+import { useBatchRecords } from '#/records/useBatchRecords'
+import { useFieldQuestions } from '#/processing/useFieldQuestions'
 import { useFreshRead } from '#/queries/useFreshRead'
 import { freshReads, readReplacingCancels } from '#/queries/fresh-reads'
 import { ReadAbandoned } from '#/queries/replaced-reads'
 import { useMountSignal } from '#/lifecycle/useMountSignal'
 import { hasUnsavedDrafts, subscribeUnsavedDrafts } from '#/lifecycle/unsaved-drafts'
 import { clearPending } from '#/processing/pending-messages'
-import { UNPINNED_SESSION, pendingSendKey } from '#/processing/pending-sends'
+import { UNPINNED_SESSION, chatDraftKey, pendingSendKey } from '#/processing/pending-sends'
 import { createSavedStatus, type SavedStatusStore } from '#/processing/saved-status'
 import { useRestoredSnapshot, useSnapshotWriter } from '#/queries/useSnapshot'
 import {
   AGENT_SETTINGS_STAGES,
   type AgentSettingsStage,
+  MAX_START_SUBJECTS,
   questionView,
   type BatchAttentionDto,
   type CaptureSnapshotDto,
@@ -25,7 +33,7 @@ import {
   type ProcessingSnapshotDto,
   type ProcessingStartDto,
 } from '@invimport/contracts'
-import { confirmedAnswerRefusal } from '#/processing/question-summary'
+import { confirmedAnswerRefusal, type ConfirmedAnswerRefusal } from '#/processing/question-summary'
 import type { ProcessingClient, ProcessingView } from '#/processing/types'
 import {
   AiMark,
@@ -41,10 +49,9 @@ import {
   ReadState,
   EventTime,
 } from '#/components/ui'
-import { ProcessingImages } from './ProcessingImages'
-import { ProcessingInventory } from './ProcessingInventory'
-import { ProcessingMatch } from './ProcessingMatch'
-import { DrawerAnswers } from './DrawerAnswers'
+import { ProcessingImages } from './images/ProcessingImages'
+import { ProcessingMatch } from './match/ProcessingMatch'
+import { DrawerAnswers } from './session/DrawerAnswers'
 import type { DrawerRestoreStore } from '#/processing/drawer-restore'
 import {
   createAnswerOutcomes,
@@ -54,18 +61,18 @@ import {
 } from '#/processing/answer-outcomes'
 import { answeredItems, closedLinks, isAnswered } from '#/processing/answered-items'
 import { questionStanding } from '#/processing/question-standing'
-import { AnsweredQuestions } from './AnsweredQuestions'
-import { AnsweredQuestion } from './AnsweredQuestion'
-import { ClosedQuestion } from './ClosedQuestion'
+import { AnsweredQuestions } from './questions/AnsweredQuestions'
+import { AnsweredQuestion } from './questions/AnsweredQuestion'
+import { ClosedQuestion } from './questions/ClosedQuestion'
 import { ProcessingJobCard } from './ProcessingJobCard'
-import { SessionPanel } from './SessionPanel'
-import { SessionDrawerSubject } from './SessionDrawerSubject'
-import { SessionDrawerTop } from './SessionDrawerTop'
+import { SessionPanel } from './session/SessionPanel'
+import { SessionDrawerSubject } from './session/SessionDrawerSubject'
+import { SessionDrawerTop } from './session/SessionDrawerTop'
 import { RecentActivity } from './RecentActivity'
 import { useBatchActivity } from '#/processing/useBatchActivity'
 import { JobEarlierAttempts } from './JobEarlierAttempts'
-import { SessionPage } from './SessionPage'
-import { QuestionAnswer } from './QuestionAnswer'
+import { SessionPage } from './session/SessionPage'
+import { QuestionAnswer } from './questions/QuestionAnswer'
 import { ProcessingOverview } from './ProcessingOverview'
 import { ProcessingSkeleton } from './ProcessingSkeleton'
 import { StepPage } from './StepPage'
@@ -84,15 +91,17 @@ import {
   retainedJobsSource,
   type SourceSession,
 } from '#/processing/source'
-import type { OpenSession, RowRecovery } from './SessionRowItem'
+import type { OpenSession, RowRecovery } from './session/SessionRowItem'
 import { useSessionList } from '#/agents/useSessionList'
 import type { SessionListRead } from '#/agents/session-list'
-import { startFreshReason, startFreshRefusal } from '#/processing/start-fresh'
+import { processingCommandRefusal } from '#/processing/command-refusal'
+import { startFreshReason } from '#/processing/start-fresh'
 import { useDirtySources } from '#/operator/useDirtySources'
-import { openQuestionsByLot } from '#/operator/review-model'
+import { questionedLotIds } from '#/operator/review-model'
 import type { InstructionDelivery } from '#/processing/instruction-delivery'
 import { useApiClients, useServerScope, useRetainedPollInterval } from '#/context'
 import type { CaptureEdit } from '#/capture/types'
+import { rawOutputReader } from '#/agents/raw-output'
 
 /** How a step works, behind the help button beside its page heading. */
 const STEP_HELP: Partial<Record<ProcessingView, string>> = {
@@ -101,16 +110,16 @@ const STEP_HELP: Partial<Record<ProcessingView, string>> = {
 }
 
 /** The steps whose sessions run a provider's model chosen in Settings › Agents. */
-function isAgentStage(view: ProcessingView): view is AgentSettingsStage {
+function isAgentStage(view: ProcessingView): view is Extract<AgentSettingsStage, ProcessingView> {
   return (AGENT_SETTINGS_STAGES as readonly string[]).includes(view)
 }
 
 /** The per-lot steps a lot table pill can focus; Examine runs once for the batch. */
 function lotStage(view: ProcessingView): LotStage | null {
-  return view === 'research' || view === 'images' || view === 'inventory' ? view : null
+  return view === 'research' || view === 'images' ? view : null
 }
 
-/** Whether a job belongs on a Processing step; Examine covers the Reading and Identifying stages. */
+/** Whether a job belongs on a Processing step; the overview shows every job. */
 function onStep(stage: string, view: ProcessingView) {
   return view === 'overview' || processingStepFor(stage) === view
 }
@@ -167,6 +176,12 @@ type PinnedQuestion = {
   captureRevision: string
 }
 
+/** A refused or unconfirmed command, and the drawer session it was sent from, if any. */
+type CommandRefusal = {
+  message: string
+  drawer: { jobId: string; attemptId: string | null } | null
+}
+
 export function ProcessingWorkspace({
   batch,
   client,
@@ -190,7 +205,7 @@ export function ProcessingWorkspace({
   edit,
   displayOnly = false,
 }: Props) {
-  const { agents, media } = useApiClients()
+  const { agents, media, records } = useApiClients()
   // Match questions are the app's own, read and answered by the Match page, not by these forms.
   const questionId = view === 'match' ? undefined : routeQuestionId
   // Without Batch's store, as in a standalone mount, this mount keeps its own.
@@ -221,13 +236,16 @@ export function ProcessingWorkspace({
     jobId: sessionId ?? restored?.jobId ?? null,
     attemptId: restored?.attemptId ?? null,
   })
+  const [refusal, setRefusal] = useState<CommandRefusal | null>(null)
   if (drawer.route !== route) {
     setDrawer({ route, jobId: sessionId, attemptId: null })
+    setRefusal((held) => refusalAfterLeaving(held, drawer.jobId))
   }
   const sessionJobId = drawer.route === route ? drawer.jobId : sessionId
 
   function setSessionJobId(jobId: string | null, attemptId: string | null = null) {
     setDrawer({ route, jobId, attemptId })
+    setRefusal((held) => refusalAfterLeaving(held, sessionJobId))
   }
 
   // Every mount clears the store once its state has read it, matching route or not. Unmounting
@@ -263,6 +281,13 @@ export function ProcessingWorkspace({
     fresh.verifiedRead,
   )
   const snapshot = fresh.data
+  const fieldQuestions = useFieldQuestions(client, batch.id, view === 'examine')
+  // Examine's values show how their lots use them, as Review does, from the same records.
+  const lotRecords = useBatchRecords(
+    view === 'examine' ? records : undefined,
+    batch.id,
+    batch.revision,
+  )
   // The batch's own session list: one row per session with its earlier attempts, a page at a time.
   const batchSessions = useSessionList(agents?.sessions ?? NO_SESSIONS, {
     filter: 'all',
@@ -314,6 +339,10 @@ export function ProcessingWorkspace({
   // and Resume send no revision, so they wait for a read started after the last live hint.
   const revisionlessReady = !displayOnly && fresh.settledAfterHint
   const revisionlessReason = revisionlessReady ? undefined : (fresh.reason ?? 'Updating…')
+  // A message carries no revision either, on the session page and in the drawer alike.
+  const messageUnavailable = batch.archived
+    ? 'Resume the batch to send messages.'
+    : revisionlessReason
   const pause =
     agents?.pause && snapshot
       ? {
@@ -351,7 +380,6 @@ export function ProcessingWorkspace({
   const waitingForRead = displayOnly || !fresh.verified
   const [pinned, setPinned] = useState<PinnedQuestion | null>(null)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
   // A confirmed command whose read failed, until a newer read than the one shown lands.
   const [ownSavedStatus] = useState(createSavedStatus)
   const savedStatus = batchSavedStatus ?? ownSavedStatus
@@ -361,7 +389,12 @@ export function ProcessingWorkspace({
     savedUnread !== null && freshReads(queryClient).lastReadOrder(queryKey) === savedUnread.lastRead
   const mountSignal = useMountSignal()
   const [selected, setSelected] = useState<string[]>([])
-  const startSubmission = useRef<{ fingerprint: string; key: string } | null>(null)
+  // The start sent and not yet answered. With no answer it may have been taken, so it is repeated
+  // exactly as it was sent, and its lots stay chosen from the first send until it is answered.
+  const [sentStart, setSentStart] = useState<{
+    input: ProcessingStartDto
+    key: string
+  } | null>(null)
   // Pins the first exact question/context read for this URL, during render so no frame shows it
   // as unavailable. Polling cannot substitute another; warm cache data cannot establish one.
   if (!questionId) {
@@ -430,25 +463,45 @@ export function ProcessingWorkspace({
     })
   }
 
-  /** `startFresh` names a refusal by Start fresh's reasons; other commands keep their own words. */
-  async function perform(work: () => Promise<unknown>, { startFresh = false } = {}) {
+  /**
+   * `startFresh` names a refusal by Start fresh's reasons; other commands keep their own words.
+   * `fromDrawer` commands were sent from the open drawer, which then shows their refusal.
+   * `unanswered`: an earlier send under the same key got no answer.
+   * `answering` commands leave a refused answer to its form, which keeps the draft and says why.
+   */
+  async function perform(
+    work: () => Promise<unknown>,
+    { startFresh = false, fromDrawer = false, answering = false, unanswered = false } = {},
+  ) {
     if (!commandReadAvailable()) {
       throw new Error('processing_fresh_read_required')
     }
+    const sentFrom =
+      fromDrawer && sessionJobId ? { jobId: sessionJobId, attemptId: drawer.attemptId } : null
+
+    const refuse = (message: string) => setRefusal({ message, drawer: sentFrom })
+
     setBusy(true)
-    setError('')
+    setRefusal(null)
     let commandFailed = false
-    let refusedAnswer: IntakeRequestError | null = null
-    let refusedFresh: string | undefined
+    let refusedAnswer: ConfirmedAnswerRefusal | null = null
+    let commandFailure: unknown = null
+    let refusedWhy: string | undefined
     try {
       await work()
     } catch (failure) {
       commandFailed = true
-      // The server read the answer and refused it; its form marks the step and keeps the draft.
-      refusedAnswer = confirmedAnswerRefusal(failure)
-      refusedFresh = startFresh ? startFreshRefusal(failure) : undefined
+      commandFailure = failure
+      refusedAnswer = answering ? confirmedAnswerRefusal(failure) : null
+      refusedWhy = processingCommandRefusal(failure, { startFresh, unanswered })
+      if (refusedForAccess(failure)) {
+        // A read would wait for access, and nothing changed for one to show.
+        refuse(failureMessage(classifyFailure(failure)))
+        setBusy(false)
+        throw failure
+      }
       if (!refusedAnswer) {
-        setError(commandFailureMessage(failure, refusedFresh))
+        refuse(refusedWhy ?? NOT_CONFIRMED)
       }
     }
 
@@ -460,14 +513,14 @@ export function ProcessingWorkspace({
       } else if (!commandFailed) {
         showSavedUnread()
       } else {
-        setError(unreadAfterFailureMessage(refusedAnswer !== null, refusedFresh))
+        refuse(unreadAfterFailureMessage(refusedAnswer, refusedWhy))
       }
     } finally {
       setBusy(false)
     }
 
     if (refusedAnswer) {
-      throw refusedAnswer
+      throw commandFailure
     }
     if (commandFailed) {
       throw new Error('processing_command_not_confirmed')
@@ -487,8 +540,9 @@ export function ProcessingWorkspace({
       const question = allQuestions.find((candidate) => candidate.id === id)
       // The focus target is chosen now, from the questions this surface showed open.
       const next = fromDrawer ? null : nextFocusAfter(id)
+
       // Each answer form reports itself clean once its own save is confirmed.
-      await perform(async () => {
+      const save = async () => {
         const receipt = await client.answer(batch.id, id, input, key)
         // Confirmed: the line shows it saved through a failed read or a remount.
         answerOutcomes.record(
@@ -501,7 +555,9 @@ export function ProcessingWorkspace({
           next,
           sentFrom,
         )
-      })
+      }
+
+      await perform(save, { fromDrawer, answering: true })
       // The reload remounts Processing; an open drawer comes back, focused as it would have been.
       if (sessionJobId === null) {
         drawerRestore?.disarm()
@@ -553,21 +609,31 @@ export function ProcessingWorkspace({
   }
 
   function start() {
-    const input: ProcessingStartDto = {
-      schema_version: 'bench-intake-processing/1',
-      expected_capture_revision: batch.revision,
-      subject_ids: selected,
-      stages: ['reading', 'identifying', 'research', 'images', 'inventory'],
+    const unanswered = sentStart !== null
+    const { input, key } = sentStart ?? {
+      input: {
+        schema_version: 'bench-intake-processing/1',
+        expected_capture_revision: batch.revision,
+        subject_ids: startable,
+        stages: ['research', 'images'],
+      } satisfies ProcessingStartDto,
+      key: crypto.randomUUID(),
     }
-    const fingerprint = JSON.stringify(input)
-    if (startSubmission.current?.fingerprint !== fingerprint) {
-      startSubmission.current = { fingerprint, key: crypto.randomUUID() }
+
+    const send = async () => {
+      setSentStart({ input, key })
+      try {
+        await client.start(batch.id, input, key)
+        setSentStart(null)
+      } catch (failure) {
+        if (!outcomeUnknown(failure, unanswered)) {
+          setSentStart(null)
+        }
+        throw failure
+      }
     }
-    const key = startSubmission.current.key
-    void perform(async () => {
-      await client.start(batch.id, input, key)
-      startSubmission.current = null
-    }).catch(() => {})
+
+    void perform(send, { unanswered }).catch(() => {})
   }
 
   /**
@@ -575,7 +641,7 @@ export function ProcessingWorkspace({
    * refusal says why; either way the reads carrying eligibility are read again, since settings
    * saved in another tab reach this one only then.
    */
-  function restart(job: ProcessingSnapshotDto['jobs'][number]) {
+  function restart(job: ProcessingSnapshotDto['jobs'][number], { fromDrawer = false } = {}) {
     if (!client.replaceSession) {
       return
     }
@@ -593,7 +659,7 @@ export function ProcessingWorkspace({
           },
           crypto.randomUUID(),
         ),
-      { startFresh: true },
+      { startFresh: true, fromDrawer },
     )
       .catch(() => {})
       .finally(() => {
@@ -608,7 +674,7 @@ export function ProcessingWorkspace({
       return 'Start fresh is not available for this setup.'
     }
     if (batch.archived) {
-      return 'The batch is archived. Resume it to start a fresh session.'
+      return startFreshReason({ allowed: false, reason: 'batch_archived' })
     }
     const refusal = startFreshReason(job?.start_fresh)
     if (refusal) {
@@ -639,6 +705,8 @@ export function ProcessingWorkspace({
 
   const liveLots = batch.lots.filter((lot) => !retiredLotIds.has(lot.id))
   const activeLotIds = new Set(liveLots.map((lot) => lot.id))
+  // A lot can be retired while Processing stays open.
+  const startable = selected.filter((id) => activeLotIds.has(id))
 
   const lotLabel = (id: string) => subjects.get(id) ?? 'The lot'
 
@@ -775,18 +843,13 @@ export function ProcessingWorkspace({
         ? batchHref(batch.id, { tab: 'review', view: 'lots', lotId: session.lotId })
         : undefined,
       loadFailure: client.failure,
+      rawOutput: rawOutputReader(client),
     }
   }
 
   const lotRows = snapshot
     ? lotSteps(snapshot.jobs, liveLots, { paused: snapshot.paused === true })
     : []
-  // A `/7` batch queues no Inventory jobs: Match takes its place in the Overview.
-  const pipeline = snapshot?.pipeline
-  const overviewSource =
-    source && pipeline === 'match'
-      ? { ...source, steps: source.steps.filter((step) => step.step !== 'inventory') }
-      : undefined
   const stage = lotStage(view)
   const focusRow = stage && lotRows.find((row) => row.lotId === focusLotId)
   const focusStep = focusRow ? focusRow.steps[stage!] : undefined
@@ -962,7 +1025,7 @@ export function ProcessingWorkspace({
     if (sessionJobId) {
       // The drawer's draft, and one typed before its session was pinned.
       new Set([drawerAttempt ?? UNPINNED_SESSION, UNPINNED_SESSION]).forEach((attempt) =>
-        clearPending(`draft:${pendingSendKey(scope, batch.id, sessionJobId, attempt)}`),
+        clearPending(chatDraftKey(pendingSendKey(scope, batch.id, attempt), sessionJobId)),
       )
     }
     drawerRestore?.disarm()
@@ -1054,6 +1117,7 @@ export function ProcessingWorkspace({
       step={view}
       client={{ history: client.history, chat: client.chat, brief: client.brief }}
       loadFailure={client.failure}
+      rawOutput={rawOutputReader(client)}
       job={pageJob}
       subjectLabel={subjectLabel}
       isLot={(id) => id !== null && activeLotIds.has(id)}
@@ -1063,8 +1127,7 @@ export function ProcessingWorkspace({
         answeredGroup(questionsInSessions(snapshot?.jobs ?? [], attemptIds))
       }
       isAnswerDirty={(questionId) => drafts.isDirty(`answer:${questionId}`)}
-      // A message carries no revision, so it waits for a read started after the last live hint.
-      sendUnavailable={batch.archived ? 'Resume the batch to send messages.' : revisionlessReason}
+      sendUnavailable={messageUnavailable}
       startFresh={() => {
         if (pageJob) {
           restart(pageJob)
@@ -1102,6 +1165,20 @@ export function ProcessingWorkspace({
     isAnswered(namedQuestion, confirmedAnswer) &&
     jobs.some((job) => job.id === namedQuestion.job_id)
 
+  // The page behind an open drawer is hidden, so a drawer command's refusal shows in the drawer;
+  // once its session leaves the drawer, the page says it.
+  const refusedInDrawer =
+    !sessionPage &&
+    sessionJob !== undefined &&
+    client.history !== undefined &&
+    client.chat !== undefined &&
+    refusedFrom(refusal, sessionJob.id, drawer.attemptId)
+  const refusalAlert = refusal && (
+    <div role="alert">
+      <Banner tone="bad">{refusal.message}</Banner>
+    </div>
+  )
+
   const { query: activityRead, current: activityCurrent } = useBatchActivity(
     client.batchActivity,
     batch.id,
@@ -1116,6 +1193,10 @@ export function ProcessingWorkspace({
       onRetry={client.batchActivity ? () => void activityRead.refetch() : undefined}
     />
   )
+  const tooMany =
+    startable.length > MAX_START_SUBJECTS
+      ? `Choose at most ${MAX_START_SUBJECTS} lots at a time.`
+      : undefined
   const queue = snapshot && (
     <details>
       <Summary>Queue work for selected saved subjects</Summary>
@@ -1123,33 +1204,41 @@ export function ProcessingWorkspace({
         disabled={batch.archived}
         aria-label="Select saved subjects for a new processing attempt"
       >
-        {[...batch.lots.filter((lot) => !retiredLotIds.has(lot.id)), ...batch.parts].map(
-          (subject) => (
-            <label key={subject.id}>
-              <input
-                type="checkbox"
-                checked={selected.includes(subject.id)}
-                onChange={() =>
-                  setSelected((previous) =>
-                    previous.includes(subject.id)
-                      ? previous.filter((id) => id !== subject.id)
-                      : [...previous, subject.id],
-                  )
-                }
-              />
-              {subject.label}
-            </label>
-          ),
-        )}
+        {/* Only a lot has work to start; the server never starts any for a Part. */}
+        {liveLots.map((subject) => (
+          <label key={subject.id}>
+            <input
+              type="checkbox"
+              checked={selected.includes(subject.id)}
+              disabled={sentStart !== null}
+              onChange={() =>
+                setSelected((previous) =>
+                  previous.includes(subject.id)
+                    ? previous.filter((id) => id !== subject.id)
+                    : [...previous, subject.id],
+                )
+              }
+            />
+            {subject.label}
+          </label>
+        ))}
       </Selection>
+      {sentStart && !busy && (
+        <Small>
+          These lots may already be queued. Queue them again to find out, which can’t queue them
+          twice, or reload the page to choose others.
+        </Small>
+      )}
       <QueueActions>
         <Button
           disabled={
             !waitReason &&
-            (runnerDisabled || !selected.length || snapshot.capture_revision !== batch.revision)
+            (runnerDisabled ||
+              (!startable.length && !sentStart) ||
+              snapshot.capture_revision !== batch.revision)
           }
           reasonDisplay="quiet"
-          disabledReason={waitReason}
+          disabledReason={waitReason ?? tooMany}
           onClick={start}
         >
           Queue new processing attempts
@@ -1264,11 +1353,8 @@ export function ProcessingWorkspace({
           </Banner>
         </div>
       )}
-      {error && (
-        <div role="alert">
-          <Banner tone="bad">{error}</Banner>
-        </div>
-      )}
+      {/* TODO(#1297): these banners are hidden behind an open drawer. */}
+      {!refusedInDrawer && refusalAlert}
       {/* The session page reads its own history, so it shows even before Processing is read. */}
       {sessionPage}
       {!sessionPage && (
@@ -1335,7 +1421,7 @@ export function ProcessingWorkspace({
                     </Banner>
                   )
                 )}
-                {view === 'match' && pipeline === 'match' && (
+                {view === 'match' && (
                   <ProcessingMatch
                     batch={batch}
                     client={client}
@@ -1347,32 +1433,11 @@ export function ProcessingWorkspace({
                     onSaved={onSaved}
                   />
                 )}
-                {view === 'match' && pipeline !== 'match' && (
-                  <Banner tone="plain">
-                    This batch has no Match step: its pipeline checks existing records in{' '}
-                    <Link href={batchHref(batch.id, { tab: 'processing', step: 'inventory' })}>
-                      Inventory
-                    </Link>
-                    .
-                  </Banner>
-                )}
-                {view === 'inventory' && pipeline === 'match' && (
-                  <Banner tone="plain">
-                    This batch’s pipeline has Match in place of Inventory.{' '}
-                    <Link href={batchHref(batch.id, { tab: 'processing', step: 'match' })}>
-                      Open Match
-                    </Link>
-                  </Banner>
-                )}
                 {view === 'overview' && (
                   <ProcessingOverview
                     batchId={batch.id}
-                    source={overviewSource ?? source}
-                    matchStep={
-                      pipeline === 'match'
-                        ? { questions: attention?.processing.match?.questions ?? 0 }
-                        : undefined
-                    }
+                    source={source}
+                    matchQuestions={attention?.processing.match?.questions ?? 0}
                     onOpenSession={openSession}
                     sessionList={sessionList}
                     sessionRecovery={sessionRecovery}
@@ -1421,83 +1486,74 @@ export function ProcessingWorkspace({
                     still={displayOnly || !fresh.settledAfterHint}
                   />
                 )}
-                {/* A `/7` batch's Inventory route only points to Match, which replaced it. */}
-                {view !== 'overview' &&
-                  view !== 'match' &&
-                  !(view === 'inventory' && pipeline === 'match') && (
-                    <StepPage
-                      batchId={batch.id}
-                      step={view}
-                      source={source}
-                      summary={stepSummary(
-                        view,
-                        lotRows,
-                        snapshot.jobs.filter((job) => onStep(job.stage, 'examine')),
-                        { paused: snapshot.paused === true },
-                      )}
-                      focus={
-                        focusRow && focusStep
-                          ? {
-                              label: focusRow.label,
-                              state: focusStep.state,
-                              hasOutput: focusStep.hasOutput,
-                            }
-                          : undefined
-                      }
-                      onOpenSession={openSession}
-                      sessionList={sessionList}
-                      sessionRecovery={sessionRecovery}
-                      sessionStatusStale={sessionStatusStale}
-                      help={STEP_HELP[view]}
-                      modelWarning={modelGone && <NotOfferedPill name={modelGone} />}
-                      answered={answeredGroup(jobs)}
-                    >
-                      {view === 'images' || jobs.length > 0 ? (
-                        <>
-                          {view === 'images' && (
-                            <ProcessingImages
-                              batchId={batch.id}
-                              client={media}
-                              processing={client}
-                              lotLabel={(id) =>
-                                activeLotIds.has(id) ? subjects.get(id) : undefined
-                              }
-                              closedReason={imagesClosedReason}
-                              onDirtyChange={drafts.forSource('images')}
-                            />
-                          )}
-                          {view === 'inventory' && (
-                            <ProcessingInventory
-                              batch={batch}
-                              jobs={jobs}
-                              onOpenSession={openSession}
-                            />
-                          )}
-                          {view === 'examine' && (
-                            <ExamineView
-                              batch={batch}
-                              lead={jobs.find(
-                                (job) => job.stage === 'examine' && job.subject_id === null,
-                              )}
-                              media={liveRead(mediaSnapshot) ? mediaSnapshot.data : undefined}
-                              // A question on a shared Part questions every lot that uses it, as in Review.
-                              questionedLots={new Set(openQuestionsByLot(snapshot, batch).keys())}
-                              edit={fenced ? undefined : edit}
-                              locked={answerDirty || drafts.isDirty('instructions')}
-                              askSharper={askSharper}
-                              askSharperReason={revisionlessReason}
-                              requestStore={sharperRequests}
-                              onDirtyChange={drafts.forSource('correction')}
-                            />
-                          )}
-                          {jobCards}
-                        </>
-                      ) : undefined}
-                    </StepPage>
-                  )}
+                {view !== 'overview' && view !== 'match' && (
+                  <StepPage
+                    batchId={batch.id}
+                    step={view}
+                    source={source}
+                    summary={stepSummary(
+                      view,
+                      lotRows,
+                      snapshot.jobs.filter((job) => onStep(job.stage, 'examine')),
+                      { paused: snapshot.paused === true },
+                    )}
+                    focus={
+                      focusRow && focusStep
+                        ? {
+                            label: focusRow.label,
+                            state: focusStep.state,
+                            hasOutput: focusStep.hasOutput,
+                          }
+                        : undefined
+                    }
+                    onOpenSession={openSession}
+                    sessionList={sessionList}
+                    sessionRecovery={sessionRecovery}
+                    sessionStatusStale={sessionStatusStale}
+                    help={STEP_HELP[view]}
+                    modelWarning={modelGone && <NotOfferedPill name={modelGone} />}
+                    answered={answeredGroup(jobs)}
+                  >
+                    {view === 'images' || jobs.length > 0 ? (
+                      <>
+                        {view === 'images' && (
+                          <ProcessingImages
+                            batchId={batch.id}
+                            client={media}
+                            processing={client}
+                            lotLabel={(id) => (activeLotIds.has(id) ? subjects.get(id) : undefined)}
+                            closedReason={imagesClosedReason}
+                            onDirtyChange={drafts.forSource('images')}
+                          />
+                        )}
+                        {view === 'examine' && (
+                          <ExamineView
+                            batch={batch}
+                            lead={jobs.find(
+                              (job) => job.stage === 'examine' && job.subject_id === null,
+                            )}
+                            media={liveRead(mediaSnapshot) ? mediaSnapshot.data : undefined}
+                            // A question on a shared Part questions every lot that uses it, as in Review.
+                            questionedLots={questionedLotIds(snapshot, batch, fieldQuestions)}
+                            edit={fenced ? undefined : edit}
+                            locked={answerDirty || drafts.isDirty('instructions')}
+                            askSharper={askSharper}
+                            askSharperReason={revisionlessReason}
+                            requestStore={sharperRequests}
+                            records={lotRecords.data?.records}
+                            questions={fieldQuestions}
+                            onDirtyChange={drafts.forSource('correction')}
+                          />
+                        )}
+                        {jobCards}
+                      </>
+                    ) : undefined}
+                  </StepPage>
+                )}
                 {sessionJob && client.history && client.chat && (
                   <Dialog
                     placement="side"
+                    notice={refusedInDrawer && refusalAlert}
                     // A drawer restored after a remount had no opener; its session row takes focus back.
                     returnFocus={() =>
                       document.querySelector<HTMLElement>(`[data-session-job="${sessionJob.id}"]`)
@@ -1589,12 +1645,15 @@ export function ProcessingWorkspace({
                         history: client.history,
                         chat: client.chat,
                         failure: client.failure,
+                        rawOutput: client.rawOutput,
+                        rawOutputTurn: client.rawOutputTurn,
                       }}
-                      startFresh={() => restart(sessionJob)}
+                      startFresh={() => restart(sessionJob, { fromDrawer: true })}
                       freshDisabled={runnerDisabled || !client.replaceSession}
                       freshReason={freshUnavailable(sessionJob)}
                       attemptId={drawerAttempt}
                       live={liveSessionJob !== undefined}
+                      sendUnavailable={messageUnavailable}
                     />
                   </Dialog>
                 )}
@@ -1625,6 +1684,20 @@ function clearSessionLink(jobId?: string) {
   if (linked !== null && (jobId === undefined || linked === jobId)) {
     location.replace(hash)
   }
+}
+
+/** Whether the refused command was sent from the drawer showing this session. */
+function refusedFrom(refusal: CommandRefusal | null, jobId: string, attemptId: string | null) {
+  if (!refusal?.drawer || refusal.drawer.jobId !== jobId) {
+    return false
+  }
+  // A lot still waiting for its first session had no attempt to name.
+  return refusal.drawer.attemptId === null || refusal.drawer.attemptId === attemptId
+}
+
+/** What stays said once the drawer leaves a session: all but the refusal that drawer showed. */
+function refusalAfterLeaving(refusal: CommandRefusal | null, jobId: string | null) {
+  return refusal?.drawer && refusal.drawer.jobId === jobId ? null : refusal
 }
 
 const NO_RETIRED_LOTS: ReadonlySet<string> = new Set()
@@ -1661,28 +1734,31 @@ const RECOVERABLE: ReadonlySet<string> = new Set([
 const NO_SESSIONS: SessionListRead = () => Promise.reject(new Error('agent_sessions_unavailable'))
 
 /** A command that wasn't confirmed, or was refused, and whose following read failed too. */
-function unreadAfterFailureMessage(refusedAnswer: boolean, refusedFresh: string | undefined) {
+function unreadAfterFailureMessage(
+  refusedAnswer: ConfirmedAnswerRefusal | null,
+  refusedWhy: string | undefined,
+) {
+  if (refusedAnswer?.kind === 'stale') {
+    // The form holds the send: this answer can't be sent again, even after a refresh.
+    return 'The answer wasn\u2019t accepted, and current status is unavailable. Your answer is kept.'
+  }
+  if (refusedAnswer?.kind === 'retry' && refusedAnswer.beforeLookup) {
+    // Only the form knows whether an earlier send of this answer got no reply.
+    return 'Current status is unavailable. The answer form says what happened to your answer, which is kept.'
+  }
   if (refusedAnswer) {
     // A refusal is confirmed: nothing was saved, and the form already keeps the draft.
     return 'The answer wasn\u2019t accepted, and current status is unavailable. Refresh before sending it again.'
   }
-  if (refusedFresh) {
-    // Also confirmed: no new attempt started, so the reason still holds.
-    return `Start fresh was refused: ${refusedFresh} Current status is unavailable; refresh before trying again.`
+  if (refusedWhy) {
+    // Also confirmed, so the reason still holds.
+    return `${refusedWhy} Current status is unavailable; refresh before trying again.`
   }
   return 'Command not confirmed and current status is unavailable. Your input and original delivery identity are kept.'
 }
 
-/** What a refused or unconfirmed command says: a known refusal its reason, anything else caution. */
-function commandFailureMessage(failure: unknown, refusedFresh: string | undefined) {
-  if (refusedFresh) {
-    return `Start fresh was refused: ${refusedFresh}`
-  }
-  if (failure instanceof IntakeRequestError && failure.code === 'subject_retired') {
-    return 'A selected lot was split or merged. Choose its successor lots instead.'
-  }
-  return 'Command not confirmed. Inspect retained status before deciding whether to submit another command.'
-}
+const NOT_CONFIRMED =
+  'Command not confirmed. Inspect retained status before deciding whether to submit another command.'
 
 const Workspace = styled(PageStack).attrs({ as: 'section' })``
 

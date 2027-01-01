@@ -1,4 +1,4 @@
-// Owns the disposable PostgreSQL the intake PG and process tiers run against
+// Owns the disposable PostgreSQL the intake PG and functional tiers run against
 // (tooling/intake-test-pg/compose.yaml), separate from the shared development server.
 const { spawnSync } = require('node:child_process')
 const { mkdtemp, rm, writeFile } = require('node:fs/promises')

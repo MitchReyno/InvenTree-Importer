@@ -1,9 +1,13 @@
+import '#/time/install.ts'
 import { database } from '#/db/database.ts'
-import { BlobStore } from '#/media/blob-store.ts'
-import { readMediaStoreIdentity } from '#/media/store-identity.ts'
+import { BlobStore } from '#/media/blobs/blob-store.service.ts'
+import { readMediaStoreIdentity } from '#/media/blobs/store-identity.service.ts'
 import { drainMedia } from '#/media/drain.ts'
 import { localSlots } from '#/media/local-launcher.ts'
-import { stopEventLine, stopReport, stopSummary } from '#/media/stop-report.ts'
+import { writeDevelopmentDecoderStop } from '#/media/stop-report.ts'
+import { runEntrypoint } from '#/events/entrypoint.ts'
+import { log } from '#/events/log.ts'
+import { writeMarker } from '#/events/interface-lines.ts'
 import { readDevState } from './state.ts'
 
 async function main() {
@@ -21,7 +25,7 @@ async function main() {
   let stopped: unknown
   try {
     const store = await BlobStore.initialize(state.blobRoot, await readMediaStoreIdentity(db.pool))
-    process.stdout.write('DEV_MEDIA_READY\n')
+    writeMarker('stdout', 'DEV_MEDIA_READY')
     const binding = {
       actorId: state.identity.actor,
       targetId: state.identity.target,
@@ -36,6 +40,8 @@ async function main() {
   } catch (error) {
     if (stopped === undefined) {
       stopped = error
+    } else {
+      log.warn({ event: 'media_database_close_failed', error })
     }
   }
   if (stopped !== undefined) {
@@ -43,9 +49,9 @@ async function main() {
   }
 }
 
-main().catch((error: unknown) => {
-  const report = stopReport(error)
-  process.stderr.write(`${stopEventLine('development_decoder_stopped', report)}\n`)
-  process.stderr.write(`${stopSummary(report)}\n`)
-  process.exitCode = 1
-})
+runEntrypoint(
+  'dev-media',
+  main, // The summary is built from the redacted report, so it is written as it stands.
+  writeDevelopmentDecoderStop,
+  'development_decoder_stopped',
+)

@@ -1,9 +1,10 @@
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import type { CaptureSnapshotDto, PreparationIssuePageDto } from '@invimport/contracts'
 import { useServerScope } from '#/context'
 import { serverQueryKey } from '#/queries/scope'
 import { useFreshRead } from '#/queries/useFreshRead'
-import { Button, Paragraph } from '#/components/ui'
+import { draftIssueLinks, issueText } from '#/changes/catalogue-issues'
+import { Button, Link, Paragraph } from '#/components/ui'
 
 interface Props {
   pageId: string
@@ -59,7 +60,15 @@ export function PreparationIssues({ pageId, batch, read }: Props) {
       ) : (
         <ol>
           {data.issues.map((issue, index) => (
-            <li key={index}>{issue.message}</li>
+            <li key={index}>
+              {issueText(batch, issue)}
+              {draftIssueLinks(batch, issue).map(({ label, href }) => (
+                <Fragment key={label}>
+                  {' '}
+                  <Link href={href}>{label}</Link>
+                </Fragment>
+              ))}
+            </li>
           ))}
         </ol>
       )}

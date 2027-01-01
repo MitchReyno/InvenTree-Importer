@@ -53,7 +53,7 @@ function isSchemaObject(value: unknown): value is SchemaNode {
 }
 
 /** A copy of `schema` with `change` applied to each direct sub-schema, told its keyword and parent. */
-function mapSubschemas(
+export function mapSubschemas(
   schema: SchemaNode,
   change: (child: unknown, keyword: string, parent: SchemaNode) => unknown,
 ): SchemaNode {

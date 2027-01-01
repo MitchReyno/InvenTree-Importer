@@ -1,0 +1,209 @@
+[
+  {
+    "file": "tests/agents/image-tools.dispatcher.functional.test.ts",
+    "reason": "cross-area",
+    "areas": ["agents", "media"],
+    "why": "the one case runs the image tools and an Images session through a real createDecoderDispatcher, asserts the dispatcher launch count, then renderFigureStep and sweepFigureRenders keeping the crop"
+  },
+  {
+    "file": "tests/execution/designation.functional.test.ts",
+    "reason": "cross-area",
+    "areas": ["operations", "execution", "review"],
+    "why": "most cases call designate() and assert the deployment, gate and refusals, and one runs the designation command; others call bindDesignatedProfile/requireDesignatedWriter, publishExclusive and reserveApprovedStock (execution), applyTarget (operations) and executeManualDispatch (review) and assert their own results. Pinned, so not split"
+  },
+  {
+    "file": "tests/media/host-decoder-launcher.functional.test.ts",
+    "reason": "outside-src",
+    "subject": "intake-server/tests/support/host-decoder.ts",
+    "why": "cases exercise the test-only host decoder: its launcher, bootstrap, supervisor and install/restore from tests/support/host-decoder.ts; the src media modules only carry decodes through it"
+  },
+  {
+    "file": "tests/processing/lot-groups-more.functional.test.ts",
+    "reason": "cross-area",
+    "areas": ["processing", "agents"],
+    "why": "cases assert claimLotGroups, finishLotWork, cancelProcessing, startFreshEligibility and lotGroupOf (processing), and claimGroupLots, read_inbox and runSessionTurn (agents)"
+  },
+  {
+    "file": "tests/processing/lot-groups.functional.test.ts",
+    "reason": "cross-area",
+    "areas": ["processing", "agents"],
+    "why": "cases assert claimLotGroups, queueLotWork, cancelProcessing, startFreshEligibility and headerWork (processing), and group session turns, session tools, read_inbox and deliverInstructions (agents)"
+  },
+  {
+    "file": "tests/processing/stage-briefs.functional.test.ts",
+    "reason": "cross-area",
+    "areas": ["agents", "processing"],
+    "why": "one case runs the lead and a lot's Research in a session worker process (agents) and asserts the brief Research reads and the Match question its amendment raises (processing); the other asserts a VM pairing refuses scripted agents"
+  },
+  {
+    "file": "tests/agents/agent-effort.functional.test.ts",
+    "reason": "cross-area",
+    "areas": ["agents", "processing"],
+    "why": "cases run native CLI turns through runSessionTurn and assert the effort passed to the provider and recorded on the session (agents) and read back from the Processing history route (processing)"
+  },
+  {
+    "file": "tests/agents/build-guest.functional.test.ts",
+    "reason": "outside-src",
+    "subject": "intake-server/scripts/build-guest.cjs",
+    "why": "every case runs scripts/build-guest.cjs and asserts the bundle or the build failure"
+  },
+  {
+    "file": "tests/agents/fake-codex-account.functional.test.ts",
+    "reason": "outside-src",
+    "subject": "intake-server/tests/fixtures/session-agent.cjs",
+    "why": "the case runs the fake Codex app-server fixture and asserts the account it reports for each auth file"
+  },
+  {
+    "file": "tests/agents/guest-bundle-imports.functional.test.ts",
+    "reason": "outside-src",
+    "subject": "intake-server/scripts/build-guest.cjs",
+    "why": "cases build the guest bundles with scripts/build-guest.cjs and assert from the metafile that no bundle loads database code"
+  },
+  {
+    "file": "tests/agents/shared-vm-admission.functional.test.ts",
+    "reason": "vm-mounted",
+    "why": "real-VM smoke cases for admission retries and the startup gate, run by the deployment smoke script"
+  },
+  {
+    "file": "tests/agents/shared-vm-ask-resume.functional.test.ts",
+    "reason": "vm-mounted",
+    "why": "real-VM smoke cases for a question asked in one turn and answered before the next, run by the deployment smoke script"
+  },
+  {
+    "file": "tests/agents/shared-vm-cancellation.functional.test.ts",
+    "reason": "vm-mounted",
+    "why": "runs a turn through startSessionBridge on the VM and asserts a cancelled worker is removed while its sibling stays"
+  },
+  {
+    "file": "tests/agents/shared-vm-capacity.functional.test.ts",
+    "reason": "vm-mounted",
+    "why": "real-VM smoke cases for VM capacity and relay-lane binding, run by the deployment smoke script"
+  },
+  {
+    "file": "tests/agents/shared-vm-codex-threads.functional.test.ts",
+    "reason": "outside-src",
+    "subject": "intake-server/tests/fixtures/session-agent.cjs",
+    "why": "both cases spawn the fake Codex app-server fixture with a mounted CODEX_HOME and assert a thread resumes, or is lost, after the sign-in version is replaced; no src module is called"
+  },
+  {
+    "file": "tests/agents/shared-vm-gate-cancel.functional.test.ts",
+    "reason": "vm-mounted",
+    "why": "real-VM smoke case cancelling a turn at the startup gate, run by the deployment smoke script"
+  },
+  {
+    "file": "tests/agents/shared-vm-greeting-cancel.functional.test.ts",
+    "reason": "vm-mounted",
+    "why": "real-VM smoke case cancelling a turn held before greeting, run by the deployment smoke script"
+  },
+  {
+    "file": "tests/agents/shared-vm-raw-output-vm.functional.test.ts",
+    "reason": "vm-mounted",
+    "why": "real-VM smoke cases storing a tool turn's raw output record, run by the deployment smoke script"
+  },
+  {
+    "file": "tests/agents/shared-vm-tools.functional.test.ts",
+    "reason": "vm-mounted",
+    "why": "runs real provider tool turns on the paired VM through startSessionBridge and the tool server"
+  },
+  {
+    "file": "tests/agents/shared-vm.functional.test.ts",
+    "reason": "vm-mounted",
+    "why": "runs a sealed session on the paired guest through Processing; named by the VM smoke scripts"
+  },
+  {
+    "file": "tests/api/web-process-logging.functional.test.ts",
+    "reason": "cross-area",
+    "areas": [".", "events", "redaction"],
+    "why": "three cases spawn the web process and assert its startup and shutdown log records and exit code; the last writes an error through the logger under a capture with a LogRedactor and asserts the password is redacted"
+  },
+  {
+    "file": "tests/app/startup.functional.test.ts",
+    "reason": "cross-area",
+    "areas": [".", "api"],
+    "why": "the one case starts the web entry point twice and asserts the bootstrap attribution stays and the CSRF token rotates: startup itself"
+  },
+  {
+    "file": "tests/capture/capture-process.functional.test.ts",
+    "reason": "cross-area",
+    "areas": [".", "capture"],
+    "why": "asserts Capture batches and the rotated command token across a restart of the real web process"
+  },
+  {
+    "file": "tests/dev/dev-environment.functional.serial.test.ts",
+    "reason": "outside-src",
+    "subject": "tooling/dev.cjs",
+    "why": "two cases spawn tooling/dev.cjs and one tooling/dev/api.cjs, and assert the processes started, the state files and the HTTP replies; database() only opens a connection to check rows"
+  },
+  {
+    "file": "tests/dev/dev-pause.functional.serial.test.ts",
+    "reason": "outside-src",
+    "subject": "tooling/dev/pause.cjs",
+    "why": "the case spawns tooling/dev.cjs and tooling/dev/wipe-batches.cjs, and asserts that the app stops, starts again and answers over HTTP without the wiped batch"
+  },
+  {
+    "file": "tests/dev/dev-stack.functional.serial.test.ts",
+    "reason": "outside-src",
+    "subject": "tooling/dev.cjs",
+    "why": "the one case spawns tooling/dev.cjs and asserts the whole dev app: retained data, proxied HTTP and WebSocket, media processing and reloads"
+  },
+  {
+    "file": "tests/dev/live-app.functional.serial.test.ts",
+    "reason": "outside-src",
+    "subject": "tooling/dev.cjs",
+    "why": "the one case spawns tooling/dev.cjs from a repository of its own and asserts a live app's refusals, start, stop on a source change and private files"
+  },
+  {
+    "file": "tests/dev/tooling.functional.test.ts",
+    "reason": "outside-src",
+    "subject": "intake-server/scripts/dev-services.cjs",
+    "why": "every case spawns scripts/dev-services.cjs with a stub Docker and asserts its exit status, Docker calls and state files; DOCKER_NOT_RUNNING_STATUS is only a constant it compares with"
+  },
+  {
+    "file": "tests/media/batch-settings-journey.functional.test.ts",
+    "reason": "cross-area",
+    "areas": ["capture", "media", "review"],
+    "why": "one journey: autosave conflict on capture edits, a decoded label photo, a counted lot, review, preparation, approval and a supervised run, asserting each step and the records created"
+  },
+  {
+    "file": "tests/media/host-decoder-supervisor.functional.serial.test.ts",
+    "reason": "outside-src",
+    "subject": "intake-server/tests/support/decoder-child.ts",
+    "why": "spawns fixtures/host-decoder-parent.ts, kills it and asserts the test decoder child and its supervisor from support/decoder-child.ts end; no src module is exercised"
+  },
+  {
+    "file": "tests/media/host-decoder.functional.test.ts",
+    "reason": "outside-src",
+    "subject": "intake-server/tests/support/host-decoder.ts",
+    "why": "both cases install the test host decoder (installHostDecoder, hostLauncher) and assert a decode through it is stored ready under HOST_TEST_DECODER_IMAGE, or interrupted when its program fails; mediaService only uploads and reads back"
+  },
+  {
+    "file": "tests/media/media-startup-authority.functional.test.ts",
+    "reason": "cross-area",
+    "areas": [".", "media"],
+    "why": "spawns src/main.ts three times and asserts it reopens its bound store and exits with media_store_identity_mismatch before listening when the database differs"
+  },
+  {
+    "file": "tests/operations/operations-recovery.functional.test.ts",
+    "reason": "cross-area",
+    "areas": ["operations", "execution", "."],
+    "why": "cases run a real DBOS run to completion, back up and restore, and assert startApply cannot repeat the remote create; then assert the web process drains, quarantines incompatible migrations and logs without secrets"
+  },
+  {
+    "file": "tests/processing/stage-preparation.functional.test.ts",
+    "reason": "cross-area",
+    "areas": ["review", "execution"],
+    "why": "the case prepares and approves a /3 add-stock run over the review routes (review), runs executeManualDispatch through the real apply child and asserts the Part image and stock photo uploads the fake inventory received (execution)"
+  },
+  {
+    "file": "tests/records/record-effects.functional.test.ts",
+    "reason": "cross-area",
+    "areas": ["review", "execution"],
+    "why": "cases review, prepare and approve over the review routes and run executeManualDispatch through the real apply child and host decoder, asserting supplier logo and stock attachment effects sent to and confirmed from the fake inventory (execution)"
+  },
+  {
+    "file": "tests/resources/owned-resources.functional.test.ts",
+    "reason": "outside-src",
+    "subject": "test-kit/src/owned.ts",
+    "why": "every case calls ownedResources or stoppable from @invimport/test-kit/owned and asserts release order and child stopping"
+  }
+]

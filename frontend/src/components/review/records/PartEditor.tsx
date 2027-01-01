@@ -1,9 +1,19 @@
-import type { BatchRecordDto, CaptureSnapshotDto, InventoryPartSpecDto } from '@invimport/contracts'
+import { useState } from 'react'
+import {
+  referenceKey,
+  specReferenceLabel,
+  type BatchRecordDto,
+  type CaptureSnapshotDto,
+  type CapturePartSpecDto,
+} from '@invimport/contracts'
 import { Banner, Button, Link, Small } from '#/components/ui'
+import { CategoryPicker } from '#/components/capture/CategoryPicker'
 import { CheckboxLabel, ChoicePicker, Fieldset, Input, Label } from '#/forms'
 import { batchHref } from '#/navigation/batch-route'
-import { mappingsFor, observed, referenceTo } from '#/records/model'
-import { SaveRow, useDraft, useRecordSave, type Save } from './draft'
+import { savedUnseen, settleDraft } from '#/records/field-draft'
+import { categoryChoices, linkChoices } from '#/records/catalogue-drafts'
+import { FieldChanged } from '#/components/capture/FieldChanged'
+import { SaveRow, useDraft, useFieldDraft, useRecordSave, type Save } from './draft'
 import { ParameterEditor, NewParameter } from './ParameterEditor'
 import { PartDescriptionField } from './PartDescriptionField'
 import { SourcingEditor } from './SourcingEditor'
@@ -11,7 +21,7 @@ import { SourcingEditor } from './SourcingEditor'
 type Props = {
   batch: CaptureSnapshotDto
   partId: string
-  spec: InventoryPartSpecDto
+  spec: CapturePartSpecDto
   save: Save
   disabled: boolean
   reportFor: (source: string) => (dirty: boolean) => void
@@ -77,8 +87,8 @@ export function PartEditor({
         disabled={disabled}
         report={reportFor('name')}
         normalize={(value) => value.trim()}
-        onSave={(value, send) =>
-          send({ kind: 'record', target, operation: { op: 'set_name', value } })
+        onSave={(value, base, send) =>
+          send({ kind: 'record', target, operation: { op: 'set_name', value, base } })
         }
         save={save}
         required
@@ -101,8 +111,12 @@ export function PartEditor({
         disabled={disabled}
         report={reportFor('tags')}
         normalize={(value) => tagList(value).join(', ')}
-        onSave={(value, send) =>
-          send({ kind: 'record', target, operation: { op: 'set_tags', tags: tagList(value) } })
+        onSave={(value, _base, send) =>
+          send({
+            kind: 'record',
+            target,
+            operation: { op: 'set_tags', tags: tagList(value), base: spec.tags },
+          })
         }
         save={save}
       />
@@ -130,13 +144,13 @@ export function PartEditor({
         {spec.parameters.length === 0 && <Small>No parameters.</Small>}
         {spec.parameters.map((parameter) => (
           <ParameterEditor
-            key={parameter.template.pk}
+            key={referenceKey(parameter.template)}
             batch={batch}
             partId={partId}
             parameter={parameter}
             save={save}
             disabled={disabled}
-            report={reportFor(`parameter:${parameter.template.pk}`)}
+            report={reportFor(`parameter:${referenceKey(parameter.template)}`)}
           />
         ))}
         <NewParameter
@@ -172,14 +186,17 @@ export function PartEditor({
         />
       </Fieldset>
       <Small>
-        Part images come from evidence chosen in{' '}
-        <Link href={batchHref(batch.id, { tab: 'capture' })}>Capture</Link>. Changing an existing
-        InvenTree Part is not supported yet.
+        The Part’s image is confirmed in{' '}
+        <Link href={batchHref(batch.id, { tab: 'processing', step: 'images' })}>
+          Processing › Images
+        </Link>
+        .
       </Small>
     </>
   )
 }
 
+// TODO(#1421): a saved tag that contains a comma is split in two.
 const tagList = (value: string) => [
   ...new Set(
     value
@@ -210,12 +227,18 @@ function TextField({
   required?: boolean
   disabled: boolean
   report: (dirty: boolean) => void
-  /** The form the server stores; it is sent, and kept as the draft once accepted. */
+  /** The form the server stores, which is sent. */
   normalize?: (value: string) => string
-  onSave: (value: string, send: ReturnType<typeof useRecordSave>['send']) => Promise<boolean>
+  /** Sends the value over `base`, the saved one it replaces. */
+  onSave: (
+    value: string,
+    base: string,
+    send: ReturnType<typeof useRecordSave>['send'],
+  ) => ReturnType<Save>
   save: Save
 }) {
-  const [value, setValue, dirty] = useDraft(saved, report)
+  const draft = useFieldDraft(saved, report, { normalize })
+  const { value, changed } = draft
   const { send, problem, busy, retry } = useRecordSave(batch, save)
   return (
     <>
@@ -225,28 +248,59 @@ function TextField({
           value={value}
           maxLength={maxLength}
           disabled={disabled || busy}
-          onChange={(event) => setValue(event.target.value)}
+          onChange={(event) => draft.setValue(event.target.value)}
         />
       </Label>
       {hint && <Small>{hint}</Small>}
+      {changed && (
+        <FieldChanged
+          label={label}
+          now={saved || 'empty'}
+          disabled={disabled || busy}
+          onKeep={draft.keep}
+          onTake={draft.reset}
+        />
+      )}
       <SaveRow
         label={`Save ${label.toLowerCase()}`}
-        disabled={disabled || !dirty || (required && !value.trim())}
+        disabled={disabled || !draft.dirty || changed || (required && !value.trim())}
         busy={busy}
         problem={problem}
         retry={retry}
-        onSave={async () => {
-          const normalized = normalize(value)
-          if (await onSave(normalized, send)) {
-            setValue(normalized)
-          }
-        }}
+        onSave={() => void draft.save((next, base) => onSave(next, base, send))}
       />
     </>
   )
 }
 
-type CategoryDraft = { category: string; mappings: Record<string, string>; drop: string[] }
+/** Parameters by `referenceKey` of their template: `pk:<pk>` or `draft:<id>`. */
+type Template = CapturePartSpecDto['parameters'][number]['template']
+
+/** The PKs or draft IDs among dropped parameter keys (`pk:<pk>` or `draft:<id>`). */
+function droppedKeys(drop: readonly string[], prefix: 'pk:' | 'draft:') {
+  return drop.flatMap((key) => (key.startsWith(prefix) ? [key.slice(prefix.length)] : []))
+}
+
+type Parameter = CapturePartSpecDto['parameters'][number]
+
+type CategoryDraft = {
+  category: string
+  mappings: Record<string, string>
+  /** Each dropped parameter as the operator saw it, so a value saved since is not dropped unseen. */
+  drop: Record<string, Parameter>
+  /** The category the move was started from, sent so a move saved meanwhile is not undone. */
+  from?: CapturePartSpecDto['category']
+  /** The category this form last sent, whose answer may have been lost. */
+  sent?: CapturePartSpecDto['category']
+}
+
+const NO_MOVE: CategoryDraft = { category: '', mappings: {}, drop: {} }
+
+/** A copy of `record` without `key`. */
+function without<T>(record: Record<string, T>, key: string) {
+  const { [key]: _removed, ...rest } = record
+  return rest
+}
 
 /** A category change maps or drops each parameter in the new category; nothing is guessed. */
 function CategoryField({
@@ -259,41 +313,83 @@ function CategoryField({
 }: {
   batch: CaptureSnapshotDto
   partId: string
-  spec: InventoryPartSpecDto
+  spec: CapturePartSpecDto
   save: Save
   disabled: boolean
   report: (dirty: boolean) => void
 }) {
-  const [draft, setDraft, , reset] = useDraft<CategoryDraft>(
-    { category: '', mappings: {}, drop: [] },
-    report,
+  const current = referenceKey(spec.category)
+
+  const isCurrent = (choice: string) =>
+    categoryChoices(batch).some(
+      (item) => item.value === choice && referenceKey(item.reference) === current,
+    )
+
+  const [draft, setDraft, , reset] = useDraft<CategoryDraft>(NO_MOVE, report, (value) =>
+    isCurrent(value.category),
   )
   const { send, problem, busy, retry } = useRecordSave(batch, save, reset)
-  const categories = observed(batch, 'category').filter((item) => item.pk !== spec.category.pk)
-  const category = categories.find((item) => item.id === draft.category)
+  const [reading, setReading] = useState(false)
+  // Observed categories and the batch's category drafts, so a Part can move into a draft.
+  const categories = categoryChoices(batch).filter(
+    (item) => referenceKey(item.reference) !== current,
+  )
+  const category = categories.find((item) => item.value === draft.category)
+  const from = draft.from ?? spec.category
+  const moved =
+    !busy &&
+    category !== undefined &&
+    savedUnseen(
+      settleDraft({ value: category.reference, base: from, sent: draft.sent }, spec.category),
+      spec.category,
+    )
+  const droppedChanged = busy
+    ? []
+    : spec.parameters.filter((parameter) => {
+        const read = draft.drop[referenceKey(parameter.template)] as Parameter | undefined
+        return read !== undefined && read.value !== parameter.value
+      })
 
-  const templateLabel = (observationId: string, pk: string) =>
-    batch.observations.find((item) => item.id === observationId)?.label ?? pk
+  const templateLabel = (template: Template) =>
+    specReferenceLabel(batch, template) ?? 'A template no longer in this batch'
 
-  const mappingObservations = observed(batch, 'category_parameter')
+  const linksFor = (template: Template) =>
+    category ? linkChoices(batch, category.reference, template) : []
 
   function submit() {
     if (!category) {
       return
     }
+    const mappings = spec.parameters.flatMap((parameter) => {
+      const key = referenceKey(parameter.template)
+      const link = linksFor(parameter.template).find((item) => item.value === draft.mappings[key])
+      if (!link || key in draft.drop) {
+        return []
+      }
+      const template = parameter.template
+      return [
+        'pk' in template
+          ? { template_pk: template.pk, category_mapping: link.reference }
+          : { template_draft_id: template.draft_id, category_mapping: link.reference },
+      ]
+    })
+    const drops = spec.parameters.filter(
+      (parameter) => referenceKey(parameter.template) in draft.drop,
+    )
+    const dropped = drops.map((parameter) => referenceKey(parameter.template))
+    const droppedDrafts = droppedKeys(dropped, 'draft:')
+    setDraft({ ...draft, sent: category.reference })
     void send({
       kind: 'record',
       target: { kind: 'part', part_subject_id: partId },
       operation: {
         op: 'set_category',
-        reference: referenceTo(category),
-        parameter_mappings: Object.entries(draft.mappings).flatMap(([templatePk, mappingId]) => {
-          const mapping = mappingObservations.find((item) => item.id === mappingId)
-          return mapping && !draft.drop.includes(templatePk)
-            ? [{ template_pk: templatePk, category_mapping: referenceTo(mapping) }]
-            : []
-        }),
-        drop_parameters: draft.drop,
+        reference: category.reference,
+        parameter_mappings: mappings,
+        drop_parameters: droppedKeys(dropped, 'pk:'),
+        ...(droppedDrafts.length ? { drop_draft_parameters: droppedDrafts } : {}),
+        base: spec.category,
+        base_dropped: drops,
       },
     })
   }
@@ -301,42 +397,55 @@ function CategoryField({
   return (
     <Fieldset>
       <legend>Category</legend>
-      <ChoicePicker
+      <CategoryPicker
+        batch={batch}
         label="Move to category"
-        noun="categories"
+        use="part"
         placeholder="Choose a category…"
-        choices={[
+        fixed={[
           {
             value: '',
-            label: `Keep ${templateLabel(spec.category.observation_id, spec.category.pk)}`,
+            label: `Keep ${specReferenceLabel(batch, spec.category) ?? 'the current category'}`,
           },
-          ...categories.map((item) => ({ value: item.id, label: item.label })),
         ]}
+        exclude={spec.category}
         value={draft.category}
         disabled={disabled || busy}
-        onChange={(value) => setDraft({ category: value, mappings: {}, drop: [] })}
+        onReading={setReading}
+        onChange={(value) =>
+          setDraft(
+            value ? { category: value, mappings: {}, drop: {}, from, sent: draft.sent } : NO_MOVE,
+          )
+        }
       />
+      {moved && (
+        <FieldChanged
+          label="Category"
+          now={specReferenceLabel(batch, spec.category) ?? 'a category no longer in this batch'}
+          disabled={disabled || busy}
+          onKeep={() => setDraft({ ...draft, from: spec.category, sent: undefined })}
+          onTake={reset}
+        />
+      )}
       {category &&
         spec.parameters.map((parameter) => {
-          const name = templateLabel(parameter.template.observation_id, parameter.template.pk)
-          const dropped = draft.drop.includes(parameter.template.pk)
+          const name = templateLabel(parameter.template)
+          const key = referenceKey(parameter.template)
+          const dropped = key in draft.drop
           return (
-            <div key={parameter.template.pk}>
+            <div key={key}>
               <ChoicePicker
                 label={`${name} in ${category.label}`}
                 clearable
                 noun="mappings"
                 placeholder="Choose a mapping…"
-                choices={mappingsFor(batch, category.pk, parameter.template.pk).map((item) => ({
-                  value: item.id,
-                  label: item.label,
-                }))}
-                value={draft.mappings[parameter.template.pk] ?? ''}
+                choices={linksFor(parameter.template).map(({ value, label }) => ({ value, label }))}
+                value={draft.mappings[key] ?? ''}
                 disabled={disabled || busy || dropped}
                 onChange={(value) =>
                   setDraft({
                     ...draft,
-                    mappings: { ...draft.mappings, [parameter.template.pk]: value },
+                    mappings: { ...draft.mappings, [key]: value },
                   })
                 }
               />
@@ -349,25 +458,34 @@ function CategoryField({
                     setDraft({
                       ...draft,
                       drop: event.target.checked
-                        ? [...draft.drop, parameter.template.pk]
-                        : draft.drop.filter((item) => item !== parameter.template.pk),
+                        ? { ...draft.drop, [key]: parameter }
+                        : without(draft.drop, key),
                     })
                   }
                 />
                 Drop {name}
               </CheckboxLabel>
+              {droppedChanged.includes(parameter) && (
+                <FieldChanged
+                  label={name}
+                  now={parameter.value}
+                  disabled={disabled || busy}
+                  onKeep={() => setDraft({ ...draft, drop: { ...draft.drop, [key]: parameter } })}
+                  onTake={() => setDraft({ ...draft, drop: without(draft.drop, key) })}
+                />
+              )}
             </div>
           )
         })}
       <SaveRow
         label="Save category"
-        disabled={disabled || !category}
+        disabled={disabled || reading || !category || moved || droppedChanged.length > 0}
         busy={busy}
         problem={problem}
         retry={retry}
         onSave={submit}
       />
-      <Small>Creating a category is not supported yet.</Small>
+      <Small>A category drafted in this batch is listed with “(new)”.</Small>
     </Fieldset>
   )
 }

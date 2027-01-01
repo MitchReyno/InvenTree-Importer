@@ -1,6 +1,6 @@
 import { act, renderHook } from '@testing-library/react'
 import { expect, test, vi } from 'vitest'
-import { useDraft } from './draft'
+import { useDraft, useFieldDraft } from './draft'
 
 function renderDraft(saved: string) {
   const report = vi.fn()
@@ -56,4 +56,71 @@ test('closing the editor with a draft releases the guard', () => {
   act(() => result.current[1]('Metal film'))
   unmount()
   expect(report).toHaveBeenLastCalledWith(false)
+})
+
+function renderField(saved: string) {
+  const report = vi.fn()
+  const view = renderHook(
+    ({ value }) => useFieldDraft(value, report, { normalize: (text) => text.trim() }),
+    { initialProps: { value: saved } },
+  )
+  return { ...view, report }
+}
+
+test('a value saved over the one a draft was made from waits for Keep mine or the new value', () => {
+  const { result, rerender } = renderField('Resistor')
+  act(() => result.current.setValue('Metal film'))
+  expect(result.current.changed).toBe(false)
+  rerender({ value: 'Carbon resistor' })
+  expect(result.current.changed).toBe(true)
+  expect(result.current.value).toBe('Metal film')
+
+  act(() => result.current.keep())
+  expect(result.current.changed).toBe(false)
+  expect(result.current.value).toBe('Metal film')
+
+  rerender({ value: 'Thin film' })
+  expect(result.current.changed).toBe(true)
+  act(() => result.current.reset())
+  expect(result.current.value).toBe('Thin film')
+  expect(result.current.dirty).toBe(false)
+})
+
+test('a save sends the normalised draft over the saved value it replaces, then reads as saved', async () => {
+  const { result, rerender, report } = renderField('Resistor')
+  const send = vi.fn(async () => true)
+  act(() => result.current.setValue(' Metal film '))
+  await act(() => result.current.save(send))
+  expect(send).toHaveBeenCalledExactlyOnceWith('Metal film', 'Resistor')
+  expect(result.current.value).toBe('Metal film')
+  expect(result.current.dirty).toBe(false)
+  expect(report).toHaveBeenLastCalledWith(false)
+
+  // Whatever is read back next is followed, though someone has saved over it already.
+  rerender({ value: 'Thin film' })
+  expect(result.current.value).toBe('Thin film')
+  expect(result.current.changed).toBe(false)
+})
+
+test('the operator’s own save whose answer was lost is not someone else’s change', async () => {
+  const { result, rerender } = renderField('Resistor')
+  act(() => result.current.setValue('Metal film'))
+  await act(() => result.current.save(async () => false))
+  act(() => result.current.setValue('Metal film 1%'))
+  rerender({ value: 'Metal film' })
+  expect(result.current.changed).toBe(false)
+  expect(result.current.dirty).toBe(true)
+
+  const send = vi.fn(async () => true)
+  await act(() => result.current.save(send))
+  expect(send).toHaveBeenCalledExactlyOnceWith('Metal film 1%', 'Metal film')
+})
+
+test('an editor that has closed no longer reports, since its source may be another’s', () => {
+  const report = vi.fn()
+  const { result, unmount } = renderHook(() => useFieldDraft('A', report))
+  unmount()
+  report.mockClear()
+  act(() => result.current.reset())
+  expect(report).not.toHaveBeenCalled()
 })

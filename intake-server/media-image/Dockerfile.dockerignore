@@ -1,0 +1,3 @@
+# The decoder runs from source, so the tests beside that source stay out of the image.
+contracts/src/**/*.test.ts
+media-decoder/src/**/*.test.ts

@@ -1,0 +1,39 @@
+{
+  "source": "Recorded from a disposable InvenTree 1.5.0 (API 530, tooling/inventree-dev's image and bootstrap accounts, its own database) on 2026-12-23 UTC for #1140 and #1141. The origin is replaced by http://inventree.test; no tokens appear. The server holds three companies: a supplier, a manufacturer and one that is both. The reply is whole. The manufacturer matches the text too, and is left out.",
+  "name": "supplier_list_search",
+  "request": {
+    "method": "GET",
+    "path": "/api/company/?is_supplier=true&limit=50&offset=0&ordering=name&search=supply",
+    "token": "reader"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "count": 1,
+      "next": null,
+      "previous": null,
+      "results": [
+        {
+          "pk": 1,
+          "name": "Example Supply",
+          "description": "Seeded, parts supplier",
+          "website": "",
+          "phone": "",
+          "email": "",
+          "currency": "USD",
+          "contact": "",
+          "link": "",
+          "image": null,
+          "active": true,
+          "is_customer": false,
+          "is_manufacturer": false,
+          "is_supplier": true,
+          "notes": null,
+          "parts_supplied": 0,
+          "parts_manufactured": 0,
+          "tax_id": ""
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,42 @@
+schema: bench-intake
+created: 2026-12-11
+x-planning:
+  # planning.json estimate: XL — stock details and catalogue drafts through Capture, Review, preparation and the executor, a fake for the new endpoints, a PDF page extract in the media decoder, an operator-triggered datasheet fetch, a provenance builder, provisioning `/5` and a local qualification, in eight PRs after the plan.
+  type: Feature
+  priority: Unassessed
+  size: XL
+  decision: Done
+  delivery:
+    mergedImplementation: "#1524"
+    acceptance: The app writes every kind this change adds through `/5`. All 109
+      checks of the local qualification on InvenTree 1.7.8 passed on 2026-12-29.
+      The execution guide lists the kinds it doesn't cover, such as a template
+      or a stock item's condition.
+  conditions: "BI-042 (`write-to-real-inventree`) PR-D (`/4` and manifest gating)
+    before this change's PR-E. BI-042 (`write-to-real-inventree`) PR-E
+    (mock on `/4`, no cutover), PR-F (local media proxy) and PR-G (local qualification) before
+    this change's PR-H; BI-042 PR-C adds the local media proxy to BI-042's plan.
+    This change's Capture and Review PRs (PR-B, PR-C) can start now. BI-022's
+    and BI-042's archives before this change syncs. Related: BI-005, BI-015."
+  evidence: "The plan merged in #587. Recordings merged in #611, stock details in
+    #624, catalogue drafts in #667, the fake in #1286, `/5` with stock details in
+    #1360, catalogue creates in #1379 and #1384, changes to existing Parts in
+    #1416 and #1425, refused and lost writes in #1434, datasheets in #1462,
+    preparing again in #1485 and #1500, provenance files in #1496 and #1515, and
+    the switch to `/5` in #1524. Its local qualification passed 109 of 109 checks
+    on InvenTree 1.7.8 on 2026-12-29."
+  prerequisites:
+    - bi-042-write-to-real-inventree
+    - bi-022-agent-stage-inputs-outputs
+  intent: "The app's apply writes much less than `invimport import-stock`: a stock
+    item gets only its Part, quantity, location and barcode, and a new Part only
+    its name, category and tags. Bring over what the CLI records, each value
+    confirmed in Review first: stock batch, tags, packaging, condition, notes
+    and price; category, parameter template and manufacturer creation (in
+    InvenTree only); datasheets on the Part and ManufacturerPart, with page
+    extracts and fetched copies; provenance attachments; and
+    parameter changes on existing Parts, under a new `bench-effects-plan/5`.
+    Purchase orders and the import archive stay with BI-005, descriptions with BI-015, and automatic
+    IPN numbering is deferred."
+  id: BI-043
+  previousName: import-parity-with-cli

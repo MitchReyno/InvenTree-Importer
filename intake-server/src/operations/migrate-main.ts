@@ -1,13 +1,20 @@
+import '#/time/install.ts'
 import { database } from '#/db/database.ts'
-import { migrate } from './migrate.ts'
+import { migrate } from './migrate.service.ts'
+import { writeMarker } from '#/events/interface-lines.ts'
+import { runEntrypoint } from '#/events/entrypoint.ts'
 
-if (!process.env.INTAKE_DATABASE_URL) {
-  throw new Error('explicit_database_url_required')
+async function main() {
+  if (!process.env.INTAKE_DATABASE_URL) {
+    throw new Error('explicit_database_url_required')
+  }
+  const db = database(process.env.INTAKE_DATABASE_URL)
+  try {
+    await migrate(db.pool)
+    writeMarker('stdout', 'Intake migrations verified.')
+  } finally {
+    await db.close()
+  }
 }
-const db = database(process.env.INTAKE_DATABASE_URL)
-try {
-  await migrate(db.pool)
-  process.stdout.write('Intake migrations verified.\n')
-} finally {
-  await db.close()
-}
+
+runEntrypoint('migrate', main)

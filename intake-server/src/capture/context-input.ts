@@ -2,12 +2,12 @@ import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { createHash } from 'node:crypto'
 import { canonical } from '@invimport/contracts/json'
 
-/** Marks the one requested-automation note; acceptance checks it before admitting tag suggestions. */
+/** Marks the one requested-automation note, which lets a Research session suggest tags. */
 export const AUTO_TAGS_REQUESTED = 'Shared part tags: Auto requested'
 
 /** Human field selections remain context, never approved inventory effects. */
 export function captureContextRecords(snapshot: CaptureSnapshotDto, subjectId: string | null) {
-  return (snapshot.context ?? []).filter(
+  return snapshot.context.filter(
     (record) => record.subject_id === null || record.subject_id === subjectId,
   )
 }
@@ -56,6 +56,12 @@ export const AUTOMATION_NOTE_TEXT = [
 export function isAutomationIntentNote(note: { id: string; text: string }, batchId: string) {
   return note.id === automationNoteId(batchId) && note.text === AUTOMATION_NOTE_TEXT
 }
+
+/** Whether Auto tags was on when an input was sealed. */
+export const automationRequested = (input: {
+  batch_id: string
+  notes: readonly { id: string; text: string }[]
+}) => input.notes.some((note) => isAutomationIntentNote(note, input.batch_id))
 
 /** Notes a proposal may cite: everything except the requested-automation note. */
 export function evidenceNotes<T extends { id: string; text: string }>(notes: T[], batchId: string) {

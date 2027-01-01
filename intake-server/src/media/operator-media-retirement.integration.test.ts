@@ -1,0 +1,156 @@
+import { useSystemClock } from '#test/support/clocks.ts'
+import { assert, expect, test, describe } from 'vitest'
+import { randomUUID } from 'node:crypto'
+import sharp from 'sharp'
+import { validate, type MediaReceiptDto } from '@invimport/contracts'
+import { editMedia } from '#/media/edit.service.ts'
+import { CaptureError } from '#/capture/model.ts'
+import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
+import { createServer } from '#/api/server.ts'
+import { registerMediaRoutes } from '#/media/routes.ts'
+import { mediaWorld } from '#test/support/media-world.ts'
+import { clientLevel } from '#test/support/client-level.ts'
+import { captureValue } from '#test/support/batch-routes.ts'
+
+useSystemClock()
+
+describe('operator-media-retirement', () => {
+  function receiptValue(value: unknown): MediaReceiptDto {
+    validate('MediaReceipt', value)
+    return value as MediaReceiptDto
+  }
+
+  test('retired lots refuse new media links and attachment selections', async () => {
+    const world = await mediaWorld({ directoryPrefix: 'intake-retired-media-' })
+    const { db, store, binding } = world
+    const capture = world.capture
+    let app: ReturnType<typeof createServer> | undefined
+    try {
+      let batch = captureValue(await capture.create(randomUUID(), { title: 'Split bag', note: '' }))
+      batch = captureValue(
+        await capture.edit(batch.id, randomUUID(), {
+          expected_revision: batch.revision,
+          change: {
+            kind: 'add_lot',
+            label: 'Whole bag',
+            note: 'Counted 20',
+            part_subject_id: null,
+          },
+        }),
+      )
+      const lotId = batch.lots[0].id
+      const media = world.media
+      const png = await sharp(Buffer.from([12, 34, 56]), {
+        raw: { width: 1, height: 1, channels: 3 },
+      })
+        .png()
+        .toBuffer()
+      const receipt = receiptValue(
+        await media.upload(batch.id, randomUUID(), '1', 'Bag photo', png),
+      )
+
+      const operatorConfig = {
+        ...binding,
+        origin: 'http://127.0.0.1:9',
+        credentialRef: 'owned-test',
+      }
+      await operatorReviewService(db.pool, operatorConfig).restructure(batch.id, randomUUID(), {
+        expected_revision: batch.revision,
+        preview: false,
+        change: {
+          kind: 'split_lot',
+          lot_id: lotId,
+          children: [
+            { label: 'Half one', quantity: '10' },
+            { label: 'Half two', quantity: '10' },
+          ],
+        },
+      })
+      const retired = captureValue(await capture.read(batch.id))
+      assert.strictEqual(retired.lots.find((lot) => lot.id === lotId)?.retired, true)
+      const active = retired.lots.filter((lot) => lot.id !== lotId)
+      assert.ok(active.every((lot) => lot.retired === false))
+
+      const mediaRevision = (await media.snapshot(batch.id)).revision
+      const config = { ...operatorConfig, apiKey: 'fake-only' }
+      app = createServer(config, { mediaEnabled: true })
+      registerMediaRoutes(app, db.pool, config, store)
+      config.origin = await app.listen({ host: '127.0.0.1', port: 0 })
+      const bootstrap = await (await fetch(`${config.origin}/api/v1/bootstrap`)).json()
+      const changes = [
+        { kind: 'link', evidence_id: receipt.evidence_id, subject_id: lotId, linked: true },
+        { kind: 'link', evidence_id: receipt.evidence_id, subject_id: lotId, linked: false },
+        {
+          kind: 'select_attachment',
+          subject_id: lotId,
+          mode: 'declined',
+          version_id: null,
+          destination: 'lot_attachment',
+        },
+      ]
+      for (const change of changes) {
+        const response = await fetch(`${config.origin}/api/v1/batches/${batch.id}/media/commands`, {
+          method: 'POST',
+          headers: {
+            origin: config.origin,
+            'content-type': 'application/json',
+            ...clientLevel,
+            'x-intake-csrf': bootstrap.csrf_token,
+            'idempotency-key': randomUUID(),
+          },
+          body: JSON.stringify({ expected_revision: mediaRevision, change }),
+        })
+        assert.strictEqual(response.status, 409)
+        const error = await response.json()
+        assert.strictEqual(error.code, 'lot_retired')
+        assert.match(error.message, /active successor lot/)
+        const unchanged = await media.snapshot(batch.id)
+        assert.strictEqual(unchanged.revision, mediaRevision)
+        assert.deepEqual(unchanged.evidence[0].linked_subject_ids, [])
+      }
+      const refusedLink = editMedia(db.pool, binding, batch.id, randomUUID(), {
+        expected_revision: mediaRevision,
+        change: { kind: 'link', evidence_id: receipt.evidence_id, subject_id: lotId, linked: true },
+      })
+      await expect(refusedLink).rejects.toSatisfy(
+        (value) =>
+          ((error) => error instanceof CaptureError && error.code === 'lot_retired')(value) ===
+          true,
+      )
+      const refusedAttachment = editMedia(db.pool, binding, batch.id, randomUUID(), {
+        expected_revision: mediaRevision,
+        change: {
+          kind: 'select_attachment',
+          subject_id: lotId,
+          mode: 'declined',
+          version_id: null,
+          destination: 'lot_attachment',
+        },
+      })
+      await expect(refusedAttachment).rejects.toSatisfy(
+        (value) =>
+          ((error) => error instanceof CaptureError && error.code === 'lot_retired')(value) ===
+          true,
+      )
+
+      const successor = active[0].id
+      await editMedia(db.pool, binding, batch.id, randomUUID(), {
+        expected_revision: mediaRevision,
+        change: {
+          kind: 'link',
+          evidence_id: receipt.evidence_id,
+          subject_id: successor,
+          linked: true,
+        },
+      })
+      const linked = await media.snapshot(batch.id)
+      assert.deepEqual(
+        linked.evidence.find((item) => item.id === receipt.evidence_id)?.linked_subject_ids,
+        [successor],
+      )
+    } finally {
+      await app?.close()
+      await world.close()
+    }
+  })
+})

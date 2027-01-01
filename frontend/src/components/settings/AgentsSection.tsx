@@ -1,16 +1,15 @@
-import { useEffect, useRef, useState } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
-import type { AgentProviderId, AgentSettingsDto } from '@invimport/contracts'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import type { AgentSettingsDto } from '@invimport/contracts'
 import type { agentsClient } from '@invimport/contracts/client'
 import { serverQueryKey } from '#/queries/scope'
 import { useFreshRead } from '#/queries/useFreshRead'
 import type { AgentSubsectionId } from '#/navigation/app-route'
 import { useReportRefreshing, useRetainedPollInterval, useServerScope } from '#/context'
 import { Banner, Button, DisplayOnly, ReadState, SettingRow } from '#/components/ui'
-import { ChatGPTSignIn } from '#/components/agents/ChatGPTSignIn'
 import { PauseAllAgents } from '#/components/agents/PauseAllAgents'
-import { PersonalClaudeCredential } from '#/components/agents/PersonalClaudeCredential'
 import { useProviderStatus } from '#/components/agents/useProviderStatus'
+import { readReadinessAgain } from '#/agents/agent-readiness'
 import { useModelCatalog } from '#/agents/useModelCatalog'
 import { newestRevision } from './newest-revision'
 import { SettingsSection } from './SettingsSection'
@@ -25,35 +24,26 @@ import { InstructionsForm } from './agents/InstructionsForm'
 import { ProvidersAndSteps } from './agents/ProvidersAndSteps'
 import { SessionsForm } from './agents/SessionsForm'
 import { TagSuggestionsForm } from './agents/TagSuggestionsForm'
-import { useDirtyForms } from './agents/useDirtyForms'
+import { UnsureValuesForm } from './agents/UnsureValuesForm'
 import { useRegionVisible } from './agents/useRegionVisible'
-import { createSaveQueue } from './agents/save-queue'
-import type { SettingsPage } from './agents/useSettingsSave'
+import { AgentsPage } from './agents/AgentsPage'
+import { CardCredential } from './agents/CardCredential'
+import type { ChangeKey } from './agents/page-draft'
+import { PROVIDERS } from './agents/provider-form'
+import type { BeforeLeave } from '#/navigation/useNavigationGuard'
 import { sessionListKey } from '#/agents/session-list'
 import { invalidateStartFreshReads } from '#/processing/start-fresh'
 
-/** Each provider's newest sign-in change, numbered across visits so an older one never matches. */
-type SignInOrder = Partial<Record<AgentProviderId, number>>
-
-const NO_SIGN_IN_CHANGES: SignInOrder = {}
-
-let signInChangeCount = 0
+const DESCRIPTIONS_LEAD =
+  'How agents write the free-text fields InvenTree shows. Existing records keep their text unless you change it in Review.'
 
 /** Every session, for the list's totals; no page or filter narrows them. */
 const ALL_SESSIONS = { filter: 'all' } as const
 
-/** What a confirmed Claude change leaves stored, or undefined when only the VM can say. */
-function claudeState(configured: boolean | undefined) {
-  if (configured === undefined) {
-    return undefined
-  }
-  return configured ? 'saved' : 'not_saved'
-}
-
 type Props = {
   client: ReturnType<typeof agentsClient>
-  /** Reports unsaved input, with how to save what can be saved before leaving. */
-  onDirtyChange: (dirty: boolean, beforeLeave?: () => Promise<boolean>) => void
+  /** Reports unsaved changes, with how leaving asks about them. */
+  onDirtyChange: (dirty: boolean, beforeLeave?: BeforeLeave) => void
   /** The subsection the route points at; the page scrolls to it and focuses its heading. */
   subsection?: AgentSubsectionId
   /** Whether the route was written by scrolling, so the page is already at that subsection. */
@@ -62,9 +52,13 @@ type Props = {
   beforeScroll?: () => void
 }
 
+/** The agent VM's status isn't read for what the page may save; the server decides on Save. */
+const PRESENCE_UNKNOWN = () => 'unknown' as const
+
 /**
- * Settings › Agents: every setting that shapes agent behaviour, in subsections. The providers'
- * sign-in status is read here, so it is read each time the section opens.
+ * Settings › Agents: every setting that shapes agent behaviour, in subsections of one draft that
+ * one Save sends. The providers' sign-in status is read here, so it is read each time the section
+ * opens.
  */
 export function AgentsSection({
   client,
@@ -75,19 +69,8 @@ export function AgentsSection({
 }: Props) {
   const scope = useServerScope()
   const poll = useRetainedPollInterval()
-  const providerStatus = useProviderStatus(client)
-  // Shared with Processing; a sign-in change marks it stale before the dialog confirms.
+  // Shared with Processing; a save that changes a sign-in marks its list until it is read again.
   const catalog = useModelCatalog(client)
-  // Each provider's newest sign-in change, kept with the status read so it outlives this visit.
-  const signInOrderKey = serverQueryKey(scope, 'provider-status', 'sign-in-order')
-  useQuery({
-    queryKey: signInOrderKey,
-    queryFn: () => NO_SIGN_IN_CHANGES,
-    enabled: false,
-    initialData: NO_SIGN_IN_CHANGES,
-    staleTime: Infinity,
-    gcTime: Infinity,
-  })
   const queryClient = useQueryClient()
   const settingsKey = serverQueryKey(scope, 'agent-settings')
   const settingsFresh = useFreshRead({
@@ -95,6 +78,8 @@ export function AgentsSection({
     queryFn: () => client.settings(),
   })
   const settings = settingsFresh.query
+  // Given the settings on screen, cached ones too, so it hands out no status older than them.
+  const providerStatus = useProviderStatus(client, settings.data?.revision)
   // Forms open only once a read has succeeded this visit, never on cached settings after a
   // failed one; a later failed refresh keeps them, and their drafts, open.
   const [readThisVisit, setReadThisVisit] = useState(false)
@@ -124,18 +109,6 @@ export function AgentsSection({
     : (sessionsFresh.reason ?? 'Updating…')
   useReportRefreshing(settings.data !== undefined && settings.isFetching)
   const focused = useRef<AgentSubsectionId | undefined>(undefined)
-  // Every subsection saves through one queue, which owns their debounces.
-  const [queue] = useState(createSaveQueue)
-  // Leaving the section drops saves still waiting for their pause; the guard flushes them first.
-  useEffect(() => () => queue.dispose(), [queue])
-  const reportDirty = useDirtyForms(onDirtyChange, async () => {
-    await queue.flush()
-    return !reportDirty.anyDirty()
-  })
-  // The newest settings a save or reload confirmed, ahead of the cache while it is updated.
-  const newest = useRef<AgentSettingsDto | undefined>(undefined)
-  // Revisions this page's own saves produced; an edit may move past those, never past others.
-  const localSaves = useRef(new Set<string>())
 
   // Syncs the page with the route's location hash. Headings render before the settings load, so
   // the target exists on the first run; the ref keeps a refetch from moving focus again.
@@ -162,70 +135,39 @@ export function AgentsSection({
   }, [subsection, ready, routeFromScroll, beforeScroll])
 
   /**
-   * A sign-in change the VM confirmed: the server is asked to mark the provider's subscription list
-   * as from an earlier sign-in first, then the card shows the change. A newer change made
-   * meanwhile wins, so an older continuation never publishes over it; a late answer to a closed
-   * dialog never displaces a newer one. Answers whether the server marked the list, so the dialog
-   * can say when the list may be out of date for up to a minute.
+   * Reads what a confirmed save changes: Start fresh's eligibility, whether agents can run, which
+   * list each sign-in has, and the status of each provider whose credential it put in place or
+   * removed.
    */
-  async function afterSignInChange(
-    provider: AgentProviderId,
-    { late = false }: { late?: boolean },
-    publish: () => void,
-  ) {
-    const newest = () => queryClient.getQueryData<SignInOrder>(signInOrderKey)?.[provider]
-
-    if (!late) {
-      signInChangeCount += 1
-      const change = signInChangeCount
-      queryClient.setQueryData<SignInOrder>(signInOrderKey, (order = NO_SIGN_IN_CHANGES) => ({
-        ...order,
-        [provider]: change,
-      }))
-    }
-    const mine = newest()
-    const marked = await catalog.signInChanged(provider, 'subscription')
-    if (newest() === mine) {
-      publish()
-    }
-
-    return marked
-  }
-
-  /** Reads a confirmed save changes: Start fresh's eligibility, and which list each sign-in has. */
-  function readAfterSave() {
+  function readAfterSave(changes: readonly ChangeKey[]) {
     invalidateStartFreshReads(queryClient, scope)
-    void queryClient.invalidateQueries({
-      queryKey: serverQueryKey(scope, 'model-catalog'),
-      exact: true,
-    })
+    void readReadinessAgain(queryClient, scope)
+    const credentialChanged = PROVIDERS.filter((provider) =>
+      changes.some((key) => key.startsWith(`credentials.${provider}.`)),
+    )
+    // A read sent before the save may still answer with a changed sign-in's old list as current.
+    void catalog.signInsSaved(
+      PROVIDERS.filter(
+        (provider) =>
+          credentialChanged.includes(provider) ||
+          changes.includes(`providers.${provider}.authentication`),
+      ),
+    )
+    providerStatus.credentialsSaved(credentialChanged)
   }
 
-  /**
-   * Publishes confirmed settings and answers with what is current. A read that was already
-   * running, or a reload older than a save confirmed meanwhile, never replaces newer settings.
-   */
-  function adoptLoaded(confirmed: AgentSettingsDto, source: 'save' | 'reload') {
-    if (source === 'save') {
-      localSaves.current.add(confirmed.revision)
-      readAfterSave()
+  /** Publishes settings a save or read confirmed, never over newer ones already known. */
+  function publish(confirmed: AgentSettingsDto) {
+    const known = queryClient.getQueryData<AgentSettingsDto>(settingsKey)
+    if (newestRevision(confirmed, known) !== confirmed) {
+      return
     }
-    const latest = newestRevision(
-      confirmed,
-      newest.current,
-      queryClient.getQueryData<AgentSettingsDto>(settingsKey),
-    )
-    if (latest !== confirmed) {
-      return latest
-    }
-    newest.current = confirmed
     void queryClient.cancelQueries({ queryKey: settingsKey }).then(() => {
-      // Only the newest of several confirmations in flight is published.
-      if (newest.current === confirmed) {
+      const latest = queryClient.getQueryData<AgentSettingsDto>(settingsKey)
+      if (newestRevision(confirmed, latest) === confirmed) {
         queryClient.setQueryData(settingsKey, confirmed)
       }
     })
-    return confirmed
   }
 
   const unavailable = (settings.isError || settings.fetchStatus === 'paused') && (
@@ -236,34 +178,14 @@ export function AgentsSection({
     </div>
   )
   const waiting = settings.isError ? null : <SettingsSkeleton />
-  const page: SettingsPage | undefined = shown
-    ? {
-        client,
-        queue,
-        newest: () =>
-          newestRevision(
-            shown,
-            newest.current,
-            queryClient.getQueryData<AgentSettingsDto>(settingsKey),
-          ),
-        adopt: adoptLoaded,
-        ownSave: (revision) => {
-          localSaves.current.add(revision)
-          readAfterSave()
-        },
-        localSaves: localSaves.current,
-        reportDirty: reportDirty.report,
-      }
-    : undefined
-  const form = shown && page && { page, loaded: shown }
-  const sessionsSubsection = form ? (
+
+  const sessionsSubsection = (limit: number) => (
     <SessionsForm
-      {...form}
       slots={
         <SlotMeter
           list={sessions.data}
           failed={sessions.isError}
-          limit={shown.session_concurrency}
+          limit={limit}
           current={sessionsFresh.nonStatusCurrent}
         />
       }
@@ -281,76 +203,67 @@ export function AgentsSection({
         </SettingRow>
       }
     />
-  ) : (
-    <AgentSubsection id="sessions">{waiting}</AgentSubsection>
   )
 
-  const body = (
+  const subsections = (saved: { session_concurrency: number }): ReactNode => (
     <>
-      {form ? (
-        <ProvidersAndSteps
-          {...form}
-          status={providerStatus}
-          catalog={catalog}
-          credentials={{
-            claude: (
-              <PersonalClaudeCredential
-                client={client}
-                onChanged={(configured, late) =>
-                  afterSignInChange('claude', { late }, () =>
-                    providerStatus.signInChanged('claude', claudeState(configured), { late }),
-                  )
-                }
-              />
-            ),
-            codex: (
-              <ChatGPTSignIn
-                client={client}
-                onConfirmed={() =>
-                  afterSignInChange('codex', {}, () =>
-                    providerStatus.signInChanged('codex', 'signed_in'),
-                  )
-                }
-                onChanged={() =>
-                  afterSignInChange('codex', {}, () => providerStatus.signInChanged('codex'))
-                }
-              />
-            ),
-          }}
-          sessions={sessionsSubsection}
-        />
-      ) : (
-        <>
-          <AgentSubsection id="providers">
-            {waiting && (
-              <ReadState phase="empty" skeleton={waiting}>
-                {null}
-              </ReadState>
-            )}
-          </AgentSubsection>
-          {sessionsSubsection}
-          <AgentSubsection id="models">{waiting}</AgentSubsection>
-        </>
-      )}
+      <ProvidersAndSteps
+        status={providerStatus}
+        catalog={catalog}
+        credentials={{
+          claude: <CardCredential client={client} provider="claude" host={providerStatus.noVm} />,
+          codex: <CardCredential client={client} provider="codex" host={providerStatus.noVm} />,
+        }}
+        sessions={sessionsSubsection(saved.session_concurrency)}
+      />
       <AgentSubsection id="instructions">
-        {form ? <InstructionsForm {...form} /> : waiting}
+        <InstructionsForm />
       </AgentSubsection>
-      <AgentSubsection
-        id="descriptions"
-        lead="How agents write the free-text fields InvenTree shows. Existing records keep their text unless you change it in Review."
-      >
-        <DescriptionsCard style={form ? <DescriptionStyleRow {...form} /> : waiting} />
+      <AgentSubsection id="descriptions" lead={DESCRIPTIONS_LEAD}>
+        <DescriptionsCard style={<DescriptionStyleRow />} />
       </AgentSubsection>
-      {form ? (
-        <TagSuggestionsForm {...form} />
-      ) : (
-        <AgentSubsection id="tags">{waiting}</AgentSubsection>
-      )}
-      {form ? (
-        <WebResearchForm {...form} web={readiness.data?.web} />
-      ) : (
-        <AgentSubsection id="research">{waiting}</AgentSubsection>
-      )}
+      <UnsureValuesForm />
+      <TagSuggestionsForm />
+      <WebResearchForm web={readiness.data?.web} />
+    </>
+  )
+
+  const body = shown ? (
+    <AgentsPage
+      client={client}
+      loaded={shown}
+      presence={PRESENCE_UNKNOWN}
+      credentialStatus={{
+        failed: providerStatus.readFailed,
+        inPlace: (provider, method) => providerStatus.inPlace[provider][method],
+      }}
+      onRevisionKnown={providerStatus.settingsAt}
+      publish={publish}
+      onSaved={readAfterSave}
+      knownRevision={providerStatus.knownRevision}
+      onNewerSettings={() => void queryClient.invalidateQueries({ queryKey: settingsKey })}
+      onDirtyChange={onDirtyChange}
+    >
+      {(page) => subsections(page.saved)}
+    </AgentsPage>
+  ) : (
+    <>
+      <AgentSubsection id="providers">
+        {waiting && (
+          <ReadState phase="empty" skeleton={waiting}>
+            {null}
+          </ReadState>
+        )}
+      </AgentSubsection>
+      <AgentSubsection id="sessions">{waiting}</AgentSubsection>
+      <AgentSubsection id="models">{waiting}</AgentSubsection>
+      <AgentSubsection id="instructions">{waiting}</AgentSubsection>
+      <AgentSubsection id="descriptions" lead={DESCRIPTIONS_LEAD}>
+        <DescriptionsCard style={waiting} />
+      </AgentSubsection>
+      <AgentSubsection id="confidence">{waiting}</AgentSubsection>
+      <AgentSubsection id="tags">{waiting}</AgentSubsection>
+      <AgentSubsection id="research">{waiting}</AgentSubsection>
     </>
   )
 

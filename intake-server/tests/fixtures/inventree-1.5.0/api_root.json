@@ -1,0 +1,17 @@
+{
+  "source": "Recorded from the local development InvenTree 1.5.0 (API 530, tooling/inventree-dev) on 2026-12-10 UTC for write-to-real-inventree task 1. The origin is replaced by http://inventree.test; no tokens appear. Trimmed to the version fields.",
+  "name": "api_root",
+  "request": {
+    "method": "GET",
+    "path": "/api/",
+    "token": "writer"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "server": "InvenTree",
+      "version": "1.5.0",
+      "apiVersion": 530
+    }
+  }
+}

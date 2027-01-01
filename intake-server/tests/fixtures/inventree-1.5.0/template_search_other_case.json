@@ -1,0 +1,31 @@
+{
+  "source": "Recorded from the local development InvenTree 1.5.0 (API 530, tooling/inventree-dev) on 2026-12-10 UTC for import-parity-with-cli task 1. The origin is replaced by http://inventree.test; no tokens appear. Read after the main recording run, which created bi043-recording-073aef-resistance and was refused bi043-recording-073aef-RESISTANCE.",
+  "name": "template_search_other_case",
+  "request": {
+    "method": "GET",
+    "path": "/api/parameter/template/?search=bi043-recording-073aef-RESISTANCE&limit=100&offset=0",
+    "token": "writer"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "count": 1,
+      "next": null,
+      "previous": null,
+      "results": [
+        {
+          "pk": 165,
+          "name": "bi043-recording-073aef-resistance",
+          "units": "ohm",
+          "description": "",
+          "model_type": null,
+          "checkbox": false,
+          "choices": "",
+          "selectionlist": null,
+          "enabled": true,
+          "unique": 0
+        }
+      ]
+    }
+  }
+}

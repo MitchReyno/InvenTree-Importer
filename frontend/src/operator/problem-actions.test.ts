@@ -41,6 +41,12 @@ describe('problemActions', () => {
     ])
   })
 
+  it('routes a new record InvenTree would refuse to Records, where its draft is', () => {
+    expect(problemActions(issue('catalogue_draft_refused'), context)).toEqual([
+      { kind: 'link', label: 'Change it in Records', href: `#${b}/review/records` },
+    ])
+  })
+
   it('offers the lot’s open question first when one exists', () => {
     const actions = problemActions(issue('part_choice_required'), {
       ...context,
@@ -54,6 +60,12 @@ describe('problemActions', () => {
     })
   })
 
+  it('routes too many files to Capture, where they are unlinked', () => {
+    expect(problemActions(issue('media_scope_limit'), context)).toEqual([
+      { kind: 'link', label: 'Change its files in Capture', href: `#${b}/capture` },
+    ])
+  })
+
   it('routes the warnings the server raises to the screens that own them', () => {
     expect(problemActions(issue('no_supporting_evidence', 'warning'), context)).toEqual([
       { kind: 'link', label: 'Link evidence on the Map', href: `#${b}/review/map` },
@@ -62,6 +74,24 @@ describe('problemActions', () => {
     expect(problemActions(issue('possible_duplicate_part', 'warning'), context)).toEqual([
       { kind: 'edit_part', label: 'Compare with the existing Part' },
       { kind: 'link', label: 'Decide in Records', href: `#${b}/review/records` },
+    ])
+  })
+
+  it('takes a question that holds the lot, or a problem an agent flagged, to its line', () => {
+    expect(
+      problemActions(issue('question_unanswered'), {
+        ...context,
+        openQuestion: { id: 'q1', step: 'research' },
+      }),
+    ).toEqual([
+      {
+        kind: 'link',
+        label: 'Answer the open question',
+        href: `#${b}/processing/research/q1`,
+      },
+    ])
+    expect(problemActions(issue('agent_problem_open'), context)).toEqual([
+      { kind: 'link', label: 'Go to the problem', href: `#${b}/review/lots/${lot}?settle=problem` },
     ])
   })
 

@@ -1,5 +1,6 @@
 import type { OperatorIssueDto } from '@invimport/contracts'
 import { batchHref, type ProcessingStep } from '#/navigation/batch-route'
+import { settleHash } from './review-model'
 
 export type ProblemAction =
   | { kind: 'edit_values'; label: string }
@@ -22,7 +23,12 @@ const LOCATION_CODES = new Set([
 ])
 
 /** Problems a human answer can settle, so the lot's open question is offered first. */
-const ANSWERABLE = new Set(['part_choice_required', 'quantity_required', ...LOCATION_CODES])
+const ANSWERABLE = new Set([
+  'question_unanswered',
+  'part_choice_required',
+  'quantity_required',
+  ...LOCATION_CODES,
+])
 
 /** The fix for each problem, on the screen that owns it. */
 export function problemActions(issue: OperatorIssueDto, context: Context): ProblemAction[] {
@@ -70,6 +76,25 @@ export function problemActions(issue: OperatorIssueDto, context: Context): Probl
       kind: 'link',
       label: 'Add evidence in Capture',
       href: batchHref(batchId, { tab: 'capture' }),
+    })
+  } else if (issue.code === 'media_scope_limit') {
+    actions.push({
+      kind: 'link',
+      label: 'Change its files in Capture',
+      href: batchHref(batchId, { tab: 'capture' }),
+    })
+  } else if (issue.code === 'catalogue_draft_refused') {
+    // The issue names its draft only in its message, so the link opens every record.
+    actions.push({
+      kind: 'link',
+      label: 'Change it in Records',
+      href: batchHref(batchId, { tab: 'review', view: 'records' }),
+    })
+  } else if (issue.code === 'agent_problem_open') {
+    actions.push({
+      kind: 'link',
+      label: 'Go to the problem',
+      href: settleHash(batchId, context.lotId, 'problem'),
     })
   } else if (issue.code === 'possible_duplicate_part') {
     if (context.partId) {

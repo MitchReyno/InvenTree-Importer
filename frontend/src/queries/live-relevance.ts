@@ -10,6 +10,7 @@ import type { QueryKey } from '@tanstack/react-query'
  */
 export const QUERY_FAMILIES = [
   'agent-batch-names',
+  'agent-readiness',
   'agent-session-failure',
   'agent-sessions',
   'agent-settings',
@@ -17,9 +18,10 @@ export const QUERY_FAMILIES = [
   'batch-defaults',
   'batches',
   'batches-identities',
+  'bought-as',
   'capture',
   'catalogue-candidates',
-  'codex-login',
+  'existing-part',
   'header-connection',
   'header-connection-recovery',
   'header-work',
@@ -32,11 +34,13 @@ export const QUERY_FAMILIES = [
   'preparation-tree',
   'processing',
   'processing-images',
+  'provider-check',
   'provider-sign-in-failures',
   'provider-status',
+  'raw-output-list',
+  'raw-output-turn',
   'readiness',
   'records',
-  'records-existing',
   'records-existing-lookup',
 ] as const
 
@@ -54,6 +58,8 @@ type RelevanceClass =
 
 const FAMILY_CLASS: Record<QueryFamily, RelevanceClass> = {
   'agent-batch-names': 'batch-sessions',
+  // On a VM it asks the guest for a key's status, so only its owner and the settings start it.
+  'agent-readiness': 'effectful',
   'agent-session-failure': 'scope-summary',
   'agent-sessions': 'scope-summary',
   'agent-settings': 'scope-summary',
@@ -61,10 +67,10 @@ const FAMILY_CLASS: Record<QueryFamily, RelevanceClass> = {
   'batch-defaults': 'scope-summary',
   batches: 'scope-summary',
   'batches-identities': 'scope-summary',
+  'bought-as': 'target-catalogue',
   capture: 'batch',
   'catalogue-candidates': 'target-catalogue',
-  // Its runner status POST can promote an account or cancel a login.
-  'codex-login': 'effectful',
+  'existing-part': 'target-catalogue',
   'header-connection': 'scope-only',
   // The forced connection probe, which the server treats as a command.
   'header-connection-recovery': 'effectful',
@@ -80,12 +86,15 @@ const FAMILY_CLASS: Record<QueryFamily, RelevanceClass> = {
   // Refined per key below: status lines, transcripts and activity follow status traffic.
   processing: 'batch-sessions',
   'processing-images': 'batch-sessions',
+  // A forced provider check.
+  'provider-check': 'effectful',
   'provider-sign-in-failures': 'scope-summary',
   // Even a plain read can start a Codex account check on a cache miss.
   'provider-status': 'effectful',
+  'raw-output-list': 'scope-summary',
+  'raw-output-turn': 'scope-summary',
   readiness: 'scope-only',
   records: 'batch',
-  'records-existing': 'target-catalogue',
   'records-existing-lookup': 'target-catalogue',
 }
 
@@ -99,9 +108,14 @@ const SHOWS_STATUS: ReadonlySet<string> = new Set(['processing', 'agent-sessions
 /** The topics that change what a batch read holds, as opposed to sessions or status lines. */
 const BATCH_CONTENT: readonly LiveTopic[] = ['capture', 'media', 'processing', 'review']
 
-/** What a live signal says changed. `boundary` is a `ready`, a reset or a loss of coverage. */
+/**
+ * What a live signal says changed. `boundary` is a `ready`, a reset or a loss of coverage.
+ * `agent_settings` names no batch, and any read may depend on the settings.
+ */
 export type LiveSignal =
-  { kind: 'changed'; batchId: string; topics: readonly LiveTopic[] } | { kind: 'boundary' }
+  | { kind: 'changed'; batchId: string; topics: readonly LiveTopic[] }
+  | { kind: 'agent_settings' }
+  | { kind: 'boundary' }
 
 export interface Relevance {
   /** The signal moves this key's command cutoff and fences its in-flight read. */
@@ -220,7 +234,7 @@ export function relevanceOf(queryKey: QueryKey, signal: LiveSignal): Relevance {
   }
   // An unclassified read is assumed affected by everything; whether it is refetched is separate.
   // TODO(#526): its established verification survives the hint.
-  if (signal.kind === 'boundary' || key === undefined || key.relevanceClass === undefined) {
+  if (signal.kind !== 'changed' || key === undefined || key.relevanceClass === undefined) {
     return { command: true, display: true }
   }
   const sameBatch = key.batchId === signal.batchId

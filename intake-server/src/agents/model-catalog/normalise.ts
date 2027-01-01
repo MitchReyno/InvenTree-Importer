@@ -7,12 +7,40 @@ import {
   type AgentCatalogFailure,
   type AgentCatalogModelDto,
 } from '@invimport/contracts'
+import { IntakeError, type IntakeErrorOptions } from '#/errors/intake-error.ts'
 
 /** A read that failed, with the fixed code the table keeps; never the provider's text. */
-export class CatalogReadError extends Error {
-  constructor(readonly code: AgentCatalogFailure) {
-    super(code)
+/**
+ * A catalogue read's failure code. One made from a caught error or an unexpected answer carries it
+ * as its cause or context, which marks it unexpected; a provider's own answer carries neither.
+ */
+export class CatalogReadError extends IntakeError {
+  constructor(
+    readonly code: AgentCatalogFailure,
+    options?: IntakeErrorOptions,
+  ) {
+    super(code, options)
   }
+
+  /** Whether the code stands for a failure the caller should keep a record of. */
+  get unexpected() {
+    return this.cause !== undefined || this.context !== undefined
+  }
+}
+
+/** Codes a provider answers with itself: signed out, nothing listed, or busy. */
+const PROVIDER_ANSWERS: ReadonlySet<AgentCatalogFailure> = new Set([
+  'signed_out',
+  'not_listed',
+  'unavailable',
+])
+
+/**
+ * Whether a failed read is the provider's own answer, which keeps its code and writes no record.
+ * Every boundary that turns a read failure into a code asks this before logging it.
+ */
+export function isProviderAnswer(error: unknown) {
+  return error instanceof CatalogReadError && !error.unexpected && PROVIDER_ANSWERS.has(error.code)
 }
 
 const MODEL_ID = /^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}$/
@@ -169,7 +197,10 @@ export function claudeCliModels(
     groups.set(entry.id, group)
   }
   if (exactEntries === 0 && (aliasesOnly === 'unavailable' || entries.length === 0)) {
-    throw new CatalogReadError('unavailable')
+    // The CLI's offline fallback lists only aliases; either way the read found no usable list.
+    throw new CatalogReadError('unavailable', {
+      context: { claude_cli_models: entries.length === 0 ? 'none' : 'aliases_only' },
+    })
   }
   const folded = [...groups.entries()].map(([id, entries]) => {
     const chosen = representative(entries)
@@ -213,6 +244,18 @@ function claudeApiEfforts(capabilities: unknown) {
     ([level, value]) => level !== 'supported' && record(value).supported === true,
   )
   return efforts(supported.map(([level]) => level))
+}
+
+// Credential checks need a provider list, even when the app cannot store it.
+export function anthropicModelCount(pages: unknown[]): number {
+  let count = 0
+  for (const page of pages) {
+    for (const entry of list(record(page).data)) {
+      text(record(entry).id)
+      count += 1
+    }
+  }
+  return count
 }
 
 /** Anthropic's `GET /v1/models` pages: names without "Claude ", efforts from `capabilities`. */

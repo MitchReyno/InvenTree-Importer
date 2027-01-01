@@ -1,0 +1,245 @@
+import { queueLotWork } from '#/processing/lot-work.service.ts'
+import type { MatchStage } from '#/processing/match-outcome.ts'
+import type { Pool, PoolClient } from 'pg'
+import { validate, type SealedMatchDto, type SessionReplacementDto } from '@invimport/contracts'
+import { transaction } from '#/db/database.ts'
+import { appendEvent, idempotent } from '#/db/authority.ts'
+import { lockCaptureForInputs } from '#/capture/capture.service.ts'
+import { prepareMediaTransaction } from '#/media/transaction.ts'
+import { lockBatchMediaInputs } from '#/media/locked-inputs.service.ts'
+import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
+import { reserveProcessingMedia, reservedMediaFor } from '#/processing/media.service.ts'
+import { commandScope, lockLane } from '#/processing/scope.service.ts'
+import { fail } from '#/processing/model.ts'
+import { createSessionAttempt, prepareSessionAttempt } from './session-attempts.service.ts'
+import { pinnedIdentityCurrent } from '#/processing/stable-identity.service.ts'
+import { effectiveMatch, restartIdentity } from '#/processing/match/modes.service.ts'
+import { supersedeJobAttempts } from '#/processing/supersede.service.ts'
+import {
+  replaceableSession,
+  preclaimRestartRefusal,
+  restartMatch,
+  jobsHoldingSlots,
+  pinnedProposals,
+  sealedMatch,
+  subjectRetired,
+} from '#/processing/start-fresh-eligibility.service.ts'
+import { instructNewSession } from '#/agents/instructions.service.ts'
+import { followRestart, handOverChat } from '#/agents/tools/handover.service.ts'
+import { insertLotRestart } from '#/processing/lot-groups.repository.ts'
+import {
+  lockJobQueueState,
+  selectJobSubjectStage,
+  updateJobQueuedAttempt,
+} from '#/processing/jobs/lot-jobs.repository.ts'
+import { lockJobAndSessionAttempt } from './session-attempts.repository.ts'
+import { selectInputManifest } from '#/processing/inputs.repository.ts'
+
+/** The next group claims and seals the restarted lot under a fresh queue generation. */
+async function restartLot(
+  client: PoolClient,
+  config: ProcessingConfig,
+  batchId: string,
+  streamId: string,
+  job: { id: string; subject_id: string; stage: MatchStage },
+  /** The session Start fresh replaces; null for an entry that ended before a session took it. */
+  priorAttemptId: string | null,
+  match?: SealedMatchDto,
+) {
+  const queued = await queueLotWork(client, config, batchId, job, {
+    requeue: true,
+    retryMatch: match,
+  })
+  if (priorAttemptId === null) {
+    await followRestart(client, job.id, queued)
+  } else {
+    await handOverChat(client, job.id, priorAttemptId, { queueGeneration: queued })
+  }
+  await insertLotRestart(client, job.id)
+  await appendEvent(client, streamId, 'processing_changed', { batch_id: batchId })
+  return {
+    schema_version: 'bench-intake-processing-receipt/2' as const,
+    batch_id: batchId,
+    job_ids: [job.id],
+    attempt_ids: [],
+  }
+}
+
+/** Explicit replacement retains the lineage, inbox cursor and historical attempt effects. */
+export async function replaceSession(
+  pool: Pool,
+  config: ProcessingConfig,
+  batchId: string,
+  jobId: string,
+  key: string,
+  input: SessionReplacementDto,
+) {
+  validate('SessionReplacement', input)
+  const profileId = config.profileId
+  return transaction(pool, async (client) => {
+    await prepareMediaTransaction(client)
+    return idempotent(
+      client,
+      commandScope(config, 'session_replace', `${batchId}:${jobId}`, key),
+      input,
+      async () => {
+        const capture = await lockCaptureForInputs(
+          client,
+          config,
+          batchId,
+          input.expected_capture_revision,
+        )
+        const found = await selectJobSubjectStage(client, jobId, batchId)
+        const job = found.rows[0] ?? fail('not_found', 404)
+        if (subjectRetired(capture.snapshot, job.subject_id)) {
+          fail('subject_retired', 409)
+        }
+        const lead = job.stage === 'examine' && job.subject_id === null
+        const media = lead
+          ? await lockBatchMediaInputs(client, config, batchId)
+          : reservedMediaFor(
+              await reserveProcessingMedia(client, config, capture.snapshot, [job.subject_id!]),
+              job.subject_id!,
+            )
+        await lockLane(client, config.actorId)
+        if (input.attempt_id === null) {
+          const locked = await lockJobQueueState(client, jobId)
+          const row = locked.rows[0]
+          if (row.revision !== input.expected_revision || row.current_attempt_id !== null) {
+            fail('stale_attempt', 412)
+          }
+          if (
+            row.state !== 'failed' ||
+            !job.subject_id ||
+            (job.stage !== 'images' && job.stage !== 'research')
+          ) {
+            return fail('session_not_replaceable', 409)
+          }
+          if ((await jobsHoldingSlots(client, [jobId])).size) {
+            fail('session_reap_pending', 409)
+          }
+          const reason = await preclaimRestartRefusal(client, job.subject_id, job.stage)
+          if (reason) {
+            fail(reason, 409)
+          }
+          const { pins } = await restartIdentity(client, job.subject_id, [])
+          await prepareSessionAttempt(
+            client,
+            config,
+            profileId,
+            capture.snapshot,
+            { id: jobId, ...job },
+            media,
+            {
+              pinnedProposalIds: pins,
+              superseding: true,
+              match: row.retry_match ?? undefined,
+            },
+          )
+          return restartLot(
+            client,
+            config,
+            batchId,
+            capture.streamId,
+            {
+              id: jobId,
+              subject_id: job.subject_id,
+              stage: job.stage,
+            },
+            null,
+            row.retry_match ?? undefined,
+          )
+        }
+        const current = await lockJobAndSessionAttempt(client, jobId, batchId)
+        const prior = current.rows[0] ?? fail('not_found', 404)
+        if (
+          prior.revision !== input.expected_revision ||
+          prior.current_attempt_id !== input.attempt_id
+        ) {
+          fail('stale_attempt', 412)
+        }
+        // A lot a group holds leaves it for a new session whatever the group is doing; the group
+        // keeps its slot and its other lots.
+        if (!replaceableSession(prior.grouped, prior.membership_state, prior.session_state)) {
+          fail('session_not_replaceable', 409)
+        }
+        if ((await jobsHoldingSlots(client, [jobId])).size) {
+          fail('session_reap_pending', 409)
+        }
+        const inputs = await selectInputManifest(client, prior.input_id)
+        const inputRow = inputs.rows[0] ?? fail('processing_input_missing', 409)
+        // The lot's identity now, with the amendments merged since, and the mode the attempt
+        // works in now: one a `match` item gave it replaces the sealed one.
+        const effective = await effectiveMatch(
+          client,
+          prior.current_attempt_id,
+          sealedMatch(inputRow),
+          job.subject_id ?? undefined,
+        )
+        const restart = await restartIdentity(client, job.subject_id, pinnedProposals(inputRow))
+        const pinned = restart.pins
+        if (!(await pinnedIdentityCurrent(client, pinned))) {
+          fail('identity_waiting', 409)
+        }
+        // A lot stage restarts only while Match allows it.
+        const lotStage =
+          job.subject_id !== null && (job.stage === 'research' || job.stage === 'images')
+        const mode = lotStage
+          ? ((await restartMatch(client, job.subject_id!, job.stage as MatchStage, effective)) ??
+            fail('match_waiting', 409))
+          : effective
+        const match =
+          mode && restart.identityRevision
+            ? { ...mode, identity_revision: restart.identityRevision }
+            : mode
+        // Every refusal comes before the first write, so a refused replacement supersedes nothing.
+        const prepared = await prepareSessionAttempt(
+          client,
+          config,
+          profileId,
+          capture.snapshot,
+          { id: jobId, ...job },
+          media,
+          // Sealed before the prior attempt is superseded below, as the brief shows it.
+          { pinnedProposalIds: pinned, superseding: true, match },
+        )
+        // A lot moves to a new session: it waits unclaimed for the next group, sealed then.
+        if (lotStage) {
+          return restartLot(
+            client,
+            config,
+            batchId,
+            capture.streamId,
+            {
+              id: jobId,
+              subject_id: job.subject_id!,
+              stage: job.stage as MatchStage,
+            },
+            prior.current_attempt_id,
+            match,
+          )
+        }
+        await supersedeJobAttempts(client, jobId)
+        const attempt = await createSessionAttempt(
+          client,
+          config,
+          profileId,
+          capture.snapshot,
+          { id: jobId, ...job },
+          (BigInt(prior.number) + 1n).toString(),
+          media,
+          prior.input_id,
+          { pinnedProposalIds: pinned, prepared, match },
+        )
+        await updateJobQueuedAttempt(client, jobId, attempt.attemptId, 'queued')
+        await handOverChat(client, jobId, prior.current_attempt_id, {
+          attemptId: attempt.attemptId,
+        })
+        // The replacement starts a new conversation, so it needs the instructions again.
+        await instructNewSession(client, config, batchId, jobId, attempt.attemptId)
+        await appendEvent(client, capture.streamId, 'processing_changed', { batch_id: batchId })
+        return { batch_id: batchId, job_ids: [jobId], attempt_ids: [attempt.attemptId] }
+      },
+    )
+  })
+}

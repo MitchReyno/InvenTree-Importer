@@ -24,7 +24,7 @@ When a batch has ready evidence that no observation covers, and no evidence has 
 
 ### Requirement: Observations with regions
 
-The lead session SHALL record each item it sees as an observation. An observation SHALL reference one evidence version and a region: a pixel rectangle on a photo or rendered page, or a line range of a document. It SHALL carry what the region shows: markings and label text with citations, and an optional visible count. Regions SHALL be validated against the evidence version's dimensions, and the region's crop SHALL be retrievable through the media boundary.
+The lead session SHALL record each item it sees as an observation. An observation SHALL reference one evidence version and a region: a pixel rectangle on a photo or rendered page, or a line range of a document. It SHALL carry what the region shows: markings and label text with citations, and an optional visible count. In `/7` work its readings SHALL carry a confidence level. Regions SHALL be validated against the evidence version's dimensions, and the region's crop SHALL be retrievable through the media boundary.
 
 #### Scenario: One photo, three items
 
@@ -56,7 +56,7 @@ A lot SHALL be formed from one or more observations of the same physical thing. 
 
 ### Requirement: Quantity without double counting
 
-A lot's quantity proposal SHALL state its basis: the observations or document lines it counted, and any observations it treated as the same physical items. Observations of the same items SHALL NOT be added together. The proposal SHALL remain an estimate, attributed to the session, until the operator accepts or replaces it.
+A lot's quantity proposal SHALL state its basis: the observations or document lines it counted, and any observations it treated as the same physical items. Observations of the same items SHALL NOT be added together. The proposal SHALL remain an estimate, attributed to the session, until the operator accepts or replaces it. In `/7` work it SHALL be the quantity in the lot's facts, with its basis, a confidence level and the observations or document lines it counted as its sources.
 
 #### Scenario: Bag seen in two photos
 
@@ -80,6 +80,13 @@ Each lot the lead session forms SHALL be created at once as a draft lot labelled
 - **WHEN** the session proposes a lot using that observation
 - **THEN** the tool call returns a stale result with the observation's current state and the new batch revision. The agent re-plans, and no lot is created from the stale view.
 
+#### Scenario: Photo removed while forming
+
+- **GIVEN** the operator removed a photo after the lead session last read the batch
+- **WHEN** the session proposes a lot, or a regroup, using an observation on that photo
+- **THEN** the tool call returns a stale result naming the observation as missing, and no lot, estimate or membership changes
+- **AND** the observation can be used again once the operator restores the photo.
+
 #### Scenario: Unrelated edit does not block forming
 
 - **GIVEN** the operator renamed the batch after the lead session last read it
@@ -90,17 +97,30 @@ Each lot the lead session forms SHALL be created at once as a draft lot labelled
 
 - **GIVEN** an operator draft loaded at batch revision R
 - **WHEN** the lead session records an observation, advancing the batch to R+1, and the operator then saves
-- **THEN** the operator save is treated exactly as any other concurrent edit at a newer revision, with the existing conflict handling and no silent rebase.
+- **THEN** the server refuses it as it does any other edit at an older revision, and nothing is applied
+- **AND** the page sends it again on the newer batch only while every value it replaces is as the operator saw it; otherwise it says what changed, and only the operator's next save replaces that.
 
 ### Requirement: Agent-attributed lot writes stay within draft authority
 
-The system SHALL record each agent-created observation, lot, observation link and Part link as a capture revision attributed to the agent session. Agent writes MUST NOT set counted quantities or other human-only values, approve anything, or bypass Review before inventory effects.
+The system SHALL record each agent-created observation, lot, observation link and Part link as a capture revision attributed to the agent session. Agent writes MUST NOT set counted quantities or other human-only values, approve anything, or bypass Review before inventory effects. A `/7` estimate SHALL fill Review's quantity by its outcome. It SHALL be planned for import as the lot's quantity only when the app's rule accepts it; a provisional or held estimate SHALL need the operator's confirmation, answer or replacement before approval.
 
 #### Scenario: Estimated count only
 
-- **GIVEN** the lead session proposes a lot with a count of 50
+- **GIVEN** a lead session on an input earlier than `/7` proposes a lot with a count of 50
 - **WHEN** the lot is created
 - **THEN** its quantity is an estimated suggestion attributed to the session, and Review still requires the operator to accept or replace it before approval.
+
+#### Scenario: Estimate from the typed output
+
+- **GIVEN** a `/7` Examine session
+- **WHEN** it proposes a lot with a count, retries without the count, and then publishes the created lot's facts with a quantity of 50 at Medium
+- **THEN** the first call is refused naming the count argument, the retry creates the lot, and the estimate of 50 reaches Review attributed to the session as a provisional value that the operator must confirm or replace before approval.
+
+#### Scenario: An accepted estimate
+
+- **GIVEN** a `/7` Examine session that publishes a lot's facts with a quantity of 100 at High from a label photo
+- **WHEN** the operator prepares the lot
+- **THEN** the quantity of 100 is planned as the lot's, attributed to the session, and the lot's stored quantity is not changed by the agent.
 
 ### Requirement: Human edits take precedence
 
@@ -132,10 +152,33 @@ A lot SHALL be marked as edited by the operator once they change its label, obse
 
 ### Requirement: New evidence wakes the lead session
 
-When evidence becomes ready in a batch that already has a lead session, the system SHALL deliver an evidence item to that session, resuming it if it has finished. The session SHALL examine only the new evidence and then either add observations to an existing AI lot, form a new draft lot, or record the observation unassigned with a question. Adding an observation to a lot SHALL notify that lot's Research and Images sessions, as defined by the stage pipeline.
+When evidence becomes ready in a batch that already has a lead session, the system SHALL deliver an evidence item to that session, resuming it if it has finished and can run on the actor's current profile. The session SHALL examine only the new evidence and then either add observations to an existing AI lot, form a new draft lot, or record the observation unassigned with a question. Adding an observation to a lot SHALL notify that lot's Research and Images sessions, as defined by the stage pipeline.
+
+A PDF fetched from a lot's datasheet address SHALL NOT be the lead's evidence, nor hold up Start, until the operator links it to a lot or puts it in a group.
+
+After each check for new evidence, every ready file that is the lead's and that nobody has observed SHALL be in the lead's current opening manifest or in a notice sent to it, never told twice by the check. What an earlier attempt's manifest held SHALL NOT count.
 
 #### Scenario: Back of an existing tape
 
 - **GIVEN** an AI-proposed LED lot whose Research has finished
 - **WHEN** the operator adds a photo of the back of the same tape
 - **THEN** the lead session records an observation on it, adds it to the LED lot, and the lot's Research and Images sessions receive a new-evidence notice, without other lots changing.
+
+#### Scenario: Evidence for a retained `/3` lead
+
+- **GIVEN** a finished lead on the actor's current profile, on a server that has just started
+- **WHEN** new evidence becomes ready in its batch
+- **THEN** the evidence item is delivered and the lead is resumed. No start setting holds it pending.
+
+#### Scenario: A fetched datasheet
+
+- **GIVEN** a batch with a finished lead and a lot whose Research found a datasheet address
+- **WHEN** the operator fetches the PDF, and it becomes ready
+- **THEN** the lead isn't resumed, and Capture's Map doesn't count the file as one no lot uses
+- **AND** when the operator then links it to a lot, the lead is told of it as of an upload.
+
+#### Scenario: Started fresh while a file was unlinked
+
+- **GIVEN** a lead that started with a linked datasheet, which the operator unlinked before pressing Start fresh
+- **WHEN** the operator links it again
+- **THEN** the new session is told of it once.

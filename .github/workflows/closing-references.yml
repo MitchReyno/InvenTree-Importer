@@ -1,0 +1,43 @@
+name: Closing references
+
+# The only check that reads a PR's title and body, so it alone reruns when they are edited;
+# ci.yml's jobs keep their results for the head they ran on.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+
+concurrency:
+  group: closing-references-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+
+jobs:
+  closing-references:
+    name: Closing references
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+      # The compiler ci.yml's classifier uses, so both classify a change the same way.
+      - name: Install the pinned TypeScript compiler
+        run: |
+          npm install --no-save --no-audit --no-fund --ignore-scripts --prefix "$RUNNER_TEMP/ci-typescript" typescript@6.0.3
+          echo "CI_TYPESCRIPT=$RUNNER_TEMP/ci-typescript/node_modules/typescript" >> "$GITHUB_ENV"
+      - name: Classify the change for closing references
+        id: code
+        run: python3 .github/scripts/changes_code.py
+      # A PR may close an issue only when it changes code and removes the issue's TODOs.
+      - name: Check closing references
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANGES_CODE: ${{ steps.code.outputs.code }}
+        run: node tooling/known-issues/closing-references.cjs

@@ -32,9 +32,12 @@ type Props = {
   menuInLayer?: boolean
   inputRef?: Ref<HTMLInputElement>
   className?: string
+  /** Called when the choice already shown is picked again, which isn't a change. */
+  onReselect?: () => void
 }
 
-const NOT_CHOSEN: PickerChoice = { value: '', label: 'Not chosen' }
+/** Listed first by a picker whose choice can be cleared. */
+export const NOT_CHOSEN: readonly PickerChoice[] = [{ value: '', label: 'Not chosen' }]
 
 function matches(choice: PickerChoice, words: readonly string[]) {
   const text = choice.label.toLowerCase()
@@ -63,11 +66,12 @@ export function ChoicePicker({
   menuInLayer,
   inputRef,
   className,
+  onReselect,
 }: Props) {
   const [input, setInput] = useState('')
 
   const listed = useMemo(
-    () => (clearable ? [NOT_CHOSEN, ...choices] : choices),
+    () => (clearable ? [...NOT_CHOSEN, ...choices] : choices),
     [choices, clearable],
   )
 
@@ -88,9 +92,11 @@ export function ChoicePicker({
       inputValue={input}
       onInputChange={setInput}
       onChange={(choice) => {
-        // react-select reports a pick of the chosen option too; that changes nothing.
+        // react-select reports a pick of the chosen option too; that changes no value.
         if (choice.value !== value) {
           onChange(choice.value)
+        } else {
+          onReselect?.()
         }
       }}
       getOptionLabel={(choice) => choice.label}

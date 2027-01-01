@@ -8,7 +8,6 @@ export const STEP_LABEL: Record<string, string> = {
   examine: 'Examine',
   research: 'Research',
   images: 'Images',
-  inventory: 'Inventory',
   match: 'Match',
 }
 

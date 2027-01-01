@@ -1,4 +1,5 @@
 import { IntakeRequestError } from '@invimport/contracts/client'
+import { definiteRefusal } from '#/operator/command-failure'
 import type {
   AnswerEffectDto,
   QuestionStepAnswerDto,
@@ -32,11 +33,9 @@ export function stepKinds(steps: readonly { answer: QuestionStepAnswerDto }[]): 
   )
 }
 
-/** The agent's assumptions, one per step where it recorded one; null when it recorded none. */
-export function assumptionLine(assumptions: readonly (string | null)[]) {
-  const recorded = assumptions.filter((assumption): assumption is string => Boolean(assumption))
-
-  return recorded.length ? recorded.join(' · ') : null
+/** The agent's assumptions, one per step. */
+export function assumptionLine(assumptions: readonly string[]) {
+  return assumptions.join(' · ')
 }
 
 type AnswerValue = QuestionStepValueDto | SessionAnswerStepValueDto
@@ -56,31 +55,44 @@ export function stepAnswerText(value: AnswerValue, optionLabel?: (id: string) =>
   }
 }
 
-/** What an answer said, for the chat: one value, or each step's in order. */
+/** What an answer said, for the chat: each step's value in order. */
 export function answerPayloadText(payload: SessionAnswerPayloadDto) {
-  if ('steps' in payload) {
-    return payload.steps.map((step) => stepAnswerText(step.value)).join(' · ')
-  }
-  const { value } = payload
-
-  return value.kind === 'quantity' ? value.value : value.text
+  return payload.steps.map((step) => stepAnswerText(step.value)).join(' · ')
 }
 
 /** An answer whose request got no response: it may be saved, so only it may be sent again. */
 export const ANSWER_NOT_CONFIRMED =
   'Not sent: the server didn’t answer, so it may or may not be saved. Your answer is kept; Try again sends this same answer, and discard clears only the local draft.'
 
-/**
- * The server read the answer and refused it, so nothing was saved and the draft can be fixed. Any
- * other failure leaves the outcome unknown, and only the exact answer may be sent again.
- */
-export function confirmedAnswerRefusal(failure: unknown): IntakeRequestError | null {
-  const refused =
-    failure instanceof IntakeRequestError &&
-    failure.status === 422 &&
-    failure.code === 'invalid_answer'
+/** The question moved on: closed, saved with another answer, gone, or its saved lot changed. */
+const MOVED_ON: Record<string, number> = {
+  stale_question: 412,
+  revision_conflict: 412,
+  payload_conflict: 409,
+  question_not_found: 404,
+}
 
-  return refused ? failure : null
+export type ConfirmedAnswerRefusal =
+  | { kind: 'invalid'; stepId?: string }
+  | { kind: 'stale' }
+  | NonNullable<ReturnType<typeof definiteRefusal>>
+
+/**
+ * Why the server refused a session answer, or null when the outcome is unknown and only the exact
+ * answer may be sent again. The server says an answer is invalid or moved on after looking for an
+ * earlier send of it, so nothing was saved; `beforeLookup` marks a refusal that came before.
+ */
+export function confirmedAnswerRefusal(failure: unknown): ConfirmedAnswerRefusal | null {
+  if (failure instanceof IntakeRequestError) {
+    if (failure.status === 422 && failure.code === 'invalid_answer') {
+      return { kind: 'invalid', stepId: failure.stepId }
+    }
+    if (MOVED_ON[failure.code] === failure.status) {
+      return { kind: 'stale' }
+    }
+  }
+
+  return definiteRefusal(failure)
 }
 
 /** What an answer changed, as the history says it: "Lot quantity set to 380 (estimated) · note added". */

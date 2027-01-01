@@ -34,6 +34,13 @@ const VM_BOOT_TIMEOUT_MS = 180_000
 const GUEST_COMMAND_TIMEOUT_MS = 60_000
 /** How long a freshly provisioned service gets to fail before it is checked as running. */
 const SERVICE_SETTLE_MS = 2000
+/**
+ * How long the management containers get to start and serve before admission stays closed.
+ */
+const MANAGEMENT_READY_TIMEOUT_MS = 120_000
+const READY_POLL_INTERVAL_MS = 1000
+/** One readiness probe; a hung `docker exec` counts as not ready. */
+const READY_PROBE_TIMEOUT_MS = 15_000
 /** Each image says which role it was built for, so an app or guest image is never taken as the runner. */
 const ROLE_LABEL = 'org.bench-intake.image-role'
 const PROVISION_TIMEOUT_MS = 5 * 60_000
@@ -58,15 +65,27 @@ const GUEST_SERVICES = {
  */
 const SERVICE_MOUNTS = {
   'bench-claude-egress': ['egress'],
-  // `guest`: the pairing identity that authenticates the status-only endpoint.
-  'bench-claude-management': ['claude-store', 'guest'],
-  // The model catalogue: the store it reads, the Anthropic-only egress and the pairing identity.
-  'bench-claude-catalog': ['claude-store', 'egress', 'guest'],
-  'bench-codex-egress': ['codex-egress'],
-  'bench-codex-management': ['codex-egress', 'codex-state', 'guest'],
+  // `guest`: the pairing identity that authenticates the status-only endpoint;
+  // `egress` serves the token checks.
+  'bench-claude-management': ['claude-versions', 'egress', 'guest'],
+  // The model catalogue: the versions it reads, the Anthropic-only egress and the pairing identity.
+  'bench-claude-catalog': ['claude-versions', 'claude-versions/key/checks', 'egress', 'guest'],
+  'bench-codex-egress': ['codex-egress', 'codex-management-egress'],
+  'bench-codex-management': ['codex-egress', 'codex-management-egress', 'codex-versions', 'guest'],
 }
-/** The document reader the guest ran before web access moved to the turn's egress. */
-const RETIRED_CONTAINER = 'bench-public-reader'
+/** The turn keeper's retire socket's directory (design decision 7), outside any installation. */
+const RETIRE_SOCKET_DIRECTORY = '/run/bench-turn-keeper-retire'
+/** The mounts a container has outside the guest directory: only the retire socket, and only for management. */
+const SERVICE_EXTERNAL_MOUNTS = {
+  'bench-claude-management': [RETIRE_SOCKET_DIRECTORY],
+  'bench-codex-management': [RETIRE_SOCKET_DIRECTORY],
+}
+/**
+ * The containers that hold the credentials. Each writes this file to its private tmpfs once it
+ * serves; a restart gets a fresh tmpfs, so the file is always the running process's.
+ */
+const MANAGEMENT_CONTAINERS = ['bench-claude-management', 'bench-codex-management']
+const MANAGEMENT_READY_FILE = '/tmp/bench-status/ready'
 
 const BROWSER_POLICY = 'tooling/deployment/guest/browser-seccomp.json'
 const GUEST_MEMORY_SCRIPT = 'tooling/deployment/guest/memory.sh'
@@ -449,12 +468,9 @@ async function loadRunner(context, reference) {
   }
 }
 
-/** The names the relays give a turn's containers. */
-const TURN_CONTAINER_NAMES = ['^bench-tool-', '^bench-turn-']
-
 /** A relay's exact turn container name: its prefix, the run's UUID, and a role suffix. */
 const TURN_CONTAINER =
-  /^bench-(tool|turn)-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(-peer|-egress)?$/
+  /^bench-tool-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(-peer|-egress)?$/
 
 /**
  * The IDs of turn containers that are not running. A turn removes its own containers as it ends,
@@ -462,9 +478,9 @@ const TURN_CONTAINER =
  * exact shape a relay gives is taken as one: a lookalike such as `bench-tool-debug` is kept.
  */
 async function leftoverTurnContainers(context) {
-  const filters = ['status=exited', 'status=created', 'status=dead']
-    .concat(TURN_CONTAINER_NAMES.map((pattern) => `name=${pattern}`))
-    .flatMap((filter) => ['--filter', filter])
+  const filters = ['status=exited', 'status=created', 'status=dead', 'name=^bench-tool-'].flatMap(
+    (filter) => ['--filter', filter],
+  )
   const output = await guestCommand(context, [
     'sudo',
     'docker',
@@ -512,7 +528,7 @@ async function createdBeforeBoot(context, ids) {
       before.add(fullId)
     }
   }
-  return ids.filter((id) => [...before].some((fullId) => fullId.startsWith(id)))
+  return [...before].filter((fullId) => ids.some((id) => fullId.startsWith(id)))
 }
 
 /**
@@ -528,10 +544,10 @@ async function reclaimRunnerImages(context, { leftoverTurns = false, signal } = 
   if (leftoverTurns) {
     const ids = await leftoverTurnContainers(context)
     signal?.throwIfAborted()
-    if (ids.length > 0) {
-      // By ID, so a replacement of the same name is never taken. Without --force, a container
-      // that has started since the listing is refused, not killed.
-      await guestCommand(context, ['sudo', 'docker', 'rm', ...ids])
+    // Keep each request below the keeper's 4096-character frame limit.
+    for (let start = 0; start < ids.length; start += 50) {
+      signal?.throwIfAborted()
+      await guestCommand(context, ['sudo', 'bench-turn', 'sweep', ...ids.slice(start, start + 50)])
     }
   }
   signal?.throwIfAborted()
@@ -712,9 +728,12 @@ async function guestPairing(context) {
 /** Each side's certificate names its peer role, as the TLS checks on each side require. */
 const HOST_PEER = 'bench-coordinator'
 const GUEST_PEER = 'bench-guest'
-/** Reads a certificate from `input` (`-in <file>`) or standard input, and checks its peer name. */
+/**
+ * Reads a certificate from `input` (`-in <file>`) or standard input, and checks its peer name.
+ * LibreSSL, macOS's `openssl`, prints `subject= CN=…` where OpenSSL prints `subject=CN=…`.
+ */
 const NAMES_PEER = (name, input = '') =>
-  `openssl x509 ${input} -noout -subject -nameopt RFC2253 | grep -Eq '(^subject=|,)CN=${name}(,|$)'`
+  `openssl x509 ${input} -noout -subject -nameopt RFC2253 | grep -Eq '(^subject= ?|,)CN=${name}(,|$)'`
 
 const HOST_PAIRING_VALID = [
   'cd "$1"',
@@ -962,7 +981,10 @@ async function guestImageId(context) {
 
 /** Whether a container runs this installation's runner image with the mounts its script makes. */
 function serviceMatches(context, name, state, imageId) {
-  const expected = SERVICE_MOUNTS[name].map((entry) => `${context.guestDir}/${entry}`).sort()
+  const expected = [
+    ...SERVICE_MOUNTS[name].map((entry) => `${context.guestDir}/${entry}`),
+    ...(SERVICE_EXTERNAL_MOUNTS[name] ?? []),
+  ].sort()
   return (
     state !== null &&
     imageId !== null &&
@@ -977,8 +999,10 @@ function serviceMatches(context, name, state, imageId) {
  */
 function checkOwnership(context, name, state) {
   const inside = (source) => source.startsWith(`${context.guestDir}/`)
+  const external = new Set(SERVICE_EXTERNAL_MOUNTS[name] ?? [])
+  const owned = (source) => inside(source) || external.has(source)
   // Ownership needs evidence: a container with no mounts in this directory isn't this one's.
-  if (state !== null && (state.mounts.length === 0 || !state.mounts.every(inside))) {
+  if (state !== null && (!state.mounts.some(inside) || !state.mounts.every(owned))) {
     throw new VmSetupError('vm_guest_service_conflict', name)
   }
 }
@@ -1041,16 +1065,37 @@ async function provisionProvider(context, provider) {
   }
 }
 
-/** Removes the retired document reader's container, which nothing runs any more. */
-async function removeRetiredReader(context) {
-  const reader = await containerState(context, RETIRED_CONTAINER)
-  // Only this installation's reader, which mounted exactly its `web` directory; another is left.
-  const web = `${context.guestDir}/web`
-  if (reader === null || reader.mounts.length !== 1 || reader.mounts[0] !== web) {
+async function managementReady(context, name) {
+  try {
+    await guestCommand(
+      context,
+      ['sudo', 'docker', 'exec', name, 'test', '-s', MANAGEMENT_READY_FILE],
+      READY_PROBE_TIMEOUT_MS,
+    )
+    return true
+  } catch {
+    // Not running, restarting, or still starting.
     return false
   }
-  await guestCommand(context, ['sudo', 'docker', 'rm', '-f', RETIRED_CONTAINER])
-  return true
+}
+
+/**
+ * Waits, within one bounded wait, until each management process serves, so admission never reopens
+ * while one is still finishing a sign-in. Fails naming the first container that isn't ready in time.
+ */
+async function awaitManagementReady(context) {
+  const timeoutMs = context.readyTimeoutMs ?? MANAGEMENT_READY_TIMEOUT_MS
+  const pollMs = context.readyPollMs ?? READY_POLL_INTERVAL_MS
+  const signal = context.signal ?? context.buildSignal
+  const deadline = Date.now() + timeoutMs
+  for (const name of MANAGEMENT_CONTAINERS) {
+    while (!(await managementReady(context, name))) {
+      if (Date.now() >= deadline) {
+        throw new VmSetupError('vm_guest_service_not_ready', name)
+      }
+      await delay(pollMs, undefined, { signal })
+    }
+  }
 }
 
 /**
@@ -1058,7 +1103,7 @@ async function removeRetiredReader(context) {
  * started and confirmed running.
  */
 async function ensureGuestServices(context) {
-  let changed = await removeRetiredReader(context)
+  let changed = false
   const providers = await servicesState(context)
   for (const [provider, { state, stopped }] of Object.entries(providers)) {
     if (state === 'stale') {
@@ -1077,6 +1122,7 @@ async function ensureGuestServices(context) {
 module.exports = {
   GUEST_LOAD,
   VmSetupError,
+  awaitManagementReady,
   browserPolicyCurrent,
   buildImages,
   checkHostPairingAlone,

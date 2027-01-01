@@ -33,7 +33,7 @@ Documentation and instructions only. No runtime, provider or inventory behavior 
 
 ## Migration, rollout and recovery
 
-Existing changes keep their schema. They show `notes` as `ready` until they gain a `notes.md`; the six with handovers get one in this change. `redesign-batch-workspace` is migrated in a follow-up once the session editing it finishes. To recover a deleted handover, run `git show 2d852e2:docs/handovers/<name>.md`.
+Existing changes keep their schema. They show `notes` as `ready` until they gain a `notes.md`; the six with handovers get one in this change. `bi-008-redesign-batch-workspace` is migrated in a follow-up once the session editing it finishes. To recover a deleted handover, run `git show 2d852e2:docs/handovers/<name>.md`.
 
 ## Risks and open decisions
 

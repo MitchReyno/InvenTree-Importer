@@ -4,12 +4,13 @@ import { basename, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Connect, Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
-import { defineConfig } from 'vitest/config'
+import { configDefaults, defineConfig } from 'vitest/config'
 
 const frontend = fileURLToPath(new URL('.', import.meta.url))
 
-/** The saved InvenTree read token and its temporary file while being replaced. */
-const CREDENTIAL_FILE = /^(?:inventory-read-token|\.inventory-read-token\..+)$/
+/** The server's secret files, and the temporary file each is written through. */
+const CREDENTIAL_FILE =
+  /^(?:inventory-read-token|sign-in-client-secret|session-key|\.(?:inventory-read-token|sign-in-client-secret|session-key)\..+)$/
 
 /** The file a dev-server request names: `/@fs/` paths are absolute, others are under the root. */
 function requestedFile(url: string | undefined) {
@@ -32,7 +33,7 @@ function staticCandidates(file: string) {
   return ['', '.html', '.htm'].flatMap((extension) => [file + extension, index + extension])
 }
 
-/** Whether a path, after following links, is the saved token; a missing path is not. */
+/** Whether a path, after following links, is a secret file; a missing path is not. */
 function isCredential(path: string) {
   try {
     return CREDENTIAL_FILE.test(basename(realpathSync(path)))
@@ -153,6 +154,15 @@ function buildIdentity() {
   return `${commit}-${new Date().toISOString()}`
 }
 
+const DOM_SETUP = './src/test-setup.ts'
+const PLACEMENT_GUARD = '../tooling/test-placement/vitest-guard.mjs'
+const RUNNER = '../tooling/test-placement/vitest-runner.mjs'
+// Installs the guard's patches at worker start, before jsdom saves references to them.
+const GUARD_PRELOAD = [
+  '--import',
+  new URL('../tooling/test-placement/install.mjs', import.meta.url).href,
+]
+
 export default defineConfig({
   define: { __APP_BUILD__: JSON.stringify(buildIdentity()) },
   plugins: [credentialFileGuard(), withoutViteClient(), react()],
@@ -185,5 +195,102 @@ export default defineConfig({
     },
   },
   preview: { host: '127.0.0.1' },
-  test: { environment: 'jsdom', setupFiles: ['./src/test-setup.ts'] },
+  test: {
+    // Only stops a hung case or hook, as in tooling/test-placement/node-projects.cjs.
+    testTimeout: 120_000,
+    hookTimeout: 120_000,
+    // A run measures coverage when TEST_COVERAGE_DIR names the directory its report goes in, as
+    // tooling/test-coverage/config.cjs does for the Node packages. Every source file counts,
+    // including those no test loads. The globs are the frontend's in
+    // tooling/test-obligations/inventory.cjs, which a tooling test holds equal: the image that
+    // builds the UI holds no tooling to import either from.
+    coverage: {
+      provider: 'v8',
+      enabled: Boolean(process.env.TEST_COVERAGE_DIR),
+      include: ['src/**/*.{ts,tsx}'],
+      exclude: [
+        'src/**/*.test.{ts,tsx}',
+        'src/**/*.d.ts',
+        'src/test/**',
+        'src/**/fixtures/**',
+        'src/test-setup.ts',
+        'src/theme/generated/**',
+      ],
+      reporter: ['lcovonly'],
+      ...(process.env.TEST_COVERAGE_DIR ? { reportsDirectory: process.env.TEST_COVERAGE_DIR } : {}),
+      // The directory comes from the environment, so Vitest is never left to empty it.
+      clean: false,
+      // A failing run still reports what its passing tests ran.
+      reportOnFailure: true,
+    },
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: 'unit',
+          include: ['src/**/*.test.ts'],
+          exclude: [...configDefaults.exclude, 'src/**/*.dom.test.ts', 'src/**/*.policy.test.ts'],
+          environment: 'node',
+          // Pure logic with no DOM: a fresh environment per file cost several times the tests' own time.
+          isolate: false,
+          setupFiles: [PLACEMENT_GUARD],
+          execArgv: GUARD_PRELOAD,
+          runner: RUNNER,
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: 'unit-dom',
+          include: ['src/**/*.dom.test.ts'],
+          environment: 'jsdom',
+          setupFiles: [DOM_SETUP, PLACEMENT_GUARD],
+          execArgv: GUARD_PRELOAD,
+          runner: RUNNER,
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: 'component',
+          include: ['src/**/*.test.tsx'],
+          exclude: [...configDefaults.exclude, 'src/**/*.feature.test.tsx'],
+          environment: 'jsdom',
+          setupFiles: [DOM_SETUP],
+          runner: RUNNER,
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: 'feature',
+          include: ['src/**/*.feature.test.tsx'],
+          environment: 'jsdom',
+          setupFiles: [DOM_SETUP],
+          runner: RUNNER,
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: 'policy',
+          include: ['src/**/*.policy.test.ts'],
+          environment: 'node',
+          setupFiles: [PLACEMENT_GUARD],
+          execArgv: GUARD_PRELOAD,
+          runner: RUNNER,
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: 'scripts',
+          include: ['scripts/**/*.test.mjs'],
+          environment: 'node',
+          // Restoration and the one-at-a-time rule; the placement guard is not loaded here.
+          runner: RUNNER,
+        },
+      },
+    ],
+  },
 })

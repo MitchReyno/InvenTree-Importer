@@ -1,107 +1,183 @@
-# Testing the intake foundation
+# Testing the intake server
 
-Read the shared [testing rules](../CODE_GUIDELINES.md#testing-and-tools) and [implemented architecture](ARCHITECTURE.md) first. This file specializes those rules for the public HTTP, database, target-transport and durable-runtime seams; it is not a second general style policy. Commands run from repository root with the pinned Node/pnpm versions and a frozen install. Never load root `.env`, copy real inventory credentials or contact the protected inventory endpoint for a test, including a supposedly refused-write probe.
+**Purpose** — Select the right intake test tier and run affected files safely.
+
+**Include** — Placement, clock control, realistic fixtures, resource ownership and adverse cases for retained workflows.
+
+**Exclude** — Use [common obligations](../TESTING.md) for policy and [test infrastructure](test-infrastructure.md) for runner and database details.
+
+Use pinned tools from the root. Before running a database test read [isolation and cleanup](test-infrastructure.md#the-test-server). Use only the disposable test server. The sweep deletes stale test databases.
+
+## Layout and scripts
+
+Choose the kind by what the file actually needs to run. Both `src/` and `tests/` are searched recursively. A source file with logic has a unit test beside it, unless it is a `*.repository.ts` file or a route module that exports only `register…` functions; [What a change ships](../TESTING.md#what-a-change-ships) says what counts: here, only a file the `unit` project runs.
+
+| File ending                  | Script                       | What runs                                                                                                                                                                       |
+| ---------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Plain `.test.ts`             | `test:unit`                  | One module or a small group in the test process, with everything else faked. Stubs, owned temporary files and its own loopback listeners are fine. It does not assemble the app |
+| `.policy.test.ts`            | `test:policy`                | Source and configuration audits                                                                                                                                                 |
+| `.integration.test.ts`       | `test:integration`           | Isolated PostgreSQL, or the assembled app, with no child process or worker                                                                                                      |
+| `.functional.test.ts`        | `test:functional` (parallel) | A child process or worker, including a decoder started during setup                                                                                                             |
+| `.functional.serial.test.ts` | `test:functional` (serial)   | Functional tests needing exclusive use of host state or timing                                                                                                                  |
+
+From the root use `pnpm test:intake:unit` or `pnpm test:intake:policy`. The server's `test` runs both. Every kind runs on Vitest, as the `unit`, `policy`, `integration`, `functional` and `functional-serial` projects of `vitest.config.ts`.
+The `vm-mounted` functional files (see the placement reasons below) are the exception: a VM smoke script also runs them inside an app image, which carries no Vitest, so they stay on Node's built-in runner (`node:test`).
+The [root guide](../TESTING.md#which-runner-a-package-uses) covers what differs between the two. Run one unit or policy file from `intake-server` with `pnpm exec vitest run <file>`, or any mix of kinds through the launcher below.
+Set `TEST_PROFILE=deep` on a type command to expand seeded cases within the same files. For example, `TEST_PROFILE=deep pnpm test:intake:unit` runs only unit files.
+
+Leave full `pnpm test:intake:integration` and `pnpm test:intake:functional` runs to CI. They require the isolated database setup below.
+Integration uses `test:pg`. Functional uses `test:functional`, which runs `test:functional:parallel` then, on success, `test:functional:serial`.
+The serial script runs the serial files one at a time and then `test:functional:mounted`, the built-in runner on the `vm-mounted` files.
+Run only individual affected files locally, with `pnpm db:intake test:files <file>...`. It starts the test server if needed and runs the named integration and functional files against it, two at a time, then any serial files one at a time.
+Paths are relative to `intake-server`, for example `pnpm db:intake test:files src/header/routes.integration.test.ts`. A route test is an integration test, so this is how to run one: it is not in `pnpm test`.
+
+Use the [named-file launcher](test-infrastructure.md#named-files) for filtered runs.
+
+Group each file under one outer `describe()` named for the module or behaviour. Import unrenamed named exports from the file's runner: `vitest`, or `node:test` in a `vm-mounted` file.
+Keep hooks, helpers and cases inside the callback. Vitest has no subtests, so group cases in a nested `describe()`. Where the steps of one case share what the case set up, run each in `testStep(t, name, work)` from the test kit: the case stops at the first step that fails, and the error names it.
+ESLint checks the bindings. Every test script also reports and fails any top-level case, including one registered by an imported helper.
+A name filter can match any ancestor, so avoid targeting a suite when you want one case.
+
+**A test assembles the app** when it imports `src/api/server.ts`, or a function whose name starts with `register` from a route module (`routes.ts` or `*-routes.ts`), at run time.
+That makes it an integration test whether or not it uses a database. Importing a pure helper from a route module, a type-only import, and Fastify on its own do not.
+The placement check reports `unit-assembles-app` for a unit or policy file that does, directly or through a support module, and ESLint refuses the import in the editor.
+
+**A test goes where its subject is.** The subject is the module whose exported behaviour the cases call and assert on. A module used only to build an input, stand in for a dependency or compare a result is not a subject.
+An area is a top-level directory of `src`; the modules directly under `src` are one more area. Apply these in order:
+
+1. **One subject.** Put the test beside it, named for it: `sessions.service.test.ts` beside `sessions.service.ts`. When several files cover one module, each adds a behaviour after the stem: `sessions.service.cursor.test.ts`. The kind suffix comes last: `routes.integration.test.ts`.
+2. **Several subjects in one area.** Put the test in the closest directory that holds them all. It keeps its own name.
+3. **Subjects in several areas.** Put the test directly in `src/<area>/`, in the area of its entry point.
+4. **A subject outside `src`.** Put the test directly in the `src/<area>/` it serves: a migration's in the area that owns its tables, and a script's, fixture's or support module's in the area it is for. A test of another package's code goes in that package.
+
+Only a functional test goes under `tests/`: where rule 3 or 4 applies, put it in `tests/<area>/` and list it in the register. The placement check reports any other kind there as `belongs-in-src`.
+
+A test that drives one area's routes through the HTTP server has that area's route module as its subject, and sits beside `routes.ts`.
+
+**The register**, `tests/placement.json`, has one entry for every test file under `tests/`: its `file`, a `reason`, and `why` in one line a reviewer can check against the file.
+
+| Reason        | Also gives                                                                 | Meaning                                                                               |
+| ------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `cross-area`  | `areas`: two or more, each a directory of `src` or `.`                     | The cases assert on modules in several areas                                          |
+| `outside-src` | `subject`: a path from the repository root, not under `intake-server/src/` | What is tested is not server source                                                   |
+| `vm-mounted`  | Nothing                                                                    | A VM smoke script names the file. The image mounts `tests/agents/`, so it stays there |
+
+The placement check reports a test under `tests/` with no entry (`unlisted-tests-file`), an entry with no file (`stale-placement-entry`), an entry whose reason, areas or subject do not hold (`invalid-placement-entry`), and a `vm-mounted` entry no smoke script names (`unmounted-vm-entry`).
+It cannot judge whether a reason is true; review does. Adding a functional test under `tests/` means adding its line.
+
+Unit and policy tests may write and open SQLite under the OS temporary directory, start loopback TCP servers and temporary Unix sockets, and connect to their own listeners.
+They may look up localhost and import a database driver to stub it. They cannot start processes or workers, reach another service, write outside temporary storage or assemble the app.
+Integration tests may also write to locations they own. A functional file running a case must start a process or worker.
+Files whose cases all skip are exempt. The guard applies to every kind's script and refuses intake allowance directives.
+
+Import helpers and fixtures via `#test/support/` and `#test/fixtures/`. A media integration or functional test that needs an isolated database, a blob store and a capture binding starts from `mediaWorld` (`tests/support/media-world.ts`).
+The caller ends pools it opened on a role, then `close()` drops those roles, the database and the directory. Support modules and VM smoke files keep relative imports for mounted checkouts.
+Worker programs stay in `tests/support/workers/`. Opt-in checks stay in `tests/qualification/` without a test suffix.
+
+Shared helpers that are not particular to this server come from [`@invimport/test-kit`](../test-kit/README.md): `sha256Hex`, `deferred`, `freePort`, `until`, `ownedResources` and the fake pool. The seeded harnesses (turn errors, child lifecycle, the child differential, raw-output redaction and storage, the synthetic lead and continuation) read their counts from the [run profile](../TESTING.md#run-profiles-and-the-test-kit). Outside CI the profile is `quick`: about a tenth of CI's counts, at least 5 but never more than CI's, so a harness CI runs fewer than 5 times runs its CI count. Set `TEST_PROFILE=ci` to run CI's. The synthetic lead's sequence runs as one top-level test per variant and chunk of 25 seeds, so each chunk has the runner's 60 s deadline to itself.
+
+### Shared test helpers
+
+**Each helper has one definition.** Before writing one in a test or a support module, search `tests/support/` for the route, table or service it would use, not only for its name. Import what you find, or widen it to take your fixture.
+
+- **Never copy a helper**, even a three-line one, and even when splitting a test file. When a second file needs it, move it to the support module that owns its subject, delete the original and import it in both.
+- **One name, one job.** Do not export a name another support module exports. If yours differs, name the difference: `processingOf` reads Processing, `snapshotOf` reads Capture.
+  Some older exports still share a name but not a job, such as `observe`, and are listed in [#1555](https://github.com/MitchReyno/InvenTree-Importer/issues/1555). Check which module you import from.
+- **A name clash is a reason to share or rename**, never to split a suite or keep a private copy.
+- **Keep Vitest out of a module a `vm-mounted` test loads**, directly or through another: that image has none. Assert with `node:assert/strict` there.
+
+| For                                                             | Use                                |
+| --------------------------------------------------------------- | ---------------------------------- |
+| Reading, editing, observing, preparing or approving over HTTP   | `batch-routes.ts`                  |
+| A session's turn, sealed input, MCP client or tool call         | `stage-sessions.ts`                |
+| The session tools called in process, and what a stage publishes | `stage-outputs.ts`                 |
+| The Processing fixture; a formed batch, and both their types    | `processing.ts`; `lot-pipeline.ts` |
+| The Review fixture and its type                                 | `manual.ts`                        |
+| Part numbers and labels several fakes agree on                  | `known-parts.ts`                   |
+
+`pnpm lint:tests` refuses a body that two files hold. Share the helper; never add it to `copied-helpers.json`, the list of older copies. Reviewers catch what the check misses: short, reworded and method copies.
+
+### Time in tests
+
+Code reads the process-wide `clock` (see the [code guidelines](CODE_GUIDELINES.md#time)), and no clock is installed until a test file installs one. A test that reaches a read without one fails with `clock_not_installed`. Install through `tests/support/clocks.ts`, never with `installClock`:
+
+- **`useSystemClock()`**, called once below a file's imports, installs the real clock for that file. Each member reads its global when called, so fake timers (`vi.useFakeTimers`, or `t.mock.timers` in a `vm-mounted` file), or a mock of `Date.now` or `performance.now`, still control what the code reads.
+  A file whose tests leave time alone uses this.
+- **`useFastClock(speed, options?)`** installs a `fastClock` for the rest of the process. Used by test-only worker preloads so a spawned worker runs accelerated monotonic time and timers without modifying production clock installation.
+- **`useClock(t, clock)`** installs `clock` until the test ends, then puts back the clock from before the test. Call it again in the same test to change the clock between steps.
+- **`withClock(clock, work)`** installs `clock` for one awaited call. Use it where one step of a test runs at another time.
+
+To accelerate a spawned worker process without adding a test mode to `src/time/install.ts`, pass `--import tsx --import <resolved tests/support/workers/fast-clock-preload.ts>` and set `INTAKE_TEST_FAST_CLOCK_SPEED=<speed>` in the child's environment.
+The preload uses `node:module` `registerHooks` to intercept the resolved clock-install module URL before application imports load and invoke `useFastClock(speed, { scaleWall: false })`, so monotonic deadlines and clock timers run faster while wall timestamps stay aligned with PostgreSQL and the parent test process.
+Keep cases that compare a real-time external timeout (such as DBOS's 10 s shutdown wait) against an application cutoff on `systemClock` without the preload.
+
+The helpers nest: each puts back the clock from before it, and ending an outer one ends those started inside it. `src/time/clocks.test.ts` checks that rule over seeded random sequences of `useClock`, `withClock` (returning and throwing) and nested cleanup scopes, with each seed's end checked by the last cleanup the seed registers.
+
+The clocks to install:
+
+- **`manualClock()`** moves only when the test calls it: `advance` moves time and runs due timers, `stepNow` moves monotonic and wall readings without running due timers (modelling an event-loop stall where a deadline passes before its timer callback runs), and `stepWall` moves wall readings alone, as a clock change does.
+  Prefer it in new tests.
+- **`fastClock(speed, dropAfterMs?, { scaleWall })`** runs real time faster for a process under test. Pass `{ scaleWall: false }` to scale monotonic readings and timers while keeping wall readings aligned with real time across processes.
+- **`capturedClock()`** stays on real time after a later mock.
+- **`{ ...systemClock, wallNow: () => later }`** fakes one reading and leaves the others real.
+
+Each test file runs in its own process, so a file's clock reaches no other file. Within a file the clock is shared: tests that install different clocks must not run concurrently, and work left running after a test ends reads the next clock.
+A manual clock fires timers set through `clock.after` (including `sleep`, `every` and `timeoutSignal`), and does not fire platform timers, such as the native `setTimeout` a `realTimeTimers` entry keeps or one a dependency schedules; a test that must control those fakes them with `vi.useFakeTimers`, or `t.mock.timers` in a `vm-mounted` file.
+The Match sweep's schedule is the only code that takes a `Clock` argument (`SweepOptions.clock`); a test that speeds the schedule passes `fastClock` there and leaves the installed clock real.
+Give a value's producer and its readers the same clock.
+
+## Which files owe an integration or functional test
+
+The root guide's [trigger table](../TESTING.md#where-an-integration-or-functional-test-is-required) is the rule, and `pnpm test:obligations` checks it. In this package:
+
+- A file that runs SQL owes an integration test: a `*.repository.ts` file, a file that calls `.query(`, and a file that imports `queryDatabase`, `executeDatabaseQuery`, `transaction` or a helper the register lists from `src/db/`. A service that takes a client and only calls repository functions does not; the repository does. A repository owes no unit test.
+- A route module (`routes.ts`, `*-routes.ts`) owes an integration test that assembles the app. A file that imports the workflow SDK at run time owes an integration test.
+- A file that imports `node:child_process` or `node:worker_threads` at run time owes a functional test.
+- A process's main file (`main.ts`, `*-main.ts`) is an entry point once it is listed in `tooling/test-obligations/register.json` with the functional test that starts it by path. It then owes nothing else.
+
+Put the test beside the file and name it for it, or add a `tested-by` entry naming the test that reaches it. A file with neither today is on the gap list; a change that writes ten or more lines in it adds the test.
+
+A protocol client, filesystem behaviour and timers are not triggers. Test them in a unit test with the real thing: a loopback listener, temporary files and the installed clock.
 
 ## Distinct test tiers
 
-The fast intake-server suite runs with a default test-runner timeout of 60 seconds. A test with no `timeout` option gets it and a finite `timeout` replaces it, so a test stalled on asynchronous work fails with its name. It is not a process or suite deadline: it cannot interrupt blocked synchronous code or stop a child process the test started.
-
-A `timeout: Infinity` inherits its parent's timeout: a top-level test still gets the default, a test inside a `describe()` without a timeout gets no timer of its own, and a `t.test()` subtest gets its parent test's. An enclosing test or suite can still cancel its descendants when its own deadline passes.
-
-| Tier                          | Command                                            | Required environment and assertion boundary                                                                                                                                                                                                                                              |
-| ----------------------------- | -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Fast contracts/HTTP/transport | `pnpm test:intake`                                 | No DB, Docker, key or inventory service. Real HTTP parser/serializer and ephemeral owned HTTP endpoints, plus explicitly injected bootstrap settings. Fixture echo/CSRF routes are test-only and never application routes                                                                |
-| Generation and types          | `pnpm contracts:check` and `pnpm typecheck:intake` | Reproducible artifacts and TS consumer compatibility; not evidence of runtime validation or inventory authorization                                                                                                                                                                      |
-| Real PostgreSQL               | `pnpm db:intake test`                              | Starts the disposable test server (below) and creates/drops randomized test databases on it. Exercises reviewed migrations, constraints, transactions, grants, exact driver scalars/bytes and lock conflicts                                                                                               |
-| Real worker process           | `pnpm db:intake test:process`                      | Same isolated database setup; actual pinned DBOS public API, killed/reaped child, version rejection and recovery. Includes bounded DBOS qualification plus T03/T04 supervised persistent-fake effects, ownership, ACK-loss and restart cases; no actual InvenTree mutation qualification |
-
-The real-VM smoke process tests (`tests/process/shared-vm-capacity.test.ts`, `-admission`, `-gate-cancel` and `-greeting-cancel`) skip unless `INTAKE_TEST_VM_LIFECYCLE` selects their mode, so the process tier reports them as skipped; a skip is not VM qualification. `tooling/deployment/tests/dispatch/smoke.sh` runs them against a real paired VM, one mode at a time, as the [deployment README](../tooling/deployment/README.md#turn-lifecycle-scenarios) describes.
-
-CI runs both tiers whenever a change selects the intake checks, as parallel jobs that each have a fresh CI-only PostgreSQL service: the PG files in four shards, the parallel process files (`test:process:parallel`) in two and `tests/process/serial/` (`test:process:serial`) in one. `INTAKE_TEST_SHARD=<index>/<total>` passes `--test-shard` to `test:pg` and `test:process:parallel`; unset, they run every file. When it does not run, it reports as skipped; a skipped CI job is not PG or process qualification. Explicit service allocations use `pnpm --filter @invimport/intake-server test:pg` / `test:process` with `INTAKE_TEST_ADMIN_URL` naming a loopback `/postgres` database, `INTAKE_TEST_ALLOW_CREATE_DATABASE=owned-sandbox` and, for any server but the shared development one, `INTAKE_TEST_PG_CONTAINER` naming the container whose `pg_dump` and `pg_restore` the backup tests run. They must fail loudly if required configuration/services are absent. The fast suite deliberately does not run them: that separation is not a skip or passing PG qualification. If a future opt-in check can skip, report its skip and unresolved capability explicitly; do not silently select another DB or reinterpret an unavailable service as success. No suite auto-loads dotenv. See the [service ledger](README.md#shared-development-service-ledger) before allocation/restart experiments.
-
-Each shard writes a JUnit report when `INTAKE_TEST_JUNIT` is set, which CI sets. After the PostgreSQL shards finish, the Intake PostgreSQL job publishes their combined report on the workflow summary and fails unless every one of those shards succeeded. The Intake process job does the same for the two parallel process shards and the serial process job. Each of those jobs is skipped when its shard jobs are skipped. In the Actions list, the shards and both rollup jobs are nested under Intake database, beside Test.
+CI owns full integration and functional tiers. See [timeouts and execution](test-infrastructure.md#distinct-test-tiers) before changing sharding or VM smoke tests.
 
 ### The test server
 
-`pnpm db:intake test` and `test:process` run against `bench-intake-test-pg`, a PostgreSQL 17 container of its own (`tooling/intake-test-pg/compose.yaml`, loopback port 55434), not the shared development server. They start it if it is not running and never recreate a running one, because another checkout's tier may be using it.
-
-- It has 3 CPUs, 3 GiB of memory and 200 connections. Set `INTAKE_TEST_PG_CPUS` before it starts to change the CPU count; to apply a change, remove the container with `docker rm -f bench-intake-test-pg` while no tier is running.
-- Its data lives on a 2 GiB tmpfs with `fsync`, `synchronous_commit` and `full_page_writes` off. Everything on it is disposable: stopping the container loses it, and the next tier rebuilds the template.
-- Its admin secret is chosen when the container is created and read back from the container's configuration, so every checkout uses the same one whatever its `INTAKE_DEV_STATE`. When two checkouts start it at once, the one that loses the race uses the other's container.
-
-The PostgreSQL tier runs four test files at a time and the process tier two. Each file uses its own random databases, roles, ports and temporary directories. Process-tier files each start several children with real deadlines, so they run two at a time; on an overloaded machine (load well above the core count) four at a time made two checkpoint waits time out. Files in `tests/process/serial/` run afterwards, one at a time, and only if the rest pass: `dev-stack` rewrites a checked-in source file to force reloads, `dev-environment` runs a supervisor that watches the same tree, `media-resources` asserts tight container timing, and `host-decoder-supervisor` times how soon a host test decoder ends after its test process is killed. Put a new test there if it changes the checkout or shared host state, or measures wall-clock time. With PostgreSQL on its own server, the tiers are limited by host CPU: six PG files at a time measured no faster than four on a shared, busy machine, so four stays the default, and `INTAKE_TEST_CONCURRENCY=6` may help on an idle one. Set `INTAKE_TEST_CONCURRENCY=1` to run every file one at a time, for example when the machine is busy or when investigating an ordering problem; it reduces CPU load, not connections, which peak at about the same count either way (see the [service ledger](README.md#shared-development-service-ledger)). `scripts/run-media-pg.cjs` still runs its suites one file at a time; its `all-process` suite includes `tests/process/serial/` last.
-
-Test databases are cloned, not migrated. The first file that needs a migrated database builds `intake_template_<digest>`, named after the migration files, `src/operations/migrate.ts` and `src/operations/migration-files.ts`. It is built in a staging database under an advisory lock. The build checks that the applied migration ledger matches the files it hashed, then flags and renames the staging database in one transaction, as a template that refuses connections. Every later `isolatedDatabase()` clones it, which costs about as much as creating an empty database; replaying every migration was most of the cost of allocating a database. Each clone then gets a new media store identity, because migration `0005` generates that identity once per database. A schema change gets a new template on the next run, and a clone whose template another checkout has dropped rebuilds it once. Templates are shared by name across checkouts, so every run must use the same admin role (`postgres`, which both wrappers use): a clone keeps the builder's ownership of the objects it copies.
-
-Two kinds of database are not cloned. `isolatedDatabase({ migrate: false })` gives historical-upgrade fixtures an empty database. `retainedDev` databases are fully migrated, because they outlive the run.
-
-`tests/support/global-setup.ts` drops `intake_test_*` databases that interrupted runs left behind. It runs before `test:pg` and before the parallel `test:process` files, but not before `tests/process/serial/` or `scripts/run-media-pg.cjs`. It drops a test database only when it has no connection and its `PG_VERSION` file is more than 72 hours old, which is when it was created, not when it was last used. Ages are read from the default tablespace, so a database stored in another tablespace is only dropped if it is invalid. Databases carry no owner lease, so the age limit stands in for one. It assumes no tier or manual browser fixture session lasts 72 hours; a browser fixture can hold a database without an open connection between web-child restarts. Under the template build lock, the sweep also drops templates for other migration digests that are more than 7 days old, and any unconnected template staging database, which can only be left over from an interrupted build. An otherwise eligible database that an interrupted drop left invalid (`datconnlimit = -2`) is dropped whatever its age, because PostgreSQL allows nothing else on it. The current digest's template is never swept; if it is invalid, the next build drops and rebuilds it. If a template build holds that lock when a tier starts, global setup leaves templates for a later run rather than waiting.
-
-The sweep does not touch three kinds of leftover. `intake_restore_*` databases are left because a real restore uses the same name. `intake_dev*` databases belong to the dev stack. Generated roles are left because dev setup creates roles with the same names, and a sweep could drop one between its creation and its first grant.
+Run selected files only. Check [database selection and sweep exclusions](test-infrastructure.md#the-test-server) before using a direct runner.
 
 ### Which decoder a test uses
 
-A test that needs decoded media only as setup, such as a Part attachment, the inbox thumbnail or a Processing input, uses the host test decoder. Call `installHostDecoder()` from `tests/support/host-decoder.ts` in a `before` hook, pass its `image` to `decodeQueuedMedia` or `decodeNext`, and call `restore()` in `after`. It starts a dispatcher for that test file, which runs the real decoder program and output parsers as a plain host child, and points `INTAKE_MEDIA_DISPATCH_SOCKET` at it. Such a test needs no decoder image, no decoder container and no host-wide dispatcher, so other test runs cannot hold it up. Rows it decodes record `HOST_TEST_DECODER_IMAGE` (`sha256:7e57…`) in `decoder_build`.
+For setup use the host child. For isolation or limits exercise the container. Read [decoder prerequisites](test-infrastructure.md#which-decoder-a-test-uses) first.
 
-The host child gets the container's Node flags, output bound and 25-second deadline, and a supervisor ends it if the test process dies. It has none of the container's memory, CPU, network or filesystem limits, so it is not an isolation boundary.
+### The fake's InvenTree 1.5.0 behaviour
 
-The host decoder tests need a PID 1 that reaps orphaned processes, as a normal host or CI runner has; in a container, start it with `--init`.
-
-A test about the decoder itself, its container isolation or resource limits, admission, dispatching or the media pipeline uses the Docker decoder with `INTAKE_MEDIA_DECODER_IMAGE`, as `pg/media.test.ts`, `pg/media-admission.test.ts` and `process/media-decoder.test.ts` do. `tests/qualification/host-decoder-parity.ts` checks that both give the same readiness, page count, dimensions and rendition sizes for the test fixtures.
+Before simulating inventory responses, follow [fixture semantics and fault injection](tests/fixtures/README.md).
 
 ## Cases that discriminate between plausible implementations
 
-- Exercise actual HTTP bytes for parsing and output serialization, not only `validate()` on an already-parsed object. Equal duplicate values, decoded/escaped duplicate keys, invalid UTF-8, oversized and over-deep bodies catch parser mistakes hidden by `JSON.parse` or injection-only tests. Keep nearby valid controls so rejecting everything cannot pass. Output validation must fail closed on extra private fields rather than silently strip them.
-- Use distinct actor/target/context/observation IDs, differing digests and revisions above JavaScript's safe integer range. Wrong-model Part/location references and nested extra properties must fail. Test missing versus explicit clear versus inherit, duplicate selected IDs and contradictory worker discriminants. Boundary quantity controls include `0.000001`, `9999999999999.999999`, excess precision, zero and exponents; strings must survive HTTP and PG unchanged. Do not compute expected values by calling the serializer or arithmetic being tested.
-- Retain independent exact expected UTF-8 hex/SHA-256 vectors, including asymmetric Unicode and ordered arrays. Check both bytes and digest after PG round-trip; JSONB or a recomputed hash alone is not original-byte authority. Sort schema-defined sets deliberately, never human text/ordered arrays indiscriminately.
-- Test the repository's public transaction seam against real PG, including a domain row and dedup result committing/rolling back together, concurrent identical requests and changed-payload conflicts after restart/reconnection where implemented. A callback counter alone is not durable idempotency evidence. SQL fixtures for future composite/cyclic ownership must be labeled representative, not implemented catalogue tables.
-- Verify lock ordering through a competing transaction and PG's lock timeout/error code, not an arbitrary sleep followed by a boolean. Verify rollback restores the stream head and event count. Retain transaction-boundary and privilege assertions, not private helper call order or generated SQL spelling.
-- For protected-target refusal, assert both zero injected transport invocations and zero hits on a controlled endpoint configured as protected. Separately assert independent actual method/path/body and exact counts on an allowed disposable endpoint. Redirects must not reach their controlled sink. Never substitute the protected real URL, even to prove a guard works.
-- Process tests must observe a durable checkpoint before killing, reap the child before recovery, and check retained workflow identity/full inputs and actual executing-handler version. Bound polling and clean up owned children in `finally`. An observed scheduler restart is not proof of physical writer ownership, lost remote ACK recovery, cross-host exclusion or all future interleavings. T03 must add those at the actual apply seam.
-- A test that starts a worker or other user of its fixture's database registers both with `ownedResources` (`tests/support/owned-resources.ts`), which releases them in reverse order. `t.after` hooks run in registration order, so a fixture disposed by its own hook drops its database while a worker started after it may still be connected.
+- Exercise actual HTTP bytes for parsing and output serialization, not only `validate()` on an already-parsed object. Equal duplicate values, decoded/escaped duplicate keys, invalid UTF-8, oversized and over-deep bodies catch parser mistakes hidden by `JSON.parse` or injection-only tests.
+  Keep nearby valid controls so rejecting everything cannot pass. Output validation must fail closed on extra private fields rather than silently strip them.
+- Use distinct actor/target/context/observation IDs, differing digests and revisions above JavaScript's safe integer range.
+  Wrong-model Part/location references and nested extra properties must fail. Test missing versus explicit clear versus inherit, duplicate selected IDs and contradictory worker discriminants.
+  Boundary quantity controls include `0.000001`, `9999999999999.999999`, excess precision, zero and exponents; strings must survive HTTP and PG unchanged.
+  Do not compute expected values by calling the serializer or arithmetic being tested.
+- Retain independent exact expected UTF-8 hex/SHA-256 vectors, including asymmetric Unicode and ordered arrays. Check both bytes and digest after PG round-trip; JSONB or a recomputed hash alone is not original-byte authority.
+  Sort schema-defined sets deliberately, never human text/ordered arrays indiscriminately.
+- Test the repository's public transaction seam against real PG, including a domain row and dedup result committing/rolling back together, concurrent identical requests and changed-payload conflicts after restart/reconnection where implemented.
+  A callback counter alone is not durable idempotency evidence. SQL fixtures for future composite/cyclic ownership must be labeled representative, not implemented catalogue tables.
+- Verify lock ordering through a competing transaction and PG's lock timeout/error code, not an arbitrary sleep followed by a boolean.
+  Verify rollback restores the stream head and event count. Retain transaction-boundary and privilege assertions, not private helper call order or generated SQL spelling.
+- For protected-target refusal, assert both zero injected transport invocations and zero hits on a controlled endpoint configured as protected.
+  Separately assert independent actual method/path/body and exact counts on an allowed disposable endpoint. Redirects must not reach their controlled sink.
+  Never substitute the protected real URL, even to prove a guard works.
+- Process tests must observe a durable checkpoint before killing, reap the child before recovery, and check retained workflow identity/full inputs and actual executing-handler version.
+  Bound polling and clean up owned children in `finally`. An observed scheduler restart is not proof of physical writer ownership, lost remote ACK recovery, cross-host exclusion or all future interleavings.
+  Test physical ownership and recovery at the actual apply seam.
+- A test that starts a worker or other user of its fixture's database registers both with `ownedResources` (`@invimport/test-kit/owned`), which releases them in reverse order.
+  Cleanup registered through `testCleanup` runs in registration order, so a fixture disposed by its own hook drops its database while a worker started after it may still be connected.
+  A session turn, or any task using the fixture's pools, starts through `ownedTask(own, (signal) => …)`, so a test that fails or times out while the turn runs aborts and joins it before the fixture goes.
+  Older files that start turns directly are tracked in #726.
 
-## T01 self-assessment and applied improvements
-
-The first T01 tests used too many identical IDs, mostly successful echo examples, a callback count for idempotency, a sleep-based event lock assertion and endpoint counts without proving refusal before the transport adapter. Those could miss swapped bindings, equal-duplicate JSON acceptance, durable rollback errors, timing races and unnecessary forbidden transport calls. The revised tests use asymmetric fixture identities/digests, real-byte adversarial HTTP with nearby valid controls, independent wire observations, persisted business/dedup rows, and a deterministic competing PG transaction returning `55P03`. An oversized-body case initially exposed a real parser installation bug (400 instead of 413); the shared parser now sets its own 256 KiB limit rather than relying on the surrounding Fastify instance.
-
-The focused `HTTP adversarial` test was run unchanged against a temporary mutation disabling duplicate-key rejection. It failed on the equal-duplicate request with HTTP 200 instead of 400. Restoring the exact parser line made that same test pass; the parser's before/after SHA-256 was identical. No mutation remains. This negative control proves that particular regression is detected, not mutation-score completeness.
-
-Remaining T01 test limits were deliberate and owned: no real inventory service writes/requests, no browser capture UI at that stage, no lost _app database_ commit ACK/process qualification for idempotency, no production grant/permission discovery, no physical apply owner, and no InvenTree sandbox HTTP qualification. The DBOS crash fixture simulates scheduler commit before outbox ACK and uses a real kill/recovery only for its synthetic worker. Extend the same public seams when those features exist instead of claiming these tests qualify them now.
-
-## T02 capture scenarios and self-assessment
-
-`tests/pg/capture.test.ts` exercises actual loopback HTTP with a restricted random PG role, not `inject()` alone: two distinct original contributions sharing one Part; minimum/maximum exact quantities; PK above safe-integer range; default location 104 → 105 with explicit override 108 unchanged; omitted/clear/unknown/unset/inherit history; concurrent saves expecting exactly 200 + 412; malformed scalars; foreign batch/model/context/observation references; retained immutable source/note/selection/command bytes; archive/resume and reconnect. `capture-process.test.ts` restarts actual `main.ts` against the same random DB, compares complete snapshots independently, proves one exact fake GET `/api/part/93/` and rejects the old CSRF token. No root environment or actual inventory is consulted.
-
-The unchanged concurrency test was run with only the expected-revision guard temporarily disabled. It failed with actual `[200,200]` versus literal expected `[200,412]`; restoring that guard made the same PG suite pass. No mutation remains. This discriminates silent last-write-wins, not every concurrency interleaving. Fast read tests include mismatched/unsafe PK, duplicate JSON keys, excess bytes, denial/404 and a nearby safe numeric-ID control. Static qualification covers actual serving, parent/hidden-file refusal and Host protection with both wildcard and patched-glob registration; real browser evidence additionally exercises the built UI through actual `main.ts`.
-
-The first browser narrow layout used a scrolling lot strip that partially hid the override, and expanded every historical note before the editor. Inspected screenshots identified both. The final narrow flow uses a full-width list → focused subject, explicit back action and latest human note plus accessible earlier immutable notes, preserving all history without a giant form stack. Component tests cover exact values/provenance/conflict/archive, not CSS/device proof. Compare against the [primary original reference](../docs/bench-intake/reference/README.md), preserving the user-approved light/blue palette, not the derivative board alone.
-
-For manual rendering use `tests/fixtures/capture-browser.ts` only with explicit owned-sandbox test configuration: it creates a random DB/restricted role, controlled fake read endpoint and actual web child on reserved 4310. `SIGUSR2` restarts only that owned web child; `SIGTERM` reaps the child and releases its fake/DB/role. The fixture never restarts/drops the shared PG or shared `intake_dev`. Obtain private test configuration through the documented service workflow without logging credentials. Do not expose admin credentials to the browser or start another full stack. Current limits remain: no real inventory compatibility/permissions, no uploads/providers/apply/approval, no production identity, no lost app-commit ACK qualification and no full accessibility audit. T04/T11/T12 own those later gates.
-
-## T04 manual journey and adverse cases
-
-`tests/pg/manual.test.ts` uses actual loopback HTTP and restricted roles. It checks selected A only, exact literal quantity/location/barcode POST, restart/adoption, later B, and no replacement after deleting A’s fake stock. Independent read intents/results, review/index bindings, cumulative history, cursor consistency, immutable bytes, exact batch/stream parents and temporary-schema shadows are checked at PG boundaries.
-
-Unavailable reads and shared edits while reads are in flight produce no executable plan. Duplicate preparation approval adopts the original authority after a later draft edit, while changed semantic payload conflicts. Unknown A blocks B; cancellation and proven no-effect recovery retain the original run. Missing preparation indexes/read receipts and altered preview labels/excluded scope/outcome bytes are privileged faults in random disposable DBs; runtime roles cannot perform that corruption. A resumed already-claimed dispatch produces zero POSTs and requires inspection, rather than silently relaunching a writer.
-
-`tests/process/manual.test.ts` starts actual `main.ts`, explicit DBOS runner and supervised physical child against the persistent fake. It covers approval committed before enqueue, web/fake/runner restart, exact later-round POST counts, real TCP domain-approval COMMIT-ACK loss, and dedicated-writer connection loss before a create followed by original-run recovery. No generic retry or uncertain-COMMIT retry is added. Existing T03 intent/result-loss, surviving physical child, HTTP421 one-send and restore-witness tests remain applicable.
-
-The selected-scope negative control temporarily included every lot in a requested A-only closure. The unchanged regression failed at the literal selected IDs; the original model bytes were restored and the full PG tier passed. This proves detection of that scope leak, not exhaustive concurrency qualification.
-
-`tests/fixtures/manual-browser.ts` is explicit owned qualification only. Its separate 4330 preview preserves the T02 4310 fixture and uses the sole shared PG. Recordings remain disabled. Component tests validate emitted commands and stale/unknown UI, while actual browser checks validate layout and the integrated journey; neither substitutes for production access or a full accessibility audit.
-
-## Live and operations boundaries
-
-`tests/pg/live.test.ts` uses real WebSocket upgrades and PostgreSQL commits, including uncommitted events, exact cursors above 2^53, reset/refusal and scoped reads. `tests/live-frames.test.ts` checks the slow-peer send bound without claiming a real network saturation test. `tests/pg/operations.test.ts` invokes the owned PostgreSQL17 dump/restore binaries, verifies retained byte identity and exercises corruption/active-gate/separate-scheduler/existing-destination refusals. Its native-tool adapter forwards only synthetic PG settings into the existing container and never starts another database.
-
-`tests/process/operations.test.ts` starts actual web/DBOS/apply processes, observes live completion and restores a coherent backup older than a later fake remote create. Both disabled activation and preserved external witnesses prevent another POST; reactivation occurs only as an explicit adverse action in this isolated fixture. An open WebSocket is reaped during web shutdown and incompatible migration startup produces only redacted event codes. Frontend live tests count idle reads, preserve local input across invalidations/reconnect and reject regressing frames. Browser request-count and layout evidence belongs to the T10 task record; tests never use the original environment file or real inventory/providers.
-
-The deferred-initial-read live regression distinguishes a post-hint snapshot from reusing an older in-flight promise; late old publication must be ignored. `tests/operations-manifest.test.ts` round-trips 4,000 blob entries above the HTTP JSON budget through the archive's bounded reader. The larger explicit budget preserves all structural JSON refusals and does not change API/worker defaults.
-
-## Drizzle locking conversion
-
-`tests/pg/drizzle-locks.test.ts` exercises production capture and media entrypoints against real PostgreSQL. `pg_blocking_pids` establishes the exact holder/waiter relationship before releasing a competing update. Additional cases prove conditional reads and refused actor/target/context scopes leave a batch unlocked, sorted subject acquisition stops at a held middle row and rollback frees the acquired prefix, and media claims skip held commands without locking joined capture/version rows. A deliberate claim-insert table barrier makes the latter row-lock scope observable before commit. Missing retained blob bytes produce the existing interrupted result; that claim-specific case invokes no decoder. Complete media/process tiers separately qualify the actual immutable decoder. Existing schema-catalog comparison also covers the two capture mappings; exact-bigint and runtime-grant regressions remain part of the full PG tier.
-
-## Domain CRUD and atomic updates
-
-`tests/pg/drizzle-domain.test.ts` drives production endpoints/helpers with asymmetric IDs. It verifies an exact job revision increment above 2^53, stale attempt release retaining a newer occupied lane, conflict insertion preserving that same lane, immutable source-binding refusal, omitted-title/explicit-false batch edits and unchanged retained JSON selections. Independently read command bytes/digests and revision strings establish exact Capture history. These narrow helper fixtures do not claim physical child termination or inventory effects; the complete existing process tier qualifies those boundaries separately. The schema-catalog test covers 18 additional existing tables plus the corrected stream-head default metadata. Existing foundation tests prove stream serialization, exact high sequences, driver errors and rollback on a borrowed client.
+Use distinct IDs to expose accidental joins, race stale revisions against confirmed commits and verify selected-only effects after interruption. A post-hint snapshot must come from a new read. Prove rollback and replay against durable state.

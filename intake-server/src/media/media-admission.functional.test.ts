@@ -1,0 +1,137 @@
+import { useSystemClock } from '#test/support/clocks.ts'
+import { barrier } from '#test/support/test-barrier.ts'
+import { assert, test, describe } from 'vitest'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
+import { fileURLToPath } from 'node:url'
+import { reserveLocalDecoder } from '#/media/local-launcher.ts'
+import { once } from 'node:events'
+import { randomUUID } from 'node:crypto'
+import { join } from 'node:path'
+import sharp from 'sharp'
+import type { CaptureSnapshotDto } from '@invimport/contracts'
+import { processMediaCommand } from '#/media/worker.service.ts'
+import { createDecoderDispatcher } from '#/media/decoder-dispatcher.ts'
+import { launchDecoder } from '#/media/docker-decoder.ts'
+import { mediaWorld } from '#test/support/media-world.ts'
+
+useSystemClock()
+
+describe('media-admission', () => {
+  const image = process.env.INTAKE_MEDIA_DECODER_IMAGE
+
+  test(
+    'parallel claims leave a saturated third photo eligible and publish duplicate originals independently',
+    { skip: !image },
+    async () => {
+      const world = await mediaWorld({ directoryPrefix: 'media-admit-', blobDirectory: 'blobs' })
+      const { db, root, store, binding } = world
+      const previousSocket = process.env.INTAKE_MEDIA_DISPATCH_SOCKET
+      const started = barrier()
+      const release = barrier()
+      let dispatched = 0
+      const server = createDecoderDispatcher(image!, 2, async (pinned, packet) => {
+        dispatched++
+        if (dispatched === 1) {
+          started.resolve()
+          await release.promise
+        }
+        return launchDecoder(pinned, packet)
+      })
+      const pending: Promise<boolean>[] = []
+      try {
+        const socket = join(root, 'worker.sock')
+        server.listen(socket)
+        await once(server, 'listening')
+        process.env.INTAKE_MEDIA_DISPATCH_SOCKET = socket
+        const batch = (await world.capture.create(randomUUID(), {
+          title: 'Parallel',
+          note: '',
+        })) as CaptureSnapshotDto
+        const repo = world.media
+        const photo = await sharp({
+          create: { width: 720, height: 480, channels: 3, background: 'red' },
+        })
+          .jpeg()
+          .toBuffer()
+        for (let i = 1; i <= 3; i++) {
+          await repo.upload(batch.id, randomUUID(), String(i), `Photo ${i}`, photo)
+        }
+        const run = () => processMediaCommand(db.pool, store, binding, image!, {})
+        const first = run()
+        pending.push(first)
+        await Promise.race([
+          started.promise,
+          first.then(() => {
+            throw new Error('first decode never started')
+          }),
+        ])
+        // Hold the other slot without claiming. The next worker has no authority to claim any photo.
+        const { reserveDispatcher } = await import('#/media/dispatcher-client.ts')
+        const held = await reserveDispatcher(socket, image!, 'figure')
+        assert.ok(held)
+        try {
+          const cli = (endpoint: string) =>
+            promisify(execFile)(process.execPath, ['--import', 'tsx', 'src/media/worker-main.ts'], {
+              cwd: fileURLToPath(new URL('../../', import.meta.url)),
+              timeout: 15000,
+              env: {
+                PATH: process.env.PATH,
+                INTAKE_DATABASE_URL: db.url,
+                INTAKE_BLOB_ROOT: world.storeRoot,
+                INTAKE_MEDIA_DISPATCH_SOCKET: endpoint,
+                INTAKE_MEDIA_DECODER_IMAGE: image,
+                INTAKE_ACTOR_ID: binding.actorId,
+                INTAKE_TARGET_ID: binding.targetId,
+                INTAKE_TARGET_CONTEXT_ID: binding.targetContextId,
+              },
+            })
+          const local = join(root, 'direct')
+          const directFigure = await reserveLocalDecoder(image!, 'figure', local)
+          assert.ok(directFigure)
+          try {
+            assert.strictEqual(await reserveLocalDecoder(image!, 'decode', local), null)
+            const outcomes = await Promise.all([
+              cli(socket),
+              cli(socket),
+              cli(join(local, 'worker.sock')),
+            ])
+            assert.ok(outcomes.every((result) => result.stdout.includes('No command acquired')))
+          } finally {
+            directFigure.release()
+          }
+          assert.strictEqual(await run(), false)
+          assert.strictEqual(
+            (await db.pool.query('SELECT count(*)::int AS n FROM media_decode_claim')).rows[0].n,
+            1,
+          )
+        } finally {
+          held.release()
+        }
+        assert.strictEqual(await run(), true)
+        assert.strictEqual(
+          (await db.pool.query('SELECT count(*)::int AS n FROM media_decode_result')).rows[0].n,
+          1,
+        )
+        release.resolve()
+        assert.strictEqual(await first, true)
+        assert.strictEqual(await run(), true)
+        const snapshot = await repo.snapshot(batch.id)
+        assert.strictEqual(snapshot.evidence.length, 3)
+        assert.ok(snapshot.evidence.every((e) => e.versions[0]?.pages.length === 1))
+        assert.strictEqual(
+          new Set(snapshot.evidence.map((e) => e.versions[0].pages[0].preview_id)).size,
+          3,
+        )
+        assert.strictEqual(dispatched, 3)
+      } finally {
+        release.resolve()
+        await Promise.allSettled(pending)
+        if (previousSocket === undefined) delete process.env.INTAKE_MEDIA_DISPATCH_SOCKET
+        else process.env.INTAKE_MEDIA_DISPATCH_SOCKET = previousSocket
+        await new Promise<void>((resolve) => server.close(() => resolve()))
+        await world.close()
+      }
+    },
+  )
+})

@@ -9,6 +9,7 @@ import {
   sessionFromQuery,
   sessionHref,
   sessionPageHref,
+  processingStepFor,
 } from './batch-route'
 
 const b = 'b0000000-0000-4000-8000-000000000001'
@@ -31,9 +32,6 @@ describe('legacy batch links redirect to the new routes', () => {
     [`${b}/review`, `${b}/review/lots`],
     [`${b}/review/${lot}`, `${b}/review/lots/${lot}`],
     [`${b}/processing`, `${b}/processing/overview`],
-    [`${b}/processing/reading`, `${b}/processing/examine`],
-    [`${b}/processing/identifying/${q}`, `${b}/processing/examine/${q}`],
-    [`${b}/processing/reading/${q}`, `${b}/processing/examine/${q}`],
   ])('%s → %s', (from, to) => {
     expect(redirect(from)).toBe(to)
   })
@@ -43,9 +41,7 @@ describe('legacy batch links redirect to the new routes', () => {
 
     expect(redirect(`${b}/review/${lot}${query}`)).toBe(`${b}/review/lots/${lot}${query}`)
     expect(redirect(`${b}/approve/${p}?x=1`)).toBe(`${b}/changes/ready/${p}?x=1`)
-    expect(redirect(`${b}/processing/identifying/${q}?a=b`)).toBe(
-      `${b}/processing/examine/${q}?a=b`,
-    )
+    expect(redirect(`${b}/processing?a=b`)).toBe(`${b}/processing/overview?a=b`)
   })
 
   it('does not redirect review sub-views that are already new', () => {
@@ -182,11 +178,17 @@ describe('session pages', () => {
     expect(parseBatchRoute(hash)).toMatchObject({ kind: 'route', batchId: b, route })
   })
 
-  it('keeps a session page on the Examine step after the legacy redirect', () => {
-    expect(redirect(`${b}/processing/reading/sessions/${job}`)).toBe(
-      `${b}/processing/examine/sessions/${job}`,
-    )
-  })
+  it.each(['reading', 'identifying', 'inventory'])(
+    'opens the overview for the removed %s step',
+    (step) => {
+      expect(redirect(`${b}/processing/${step}`)).toBeNull()
+      expect(parseBatchRoute(`${b}/processing/${step}`)).toMatchObject({
+        kind: 'route',
+        route: { tab: 'processing', step: 'overview' },
+      })
+      expect(processingStepFor(step)).toBe('overview')
+    },
+  )
 
   it('reads a question route as before, and a bare sessions segment as the step', () => {
     expect(parseBatchRoute(`${b}/processing/research/${q}`)).toMatchObject({
@@ -207,5 +209,14 @@ describe('photo links', () => {
       route: { tab: 'capture', photoId: photo },
     })
     expect(parseBatchRoute(`${b}/capture`)).toMatchObject({ route: { tab: 'capture' } })
+  })
+
+  it('opens a photo at one of its versions, and drops a version with no photo', () => {
+    const version = 'f0000000-0000-4000-8000-00000000000f'
+    const route = { tab: 'capture', photoId: photo, versionId: version } as const
+
+    expect(batchRouteHash(b, route)).toBe(`${b}/capture/${photo}/${version}`)
+    expect(parseBatchRoute(`${b}/capture/${photo}/${version}`)).toMatchObject({ route })
+    expect(batchRouteHash(b, { tab: 'capture', versionId: version })).toBe(`${b}/capture`)
   })
 })

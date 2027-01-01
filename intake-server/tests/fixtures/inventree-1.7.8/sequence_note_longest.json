@@ -1,0 +1,48 @@
+{
+  "source": "Recorded from a disposable InvenTree 1.7.8 (API 570, image sha256:01d8279b07bf, its own database, plugins off) on 2026-12-27 UTC for bi-085-write-to-inventree-1-7 task 1. The origin is replaced by http://inventree.test; no tokens appear. The longest notes the app allows, 8218 characters, at the encoding's two longest cases: 49310 and 41097 characters. The contents are described, not shown. Reply bodies are trimmed to pk, title and content. Minimal is a non-staff writer with view, add and change on parts, categories, stock items, stock locations and purchase orders, and no other role.",
+  "name": "sequence_note_longest",
+  "steps": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/note/",
+        "token": "minimal",
+        "body": {
+          "model_type": "stockitem",
+          "model_id": 27,
+          "title": "Import notes",
+          "content": "<<p>a, &nbsp; 8216 times, b</p>>"
+        }
+      },
+      "response": {
+        "status": 201,
+        "body": {
+          "pk": 29,
+          "title": "Import notes",
+          "content": "<as sent>"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/note/",
+        "token": "minimal",
+        "body": {
+          "model_type": "stockitem",
+          "model_id": 27,
+          "title": "Import notes",
+          "content": "<<p>&amp;, 8218 times</p>>"
+        }
+      },
+      "response": {
+        "status": 201,
+        "body": {
+          "pk": 30,
+          "title": "Import notes",
+          "content": "<as sent>"
+        }
+      }
+    }
+  ]
+}

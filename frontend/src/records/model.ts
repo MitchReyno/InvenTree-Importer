@@ -35,7 +35,7 @@ export const STEP_LABELS: Record<string, string> = {
   examine: 'Examine',
   research: 'Research',
   images: 'Images',
-  inventory: 'Inventory',
+  context: 'Capture context',
 }
 
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`
@@ -70,6 +70,13 @@ const REFUSALS: Record<string, (part: string) => string> = {
   record_part_has_no_spec: (part) => `“${part}” needs a decision before it can be edited.`,
   record_scope_empty: () => 'Every Part is excluded, so nothing would change.',
   record_not_found: () => 'This record is no longer in the batch.',
+  record_field_changed: (part) =>
+    `“${part}” was saved since you started editing it. Load current values, then choose again.`,
+  record_base_missing: () => 'This edit didn’t say what it was edited from.',
+  supplier_draft_missing: () =>
+    'That supplier is no longer one of this batch’s new ones. Reload, then choose again.',
+  catalogue_draft_reference_invalid: () =>
+    'That draft was retired or is another kind of record. Reload, then choose again.',
 }
 
 /**

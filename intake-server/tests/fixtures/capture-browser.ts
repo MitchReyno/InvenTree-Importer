@@ -1,3 +1,4 @@
+import '#/time/install.ts'
 import { captureProcess } from '../support/capture-process.ts'
 
 const harness = await captureProcess(4310)

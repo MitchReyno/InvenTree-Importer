@@ -1,131 +1,296 @@
 import styled from 'styled-components'
-import {
-  Banner,
-  Heading,
-  Link,
-  Panel,
-  Paragraph,
-  Small,
-  Button,
-  DebugDetails,
-} from '#/components/ui'
+import { Banner, Heading, Panel, Paragraph, Small, DebugDetails, TargetLink } from '#/components/ui'
 import { Field } from '#/forms'
-import type { ManualRunDto, PartOutputDto } from '@invimport/contracts'
-import type { RunRecoverySelection } from '#/manual/types'
+import { neverStarted, onlyKept, recoverable } from '@invimport/contracts'
+import type {
+  CaptureSnapshotDto,
+  ManualRunDto,
+  PartOutputDto,
+  SupportedEffectResultDto,
+} from '@invimport/contracts'
+import {
+  awaitedRecord,
+  effectTitle,
+  heldBack,
+  neverSentBecause,
+  partNeverMade,
+  stockNeverAdded,
+  written,
+} from '#/changes/catalogue-results'
+import { changedPart, isMakerFile, isPartChange, neededPart } from '#/changes/existing-part-results'
+import { heldRecords, waitingText } from '#/changes/catalogue-holds'
+import { lostRecord, stockSought } from '#/changes/lost-records'
+import { placeHref } from '#/changes/fix-place'
+import { readLatest } from '#/changes/orders'
+import { receiptUnknown } from '#/changes/receipts'
+import { PROMISES } from '#/changes/promises'
+import { waitingFor, waitReason } from '#/changes/runner-waits'
+import { placeOf, refusedFields, whyNotMade } from '#/changes/round-words'
+import { isOrderStep, lotsOf, openLots, wayOnNow, type WayOn } from '#/changes/way-on'
+import { approvalDestination, type ApprovalTarget } from '#/header/approval-target'
 import { batchHref } from '#/navigation/batch-route'
+import type { RunAction, RunRecoverySelection } from '#/manual/types'
 import { color, space } from '#/theme/generated/tokens'
+import { CommandButton } from './CommandButton'
 import { AttachmentOutcome } from './AttachmentOutcome'
 import { EffectOutcome } from './EffectOutcome'
+import { RoundOrder } from './RoundOrder'
+import { FixLink } from './FixLink'
 import { PartAttachments } from './PartAttachments'
+import { ProvenanceFiles } from './ProvenanceFiles'
+import { WayOnText } from './WayOnText'
+import { fileRecord, sentFile, type FileNames } from '#/changes/file-effects'
 
 interface Props {
+  batch: CaptureSnapshotDto
   run: ManualRunDto
+  /** Every round of the batch, since one can use what another made. */
+  runs: readonly ManualRunDto[]
+  /** The batch's lots that a round added or still has. */
+  claimed: ReadonlySet<string>
+  /** The batch's files by version, which name what the round sent. */
+  files: FileNames
   busy: boolean
-  command: (
-    run: ManualRunDto,
-    action: 'start' | 'cancel' | 'recover',
-    selection?: RunRecoverySelection,
-  ) => void
+  command: (run: ManualRunDto, action: RunAction, selection?: RunRecoverySelection) => void
   targetUrl: string | null
+  /** Names where to look after a lost create; the round's own plan decides what is said. */
+  writesTo?: ApprovalTarget
 }
+
+type StockLine = ManualRunDto['operations'][number]
+
+/** Plans before `/4` find a stock create whose reply was lost by its import reference. */
+const IMPORT_REFERENCE_PLANS: ReadonlySet<ManualRunDto['capability']> = new Set([
+  'owned-fake-stock/1',
+  'owned-fake-media/1',
+  'owned-fake-effects/1',
+  'owned-fake-effects/2',
+  'owned-fake-effects/3',
+] as const)
+
+/**
+ * Plans since `/5` follow a deleted category, template or company to what names it
+ * (`namedCatalogueRecords`), whether or not the round creates any.
+ */
+const CATALOGUE_PLANS: ReadonlySet<ManualRunDto['capability']> = new Set([
+  'owned-fake-effects/5',
+  'inventree-effects/2',
+] as const)
+
+/** Plans since `/4` have no import reference to search by, and a run that doesn't name its plan claims none. */
+function checksByImportReference(run: ManualRunDto) {
+  return IMPORT_REFERENCE_PLANS.has(run.capability)
+}
+
+/**
+ * A stock create since `/4` whose reply was lost: nothing can find the item (the intake barcode is
+ * linked only after the create), so the operator is told what to look for, unless the runner may
+ * still be sending it.
+ */
+function lostCreate(run: ManualRunDto, operation: StockLine, writesTo: ApprovalTarget | undefined) {
+  const destination = approvalDestination(writesTo)
+  if (run.dispatch_state === 'running') {
+    return `${operation.lot_label} may be being added to ${destination} now, or it is being checked. Its result isn’t known yet.`
+  }
+  return `It isn’t known whether ${operation.lot_label} was added to ${destination}. Look there for ${stockSought(operation)}. This round never creates it again.`
+}
+
+/** What a stock line whose create may have landed says. */
+function uncertainStock(run: ManualRunDto, operation: StockLine, writesTo?: ApprovalTarget) {
+  const effect = effectOf(run, operation.operation_key)
+  if (run.dispatch_state !== 'running' && effect && receiptUnknown(effect)) {
+    return `It isn’t known yet whether InvenTree received ${operation.lot_label}.`
+  }
+  if (checksByImportReference(run)) {
+    return `${operation.lot_label}’s result isn’t known yet; it is checked by its import reference. This round never creates it again.`
+  }
+  if (operation.remote_pk) {
+    return `${operation.lot_label}’s result isn’t known yet. This round never creates it again.`
+  }
+  return lostCreate(run, operation, writesTo)
+}
+
+/** Where InvenTree has an item whose lot gives no location: it uses the Part's default one. */
+function placedText(pk: string, locationName: (pk: string) => string | undefined) {
+  const name = locationName(pk)
+  return `The lot has no location. InvenTree has the item in ${name ? `${name} (#${pk})` : `location #${pk}`}.`
+}
+
+/** Why a round needs checking. */
+const RECOVERY_NOTE =
+  'InvenTree may have made a change this round hasn’t confirmed, or the original physical owner may still be active. This round creates nothing again.'
 
 const STATES: Record<ManualRunDto['state'], string> = {
   queued: 'Approved, waiting to be queued',
-  running: 'Adding to InvenTree',
+  // True for a check too, which a result doesn't tell from a round being added.
+  running: 'Working in InvenTree',
   stopping: 'Stopping',
   settled_complete: 'Added',
   settled_incomplete: 'Stopped before every record was added',
   recovery_required: 'Needs checking',
 }
 
+/** Whether a round stopped with nothing left to send, so what wasn't made never will be by it. */
+const endedShort = (run: ManualRunDto) => run.state === 'settled_incomplete' && !recoverable(run)
+
+function stateText(run: ManualRunDto) {
+  if (onlyKept(run)) {
+    return 'Finished; you kept what InvenTree had'
+  }
+  return endedShort(run) ? 'Some changes weren’t made' : STATES[run.state]
+}
+
+/** The same for a round that stopped, before what it added. */
+function stoppedText(run: ManualRunDto) {
+  if (onlyKept(run)) {
+    return 'finished, and you kept what InvenTree had'
+  }
+  return endedShort(run) ? 'some changes weren’t made' : 'stopped'
+}
+
+/**
+ * A request queued on a round that needs checking: a check, or a barcode resend or settle. Nothing
+ * here says which. Once the runner takes it, the round is `running`.
+ */
+export const activeRequest = (run: ManualRunDto) =>
+  run.state === 'recovery_required' && run.dispatch_state === 'queued'
+
+/** The round's status line: a queued round says what it waits for, a revoked one that it stops. */
+export function roundStatus(run: ManualRunDto) {
+  if (run.dispatch_state !== 'queued') {
+    return stateText(run)
+  }
+  if (run.state === 'stopping') {
+    return 'Cancelling; nothing more is sent'
+  }
+  const queued = activeRequest(run) ? 'Request queued' : 'Queued'
+  if (run.dispatch_waiting) {
+    return `${queued}, waiting for the ${waitingFor(run.dispatch_waiting)}`
+  }
+  if (run.state === 'queued' || activeRequest(run)) {
+    return `${queued} for the supervised runner`
+  }
+  return STATES[run.state]
+}
+
 export const activeRun = (run: ManualRunDto) =>
-  ['queued', 'running', 'stopping'].includes(run.state) && run.dispatch_state !== 'not_requested'
+  activeRequest(run) ||
+  (['queued', 'running', 'stopping'].includes(run.state) && run.dispatch_state !== 'not_requested')
 
-const PART_VALUES = new Set(['create_part', 'parameter', 'manufacturer', 'supplier'])
-
-/** Values InvenTree refused as invalid; no record came of them. */
+/** Values InvenTree refused as invalid; it stored nothing for them. */
 export function refused(run: ManualRunDto) {
   return (run.supported_effects ?? []).filter((effect) => effect.rejected === true)
 }
 
-const refusedStock = (run: ManualRunDto, operationKey: string) =>
-  refused(run).some(
-    (effect) => effect.kind === 'create_stock' && effect.operation_key === operationKey,
-  )
+const effectOf = (run: ManualRunDto, key: string) =>
+  run.supported_effects?.find((effect) => effect.operation_key === key)
 
-/** Uncertain results still being checked, leaving out refusals and stock creates counted twice. */
-export function checking(run: ManualRunDto) {
+/** Parts never sent, whose category or another record they need was deleted in InvenTree. */
+const partsRuledOut = (run: ManualRunDto) =>
+  (run.supported_effects ?? [])
+    .filter((effect) => effect.kind === 'create_part' && effect.target_deleted === true)
+    .map((effect) => effect.operation_key)
+
+/** Why a stock line will never be added. A result doesn't say which Part its line is of. */
+function stockRuledOut(run: ManualRunDto) {
+  // A round that only links stock to an earlier round's order has no step of its own for it.
+  const ordered = run.round_order || run.supported_effects?.some(isOrderStep)
+  const number = run.round_order?.number
+  const needed = [
+    'its Part',
+    'a location it needs',
+    ...(partsRuledOut(run).length ? ['a record its Part needs'] : []),
+    ...(ordered ? [`its purchase order${number ? `, ${number}` : ''}`] : []),
+  ]
+  const last = needed.pop()
+  return `Not added: ${needed.join(', ')}, or ${last}, was deleted in InvenTree.`
+}
+
+/** Why a create that made nothing, or whose record was kept as it is, is over; null for another. */
+function overBecause(effect: SupportedEffectResultDto | undefined) {
+  if (effect?.conflict === 'create_not_made') {
+    return 'Not created: you said nothing was made. This round never creates it again.'
+  }
+  if (effect?.conflict === 'record_kept_as_found') {
+    return `You kept #${effect.remote_pks[0]} as it is, though it isn’t what this round sent. ${PROMISES.never_again('created')}`
+  }
+  if (effect?.not_sent_because) {
+    return `Not created, and this round never will: ${neverSentBecause(effect)}`
+  }
+  return null
+}
+
+/** What a stock line with no item says, given the changed records that hold it, if any. */
+function notAdded(run: ManualRunDto, operation: StockLine, held: readonly string[] | undefined) {
+  const effect = effectOf(run, operation.operation_key)
+  if (effect?.rejected) {
+    const fields = refusedFields(effect)
+    const what = fields ? `’s ${fields}` : ' without naming a field'
+    return `InvenTree refused this stock item${what}, so it was not created.`
+  }
+  if (effect?.conflict === 'own_record_missing') {
+    return `Stock item ${operation.remote_pk} was deleted in InvenTree. ${PROMISES.never_again('created')}`
+  }
+  if (effect?.target_deleted) {
+    return stockRuledOut(run)
+  }
+  const over = overBecause(effect)
+  if (over) {
+    return over
+  }
+  if (effect?.conflict) {
+    return `Not added: ${whyNotMade(effect)}.`
+  }
+  return held ? waitingText(held, 'Not added') : 'Not added yet.'
+}
+
+/** Results not known yet, counting each stock create once. */
+function unknownResults(run: ManualRunDto) {
   return (
-    run.operations.filter(
-      (value) => value.certainty === 'unknown' && !refusedStock(run, value.operation_key),
-    ).length +
+    run.operations.filter((value) => value.certainty === 'unknown').length +
     (run.supported_effects ?? []).filter(
-      (value) => value.kind !== 'create_stock' && value.certainty === 'unknown' && !value.rejected,
+      (value) => value.kind !== 'create_stock' && value.certainty === 'unknown',
     ).length +
     (run.attachments ?? []).filter((value) => value.certainty === 'unknown').length
   )
 }
 
-/** Unfinished work the operator can act on: checks, refusals, stops, resumes and repairs. */
-export function needsAttention(run: ManualRunDto) {
-  return (
-    checking(run) > 0 ||
-    refused(run).length > 0 ||
-    run.state === 'recovery_required' ||
-    run.state === 'settled_incomplete' ||
-    run.operations.some((operation) => operation.recovery_allowed) ||
-    (run.supported_effects ?? []).some((effect) => Boolean(effect.recovery_action)) ||
-    (run.attachments ?? []).some(
-      (attachment) =>
-        Boolean(attachment.recovery_action) || attachment.verification === 'missing_or_changed',
-    )
-  )
+/** Results only a check can tell now: a running dispatch may still hear them. */
+export function uncertain(run: ManualRunDto) {
+  return run.dispatch_state === 'running' ? 0 : unknownResults(run)
 }
-
-/** A round that needs checking only because InvenTree refused something. */
-const heldByRefusal = (run: ManualRunDto) =>
-  run.state === 'recovery_required' && refused(run).length > 0 && checking(run) === 0
 
 export function roundSummary(run: ManualRunDto) {
   const added = run.confirmed_stock_ids.length
-  if (heldByRefusal(run)) {
-    return 'InvenTree refused a value'
+  if (run.state === 'running') {
+    return 'working in InvenTree'
   }
   if (run.state === 'recovery_required' || run.effect_certainty === 'unknown') {
     return 'needs checking'
   }
-  if (run.state === 'queued' && run.dispatch_state === 'not_requested') {
+  if (neverStarted(run)) {
     return 'waiting to be queued'
   }
   if (run.state === 'settled_incomplete') {
-    return `stopped, ${added} stock ${added === 1 ? 'item' : 'items'} added`
+    return `${stoppedText(run)}, ${added} stock ${added === 1 ? 'item' : 'items'} added`
   }
   if (run.state === 'settled_complete') {
     return `${added} stock ${added === 1 ? 'item' : 'items'} added`
   }
-  return STATES[run.state].toLowerCase()
-}
-
-function TargetLink({
-  base,
-  path,
-  children,
-}: {
-  base: string | null
-  path: string
-  children: string
-}) {
-  return base ? <Link href={`${base}${path}`}>{children}</Link> : <>{children}</>
+  return roundStatus(run).toLowerCase()
 }
 
 function partStatus(
+  run: ManualRunDto,
   output: PartOutputDto,
-  unstarted: boolean,
   base: string | null,
-  refusedPart: boolean,
+  held: readonly string[] | undefined,
 ) {
-  if (refusedPart) {
+  if (refused(run).some((effect) => effect.operation_key === output.operation_key)) {
     return 'InvenTree refused this Part, so it was not created.'
+  }
+  if (output.deleted) {
+    return `Part ${output.remote_pks[0]} was deleted in InvenTree. ${PROMISES.never_again('created')}`
   }
   if (output.usable) {
     return (
@@ -137,107 +302,221 @@ function partStatus(
       </>
     )
   }
-  if (
-    unstarted &&
-    output.certainty === 'none' &&
-    output.remote_pks.length === 0 &&
-    output.verification === null
-  ) {
-    return 'Will be created once this round is queued'
+  if (partsRuledOut(run).includes(output.operation_key)) {
+    return 'Not created, and this round never will: its category, or another record it needs, was deleted in InvenTree.'
   }
-  return 'Being checked; it is never created again'
+  const over = overBecause(effectOf(run, output.operation_key))
+  if (over) {
+    return over
+  }
+  if (output.certainty === 'none' && held) {
+    return waitingText(held, 'Not created')
+  }
+  if (output.certainty === 'none') {
+    return neverStarted(run) ? 'Will be created once this round is queued' : 'Not created yet'
+  }
+  if (output.certainty === 'unknown') {
+    return 'Its result isn’t known yet; this round never creates it again.'
+  }
+  // A confirmed Part that isn't usable failed its latest inspection (`recordUsable`).
+  const inspection =
+    output.verification === 'unavailable' ? 'couldn’t read it' : 'found it missing or changed'
+  return `Part ${output.remote_pks[0]} was created, but its latest inspection ${inspection}. ${PROMISES.never_again('created')}`
 }
 
-/** One approval round: what it added, what is being checked, and its own recovery actions. */
-export function RoundOutcome({ run, busy, command, targetUrl }: Props) {
-  const cancellable = ['queued', 'running', 'stopping'].includes(run.state)
-  const unstarted = run.state === 'queued' && run.dispatch_state === 'not_requested'
+/** The record a change or a file is on, linked where that and InvenTree's address are known. */
+function recordOf(
+  effect: SupportedEffectResultDto,
+  effects: readonly SupportedEffectResultDto[],
+  batch: CaptureSnapshotDto,
+  base: string | null,
+) {
+  const part = changedPart(effect, batch)
+  if (part) {
+    return { name: part.name, href: base ? `${base}web/part/${part.pk}/` : undefined }
+  }
+  const record = fileRecord(effect, effects, batch)
+  return record && { name: record.name, href: base && record.path ? base + record.path : undefined }
+}
 
-  /** Where a refused value is set: its Part record or lot in Review, or a draft in Capture. */
-  const fixPlace = (effect: NonNullable<ManualRunDto['supported_effects']>[number]) =>
-    !effect.rejected
-      ? undefined
-      : effect.kind === 'create_stock'
-        ? {
-            place: 'Review' as const,
-            href: batchHref(run.batch_id, {
-              tab: 'review',
-              view: 'lots',
-              lotId: effect.part_subject_id,
-            }),
-          }
-        : PART_VALUES.has(effect.kind) || effect.kind === 'part_attachment'
-          ? {
-              place: 'Review' as const,
-              href: batchHref(run.batch_id, {
-                tab: 'review',
-                view: 'records',
-                recordType: 'part',
-                recordId: effect.part_subject_id,
-              }),
-            }
-          : { place: 'Capture' as const, href: batchHref(run.batch_id, { tab: 'capture' }) }
+/** Whether a change to an existing Part is over unsent, so what was confirmed can be looked at. */
+const changeStopped = (effect: SupportedEffectResultDto) =>
+  isPartChange(effect) && Boolean(effect.conflict || effect.not_sent_because)
+
+/** A round that sends nothing more and holds no lot for a result it doesn't know. */
+const roundOver = (run: ManualRunDto) =>
+  run.state === 'settled_complete' || run.state === 'settled_incomplete'
+
+/**
+ * The page that changes what stopped a step, and the link to it. None for a catalogue draft retired
+ * since, for a step no page sets, or for one a later round took up. A lot left out is included again
+ * on its own page.
+ */
+function fixPlace(
+  batch: CaptureSnapshotDto,
+  run: ManualRunDto,
+  effect: SupportedEffectResultDto,
+  way: WayOn | null,
+  claimed: ReadonlySet<string>,
+  titleOf: (effect: SupportedEffectResultDto) => string,
+) {
+  if (way?.round || !(effect.rejected || changeStopped(effect) || way?.place)) {
+    return undefined
+  }
+  if (way?.lot) {
+    const { id, label } = way.lot
+    const href = batchHref(batch.id, { tab: 'review', view: 'lots', lotId: id })
+    return { place: 'Lots', href, title: label }
+  }
+  const step = way?.at ?? effect
+  const place = way?.place ?? placeOf(step)
+  const { kind, part_subject_id: subject } = step
+  const lot =
+    openLots(effect, run, batch, claimed)[0] ??
+    lotsOf(effect, run, batch).find(({ retired }) => !retired)
+  const href = place && placeHref(batch, place, { kind, subject }, lot?.id)
+  return href ? { place, href, title: titleOf(step) } : undefined
+}
+
+/** One approval round: what it added, what isn't known yet, and its own recovery actions. */
+export function RoundOutcome({
+  batch,
+  run,
+  runs,
+  claimed,
+  files,
+  busy,
+  command,
+  targetUrl,
+  writesTo,
+}: Props) {
+  // While a result is outstanding, a cancellation is not known to stop what the runner is doing.
+  const cancellable =
+    ['queued', 'stopping'].includes(run.state) ||
+    (run.state === 'running' && unknownResults(run) === 0) ||
+    activeRequest(run)
+  // A cancelled check stops before its journal is settled; what it left unknown still applies.
+  const warned =
+    run.state === 'recovery_required' ||
+    (run.state === 'stopping' && run.dispatch_state === 'queued' && uncertain(run) > 0)
+  const unstarted = neverStarted(run)
+  const effects = run.supported_effects ?? []
+  const others = runs.filter(({ run_id: id }) => id !== run.run_id)
+  const named = [run, ...others].flatMap((item) => item.supported_effects ?? [])
+  const held = heldRecords(run, batch, named)
+
+  const locationName = (pk: string) =>
+    batch.observations.findLast((item) => item.model === 'location' && item.pk === pk)?.label
+
+  function titleOf(effect: SupportedEffectResultDto) {
+    const title = effectTitle(effect, named, batch)
+    const file = sentFile(effect, files)
+    return file ? `${title}: ${file}` : title
+  }
+
+  function neededBy(effect: SupportedEffectResultDto) {
+    const needed = neededPart(effect, effects)
+    const name = needed && written(needed, named, batch)
+    const kept = needed?.conflict === 'record_kept_as_found'
+    if (isMakerFile(effect)) {
+      return needed && { name, pages: isMakerFile(needed), kept }
+    }
+    return name ? { name, kept } : undefined
+  }
+
+  const over = roundOver(run)
+
+  const lines = new Set(run.operations.map((operation) => operation.operation_key))
+
+  const steps = effects.map((effect) => {
+    const way = wayOnNow(effect, run, batch, claimed, over)
+    return { effect, way, fix: fixPlace(batch, run, effect, way, claimed, titleOf) }
+  })
+
+  /** What can be done about a line whose create made nothing, which its step's own row leaves out. */
+  const ofLine = ({ operation_key: key, certainty }: StockLine) =>
+    certainty === 'none' ? steps.find(({ effect }) => effect.operation_key === key) : undefined
 
   return (
     <Panel id={`run-${run.run_id}`} aria-label={`Round ${run.round_number}`}>
       <Heading>
-        Round {run.round_number} · {STATES[run.state]}
+        Round {run.round_number} · {roundStatus(run)}
       </Heading>
-      {run.state === 'recovery_required' &&
-        (heldByRefusal(run) ? (
-          <Banner tone="warn">
-            InvenTree refused a value in this round, so nothing was created for it. The round stays
-            open and holds this batch’s source, so a corrected value cannot be sent yet.
-          </Banner>
-        ) : (
-          <Banner tone="warn">
-            Stock may have been created, or the original physical owner may still be active. Nothing
-            is created again; each record is checked by its import reference first.
-          </Banner>
-        ))}
+      {warned && <Banner tone="warn">{RECOVERY_NOTE}</Banner>}
       {unstarted && (
         <>
           <Paragraph>Approved. Nothing has been sent to InvenTree yet.</Paragraph>
-          <Button disabled={busy} onClick={() => command(run, 'start')}>
+          <CommandButton disabled={busy} onClick={() => command(run, 'start')}>
             Queue supervised apply
-          </Button>
+          </CommandButton>
         </>
       )}
-      {run.dispatch_state === 'queued' && (
+      {run.dispatch_state === 'queued' && (run.state === 'queued' || activeRequest(run)) && (
         <Paragraph role="status">
           Waiting for the supervised runner. Closing this page does not cancel the request.
         </Paragraph>
+      )}
+      {run.dispatch_waiting && (
+        <Banner tone="warn">
+          {waitReason(run.dispatch_waiting, {
+            waits: activeRequest(run) ? 'request' : 'round',
+            writesTo,
+            capability: run.capability,
+          })}
+        </Banner>
+      )}
+      {run.round_order && (
+        <RoundOrder
+          order={run.round_order}
+          final={over && readLatest(run.round_order, runs)}
+          targetUrl={targetUrl}
+        />
       )}
       {run.part_outputs?.map((output) => (
         <Row key={output.operation_key}>
           <strong>{output.label}</strong>
           <Paragraph>
-            {partStatus(
-              output,
-              unstarted,
-              targetUrl,
-              refused(run).some((effect) => effect.operation_key === output.operation_key),
-            )}
+            {partStatus(run, output, targetUrl, held.get(output.operation_key))}
           </Paragraph>
-          {!output.usable && output.remote_pks.length > 0 && (
+          {!output.usable && !output.deleted && output.remote_pks.length > 0 && (
             <Small>Matched records: {output.remote_pks.join(', ')}</Small>
           )}
         </Row>
       ))}
-      {run.part_attachments && <PartAttachments attachments={run.part_attachments} />}
-      {run.supported_effects?.map((effect) => (
+      {run.part_attachments && <PartAttachments attachments={run.part_attachments} files={files} />}
+      {steps.map(({ effect, way, fix }) => (
         <EffectOutcome
           key={effect.operation_key}
           effect={effect}
+          title={titleOf(effect)}
+          heldBack={heldBack(effect, effects, batch, named)}
+          waitingFor={held.get(effect.operation_key)}
+          partNeverMade={partNeverMade(effect, effects)}
+          stockNeverAdded={stockNeverAdded(effect, effects)}
+          followsCatalogue={CATALOGUE_PLANS.has(run.capability)}
+          sending={run.dispatch_state === 'running'}
+          part={recordOf(effect, named, batch, targetUrl)}
+          neededPart={neededBy(effect)}
+          awaited={awaitedRecord(effect, effects, batch, named)}
           busy={busy}
           unstarted={unstarted}
-          fix={fixPlace(effect)}
+          {...(lines.has(effect.operation_key)
+            ? {}
+            : { fix, way: <WayOnText batchId={batch.id} way={way} /> })}
+          hasLine={lines.has(effect.operation_key)}
+          roundOver={over}
           recover={() =>
             command(run, 'recover', {
               kind: effect.recovery_action === 'verify_effect' ? 'assessment' : 'effect',
               keys: [effect.operation_key],
             })
           }
+          lost={lostRecord(effect, run, batch, named) ?? undefined}
+          answer={(answer) =>
+            command(run, 'recover', { kind: 'answer', key: effect.operation_key, answer })
+          }
+          locationName={locationName}
+          targetUrl={targetUrl}
         />
       ))}
       {run.operations.map((operation) => (
@@ -246,6 +525,7 @@ export function RoundOutcome({ run, busy, command, targetUrl }: Props) {
             {operation.lot_label} · {operation.quantity}
           </strong>
           <Paragraph>
+            {/* TODO(#1501): also said of an item deleted in InvenTree since. */}
             {operation.certainty === 'confirmed' && operation.remote_pk ? (
               <>
                 <TargetLink base={targetUrl} path={`web/stock/item/${operation.remote_pk}/`}>
@@ -253,28 +533,31 @@ export function RoundOutcome({ run, busy, command, targetUrl }: Props) {
                 </TargetLink>{' '}
                 added
               </>
-            ) : refusedStock(run, operation.operation_key) ? (
-              'InvenTree refused this stock item, so it was not created.'
             ) : operation.certainty === 'unknown' ? (
-              `${operation.lot_label} is being checked by its import reference. It is never created again.`
+              uncertainStock(run, operation, writesTo)
             ) : (
-              'Not added yet'
+              notAdded(run, operation, held.get(operation.operation_key))
             )}
+            <WayOnText batchId={batch.id} way={ofLine(operation)?.way} />
           </Paragraph>
+          <FixLink fix={ofLine(operation)?.fix} />
+          {operation.unplaced?.location_pk && (
+            <Small>{placedText(operation.unplaced.location_pk, locationName)}</Small>
+          )}
           {operation.certainty === 'unknown' && operation.remote_pk && (
             <Small>
               Matched stock item {operation.remote_pk}; its full result is not confirmed yet.
             </Small>
           )}
           {operation.recovery_allowed && (
-            <Button
+            <CommandButton
               disabled={busy}
               onClick={() =>
                 command(run, 'recover', { kind: 'stock', keys: [operation.operation_key] })
               }
             >
               Resume original operation: {operation.lot_label}
-            </Button>
+            </CommandButton>
           )}
         </Row>
       ))}
@@ -282,21 +565,33 @@ export function RoundOutcome({ run, busy, command, targetUrl }: Props) {
         <AttachmentOutcome
           key={attachment.artifact_key}
           attachment={attachment}
+          file={files.get(attachment.version_id)}
           busy={busy}
           recover={() =>
             command(run, 'recover', { kind: 'attachment', keys: [attachment.artifact_key] })
           }
         />
       ))}
+      {run.record_files && (
+        <ProvenanceFiles
+          files={run.record_files}
+          run={run}
+          batch={batch}
+          busy={busy}
+          command={(action) => command(run, action)}
+          targetUrl={targetUrl}
+          writesTo={writesTo}
+        />
+      )}
       {cancellable && (
         <Field>
           <Small>Cancelling stops further requests; it cannot undo one already sent.</Small>
-          <Button
+          <CommandButton
             disabled={busy || run.state === 'stopping'}
             onClick={() => command(run, 'cancel')}
           >
             Request cancellation
-          </Button>
+          </CommandButton>
         </Field>
       )}
       {run.cancellation_requested && <Small>Cancellation was requested.</Small>}

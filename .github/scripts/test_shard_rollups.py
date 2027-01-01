@@ -1,12 +1,14 @@
 """The shard rollup jobs are the stable checks for each intake shard group."""
 
+import json
 from pathlib import Path
+import re
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = ROOT / ".github" / "workflows"
 TEST_WORKFLOW = WORKFLOWS / "test.yml"
-INTAKE_DATABASE_WORKFLOW = WORKFLOWS / "intake-database.yml"
+INTAKE_TESTS_WORKFLOW = WORKFLOWS / "intake-tests.yml"
 CI_WORKFLOW = WORKFLOWS / "ci.yml"
 PACKAGE = ROOT / "intake-server" / "package.json"
 
@@ -34,76 +36,242 @@ RETIRED_NODE_20_ACTIONS = (
 
 class ShardRollupTests(unittest.TestCase):
     def test_each_group_has_a_rollup_that_follows_its_shards(self) -> None:
-        workflow = INTAKE_DATABASE_WORKFLOW.read_text(encoding="utf-8")
+        workflow = INTAKE_TESTS_WORKFLOW.read_text(encoding="utf-8")
         for shard_job, rollup_name in (
-            ("intake-pg", "Intake PostgreSQL"),
-            ("intake-process", "Intake process"),
+            ("integration", "Integration"),
+            ("functional", "Functional"),
         ):
             with self.subTest(shard_job=shard_job):
                 self.assertIn(f"needs: {shard_job}\n", workflow)
-                self.assertIn(
-                    "always() && !cancelled() && needs."
-                    + shard_job
-                    + ".result != 'skipped'",
-                    workflow,
-                )
                 self.assertIn(f"name: {rollup_name}\n", workflow)
         self.assertEqual(workflow.count("fail-fast: false"), 2)
         self.assertIn("python3 .github/scripts/shard_report.py", workflow)
         self.assertIn("actions/upload-artifact@v6", workflow)
         self.assertEqual(workflow.count("actions/download-artifact@v7"), 2)
-        self.assertIn("INTAKE_TEST_JUNIT", workflow)
+        # Each shard report is named for both runners, at one path.
+        for built_in, vitest in (
+            ("INTAKE_TEST_JUNIT", "TEST_VITEST_JUNIT"),
+            ("INTAKE_TEST_INVENTORY", "TEST_INVENTORY"),
+        ):
+            paths = re.findall(rf"^ +(?:{built_in}|{vitest}): (.+)$", workflow, re.M)
+            self.assertEqual(len(paths), 2, built_in)
+            self.assertEqual(len(set(paths)), 1, built_in)
+        self.assertIn(
+            'node tooling/test-placement/node-collection.cjs --list "$REPORT_DIR/collection.json"',
+            workflow,
+        )
+        # The shard says whether its checkout could write the list, for a baseline's rollup.
+        self.assertIn('"collection": os.environ["COLLECTION_LIST"],', workflow)
+        for value in ("uploaded", "unsupported"):
+            self.assertIn(f"export COLLECTION_LIST={value}\n", workflow)
         self.assertIn(
             "name: intake-shard-${{ matrix.tier.group }}-${{ strategy.job-index }}",
             workflow,
         )
         self.assertIn("pattern: intake-shard-pg-*", workflow)
-        self.assertIn("pattern: intake-shard-process-*", workflow)
+        self.assertIn("pattern: intake-shard-functional-*", workflow)
+
+    def test_a_selected_rollup_always_gives_its_verdict(self) -> None:
+        # A skipped required check passes. So a rollup skips only on the condition that
+        # skips its shards; otherwise it runs whatever happened to them, and the report
+        # step runs whatever happened before it and decides the job's result.
+        workflow = INTAKE_TESTS_WORKFLOW.read_text(encoding="utf-8")
+        jobs = dict(
+            zip(
+                *[iter(re.split(r"^  ([a-z][\w-]*):\n", workflow, flags=re.M)[1:])] * 2,
+                strict=True,
+            )
+        )
+        for shard_job, group, kinds in (
+            ("integration", "pg", "integration"),
+            ("functional", "functional", "functional serial"),
+        ):
+            with self.subTest(shard_job=shard_job):
+                shards, rollup = jobs[shard_job], jobs[shard_job + "-report"]
+                self.assertIn("    if: ${{ inputs.intake && !inputs.draft }}\n", shards)
+                self.assertIn(
+                    "    if: ${{ always() && inputs.intake && !inputs.draft }}\n",
+                    rollup,
+                )
+                self.assertNotIn("needs." + shard_job + ".result !=", rollup)
+                rows = shards.count(f"group: '{group}', level: '")
+                self.assertGreater(rows, 1)
+                steps = rollup.split("\n      - ")[1:]
+                publish = [step for step in steps if "shard_report.py" in step]
+                self.assertEqual(len(publish), 1)
+                self.assertEqual(
+                    publish[0],
+                    "name: Publish the combined report\n"
+                    "        if: ${{ always() }}\n"
+                    "        env:\n"
+                    "          REPORT_DIR: ${{ github.workspace }}/.temp/ci-shard-reports\n"
+                    f"          SHARD_RESULT: ${{{{ needs.{shard_job}.result }}}}\n"
+                    f"          REPORT_TITLE: Intake {shard_job}\n"
+                    f"          EXPECTED_SHARDS: {rows}\n"
+                    f"          TIER_KINDS: {kinds}\n"
+                    "          BASELINE: ${{ inputs.baseline }}\n"
+                    "        run: python3 .github/scripts/shard_report.py",
+                )
+                # Nothing before the verdict can stop it from running.
+                before = steps[: steps.index(publish[0])]
+                self.assertEqual(len(before), 2)
+                for step in before:
+                    self.assertIn(
+                        "if: ${{ always() }}",
+                        [line.strip() for line in step.splitlines()],
+                    )
+                self.assertNotIn("continue-on-error", publish[0])
+
+    def test_unit_and_policy_get_a_read_only_token(self) -> None:
+        workflow = INTAKE_TESTS_WORKFLOW.read_text(encoding="utf-8")
+        for name in ("Unit", "Policy"):
+            with self.subTest(name=name):
+                self.assertIn(
+                    f"    name: {name}\n"
+                    "    if: ${{ inputs.intake && !inputs.draft && !inputs.baseline }}\n"
+                    "    permissions:\n"
+                    "      contents: read\n",
+                    workflow,
+                )
 
     def test_the_caller_can_upload_and_download_shard_reports(self) -> None:
         workflow = CI_WORKFLOW.read_text(encoding="utf-8")
-        database_job = workflow.split("name: Intake database\n", 1)[1].split(
-            "uses: ./.github/workflows/intake-database.yml", 1
+        intake_job = workflow.split("name: Intake Tests\n", 1)[1].split(
+            "uses: ./.github/workflows/intake-tests.yml", 1
         )[0]
-        self.assertIn("actions: write", database_job)
+        self.assertIn("actions: write", intake_job)
         test_job = workflow.split("name: Test\n", 1)[1].split(
             "uses: ./.github/workflows/test.yml", 1
         )[0]
         self.assertNotIn("actions: write", test_job)
 
     def test_shard_scripts_can_write_a_junit_report(self) -> None:
-        package = PACKAGE.read_text(encoding="utf-8")
-        for script in ("test:pg", "test:process:parallel", "test:process:serial"):
+        scripts = json.loads(PACKAGE.read_text(encoding="utf-8"))["scripts"]
+        # The files kept on the built-in runner report beside the serial job's own files,
+        # and the shard step joins the two.
+        mounted = scripts["test:functional:mounted"]
+        self.assertIn("--test-reporter-destination=$INTAKE_TEST_JUNIT.mounted", mounted)
+        self.assertIn(
+            "--test-reporter-destination=$INTAKE_TEST_INVENTORY.mounted", mounted
+        )
+        self.assertTrue(
+            scripts["test:functional:serial"].endswith(
+                "&& pnpm run test:functional:mounted"
+            )
+        )
+        workflow = INTAKE_TESTS_WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn(
+            'node tooling/test-placement/merge-reports.cjs "$REPORT_DIR/inventory.jsonl" '
+            '"$REPORT_DIR/junit.xml"',
+            workflow,
+        )
+        self.assertLess(
+            workflow.index("merge-reports.cjs"),
+            workflow.index("name: Upload the shard report"),
+        )
+        # The functional timings read both: Vitest's report for its files, and JUnit
+        # for the files on the built-in runner.
+        speed = workflow[workflow.index("REPORT_TITLE: Intake functional") :]
+        speed = speed[: speed.index("timings.cjs")]
+        self.assertIn('args+=(--vitest "intake-server=${shard}vitest.json")', speed)
+        # Not an `else`: the serial shard has both.
+        self.assertIn(
+            '            fi\n            if [ -f "${shard}junit.xml" ] || [ ! -f "${shard}vitest.json" ]; then\n'
+            '              args+=(--junit "intake-server=${shard}junit.xml")',
+            speed,
+        )
+        # A Vitest script takes its reporters from the shared list, which reads this name.
+        reporting = (
+            ROOT / "tooling" / "test-placement" / "node-projects.cjs"
+        ).read_text(encoding="utf-8")
+        self.assertIn("env.TEST_VITEST_JUNIT", reporting)
+        for script in (
+            "test",
+            "test:unit",
+            "test:policy",
+            "test:pg",
+            "test:functional:parallel",
+            "test:functional:serial",
+        ):
             with self.subTest(script=script):
-                self.assertIn("INTAKE_TEST_JUNIT", package)
-                self.assertIn(f'"{script}":', package)
-        self.assertEqual(package.count("--test-reporter=junit"), 3)
+                if script == "test:pg":
+                    self.assertEqual(
+                        scripts[script],
+                        "node scripts/run-duration-shard.cjs integration",
+                    )
+                elif script == "test:functional:parallel":
+                    self.assertEqual(
+                        scripts[script],
+                        "node scripts/run-duration-shard.cjs functional",
+                    )
+                else:
+                    self.assertIn("vitest run --project ", scripts[script])
+                self.assertNotIn("--test-reporter", scripts[script])
 
-    def test_database_shards_are_their_own_actions_group(self) -> None:
+    def test_intake_tests_are_their_own_actions_group(self) -> None:
         # The Actions list collapses only a workflow ci.yml calls. A call inside
         # Test is shown flat under Test, so this job stays beside Test and is
-        # always called. The shard jobs skip when intake is not selected.
+        # always called. Its jobs skip when intake is not selected.
         ci = CI_WORKFLOW.read_text(encoding="utf-8")
         self.assertIn(
-            "name: Intake database\n"
+            "name: Intake Tests\n"
             "    needs: changes\n"
             "    permissions:\n"
             "      contents: read\n"
             "      actions: write\n"
-            "    uses: ./.github/workflows/intake-database.yml\n"
+            "    uses: ./.github/workflows/intake-tests.yml\n"
             "    with:\n"
             "      intake: ${{ needs.changes.outputs.intake == 'true' }}\n",
             ci,
         )
         caller = TEST_WORKFLOW.read_text(encoding="utf-8")
-        self.assertNotIn("intake-database", caller)
-        self.assertNotIn("intake-pg:", caller)
+        self.assertNotIn("intake-tests", caller)
+        self.assertNotIn("@invimport/intake-server test", caller)
         self.assertNotIn("fail-fast:", caller)
-        nested = INTAKE_DATABASE_WORKFLOW.read_text(encoding="utf-8")
-        self.assertIn("intake-pg:\n", nested)
-        self.assertIn("if: ${{ inputs.intake }}\n", nested)
-        self.assertEqual(nested.count("if: ${{ inputs.intake }}"), 2)
-        self.assertIn("intake-process:\n", nested)
+        nested = INTAKE_TESTS_WORKFLOW.read_text(encoding="utf-8")
+        for job in ("unit", "policy", "integration", "functional"):
+            self.assertIn(f"\n  {job}:\n", nested)
+        self.assertEqual(nested.count("if: ${{ inputs.intake && !inputs.draft }}\n"), 2)
+        # A tier baseline measures the shards only.
+        self.assertEqual(
+            nested.count(
+                "if: ${{ inputs.intake && !inputs.draft && !inputs.baseline }}\n"
+            ),
+            2,
+        )
+
+    def test_every_check_is_named_for_its_kind(self) -> None:
+        names = re.findall(
+            r"^    name: (.+)$",
+            INTAKE_TESTS_WORKFLOW.read_text(encoding="utf-8"),
+            flags=re.MULTILINE,
+        )
+        self.assertEqual(
+            names,
+            [
+                "Unit",
+                "Policy",
+                # A skipped matrix job shows its name unexpanded, so the kind is literal.
+                "Integration (${{ matrix.tier.label }})",
+                "Functional (${{ matrix.tier.label }})",
+                "Integration",
+                "Functional",
+            ],
+        )
+        labels = re.findall(
+            r"\{ label: '([^']+)', script: '[^']+', shard: '([^']*)', group: '(\w+)'"
+            r", level: '\w+', part: '[\w-]+' \}",
+            INTAKE_TESTS_WORKFLOW.read_text(encoding="utf-8"),
+        )
+        quarters = [f"{n}/4" for n in range(1, 5)]
+        self.assertEqual(
+            labels,
+            [(shard, shard, "pg") for shard in quarters]
+            + [(shard, shard, "functional") for shard in quarters]
+            + [("serial", "", "functional")],
+        )
+        ci = CI_WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("\n  intake-tests:\n    name: Intake Tests\n", ci)
 
     def test_workflow_actions_run_on_node_24(self) -> None:
         workflow = "\n".join(

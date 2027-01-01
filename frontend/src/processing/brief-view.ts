@@ -10,7 +10,10 @@ type Observation = Entry<'observation'>['observation']
 /** The operator's facts the brief carries apart from corrections, which sit with their reading. */
 export type BriefFact = Entry<'answer' | 'note' | 'setting_note' | 'lot_edit'>
 
-/** An observation as the session was given it, with the operator's corrections to it, in the brief's order. */
+/** One of a lot's facts in force, with who gave it. */
+export type BriefValue = Entry<'values'>['values'][number]
+
+/** An observation as the session was given it, with each correction to it, in the brief's order. */
 export type BriefObservationRow = {
   observation: Observation
   corrections: Entry<'correction'>[]
@@ -22,6 +25,12 @@ export type BriefView = {
   /** The operator's instructions for this step, as the attempt was queued with them. */
   stepGuidance: Entry<'step_guidance'> | null
   identities: Entry<'identity'>[]
+  /** Research's stale amendments that no longer count towards a lot's identity. */
+  dropped: Entry<'dropped_amendment'>[]
+  /** The lot's current facts record from Examine, in Research's brief. */
+  lotFacts: Entry<'facts'>[]
+  /** The lot's facts as they stood, the operator's included, in Research's brief. */
+  values: BriefValue[]
   observations: BriefObservationRow[]
   /** Corrections to observations the brief doesn't list, such as an Examine lead's. */
   corrections: Entry<'correction'>[]
@@ -38,6 +47,12 @@ export type BriefView = {
 
 function ofKind<K extends BriefEntryDto['kind']>(entries: readonly BriefEntryDto[], kind: K) {
   return entries.filter((entry): entry is Entry<K> => entry.kind === kind)
+}
+
+/** Names a lot by the label the brief lists it under, or by whether it is the brief's own. */
+export function briefLotLabel({ lots }: Pick<BriefView, 'lots'>, ownLotId: string | null) {
+  return (id: string) =>
+    lots.find((lot) => lot.lot_id === id)?.label ?? (id === ownLotId ? 'This lot' : 'A lot')
 }
 
 export function briefView(brief: SessionBriefDto): BriefView {
@@ -65,6 +80,9 @@ export function briefView(brief: SessionBriefDto): BriefView {
     batch: ofKind(entries, 'batch')[0] ?? null,
     stepGuidance: ofKind(entries, 'step_guidance')[0] ?? null,
     identities: ofKind(entries, 'identity'),
+    dropped: ofKind(entries, 'dropped_amendment'),
+    lotFacts: ofKind(entries, 'facts'),
+    values: ofKind(entries, 'values').flatMap((entry) => entry.values),
     observations,
     corrections: corrections.filter((entry) => !listed.has(entry.observation_id)),
     facts,
@@ -84,22 +102,26 @@ function plural(count: number, one: string, many = `${one}s`) {
 
 /**
  * The collapsed line of a brief: what the session started from, with the counts its brief was
- * sealed with. They describe the brief at the start, not the batch now.
+ * sealed with. They describe the brief at the start, not the batch now. Briefs of several lots
+ * say how many; one lot's brief among them starts with its `lot` instead.
  */
-export function briefRefSummary(ref: SessionHistoryBriefRefDto) {
+export function briefRefSummary(ref: SessionHistoryBriefRefDto, lot?: string) {
   const count = (name: SessionHistoryBriefRefDto['sections'][number]['name']) =>
     ref.sections.find((section) => section.name === name)?.count ?? 0
 
   const observations = count('observations')
+  // Notes, answers, lot edits, step instructions and corrections, the agent's included.
   const facts = count('human')
   const asked = count('asked')
   const parts = [
     observations > 0 ? plural(observations, 'observation') : null,
-    facts > 0 ? `${facts} of your facts` : null,
+    facts > 0 ? plural(facts, 'saved fact') : null,
     asked > 0 ? `${plural(asked, 'question')} already asked` : null,
   ]
   const from = ref.stage === 'examine' ? 'the batch' : 'Examine’s findings'
-  return ['Brief at start', from, ...parts.filter((part) => part !== null)].join(' · ')
+  const start = lot === undefined ? ['Brief at start', from] : [lot]
+  const lots = ref.lot_briefs ? [plural(ref.lot_briefs.length, 'lot')] : []
+  return [...start, ...lots, ...parts.filter((part) => part !== null)].join(' · ')
 }
 
 /**
@@ -123,7 +145,7 @@ export function quantityWords(quantity: LotEdit['quantity']) {
     case 'set':
       return `quantity ${quantity.value}`
     case 'inherit':
-      return 'quantity from the batch'
+      return 'quantity not given'
     case 'unknown':
       return 'quantity unknown'
     case 'clear':
@@ -157,7 +179,7 @@ export function regionWords(region: Region) {
   return `${region.width}×${region.height} px at ${region.x}, ${region.y}`
 }
 
-/** The id of a brief's summary, the control that opens it. */
-export function briefSummaryId(attemptId: string) {
-  return `brief-summary:${attemptId}`
+/** The id of a brief card's summary, the control that opens it. */
+export function briefSummaryId(brief: string) {
+  return `brief-summary:${brief}`
 }

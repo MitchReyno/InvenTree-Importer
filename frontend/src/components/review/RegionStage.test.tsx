@@ -152,3 +152,17 @@ it('a refused region save keeps the draft and the guard', async () => {
   expect(screen.getByRole('button', { name: 'Save region' })).toBeVisible()
   expect(onDirtyChange).toHaveBeenLastCalledWith(true)
 })
+
+it('caps a tall page by height, centred over its blurred copy, outlines on the page', () => {
+  const tall = { ...page(1), width: 600, height: 1600 }
+  render(stage([tall]))
+  const photo = screen.getByRole('img', { name: 'Front, page 1' })
+  const surface = photo.parentElement!
+  // The surface keeps the page's shape, so outlines keep their scale; its width follows the cap.
+  expect(surface.style.getPropertyValue('--page-ratio')).toBe(String(600 / 1600))
+  expect(surface.querySelector('[aria-hidden="true"] > span')).toHaveTextContent('1')
+  expect(document.querySelector('[data-photo-backdrop]')).toHaveAttribute(
+    'src',
+    photo.getAttribute('src'),
+  )
+})

@@ -1,12 +1,22 @@
 import type { ReactNode } from 'react'
 import styled from 'styled-components'
-import { radius, space } from '#/theme/generated/tokens'
+import { space } from '#/theme/generated/tokens'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
-import { coverSizes, observationImage } from '#/media/images'
-import { HelpButton, Small, Subheading, Button, Pill, SourceChip } from '#/components/ui'
+import { observationImage } from '#/media/images'
+import {
+  HelpButton,
+  Small,
+  Subheading,
+  Button,
+  Pill,
+  SourceChip,
+  RegionChip,
+  REGION_CHIP_HEIGHT,
+} from '#/components/ui'
 import { Field } from '#/forms'
 import { ObservationMove } from './ObservationMove'
-import { readingSource } from '#/operator/value-evidence'
+import { operatorReading, readingLine, readingSource } from '#/operator/value-evidence'
+import { ReadingMark } from './ReadingMark'
 import { observationNames } from './observation-names'
 import type { CaptureEdit } from '#/capture/types'
 
@@ -21,12 +31,17 @@ interface Props {
 }
 
 function Reading({ observation, evidence }: { observation: Observation; evidence: ReactNode }) {
-  const markings = observation.readings.markings.join(' · ')
-  // Provenance shows when the reading said what it came from or how sure it is.
-  const said = observation.readings.source_kind || observation.readings.agreement
+  const words = readingLine(observation.readings)
+  // Provenance shows when the reading said what it came from or how sure it is, or the operator
+  // made or changed it.
+  const said =
+    observation.readings.source_kind ||
+    observation.readings.confidence ||
+    observation.operator_edited ||
+    operatorReading(observation)
   return (
     <span>
-      {markings || 'No markings read'}
+      {words}
       {observation.visible_count !== null && <> · {observation.visible_count} visible</>}
       {observation.region.kind === 'lines' && (
         <>
@@ -37,11 +52,17 @@ function Reading({ observation, evidence }: { observation: Observation; evidence
       {said && (
         <>
           {' '}
-          <SourceChip
-            {...readingSource(observation)}
-            field="Reading"
-            value={markings || 'No markings read'}
-            evidence={evidence}
+          <ReadingMark
+            readings={observation.readings}
+            operator={operatorReading(observation)}
+            chip={
+              <SourceChip
+                {...readingSource(observation)}
+                field="Reading"
+                value={words}
+                evidence={evidence}
+              />
+            }
           />
         </>
       )}
@@ -54,7 +75,7 @@ function Reading({ observation, evidence }: { observation: Observation; evidence
  * suggestions for it. Accepting or dismissing a suggestion is the operator's own edit.
  */
 export function LotObservations({ batch, lot, edit, disabled }: Props) {
-  const observations = batch.evidence_observations ?? []
+  const observations = batch.evidence_observations
   const members = observations.filter((observation) => observation.lot_id === lot.id)
   const suggested = observations.filter((observation) =>
     observation.suggested_lot_ids.includes(lot.id),
@@ -77,16 +98,14 @@ export function LotObservations({ batch, lot, edit, disabled }: Props) {
 
   const crop = (observation: Observation) =>
     observation.region.kind === 'pixels' ? (
-      <Crop
-        {...observationImage(
+      <RegionChip
+        image={observationImage(
           batch.id,
           { ...observation, region: observation.region },
           'thumbnail',
-          coverSizes({ width: 64, height: 64 }, observation.region),
         )}
-        loading="lazy"
-        decoding="async"
         alt={`Region: ${describe(observation)}`}
+        height={REGION_CHIP_HEIGHT.review}
       />
     ) : null
 
@@ -116,7 +135,7 @@ export function LotObservations({ batch, lot, edit, disabled }: Props) {
           </Small>
           <HelpButton
             label="About the estimate"
-            explanation="An estimate is not the lot's quantity. Set the quantity yourself to use it."
+            explanation="An estimate Examine is sure of is used as the quantity. Any other waits for you to confirm or replace it."
           />
         </Estimate>
       )}
@@ -207,6 +226,7 @@ const Estimate = styled.div`
 
 const List = styled.ul`
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: ${space[3]};
   margin: 0;
   padding: 0;
@@ -216,13 +236,7 @@ const List = styled.ul`
     flex-wrap: wrap;
     align-items: center;
     gap: ${space[4]};
+    /* A reading's text, and the names made from it, can hold a long unbroken run. */
+    overflow-wrap: anywhere;
   }
-`
-
-const Crop = styled.img`
-  width: 64px;
-  height: 64px;
-  object-fit: cover;
-  border: 1px solid currentColor;
-  border-radius: ${radius.thumb};
 `

@@ -1,0 +1,22 @@
+schema: bench-intake
+created: 2026-12-11
+x-planning:
+  # planning.json estimate: M — follow-up state and its end paths, the reply and ask, popover wording and a sequence test, in one delivery PR plus a live VM check.
+  type: Feature
+  priority: Unassessed
+  size: M
+  decision: Planned
+  conditions: BI-048 (`match-with-examine`) PR-A and BI-050
+    (`match-provisional-answers`) PR-A merged. BI-048's, BI-050's and BI-022's
+    archives before this change's sync.
+  evidence: Planned — plan in review; PM-1 and PM-5 await Mitch before delivery.
+  prerequisites:
+    - bi-048-match-with-examine
+    - bi-050-match-provisional-answers
+    - bi-022-agent-stage-inputs-outputs
+  intent: Something else on a question Examine owns goes to the Examine lead
+    instead of only holding the lot. The lead corrects the lot, asks the
+    operator, or replies, which reopens the question for the operator. Something
+    else on a question Research owns stays held as today.
+  id: BI-051
+  previousName: match-something-else-follow-ups

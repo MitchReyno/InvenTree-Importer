@@ -57,6 +57,75 @@ const records = [
 ]
 
 describe('parameterMatrix', () => {
+  it('shows an agent’s accepted value the captured spec does not hold, and stops calling it missing', () => {
+    const accepted = record({
+      key: 'parameter:b:2',
+      type: 'parameter',
+      target: { kind: 'parameter', part_subject_id: 'b', template_pk: '2' },
+      fields: [
+        {
+          name: 'value',
+          value: '5%',
+          origin: { kind: 'step', step: 'research', proposal_id: 'p', used: 'accepted' },
+        },
+      ],
+    } as never)
+    const wattage = record({
+      ...accepted,
+      key: 'parameter:b:3',
+      target: { kind: 'parameter', part_subject_id: 'b', template_pk: '3' },
+    } as never)
+    const template = record({
+      key: 'parameter_template:3',
+      type: 'parameter_template',
+      label: 'Power rating',
+      target: null,
+      mapped: { model: 'parameter_template', pk: '3' },
+    } as never)
+    const [group] = parameterMatrix(batch, [...records, accepted, wattage, template])
+    const row = group.rows.find((item) => item.partId === 'b')!
+    expect(row.cells['2']).toEqual({
+      value: '5%',
+      recordKey: 'parameter:b:2',
+      missing: false,
+      added: false,
+      outcome: { used: 'accepted', reasons: undefined },
+    })
+    // A template only an accepted value uses still gets its column.
+    expect(group.templates).toContainEqual({ pk: '3', label: 'Power rating' })
+  })
+
+  it('names an unconfirmed value’s template from its proposal, as the batch has no record of it', () => {
+    const unconfirmed = record({
+      key: 'parameter:b:4',
+      type: 'parameter',
+      target: { kind: 'parameter', part_subject_id: 'b', template_pk: '4' },
+      fields: [
+        {
+          name: 'value',
+          value: 'SOD-123',
+          origin: {
+            kind: 'step',
+            step: 'research',
+            proposal_id: 'p',
+            used: 'provisional',
+            reasons: ['medium'],
+          },
+        },
+      ],
+    } as never)
+    const part = record({
+      key: 'part:b',
+      type: 'part',
+      target: { kind: 'part', part_subject_id: 'b' },
+      proposed_values: [{ field: 'parameter', template_pk: '4', label: 'Package' }],
+    } as never)
+    const [group] = parameterMatrix(batch, [part, ...records, unconfirmed])
+    expect(group.templates).toContainEqual({ pk: '4', label: 'Package' })
+    const row = group.rows.find((item) => item.partId === 'b')!
+    expect(row.cells['4'].outcome).toEqual({ used: 'provisional', reasons: ['medium'] })
+  })
+
   it('lays each category out as Parts by templates, marking missing and added values', () => {
     const groups = parameterMatrix(batch, records)
     expect(groups).toHaveLength(1)
@@ -86,7 +155,7 @@ describe('parameterMatrix', () => {
               step: 'research',
               proposal_id: 'p',
               source_kind: 'label',
-              agreement: 'disagree',
+              confidence: 'medium',
               alternatives: [{ value: '4.75k', source_kind: 'distributor_page' }],
               chosen_because: 'Using the label.',
             },
@@ -114,7 +183,7 @@ describe('parameterMatrix', () => {
     })
     // A Part without the template is missing it too, but its step did not say why.
     expect(group.rows[1].cells['9']).toMatchObject({ missing: true, required: true })
-    expect(group.rows[1].cells['1'].conflict).toEqual({
+    expect(group.rows[1].cells['1'].conflict).toMatchObject({
       used: { value: '4.7k', source_kind: 'label' },
       alternatives: [{ value: '4.75k', source_kind: 'distributor_page' }],
       because: 'Using the label.',
@@ -123,5 +192,128 @@ describe('parameterMatrix', () => {
       categoryMapping: ref('cm', '1', 'category_parameter'),
     })
     expect(group.rows[0].cells['1'].conflict).toBeUndefined()
+  })
+
+  it('carries the step’s level and sources summary, and leaves a value without them bare', () => {
+    const sources = {
+      count: 1,
+      kinds: [],
+      entries: [],
+      conflict: false,
+      conflicting: 0,
+      others: [],
+    }
+    const said = [
+      record({
+        key: 'parameter:b:1',
+        type: 'parameter',
+        target: { kind: 'parameter', part_subject_id: 'b', template_pk: '1' },
+        fields: [
+          {
+            name: 'value',
+            value: '4.7k',
+            origin: {
+              kind: 'step',
+              step: 'research',
+              proposal_id: 'p',
+              confidence: 'high',
+              sources,
+            },
+          },
+        ],
+      } as never),
+      record({
+        key: 'parameter:a:1',
+        type: 'parameter',
+        target: { kind: 'parameter', part_subject_id: 'a', template_pk: '1' },
+        fields: [
+          {
+            name: 'value',
+            value: '10k',
+            origin: { kind: 'step', step: 'research', proposal_id: 'p' },
+          },
+        ],
+      } as never),
+    ]
+    const [group] = parameterMatrix(batch, said)
+
+    expect(group.rows[1].cells['1'].said).toEqual({ step: 'research', confidence: 'high', sources })
+    expect(group.rows[0].cells['1'].said).toBeUndefined()
+  })
+
+  it('marks no conflict when the alternative is the shown value', () => {
+    const same = record({
+      key: 'parameter:b:1',
+      type: 'parameter',
+      target: { kind: 'parameter', part_subject_id: 'b', template_pk: '1' },
+      fields: [
+        {
+          name: 'value',
+          value: '4.7k',
+          origin: {
+            kind: 'step',
+            step: 'research',
+            proposal_id: 'p',
+            confidence: 'high',
+            alternatives: [{ value: '4.7k', source_kind: 'distributor_page' }],
+            sources: {
+              count: 2,
+              kinds: [],
+              entries: [],
+              conflict: false,
+              conflicting: 0,
+              others: [],
+            },
+          },
+        },
+      ],
+    } as never)
+
+    const [group] = parameterMatrix(batch, [same])
+
+    expect(group.rows[1].cells['1'].conflict).toBeUndefined()
+  })
+
+  it('lists only the alternatives that differ from the shown value', () => {
+    const mixed = record({
+      key: 'parameter:b:1',
+      type: 'parameter',
+      target: { kind: 'parameter', part_subject_id: 'b', template_pk: '1' },
+      fields: [
+        {
+          name: 'value',
+          value: '4.7k',
+          origin: {
+            kind: 'step',
+            step: 'research',
+            proposal_id: 'p',
+            confidence: 'medium',
+            alternatives: [
+              { value: '4.7k', source_kind: 'label' },
+              { value: '4.75k', source_kind: 'distributor_page' },
+            ],
+            sources: {
+              count: 1,
+              kinds: [],
+              entries: [],
+              conflict: true,
+              conflicting: 2,
+              others: [
+                {
+                  value: '4.75k',
+                  from: [{ step: 'research', proposal_id: 'p', alternative: true, sources: [] }],
+                },
+              ],
+            },
+          },
+        },
+      ],
+    } as never)
+
+    const [group] = parameterMatrix(batch, [mixed])
+
+    expect(group.rows[1].cells['1'].conflict?.alternatives).toEqual([
+      { value: '4.75k', source_kind: 'distributor_page' },
+    ])
   })
 })

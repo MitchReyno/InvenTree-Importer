@@ -70,6 +70,8 @@ export const captureObservations = pgTable('capture_observation', {
   label: text('label').notNull(),
   observedAt: timestamp('observed_at', { withTimezone: true }).notNull().defaultNow(),
   mapping: jsonb('mapping'),
+  path: text('path'),
+  structural: boolean('structural'),
 })
 
 export const captureBatches = pgTable('capture_batch', {
@@ -189,11 +191,22 @@ export const captureNotes = pgTable('capture_note', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 })
 
+/** A lot's stock details and the batch's stock defaults, as `0071_stock_details.sql` allows. */
+export type StockSelectionField =
+  | 'stock_batch'
+  | 'stock_tags'
+  | 'stock_packaging'
+  | 'stock_condition'
+  | 'stock_notes'
+  | 'stock_price'
+  | 'stock_approximate'
+  | 'stock_currency'
+
 export const captureSelections = pgTable('capture_selection', {
   id: uuid().primaryKey(),
   batchId: uuid('batch_id').notNull(),
   subjectId: uuid('subject_id'),
-  field: text().$type<'quantity' | 'location' | 'choice'>().notNull(),
+  field: text().$type<'quantity' | 'location' | 'choice' | StockSelectionField>().notNull(),
   version: bigint({ mode: 'bigint' }).notNull(),
   value: jsonb().notNull(),
   observationId: uuid('observation_id'),
@@ -273,6 +286,33 @@ export const captureReferenceDraftIdentities = pgTable(
   },
   (table) => [primaryKey({ columns: [table.batchId, table.draftId] })],
 )
+
+export type CatalogueDraftKindColumn =
+  'category' | 'parameter_template' | 'category_parameter' | 'manufacturer'
+
+export const captureCatalogueDraftIdentities = pgTable(
+  'capture_catalogue_draft_identity',
+  {
+    batchId: uuid('batch_id').notNull(),
+    draftId: uuid('draft_id').notNull(),
+    kind: text().$type<CatalogueDraftKindColumn>().notNull(),
+    actorId: uuid('actor_id').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [primaryKey({ columns: [table.batchId, table.draftId] })],
+)
+
+export const captureCatalogueDrafts = pgTable('capture_catalogue_draft', {
+  id: uuid().primaryKey(),
+  batchId: uuid('batch_id').notNull(),
+  draftId: uuid('draft_id').notNull(),
+  kind: text().$type<CatalogueDraftKindColumn>().notNull(),
+  version: bigint({ mode: 'bigint' }).notNull(),
+  value: jsonb().notNull(),
+  retired: boolean().notNull(),
+  actorId: uuid('actor_id').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+})
 
 export const captureReferenceDrafts = pgTable('capture_reference_draft', {
   id: uuid().primaryKey(),

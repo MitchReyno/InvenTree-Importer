@@ -1,0 +1,21 @@
+{
+  "source": "Recorded from the local development InvenTree 1.5.0 (API 530, tooling/inventree-dev) on 2026-12-10 UTC for write-to-real-inventree task 1. The origin is replaced by http://inventree.test; no tokens appear.",
+  "name": "barcode_scan_after_unlink",
+  "request": {
+    "method": "POST",
+    "path": "/api/barcode/",
+    "token": "writer",
+    "body": {
+      "barcode": "bi1:recording-232a2f:contribution-1"
+    }
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "plugin": "None",
+      "barcode_data": "bi1:recording-232a2f:contribution-1",
+      "barcode_hash": "d03b6af0caf44c20c7911a492bcd4965",
+      "error": "No match found for barcode data"
+    }
+  }
+}

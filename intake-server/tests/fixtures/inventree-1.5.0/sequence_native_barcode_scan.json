@@ -1,0 +1,102 @@
+{
+  "source": "Recorded from the local development InvenTree 1.5.0 (API 530, tooling/inventree-dev) on 2026-12-10 UTC for write-to-real-inventree task 1. The origin is replaced by http://inventree.test; no tokens appear. A scan of InvenTree's own JSON barcode for the item: the built-in InvenTreeBarcode plugin answers. No other barcode plugin is installed on the local stack.",
+  "name": "sequence_native_barcode_scan",
+  "steps": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/barcode/",
+        "token": "writer",
+        "body": {
+          "barcode": "{\"stockitem\":11}"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "stockitem": {
+            "pk": 11,
+            "api_url": "/api/stock/11/",
+            "instance": {
+              "pk": 11,
+              "part": 6,
+              "quantity": 4,
+              "serial": null,
+              "batch": "",
+              "location": 5,
+              "belongs_to": null,
+              "build": null,
+              "consumed_by": null,
+              "customer": null,
+              "delete_on_deplete": true,
+              "expiry_date": null,
+              "in_stock": true,
+              "is_building": false,
+              "link": "",
+              "notes": null,
+              "owner": null,
+              "packaging": null,
+              "parent": null,
+              "purchase_order": null,
+              "purchase_order_reference": null,
+              "sales_order": null,
+              "sales_order_reference": null,
+              "status": 10,
+              "status_text": "OK",
+              "status_custom_key": 10,
+              "supplier_part": null,
+              "SKU": null,
+              "MPN": null,
+              "barcode_hash": "225a78d649f2335105e0861f9766f0f3",
+              "creation_date": "2026-12-10 17:41",
+              "stocktake_date": null,
+              "updated": "2026-12-10 17:41",
+              "purchase_price": null,
+              "purchase_price_currency": "USD",
+              "allocated": null,
+              "expired": null,
+              "installed_items": null,
+              "child_items": null,
+              "stale": null,
+              "part_detail": {
+                "pk": 6,
+                "IPN": "",
+                "barcode_hash": "",
+                "category_default_location": null,
+                "default_location": null,
+                "default_expiry": 0,
+                "name": "bi042-sequence-part-fa6647",
+                "revision": "",
+                "full_name": "bi042-sequence-part-fa6647",
+                "description": "",
+                "image": null,
+                "thumbnail": "/static/img/blank_image.thumbnail.png",
+                "active": true,
+                "locked": false,
+                "assembly": false,
+                "component": true,
+                "minimum_stock": "0.000000",
+                "is_template": false,
+                "purchaseable": true,
+                "salable": false,
+                "testable": false,
+                "trackable": false,
+                "virtual": false,
+                "consumable": false,
+                "units": "",
+                "pricing_min": null,
+                "pricing_max": null
+              },
+              "tracking_items": null
+            },
+            "web_url": "/web/stock/item/11"
+          },
+          "success": "Match found for barcode data",
+          "plugin": "InvenTreeBarcode",
+          "barcode_data": "{\"stockitem\":11}",
+          "barcode_hash": "4931b98316d40b10a7ce6f8a94dd2faa"
+        }
+      }
+    }
+  ]
+}

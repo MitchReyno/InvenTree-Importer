@@ -1,22 +1,20 @@
 import type {
-  ProcessingInputDto,
-  ProcessingProposalDto,
-  RetainedSessionProposalDto,
-  ResearchV1Dto,
-  SessionProposalDto,
-  ProcessingSourceDto,
-  ProcessingSourceV3Dto,
+  ProcessingInputV7Dto,
+  ProcessingRelianceDto,
+  ValueSourceReferenceDto,
   StageProposalDto,
+  ResearchV1Dto,
+  ProcessingSourceDto,
   WebPageSourceDto,
 } from '@invimport/contracts'
 import { sha256 } from '#/db/authority.ts'
 import { evidenceNotes } from '#/capture/context-input.ts'
-import { decodeMediaInputs, type MediaInputVersion } from '#/media/inputs.ts'
-import { fail } from './model.ts'
+import { decodeMediaInputs, type MediaInputVersion } from '#/media/inputs.service.ts'
+import type { processingProposalLinks } from './schema.ts'
 
 interface DeliveredEvidence {
   batchId: string
-  notes: ProcessingInputDto['notes']
+  notes: ProcessingInputV7Dto['notes']
   media: { manifest: string; sha256: string }
 }
 
@@ -50,102 +48,27 @@ export function deliveredSourceCheck(
   }
 }
 
-/** Retained command-media pin verification is additionally required at the caller's authority boundary. */
-export function validateProposalSources(
-  manifest: ProcessingInputDto,
-  proposal: ProcessingProposalDto,
-): void {
-  if (proposal.subject_id !== manifest.subject_id) {
-    fail('runner_subject_mismatch', 422)
-  }
-
-  if (manifest.schema_version === 'bench-intake-input/1') {
-    if (!('source_note_ids' in proposal)) {
-      fail('runner_source_version_mismatch', 422)
-    }
-    const noteIds = new Set(evidenceNotes(manifest.notes, manifest.batch_id).map((note) => note.id))
-    if (proposal.source_note_ids.some((noteId) => !noteIds.has(noteId))) {
-      fail('runner_source_mismatch', 422)
-    }
-
-    return
-  }
-
-  if (!('sources' in proposal)) {
-    fail('runner_source_version_mismatch', 422)
-  }
-  const restrictedInput = manifest.schema_version === 'bench-intake-input/3'
-  const restrictedProposal = proposal.schema_version === 'bench-intake-proposal/3'
-  if (restrictedInput !== restrictedProposal) {
-    fail('runner_source_version_mismatch', 422)
-  }
-
-  const delivered = deliveredSourceCheck({
-    batchId: manifest.batch_id,
-    notes: manifest.notes,
-    media: manifest.media,
-  })
-  for (const source of proposal.sources as ProcessingSourceV3Dto[]) {
-    if (source.kind === 'research_receipt') {
-      if (!restrictedInput) {
-        fail('runner_source_version_mismatch', 422)
-      }
-      // The caller additionally verifies exact retained receipt authority on its transaction.
-      continue
-    }
-    if (!delivered(source)) {
-      fail('runner_source_mismatch', 422)
-    }
-  }
-}
-
-/** Every source a session catalogue value cites, including choices, companies and alternatives. */
-export function catalogueSources(proposal: Pick<SessionProposalDto, 'catalogue'>) {
-  const catalogue = proposal.catalogue
-  if (!catalogue) {
-    return []
-  }
-  return [
-    ...(catalogue.category?.sources ?? []),
-    ...catalogue.parameters.flatMap((parameter) => [
-      ...parameter.sources,
-      ...(parameter.alternatives ?? []).flatMap((other) => other.sources),
-    ]),
-    ...(catalogue.manufacturer
-      ? [...catalogue.manufacturer.sources, ...catalogue.manufacturer.company.sources]
-      : []),
-    ...(catalogue.supplier
-      ? [...catalogue.supplier.sources, ...catalogue.supplier.company.sources]
-      : []),
-    ...(catalogue.description?.sources ?? []),
-  ]
-}
-
 /** A source a proposal cites: delivered evidence or a note, or an agent-reported web page. */
 export type ProposalCitation = ProcessingSourceDto | WebPageSourceDto
 
-/** Every source a session proposal cites: its top-level sources and those of each value. */
-export function proposalCitations(proposal: RetainedSessionProposalDto): ProposalCitation[] {
-  if (
-    proposal.schema_version === 'bench-intake-proposal/5' ||
-    proposal.schema_version === 'bench-intake-proposal/6'
-  ) {
-    return [...proposal.sources, ...catalogueSources(proposal)]
-  }
-  return stageOutputSources(proposal)
-}
-
-/** Every source a typed stage output cites, at the top level and in each of its values. */
-function stageOutputSources(proposal: StageProposalDto): ProposalCitation[] {
+/** Every source a proposal cites: its top-level sources and those of each value. */
+export function proposalCitations(proposal: StageProposalDto): ProposalCitation[] {
   const fromNotes = (
-    proposal.schema_version === 'images/1' ? [] : (proposal.match_notes ?? [])
+    proposal.schema_version === 'images/1' || proposal.schema_version === 'examine-facts/1'
+      ? []
+      : (proposal.match_notes ?? [])
   ).flatMap((note) => note.sources ?? [])
   switch (proposal.schema_version) {
-    case 'examine-identity/1':
+    // Examine's values name entries of its reliance, which the reliance checks cover.
+    case 'examine-identity/2':
       return [...proposal.sources, ...fromNotes]
+    case 'examine-facts/1':
+      return [...proposal.sources]
     case 'research-identity/1':
       return [
         ...proposal.sources,
+        ...(proposal.mpn_evidence?.sources ?? []),
+        ...(proposal.manufacturer_evidence?.sources ?? []),
         ...(proposal.aliases ?? []).flatMap((alias) => alias.sources),
         ...(proposal.cross_references ?? []).flatMap((reference) => reference.sources),
         ...fromNotes,
@@ -157,21 +80,164 @@ function stageOutputSources(proposal: StageProposalDto): ProposalCitation[] {
   }
 }
 
+/** The observations Examine's markings read, which its identity rests on. */
+export function markedObservations(proposal: StageProposalDto) {
+  if (proposal.schema_version !== 'examine-identity/2') {
+    return []
+  }
+  return proposal.markings.map((marking) => ({
+    kind: 'evidence_observation' as const,
+    evidence_observation_id: marking.observation_id,
+    revision: '1',
+  }))
+}
+
+type LinkedSource = ProposalCitation | ProcessingRelianceDto['sources'][number]
+type NamedSource = Pick<
+  typeof processingProposalLinks.$inferInsert,
+  'kind' | 'sourceId' | 'version'
+>
+
+/** The row a source names, or null for a web page, which nothing here holds. */
+function namedSource(source: LinkedSource): NamedSource | null {
+  switch (source.kind) {
+    case 'web_page':
+      return null
+    case 'evidence_observation':
+      return { kind: source.kind, sourceId: source.evidence_observation_id }
+    case 'media_version':
+      return { kind: source.kind, sourceId: source.version_id }
+    case 'note':
+      return { kind: source.kind, sourceId: source.note_id }
+    case 'inbox_item':
+      return { kind: source.kind, sourceId: source.inbox_item_id }
+    case 'proposal':
+      return { kind: source.kind, sourceId: source.proposal_id }
+    case 'observation_set':
+      return { kind: source.kind, sourceId: source.lot_id, version: BigInt(source.version) }
+  }
+}
+
+/**
+ * Every source a proposal names, once for each way it names it: relied on, cited or marked. An
+ * Examine value's sources are references to what the proposal relies on, so they add none.
+ */
+export function proposalLinks(proposal: StageProposalDto) {
+  const named = [
+    ...proposal.relies_on.sources.map((source) => ({ relation: 'relied' as const, source })),
+    ...proposalCitations(proposal).map((source) => ({ relation: 'cited' as const, source })),
+    ...markedObservations(proposal).map((source) => ({ relation: 'marked' as const, source })),
+  ]
+  const links = new Map<string, NamedSource & { relation: 'relied' | 'cited' | 'marked' }>()
+  for (const { relation, source } of named) {
+    const link = namedSource(source)
+    if (link) {
+      links.set([relation, link.kind, link.sourceId, link.version ?? ''].join(' '), {
+        relation,
+        ...link,
+      })
+    }
+  }
+  return [...links.values()]
+}
+
 function researchValueSources(proposal: ResearchV1Dto) {
   const datasheet = proposal.datasheet
   return [
     ...(proposal.category?.sources ?? []),
-    ...(proposal.name?.sources ?? []),
-    ...(proposal.type?.sources ?? []),
+    ...[proposal.name, proposal.type, proposal.description].flatMap((value) => [
+      ...(value?.sources ?? []),
+      ...(value?.alternatives ?? []).flatMap((other) => other.sources),
+    ]),
     ...(proposal.manufacturer
-      ? [...proposal.manufacturer.sources, ...proposal.manufacturer.company.sources]
+      ? [
+          ...proposal.manufacturer.sources,
+          ...proposal.manufacturer.company.sources,
+          ...(proposal.manufacturer.alternatives ?? []).flatMap((other) => other.sources),
+        ]
       : []),
-    ...(proposal.description?.sources ?? []),
     ...(proposal.parameters ?? []).flatMap((parameter) => [
       ...parameter.sources,
       ...(parameter.alternatives ?? []).flatMap((other) => other.sources),
     ]),
     ...(datasheet ? [...datasheet.sources, ...(datasheet.version ? [datasheet.version] : [])] : []),
     ...(proposal.conflicts ?? []).flatMap((conflict) => conflict.sources),
+    ...(proposal.tags ?? []).flatMap((tag) => tag.sources),
   ]
+}
+
+type ExamineValuesDto = Extract<
+  StageProposalDto,
+  { schema_version: 'examine-identity/2' | 'examine-facts/1' }
+>
+
+/** Every value source reference an Examine output gives, with its path. */
+export function examineReferences(
+  proposal: ExamineValuesDto,
+): { reference: ValueSourceReferenceDto; path: string }[] {
+  const at = (path: string, sources: readonly ValueSourceReferenceDto[] | undefined) =>
+    (sources ?? []).map((reference, index) => ({
+      reference,
+      path: `/proposal/${path}/sources/${index}`,
+    }))
+
+  if (proposal.schema_version === 'examine-identity/2') {
+    return [
+      ...proposal.candidates.flatMap((candidate, index) =>
+        at(`candidates/${index}`, candidate.sources),
+      ),
+      ...at('maker', proposal.maker?.sources),
+      ...at('nsn', proposal.nsn?.sources),
+    ]
+  }
+  return (['quantity', 'packaging', 'date_code', 'condition', 'nos_signals'] as const).flatMap(
+    (field) => {
+      const fact = proposal[field]
+      if (!fact || !('value' in fact)) {
+        return []
+      }
+      return [
+        ...at(field, fact.sources),
+        ...(fact.alternatives ?? []).flatMap((other, index) =>
+          at(`${field}/alternatives/${index}`, other.sources),
+        ),
+      ]
+    },
+  )
+}
+
+/** Whether a value's source reference names an entry of the output's relied-on sources. */
+export function referenceRelied(
+  reference: ValueSourceReferenceDto,
+  reliance: ProcessingRelianceDto['sources'],
+): boolean {
+  return reliance.some((entry) => {
+    switch (reference.kind) {
+      case 'evidence_observation':
+        return (
+          entry.kind === 'evidence_observation' &&
+          entry.evidence_observation_id === reference.evidence_observation_id
+        )
+      case 'media_version':
+        return entry.kind === 'media_version' && entry.version_id === reference.version_id
+      case 'note':
+        return entry.kind === 'note' && entry.note_id === reference.note_id
+      case 'inbox_item':
+        return entry.kind === 'inbox_item' && entry.inbox_item_id === reference.inbox_item_id
+    }
+  })
+}
+
+/** The relied-on entries an Examine output's values name as their sources, each once. */
+export function valueSourceEntries(proposal: StageProposalDto): ProcessingRelianceDto['sources'] {
+  if (
+    proposal.schema_version !== 'examine-identity/2' &&
+    proposal.schema_version !== 'examine-facts/1'
+  ) {
+    return []
+  }
+  const references = examineReferences(proposal).map((item) => item.reference)
+  return proposal.relies_on.sources.filter((entry) =>
+    references.some((reference) => referenceRelied(reference, [entry])),
+  )
 }

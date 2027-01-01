@@ -1,15 +1,25 @@
 import { useRef, useState, useSyncExternalStore } from 'react'
 import styled from 'styled-components'
 import type {
+  BatchRecordDto,
   CaptureSnapshotDto,
+  FieldQuestionDto,
   MediaSnapshotDto,
   ProcessingSnapshotDto,
 } from '@invimport/contracts'
 import { evidenceDisplayNames } from '#/media/identity-labels'
-import { readingSource } from '#/operator/value-evidence'
-import { coverSizes, observationImage } from '#/media/images'
+import {
+  knownSources,
+  operatorReading,
+  readingLine,
+  readingName,
+  readingSource,
+} from '#/operator/value-evidence'
+import { examineRecords } from '#/processing/examine-fields'
+import { mediaKindsOf } from '@invimport/contracts'
+import { observationImage } from '#/media/images'
 import { batchHref } from '#/navigation/batch-route'
-import { color, radius, space, type } from '#/theme/generated/tokens'
+import { color, space, type } from '#/theme/generated/tokens'
 import {
   Button,
   Count,
@@ -19,10 +29,16 @@ import {
   SourceChip,
   linkTouchArea,
   Small,
+  RegionChip,
+  REGION_CHIP_HEIGHT,
 } from '#/components/ui'
 import { RegionStage } from '#/components/review/RegionStage'
 import { Card, CardTitle, Muted, plural } from './ProcessingParts'
 import { ProcessingSources } from './ProcessingSources'
+import type { Save } from '#/components/review/records/draft'
+import { useSentLots } from '#/records/sent-answers'
+import { LotFields } from './LotFields'
+import { ReadingMark } from '#/components/operator/ReadingMark'
 import type { CaptureEdit } from '#/capture/types'
 import { useDirtySources } from '#/operator/useDirtySources'
 import { ReadingEdit } from './ReadingEdit'
@@ -30,7 +46,7 @@ import { ReadingEdit } from './ReadingEdit'
 type Observation = NonNullable<CaptureSnapshotDto['evidence_observations']>[number]
 type Job = ProcessingSnapshotDto['jobs'][number]
 
-/** Lots shown before "N more lots"; Review lists them all. */
+/** Lots shown before "Show N more lots", which lists the rest with their fields. */
 const LOTS_SHOWN = 5
 
 function region(observation: Observation) {
@@ -40,11 +56,21 @@ function region(observation: Observation) {
     : `region ${r.x},${r.y} · ${r.width}×${r.height}`
 }
 
-function readings(observation: Observation) {
-  const markings = observation.readings.markings.join(' · ') || 'No markings read'
+function withCount(words: string, observation: Observation) {
   return observation.visible_count === null
-    ? markings
-    : `${markings} · ${observation.visible_count} visible`
+    ? words
+    : `${words} · ${observation.visible_count} visible`
+}
+
+/** The reading in full, with how many were visible. */
+function readings(observation: Observation) {
+  return withCount(readingLine(observation.readings), observation)
+}
+
+/** The same with long text cut, for a crop's description and a lot's list of members. */
+function shortReadings(observation: Observation) {
+  const name = readingName(observation.readings) || readingLine(observation.readings)
+  return withCount(name, observation)
 }
 
 /** Each photo's file name and group, from the media snapshot when it has been read. */
@@ -102,6 +128,8 @@ export function ExamineView({
   onDirtyChange,
   locked = false,
   requestStore,
+  records,
+  questions,
 }: {
   batch: CaptureSnapshotDto
   lead: Job | undefined
@@ -121,8 +149,16 @@ export function ExamineView({
   locked?: boolean
   /** Outlives Processing's reload on each capture revision, so a retry keeps its key. */
   requestStore?: SharperRequestStore
+  /** The batch's records, which say how each lot uses its values. */
+  records?: readonly BatchRecordDto[]
+  /** The lots' open field questions. */
+  questions?: readonly FieldQuestionDto[]
 }) {
   const [lens, setLens] = useState<'photo' | 'lot'>('photo')
+  const [allLots, setAllLots] = useState(false)
+  const sentLots = useSentLots(batch.id)
+  const known = knownSources(batch)
+  const mediaKinds = mediaKindsOf(media ?? { evidence: [] })
   const [editing, setEditing] = useState<string | null>(null)
   const [adjusting, setAdjusting] = useState<string | null>(null)
   // One correction at a time: saving reloads Processing, which would drop any other draft.
@@ -131,6 +167,9 @@ export function ExamineView({
   const anyDirty = drafts.dirty
 
   const lockedFor = (editor: string) => locked || drafts.hasOtherSources(editor)
+
+  const saveAnswer: Save = async (change, fieldBasis, after, replan) =>
+    (await edit?.(change, after, fieldBasis, replan)) ?? true
 
   // Requests are kept per evidence version with their key and wording until confirmed, so a retry
   // resends exactly the same request, even after the photo's name arrives or Processing reloads.
@@ -155,19 +194,30 @@ export function ExamineView({
     }
   }
 
-  const observations = (batch.evidence_observations ?? []).filter(
-    (item) => item.status === 'active',
-  )
-  if (!observations.length) {
-    return null
-  }
+  const observations = batch.evidence_observations.filter((item) => item.status === 'active')
   const lots = new Map(batch.lots.map((lot) => [lot.id, lot]))
   // Photos in the order their first observation was read.
   const photos = [...new Set(observations.map((item) => item.evidence_version_id))]
   const names = photoNames(media)
-  const formed = batch.lots.filter(
-    (lot) => !lot.retired && (lot.evidence_observation_ids?.length ?? 0) > 0,
+  // A lot that has lost its observations keeps its records, now stale, until it is retired.
+  const examinedLots = new Set(
+    (lead?.proposals ?? []).flatMap((proposal) =>
+      examineRecords([proposal], proposal.value.subject_id, new Map()).length
+        ? [proposal.value.subject_id]
+        : [],
+    ),
   )
+  const formed = batch.lots.filter(
+    (lot) => !lot.retired && (lot.evidence_observation_ids.length > 0 || examinedLots.has(lot.id)),
+  )
+  // A sent answer may be refused and reopen, so its lot shows wherever it comes in the list.
+  const shownLots = formed.filter(
+    (lot, index) => allLots || index < LOTS_SHOWN || sentLots.has(lot.id),
+  )
+  // Removed evidence takes its observations from the batch; their lots' records stay, now stale.
+  if (!observations.length && !formed.length) {
+    return null
+  }
   const capture = batchHref(batch.id, { tab: 'capture' })
 
   const evidenceOf = (version: string) => {
@@ -182,18 +232,38 @@ export function ExamineView({
 
   const crop = (observation: Observation) =>
     observation.region.kind === 'pixels' ? (
-      <Crop
-        {...observationImage(
+      <RegionChip
+        image={observationImage(
           batch.id,
           { ...observation, region: observation.region },
           'thumbnail',
-          coverSizes({ width: 56, height: 56 }, observation.region),
         )}
-        loading="lazy"
-        decoding="async"
-        alt={`Region: ${readings(observation)}`}
+        alt={`Region: ${shortReadings(observation)}`}
+        height={REGION_CHIP_HEIGHT.examine}
       />
     ) : null
+
+  // How sure Examine was of a reading, or "You" for the operator's; both lenses show it.
+  const readingMark = (observation: Observation) => {
+    const source = readingSource(observation)
+    return (
+      <ReadingMark
+        readings={observation.readings}
+        operator={operatorReading(observation)}
+        chip={
+          <SourceChip
+            {...source}
+            field="Reading"
+            value={readings(observation)}
+            evidence={crop(observation) ?? `Document ${region(observation)}`}
+            onOpen={() => {
+              location.hash = capture
+            }}
+          />
+        }
+      />
+    )
+  }
 
   return (
     <>
@@ -218,7 +288,7 @@ export function ExamineView({
         />
         {anyDirty && <Muted>Save or discard the correction first.</Muted>}
       </Lens>
-      {lens === 'photo' && (
+      {lens === 'photo' && photos.length > 0 && (
         <Card aria-label="Regions by photo">
           <CardTitle>Regions by photo</CardTitle>
           {photos.map((version, index) => {
@@ -283,6 +353,7 @@ export function ExamineView({
                     </Button>
                   )}
                 </PhotoHead>
+                {/* TODO(#1439): a request refused for access was never queued. */}
                 {requests[version]?.state === 'failed' && (
                   <div role="alert">
                     <Small>
@@ -309,7 +380,6 @@ export function ExamineView({
                 <List>
                   {shown.map((observation) => {
                     const lot = observation.lot_id ? lots.get(observation.lot_id) : undefined
-                    const chip = readingSource(observation)
                     return (
                       <li key={observation.id}>
                         {crop(observation)}
@@ -326,15 +396,7 @@ export function ExamineView({
                               onDirty={dirtyEditor(`reading:${observation.id}`)}
                             />
                           )}
-                          <SourceChip
-                            {...chip}
-                            field="Reading"
-                            value={readings(observation)}
-                            evidence={crop(observation) ?? `Document ${region(observation)}`}
-                            onOpen={() => {
-                              location.hash = capture
-                            }}
-                          />
+                          {readingMark(observation)}
                           <DebugDetails
                             label="Region"
                             rows={[{ label: 'Region', value: region(observation) }]}
@@ -372,9 +434,18 @@ export function ExamineView({
             Open the map
           </Button>
         </FormedHead>
-        {formed.slice(0, LOTS_SHOWN).map((lot) => {
+        {shownLots.map((lot) => {
+          const examined = examineRecords(lead?.proposals ?? [], lot.id, mediaKinds)
+          // The field list stands for every record of its kind: older ones are superseded, and
+          // the session history keeps them. A kind it doesn't show keeps its summary line.
+          const shown = new Set<string>(
+            examined.map((record) =>
+              record.kind === 'identity' ? 'examine-identity/2' : 'examine-facts/1',
+            ),
+          )
           const candidates = (lead?.proposals ?? []).filter(
-            (proposal) => proposal.value.subject_id === lot.id,
+            (proposal) =>
+              proposal.value.subject_id === lot.id && !shown.has(proposal.value.schema_version),
           )
           const members = observations.filter((item) => item.lot_id === lot.id)
           return (
@@ -389,7 +460,9 @@ export function ExamineView({
                   {plural(members.length, 'observation')}
                   {members.length > 0 &&
                     `: ${members
-                      .map((item) => names.get(item.evidence_version_id)?.name ?? readings(item))
+                      .map(
+                        (item) => names.get(item.evidence_version_id)?.name ?? shortReadings(item),
+                      )
                       .join(', ')}`}
                 </Muted>
                 <Pills>
@@ -416,17 +489,34 @@ export function ExamineView({
                 {members.map((observation) => (
                   <li key={observation.id}>
                     {crop(observation)}
-                    <span>{readings(observation)}</span>
+                    <Reading>
+                      <span>{readings(observation)}</span>
+                      {readingMark(observation)}
+                    </Reading>
                   </li>
                 ))}
               </List>
+              <LotFields
+                known={known}
+                records={examined}
+                review={{
+                  batch,
+                  lotId: lot.id,
+                  records,
+                  questions,
+                  save: saveAnswer,
+                  // One draft at a time, as saving any of them reloads Processing.
+                  lockedFor: (source) => !edit || lockedFor(`answer:${lot.id}:${source}`),
+                  reportFor: (source) => dirtyEditor(`answer:${lot.id}:${source}`),
+                }}
+              />
               {candidates.map((proposal) => (
                 <Candidate key={proposal.id}>
                   <span>
                     <strong>Candidate:</strong> {proposal.value.summary}{' '}
                     {proposal.currentness?.state === 'stale' && <Pill tone="warn">Stale</Pill>}
                     {proposal.currentness?.state === 'provisional' && (
-                      <Pill tone="neutral">Provisional</Pill>
+                      <Pill tone="neutral">Question open</Pill>
                     )}
                   </span>
                   <ProcessingSources proposal={proposal.value} />
@@ -435,8 +525,10 @@ export function ExamineView({
             </LotBlock>
           )
         })}
-        {formed.length > LOTS_SHOWN && (
-          <Muted>{plural(formed.length - LOTS_SHOWN, 'more lot')}</Muted>
+        {shownLots.length < formed.length && (
+          <Button size="sm" variant="ghost" onClick={() => setAllLots(true)}>
+            Show {plural(formed.length - shownLots.length, 'more lot')}
+          </Button>
         )}
       </Card>
     </>
@@ -494,20 +586,14 @@ const Reading = styled.span`
   display: grid;
   justify-items: start;
   gap: ${space[2]};
-  flex: 1;
+  /* Wraps below a wide chip rather than squeezing beside it. */
+  flex: 1 1 14rem;
   min-width: 0;
+  overflow-wrap: anywhere;
   summary {
     ${type.small}
     color: ${color.muted};
   }
-`
-
-const Crop = styled.img`
-  width: 56px;
-  height: 56px;
-  object-fit: cover;
-  border: 1px solid ${color.line};
-  border-radius: ${radius.card};
 `
 
 const FormedHead = styled.div`
@@ -536,6 +622,7 @@ const LotBlock = styled.section`
 `
 
 const LotHead = styled.div`
+  overflow-wrap: anywhere;
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;

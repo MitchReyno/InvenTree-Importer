@@ -39,6 +39,9 @@ describe('relevance of a frame on batch A', () => {
     signInFailures: serverQueryKey(scope, 'provider-sign-in-failures'),
     agentSettings: serverQueryKey(scope, 'agent-settings'),
     candidatesB: serverQueryKey(scope, 'catalogue-candidates', batchB, 'part'),
+    boughtAsB: serverQueryKey(scope, 'bought-as', batchB, job, '4'),
+    existingPartB: serverQueryKey(scope, 'existing-part', batchB, '41'),
+    rawOutput: serverQueryKey(scope, 'raw-output-list', 'attempt'),
     candidatesSettings: serverQueryKey(scope, 'catalogue-candidates', 'settings', 'part'),
     modelCatalog: serverQueryKey(scope, 'model-catalog'),
     providerStatus: serverQueryKey(scope, 'provider-status'),
@@ -77,6 +80,12 @@ describe('relevance of a frame on batch A', () => {
     // Target catalogue: another batch's review frame can add target records.
     ['candidatesB', ['review'], [true, true]],
     ['candidatesB', ['capture'], [false, false]],
+    ['boughtAsB', ['review'], [true, true]],
+    ['boughtAsB', ['media'], [false, false]],
+    ['existingPartB', ['review'], [true, true]],
+    // Raw output follows session changes on any batch.
+    ['rawOutput', ['sessions'], [true, true]],
+    ['rawOutput', ['status'], [false, false]],
     ['candidatesSettings', ['review'], [true, true]],
     // Scope-only and effectful reads ignore ordinary frames.
     ['modelCatalog', ['capture', 'media', 'processing', 'review', 'sessions'], [false, false]],
@@ -103,14 +112,22 @@ describe('relevance of a frame on batch A', () => {
     expect(relevanceOf(keys.everyBatchSessions, other)).toEqual({ command: true, display: true })
   })
 
+  test('a settings save is relevant to every read but the effectful ones', () => {
+    const saved: LiveSignal = { kind: 'agent_settings' }
+    for (const [name, key] of Object.entries(keys)) {
+      const expected = name !== 'providerStatus'
+      expect(relevanceOf(key, saved)).toEqual({ command: expected, display: expected })
+    }
+  })
+
   test('a boundary is relevant to every read but the effectful ones', () => {
     const boundary: LiveSignal = { kind: 'boundary' }
     for (const [name, key] of Object.entries(keys)) {
       const expected = name === 'providerStatus' ? false : true
       expect(relevanceOf(key, boundary)).toEqual({ command: expected, display: expected })
     }
-    const codexLogin = serverQueryKey(scope, 'codex-login', 'mount', '1')
-    expect(relevanceOf(codexLogin, boundary)).toEqual({ command: false, display: false })
+    const readiness = serverQueryKey(scope, 'agent-readiness')
+    expect(relevanceOf(readiness, boundary)).toEqual({ command: false, display: false })
   })
 })
 

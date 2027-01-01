@@ -2,6 +2,7 @@ import { act, fireEvent, renderHook, screen, waitFor, within } from '@testing-li
 import userEvent from '@testing-library/user-event'
 import { createRef } from 'react'
 import { afterEach, expect, test, vi } from 'vitest'
+import { executedTuples, fullCorpus, runs } from '@invimport/test-kit'
 import type { MediaReceiptDto } from '@invimport/contracts'
 import { IntakeRequestError } from '@invimport/contracts/client'
 import { WriteGateContext } from '#/context'
@@ -907,8 +908,11 @@ test('seeded random sequence interrupts live checkpoints across phases, remounts
   let view = mountQueue()
   const unsaved = new Set(['waiting', 'uploading', 'preparing', 'paused', 'unconfirmed', 'unread'])
   const log: string[] = []
+  const steps = runs('frontend/media-upload')
+  let reached = 0
   try {
-    for (let step = 0; step < 160; step += 1) {
+    for (let step = 0; step < steps; step += 1) {
+      reached = step + 1
       if (pending.length > 0 && nextInt(100) < 55) {
         const nextPending = pending.shift()!
         const roll = nextInt(100)
@@ -1016,8 +1020,12 @@ test('seeded random sequence interrupts live checkpoints across phases, remounts
         items.some((item) => unsaved.has(item.status)),
       )
     }
-    expect(settledPhases).toEqual(new Set(['rev', 'upload', 'finish']))
+    // The quick profile runs too few steps to settle every phase.
+    if (fullCorpus()) {
+      expect(settledPhases).toEqual(new Set(['rev', 'upload', 'finish']))
+    }
   } finally {
+    executedTuples('frontend/media-upload', 'default').add(seed, reached).report()
     view.unmount()
   }
 })
@@ -1118,4 +1126,57 @@ test('a queued readAgain returns to unread when a boundary halts the active file
   } finally {
     unmount()
   }
+})
+
+test.each([
+  ['the upload is refused for access', 1],
+  ['access is lost and returns while the revision is read', 0],
+])('a file waits for the operator when %s', async (_name, uploads) => {
+  const gate = createWriteGate()
+  const upload = vi.fn(async (file: File) => receipt(file.name))
+  const currentRevision = vi.fn(async () => '1')
+  if (uploads) {
+    upload.mockRejectedValueOnce(new IntakeRequestError(401, 'sign_in_required'))
+  } else {
+    currentRevision.mockImplementationOnce(async () => {
+      gate.setAccess(false)
+      gate.setAccess(true)
+      return '1'
+    })
+  }
+  const queuePorts = ports({ upload, currentRevision })
+  const { result } = renderHook(() => useUploadQueue(queuePorts), {
+    wrapper: ({ children }) => (
+      <WriteGateContext.Provider value={gate}>{children}</WriteGateContext.Provider>
+    ),
+  })
+  act(() => result.current.add([photo('a.png')], 'photos'))
+  await waitFor(() => expect(result.current.items[0]?.status).toBe('paused'))
+  expect(upload).toHaveBeenCalledTimes(uploads)
+})
+
+test('the rest of a run waits for the operator when access is lost during a file’s last read', async () => {
+  const gate = createWriteGate()
+  const upload = vi.fn(async (file: File) => receipt(file.name))
+  const finish = vi.fn<UploadQueuePorts['finish']>(async () => true)
+  finish.mockImplementationOnce(async (_receipt, _group, accessHeld) => {
+    expect(accessHeld()).toBe(true)
+    gate.setAccess(false)
+    gate.setAccess(true)
+    expect(accessHeld()).toBe(false)
+    return true
+  })
+  const queuePorts = ports({ upload, finish })
+  const { result } = renderHook(() => useUploadQueue(queuePorts), {
+    wrapper: ({ children }) => (
+      <WriteGateContext.Provider value={gate}>{children}</WriteGateContext.Provider>
+    ),
+  })
+  act(() => result.current.add([photo('a.png'), photo('b.png')], 'photos'))
+  await waitFor(() => expect(result.current.items.map((item) => item.status)).toEqual(['paused']))
+  expect(upload).toHaveBeenCalledOnce()
+
+  act(() => result.current.resume(result.current.items[0].id))
+  await waitFor(() => expect(result.current.items).toHaveLength(0))
+  expect(upload).toHaveBeenCalledTimes(2)
 })

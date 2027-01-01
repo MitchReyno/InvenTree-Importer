@@ -1,25 +1,22 @@
-import { createHash, timingSafeEqual } from 'node:crypto'
 import type { PoolClient } from 'pg'
-import { and, eq, sql } from 'drizzle-orm'
 import { canonical, canonicalRecord } from '@invimport/contracts/json'
-import { executeDatabaseQuery, queryDatabase } from './database.ts'
-import { events, idempotencyRecords, streams } from './schema.ts'
+import {
+  insertIdempotencyRecord,
+  lockIdempotencyScope,
+  selectIdempotencyRecord,
+} from './idempotency.repository.ts'
+import { insertEvent, updateStreamHead } from './stream.repository.ts'
 import type { EventKind } from '#/live/topics.ts'
+import { sha256, verifyBytes } from '#/digest.ts'
+import { Refusal } from '#/errors/refusal.ts'
+import { isStoredDataFault, StoredDataRefusal } from '#/errors/stored-data-fault.ts'
 
-const SHA256_BYTES = 32
-
-export const sha256 = (bytes: Uint8Array | string) => createHash('sha256').update(bytes).digest()
-
-export function verifyBytes(bytes: Buffer, expected: Buffer): void {
-  if (expected.length !== SHA256_BYTES || !timingSafeEqual(sha256(bytes), expected)) {
-    throw new Error('retained_bytes_corrupt')
-  }
-}
+export { sha256, verifyBytes } from '#/digest.ts'
 
 /** A reused command key cannot authorize a different semantic payload. */
-export class CommandPayloadConflict extends Error {
+export class CommandPayloadConflict extends Refusal {
   constructor() {
-    super('payload_conflict')
+    super(409, 'payload_conflict')
     this.name = 'CommandPayloadConflict'
   }
 }
@@ -34,31 +31,11 @@ export interface CommandScope {
 async function lockCommandScope(client: PoolClient, scope: CommandScope): Promise<void> {
   const identity = [scope.actorId, scope.action, scope.resourceKey, scope.key]
   // Unlike a row lock, this serializes the exact logical scope even when the key is absent.
-  await executeDatabaseQuery(
-    queryDatabase(client).execute(
-      sql`SELECT pg_advisory_xact_lock(hashtextextended(${canonical(identity)}, 0))`,
-    ),
-  )
+  await lockIdempotencyScope(client, canonical(identity))
 }
 
 async function findIdempotencyRecord(client: PoolClient, scope: CommandScope) {
-  const records = await executeDatabaseQuery(
-    queryDatabase(client)
-      .select({
-        semanticBytes: idempotencyRecords.semanticBytes,
-        semanticDigest: idempotencyRecords.semanticDigest,
-        responseBytes: idempotencyRecords.responseBytes,
-      })
-      .from(idempotencyRecords)
-      .where(
-        and(
-          eq(idempotencyRecords.actorId, scope.actorId),
-          eq(idempotencyRecords.action, scope.action),
-          eq(idempotencyRecords.resourceKey, scope.resourceKey),
-          eq(idempotencyRecords.key, scope.key),
-        ),
-      ),
-  )
+  const records = await selectIdempotencyRecord(client, scope)
   return records[0]
 }
 
@@ -68,19 +45,14 @@ async function retainIdempotencyRecord(
   semanticBytes: Buffer,
   result: unknown,
 ): Promise<void> {
-  await executeDatabaseQuery(
-    queryDatabase(client)
-      .insert(idempotencyRecords)
-      .values({
-        ...scope,
-        semanticBytes,
-        semanticDigest: sha256(semanticBytes),
-        responseBytes: Buffer.from(canonicalRecord(result)),
-      }),
-  )
+  await insertIdempotencyRecord(client, {
+    ...scope,
+    semanticBytes,
+    semanticDigest: sha256(semanticBytes),
+    responseBytes: Buffer.from(canonicalRecord(result)),
+  })
 }
 
-/** Caller owns the domain transaction. No network effects or automatic retries are permitted here. */
 /**
  * The response retained for this key, read without a lock so a caller can skip work that must
  * happen before its transaction. A different payload under the key is a conflict.
@@ -101,11 +73,25 @@ export async function retainedResponse(
   return JSON.parse(prior.responseBytes.toString('utf8')) as unknown
 }
 
+export interface CommandOptions {
+  /** The caller has already saved or done something, so a failure can't say it saved nothing. */
+  afterEffect?: true
+}
+
+/**
+ * Caller owns the domain transaction, which a failure rolls back. No network effects or automatic
+ * retries are permitted here.
+ *
+ * When `work` runs, no earlier send had this key, so damaged stored data it meets is refused: this
+ * attempt saved nothing. A caller of which that isn't true passes `afterEffect`,
+ * unless it gives every fault an answer of its own, as `credentialReceipt` does.
+ */
 export async function idempotent(
   client: PoolClient,
   scope: CommandScope,
   payload: unknown,
   work: () => Promise<unknown>,
+  { afterEffect }: CommandOptions = {},
 ): Promise<unknown> {
   const commandScope = { ...scope }
   await lockCommandScope(client, commandScope)
@@ -119,9 +105,17 @@ export async function idempotent(
     return JSON.parse(prior.responseBytes.toString('utf8')) as unknown
   }
 
-  const result = await work()
+  const result = await (afterEffect ? work() : refusingDamage(work))
   await retainIdempotencyRecord(client, commandScope, bytes, result)
   return result
+}
+
+async function refusingDamage(work: () => Promise<unknown>) {
+  try {
+    return await work()
+  } catch (error) {
+    throw isStoredDataFault(error) ? new StoredDataRefusal(error) : error
+  }
 }
 
 /**
@@ -150,26 +144,16 @@ export async function appendEvent(
   kind: EventKind,
   payload: unknown,
 ): Promise<string> {
-  const result = await executeDatabaseQuery(
-    queryDatabase(client)
-      .update(streams)
-      .set({ head: sql`${streams.head}+1` })
-      .where(eq(streams.id, streamId))
-      .returning({ head: streams.head }),
-  )
+  const result = await updateStreamHead(client, streamId)
   if (result.length !== 1) {
     throw new Error('stream_missing')
   }
   const sequence = result[0].head.toString()
-  await executeDatabaseQuery(
-    queryDatabase(client)
-      .insert(events)
-      .values({
-        streamId,
-        sequence: BigInt(sequence),
-        kind,
-        publicBytes: Buffer.from(canonical(payload)),
-      }),
-  )
+  await insertEvent(client, {
+    streamId,
+    sequence: BigInt(sequence),
+    kind,
+    publicBytes: Buffer.from(canonical(payload)),
+  })
   return sequence
 }

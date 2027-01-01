@@ -1,3 +1,4 @@
+import { strictJson } from '@invimport/contracts/json'
 // Where each profile and sign-in mode reads its model list, and the sign-in generation that list
 // belongs to. The guest reads for shared-VM profiles; the session worker reads for host profiles.
 import { createHmac } from 'node:crypto'
@@ -7,12 +8,13 @@ import type {
   AgentCatalogModelDto,
   AgentSelectionDto,
 } from '@invimport/contracts'
-import { AgentChild } from '#/agents/child.ts'
-import { NativeSessionError } from '#/agents/failure-model.ts'
-import { CODEX_CONFIG, rejectHostCustomizations } from '#/agents/codex.ts'
+import { AgentChild } from '#/agents/child/child.ts'
+import { NativeSessionError } from '#/agents/failures/failure-model.ts'
+import { CODEX_CONFIG, rejectHostCustomizations } from '#/agents/providers/codex.ts'
 import { agentEnvironment, privateDirectory, type NativeAgentHost } from '#/agents/environment.ts'
-import type { BridgeCatalogAnswer } from '#/agents/shared-vm/coordinator.ts'
-import { vmAgentProfile } from '#/processing/session-policy.ts'
+import type { BridgeCatalogAnswer, BridgeCommandAnswer } from '#/agents/shared-vm/coordinator.ts'
+import type { CredentialCommand } from '#/agents/shared-vm/credentials/credential-command.ts'
+import { hostAgentProfile, vmAgentProfile } from '#/processing/sessions/session-policy.ts'
 import { readClaudeCliModels, readCodexCliModels } from './cli-readers.ts'
 import {
   CatalogReadError,
@@ -29,6 +31,8 @@ export type CatalogAuthentication = AgentSelectionDto['authentication']
 export interface CatalogRead {
   generation: string | null
   cliVersion: string | null
+  /** Where this read's list came from, when it can differ from its reader's `source`. */
+  source?: 'cli' | 'api'
   models: AgentCatalogModelDto[]
   /**
    * The provider answered but lists no models for this sign-in; `models` is empty. It is recorded
@@ -46,49 +50,140 @@ export interface CatalogReader {
    */
   fenced: boolean
   /** Throws `CatalogReadError`; must stop and reap any process when `signal` aborts. */
-  read(signal: AbortSignal): Promise<CatalogRead>
+  read(signal: AbortSignal, selectedVersion?: string): Promise<CatalogRead>
   /** The current sign-in generation, starting no CLI; null when the reader isn't fenced. */
   generation(signal: AbortSignal): Promise<string | null>
 }
 
-/** The bridge's catalogue requests, or a test double. */
-export type GuestCatalog = (
-  provider: CatalogProvider,
-  kind: 'read' | 'generation',
-  signal?: AbortSignal,
-) => Promise<BridgeCatalogAnswer>
-
-/** A guest failure; `not_listed` comes only from the worker's own reading of a reply. */
-function guestFailure(failure: AgentCatalogFailure) {
-  return new CatalogReadError(failure === 'not_listed' ? 'malformed' : failure)
+/** The bridge's catalogue reads and credential commands, or a test double. */
+export interface GuestCatalog {
+  modelCatalog(
+    provider: CatalogProvider,
+    versionId: string,
+    signal?: AbortSignal,
+    method?: CatalogAuthentication,
+  ): Promise<BridgeCatalogAnswer>
+  credentialCommand(
+    command: CredentialCommand,
+    budgetMs: number,
+    cancel?: AbortSignal,
+  ): Promise<BridgeCommandAnswer>
 }
 
-/** The guest's list for a subscription, read by its management process through the relay. */
-export function guestReader(catalog: GuestCatalog, provider: CatalogProvider): CatalogReader {
+/** The guest's `list` answers in this, well inside the worker's generation read. */
+const GUEST_LIST_MS = 4_000
+/** A guest kind's generation with no default, so a sign-out marks the earlier list stale. */
+const GUEST_SIGNED_OUT_GENERATION = 'signed-out'
+
+/**
+ * A guest failure; `not_listed` comes only from the worker's own reading of a reply. A signed-out
+ * guest is the provider's answer; any other failure is kept, as the host's only sign of it.
+ */
+function guestFailure(failure: AgentCatalogFailure) {
+  if (failure === 'signed_out') {
+    return new CatalogReadError(failure)
+  }
+  return new CatalogReadError(failure === 'not_listed' ? 'malformed' : failure, {
+    context: { guest_failure: failure },
+  })
+}
+
+/**
+ * The version a guest list is read with: the kind's default, from the guest's `list`. Null when
+ * there is no default, which reads as signed out. Any other answer is a failed read.
+ */
+async function guestDefaultVersion(
+  catalog: GuestCatalog,
+  provider: CatalogProvider,
+  method: CatalogAuthentication,
+  signal?: AbortSignal,
+) {
+  const command: CredentialCommand =
+    method === 'api_key'
+      ? { provider, kind: 'key', action: 'list' }
+      : provider === 'claude'
+        ? { provider, action: 'list', kind: 'token' }
+        : { provider, action: 'list', kind: 'signin' }
+  const answer = await catalog.credentialCommand(command, GUEST_LIST_MS, signal)
+  if (answer.outcome === 'versions' && answer.kind === command.kind) {
+    return answer.default.version_id
+  }
+  // A credential command already running defers the read: the guest's own answer.
+  if (answer.outcome === 'busy') {
+    throw new CatalogReadError('unavailable')
+  }
+  const context = { credential_list: answer.outcome }
+  if (answer.outcome === 'timeout') {
+    throw new CatalogReadError('timeout', { context })
+  }
+  if (answer.outcome === 'vm_unreachable' || answer.outcome === 'guest_outdated') {
+    throw new CatalogReadError(answer.outcome, { context })
+  }
+  throw new CatalogReadError('unavailable', { context })
+}
+
+/**
+ * The guest's list for one credential method, read by its credential process through the relay. Every
+ * read is bound to a concrete version, the kind's default, and its generation is that version.
+ */
+export function guestReader(
+  catalog: GuestCatalog,
+  provider: CatalogProvider,
+  method: CatalogAuthentication = 'subscription',
+): CatalogReader {
   return {
     readIn: 'vm',
     source: 'cli',
     fenced: true,
-    async read(signal) {
-      const answer = await catalog(provider, 'read', signal)
+    async read(signal, selectedVersion) {
+      const versionId =
+        selectedVersion ?? (await guestDefaultVersion(catalog, provider, method, signal))
+      if (versionId === null) {
+        throw new CatalogReadError('signed_out')
+      }
+      const answer = await catalog.modelCatalog(provider, versionId, signal, method)
       if (answer.kind === 'failure') {
         throw guestFailure(answer.failure)
       }
-      if (answer.kind !== 'read') {
+      const { raw, source, cliVersion } = answer.read
+      const read = { generation: answer.read.versionId, cliVersion, source }
+      if (method === 'api_key') {
+        if (provider === 'codex') {
+          if (
+            source !== 'cli' ||
+            !raw ||
+            typeof raw !== 'object' ||
+            !('pages' in raw) ||
+            !Array.isArray(raw.pages) ||
+            !('ids' in raw) ||
+            !Array.isArray(raw.ids) ||
+            !raw.ids.every((id) => typeof id === 'string')
+          ) {
+            throw new CatalogReadError('malformed')
+          }
+          return { ...read, models: codexModels(raw.pages, new Set<string>(raw.ids)) }
+        }
+        if (source !== 'api') {
+          throw new CatalogReadError('malformed')
+        }
+      }
+      if (!Array.isArray(raw)) {
         throw new CatalogReadError('malformed')
       }
-      const raw = answer.read.raw
-      if (provider === 'codex' && !Array.isArray(raw)) {
-        throw new CatalogReadError('malformed')
-      }
-      const read = { generation: answer.read.generation, cliVersion: answer.read.cliVersion }
+      // Codex lists only from its app-server; Claude from the models endpoint, or its CLI.
       if (provider === 'codex') {
-        return { ...read, models: codexModels(raw as unknown[]) }
+        if (source !== 'cli') {
+          throw new CatalogReadError('malformed')
+        }
+        return { ...read, models: codexModels(raw) }
+      }
+      if (source === 'api') {
+        return { ...read, models: claudeApiModels(raw) }
       }
       try {
         return { ...read, models: claudeCliModels(raw, 'not_listed') }
       } catch (error) {
-        // The guest signs Claude in with a setup token, which the pinned CLI lists only aliases for.
+        // A setup token, which the pinned CLI lists only aliases for.
         if (error instanceof CatalogReadError && error.code === 'not_listed') {
           return { ...read, models: [], notListed: true }
         }
@@ -96,14 +191,10 @@ export function guestReader(catalog: GuestCatalog, provider: CatalogProvider): C
       }
     },
     async generation(signal) {
-      const answer = await catalog(provider, 'generation', signal)
-      if (answer.kind === 'failure') {
-        throw guestFailure(answer.failure)
-      }
-      if (answer.kind !== 'generation') {
-        throw new CatalogReadError('malformed')
-      }
-      return answer.generation
+      return (
+        (await guestDefaultVersion(catalog, provider, method, signal)) ??
+        GUEST_SIGNED_OUT_GENERATION
+      )
     },
   }
 }
@@ -162,7 +253,7 @@ function codexArgs(authentication: CatalogAuthentication) {
 }
 
 /** The host Codex app-server's `model/list` in the worker's dedicated home for that mode. */
-async function hostCodexPages(
+export async function hostCodexPages(
   host: NativeAgentHost,
   authentication: CatalogAuthentication,
   signal: AbortSignal,
@@ -179,9 +270,13 @@ async function hostCodexPages(
     throw error
   }
   try {
+    // Codex exits when its home is missing. A ChatGPT home is made by its sign-in, not here.
+    if (authentication === 'api_key') {
+      await privateDirectory(env.CODEX_HOME!)
+    }
     await rejectHostCustomizations(env.CODEX_HOME!)
-  } catch {
-    throw new CatalogReadError('unavailable')
+  } catch (error) {
+    throw new CatalogReadError('unavailable', { cause: error })
   }
   const answer = await readCodexCliModels(
     () => new AgentChild(host.codexExecutable, codexArgs(authentication), cwd, env, signal),
@@ -217,6 +312,12 @@ export function apiKeyGeneration(secret: string, provider: CatalogProvider, key:
     .slice(0, 32)
 }
 
+export async function openAiModels(key: string, fetcher: typeof fetch, signal: AbortSignal) {
+  return openAiModelIds(
+    await fetchJson(fetcher, OPENAI_MODELS, { authorization: 'Bearer ' + key }, signal),
+  )
+}
+
 /** A provider models API's reply, bounded; `signed_out` when it refuses the key. */
 async function fetchJson(
   fetcher: typeof fetch,
@@ -227,22 +328,23 @@ async function fetchJson(
   let response: Response
   try {
     response = await fetcher(url, { headers, redirect: 'error', signal })
-  } catch {
-    throw new CatalogReadError(signal.aborted ? 'timeout' : 'unavailable')
+  } catch (error) {
+    throw new CatalogReadError(signal.aborted ? 'timeout' : 'unavailable', { cause: error })
   }
+  // Body cleanup cannot delay or change an HTTP result already received.
   if (response.status === 401 || response.status === 403) {
-    await response.body?.cancel()
+    void response.body?.cancel().catch(() => undefined)
     throw new CatalogReadError('signed_out')
   }
   if (response.status !== 200) {
-    await response.body?.cancel()
-    throw new CatalogReadError('unavailable')
+    void response.body?.cancel().catch(() => undefined)
+    throw new CatalogReadError('unavailable', { context: { http_status: response.status } })
   }
   const text = await boundedText(response, signal)
   try {
-    return JSON.parse(text) as unknown
-  } catch {
-    throw new CatalogReadError('malformed')
+    return strictJson(text, MAX_MODELS_API_BYTES)
+  } catch (error) {
+    throw new CatalogReadError('malformed', { cause: error })
   }
 }
 
@@ -265,7 +367,8 @@ async function boundedText(response: Response, signal: AbortSignal) {
       }
       size += value.byteLength
       if (size > MAX_MODELS_API_BYTES) {
-        await reader.cancel().catch(() => undefined)
+        // Not awaited: a cancel that never settles must not hold the read open.
+        void reader.cancel().catch(() => undefined)
         throw new CatalogReadError('malformed')
       }
       chunks.push(value)
@@ -274,9 +377,13 @@ async function boundedText(response: Response, signal: AbortSignal) {
     if (error instanceof CatalogReadError) {
       throw error
     }
-    throw new CatalogReadError(signal.aborted ? 'timeout' : 'unavailable')
+    throw new CatalogReadError(signal.aborted ? 'timeout' : 'unavailable', { cause: error })
   }
-  return Buffer.concat(chunks).toString('utf8')
+  try {
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(Buffer.concat(chunks))
+  } catch (error) {
+    throw new CatalogReadError('malformed', { cause: error })
+  }
 }
 
 /** A models API page is a few hundred bytes per model; anything this large is refused. */
@@ -305,6 +412,50 @@ function requireKey(keySource: ApiKeySource) {
   return key
 }
 
+/** The `anthropic-version` every models-endpoint request sends; no beta header is sent. */
+export const ANTHROPIC_VERSION = '2023-06-01'
+
+/** The one credential header of a models-endpoint request: an API key, or a subscription token. */
+export type AnthropicCredential = { apiKey: string } | { oauthToken: string }
+
+function anthropicHeaders(credential: AnthropicCredential): Record<string, string> {
+  if ('apiKey' in credential) {
+    // TODO(#1065): an organisation-scoped key also needs `anthropic-workspace-id`, never sent.
+    return { 'x-api-key': credential.apiKey, 'anthropic-version': ANTHROPIC_VERSION }
+  }
+  return {
+    authorization: `Bearer ${credential.oauthToken}`,
+    'anthropic-version': ANTHROPIC_VERSION,
+  }
+}
+
+/**
+ * Every page of Anthropic's `GET /v1/models` with one credential: the request shape the host key
+ * reader, the guest's token check and the guest's list reads share. A 401 or 403 is `signed_out`.
+ */
+export async function anthropicModelPages(
+  credential: AnthropicCredential,
+  fetcher: typeof fetch,
+  signal: AbortSignal,
+): Promise<unknown[]> {
+  const headers = anthropicHeaders(credential)
+  const pages: unknown[] = []
+  let after: string | undefined
+  for (;;) {
+    const query = new URLSearchParams({ limit: '1000', ...(after ? { after_id: after } : {}) })
+    const page = await fetchJson(fetcher, `${ANTHROPIC_MODELS}?${query}`, headers, signal)
+    pages.push(page)
+    const body = page as Record<string, unknown> | null
+    if (body?.has_more !== true) {
+      return pages
+    }
+    if (typeof body.last_id !== 'string' || pages.length >= MAX_ANTHROPIC_PAGES) {
+      throw new CatalogReadError('malformed')
+    }
+    after = body.last_id
+  }
+}
+
 /** Anthropic's `GET /v1/models` with the key, every page. Never called with a subscription token. */
 export function hostClaudeApiReader(
   secret: string,
@@ -317,26 +468,7 @@ export function hostClaudeApiReader(
     fenced: true,
     async read(signal) {
       const key = requireKey(keySource)
-      const pages: unknown[] = []
-      let after: string | undefined
-      for (;;) {
-        const query = new URLSearchParams({ limit: '1000', ...(after ? { after_id: after } : {}) })
-        const page = await fetchJson(
-          fetcher,
-          `${ANTHROPIC_MODELS}?${query}`,
-          { 'x-api-key': key, 'anthropic-version': '2023-06-01' },
-          signal,
-        )
-        pages.push(page)
-        const body = page as Record<string, unknown> | null
-        if (body?.has_more !== true) {
-          break
-        }
-        if (typeof body.last_id !== 'string' || pages.length >= MAX_ANTHROPIC_PAGES) {
-          throw new CatalogReadError('malformed')
-        }
-        after = body.last_id
-      }
+      const pages = await anthropicModelPages({ apiKey: key }, fetcher, signal)
       return {
         generation: apiKeyGeneration(secret, 'claude', key),
         cliVersion: null,
@@ -364,9 +496,7 @@ export function hostCodexApiReader(
     async read(signal) {
       const key = requireKey(keySource)
       const { cliVersion, pages } = await hostCodexPages(host, 'api_key', signal)
-      const usable = openAiModelIds(
-        await fetchJson(fetcher, OPENAI_MODELS, { authorization: `Bearer ${key}` }, signal),
-      )
+      const usable = await openAiModels(key, fetcher, signal)
       return {
         generation: apiKeyGeneration(secret, 'codex', key),
         cliVersion,
@@ -378,21 +508,15 @@ export function hostCodexApiReader(
 }
 
 /**
- * Where a profile reads a sign-in mode's list: in the guest, on the host, or nowhere, which keeps
- * the built-in list. Shared-VM profiles (and the synthetic profile when it has a bridge) read
- * subscriptions in the guest; their API-key modes have no key there, since no relay passes one.
- * Host profiles read every mode. The API answers the built-in list for a mode with no route, so
- * a list stored under another profile is never served.
+ * Where a profile reads its model lists: in the guest, on the host, or nowhere, which keeps the
+ * built-in ones. The API answers the built-in list for a profile with no route, so a list stored
+ * under another profile is never served.
  */
-export function catalogRoute(
-  profileId: string | undefined,
-  authentication: CatalogAuthentication,
-): 'guest' | 'host' | undefined {
-  const guestProfile = vmAgentProfile(profileId) || profileId === 'synthetic-session/1'
-  if (guestProfile) {
-    return authentication === 'subscription' ? 'guest' : undefined
+export function catalogRoute(profileId: string | undefined): 'guest' | 'host' | undefined {
+  if (vmAgentProfile(profileId)) {
+    return 'guest'
   }
-  return profileId === 'native-agent/2' ? 'host' : undefined
+  return hostAgentProfile(profileId) ? 'host' : undefined
 }
 
 /**
@@ -416,10 +540,13 @@ export function profileCatalogReaders(options: {
   const key = (name: string) => () => host.env[name]
 
   const readers = new Map<string, CatalogReader>()
-  if (guest && catalogRoute(options.profileId, 'subscription') === 'guest') {
+  const route = catalogRoute(options.profileId)
+  if (guest && route === 'guest') {
     readers.set('claude:subscription', guestReader(guest, 'claude'))
     readers.set('codex:subscription', guestReader(guest, 'codex'))
-  } else if (catalogRoute(options.profileId, 'subscription') === 'host') {
+    readers.set('claude:api_key', guestReader(guest, 'claude', 'api_key'))
+    readers.set('codex:api_key', guestReader(guest, 'codex', 'api_key'))
+  } else if (route === 'host') {
     readers.set('claude:subscription', hostClaudeSubscriptionReader(host))
     readers.set('codex:subscription', hostCodexSubscriptionReader(host))
     readers.set('claude:api_key', hostClaudeApiReader(secret, key('ANTHROPIC_API_KEY'), fetcher))

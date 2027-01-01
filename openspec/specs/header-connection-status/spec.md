@@ -54,7 +54,15 @@ The masthead SHALL label browser-to-Intake and Intake-to-InvenTree separately in
 
 ### Requirement: Safe target details and navigation
 
-The server SHALL supply a sanitized configured target label and HTTP(S) navigation URL tied to the authorized target context. The connection control SHALL open a server menu holding the target state, last check, one sentence on what approvals write to, the development badge in development builds, and Open InvenTree. The masthead SHALL NOT show a separate Open InvenTree button. The UI SHALL never construct the link from prototype data or credentials. Target observations SHALL use the existing bounded read transport against server-selected configuration only; header reads MUST NOT create inventory effects.
+The server SHALL supply a sanitized configured target label and HTTP(S) navigation URL tied to the authorized target context. The connection control SHALL open a server menu holding:
+
+- the target state;
+- the last check;
+- once the connection is read, one sentence on what approvals write to, naming the target class: the owned test inventory, the local development InvenTree, the designated server by its label, or nothing when the target is read-only;
+- the development badge in development builds;
+- Open InvenTree.
+
+The masthead SHALL NOT show a separate Open InvenTree button. The UI SHALL never construct the link from prototype data or credentials. Target observations SHALL use the existing bounded read transport against server-selected configuration only; header reads MUST NOT create inventory effects.
 
 #### Scenario: Configured target navigation
 
@@ -67,6 +75,12 @@ The server SHALL supply a sanitized configured target label and HTTP(S) navigati
 - **GIVEN** no valid target navigation URL or an unavailable observation service
 - **WHEN** the server menu opens
 - **THEN** it shows a labelled unavailable link state or explanation, never a fictional fallback URL, and keeps saved work and drafts accessible.
+
+#### Scenario: Approvals write to a designated server
+
+- **GIVEN** a target designated as writable with the label "Workshop InvenTree"
+- **WHEN** the server menu opens
+- **THEN** its sentence says approvals add records to Workshop InvenTree, and a read-only target's sentence says approvals can't write anywhere.
 
 ### Requirement: Accessible connection disclosure
 

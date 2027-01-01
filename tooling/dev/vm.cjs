@@ -11,7 +11,12 @@ const { DevelopmentSettingsError, validGuestDirectory } = require('./settings.cj
 const { setTimeout: delay } = require('node:timers/promises')
 
 /** Names the launcher keeps through source reloads and stops the app for when they exit. */
-const VM_CHILD_NAMES = ['vm-relay-claude', 'vm-relay-codex']
+const VM_CHILD_NAMES = [
+  'vm-relay-claude',
+  'vm-relay-codex',
+  'vm-relay-claude-key',
+  'vm-relay-codex-key',
+]
 
 /** A cold Lima boot takes about 36 s on an M1; this allows for a slow first boot or busy host. */
 const VM_BOOT_TIMEOUT_MS = 180_000
@@ -246,22 +251,26 @@ function signalExitCode(name) {
 }
 
 /**
- * While shutdown still has a VM to stop, holds the next Ctrl-C (or other stop signal) so the stop is
- * not skipped; the one after that quits at once, so a stop not yet started is skipped. Returns the release.
+ * While shutdown still has a VM to stop, or a live app's writer token to remove, holds the next
+ * Ctrl-C (or other stop signal) so that is not skipped; the one after that quits at once, so a
+ * stop not yet started is skipped. Returns the release.
  */
 function guardVmStop(
   plan,
   booted,
   {
+    liveApp = false,
     on = (name, handler) => process.on(name, handler),
     off = (name, handler) => process.off(name, handler),
     write = STANDARD_WRITE,
     exit = (code) => process.exit(code),
   } = {},
 ) {
-  if (!shouldStopVm(plan, booted)) {
+  const stopsVm = plan !== null && shouldStopVm(plan, booted)
+  if (!stopsVm && !liveApp) {
     return () => {}
   }
+  const stopping = stopsVm ? `the app and VM ${plan.name}` : 'the app'
   let held = false
 
   const hold = (signal) => {
@@ -272,9 +281,7 @@ function guardVmStop(
     held = true
     // A closed terminal (SIGHUP) or a process manager (SIGTERM) gets no Ctrl-C hint.
     if (signal === 'SIGINT') {
-      write.err(
-        `Stopping the app and VM ${plan.name} first; press Ctrl-C again to quit without waiting.\n`,
-      )
+      write.err(`Stopping ${stopping} first; press Ctrl-C again to quit without waiting.\n`)
     }
   }
 
@@ -288,12 +295,11 @@ function guardVmStop(
   }
 }
 
-function relayEnv(plan, baseEnv, providerFlag) {
+function relayEnv(plan, baseEnv, flags) {
   return {
     ...baseEnv,
-    [providerFlag]: '1',
+    ...flags,
     INTAKE_VM_EVIDENCE_DELIVERY: plan.evidenceDelivery ?? 'file',
-    ...(plan.tools ? { INTAKE_VM_BUILTIN_TOOLS: '1' } : {}),
   }
 }
 
@@ -304,23 +310,21 @@ function startVmChildren(plan, { launch, execPath, repository, baseEnv }) {
 
   const neverReady = () => false
 
-  const [claudeName, codexName] = VM_CHILD_NAMES
-  return [
-    launch(
-      claudeName,
-      execPath,
-      relayArgs,
-      { cwd: repository, env: relayEnv(plan, baseEnv, 'INTAKE_VM_CLAUDE_SUBSCRIPTION') },
-      neverReady,
-    ),
-    launch(
-      codexName,
-      execPath,
-      relayArgs,
-      { cwd: repository, env: relayEnv(plan, baseEnv, 'INTAKE_VM_CODEX_SUBSCRIPTION') },
-      neverReady,
-    ),
+  const routes = [
+    { INTAKE_VM_CLAUDE_SUBSCRIPTION: '1' },
+    { INTAKE_VM_CODEX_SUBSCRIPTION: '1' },
+    { INTAKE_VM_API_KEY_PROVIDER: 'claude' },
+    { INTAKE_VM_API_KEY_PROVIDER: 'codex' },
   ]
+  return VM_CHILD_NAMES.map((name, i) =>
+    launch(
+      name,
+      execPath,
+      relayArgs,
+      { cwd: repository, env: relayEnv(plan, baseEnv, routes[i]) },
+      neverReady,
+    ),
+  )
 }
 
 /** Fails startup, by name, when a relay exits within the settle window. */

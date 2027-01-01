@@ -1,10 +1,11 @@
 import { useState } from 'react'
 import styled from 'styled-components'
 import { space } from '#/theme/generated/tokens'
-import type {
-  CatalogueRecordDto,
-  CaptureReferenceDraftDto,
-  CaptureSettingsIntentDto,
+import {
+  companyDraftKey,
+  type CatalogueRecordDto,
+  type CaptureReferenceDraftDto,
+  type CaptureSettingsIntentDto,
 } from '@invimport/contracts'
 import type { Snapshot } from '#/capture/types'
 import { referenceLabel } from '#/capture/settings-model'
@@ -63,6 +64,7 @@ export function SupplierField({
 
   function emit(next: Supplier, nextDrafts: CaptureReferenceDraftDto[]) {
     intent.take()
+    setProblem('')
     onChange(next, nextDrafts)
   }
 
@@ -95,6 +97,15 @@ export function SupplierField({
   }
 
   function create(name: string) {
+    // InvenTree keeps one company per name, so a new supplier a Part still names is used again.
+    const same = drafts.find(
+      (item) =>
+        item.kind === 'company' && companyDraftKey(item.value.name) === companyDraftKey(name),
+    )
+    if (same) {
+      emit({ absent: false, selection: { mode: 'draft', draft_id: same.draft_id } }, drafts)
+      return
+    }
     const next: CompanyDraft = {
       draft_id: crypto.randomUUID(),
       kind: 'company',

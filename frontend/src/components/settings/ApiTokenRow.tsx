@@ -63,6 +63,7 @@ function commandOutcome(error: unknown): Outcome {
   ) {
     return code
   }
+  // TODO(#1439): a change refused for access was not made, yet reads as unconfirmed.
   return 'unconfirmed'
 }
 

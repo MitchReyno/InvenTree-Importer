@@ -12,12 +12,12 @@ export function checkProcessingTypes() {
     // @ts-expect-error Question identity cannot disappear.
     params: { path: { id: 'id' } },
     body: {
-      schema_version: 'bench-intake-answer/1',
+      schema_version: 'bench-intake-answer/2',
       expected_question_revision: '1',
       expected_capture_revision: '1',
       attempt_id: 'id',
       input_sha256: 'digest',
-      value: { kind: 'clarification', text: 'Human answer' },
+      steps: [{ step_id: 'answer', value: { kind: 'text', text: 'Human answer' } }],
     },
   })
 }

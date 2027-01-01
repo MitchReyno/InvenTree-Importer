@@ -9,11 +9,15 @@ const repository = resolve(__dirname, '../..')
 const frontend = join(repository, 'frontend')
 const PLANTED = 'planted-replacement-0123456789abcdef'
 
-test('the frontend dev server never serves a saved read token from inside the workspace', async (t) => {
+test('the frontend dev server never serves a secret file from inside the workspace', async (t) => {
   const directory = await mkdtemp(join(frontend, '.secrets-test-'))
   t.after(() => rm(directory, { recursive: true, force: true }))
   await writeFile(join(directory, 'inventory-read-token'), PLANTED, { mode: 0o600 })
   await writeFile(join(directory, '.inventory-read-token.1234.tmp'), PLANTED, { mode: 0o600 })
+  const signInFiles = ['sign-in-client-secret', 'session-key', '.session-key.1234.tmp']
+  for (const name of signInFiles) {
+    await writeFile(join(directory, name), PLANTED, { mode: 0o600 })
+  }
   await writeFile(join(directory, 'control.txt'), 'served')
   // A link with an innocent name, in the scanned directory and under the frontend root.
   await symlink(join(directory, 'inventory-read-token'), join(directory, 'innocent.txt'))
@@ -47,6 +51,7 @@ test('the frontend dev server never serves a saved read token from inside the wo
   const control = await served('control.txt')
   const token = await served('inventory-read-token')
   const temporary = await served('.inventory-read-token.1234.tmp')
+  const signIn = await Promise.all(signInFiles.map(served))
   const aliased = await served('innocent.txt')
   const underRoot = await fetch(new URL(`/.secrets-link-${process.pid}.txt`, base))
   const rewritten = await fetch(new URL(`/secrets-page-${process.pid}/`, base), {
@@ -64,6 +69,7 @@ test('the frontend dev server never serves a saved read token from inside the wo
   for (const response of [
     token,
     temporary,
+    ...signIn,
     aliased,
     underRoot,
     rewritten,

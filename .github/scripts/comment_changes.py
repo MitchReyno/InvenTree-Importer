@@ -34,7 +34,7 @@ STRIP_COMMENTS = Path(__file__).with_name("strip_comments.cjs")
 SCRIPT_PRAGMA = re.compile(
     r"@(?:vitest|jest)-environment|__PURE__|__NO_SIDE_EFFECTS__|@vite-ignore|webpack(?:Chunk|Mode|Prefetch|Preload|Ignore|Exports|Include|Exclude|FetchPriority)"
     r"|sourceMappingURL|sourceURL|istanbul|c8 ignore|v8 ignore|@ts-|eslint-(?:disable|enable|env)"
-    r"|/\*\s*globals?\s|<reference|prettier-ignore|@jsx",
+    r"|/\*\s*globals?\s|<reference|prettier-ignore|@jsx|test-placement-allow",
     re.IGNORECASE,
 )
 

@@ -1,0 +1,281 @@
+import { useSystemClock } from '#test/support/clocks.ts'
+import { assert, test, describe } from 'vitest'
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
+import type {
+  BatchAttentionDto,
+  BatchRecordsDto,
+  CaptureSnapshotDto,
+  ManualWorkspaceDto,
+  OperatorReviewDto,
+} from '@invimport/contracts'
+import { manualFixture } from '#test/support/manual.ts'
+import { leadSession, storedSessionQuestion, lotSession } from '#test/support/sessions.ts'
+import { transaction } from '#/db/database.ts'
+import { issueSessionCapability } from '#/agents/tools/capability.service.ts'
+import { startSessionToolServer } from '#/agents/tools/server.ts'
+import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
+
+useSystemClock()
+
+describe('attention', () => {
+  type Fixture = Awaited<ReturnType<typeof manualFixture>>
+
+  async function read<T>(fixture: Fixture, path: string) {
+    const result = await fixture.http(path)
+    assert.strictEqual(result.status, 200, JSON.stringify(result.value))
+    return result.value as T
+  }
+
+  test('the attention read agrees with the review and manual reads it is built from', async () => {
+    const fixture = await manualFixture({ processing: true })
+    try {
+      const seeded = await fixture.seedCapture()
+      const batchId = seeded.batch.id
+      const { a, b } = seeded
+
+      const before = await read<CaptureSnapshotDto>(fixture, `/batches/${batchId}`)
+      const reviewed = await fixture.http(`/batches/${batchId}/reviews`, {
+        expected_batch_revision: before.revision,
+        selected_lot_ids: [a.id, b.id],
+      })
+      assert.strictEqual(reviewed.status, 200, JSON.stringify(reviewed.value))
+
+      // Changing a reviewed lot puts it back in front of the operator.
+      const current = await read<CaptureSnapshotDto>(fixture, `/batches/${batchId}`)
+      const edited = await fixture.http(`/batches/${batchId}/bulk-edits`, {
+        expected_revision: current.revision,
+        preview: false,
+        lot_ids: [b.id],
+        change: { quantity: { mode: 'set', value: '24' } },
+      })
+      assert.strictEqual(edited.status, 200, JSON.stringify(edited.value))
+
+      const attention = await read<BatchAttentionDto>(fixture, `/batches/${batchId}/attention`)
+      const review = await read<OperatorReviewDto>(fixture, `/batches/${batchId}/operator-review`)
+      const manual = await read<ManualWorkspaceDto>(fixture, `/batches/${batchId}/manual`)
+      const records = await read<BatchRecordsDto>(fixture, `/batches/${batchId}/records`)
+
+      assert.strictEqual(attention.batch_id, batchId)
+      assert.strictEqual(attention.revision, review.revision)
+      assert.strictEqual(
+        attention.review.to_check,
+        review.lots.filter((lot) => lot.review_state !== 'reviewed').length,
+      )
+      assert.strictEqual(attention.review.changed_after_review, 1)
+      // Decisions are the records waiting for a choice, the same count Review › Records shows.
+      assert.strictEqual(
+        attention.review.to_decide,
+        records.counts.reduce((sum, count) => sum + count.decide, 0),
+      )
+      assert.deepEqual(
+        attention.items.filter((item) => item.group === 'decision').map((item) => item.key),
+        records.records
+          .filter((record) => record.decision)
+          .map((record) => `decision:${record.key}`),
+      )
+      assert.strictEqual(
+        attention.changes.ready,
+        manual.lots.filter((lot) => lot.reviewed && lot.issues.length === 0).length,
+      )
+      const changed = attention.items.find((item) => item.key === `changed:${b.id}`)
+      assert.strictEqual(changed?.route, `${batchId}/review/lots/${b.id}`)
+      assert.strictEqual(
+        attention.items.some((item) => item.key === `changed:${a.id}`),
+        false,
+      )
+    } finally {
+      await fixture.dispose()
+    }
+  })
+
+  test('question items carry their title, kind or step count and assumptions, for every question version', async () => {
+    const fixture = await manualFixture({ processing: true })
+    const runnerPool = fixture.processingRunner!.pool
+    const config = fixture.config as unknown as ProcessingConfig
+    const server = await startSessionToolServer({
+      pool: runnerPool,
+      config,
+      statusIntervalMs: 0,
+    })
+    try {
+      const seeded = await fixture.seedCapture()
+      const batchId = seeded.batch.id
+      const capture = { batch: seeded.batch, packetA: seeded.a }
+      const lead = await leadSession(fixture, capture)
+      const token = await transaction(runnerPool, (client) =>
+        issueSessionCapability(client, lead.attempt),
+      )
+      const client = new Client({ name: 'attention-questions-test', version: '1' })
+      await client.connect(
+        new StreamableHTTPClientTransport(new URL(server.url), {
+          requestInit: { headers: { Authorization: `Bearer ${token}` } },
+        }),
+      )
+      try {
+        const lotAsked = await client.callTool({
+          name: 'ask',
+          arguments: {
+            schema_version: 'bench-intake-question/2',
+            subject_id: seeded.a.id,
+            reason: 'The reel label is torn across the count.',
+            // The operator gave this lot's quantity, so only a conflict with it may ask.
+            conflict: 'The label may say 12.',
+            fields: ['quantity'],
+            steps: [
+              {
+                id: 'count',
+                prompt: 'Does the reel hold 10 or 12 parts?',
+                assumption: 'An estimated 10.',
+                answer: { kind: 'number' },
+              },
+            ],
+          },
+        })
+        assert.strictEqual((lotAsked.structuredContent as { ok: boolean }).ok, true)
+        // A stepped question about one lot counts against that lot alone.
+        const lotOnly = await read<BatchAttentionDto>(fixture, `/batches/${batchId}/attention`)
+        assert.strictEqual(lotOnly.review.needs_answer, 1)
+
+        const asked = await client.callTool({
+          name: 'ask',
+          arguments: {
+            schema_version: 'bench-intake-question/2',
+            subject_id: seeded.partId,
+            reason: 'Both packets carry the same MPN.',
+            fields: ['identity'],
+            title: 'Same Part, and its variant',
+            steps: [
+              {
+                id: 'same',
+                prompt: 'Are packets A and B the same Part?',
+                assumption: 'The same Part.',
+                answer: {
+                  kind: 'choice',
+                  options: [
+                    { id: 'yes', label: 'Yes, same Part' },
+                    { id: 'no', label: 'No, different Parts' },
+                  ],
+                  other: false,
+                },
+              },
+              {
+                id: 'variant',
+                prompt: 'Which variant is it?',
+                assumption: 'The plain variant.',
+                answer: { kind: 'text' },
+              },
+            ],
+          },
+        })
+        assert.strictEqual((asked.structuredContent as { ok: boolean }).ok, true)
+      } finally {
+        await client.close()
+      }
+      // A stepped question about the Part counts against each of its lots.
+      const partOnly = await read<BatchAttentionDto>(fixture, `/batches/${batchId}/attention`)
+      assert.strictEqual(partOnly.review.needs_answer, 2)
+
+      const lot = await lotSession(fixture, capture, seeded.a)
+      await storedSessionQuestion(fixture, lot, {
+        kind: 'clarification',
+        subject_id: seeded.a.id,
+        prompt: 'Is the label torn?',
+        reason: 'The top edge is missing.',
+        fields: ['markings'],
+        assumption: 'Reading the visible part only.',
+      })
+      const attention = await read<BatchAttentionDto>(fixture, `/batches/${batchId}/attention`)
+      const questions = attention.items.filter((item) => item.group === 'question')
+      const byTitle = Object.fromEntries(questions.map((item) => [item.title, item.question]))
+      assert.deepEqual(byTitle['Same Part, and its variant'], {
+        steps: [
+          { kind: 'choice', options: 2, assumption: 'The same Part.' },
+          { kind: 'text', assumption: 'The plain variant.' },
+        ],
+      })
+      // The lead's one-step number question (Unclear quantity) reads as a number with its assumption.
+      assert.deepEqual(byTitle['Does the reel hold 10 or 12 parts?'], {
+        steps: [{ kind: 'number', assumption: 'An estimated 10.' }],
+      })
+      assert.deepEqual(byTitle['Is the label torn?'], {
+        steps: [{ kind: 'text', assumption: 'Reading the visible part only.' }],
+      })
+      assert.strictEqual(attention.processing.questions, 3)
+      assert.strictEqual(attention.review.needs_answer, 2)
+    } finally {
+      await server.close()
+      await fixture.dispose()
+    }
+  })
+
+  test('attention reuses one Processing snapshot read per request and stays isolated across concurrent batches', async () => {
+    const fixture = await manualFixture({ processing: true })
+    try {
+      const first = await fixture.seedCapture()
+      const second = await fixture.seedCapture()
+
+      let processingJobReads = 0
+      const wrappedClients = new WeakSet<object>()
+      const pool = fixture.api.pool
+      const originalConnect = pool.connect.bind(pool)
+      pool.connect = (async (...args: Parameters<typeof pool.connect>) => {
+        const client = await (originalConnect as (...a: unknown[]) => Promise<unknown>)(...args)
+        if (client && typeof client === 'object' && !wrappedClients.has(client)) {
+          wrappedClients.add(client)
+          const typed = client as { query: (...q: unknown[]) => unknown }
+          const originalQuery = typed.query.bind(typed)
+          typed.query = ((...q: unknown[]) => {
+            const text =
+              typeof q[0] === 'string'
+                ? q[0]
+                : typeof (q[0] as { text?: unknown } | undefined)?.text === 'string'
+                  ? (q[0] as { text: string }).text
+                  : ''
+            if (text.includes('"processing_job"') && text.includes('"processing_input"')) {
+              processingJobReads += 1
+            }
+            return originalQuery(...q)
+          }) as typeof typed.query
+        }
+        return client
+      }) as typeof pool.connect
+
+      try {
+        const attention = await read<BatchAttentionDto>(
+          fixture,
+          `/batches/${first.batch.id}/attention`,
+        )
+        assert.strictEqual(processingJobReads, 1)
+        assert.strictEqual(attention.batch_id, first.batch.id)
+
+        // Standalone Records still performs its own Processing read when called directly.
+        processingJobReads = 0
+        const standaloneRecords = await read<BatchRecordsDto>(
+          fixture,
+          `/batches/${first.batch.id}/records`,
+        )
+        assert.strictEqual(processingJobReads, 1)
+        assert.deepEqual(
+          attention.items.filter((item) => item.group === 'decision').map((item) => item.key),
+          standaloneRecords.records
+            .filter((record) => record.decision)
+            .map((record) => `decision:${record.key}`),
+        )
+
+        // Concurrent attention requests for distinct batches stay isolated (1 read each).
+        processingJobReads = 0
+        const [a1, a2] = await Promise.all([
+          read<BatchAttentionDto>(fixture, `/batches/${first.batch.id}/attention`),
+          read<BatchAttentionDto>(fixture, `/batches/${second.batch.id}/attention`),
+        ])
+        assert.strictEqual(processingJobReads, 2)
+        assert.strictEqual(a1.batch_id, first.batch.id)
+        assert.strictEqual(a2.batch_id, second.batch.id)
+      } finally {
+        pool.connect = originalConnect
+      }
+    } finally {
+      await fixture.dispose()
+    }
+  })
+})

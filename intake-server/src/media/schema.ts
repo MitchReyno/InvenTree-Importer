@@ -9,7 +9,7 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core'
 import { sql } from 'drizzle-orm'
-import type { MediaVersionDto } from '@invimport/contracts'
+import type { MediaVersionDto, PdfExtractFailureDto } from '@invimport/contracts'
 import type { MediaRenditionSize } from '@invimport/contracts/media'
 
 const bytea = customType<{ data: Buffer }>({ dataType: () => 'bytea' })
@@ -19,10 +19,6 @@ const decimalInteger = customType<{ data: string; driverData: string }>({
 })
 
 // Reviewed SQL owns constraints, defaults, cycles and immutable triggers. No generated DDL.
-export const mediaStoreIdentity = pgTable('media_store_identity', {
-  singleton: boolean().primaryKey(),
-  storeId: uuid('store_id').notNull(),
-})
 export const mediaBatches = pgTable('media_batch', {
   batchId: uuid('batch_id').primaryKey(),
   revision: decimalInteger()
@@ -40,6 +36,8 @@ export const mediaEvidence = pgTable('media_evidence', {
   label: text().notNull(),
   actorId: uuid('actor_id').notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  sourceUrl: text('source_url'),
+  fetchedAt: timestamp('fetched_at', { withTimezone: true }),
 })
 export const mediaGroups = pgTable('media_group', {
   id: uuid().primaryKey(),
@@ -72,6 +70,7 @@ export const mediaDecodeResults = pgTable('media_decode_result', {
   commandId: uuid('command_id').primaryKey(),
   state: text().$type<MediaVersionDto['state']>().notNull(),
   decoderBuild: text('decoder_build').notNull(),
+  reason: text().$type<PdfExtractFailureDto>(),
 })
 export const mediaPreviews = pgTable('media_preview', {
   id: uuid().primaryKey(),
@@ -137,23 +136,6 @@ export const mediaDecodeClaims = pgTable('media_decode_claim', {
 
 export const mediaDecodeDeferrals = pgTable('media_decode_deferral', {
   commandId: uuid('command_id').primaryKey(),
-})
-
-export const mediaCommandBindings = pgTable('media_command_binding', {
-  commandId: uuid('command_id').primaryKey(),
-  batchId: uuid('batch_id').notNull(),
-  actorId: uuid('actor_id').notNull(),
-  targetId: uuid('target_id').notNull(),
-  targetContextId: uuid('target_context_id').notNull(),
-  manifestBytes: bytea('manifest_bytes').notNull(),
-  manifestDigest: bytea('manifest_digest').notNull(),
-})
-
-export const mediaCommandPins = pgTable('media_command_pin', {
-  commandId: uuid('command_id').notNull(),
-  batchId: uuid('batch_id').notNull(),
-  versionId: uuid('version_id').notNull(),
-  blobDigest: bytea('blob_digest').notNull(),
 })
 
 export const mediaGroupHistory = pgTable('media_group_history', {

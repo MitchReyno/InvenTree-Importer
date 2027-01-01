@@ -1,0 +1,113 @@
+import { useEffect, useId, useState } from 'react'
+import type { AskingField, CaptureSnapshotDto, FieldQuestionDto } from '@invimport/contracts'
+import { QuestionLine } from '#/components/operator/QuestionLine'
+import type { Asked } from '#/records/field-rows'
+import type { Save } from './draft'
+import { useIdentityAnswer } from './useIdentityAnswer'
+
+const NAMES = { mpn: 'MPN', manufacturer: 'Manufacturer' }
+
+type IdentityField = keyof typeof NAMES
+
+type Props = {
+  batch: CaptureSnapshotDto
+  lotId: string | undefined
+  /** Every field of the lot that is asked about. */
+  asked: readonly Asked[]
+  /** The lot's questions as Processing serves them. */
+  questions: readonly FieldQuestionDto[]
+  proposedCategoryId?: string
+  /** Under a table row, where a whole line opens the question. */
+  compact?: boolean
+  save: Save
+  disabled: boolean
+  report: (dirty: boolean) => void
+  /** Told while an answer is unsaved, so its rows stay when the questions close. */
+  onKept: (field: AskingField, kept: boolean) => void
+}
+
+/**
+ * A lot's MPN and manufacturer questions: a line for each, to go under its own row, and the one
+ * form that answers both, which either line opens. The form is rendered while either is asked or
+ * an answer is unsaved, so a refresh never drops one.
+ */
+export function useIdentityQuestion({
+  batch,
+  lotId,
+  asked,
+  questions,
+  proposedCategoryId,
+  compact,
+  save,
+  disabled,
+  report,
+  onKept,
+}: Props) {
+  // The line that opened the form: the form stays under it until it closes.
+  const [opened, setOpened] = useState<IdentityField>()
+  const panel = useId()
+
+  const askedOn = (field: IdentityField) => asked.find((item) => item.field === field)
+
+  // Both while either is asked: the record and the questions are read apart, and one form answers.
+  const own =
+    askedOn('mpn') || askedOn('manufacturer') ? questions.filter((item) => item.field in NAMES) : []
+  const answer = useIdentityAnswer({
+    batch,
+    lotId: lotId ?? '',
+    questions: own,
+    proposedCategoryId,
+    save,
+    disabled,
+    report,
+    onAnswered: () => setOpened(undefined),
+  })
+  // While an answer is held, its rows and form stay, open, asked or not.
+  const { unsaved, held } = answer
+  const expanded = opened !== undefined || held
+  const under =
+    opened && (askedOn(opened) || held) ? opened : askedOn('mpn') ? 'mpn' : 'manufacturer'
+  // The form stays where the operator is working while it holds an answer.
+  if (held && !opened) {
+    setOpened(under)
+  }
+  useEffect(() => {
+    onKept('mpn', held)
+    onKept('manufacturer', held)
+  }, [held, onKept])
+
+  function toggle(field: IdentityField) {
+    // A refused answer changed back to the agent's values holds nothing to keep.
+    if (held) {
+      answer.close()
+    } else {
+      setOpened(expanded ? undefined : field)
+    }
+  }
+
+  function line(field: IdentityField) {
+    const item = askedOn(field)
+    return (
+      item && (
+        <QuestionLine
+          line={item.line}
+          field={NAMES[field]}
+          prompt={own.find((question) => question.field === field)?.prompt}
+          open={expanded}
+          // An unsaved answer keeps the question open.
+          onToggle={own.length && !unsaved ? () => toggle(field) : undefined}
+          controls={panel}
+          compact={compact}
+        />
+      )
+    )
+  }
+
+  const form = lotId && (askedOn('mpn') || askedOn('manufacturer') || held) && (
+    <div id={panel} hidden={!expanded}>
+      {answer.form}
+    </div>
+  )
+
+  return { line, form, under }
+}

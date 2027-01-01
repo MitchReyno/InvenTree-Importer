@@ -8,7 +8,8 @@ import { serverQueryKey } from '#/queries/scope'
 import { AgentSessions } from './AgentSessions'
 import { debugModeController } from '#/debug/debug-mode'
 import { agentSettings } from '#/test/agent-settings'
-import { S, sessionList, sessionRow } from '#/test/agent-sessions'
+import * as fixture from '#/test/agent-sessions'
+import { S, sessionRow, withDisplay } from '#/test/agent-sessions'
 import { localDayBounds, sessionListKey } from '#/agents/session-list'
 import type {
   AgentSessionFilter,
@@ -32,8 +33,9 @@ const archived = S.batch(4)
 const overloaded: SessionFailureSummaryDto = {
   id: S.failure(1),
   category: 'provider_network',
-  summary: 'The provider connection or protocol failed.',
-  recovery: 'Claude was busy or unreachable. Start a fresh session when it’s back.',
+  summary: 'The provider had no capacity for the request.',
+  recovery:
+    "Wait a while, then run the step again. If it keeps happening, check the provider's status.",
   details_available: true,
   failed_at: '2026-11-06T08:17:00.000Z',
   cause: {
@@ -52,6 +54,26 @@ const refused: SessionFailureSummaryDto = {
   details_available: false,
   cause: { code: 'agent_admission_unavailable', provider: 'claude' },
 }
+
+const names = {
+  titles: {
+    [heyyy]: 'Heyyy',
+    [spill]: 'Spill',
+    [quiet]: 'Quiet',
+    [archived]: 'Old batch',
+  },
+  labels: {
+    [S.lot(1)]: 'GE S2CN1 diodes',
+    [S.lot(3)]: 'Spilled resistors',
+    [S.lot(4)]: 'Ferrite beads',
+    [S.lot(5)]: 'Old fuses',
+  },
+  live: [S.lot(1), S.lot(4)],
+}
+
+/** A list read as this page asks for it, with its batches and lots named. */
+const sessionList = (partial: Partial<AgentSessionListDto>) =>
+  withDisplay(fixture.sessionList(partial), names)
 
 const failedResearch = sessionRow({
   attempt_id: S.attempt(1),
@@ -117,6 +139,7 @@ const doneImages = sessionRow({
   attempt_id: S.attempt(4),
   job_id: S.job(4),
   batch_id: quiet,
+  subject_id: S.lot(4),
   stage: 'images',
   state: 'ready',
   session_state: 'finished',
@@ -130,6 +153,7 @@ const archivedResearch = sessionRow({
   attempt_id: S.attempt(5),
   job_id: S.job(5),
   batch_id: archived,
+  subject_id: S.lot(5),
   state: 'failed',
   session_state: 'failed',
   archived: true,
@@ -189,22 +213,6 @@ function client(responses = lists) {
   }
 }
 
-const names: Record<string, string> = {
-  [heyyy]: 'Heyyy',
-  [spill]: 'Spill',
-  [quiet]: 'Quiet',
-  [archived]: 'Old batch',
-}
-
-const batches = vi.fn(async (id: string) => ({
-  title: names[id] ?? 'Batch',
-  subjects: new Map([
-    [S.lot(1), 'GE S2CN1 diodes'],
-    [S.lot(3), 'Spilled resistors'],
-  ]),
-  liveLots: new Set([S.lot(1)]),
-}))
-
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date(2026, 10, 6, 12))
@@ -223,7 +231,7 @@ function rowOf(group: HTMLElement, name: RegExp) {
 
 test('the page opens on Needs attention: failed, waiting and unresumable sessions, with quiet batches collapsed', async () => {
   const api = client()
-  render(<AgentSessions client={api} batches={batches} />)
+  render(<AgentSessions client={api} />)
 
   const heyyyGroup = await screen.findByRole('region', { name: 'Heyyy' })
   expect(api.sessions).toHaveBeenCalledWith(expect.objectContaining({ filter: 'needs_attention' }))
@@ -241,7 +249,7 @@ test('the page opens on Needs attention: failed, waiting and unresumable session
 
 test('every request carries the browser’s local day, so Done today counts the operator’s day', async () => {
   const api = client()
-  render(<AgentSessions client={api} batches={batches} />)
+  render(<AgentSessions client={api} />)
   await screen.findByRole('region', { name: 'Heyyy' })
 
   const day = localDayBounds(new Date(2026, 10, 6, 12))
@@ -258,7 +266,7 @@ test('every request carries the browser’s local day, so Done today counts the 
 })
 
 test('an archived batch shows only under All', async () => {
-  render(<AgentSessions client={client()} batches={batches} />)
+  render(<AgentSessions client={client()} />)
   await screen.findByRole('region', { name: 'Heyyy' })
   expect(screen.queryByRole('region', { name: 'Old batch' })).not.toBeInTheDocument()
 
@@ -267,12 +275,12 @@ test('an archived batch shows only under All', async () => {
   expect(within(old).getByText('Archived')).toBeVisible()
   const row = rowOf(old, /^Open session:/)
   expect(within(row).getByRole('button', { name: 'Start fresh' })).toHaveAccessibleDescription(
-    'The batch is archived. Resume it to start a fresh session.',
+    'The batch is archived. Press Resume archived batch to start a fresh session.',
   )
 })
 
 test('the summary counts slots from the server’s totals, the model and what needs attention', async () => {
-  render(<AgentSessions client={client()} batches={batches} />)
+  render(<AgentSessions client={client()} />)
   const summary = await screen.findByRole('region', { name: 'Summary' })
 
   expect(await within(summary).findByText('2 of 3 slots in use · 1 queued')).toBeInTheDocument()
@@ -293,7 +301,7 @@ test('a status hint marks status lines updating but not the totals; a session hi
   })
   const list = sessionList({ filter: 'needs_attention', counts, totals, sessions: [status] })
   const api = { ...client(), sessions: vi.fn(async () => list) }
-  render(<AgentSessions client={api} batches={batches} />, { cache })
+  render(<AgentSessions client={api} />, { cache })
   const summary = await screen.findByRole('region', { name: 'Summary' })
   expect(await screen.findByText('Reading the datasheet')).toBeInTheDocument()
 
@@ -341,7 +349,7 @@ test('after a status hint, each row stays updating until the page that supplied 
     ...client(),
     sessions: vi.fn(async (query?: AgentSessionQueryDto) => (query?.before ? second : first)),
   }
-  render(<AgentSessions client={api} batches={batches} />, { cache })
+  render(<AgentSessions client={api} />, { cache })
   await screen.findByText('Reading page one')
   fireEvent.click(screen.getByRole('button', { name: 'Load more' }))
   await screen.findByText('Reading page two')
@@ -389,7 +397,7 @@ test('waiting sessions do not count as running: 3 of 3 slots, 2 waiting, each ho
     batches: [batchSummary(S.batch(1), 5, 5)],
   })
   const api = client({ all: list, needs_attention: { ...list, filter: 'needs_attention' } })
-  render(<AgentSessions client={api} batches={batches} />)
+  render(<AgentSessions client={api} />)
   const summary = await screen.findByRole('region', { name: 'Summary' })
 
   expect(await within(summary).findByText('3 of 3 slots in use')).toBeInTheDocument()
@@ -398,7 +406,7 @@ test('waiting sessions do not count as running: 3 of 3 slots, 2 waiting, each ho
 })
 
 test('one row per session, its earlier attempts folded with each attempt’s time and cause', async () => {
-  render(<AgentSessions client={client()} batches={batches} />)
+  render(<AgentSessions client={client()} />)
   const group = await screen.findByRole('region', { name: 'Heyyy' })
   const row = rowOf(group, /GE S2CN1 diodes/)
 
@@ -413,7 +421,7 @@ test('one row per session, its earlier attempts folded with each attempt’s tim
 })
 
 test('a failed row leads with its cause and offers Start fresh, Open session, Failure details and the lot', async () => {
-  render(<AgentSessions client={client()} batches={batches} />)
+  render(<AgentSessions client={client()} />)
   const group = await screen.findByRole('region', { name: 'Heyyy' })
   const row = rowOf(group, /GE S2CN1 diodes/)
   const page = `#${heyyy}/processing/research/sessions/${S.job(1)}/${S.attempt(1)}`
@@ -436,7 +444,7 @@ test('a failed row leads with its cause and offers Start fresh, Open session, Fa
 })
 
 test('Start fresh is disabled with its reason where the batch can’t start the session again', async () => {
-  render(<AgentSessions client={client()} batches={batches} />)
+  render(<AgentSessions client={client()} />)
   const group = await screen.findByRole('region', { name: 'Spill' })
   const row = rowOf(group, /Spilled resistors/)
 
@@ -457,17 +465,19 @@ test('opening failure details reads only, shows the advice behind help and never
   const diagnostic = { ...overloaded, code: 'agent_turn_failed' } as unknown as SessionFailureDto
   api.failure.mockResolvedValue(diagnostic)
   const before = api.sessions.mock.calls.length
-  render(<AgentSessions client={api} batches={batches} />)
+  render(<AgentSessions client={api} />)
   const group = await screen.findByRole('region', { name: 'Heyyy' })
   const row = rowOf(group, /GE S2CN1 diodes/)
 
   fireEvent.click(within(row).getByRole('button', { name: 'Failure details' }))
   const failure = within(row).getByRole('region', { name: 'Session failure' })
   fireEvent.click(within(failure).getByRole('button', { name: 'What to do' }))
-  expect(await screen.findByText(/Claude was busy or unreachable/)).toBeVisible()
+  expect(await screen.findByText(/Wait a while, then run the step again/)).toBeVisible()
   expect(within(failure).getByText(/provider_network · agent_turn_failed/)).toBeVisible()
   fireEvent.click(within(failure).getByRole('button', { name: 'Show details' }))
-  await waitFor(() => expect(api.failure).toHaveBeenCalledWith(S.attempt(1), S.failure(1)))
+  await waitFor(() =>
+    expect(api.failure).toHaveBeenCalledWith(S.attempt(1), S.failure(1), S.job(1)),
+  )
   // Only reads: the page has no command to send, and the list is not re-read by opening it.
   expect(api.sessions.mock.calls.length - before).toBe(1)
 })
@@ -477,6 +487,7 @@ test('a failure followed by a successful attempt reads Done, with its failure fo
     attempt_id: S.attempt(50),
     job_id: S.job(50),
     batch_id: quiet,
+    subject_id: S.lot(4),
     state: 'ready',
     session_state: 'finished',
     attempt_number: 2,
@@ -501,7 +512,7 @@ test('a failure followed by a successful attempt reads Done, with its failure fo
     batches: [batchSummary(quiet, 1, 1)],
   })
   // The server leaves it out of Needs attention; under All it shows as done.
-  render(<AgentSessions client={client({ ...lists, all })} batches={batches} />)
+  render(<AgentSessions client={client({ ...lists, all })} />)
   const quietLine = await screen.findByRole('region', { name: 'Quiet' })
   expect(quietLine).toHaveTextContent('nothing needs attention')
 
@@ -513,18 +524,12 @@ test('a failure followed by a successful attempt reads Done, with its failure fo
   expect(within(row).queryByRole('group', { name: /^Recover/ })).not.toBeInTheDocument()
 })
 
-test('an earlier profile’s attempt has no page to open, and a cancelled turn still shows its cause', async () => {
-  const legacy = sessionRow({
-    attempt_id: S.attempt(60),
-    job_id: S.job(60),
-    batch_id: quiet,
-    state: 'ready',
-    session_state: null,
-  })
+test('a cancelled turn still shows its cause', async () => {
   const cancelled = sessionRow({
     attempt_id: S.attempt(61),
     job_id: S.job(61),
     batch_id: quiet,
+    subject_id: S.lot(4),
     stage: 'images',
     state: 'cancelled',
     session_state: 'cancelled',
@@ -532,23 +537,22 @@ test('an earlier profile’s attempt has no page to open, and a cancelled turn s
   })
   const all = sessionList({
     ...lists.all!,
-    sessions: [legacy, cancelled],
-    batches: [batchSummary(quiet, 2, 2)],
+    sessions: [cancelled],
+    batches: [batchSummary(quiet, 1, 1)],
   })
-  render(<AgentSessions client={client({ ...lists, all })} batches={batches} />)
+  render(<AgentSessions client={client({ ...lists, all })} />)
   await screen.findByRole('region', { name: 'Quiet' })
   fireEvent.click(screen.getByRole('button', { name: /^All/ }))
   const group = await screen.findByRole('region', { name: 'Quiet' })
 
-  await within(group).findByText('Research · GE S2CN1 diodes')
-  expect(within(group).getAllByRole('link', { name: /^Open session:/ })).toHaveLength(1)
+  await within(group).findByText('Images · Ferrite beads')
   expect(within(group).getByText("The Claude CLI refused this session's setup")).toBeVisible()
 })
 
 test('switching to a filter not read yet keeps the chips in place while its rows load', async () => {
   vi.useRealTimers()
   const api = client()
-  render(<AgentSessions client={api} batches={batches} />)
+  render(<AgentSessions client={api} />)
   await screen.findByRole('region', { name: 'Heyyy' })
   const working = deferred<AgentSessionListDto>()
   api.sessions.mockReturnValueOnce(working.promise)
@@ -588,7 +592,7 @@ test('Load more adds the next page of sessions beneath the first', async () => {
       ? sessionList({ ...first, sessions: [later], next_before: null })
       : first,
   )
-  render(<AgentSessions client={api} batches={batches} />)
+  render(<AgentSessions client={api} />)
   const group = await screen.findByRole('region', { name: 'Heyyy' })
   expect(group).toHaveTextContent('1 more session on later pages.')
 
@@ -617,7 +621,7 @@ test('Load more stays in place while its page loads, and a page that failed can 
   api.sessions.mockImplementation(async (query?: AgentSessionQueryDto) =>
     query?.before ? page.promise : first,
   )
-  render(<AgentSessions client={api} batches={batches} />)
+  render(<AgentSessions client={api} />)
   await screen.findByRole('region', { name: 'Heyyy' })
 
   const more = screen.getByRole('button', { name: 'Load more' })
@@ -665,7 +669,7 @@ test('a loaded page whose re-read fails says its rows may be out of date and off
     }
     return sessionList({ ...first, sessions: [later], next_before: null })
   })
-  render(<AgentSessions client={api} batches={batches} />, { cache })
+  render(<AgentSessions client={api} />, { cache })
   await screen.findByRole('region', { name: 'Heyyy' })
   fireEvent.click(screen.getByRole('button', { name: 'Load more' }))
   const group = screen.getByRole('region', { name: 'Heyyy' })
@@ -713,7 +717,7 @@ test('every added page whose re-read fails is reported, and one retry reads them
     }
     return query?.before === 'cGFnZTM' ? third : first
   })
-  render(<AgentSessions client={api} batches={batches} />, { cache })
+  render(<AgentSessions client={api} />, { cache })
   await screen.findByRole('region', { name: 'Heyyy' })
   const more = screen.getByRole('button', { name: 'Load more' })
   fireEvent.click(more)
@@ -768,7 +772,7 @@ test('a middle page whose re-read fails alone is reported and read again', async
     }
     return query?.before === 'cGFnZTM' ? third : first
   })
-  render(<AgentSessions client={api} batches={batches} />, { cache })
+  render(<AgentSessions client={api} />, { cache })
   await screen.findByRole('region', { name: 'Heyyy' })
   const more = screen.getByRole('button', { name: 'Load more' })
   fireEvent.click(more)
@@ -797,7 +801,7 @@ test('a middle page whose re-read fails alone is reported and read again', async
 })
 
 test('the Agents heading carries the AI mark; session rows do not', async () => {
-  render(<AgentSessions client={client()} batches={batches} />)
+  render(<AgentSessions client={client()} />)
   const heading = await screen.findByRole('heading', { name: 'Agents', level: 1 })
 
   expect(heading.querySelector('[data-ai-mark]')).toHaveAttribute('data-size', 'lg')
@@ -805,22 +809,12 @@ test('the Agents heading carries the AI mark; session rows do not', async () => 
   expect(document.querySelectorAll('[data-ai-mark]')).toHaveLength(1)
 })
 
-test('a setup without agent sessions says the server profile runs none', async () => {
-  const none = sessionList({ sessions_supported: false })
-  render(<AgentSessions client={client({ needs_attention: none, all: none })} batches={batches} />)
-
-  expect(await screen.findByText(/Agent sessions are not available for this setup/)).toBeVisible()
-  expect(screen.getByText(/server's processing profile does not run agent sessions/)).toBeVisible()
-  expect(screen.queryByRole('link', { name: 'Agent settings' })).not.toBeInTheDocument()
-  expect(screen.queryByText(/0 of 3 slots/)).not.toBeInTheDocument()
-})
-
 test('history failure is visible and does not hide it as a successful empty queue', async () => {
   const failing = {
     sessions: vi.fn().mockRejectedValue(new Error('offline')),
     settings: vi.fn(async () => agentSettings('1', selection)),
   }
-  render(<AgentSessions client={failing} batches={batches} />)
+  render(<AgentSessions client={failing} />)
   expect(await screen.findByRole('alert')).toHaveTextContent('Session connection unavailable')
   expect(screen.queryByText(/No sessions/)).not.toBeInTheDocument()
 })
@@ -838,7 +832,7 @@ test('a cancelled session still holding its slot reads as stopped, saying it sti
     totals: { ...totals, slots_in_use: 1 },
     batches: [batchSummary(S.batch(1), 1, 1)],
   })
-  render(<AgentSessions client={client({ ...lists, done_today: done })} batches={batches} />)
+  render(<AgentSessions client={client({ ...lists, done_today: done })} />)
   await screen.findByRole('region', { name: 'Heyyy' })
 
   fireEvent.click(screen.getByRole('button', { name: /^Done today/ }))
@@ -854,7 +848,7 @@ test('Pause all agents pauses every batch, each batch pauses on its own, and pau
     pause: vi.fn(async (batchId: string, paused: boolean) => ({ batch_id: batchId, paused })),
     pauseAll: vi.fn(async (paused: boolean) => ({ paused, batch_ids: [heyyy, spill] })),
   }
-  render(<AgentSessions client={api} batches={batches} />)
+  render(<AgentSessions client={api} />)
   const summary = await screen.findByRole('region', { name: 'Summary' })
   fireEvent.click(within(summary).getByRole('button', { name: 'Pause all agents' }))
   await waitFor(() => expect(api.pauseAll).toHaveBeenCalledWith(true))
@@ -885,7 +879,7 @@ test('a pause that fails says so and leaves the agents as they were', async () =
     pause: vi.fn().mockRejectedValue(new Error('offline')),
     pauseAll: vi.fn(),
   }
-  render(<AgentSessions client={api} batches={batches} />)
+  render(<AgentSessions client={api} />)
   const group = await screen.findByRole('region', { name: 'Heyyy' })
   fireEvent.click(within(group).getByRole('button', { name: 'Pause all' }))
   expect(await within(group).findByRole('alert')).toHaveTextContent(
@@ -897,7 +891,7 @@ test('a pause that fails says so and leaves the agents as they were', async () =
 test('behind the whole window, a session group is raised and the table inside it is not', async () => {
   document.documentElement.dataset.masthead = 'window'
   try {
-    render(<AgentSessions client={client()} batches={batches} />)
+    render(<AgentSessions client={client()} />)
     const group = await screen.findByRole('region', { name: 'Heyyy' })
     const tableWrap = within(group).getByRole('table').parentElement!
 
@@ -913,7 +907,7 @@ test('a first visit shows the page’s skeleton, not a loading line, until the l
   const api = client()
   const list = deferred<AgentSessionListDto>()
   api.sessions.mockReturnValueOnce(list.promise)
-  render(<AgentSessions client={api} batches={batches} />)
+  render(<AgentSessions client={api} />)
 
   expect(screen.getByRole('status')).toHaveTextContent('Loading')
   expect(screen.queryByRole('region', { name: 'Summary' })).not.toBeInTheDocument()
@@ -941,7 +935,7 @@ test('a return visit shows the cached list at once, with Pause waiting quietly f
   }
   const list = deferred<AgentSessionListDto>()
   api.sessions.mockReturnValueOnce(list.promise)
-  render(<AgentSessions client={api} batches={batches} />, { cache })
+  render(<AgentSessions client={api} />, { cache })
 
   const summary = screen.getByRole('region', { name: 'Summary' })
   const pauseAll = within(summary).getByRole('button', { name: 'Pause all agents' })
@@ -965,7 +959,7 @@ test('a running batch’s Pause waits for a read started after the last live hin
     pause: vi.fn(async (batchId: string, paused: boolean) => ({ batch_id: batchId, paused })),
     pauseAll: vi.fn(),
   }
-  render(<AgentSessions client={api} batches={batches} />, { cache })
+  render(<AgentSessions client={api} />, { cache })
   const group = await screen.findByRole('region', { name: 'Heyyy' })
   const pause = within(group).getByRole('button', { name: 'Pause all' })
   await waitFor(() => expect(pause).not.toHaveAttribute('aria-disabled'))
@@ -983,9 +977,8 @@ test('a running batch’s Pause waits for a read started after the last live hin
   await waitFor(() => expect(api.pause).toHaveBeenCalledWith(heyyy, true))
 })
 
-test('enriched session pages render group titles, live/retired lots, shared Parts and missing subjects with zero Capture calls', async () => {
+test('enriched session pages render group titles, live and retired lots and missing subjects from the page read alone', async () => {
   vi.useRealTimers()
-  const batchesSpy = vi.fn(batches)
   const extraBatch = S.batch(9)
   const page1: AgentSessionListDto = sessionList({
     filter: 'needs_attention',
@@ -1060,10 +1053,7 @@ test('enriched session pages render group titles, live/retired lots, shared Part
     query?.before === 'page2cursor' ? page2 : page1,
   )
   render(
-    <AgentSessions
-      client={{ sessions, settings: vi.fn(async () => agentSettings('1', null)) }}
-      batches={batchesSpy}
-    />,
+    <AgentSessions client={{ sessions, settings: vi.fn(async () => agentSettings('1', null)) }} />,
   )
 
   expect(await screen.findByRole('heading', { name: 'Resistor batch' })).toBeVisible()
@@ -1075,10 +1065,8 @@ test('enriched session pages render group titles, live/retired lots, shared Part
     screen.queryByRole('link', { name: /Open lot in Review: Retired Lot B/ }),
   ).not.toBeInTheDocument()
   expect(sessions).toHaveBeenCalledWith(expect.objectContaining({ include_display: 'true' }))
-  expect(batchesSpy).toHaveBeenCalledTimes(0)
 
   fireEvent.click(screen.getByRole('button', { name: /Load more/ }))
   expect(await screen.findByRole('heading', { name: 'Beyond summary cap batch' })).toBeVisible()
   expect(screen.getByRole('link', { name: /Research · Unknown subject/ })).toBeVisible()
-  expect(batchesSpy).toHaveBeenCalledTimes(0)
 })

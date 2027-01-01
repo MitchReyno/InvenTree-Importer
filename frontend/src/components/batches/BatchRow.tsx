@@ -22,7 +22,11 @@ export function BatchRow({
       aria-label={batch.title}
       aria-describedby={`${batch.id}-meta ${batch.id}-state`}
     >
-      <BatchThumbnail batchId={batch.id} thumbnail={batch.workflow?.thumbnail} />
+      <BatchThumbnail
+        batchId={batch.id}
+        thumbnail={batch.workflow?.thumbnail}
+        unreadable={batch.workflow === null}
+      />
       <RowText>
         <strong aria-hidden="true">{batch.title}</strong>
         <Meta id={`${batch.id}-meta`}>
@@ -36,7 +40,7 @@ export function BatchRow({
         </Meta>
       </RowText>
       <RowState id={`${batch.id}-state`}>
-        {enrichmentPending && !batch.workflow ? (
+        {enrichmentPending && batch.workflow === undefined ? (
           <Skeleton width="6rem" height="1rem" />
         ) : (
           <BatchState workflow={batch.workflow} />

@@ -1,6 +1,11 @@
-export class BoundedBodyError extends Error {
+import { IntakeError } from '#/errors/intake-error.ts'
+import { clock } from '#/time/clock.ts'
+export class BoundedBodyError extends IntakeError {
+  readonly code: string
+
   constructor(readonly reason: 'too_large' | 'timeout') {
     super(`bounded_body_${reason}`)
+    this.code = `bounded_body_${reason}`
   }
 }
 
@@ -15,10 +20,10 @@ export async function readBoundedBody(
   let size = 0
   let timedOut = false
   let complete = false
-  const timer = setTimeout(() => {
+  const cancelTimer = clock.after(deadlineMs, () => {
     timedOut = true
-    void reader.cancel()
-  }, deadlineMs)
+    void reader.cancel().catch(() => undefined)
+  })
   try {
     for (;;) {
       const result = await reader.read()
@@ -33,9 +38,10 @@ export async function readBoundedBody(
       chunks.push(result.value)
     }
   } finally {
-    clearTimeout(timer)
+    cancelTimer()
     if (!complete) {
-      await reader.cancel()
+      // Not awaited: a cancel may never settle, and one that fails must not hide why it stopped.
+      void reader.cancel().catch(() => undefined)
     }
     reader.releaseLock()
   }

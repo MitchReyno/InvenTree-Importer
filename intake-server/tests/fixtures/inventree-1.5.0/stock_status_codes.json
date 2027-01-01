@@ -1,0 +1,65 @@
+{
+  "source": "Recorded from the local development InvenTree 1.5.0 (API 530, tooling/inventree-dev) on 2026-12-10 UTC for import-parity-with-cli task 1. The origin is replaced by http://inventree.test; no tokens appear.",
+  "name": "stock_status_codes",
+  "request": {
+    "method": "GET",
+    "path": "/api/stock/status/",
+    "token": "writer"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "status_class": "StockStatus",
+      "values": {
+        "OK": {
+          "key": 10,
+          "name": "OK",
+          "label": "OK",
+          "color": "success"
+        },
+        "ATTENTION": {
+          "key": 50,
+          "name": "ATTENTION",
+          "label": "Attention needed",
+          "color": "warning"
+        },
+        "DAMAGED": {
+          "key": 55,
+          "name": "DAMAGED",
+          "label": "Damaged",
+          "color": "warning"
+        },
+        "DESTROYED": {
+          "key": 60,
+          "name": "DESTROYED",
+          "label": "Destroyed",
+          "color": "danger"
+        },
+        "REJECTED": {
+          "key": 65,
+          "name": "REJECTED",
+          "label": "Rejected",
+          "color": "danger"
+        },
+        "LOST": {
+          "key": 70,
+          "name": "LOST",
+          "label": "Lost",
+          "color": "dark"
+        },
+        "QUARANTINED": {
+          "key": 75,
+          "name": "QUARANTINED",
+          "label": "Quarantined",
+          "color": "info"
+        },
+        "RETURNED": {
+          "key": 85,
+          "name": "RETURNED",
+          "label": "Returned",
+          "color": "warning"
+        }
+      }
+    }
+  }
+}

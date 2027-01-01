@@ -1,0 +1,37 @@
+{
+  "source": "Recorded from a disposable InvenTree 1.7.8 (API 570, image sha256:01d8279b07bf, its own database, plugins off) on 2026-12-27 UTC for bi-085-write-to-inventree-1-7 task 1. The origin is replaced by http://inventree.test; no tokens appear. The reply is whole. Minimal is a non-staff writer with view, add and change on parts, categories, stock items, stock locations and purchase orders, and no other role.",
+  "name": "note_create_by_minimal_writer",
+  "request": {
+    "method": "POST",
+    "path": "/api/note/",
+    "token": "minimal",
+    "body": {
+      "model_type": "stockitem",
+      "model_id": 26,
+      "title": "Import notes",
+      "content": "<p>Minimal</p>"
+    }
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "pk": 3,
+      "template": false,
+      "model_type": "stock.stockitem",
+      "model_id": 26,
+      "primary": false,
+      "title": "Import notes",
+      "description": "",
+      "content": "<p>Minimal</p>",
+      "updated": "2026-12-27 04:51",
+      "updated_by": 4,
+      "updated_by_detail": {
+        "pk": 4,
+        "username": "intake-minimal",
+        "first_name": "",
+        "last_name": "",
+        "email": "intake-minimal@localhost"
+      }
+    }
+  }
+}

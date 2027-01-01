@@ -40,6 +40,28 @@ export const manualPreparations = pgTable('manual_preparation', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 })
 
+export const manualPreparationRecordBases = pgTable('manual_preparation_record_basis', {
+  preparationId: uuid('preparation_id').primaryKey(),
+  basisBytes: bytea('basis_bytes').notNull(),
+  basisDigest: bytea('basis_digest').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+})
+
+export const manualPreparationArchives = pgTable('manual_preparation_archive', {
+  preparationId: uuid('preparation_id').primaryKey(),
+  listBytes: bytea('list_bytes').notNull(),
+  listDigest: bytea('list_digest').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+})
+
+/** What a preparation read for its purchase order, which approval plans from again. */
+export const manualOrderReadings = pgTable('manual_order_reading', {
+  prepareCommandId: uuid('prepare_command_id').primaryKey(),
+  readingBytes: bytea('reading_bytes').notNull(),
+  readingDigest: bytea('reading_digest').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+})
+
 export const manualApprovals = pgTable('manual_approval', {
   id: uuid('id').primaryKey(),
   batchId: uuid('batch_id').notNull(),
@@ -157,6 +179,11 @@ export const manualListReadIntents = pgTable('manual_list_read_intent', {
   id: uuid('id').primaryKey(),
   batchId: uuid('batch_id').notNull(),
   prepareCommandId: uuid('prepare_command_id').notNull(),
+  subjectKind: text('subject_kind')
+    .$type<'lot' | 'catalogue_draft' | 'part' | 'purchase_order'>()
+    .notNull()
+    .default('lot'),
+  /** The lot, or for another kind the draft, new Part or batch (`purchase_order`), it was for. */
   lotId: uuid('lot_id').notNull(),
   sequence: integer('sequence').notNull(),
   intentBytes: bytea('intent_bytes').notNull(),
@@ -192,3 +219,35 @@ export const manualMatchValidations = pgTable(
   },
   (table) => [primaryKey({ columns: [table.prepareCommandId, table.lotId] })],
 )
+
+export const transferReadIntents = pgTable('manual_transfer_read_intent', {
+  id: uuid().primaryKey(),
+  batchId: uuid('batch_id').notNull(),
+  prepareCommandId: uuid('prepare_command_id').notNull(),
+  transferKey: uuid('transfer_key').notNull(),
+  targetId: uuid('target_id').notNull(),
+  contextId: uuid('context_id').notNull(),
+  originalKey: uuid('original_key').notNull(),
+  partSubjectId: uuid('part_subject_id').notNull(),
+  destinationKey: text('destination_key').notNull(),
+  versionId: uuid('version_id').notNull(),
+  blobDigest: bytea('blob_digest').notNull(),
+  originalRunId: uuid('original_run_id').notNull(),
+  originalOperationKey: uuid('original_operation_key').notNull(),
+  originalIntentId: uuid('original_intent_id').notNull(),
+  kind: text().$type<'metadata' | 'file'>().notNull(),
+  metadataParentId: uuid('metadata_parent_id'),
+  requestBytes: bytea('request_bytes').notNull(),
+  requestDigest: bytea('request_digest').notNull(),
+})
+
+export const transferReadResults = pgTable('manual_transfer_read_result', {
+  intentId: uuid('intent_id').primaryKey(),
+  outcome: text().$type<'verified' | 'unavailable'>().notNull(),
+  status: integer(),
+  responseBytes: bytea('response_bytes'),
+  responseDigest: bytea('response_digest'),
+  responseSize: bigint('response_size', { mode: 'bigint' }),
+  receiptBytes: bytea('receipt_bytes').notNull(),
+  receiptDigest: bytea('receipt_digest').notNull(),
+})

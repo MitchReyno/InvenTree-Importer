@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import styled from 'styled-components'
 import { space } from '#/theme/generated/tokens'
 import { questionView, type CaptureSnapshotDto, type ProcessingJobDto } from '@invimport/contracts'
+import { continuationNeedsSaying, continuationNote } from '#/processing/continuation'
 import { assumptionLine, questionKindLabel, stepKinds } from '#/processing/question-summary'
 import {
   Heading,
@@ -13,8 +14,9 @@ import {
   Pill,
   StatePill,
 } from '#/components/ui'
-import { workState } from '#/header/workSegments'
+import { workPill } from '#/header/workSegments'
 import { ProcessingSources } from './ProcessingSources'
+import { STALE_REASON } from '#/processing/examine-fields'
 
 type Job = ProcessingJobDto
 
@@ -27,26 +29,33 @@ const STATE_REASON: Partial<Record<Job['state'], string>> = {
   superseded: 'Its inputs changed since it ran.',
 }
 
-/** Why a candidate stopped being current, in the operator's terms. */
-const STALE_REASON: Record<
-  Extract<NonNullable<Job['proposals'][number]['currentness']>, { state: 'stale' }>['reason'],
-  string
-> = {
-  answer_received: 'an answer changed what it relied on',
-  operator_correction: 'you corrected what it relied on',
-  evidence_removed: 'evidence it cited left the lot',
-  lot_regrouped: 'the lot was regrouped',
-  source_superseded: 'a source it relied on changed',
-  subject_retired: 'the lot was retired',
+/**
+ * Why the job's session isn't moving and how it continues, from the read's continuation; an
+ * interrupted session says so first.
+ */
+function sessionReason(job: Job) {
+  if (!continuationNeedsSaying(job.continuation, job.session_state)) {
+    return undefined
+  }
+  const advice = continuationNote(job.continuation)
+  if (advice === null) {
+    return undefined
+  }
+  const interrupted = job.session_state === 'interrupted' && !job.continuation.stopped
+  return interrupted ? `Interrupted. ${advice}` : advice
 }
 
 const blockerLabels: Record<NonNullable<Job['blocked_code']>, string> = {
   media_not_ready:
-    'Relevant media is still being prepared. This retained input is no longer current.',
+    'A photo or document this work uses isn’t ready: it is still being prepared, or it couldn’t be read. This retained input is no longer current.',
   media_input_capacity:
     'Relevant media exceeds the supported input limit. Reduce the selected evidence scope before starting a new attempt.',
   worker_version_conflict:
     'This retained attempt uses an older fixture version. Start a new attempt to continue.',
+  unsupported_processing_input:
+    'A session can’t take the attachment chosen for this lot’s Part. The lot waits until that attachment is set to Not chosen in Review.',
+  retained_evidence_required:
+    'This lot has no photo or note left to work from. It waits until you add a photo in Capture and choose this lot under “This evidence supports”. “Write a note” also works, but that note counts for every lot in the batch.',
 }
 
 export function ProcessingJobCard({
@@ -88,7 +97,9 @@ export function ProcessingJobCard({
       'waiting_for_capacity',
       'interrupted',
     ].includes(job.state)
-  const reason = STATE_REASON[job.state]
+  // TODO(#544): on a server without continuations, an interrupted card falls back to "Start a new
+  // attempt", though a message may continue the session.
+  const reason = sessionReason(job) ?? STATE_REASON[job.state]
   const attemptLine =
     job.state === 'unclaimed'
       ? 'Waiting for a session.'
@@ -108,7 +119,7 @@ export function ProcessingJobCard({
             />
           )}
         </Title>
-        <StatePill state={workState(job.state, { paused })} />
+        <StatePill {...workPill(job.state, job.session_state ?? null, { paused })} />
       </Row>
       <Small>{attemptLine}</Small>
       {earlier}
@@ -116,12 +127,15 @@ export function ProcessingJobCard({
       {job.proposals.map((proposal) => (
         <div key={proposal.id}>
           <Paragraph>
-            <strong>Candidate:</strong> {proposal.value.summary}{' '}
+            <strong>
+              {proposal.value.schema_version === 'examine-facts/1' ? 'Facts:' : 'Candidate:'}
+            </strong>{' '}
+            {proposal.value.summary}{' '}
             {proposal.currentness?.state === 'stale' && (
               <Pill tone="warn">Stale · {STALE_REASON[proposal.currentness.reason]}</Pill>
             )}
             {proposal.currentness?.state === 'provisional' && (
-              <Pill tone="neutral">Provisional · a question is open</Pill>
+              <Pill tone="neutral">Question open</Pill>
             )}
           </Paragraph>
           <ProcessingSources proposal={proposal.value} />
@@ -139,8 +153,7 @@ export function ProcessingJobCard({
               <Paragraph>
                 {view.title}
                 <Small>
-                  {questionKindLabel(stepKinds(view.steps))}
-                  {view.version === 2 && ` · ${view.reason}`}
+                  {questionKindLabel(stepKinds(view.steps))} · {view.reason}
                 </Small>
                 {assumptions && <Small>Continuing on: {assumptions}</Small>}
               </Paragraph>

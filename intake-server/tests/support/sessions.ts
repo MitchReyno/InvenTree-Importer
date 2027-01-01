@@ -1,16 +1,128 @@
 import { createHash, randomUUID } from 'node:crypto'
+import type { PoolClient } from 'pg'
+import type { CaptureSnapshotDto, SealedMatchDto, ProcessingInputV7Dto } from '@invimport/contracts'
 import type { processingFixture } from './processing.ts'
 import { processingSubjectScope, sealed } from '#/processing/model.ts'
 import { transaction } from '#/db/database.ts'
-import { resolveMediaInputs } from '#/media/inputs.ts'
-import { sessionInputV6, sessionLotInputManifest } from '#/processing/session-input.ts'
+import { resolveBatchMediaInputs, resolveMediaInputs } from '#/media/inputs.service.ts'
+import {
+  briefScope,
+  sessionLeadInputManifest,
+  sessionLotInputManifest,
+  stageInputManifest,
+  type SessionInputFields,
+  type SessionInputProfile,
+  type SessionLotStage,
+} from '#/processing/session-input.ts'
 import type { CaptureBinding } from '#/capture/model.ts'
+import { appendSessionOutbox } from '#/agents/tools/outbox.service.ts'
+import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
+import { assembleBrief } from '#/processing/brief/brief.service.ts'
+import {
+  briefPages,
+  sealBrief,
+  storeInputPages,
+  type SealedBriefPage,
+} from '#/processing/brief/brief-pages.service.ts'
+import { triggerExamine } from '#/processing/examine-trigger.service.ts'
+import { MAX_PROCESSING_SNAPSHOT_BYTES } from '#/processing/limits.ts'
+import { lotStageOf, sealedMatchFor } from '#/processing/match-outcome.ts'
+import type { SessionProfileId } from '#/processing/sessions/session-policy.ts'
+import { stagePacks } from '#/processing/stage-policy.service.ts'
 
 type ProcessingFixture = Awaited<ReturnType<typeof processingFixture>>
 /** What the session helpers use, so the processing and manual fixtures both fit. */
 type Fixture = Pick<ProcessingFixture, 'db' | 'identity'> & { config: CaptureBinding }
 type SeededCapture = Awaited<ReturnType<ProcessingFixture['seedCapture']>>
 type Capture = Pick<SeededCapture, 'batch' | 'packetA'>
+
+type OptionalWeb<Profile> = Profile extends { web: infer Web }
+  ? Omit<Profile, 'web'> & { web?: Web }
+  : never
+
+/** A session profile as a test names it: without `web`, its input seals both settings off. */
+export type FixtureProfile = OptionalWeb<SessionInputProfile>
+
+/** The profile a fixture input seals, with the web settings every session input carries. */
+export function sealedProfile(profile: FixtureProfile): SessionInputProfile {
+  return {
+    ...profile,
+    web: profile.web ?? { public_pages: false, prefer_datasheets: false },
+  } as SessionInputProfile
+}
+
+/** A sealed input as a helper stores it: its manifest, canonical bytes and any stored pages. */
+interface SeededInput {
+  manifest: ProcessingInputV7Dto
+  bytes: Buffer
+  digest: Buffer
+  pages: readonly SealedBriefPage[]
+}
+
+/**
+ * A session's input, sealed as `sealStageInput` seals one
+ * (`src/processing/sessions/session-attempts.service.ts`): its stage pack's digest and the brief
+ * assembled from retained state, with as many pages inline as fit under the input cap.
+ */
+async function stageInput(
+  client: PoolClient,
+  fixture: Fixture,
+  snapshot: CaptureSnapshotDto,
+  base: SessionInputFields,
+  match: SealedMatchDto | undefined,
+): Promise<SeededInput> {
+  const packs = stagePacks[base.profile_id as SessionProfileId]
+  if (!packs || !('profileId' in fixture.config)) {
+    throw new Error('stage_input_needs_processing_fixture')
+  }
+  const scope = briefScope(base)
+  const brief = await assembleBrief(client, fixture.config as ProcessingConfig, snapshot, scope)
+  const pages = briefPages(brief)
+  for (let inline = pages.length; inline >= 0; inline -= 1) {
+    const manifest = stageInputManifest(
+      base,
+      packs[scope.stage],
+      sealBrief(brief, pages, inline),
+      match,
+    )
+    const input = sealed(manifest)
+    if (input.bytes.length <= MAX_PROCESSING_SNAPSHOT_BYTES) {
+      return { manifest, ...input, pages: pages.slice(inline) }
+    }
+  }
+  throw new Error('stage_input_too_large')
+}
+
+/**
+ * A lot's sealed input, as `prepareSessionAttempt` seals it
+ * for a lot Match has never seen: no outcome and the stage's full mode (`sealedMatchFor`,
+ * `src/processing/match-outcome.ts`). The claim never starts such a session (`matchGate`,
+ * `src/processing/match/gate.service.ts`), so one seeded as running stands for its rows only.
+ */
+async function lotInput(
+  client: PoolClient,
+  fixture: Fixture,
+  capture: Capture,
+  lotId: string,
+  stage: SessionLotStage,
+  profile: SessionInputProfile,
+): Promise<SeededInput> {
+  // A lot linked to a shared Part takes the Part's media scope too.
+  const media = await resolveMediaInputs(
+    client,
+    fixture.config,
+    capture.batch.id,
+    processingSubjectScope(capture.batch, lotId),
+  )
+  const base = sessionLotInputManifest(
+    capture.batch,
+    lotId,
+    stage,
+    { manifest: media.bytes.toString('utf8'), sha256: media.digest.toString('hex') },
+    profile,
+  )
+  return stageInput(client, fixture, capture.batch, base, sealedMatchFor(null, lotStageOf(stage)))
+}
 
 /** A research session for one lot, seeded as the migration owner. */
 export async function lotSession(
@@ -19,13 +131,13 @@ export async function lotSession(
   lot: { id: string },
   options: {
     state?: 'running' | 'queued'
-    profile?: Parameters<typeof sessionLotInputManifest>[4]
-    stage?: 'research' | 'images'
+    profile?: FixtureProfile
+    stage?: SessionLotStage
   } = {},
 ) {
   const state = options.state ?? 'running'
   const stage = options.stage ?? 'research'
-  const profile = options.profile ?? { id: 'synthetic-session/1' as const }
+  const profile = sealedProfile(options.profile ?? { id: 'synthetic-session/1' })
   const ids = {
     job: randomUUID(),
     attempt: randomUUID(),
@@ -33,28 +145,13 @@ export async function lotSession(
     command: randomUUID(),
   }
   return transaction(fixture.db.pool, async (client) => {
-    // A lot linked to a shared Part takes the Part's media scope too.
-    const media = await resolveMediaInputs(
-      client,
-      fixture.config,
-      capture.batch.id,
-      processingSubjectScope(capture.batch, lot.id),
-    )
-    const manifest = sessionInputV6(
-      sessionLotInputManifest(
-        capture.batch,
-        lot.id,
-        stage,
-        { manifest: media.bytes.toString('utf8'), sha256: media.digest.toString('hex') },
-        profile,
-      ),
-    )
-    const input = sealed(manifest)
+    const input = await lotInput(client, fixture, capture, lot.id, stage, profile)
     const command = sealed({ fixture: 'session-tools-command', attempt_id: ids.attempt })
     await client.query(
       'INSERT INTO processing_input(id,batch_id,capture_revision,manifest_bytes,manifest_digest) VALUES($1,$2,$3,$4,$5)',
       [ids.input, capture.batch.id, capture.batch.revision, input.bytes, input.digest],
     )
+    await storeInputPages(client, ids.input, input.pages)
     await client.query(
       `INSERT INTO command(id,actor_id,target_id,target_context_id,kind,handler_version,workflow_id,queue_name,payload_bytes,payload_digest)
        VALUES($1,$2,$3,$4,'process','processing/5',$5,'bench-sessions',$6,$7)`,
@@ -90,7 +187,7 @@ export async function lotSession(
       'INSERT INTO agent_session(attempt_id,session_state,session_lineage_id) VALUES($1,$2,$3)',
       [ids.attempt, state, ids.job],
     )
-    return { ...ids, manifest }
+    return { ...ids, manifest: input.manifest }
   })
 }
 
@@ -150,17 +247,67 @@ export async function seedPhoto(
   return ids
 }
 
+/**
+ * The Examine lead's sealed input, as `prepareSessionAttempt` seals it: the lead's own manifest
+ * over the batch's media scope, and no Match state.
+ */
+async function leadInput(
+  client: PoolClient,
+  fixture: Fixture,
+  capture: Capture,
+  profile: SessionInputProfile,
+): Promise<SeededInput> {
+  const media = await resolveBatchMediaInputs(client, fixture.config, capture.batch.id)
+  const base = sessionLeadInputManifest(
+    capture.batch,
+    { manifest: media.bytes.toString('utf8'), sha256: media.digest.toString('hex') },
+    profile,
+  )
+  return stageInput(client, fixture, capture.batch, base, undefined)
+}
+
+/**
+ * Queued Examine leads, one for each batch, sealed by the Examine trigger itself
+ * (`triggerExamine`, `src/processing/examine-trigger.service.ts`) once each batch holds a ready
+ * photo. It is the session a batch starts with, and the only one of its
+ * sessions that runs before Match has settled. The saved agent settings must resolve a provider.
+ */
+export async function triggeredLeads(fixture: ProcessingFixture, batchIds: readonly string[]) {
+  for (const batchId of batchIds) {
+    const ready = await fixture.db.pool.query(
+      'SELECT 1 FROM media_version WHERE batch_id=$1 LIMIT 1',
+      [batchId],
+    )
+    if (!ready.rowCount) {
+      await seedPhoto(fixture, batchId, { width: 320, height: 240 })
+    }
+  }
+  const swept = await triggerExamine(fixture.writer.pool, fixture.config, { quietMs: 0 })
+  const leads: { job: string; attempt: string; batch: string }[] = []
+  for (const batchId of batchIds) {
+    const rows = await fixture.db.pool.query<{ id: string; current_attempt_id: string }>(
+      "SELECT id,current_attempt_id FROM processing_job WHERE batch_id=$1 AND stage='examine'",
+      [batchId],
+    )
+    if (!rows.rows[0]) {
+      throw new Error(`examine_lead_not_sealed: ${JSON.stringify(swept)}`)
+    }
+    leads.push({ job: rows.rows[0].id, attempt: rows.rows[0].current_attempt_id, batch: batchId })
+  }
+  return leads
+}
+
 /** The batch's Examine lead session: a batch-scoped job with no subject. */
 export async function leadSession(
   fixture: Fixture,
   capture: Capture,
   options: {
     state?: 'running' | 'queued'
-    profile?: Parameters<typeof sessionLotInputManifest>[4]
+    profile?: FixtureProfile
   } = {},
 ) {
   const state = options.state ?? 'running'
-  const profile = options.profile ?? { id: 'synthetic-session/1' as const }
+  const profile = sealedProfile(options.profile ?? { id: 'synthetic-session/1' })
   const ids = {
     job: randomUUID(),
     attempt: randomUUID(),
@@ -168,35 +315,13 @@ export async function leadSession(
     command: randomUUID(),
   }
   await transaction(fixture.db.pool, async (client) => {
-    // A lot manifest switched to the batch-level Examine scope; batch-scoped media pinning is
-    // the lead job's own concern.
-    const media = await resolveMediaInputs(
-      client,
-      fixture.config,
-      capture.batch.id,
-      processingSubjectScope(capture.batch, capture.packetA.id),
-    )
-    const lot = sessionInputV6(
-      sessionLotInputManifest(
-        capture.batch,
-        capture.packetA.id,
-        'research',
-        { manifest: media.bytes.toString('utf8'), sha256: media.digest.toString('hex') },
-        profile,
-      ),
-    )
-    const input = sealed({
-      ...lot,
-      stage: 'examine',
-      subject_id: null,
-      subject: null,
-      linked_part: null,
-    })
+    const input = await leadInput(client, fixture, capture, profile)
     const command = sealed({ fixture: 'lead-session-command', attempt_id: ids.attempt })
     await client.query(
       'INSERT INTO processing_input(id,batch_id,capture_revision,manifest_bytes,manifest_digest) VALUES($1,$2,$3,$4,$5)',
       [ids.input, capture.batch.id, capture.batch.revision, input.bytes, input.digest],
     )
+    await storeInputPages(client, ids.input, input.pages)
     await client.query(
       `INSERT INTO command(id,actor_id,target_id,target_context_id,kind,handler_version,workflow_id,queue_name,payload_bytes,payload_digest)
        VALUES($1,$2,$3,$4,'process','processing/5',$5,'bench-sessions',$6,$7)`,
@@ -236,8 +361,8 @@ export async function leadSession(
   return ids
 }
 
-/** The `/1` ask shape sessions sent before stepped questions. */
-export interface LegacyAsk {
+/** A one-step question in brief: a `quantity` asks for a number, a `clarification` for text. */
+export interface OneStepAsk {
   kind: 'quantity' | 'clarification'
   subject_id: string | null
   prompt: string
@@ -246,8 +371,8 @@ export interface LegacyAsk {
   assumption: string
 }
 
-/** A `/1` ask as the one-step `/2` question the `ask` tool now takes. */
-export function oneStepAsk(ask: LegacyAsk) {
+/** The one-step question the `ask` tool takes for `ask`. */
+export function oneStepAsk(ask: OneStepAsk) {
   return {
     schema_version: 'bench-intake-question/2',
     subject_id: ask.subject_id,
@@ -265,14 +390,16 @@ export function oneStepAsk(ask: LegacyAsk) {
 }
 
 /**
- * A `/1` session question retained before stepped questions existed, stored as the earlier `ask`
- * handler stored it: the sealed envelope, the question row and its outbox item.
+ * An open one-step question of a session, stored as the `ask` handler stores it (`ask` in
+ * `src/agents/tools/handlers.service.ts`): the sealed envelope, the question row and its outbox
+ * item. It skips the handler's checks, so it also stores a question past the asking limits.
  */
-export async function legacySessionQuestion(
+export async function storedSessionQuestion(
   fixture: Fixture,
   session: { job: string; attempt: string; input: string; command: string },
-  ask: LegacyAsk,
+  brief: OneStepAsk,
 ) {
+  const ask = oneStepAsk(brief)
   return transaction(fixture.db.pool, async (client) => {
     const attempt = await client.query<{
       batch_id: string
@@ -325,6 +452,10 @@ export async function legacySessionQuestion(
         spec.digest,
       ],
     )
+    await appendSessionOutbox(client, session.attempt, {
+      kind: 'question',
+      payload: { question_id: questionId },
+    })
     return questionId
   })
 }
@@ -336,34 +467,27 @@ export async function nextSessionAttempt(
   session: { job: string },
   lot: { id: string },
   number: number,
-  profile: Parameters<typeof sessionLotInputManifest>[4],
+  profile: FixtureProfile,
   state: 'running' | 'queued' = 'running',
   /** False for an attempt of a profile without sessions, which has no session row. */
   withSession = true,
 ) {
   const ids = { attempt: randomUUID(), input: randomUUID(), command: randomUUID() }
   await transaction(fixture.db.pool, async (client) => {
-    const media = await resolveMediaInputs(
+    const input = await lotInput(
       client,
-      fixture.config,
-      capture.batch.id,
-      processingSubjectScope(capture.batch, lot.id),
+      fixture,
+      capture,
+      lot.id,
+      'research',
+      sealedProfile(profile),
     )
-    const manifest = sessionInputV6(
-      sessionLotInputManifest(
-        capture.batch,
-        lot.id,
-        'research',
-        { manifest: media.bytes.toString('utf8'), sha256: media.digest.toString('hex') },
-        profile,
-      ),
-    )
-    const input = sealed(manifest)
     const command = sealed({ fixture: 'history-attempt', attempt_id: ids.attempt })
     await client.query(
       'INSERT INTO processing_input(id,batch_id,capture_revision,manifest_bytes,manifest_digest) VALUES($1,$2,$3,$4,$5)',
       [ids.input, capture.batch.id, capture.batch.revision, input.bytes, input.digest],
     )
+    await storeInputPages(client, ids.input, input.pages)
     await client.query(
       `INSERT INTO command(id,actor_id,target_id,target_context_id,kind,handler_version,workflow_id,queue_name,payload_bytes,payload_digest)
        VALUES($1,$2,$3,$4,'process','processing/5',$5,'bench-sessions',$6,$7)`,

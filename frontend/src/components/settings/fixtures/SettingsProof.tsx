@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import { S, sessionList, sessionRow } from '#/test/agent-sessions'
-import styled from 'styled-components'
 import type {
   AgentSettingsDto,
   AgentSettingsUpdateDto,
@@ -16,13 +15,19 @@ import { createServerQueryClient } from '#/queries/client'
 import { serverQueryKey } from '#/queries/scope'
 import { ServerStateProvider } from '#/components/query/ServerStateProvider'
 import { GlobalStyle } from '#/components/GlobalStyle'
+import { Main, PageContent } from '#/components/AppLayout'
 import { ApiClientsProvider, HeaderObservationsProvider } from '#/context'
 import { settingsSection, settingsSubsection } from '#/navigation/app-route'
 import { useNavigationGuard } from '#/navigation/useNavigationGuard'
-import { space } from '#/theme/generated/tokens'
 import type { HeaderClient } from '#/header/types'
 import { Settings } from '../Settings'
-import { fakeCodexCheck, fakeCredentialCommands, fakeProviderStatus } from './fake-runner'
+import { AgentReadinessStrip } from '#/components/agents/AgentReadinessStrip'
+import {
+  fakeApplyCredentials,
+  fakeCredentialCommands,
+  fakeProviderStatus,
+  fakeReadiness,
+} from './fake-runner'
 import { fakeModelCatalog, fixtureListState, fixtureSettings } from './fake-model-catalog'
 
 const scope = {
@@ -43,14 +48,25 @@ const listState = fixtureListState()
 const models = fakeModelCatalog(listState)
 let saved: AgentSettingsDto = fixtureSettings(listState)
 
-/** An in-memory agents client; the fake VM in `fake-runner.ts` answers the sign-in dialogs. */
+/** An in-memory agents client; the fake VM in `fake-runner.ts` answers the credential dialogs. */
 const agents = {
   settings: async () => saved,
-  saveSettings: async ({
-    expected_revision,
-    save_id: _saveId,
-    ...fields
-  }: AgentSettingsUpdateDto) => {
+  saveSettings: async (input: AgentSettingsUpdateDto) => {
+    const {
+      expected_revision,
+      save_id: _saveId,
+      page_save: _page,
+      credentials: _credentials,
+      ...fields
+    } = input
+    if (expected_revision !== saved.revision) {
+      throw new IntakeRequestError(412, 'revision_conflict')
+    }
+    for (const change of fakeApplyCredentials(input)) {
+      if (change.models && change.checkedAt) {
+        models.published(change.provider, change.authentication, change.models, change.checkedAt)
+      }
+    }
     saved = { ...fields, revision: String(Number(expected_revision) + 1) }
     return saved
   },
@@ -74,13 +90,11 @@ const agents = {
   pause: async () => ({}),
   pauseAll: async (paused: boolean) => ({ paused, batch_ids: [] }),
   deliverInstructions: async () => ({ sessions: 0 }),
-  providerStatus: async (options?: { refresh?: boolean }) => {
-    if (options?.refresh) {
-      fakeCodexCheck()
-    }
+  providerStatus: async () => {
     await new Promise((resolve) => setTimeout(resolve, 150))
-    return fakeProviderStatus()
+    return fakeProviderStatus(saved.revision)
   },
+  readiness: async () => fakeReadiness(saved),
   ...fakeCredentialCommands,
   ...models,
 } as unknown as ReturnType<typeof agentsClient>
@@ -114,6 +128,7 @@ const header: HeaderClient = {
       ...identity,
       target: {
         kind: 'owned_test',
+        writes: 'owned_test',
         state: tokenRefused ? 'unavailable' : 'reachable',
         freshness: 'fresh',
         observed_at: new Date().toISOString(),
@@ -134,7 +149,6 @@ const header: HeaderClient = {
     paused_truncated: false,
     work_truncated: false,
     sessions_truncated: false,
-    lane_occupied: false,
   }),
 }
 
@@ -174,7 +188,7 @@ const suppliers: CatalogueRecordDto[] = [
   { kind: 'supplier', pk: '7', name: 'Mouser Electronics', description: '', manufacturer: false },
   { kind: 'supplier', pk: '8', name: 'DigiKey', description: '', manufacturer: false },
 ]
-const records = { location: locations, supplier: suppliers }
+const records = { location: locations, supplier: suppliers, category: [] as CatalogueRecordDto[] }
 
 /** In-memory catalogue for the Settings pickers. */
 const catalogue = {
@@ -229,33 +243,31 @@ const batchDefaults = {
 export function SettingsProof() {
   const [cache] = useState(batchReads)
   // The app's guard follows the hash, so the sub-nav's scrolling replaces the address as in the app.
-  const { route, routeFromScroll, replaceSubsection, reopenSubsection } = useNavigationGuard()
+  const { route, routeFromScroll, replaceSubsection, reopenSubsection, onDirtyChange } =
+    useNavigationGuard()
 
   return (
     <ServerStateProvider scope={scope} client={cache}>
       <GlobalStyle />
       <HeaderObservationsProvider client={header}>
         <ApiClientsProvider value={{ catalogue, batchDefaults }}>
-          <Page>
-            <Settings
-              section={settingsSection(route)}
-              subsection={settingsSubsection(route)}
-              routeFromScroll={routeFromScroll}
-              replaceSubsection={replaceSubsection}
-              onSubsectionReopened={reopenSubsection}
-              returnTo={`${batchId}/processing/overview`}
-              agents={agents}
-              onDirtyChange={() => {}}
-            />
-          </Page>
+          <Main>
+            <AgentReadinessStrip client={agents} />
+            <PageContent $width="content">
+              <Settings
+                section={settingsSection(route)}
+                subsection={settingsSubsection(route)}
+                routeFromScroll={routeFromScroll}
+                replaceSubsection={replaceSubsection}
+                onSubsectionReopened={reopenSubsection}
+                returnTo={`${batchId}/processing/overview`}
+                agents={agents}
+                onDirtyChange={onDirtyChange}
+              />
+            </PageContent>
+          </Main>
         </ApiClientsProvider>
       </HeaderObservationsProvider>
     </ServerStateProvider>
   )
 }
-
-const Page = styled.main`
-  max-width: 1100px;
-  margin: 0 auto;
-  padding: ${space[12]} ${space[8]};
-`

@@ -33,7 +33,7 @@ Linked BI items: none. The change records existing behavior and does not deliver
 | `intake/design.md`, `intake/plan.md` | ~170 | Post-spike architecture and delivery plan, superseded by the TypeScript design |
 | `import-execution/design.md`, `contracts.md`, `plan.md` | ~870 | Python durable-import design, contracts and Stages 0–7 (complete) |
 
-The Stage 1 spikes (`combined-seams`, `durable-coordination`, `importer-adapter`, `subscription-runtime`, and the `shared` fixtures and contract) and their backend tests were investigation code for the intake design. They move to `spikes/` in this change. `spikes/mcp-session-tools` stayed out of this move because it belonged to `simplify-intake-entry`; it now lives in that change's archive.
+The Stage 1 spikes (`combined-seams`, `durable-coordination`, `importer-adapter`, `subscription-runtime`, and the `shared` fixtures and contract) and their backend tests were investigation code for the intake design. They move to `spikes/` in this change. `spikes/mcp-session-tools` stayed out of this move because it belonged to `bi-006-simplify-intake-entry`; it now lives in that change's archive.
 
 ## Scope and non-goals
 
@@ -68,8 +68,8 @@ Not applicable to runtime. The change uses the installed OpenSpec CLI's native d
 The baseline must not add or modify these paths:
 
 - **Existing main specs:** `capture-batch-settings`, `capture-grouped-evidence`, `capture-inference-preferences`, `capture-reference-selection`, `header-connection-status` and `header-workflow-status`.
-- **Claimed by `redesign-batch-workspace`:** `agents-overview`, `batch-navigation`, `changes-commit`, `processing-workspace`, `review-records`, `review-workspace` and `ui-design-system`.
-- **Claimed by `simplify-intake-entry`:** `processing-agent-sessions`, `processing-lot-forming` and `processing-stage-pipeline`.
+- **Claimed by `bi-008-redesign-batch-workspace`:** `agents-overview`, `batch-navigation`, `changes-commit`, `processing-workspace`, `review-records`, `review-workspace` and `ui-design-system`.
+- **Claimed by `bi-006-simplify-intake-entry`:** `processing-agent-sessions`, `processing-lot-forming` and `processing-stage-pipeline`.
 
 The overlap check reruns this list from the tree immediately before syncing.
 
@@ -83,7 +83,7 @@ The overlap check reruns this list from the tree immediately before syncing.
 | `capture-media` | Retained originals, immutable deterministic crops, decoder bounds and selected attachments. |
 | `approval-preparation` | Frozen preparation, exact selected approval, unselected lots unaffected, and later approval rounds. |
 | `apply-execution` | A single supervised apply owner, the journal, one actual request per effect, no generic retry, lost-acknowledgement uncertainty, recovery-required states and truthful results. |
-| `processing-coordination` | `/1` jobs, attempts, questions and actor lanes, logical cancellation and reap-before-release, only where `simplify-intake-entry` does not supersede them. |
+| `processing-coordination` | `/1` jobs, attempts, questions and actor lanes, logical cancellation and reap-before-release, only where `bi-006-simplify-intake-entry` does not supersede them. |
 | `provider-runtime` | Provider-usage gates, the supervised native runner, and the rule that web startup never launches inference. |
 | `research-broker` | Evidence access, source-fetch controls, the read-only inventory broker and its receipts. |
 | `live-updates` | Event projection, the update stream, cursors and reconnect. |

@@ -1,0 +1,40 @@
+{
+  "source": "Recorded from the local development InvenTree 1.5.0 (API 530, tooling/inventree-dev) on 2026-12-10 UTC for import-parity-with-cli task 1. The origin is replaced by http://inventree.test; no tokens appear.",
+  "name": "manufacturer_part_attachment_list",
+  "request": {
+    "method": "GET",
+    "path": "/api/attachment/?model_type=manufacturerpart&model_id=7&ordering=upload_date&limit=100&offset=0",
+    "token": "writer"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "count": 1,
+      "next": null,
+      "previous": null,
+      "results": [
+        {
+          "pk": 10,
+          "attachment": "/media/attachments/manufacturerpart/7/datasheet.pdf",
+          "thumbnail": null,
+          "filename": "datasheet.pdf",
+          "link": null,
+          "comment": "Datasheet",
+          "is_image": false,
+          "upload_date": "2026-12-10",
+          "upload_user": 3,
+          "user_detail": {
+            "pk": 3,
+            "username": "intake-writer",
+            "first_name": "",
+            "last_name": "",
+            "email": "intake-writer@localhost"
+          },
+          "file_size": 191,
+          "model_type": "manufacturerpart",
+          "model_id": 7
+        }
+      ]
+    }
+  }
+}

@@ -28,7 +28,7 @@ function job(n: number, stage: string, state: string, extra: Partial<Job> = {}):
   } as Job
 }
 
-function question(n: number, state: 'open' | 'answered', assumption?: string) {
+function question(n: number, state: 'open' | 'answered', assumption = 'Continuing as read.') {
   return {
     id: id(n),
     job_id: id(n),
@@ -37,8 +37,17 @@ function question(n: number, state: 'open' | 'answered', assumption?: string) {
     revision: '1',
     state,
     subject_id: lot as string | null,
-    spec: { kind: 'clarification' as const, prompt: `Question ${n}?`, reason: 'Unclear' },
-    ...(assumption ? { assumption } : {}),
+    schema_version: 'bench-intake-question/2' as const,
+    fields: ['identity' as const],
+    reason: 'Unclear',
+    steps: [
+      {
+        id: 'answer',
+        prompt: `Question ${n}?`,
+        assumption,
+        answer: { kind: 'text' as const },
+      },
+    ],
   }
 }
 
@@ -56,15 +65,15 @@ const subjects = new Map([[lot, 'Packet A']])
 const lots = new Set([lot])
 
 describe('retainedJobsSource', () => {
-  it('maps every job kind to its step, with Reading and Identifying on Examine', () => {
+  it('maps every job kind to its step', () => {
     const source = retainedJobsSource(
       snapshot([
-        job(1, 'reading', 'ready'),
-        job(2, 'identifying', 'running'),
+        job(1, 'examine', 'ready'),
+        job(2, 'examine', 'running'),
         job(3, 'examine', 'failed'),
         job(4, 'research', 'waiting_for_user'),
         job(5, 'images', 'queued'),
-        job(6, 'inventory', 'interrupted'),
+        job(6, 'images', 'interrupted'),
       ]),
       subjects,
       lots,
@@ -72,8 +81,7 @@ describe('retainedJobsSource', () => {
 
     expect(source.jobsOn('examine').map((item) => item.id)).toEqual([id(1), id(2), id(3)])
     expect(source.jobsOn('research').map((item) => item.id)).toEqual([id(4)])
-    expect(source.jobsOn('images').map((item) => item.id)).toEqual([id(5)])
-    expect(source.jobsOn('inventory').map((item) => item.id)).toEqual([id(6)])
+    expect(source.jobsOn('images').map((item) => item.id)).toEqual([id(5), id(6)])
     expect(source.steps.find((step) => step.step === 'examine')).toMatchObject({
       jobs: 3,
       ready: 1,
@@ -81,11 +89,16 @@ describe('retainedJobsSource', () => {
       failed: 1,
     })
     expect(source.steps.find((step) => step.step === 'research')).toMatchObject({ waiting: 1 })
-    expect(source.steps.find((step) => step.step === 'inventory')).toMatchObject({ failed: 1 })
+    // An interrupted job waits for the operator's message or fresh session; it hasn't failed.
+    expect(source.steps.find((step) => step.step === 'images')).toMatchObject({
+      queued: 1,
+      waiting: 1,
+      failed: 0,
+    })
   })
 
-  it('reports no sessions for the fixture profile', () => {
-    const source = retainedJobsSource(snapshot([job(1, 'reading', 'running')]), subjects, lots)
+  it('reports no sessions for jobs that have none', () => {
+    const source = retainedJobsSource(snapshot([job(1, 'examine', 'running')]), subjects, lots)
 
     expect(source.sessions).toEqual([])
   })
@@ -165,14 +178,14 @@ describe('retainedJobsSource', () => {
   })
 
   it('has no lead session when Examine runs without one', () => {
-    const source = retainedJobsSource(snapshot([job(1, 'reading', 'running')]), subjects, lots)
+    const source = retainedJobsSource(snapshot([job(1, 'examine', 'running')]), subjects, lots)
     expect(source.lead).toBeNull()
   })
 
   it('lists open questions with their step and assumption, and counts them per step', () => {
     const source = retainedJobsSource(
       snapshot([
-        job(1, 'identifying', 'waiting_for_user', {
+        job(1, 'examine', 'waiting_for_user', {
           questions: [question(1, 'open', 'Assuming 10 kΩ'), question(2, 'answered')],
         } as Partial<Job>),
         job(3, 'research', 'waiting_for_user', {
@@ -201,7 +214,7 @@ describe('retainedJobsSource', () => {
         subject: 'Packet A',
         title: 'Question 3?',
         kind: 'in words',
-        assumption: null,
+        assumption: 'Continuing as read.',
         lotId: lot,
       },
     ])
@@ -216,7 +229,7 @@ describe('retainedJobsSource', () => {
 
     const source = retainedJobsSource(
       snapshot([
-        job(1, 'identifying', 'waiting_for_user', {
+        job(1, 'examine', 'waiting_for_user', {
           questions: [timed(1, '2026-11-08T04:00:00.000Z'), timed(2)],
         } as Partial<Job>),
         job(3, 'research', 'waiting_for_user', {
@@ -270,12 +283,11 @@ describe('retainedJobsSource', () => {
   })
 
   it('says which steps have no retained work', () => {
-    const source = retainedJobsSource(snapshot([job(1, 'reading', 'ready')]), subjects, lots)
+    const source = retainedJobsSource(snapshot([job(1, 'examine', 'ready')]), subjects, lots)
 
     expect(source.steps.filter((step) => step.jobs === 0).map((step) => step.step)).toEqual([
       'research',
       'images',
-      'inventory',
     ])
   })
 })
@@ -386,8 +398,16 @@ describe('lot group sessions', () => {
     expect(source.sessions).toHaveLength(1)
     expect(source.sessions[0].subject).toBe('2 lots')
     expect(source.sessions[0].lots).toEqual([
-      { lotId: lot, label: 'Packet A', status: { kind: 'job', state: 'running' } },
-      { lotId: lotB, label: 'Packet B', status: { kind: 'job', state: 'queued' } },
+      {
+        lotId: lot,
+        label: 'Packet A',
+        status: { kind: 'job', state: 'running', sessionState: 'running' },
+      },
+      {
+        lotId: lotB,
+        label: 'Packet B',
+        status: { kind: 'job', state: 'queued', sessionState: 'running' },
+      },
     ])
     // The unclaimed lot is queued work on its step, with no session of its own.
     expect(source.steps.find((step) => step.step === 'research')?.queued).toBe(2)
@@ -430,7 +450,7 @@ describe('lot group sessions', () => {
     )
     expect(row.subject).toBe('3 lots')
     expect(row.lots?.map((item) => [item.label, item.status])).toEqual([
-      ['Crystal', { kind: 'job', state: 'running' }],
+      ['Crystal', { kind: 'job', state: 'running', sessionState: 'queued' }],
       ['LED reel', { kind: 'held' }],
       ['Unknown subject', { kind: 'left', how: 'released' }],
     ])

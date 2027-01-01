@@ -4,10 +4,15 @@ import {
   byType,
   categoryTree,
   flatten,
+  issueFilter,
+  issuesToSettle,
   leftOutLots,
   locationTree,
+  nodeLines,
+  onRecord,
   readyLotIds,
   summary,
+  withTicks,
 } from './model'
 
 const node = (value: Partial<PreparationNodeDto> & Pick<PreparationNodeDto, 'key' | 'kind'>) =>
@@ -112,6 +117,70 @@ describe('preparation views', () => {
     )
   })
 
+  it('says an update once: its values where the row names the field, one line a change', () => {
+    const update = (label: string, changes: PreparationNodeDto['changes']) =>
+      nodeLines(node({ key: 'x', kind: 'part', label, state: 'update', changes }))
+
+    expect(update('Tolerance', [{ field: 'Tolerance', before: '5%', after: '1%' }])).toEqual([
+      '5% → 1%',
+    ])
+    expect(update('Power', [{ field: 'Power', before: null, after: '0.1 W' }])).toEqual([
+      'none → 0.1 W',
+    ])
+    // What is added isn't in place of anything: the Part may have others.
+    expect(
+      update('RES-0144', [
+        { field: 'Image', before: null, after: 'Tube label' },
+        { field: 'Power', before: null, after: '0.1 W' },
+        { field: 'Tolerance', before: '5%', after: '1%' },
+        { field: 'Grade', before: 'Military', after: null },
+      ]),
+    ).toEqual([
+      'Adds Image: Tube label\nAdds Power: 0.1 W\nTolerance: 5% → 1%\nGrade: Military → none',
+    ])
+  })
+
+  it('names the existing Part By type rows belong to', () => {
+    const existing = node({ key: 'part:pk:29', kind: 'part', label: 'RES-0144', state: 'exists' })
+    const created = node({ key: 'part:new', kind: 'part', label: 'New resistor' })
+
+    const under = (value: Partial<PreparationNodeDto>) =>
+      onRecord(node({ key: 'x', kind: 'supplier_part', parent_key: existing.key, ...value }), [
+        existing,
+        created,
+      ])
+
+    expect(under({})).toBe('on RES-0144')
+    expect(under({ kind: 'parameter', state: 'update' })).toBe('on RES-0144')
+    expect(under({ parent_key: created.key })).toBeNull()
+    expect(under({ state: 'exists' })).toBeNull()
+    expect(under({ kind: 'stock_item' })).toBeNull()
+  })
+
+  it('names the record each file goes on, new or not', () => {
+    const records = [
+      node({ key: 'part', kind: 'part', label: 'NH5550D' }),
+      node({ key: 'maker', kind: 'manufacturer_part', label: 'NH5550D · TI' }),
+      node({
+        key: 'held',
+        kind: 'manufacturer_part',
+        label: 'Manufacturer part #88',
+        state: 'update',
+      }),
+      node({ key: 'stock', kind: 'stock_item', label: 'Lot A · 5' }),
+    ]
+    const on = records.map(({ key }) =>
+      onRecord(node({ key: 'x', kind: 'attachment', parent_key: key }), records),
+    )
+    expect(on).toEqual([
+      'on Part NH5550D',
+      'on manufacturer part NH5550D · TI',
+      'on manufacturer part #88',
+      'on stock item Lot A · 5',
+    ])
+    expect(onRecord(node({ key: 'x', kind: 'attachment' }), records)).toBeNull()
+  })
+
   it('groups By type in the operator’s order and totals new and updated records', () => {
     expect(byType(nodes).map((section) => [section.title, section.nodes.length])).toEqual([
       ['Stock items', 3],
@@ -124,6 +193,25 @@ describe('preparation views', () => {
       ['Locations', 2],
     ])
     expect(summary(nodes)).toEqual({ new: 8, update: 0 })
+  })
+
+  it('lists a purchase order and its lines, which a lot takes with it', () => {
+    const line = (n: number) =>
+      node({ key: `order_line:${n}`, kind: 'order_line', parent_key: 'order:1', lot_id: lot(n) })
+
+    const order = node({ key: 'order:1', kind: 'purchase_order', state: 'exists' })
+    const all = [order, line(1), line(2), ...nodes]
+    expect(byType(all).map((section) => section.title)).toEqual([
+      'Purchase order',
+      'Order lines',
+      ...byType(nodes).map((section) => section.title),
+    ])
+    const last = categoryTree(all).at(-1)!
+    expect(last.node.key).toBe('order:1')
+    expect(last.children).toHaveLength(2)
+    expect(locationTree(all)).toHaveLength(locationTree(nodes).length)
+    const left = withTicks(all, [lot(1), lot(2)], [lot(1)])
+    expect(left.slice(0, 3).map(({ state }) => state)).toEqual(['exists', 'new', 'not_ticked'])
   })
 
   it('nests the category view under categories and the location view under locations', () => {
@@ -236,4 +324,38 @@ describe('lots for Ready to add', () => {
       { lotId: lot(6), reason: 'An earlier run blocks it', filter: 'all' },
     ])
   })
+
+  it('lists every issue to settle, but not a lot that is excluded, changed or already added', () => {
+    const found = (code: string, id = lot(1)) => ({ code, message: code, lot_id: id, run_id: null })
+
+    const lots = [
+      {
+        issues: [
+          found('field_unanswered'),
+          found('value_unconfirmed'),
+          found('changed_after_review'),
+        ],
+      },
+      { issues: [found('lot_excluded'), found('quantity_required')] },
+      { issues: [found('original_contribution_already_approved'), found('quantity_required')] },
+      { issues: [found('changed_after_review')] },
+      { issues: [] },
+    ]
+    expect(issuesToSettle({ lots } as never).map(({ code }) => code)).toEqual([
+      'field_unanswered',
+      'value_unconfirmed',
+    ])
+  })
+})
+
+it('opens a lot an agent’s question or problem holds under Blocking', () => {
+  expect(issueFilter('question_unanswered')).toBe('blocking')
+  expect(issueFilter('agent_problem_open')).toBe('blocking')
+})
+
+it('opens a lot under Blocking for a draft problem Review lists, and under All for one it can’t', () => {
+  expect(issueFilter('catalogue_draft_refused')).toBe('blocking')
+  expect(issueFilter('catalogue_draft_unplanned')).toBe('blocking')
+  // Preparation finds this one, so Review has no problem to list.
+  expect(issueFilter('catalogue_record_exists')).toBe('all')
 })

@@ -1,6 +1,7 @@
 # debug-mode Specification
 
 ## Purpose
+
 Let a developer switch technical detail on and off. With debug mode off, screens show only what the operator needs to do the work. With it on, the IDs, revisions, hashes, raw states and diagnostics the app already holds are visible on most screens. The Dev mode popover and Settings › Developer give quick access to the switch and to basic developer tools.
 
 ## Requirements
@@ -29,7 +30,7 @@ The app SHALL keep a debug mode preference on the device, off by default, read a
 
 ### Requirement: Developer details hidden when debug mode is off
 
-With debug mode off, the app SHALL NOT render internal identifiers, hashes, revisions, raw state codes or the page-footer local setup diagnostics. Operator-facing content SHALL stay: summaries, categories, recovery actions, and InvenTree record numbers and links. The design assessment lists the affected screens.
+With debug mode off, the app SHALL NOT render internal identifiers, hashes, revisions, raw state codes or the page-footer local setup diagnostics. Operator-facing content SHALL stay: summaries, categories, recovery actions, and InvenTree record numbers and links. The one exception is a failed agent attempt's raw output, which SHALL be shown only when the operator opens it through its Raw output button, including an earlier failed attempt of a session that has since run again. The design assessment lists the affected screens.
 
 #### Scenario: Changes and Capture details with debug mode off
 
@@ -41,7 +42,7 @@ With debug mode off, the app SHALL NOT render internal identifiers, hashes, revi
 
 - **GIVEN** a failed Research session and debug mode off
 - **WHEN** Processing shows it
-- **THEN** the category, summary and recovery action are visible, and no error code, correlation ID, attempt ID or provider session appears or can be revealed
+- **THEN** the category, summary, recovery action and a Raw output button are visible, and no error code, correlation ID, attempt ID or provider session appears or can be revealed except inside the raw output the operator opens
 
 #### Scenario: Same session with debug mode on
 
@@ -57,13 +58,19 @@ With debug mode off, the app SHALL NOT render internal identifiers, hashes, revi
 
 ### Requirement: Developer details marked when debug mode is on
 
-With debug mode on, each detail hidden while it is off SHALL render where it belongs, as a block visibly marked "Debug" and set apart from operator content, with today's sanitization.
+With debug mode on, each detail hidden while it is off SHALL render where it belongs, as a block visibly marked "Debug" and set apart from operator content, with today's sanitization. Raw agent output is the exception: it SHALL be shown only in its own dialog marked as raw output, opened through the Raw output button.
 
 #### Scenario: Round details with debug mode on
 
 - **GIVEN** debug mode on
 - **WHEN** an Added round is shown
 - **THEN** its run and approval IDs, state, effect certainty and revision appear in a block marked "Debug" below the round's operator summary
+
+#### Scenario: Raw output of a finished session with debug mode on
+
+- **GIVEN** debug mode on and a finished session whose output contains an internal ID found nowhere else on the page
+- **WHEN** the operator opens Raw output on its session page
+- **THEN** that ID appears only in the dialog marked as raw output, and the page's normal content and existing Debug block are unchanged
 
 ### Requirement: Debug panel per screen
 
@@ -110,11 +117,11 @@ Settings SHALL have a Developer section holding:
 
 ### Requirement: Dev mode popover
 
-The masthead's Dev mode pill SHALL be a button that opens a labelled dialog popover. It holds a one-line build summary, the debug mode switch, a short readiness summary, Check setup again, Reload app data, Copy debug info and a link to Settings › Developer. Readiness SHALL load only when the popover opens.
+In development-key mode, the masthead's Dev mode pill SHALL be a button that opens a labelled dialog popover. It holds a one-line build summary, the debug mode switch, a short readiness summary, Check setup again, Reload app data, Copy debug info and a link to Settings › Developer. Readiness SHALL load only when the popover opens. In InvenTree sign-in mode the masthead SHALL NOT show the pill, and the same switch and tools stay in Settings › Developer.
 
 #### Scenario: Popover contents
 
-- **GIVEN** the masthead
+- **GIVEN** the masthead in development-key mode
 - **WHEN** the operator activates the Dev mode pill
 - **THEN** the popover shows the build summary, the debug mode switch, the readiness summary, the three tools and the Developer link, and the readiness read starts only now
 
@@ -123,6 +130,12 @@ The masthead's Dev mode pill SHALL be a button that opens a labelled dialog popo
 - **GIVEN** the readiness read fails
 - **WHEN** the popover opens
 - **THEN** it says local setup checks are unavailable, and the switch and other tools still work
+
+#### Scenario: Signed in with InvenTree
+
+- **GIVEN** the app runs in InvenTree sign-in mode and the owner is signed in
+- **WHEN** the masthead renders
+- **THEN** it shows no Dev mode pill, and Settings › Developer has the debug mode switch and the three tools
 
 ### Requirement: Dev mode popover is accessible
 

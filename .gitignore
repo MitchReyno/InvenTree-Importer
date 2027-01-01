@@ -52,6 +52,9 @@ backups/
 # JavaScript workspace outputs (the root lockfile is tracked).
 node_modules/
 frontend/dist/
+intake-server/dist/
+e2e/test-results/
+e2e/playwright-report/
 .pnpm-store/
 *.tsbuildinfo
 pnpm-debug.log*
@@ -59,3 +62,6 @@ pnpm-debug.log*
 
 # Local screenshot-diff baseline and output (frontend/scripts/check-screenshots.cjs)
 frontend/.screenshots/
+
+# Coverage reports written by `pnpm coverage`.
+/coverage/

@@ -1,0 +1,63 @@
+{
+  "source": "Recorded from the local development InvenTree 1.5.0 (API 530, tooling/inventree-dev) on 2026-12-10 UTC for import-parity-with-cli task 1. The origin is replaced by http://inventree.test; no tokens appear. Steps in order: create a stock item with batch, packaging, status, notes, purchase price and currency in the body; read it back. Reply bodies are trimmed to the fields shown; a create reply stays a one-element list.",
+  "name": "sequence_stock_create_details",
+  "steps": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/stock/",
+        "token": "writer",
+        "body": {
+          "part": 13,
+          "quantity": "3",
+          "location": 10,
+          "status": 50,
+          "batch": "8231",
+          "packaging": "Tube, sealed",
+          "notes": "## Lot notes\n\nTen in a tube.\n\n**Markings:** 2716 8231",
+          "purchase_price": "0.35",
+          "purchase_price_currency": "AUD"
+        }
+      },
+      "response": {
+        "status": 201,
+        "body": [
+          {
+            "pk": 30,
+            "quantity": 3,
+            "batch": "8231",
+            "packaging": "Tube, sealed",
+            "status": 50,
+            "status_text": "Attention needed",
+            "status_custom_key": 50,
+            "notes": "## Lot notes\n\nTen in a tube.\n\n**Markings:** 2716 8231",
+            "purchase_price": 0.35,
+            "purchase_price_currency": "AUD"
+          }
+        ]
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/stock/30/",
+        "token": "writer"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "pk": 30,
+          "quantity": 3,
+          "batch": "8231",
+          "packaging": "Tube, sealed",
+          "status": 50,
+          "status_text": "Attention needed",
+          "status_custom_key": 50,
+          "notes": "## Lot notes\n\nTen in a tube.\n\n**Markings:** 2716 8231",
+          "purchase_price": 0.35,
+          "purchase_price_currency": "AUD"
+        }
+      }
+    }
+  ]
+}

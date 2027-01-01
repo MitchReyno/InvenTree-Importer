@@ -1,10 +1,19 @@
-import { sha256 } from '#/db/authority.ts'
-import { evidenceNotes } from '#/capture/context-input.ts'
-import { syntheticLeadTurn } from './synthetic-lead.ts'
-import { decodeMediaInputs } from '#/media/inputs.ts'
-import type { SessionDriverContext } from './session-runner.ts'
+import { sha256 } from '#/digest.ts'
+import { automationRequested, evidenceNotes } from '#/capture/context-input.ts'
+import { syntheticLeadTurn } from './synthetic-lead/synthetic-lead.ts'
+import { decodeMediaInputs } from '#/media/input-manifest.ts'
+import type { SessionDriverContext } from './session-runner.service.ts'
 import type { SessionTurn } from './session-adapters.ts'
-import type { ProcessingInputV7Dto } from '@invimport/contracts'
+import {
+  tagKey,
+  type MatchLotDto,
+  type OutputPatchDto,
+  type ProcessingInputV7Dto,
+  type TagLookupDto,
+} from '@invimport/contracts'
+import { pinsOf } from '#/processing/match/identity.service.ts'
+import { stageModeOf } from '#/processing/match/modes.service.ts'
+import { IntakeError } from '#/errors/intake-error.ts'
 
 export interface SyntheticResult {
   ok: boolean
@@ -25,6 +34,8 @@ export interface SyntheticResult {
   brief?: { revision: string; entries: unknown[]; next_page_token: string | null }
   /** fetch_evidence: the exact source to cite once the image was delivered. */
   source?: Record<string, unknown>
+  /** read_tags: the tags InvenTree has. */
+  tags?: TagLookupDto
   /** A refused call's code. */
   error?: string
   /** preview_images: each crop as it would be derived, or why it was refused. */
@@ -112,33 +123,68 @@ async function syntheticFigures(
   ]
 }
 
+/** What a brief read gives the turn: its first status line, and what the lot's entries say now. */
+interface BriefRead {
+  text: string
+  /** The reference of the lot's quantity. */
+  quantityRef?: string
+  /** The mode Match's decision gives Research. */
+  mode?: string
+  /** The proposals the lot's identity is made of now. */
+  identity?: readonly string[]
+}
+
+/** What the `values` and `match` entries on one page of the brief give, where it has them. */
+function lotNow(entries: readonly unknown[]): Omit<BriefRead, 'text'> {
+  const quantity = (entries as { kind?: string; values?: { field: string; ref: string }[] }[])
+    .find((entry) => entry.kind === 'values')
+    ?.values?.find((value) => value.field === 'quantity')
+  const match = (entries as { kind?: string; match?: Partial<MatchLotDto> }[]).find(
+    (entry) => entry.kind === 'match',
+  )?.match
+  const outcome = match?.outcome
+  const mode = outcome && stageModeOf(outcome, 'research')?.mode
+  return {
+    ...(quantity ? { quantityRef: quantity.ref } : {}),
+    ...(mode ? { mode } : {}),
+    ...(match?.identity ? { identity: pinsOf(match.identity) } : {}),
+  }
+}
+
 /**
- * A `/7` lot session reads its lot's current brief to the last page, and says what it read in
- * its first status line; earlier sessions have no brief.
+ * A lot session reads its lot's current brief to the last page, and says what it read in its
+ * first status line.
  */
 async function syntheticBriefRead(
   manifest: SessionDriverContext['manifest'],
   call: (name: string, args: Record<string, unknown>) => Promise<SyntheticResult>,
-) {
-  if (manifest.schema_version !== 'bench-intake-input/7' || !manifest.subject_id) {
+): Promise<BriefRead | undefined> {
+  if (!manifest.subject_id) {
     return undefined
   }
   let args: Record<string, unknown> = { lot_id: manifest.subject_id }
   let entries = 0
   let revision = ''
+  let now: Omit<BriefRead, 'text'> = {}
   for (;;) {
     const read = await call('read_lot', args)
     if (!read.ok || !read.brief) {
-      return 'Could not read the brief'
+      return { text: 'Could not read the brief' }
     }
     revision = read.brief.revision
     entries += read.brief.entries.length
+    now = { ...now, ...lotNow(read.brief.entries) }
     if (!read.brief.next_page_token) {
-      return `Read the brief at revision ${revision}: ${entries} entries`
+      return { text: `Read the brief at revision ${revision}: ${entries} entries`, ...now }
     }
     args = { lot_id: manifest.subject_id, page_token: read.brief.next_page_token }
   }
 }
+
+/** The part of a Research output the scripted session redoes when it keeps one. */
+const KEPT_RESEARCH_PATCH: OutputPatchDto = [
+  { op: 'set', path: ['summary'], value: 'Synthetic research, kept for the new identity.' },
+]
 
 type Call = (name: string, args: Record<string, unknown>) => Promise<SyntheticResult>
 type LotInput = Extract<ProcessingInputV7Dto, { subject_id: string }>
@@ -175,6 +221,27 @@ function scriptedIdentity(text: string) {
   return { mpn, maker, alias }
 }
 
+const SYNTHETIC_TAG = 'Synthetic'
+
+/** One suggested tag when Auto tags is on, in InvenTree's spelling when it has it. */
+async function suggestedTags(
+  manifest: SessionDriverContext['manifest'],
+  source: object,
+  call: Call,
+) {
+  if (!automationRequested(manifest)) {
+    return {}
+  }
+  const read = await call('read_tags', { search: SYNTHETIC_TAG })
+  if (!read.ok) {
+    return {}
+  }
+  const known = read.tags?.state === 'searched' ? read.tags.names : []
+  const key = tagKey(SYNTHETIC_TAG)
+  const name = known.find((own) => tagKey(own) === key) ?? SYNTHETIC_TAG
+  return { tags: [{ name, sources: [source], confidence: 'medium' }] }
+}
+
 /** The mode of the newest `match` item among the items read, which the session acknowledges. */
 function deliveredMode(items: NonNullable<SyntheticResult['items']>) {
   for (const item of [...items].reverse()) {
@@ -187,11 +254,76 @@ function deliveredMode(items: NonNullable<SyntheticResult['items']>) {
   return undefined
 }
 
+type InboxChange = {
+  kind?: string
+  lot_id?: string
+  question_id?: string
+  proposal_id?: string
+  proposal_kind?: string
+}
+
+function changesOf(items: NonNullable<SyntheticResult['items']>) {
+  return items.flatMap((item) => (item.payload?.changes ?? []) as InboxChange[])
+}
+
+/** The lots the group no longer holds, or must stop work on: no decision item has followed a hold. */
+function withoutWork(items: NonNullable<SyntheticResult['items']>) {
+  const changes = changesOf(items)
+  // A decision item says what the lot's identity is now.
+  const decided = new Set(
+    changes.flatMap((change) => (change.kind === 'identity' ? [change.lot_id] : [])),
+  )
+  return new Set(
+    changes.flatMap((change) =>
+      change.kind === 'lot_left' || (change.kind === 'identity_hold' && !decided.has(change.lot_id))
+        ? [change.lot_id]
+        : [],
+    ),
+  )
+}
+
 /**
- * A `/7` Research session's typed output, in the mode it works in: in identify mode an identity
+ * Keeps the output the newest decision item lists, with the patch given: whether it did. One that
+ * relied on something else that changed is published anew instead, as any other output is.
+ */
+async function keptListed(
+  items: NonNullable<SyntheticResult['items']>,
+  kind: 'research/1' | 'images/1',
+  call: Call,
+  patch?: OutputPatchDto,
+) {
+  const listed = items
+    .map((item) => changesOf([item]))
+    .filter((changes) => changes.some((change) => change.kind === 'identity'))
+    .at(-1)
+    ?.find((change) => change.kind === 'proposal' && change.proposal_kind === kind)
+  if (!listed) {
+    return false
+  }
+  const kept = await call('keep_output', {
+    proposal_id: listed.proposal_id,
+    ...(patch ? { patch } : {}),
+  })
+  if (!kept.ok && kept.error !== 'stale') {
+    throw new SyntheticRefusal('synthetic_keep_refused', kept.error)
+  }
+  return kept.ok
+}
+
+/** Closes the first of the session's own questions a decision item lists, as made redundant. */
+async function closeListedQuestion(items: NonNullable<SyntheticResult['items']>, call: Call) {
+  const listed = changesOf(items).find((change) => change.kind === 'open_question')
+  if (listed) {
+    await call('close_question', { question_id: listed.question_id, reason: 'redundant' })
+  }
+}
+
+/**
+ * A Research session's typed output, in the mode it works in: in identify mode an identity
  * amendment, resolved from what the delivered note scripts or else unresolved; otherwise
  * `research/1` from the delivered note, with only notes in gaps mode since the note names no
- * datasheet or parameter. Images publishes its recipes with its own tool, so it publishes nothing
+ * datasheet or parameter. An earlier `research/1` a decision item lists is patched and kept
+ * instead. Images publishes its recipes with its own tool, so it publishes nothing
  * here.
  */
 async function publishStageOutput(
@@ -199,10 +331,17 @@ async function publishStageOutput(
   note: { id: string; text: string },
   items: NonNullable<SyntheticResult['items']>,
   call: Call,
-  /** A mode a `match` item gave the session, which it has acknowledged. */
-  delivered?: string,
+  {
+    delivered,
+    brief,
+  }: {
+    /** A mode a `match` item gave the session, which it has acknowledged. */
+    delivered?: string
+    /** The lot's current brief, whose quantity the note's text may state. */
+    brief?: BriefRead
+  },
 ) {
-  if (manifest.schema_version !== 'bench-intake-input/7' || manifest.stage !== 'research') {
+  if (manifest.stage !== 'research') {
     return
   }
   const lot = manifest as LotInput
@@ -217,13 +356,16 @@ async function publishStageOutput(
     fields: ['identity'],
     sources: [
       ...sources,
-      ...lot.pinned_proposal_ids.map((id) => ({ kind: 'proposal', proposal_id: id })),
+      ...(brief?.identity ?? lot.pinned_proposal_ids).map((id) => ({
+        kind: 'proposal',
+        proposal_id: id,
+      })),
       ...items.map((item) => ({ kind: 'inbox_item', inbox_item_id: item.id })),
     ],
   }
   const base = { subject_id: lot.subject_id, sources, relies_on }
-  // A lot input sealed before Match state works in full mode.
-  const mode = delivered ?? lot.match?.mode.mode ?? 'full'
+  // A resumed session works in the mode an earlier turn acknowledged, which its brief still gives.
+  const mode = delivered ?? brief?.mode ?? lot.match.mode.mode
   if (mode === 'identify') {
     // Any delivered note may script the identity, such as the photo's.
     const script =
@@ -235,9 +377,24 @@ async function publishStageOutput(
           summary: `The note identifies the item as ${scripted.mpn}.`,
           resolution: 'resolved',
           mpn: scripted.mpn,
-          ...(scripted.maker ? { manufacturer: scripted.maker } : {}),
+          mpn_evidence: { confidence: 'medium', sources: [source] },
+          ...(scripted.maker
+            ? {
+                manufacturer: scripted.maker,
+                manufacturer_evidence: { confidence: 'medium', sources: [source] },
+              }
+            : {}),
           ...(scripted.alias
-            ? { aliases: [{ value: scripted.alias, kind: 'house_number', sources: [source] }] }
+            ? {
+                aliases: [
+                  {
+                    value: scripted.alias,
+                    kind: 'house_number',
+                    sources: [source],
+                    confidence: 'medium',
+                  },
+                ],
+              }
             : {}),
         }
       : {
@@ -253,6 +410,10 @@ async function publishStageOutput(
     }
     return
   }
+  // Gaps mode takes fewer fields than an earlier output may have.
+  if (mode === 'full' && (await keptListed(items, 'research/1', call, KEPT_RESEARCH_PATCH))) {
+    return
+  }
   const values =
     mode === 'full'
       ? {
@@ -261,22 +422,53 @@ async function publishStageOutput(
             name: firstCodePoints(note.text, 64).trim() || 'Uncategorised',
             reason: 'No observed category matches the note.',
             sources: [source],
+            confidence: 'medium',
           },
           description: {
             text: firstCodePoints(note.text, 2048).trim() || 'Synthetic item',
             sources: [source],
+            confidence: 'medium',
           },
         }
       : {}
-  const published = await call('propose', {
-    proposal: {
-      schema_version: 'research/1',
-      ...base,
-      summary: 'Synthetic research from the delivered note.',
-      ...values,
-      notes: [{ record: 'part', text: 'Synthetic research from the delivered note.' }],
-    },
-  })
+  const tags = mode === 'full' ? await suggestedTags(manifest, source, call) : {}
+
+  const publish = (ref: string | undefined, suggested: object) =>
+    call('propose', {
+      proposal: {
+        schema_version: 'research/1',
+        ...base,
+        relies_on: ref
+          ? {
+              ...relies_on,
+              fields: ['identity', 'quantity'],
+              values: [{ lot_id: lot.subject_id, field: 'quantity', ref }],
+            }
+          : relies_on,
+        summary: 'Synthetic research from the delivered note.',
+        ...values,
+        ...suggested,
+        notes: [{ record: 'part', text: 'Synthetic research from the delivered note.' }],
+      },
+    })
+
+  let ref = brief?.quantityRef
+  let suggested: object = tags
+  let published = await publish(ref, suggested)
+  // Since both were read, the quantity may have changed and Auto tags been turned off, in either
+  // order. Each is put right once: the quantity read again, or the tags left out.
+  const retries = new Set([
+    ...(ref ? ['stale'] : []),
+    ...('tags' in tags ? ['validation_failed'] : []),
+  ])
+  while (published.error && retries.delete(published.error)) {
+    if (published.error === 'stale') {
+      ref = (await syntheticBriefRead(manifest, call))?.quantityRef
+    } else {
+      suggested = {}
+    }
+    published = await publish(ref, suggested)
+  }
   // A refused output fails the turn rather than ending it as if Research had published.
   if (!published.ok) {
     throw new SyntheticRefusal('synthetic_research_refused', published.error)
@@ -284,7 +476,7 @@ async function publishStageOutput(
 }
 
 /**
- * A `/7` Images session's output: the lot's first photo fetched, its first page previewed as a
+ * An Images session's output: one a decision item lists, kept whole; otherwise the lot's first photo fetched, its first page previewed as a
  * whole-page stock image with no adjustments, and proposed through `propose_images`. A lot with no
  * delivered photo, or a worker without image tools, publishes nothing; a refused preview fails the turn.
  */
@@ -292,6 +484,7 @@ async function publishImages(
   manifest: SessionDriverContext['manifest'],
   items: NonNullable<SyntheticResult['items']>,
   call: Call,
+  brief: BriefRead | undefined,
 ) {
   const lot = manifest as LotInput
   const photo = decodeMediaInputs(
@@ -307,6 +500,10 @@ async function publishImages(
   })
   const page = fetched.pages?.[0]
   if (!fetched.ok || !fetched.delivered || !fetched.source || !page) {
+    return
+  }
+  // A kept output's citations must have been delivered to this session, as a new one's must.
+  if (await keptListed(items, 'images/1', call)) {
     return
   }
   const recipe = {
@@ -347,7 +544,10 @@ async function publishImages(
         fields: ['identity'],
         sources: [
           fetched.source,
-          ...lot.pinned_proposal_ids.map((id) => ({ kind: 'proposal', proposal_id: id })),
+          ...(brief?.identity ?? lot.pinned_proposal_ids).map((id) => ({
+            kind: 'proposal',
+            proposal_id: id,
+          })),
           ...items.map((item) => ({ kind: 'inbox_item', inbox_item_id: item.id })),
         ],
       },
@@ -360,12 +560,15 @@ async function publishImages(
 }
 
 /** A preview or publication the tools refused, with the tool's error code. */
-class SyntheticRefusal extends Error {
+class SyntheticRefusal extends IntakeError {
+  readonly code: string
+
   constructor(
     message: string,
-    readonly code: string | undefined,
+    readonly toolError: string | undefined,
   ) {
     super(message)
+    this.code = message
   }
 }
 
@@ -418,16 +621,18 @@ async function syntheticGroupTurn(
   lots: NonNullable<SessionDriverContext['lots']>,
   call: Call,
 ) {
-  const briefs: string[] = []
+  const briefs = new Map<string, BriefRead>()
   for (const lot of lots) {
-    briefs.push((await syntheticBriefRead(lot.manifest, call)) ?? 'Could not read the brief')
+    const read = await syntheticBriefRead(lot.manifest, call)
+    briefs.set(lot.lotId, read ?? { text: 'Could not read the brief' })
   }
+  const [first] = [...briefs.values()].map((brief) => brief.text)
   await call('status', {
     text: turn.resume
       ? 'Reading new inbox items'
-      : briefs.length === 1
-        ? briefs[0]
-        : `${briefs.length} lots: ${briefs[0]}`,
+      : briefs.size === 1
+        ? first
+        : `${briefs.size} lots: ${first}`,
   })
   // Every page the group has pending, each read acknowledging the one before, all handled below.
   const items: NonNullable<SyntheticResult['items']> = []
@@ -451,15 +656,8 @@ async function syntheticGroupTurn(
     items.push(...(again.items ?? []))
     token = again.read_token
   }
-  // Lots a lot_left change says the group no longer holds get no more work.
-  const left = new Set(
-    items.flatMap((item) =>
-      ((item.payload?.changes ?? []) as { kind?: string; lot_id?: string }[]).flatMap((change) =>
-        change.kind === 'lot_left' && change.lot_id ? [change.lot_id] : [],
-      ),
-    ),
-  )
-  for (const lot of lots.filter((member) => !left.has(member.lotId))) {
+  const stopped = withoutWork(items)
+  for (const lot of lots.filter((member) => !stopped.has(member.lotId))) {
     // A lot relies only on its own items; the group's (a lot leaving, a hold) are no lot's.
     const own = items.filter((item) => item.lot_id === lot.lotId)
     // A lot Match holds refuses its publication as stale; the session goes on with its other
@@ -470,15 +668,18 @@ async function syntheticGroupTurn(
           ? call(name, { ...args, lot_id: lot.lotId })
           : call(name, args)
 
-      await lotWork(turn, lot.manifest, own, callForLot, modes.get(lot.lotId))
+      await lotWork(turn, lot.manifest, own, callForLot, {
+        delivered: modes.get(lot.lotId),
+        brief: briefs.get(lot.lotId),
+      })
     } catch (error) {
       if (error instanceof SyntheticRefusal) {
-        if (error.code === 'stale') {
+        if (error.toolError === 'stale') {
           continue
         }
         // A lot may leave after read_inbox. Only an independently confirmed departure
         // excuses refused work; invalid content or a revoked session still fails.
-        if (error.code === 'validation_failed' || error.code === 'capability_refused') {
+        if (error.toolError === 'validation_failed' || error.toolError === 'capability_refused') {
           const scope = await call('read_lot', { lot_id: lot.lotId })
           if (!scope.ok && scope.error === 'tool_not_allowed') {
             continue
@@ -502,14 +703,33 @@ async function lotWork(
   manifest: SessionDriverContext['manifest'],
   items: NonNullable<SyntheticResult['items']>,
   call: Call,
-  delivered?: string,
+  given: { delivered?: string; brief?: BriefRead },
+) {
+  await publishOutput(manifest, items, call, given)
+  await closeListedQuestion(items, call)
+  await askFirstQuestion(turn, manifest, items, call)
+}
+
+async function publishOutput(
+  manifest: SessionDriverContext['manifest'],
+  items: NonNullable<SyntheticResult['items']>,
+  call: Call,
+  given: { delivered?: string; brief?: BriefRead },
 ) {
   const note = evidenceNotes(manifest.notes, manifest.batch_id)[0]
   if (manifest.stage === 'images') {
-    await publishImages(manifest, items, call)
+    await publishImages(manifest, items, call, given.brief)
   } else if (note) {
-    await publishStageOutput(manifest, note, items, call, delivered)
+    await publishStageOutput(manifest, note, items, call, given)
   }
+}
+
+async function askFirstQuestion(
+  turn: Pick<SessionTurn, 'resume'>,
+  manifest: SessionDriverContext['manifest'],
+  items: NonNullable<SyntheticResult['items']>,
+  call: Call,
+) {
   const answered = items.some((item) => item.kind === 'answer')
   if (!answered && !turn.resume && manifest.subject_id) {
     const figures = await syntheticFigures(manifest, call)
@@ -525,86 +745,23 @@ async function syntheticLotTurn(
   manifest: SessionDriverContext['manifest'],
   call: Call,
 ) {
-  const context = { manifest }
-  const brief = await syntheticBriefRead(context.manifest, call)
+  const brief = await syntheticBriefRead(manifest, call)
   await call('status', {
-    text: brief ?? (turn.resume ? 'Reading new inbox items' : 'Reading the evidence'),
+    text: brief?.text ?? (turn.resume ? 'Reading new inbox items' : 'Reading the evidence'),
   })
   const read = await call('read_inbox', { after_seq: '0' })
   const items = read.items ?? []
-  const note = evidenceNotes(context.manifest.notes, context.manifest.batch_id)[0]
-  const stageImages =
-    context.manifest.schema_version === 'bench-intake-input/7' &&
-    context.manifest.stage === 'images' &&
-    context.manifest.subject_id !== null
   // A `match` item's mode applies once acknowledged, so the session reads past it first.
   const delivered = deliveredMode(items)
   if (delivered) {
     await call('read_inbox', { after_seq: delivered.seq })
   }
-  if (stageImages) {
-    await publishImages(context.manifest, items, call)
-  } else if (
-    note &&
-    context.manifest.subject_id &&
-    context.manifest.schema_version === 'bench-intake-input/7'
-  ) {
-    await publishStageOutput(context.manifest, note, items, call, delivered?.mode)
-  } else if (note && context.manifest.subject_id) {
-    const source = {
-      kind: 'note',
-      note_id: note.id,
-      text_sha256: sha256(Buffer.from(note.text, 'utf8')).toString('hex'),
-    }
-    await call('propose', {
-      proposal: {
-        schema_version: 'bench-intake-proposal/5',
-        subject_id: context.manifest.subject_id,
-        summary: 'Synthetic proposal from the delivered note.',
-        sources: [source],
-        relies_on: {
-          fields: ['identity'],
-          sources: [
-            source,
-            // The lead session's identity this session started from.
-            ...context.manifest.pinned_proposal_ids.map((id) => ({
-              kind: 'proposal',
-              proposal_id: id,
-            })),
-            ...items.map((item) => ({ kind: 'inbox_item', inbox_item_id: item.id })),
-          ],
-        },
-        // Research publishes catalogue values; with no observed references they are proposals.
-        ...(context.manifest.stage === 'research'
-          ? {
-              catalogue: {
-                category: {
-                  choice: 'proposed_new',
-                  name: note.text.slice(0, 64).trim() || 'Uncategorised',
-                  reason: 'No observed category matches the note.',
-                  sources: [source],
-                },
-                parameters: [],
-                manufacturer: null,
-                supplier: null,
-                description: null,
-              },
-            }
-          : {}),
-      },
-    })
-  }
+  await publishOutput(manifest, items, call, { delivered: delivered?.mode, brief })
+  await closeListedQuestion(items, call)
   for (const item of items.filter((entry) => entry.kind === 'chat')) {
     await call('reply', { inbox_item_id: item.id, text: 'Synthetic reply: noted.' })
   }
-  const answered = items.some((item) => item.kind === 'answer')
-  if (!answered && !turn.resume && context.manifest.subject_id) {
-    const figures = await syntheticFigures(context.manifest, call)
-    await call('ask', {
-      ...syntheticQuestion(context.manifest.subject_id),
-      ...(figures ? { figures } : {}),
-    })
-  }
+  await askFirstQuestion(turn, manifest, items, call)
   const last = items.at(-1)
   if (last) {
     await call('read_inbox', { after_seq: last.seq })

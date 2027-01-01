@@ -55,9 +55,8 @@ it('sends a free-text instruction to the Examine lead session', async () => {
       expect.any(String),
     ),
   )
-  expect(await screen.findByRole('status')).toHaveTextContent(
-    'Queued. The agent receives it during this turn.',
-  )
+  // A send confirms only that it is queued; how the session continues is the read's.
+  expect(await screen.findByRole('status')).toHaveTextContent(/^Queued\.$/)
   expect(screen.getByLabelText('Instruction for Examine')).toHaveValue('')
   // The Tell box is an agent touchpoint; its label carries the mark.
   expect(screen.getByText('Instruction for Examine').closest('label')).toContainElement(

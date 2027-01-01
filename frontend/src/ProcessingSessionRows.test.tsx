@@ -13,6 +13,7 @@ import {
 } from '@invimport/contracts'
 import { ProcessingWorkspace } from './components/processing/ProcessingWorkspace'
 import { ServerStateProvider } from './components/query/ServerStateProvider'
+import type { QueryClient } from '@tanstack/react-query'
 import { createServerQueryClient } from './queries/client'
 import { serverQueryKey, type ServerScope } from './queries/scope'
 import type { ProcessingClient, ProcessingView } from './processing/types'
@@ -22,6 +23,7 @@ import { S, sessionList, sessionRow } from '#/test/agent-sessions'
 import { H, attemptHeader, history } from '#/test/session-history'
 import { invalidateStartFreshReads } from './processing/start-fresh'
 import { deferred } from '#/test/deferred'
+import { nextProcessing, EMPTY_CAPTURE, OPERATOR_LOT } from '@invimport/contracts/testing'
 
 const scope: ServerScope = {
   origin: 'http://127.0.0.1:4310',
@@ -31,6 +33,7 @@ const scope: ServerScope = {
 }
 
 const batch: CaptureSnapshotDto = {
+  ...EMPTY_CAPTURE,
   id: H.batch,
   source_id: 'a9000000-0000-4000-8000-000000000009',
   title: 'Heyyy',
@@ -39,12 +42,13 @@ const batch: CaptureSnapshotDto = {
   updated_at: '2026-11-02T00:00:00Z',
   actor_id: scope.actorId,
   target_context_id: scope.targetContextId,
-  defaults: { quantity: { mode: 'unknown' }, location: { mode: 'clear' } },
+  defaults: { location: { mode: 'clear' } },
   parts: [],
   notes: [],
   observations: [],
   lots: [
     {
+      ...OPERATOR_LOT,
       id: H.lot,
       label: 'GE S2CN1 diodes',
       revision: '3',
@@ -54,21 +58,29 @@ const batch: CaptureSnapshotDto = {
       location: { mode: 'inherit' },
     },
   ],
-  cursor: { stream_id: 'ab000000-0000-4000-8000-000000000002', sequence: '8' },
+  // The batch's eight revisions and the job's nine (`failedJob`) each published an event on this
+  // stream (`processing_changed` shares it).
+  cursor: { stream_id: 'ab000000-0000-4000-8000-000000000002', sequence: '17' },
 }
 
-/** A Research session on its third attempt that failed. */
+/**
+ * A Research session on its third attempt that failed. The job was created at revision 1; each
+ * attempt's running and failed states (`processing/state.service.ts`) and each replacement
+ * (`session-replacement.service.ts`) raised it once.
+ */
 function failedJob(start_fresh: StartFreshEligibilityDto = { allowed: true }): ProcessingJobDto {
   return {
     id: H.job,
     subject_id: H.lot,
     stage: 'research',
-    revision: '4',
+    revision: '9',
     state: 'failed',
     attempt_id: H.attempt,
     input_sha256: 'a'.repeat(64),
     attempt_number: '3',
     qualification: 'native_unverified',
+    // A failed attempt cannot be cancelled (`canCancelProcessingAttempt`, `processing/state.service.ts`).
+    can_cancel: false,
     session_state: 'failed',
     earlier_sessions: 2,
     start_fresh,
@@ -98,26 +110,38 @@ const refused = {
   cause: { code: 'agent_admission_unavailable' as const, provider: 'claude' as const },
 }
 
-/** The job's history metadata: attempts 1 and 2 failed before the current one. */
+/**
+ * The job's history metadata: attempts 1 and 2 failed before the current one. Start fresh
+ * supersedes only live attempts (`processing/supersede.service.ts`), so failed ones stay failed. Each
+ * failed at admission, before the provider started, so none recorded a model or its event.
+ */
 function threeAttempts() {
   return history([], {
     attempts: [
-      attemptHeader({ id: H.attempt, number: 3, state: 'failed', session_state: 'failed' }),
+      attemptHeader({
+        id: H.attempt,
+        number: 3,
+        state: 'failed',
+        session_state: 'failed',
+        actual_model: null,
+      }),
       attemptHeader({
         id: H.attempt2,
         number: 2,
-        state: 'superseded',
+        state: 'failed',
         session_state: 'failed',
         ended: { at: '2026-11-24T02:29:00.000Z', source: 'transition' },
         failure: refused,
+        actual_model: null,
       }),
       attemptHeader({
         id: 'ac000000-0000-4000-8000-00000000000c',
         number: 1,
-        state: 'superseded',
+        state: 'failed',
         session_state: 'failed',
         ended: { at: '2026-11-24T01:28:00.000Z', source: 'transition' },
         failure: refused,
+        actual_model: null,
       }),
     ],
   })
@@ -149,13 +173,14 @@ function mount(
   view: ProcessingView,
   sessionId?: string,
   sessionPageJobId?: string,
+  shown: typeof batch = batch,
 ) {
   const cache = createServerQueryClient()
   render(
     <ServerStateProvider scope={scope} client={cache}>
       <ApiClientsProvider value={{ agents }}>
         <ProcessingWorkspace
-          batch={batch}
+          batch={shown}
           client={processing}
           view={view}
           sessionId={sessionId}
@@ -185,7 +210,7 @@ test('the overview’s rows and start time come from the batch’s session list,
       job_id: H.job,
       occupies_slot: false,
       number,
-      state: 'superseded' as const,
+      state: 'failed' as const,
       session_state: 'failed' as const,
       queued_at: '2026-11-24T01:00:00.000Z',
       ended_at: `2026-11-24T0${number}:28:00.000Z`,
@@ -224,7 +249,7 @@ test('the overview’s rows and start time come from the batch’s session list,
     .closest('li')!
   expect(within(item).getAllByText("The Claude CLI refused this session's setup")[0]).toBeVisible()
   expect(within(item).getByRole('button', { name: 'What to do' })).toBeVisible()
-  const started = screen.getByText('Started').parentElement!
+  const started = screen.getByText(/^Started/).parentElement!
   expect(started.querySelector('time')).toHaveAttribute('datetime', '2026-11-24T00:05:00.000Z')
 
   fireEvent.click(within(card).getByRole('button', { name: 'Load more' }))
@@ -282,6 +307,164 @@ test('the drawer’s Start fresh is disabled with its reason while an earlier at
   expect(api.processing.replaceSession).not.toHaveBeenCalled()
 })
 
+/** Presses Start a fresh session in the open drawer once the reads allow it. */
+async function pressDrawerFresh() {
+  const drawer = await screen.findByRole('dialog')
+  const fresh = await within(drawer).findByRole('button', { name: 'Start a fresh session' })
+  await waitFor(() => expect(fresh).toBeEnabled())
+  await waitFor(() => expect(fresh).not.toHaveAttribute('aria-disabled'))
+  fireEvent.click(fresh)
+
+  return drawer
+}
+
+const REFUSED_FRESH =
+  'Start fresh was refused: No agent that is switched on is chosen for this step. Check Agent settings.'
+
+test('a Start fresh refused from the drawer is said in the drawer alone, until the next attempt', async () => {
+  const api = clients(failedJob())
+  const refusal = new IntakeRequestError(409, 'agent_settings_required')
+  api.processing.replaceSession.mockRejectedValueOnce(refusal)
+  mount(api, 'research', H.job)
+  const drawer = await pressDrawerFresh()
+
+  expect(await within(drawer).findByRole('alert')).toHaveTextContent(REFUSED_FRESH)
+  expect(screen.getAllByText(REFUSED_FRESH)).toHaveLength(1)
+
+  const again = deferred<never>()
+  api.processing.replaceSession.mockReturnValueOnce(again.promise)
+  await pressDrawerFresh()
+  await waitFor(() => expect(api.processing.replaceSession).toHaveBeenCalledTimes(2))
+  expect(screen.queryByText(REFUSED_FRESH)).not.toBeInTheDocument()
+  // A second refusal in the same words is a new alert, so it is announced again.
+  await act(async () => again.reject(refusal))
+  expect(await within(drawer).findByRole('alert')).toHaveTextContent(REFUSED_FRESH)
+
+  // Closing the drawer ends it: the page doesn't repeat what was read there.
+  fireEvent.click(within(drawer).getByRole('button', { name: 'Close' }))
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  expect(screen.queryByText(REFUSED_FRESH)).not.toBeInTheDocument()
+})
+
+test('a refused Start fresh whose read then fails says both in the drawer', async () => {
+  const api = clients(failedJob())
+  api.processing.replaceSession.mockImplementationOnce(async () => {
+    api.processing.read.mockRejectedValue(new Error('read failed'))
+    throw new IntakeRequestError(409, 'agent_settings_required')
+  })
+  mount(api, 'research', H.job)
+  const drawer = await pressDrawerFresh()
+  await waitFor(() =>
+    expect(within(drawer).getByRole('alert')).toHaveTextContent(
+      `${REFUSED_FRESH} Current status is unavailable`,
+    ),
+  )
+  expect(screen.getAllByText(/Start fresh was refused/)).toHaveLength(1)
+})
+
+test('a drawer refusal moves to the page when its session leaves the read and the drawer closes', async () => {
+  const api = clients(failedJob())
+  api.processing.replaceSession.mockImplementationOnce(async () => {
+    // Another tab replaced the session, which is why this press is stale.
+    api.processing.read.mockResolvedValue(
+      snapshotWith({
+        ...failedJob(),
+        attempt_id: '30000000-0000-4000-8000-00000000000d',
+        attempt_number: '4',
+        revision: '11',
+      }),
+    )
+    throw new IntakeRequestError(412, 'stale_attempt')
+  })
+  mount(api, 'research', H.job)
+  await pressDrawerFresh()
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  expect(screen.getByRole('alert')).toHaveTextContent(
+    'Start fresh was refused: The session changed since this page read it.',
+  )
+})
+
+test('a drawer refusal that lands after the drawer was closed is said on the page', async () => {
+  const api = clients(failedJob())
+  const out = deferred<never>()
+  api.processing.replaceSession.mockReturnValueOnce(out.promise)
+  mount(api, 'research', H.job)
+  const drawer = await pressDrawerFresh()
+  fireEvent.click(within(drawer).getByRole('button', { name: 'Close' }))
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  await act(async () => out.reject(new IntakeRequestError(409, 'agent_settings_required')))
+  expect(await screen.findByRole('alert')).toHaveTextContent(REFUSED_FRESH)
+})
+
+test('the drawer says an archived batch takes no message', async () => {
+  mount(clients(failedJob()), 'research', H.job, undefined, { ...batch, archived: true })
+  const drawer = await screen.findByRole('dialog')
+  expect(await within(drawer).findByText('Resume the batch to send messages.')).toBeVisible()
+  expect(within(drawer).getByRole('button', { name: 'Send' })).toBeDisabled()
+})
+
+test('the drawer closes Send while the Processing read has failed', async () => {
+  const api = clients(failedJob())
+  const cache = mount(api, 'research', H.job)
+  const drawer = await screen.findByRole('dialog')
+  const message = await within(drawer).findByLabelText(/^Message /)
+  fireEvent.change(message, { target: { value: 'Check the reel' } })
+  const send = within(drawer).getByRole('button', { name: 'Send' })
+  await waitFor(() => expect(send).toBeEnabled())
+  api.processing.read.mockRejectedValue(new Error('read failed'))
+  await act(() => cache.invalidateQueries())
+  await waitFor(() => expect(send).toBeDisabled())
+  expect(message).toHaveValue('Check the reel')
+  // Drafts outlive a mount, and one would hold the next test's drawer open.
+  fireEvent.change(message, { target: { value: '' } })
+})
+
+test('a refusal that lands behind another session’s drawer is still said once that one closes', async () => {
+  const images: ProcessingJobDto = {
+    ...failedJob(),
+    id: '30000000-0000-4000-8000-00000000000e',
+    stage: 'images',
+    attempt_id: '40000000-0000-4000-8000-00000000000e',
+  }
+  const shared = {
+    batch_id: H.batch,
+    subject_id: H.lot,
+    state: 'failed',
+    session_state: 'failed',
+  } as const
+  const rows = [
+    sessionRow({ ...shared, attempt_id: H.attempt, job_id: H.job, failure: refused }),
+    sessionRow({
+      ...shared,
+      attempt_id: images.attempt_id!,
+      job_id: images.id,
+      stage: 'images',
+      failure: { ...refused, id: S.job(9) },
+    }),
+  ]
+  const api = clients(failedJob(), sessionList({ sessions: rows }))
+  const read = { ...snapshotWith(failedJob()), jobs: [failedJob(), images] }
+  validate('ProcessingSnapshot', read)
+  api.processing.read.mockResolvedValue(read)
+  const out = deferred<never>()
+  api.processing.replaceSession.mockReturnValueOnce(out.promise)
+  mount(api, 'overview')
+
+  const close = () =>
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }))
+
+  fireEvent.click(await screen.findByRole('button', { name: /^Open session: Research/ }))
+  await pressDrawerFresh()
+  close()
+  fireEvent.click(await screen.findByRole('button', { name: /^Open session: Images/ }))
+  await act(async () => out.reject(new IntakeRequestError(409, 'agent_settings_required')))
+  // It is not about the session this drawer shows.
+  await waitFor(() => expect(screen.getAllByText(REFUSED_FRESH)).toHaveLength(1))
+  expect(within(screen.getByRole('dialog')).queryByText(REFUSED_FRESH)).not.toBeInTheDocument()
+  close()
+  expect(screen.getByRole('alert')).toHaveTextContent(REFUSED_FRESH)
+})
+
 test('a stale Start fresh is refused with its reason and every read carrying eligibility is read again', async () => {
   const api = clients(failedJob())
   api.processing.replaceSession.mockRejectedValueOnce(
@@ -297,7 +480,7 @@ test('a stale Start fresh is refused with its reason and every read carrying eli
   fireEvent.click(fresh)
 
   expect(await screen.findByRole('alert')).toHaveTextContent(
-    'Start fresh was refused: No agent is chosen for this step. Choose one in Agent settings.',
+    'Start fresh was refused: No agent that is switched on is chosen for this step. Check Agent settings.',
   )
   await waitFor(() => expect(api.processing.read.mock.calls.length).toBeGreaterThan(reads))
   await waitFor(() => expect(api.agents.sessions.mock.calls.length).toBeGreaterThan(lists))
@@ -337,7 +520,7 @@ test('Start fresh from the Agents page runs only on the session page, under its 
     expect(api.processing.replaceSession).toHaveBeenCalledWith(
       H.batch,
       H.job,
-      { expected_capture_revision: '8', expected_revision: '4', attempt_id: H.attempt },
+      { expected_capture_revision: '8', expected_revision: '9', attempt_id: H.attempt },
       expect.any(String),
     ),
   )
@@ -357,7 +540,7 @@ test.each([
   const fresh = await screen.findByRole('button', { name })
   await waitFor(() =>
     expect(fresh).toHaveAccessibleDescription(
-      'No agent is chosen for this step. Choose one in Agent settings.',
+      'No agent that is switched on is chosen for this step. Check Agent settings.',
     ),
   )
 
@@ -461,7 +644,7 @@ test('a stale Cancel is not reported as a refused Start fresh', async () => {
   await waitFor(() => expect(cancel).not.toHaveAttribute('aria-disabled'))
   fireEvent.click(cancel)
   const alert = await screen.findByRole('alert')
-  expect(alert).toHaveTextContent('Command not confirmed')
+  expect(alert).toHaveTextContent('The session changed since this page read it')
   expect(alert).not.toHaveTextContent(/Start fresh/)
 })
 
@@ -584,7 +767,7 @@ test('an archived batch’s failed row gives the archive as the reason while the
   const card = await screen.findByRole('region', { name: 'Agent sessions' })
   const recovery = await within(card).findByRole('group', { name: /^Recover/ })
   expect(within(recovery).getByRole('button', { name: 'Start fresh' })).toHaveAccessibleDescription(
-    'The batch is archived. Resume it to start a fresh session.',
+    'The batch is archived. Press Resume archived batch to start a fresh session.',
   )
 })
 
@@ -651,51 +834,93 @@ test('a retired lot’s reason holds while the Processing read shows a running a
   )
 })
 
-test('an open earlier-attempts fold polls at the retained interval on a truncated channel, pauses while closed, and refreshes on reopen', async () => {
-  vi.useFakeTimers()
-  try {
-    const attempt4Id = 'ac000000-0000-4000-8000-00000000000d'
-    const replacementSnapshot = snapshotWith({
-      ...failedJob(),
-      attempt_id: attempt4Id,
+/**
+ * The Processing read after another tab's Start fresh and the worker's claim. Each commits one
+ * event and raises the job's revision: the replacement queues the new attempt
+ * (`processing/sessions/session-replacement.service.ts`), and the claim marks it running
+ * (`agents/session/turn/turn-claim.service.ts`).
+ * A running session cannot be replaced (`start-fresh-eligibility.service.ts`).
+ */
+function startedFresh(attemptId: string): ProcessingSnapshotDto {
+  return nextProcessing(snapshotWith(failedJob()), { events: 2, jobs: { [H.job]: 2 } }, (read) => ({
+    ...read,
+    jobs: read.jobs.map((job) => ({
+      ...job,
+      attempt_id: attemptId,
       attempt_number: '4',
       earlier_sessions: 3,
-      state: 'running',
-      session_state: 'running',
-    })
+      state: 'running' as const,
+      session_state: 'running' as const,
+      can_cancel: true,
+      start_fresh: { allowed: false, reason: 'session_not_replaceable' as const },
+    })),
+  }))
+}
+
+/**
+ * The poll adopted the server's read after Start fresh: replacing the session raised the job's
+ * revision and committed an event, so the stream head moved too.
+ */
+function expectAdopted(cache: QueryClient, replaced: ProcessingSnapshotDto) {
+  const adopted = cache.getQueryData<ProcessingSnapshotDto>(
+    serverQueryKey(scope, 'processing', H.batch),
+  )
+  expect(adopted).toEqual(replaced)
+  expect(adopted!.jobs[0].revision).toBe('11')
+  expect(adopted!.cursor.sequence).toBe('19')
+}
+
+test('an open earlier-attempts fold polls at the retained interval on a truncated channel, pauses while closed, and refreshes on reopen', async () => {
+  vi.useFakeTimers()
+  const cache = createServerQueryClient()
+  try {
+    const attempt4Id = 'ac000000-0000-4000-8000-00000000000d'
+    const replacementSnapshot = startedFresh(attempt4Id)
     const fourAttempts = history([], {
       attempts: [
-        attemptHeader({ id: attempt4Id, number: 4, state: 'running', session_state: 'running' }),
+        // Claimed, before the provider reports a model (`onStarted` records it with an event).
+        attemptHeader({
+          id: attempt4Id,
+          number: 4,
+          state: 'running',
+          session_state: 'running',
+          actual_model: null,
+        }),
         attemptHeader({
           id: H.attempt,
           number: 3,
-          state: 'superseded',
+          state: 'failed',
           session_state: 'failed',
           ended: { at: '2026-11-24T03:30:00.000Z', source: 'transition' },
           failure: refused,
+          actual_model: null,
         }),
         attemptHeader({
           id: H.attempt2,
           number: 2,
-          state: 'superseded',
+          state: 'failed',
           session_state: 'failed',
           ended: { at: '2026-11-24T02:29:00.000Z', source: 'transition' },
           failure: refused,
+          actual_model: null,
         }),
         attemptHeader({
           id: 'ac000000-0000-4000-8000-00000000000c',
           number: 1,
-          state: 'superseded',
+          state: 'failed',
           session_state: 'failed',
           ended: { at: '2026-11-24T01:28:00.000Z', source: 'transition' },
           failure: refused,
+          actual_model: null,
         }),
       ],
+      // The same eligibility Processing serves for the running attempt (`startedFresh`).
+      startFresh: { allowed: false, reason: 'session_not_replaceable' },
     })
     const api = clients(failedJob(), sessionList({ next_before: 'bW9yZQ' }))
     render(
       <RetainedPollIntervalContext.Provider value={15_000}>
-        <ServerStateProvider scope={scope} client={createServerQueryClient()}>
+        <ServerStateProvider scope={scope} client={cache}>
           <ApiClientsProvider value={{ agents: api.agents }}>
             <ProcessingWorkspace
               batch={batch}
@@ -738,6 +963,7 @@ test('an open earlier-attempts fold polls at the retained interval on a truncate
 
     expect(api.processing.history).toHaveBeenCalledTimes(2)
     expect(within(details).getByText('3 earlier attempts')).toBeInTheDocument()
+    expectAdopted(cache, replacementSnapshot)
     expect(within(details).getByRole('status')).toHaveTextContent('Loading earlier attempts…')
     expect(within(details).queryAllByRole('listitem')).toHaveLength(0)
 
@@ -852,11 +1078,12 @@ test('an open earlier-attempts fold whose refresh fails retries on its own with 
 
 test('a closed earlier-attempts fold counts a new attempt from Processing, not cached history', async () => {
   vi.useFakeTimers()
+  const cache = createServerQueryClient()
   try {
     const api = clients(failedJob(), sessionList({ next_before: 'bW9yZQ' }))
     render(
       <RetainedPollIntervalContext.Provider value={15_000}>
-        <ServerStateProvider scope={scope} client={createServerQueryClient()}>
+        <ServerStateProvider scope={scope} client={cache}>
           <ApiClientsProvider value={{ agents: api.agents }}>
             <ProcessingWorkspace
               batch={batch}
@@ -889,22 +1116,15 @@ test('a closed earlier-attempts fold counts a new attempt from Processing, not c
     })
 
     // Another tab starts attempt 4; only the retained Processing poll sees it.
-    api.processing.read.mockResolvedValue(
-      snapshotWith({
-        ...failedJob(),
-        attempt_id: 'ac000000-0000-4000-8000-00000000000d',
-        attempt_number: '4',
-        earlier_sessions: 3,
-        state: 'running',
-        session_state: 'running',
-      }),
-    )
+    const attempt4 = startedFresh('ac000000-0000-4000-8000-00000000000d')
+    api.processing.read.mockResolvedValue(attempt4)
     await act(async () => {
       await vi.advanceTimersByTimeAsync(15_000)
     })
 
     expect(api.processing.history).toHaveBeenCalledTimes(1)
     expect(within(outputs).getByText('3 earlier attempts')).toBeInTheDocument()
+    expectAdopted(cache, attempt4)
   } finally {
     vi.useRealTimers()
   }

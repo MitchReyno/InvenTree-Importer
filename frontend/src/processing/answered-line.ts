@@ -4,9 +4,10 @@ import {
   type AnswerDeliveryDto,
   type AnswerEffectDto,
   type ProcessingQuestionDto,
-  type SessionStateDto,
+  type SessionContinuationDto,
 } from '@invimport/contracts'
 import type { AnswerValueLine, ConfirmedAnswer } from './answer-outcomes'
+import { deliveryNote } from './continuation'
 
 /** The clock while the answer waits in the session's inbox, the tick once the session read it. */
 export type AnsweredIcon = 'clock' | 'tick' | 'saved' | 'answered'
@@ -18,7 +19,7 @@ export type AnsweredLine = {
   icon: AnsweredIcon
   /** What was answered, or null when the read had no room for its values. */
   answer: { verb: 'You chose' | 'You answered'; text: string } | null
-  /** The delivery or fallback words after the answer; none for an earlier runner's answer. */
+  /** The delivery or fallback words after the answer; none when the read gives no delivery. */
   status: string | null
   /** When the session read it, when the read gives a time. */
   readAt: string | null
@@ -34,8 +35,8 @@ type LineInput = {
   question: ProcessingQuestionDto
   /** This tab's confirmed answer, shown until a read returns the question answered. */
   confirmed?: ConfirmedAnswer
-  /** The asking session's state, which says whether it reads its inbox soon. */
-  sessionState?: SessionStateDto
+  /** How the asking job's session continues, which says when it reads its inbox. */
+  continuation?: SessionContinuationDto
   /** The asking session's stage name, as the operator sees it: "Examine". */
   stage: string
 }
@@ -43,20 +44,20 @@ type LineInput = {
 function answerWords(question: ProcessingQuestionDto, values: AnswerValueLine[]) {
   // A value can hold " · " itself ("380 · counted"), so several are set apart more plainly.
   const text = values.map((value) => (value.truncated ? `${value.text}…` : value.text)).join('; ')
-  const steps = 'steps' in question ? question.steps : []
-  const choice = steps.length === 1 && steps[0].answer.kind === 'choice'
+  const choice = question.steps.length === 1 && question.steps[0].answer.kind === 'choice'
 
   return { verb: choice ? ('You chose' as const) : ('You answered' as const), text }
 }
 
-function deliveryWords(delivery: AnswerDeliveryDto, stage: string, sessionState?: SessionStateDto) {
+function deliveryWords(
+  delivery: AnswerDeliveryDto,
+  stage: string,
+  continuation: SessionContinuationDto | undefined,
+) {
   if (delivery.state === 'read') {
     return `${stage} read it`
   }
-  // A session reads its inbox while it runs; otherwise only once it is resumed.
-  return sessionState === 'running'
-    ? `waiting for ${stage} to read it`
-    : `${stage} will read it when it resumes`
+  return deliveryNote(continuation, stage)
 }
 
 function deliveryIcon(delivery: AnswerDeliveryDto | null): AnsweredIcon {
@@ -71,7 +72,7 @@ function deliveryIcon(delivery: AnswerDeliveryDto | null): AnsweredIcon {
 export function answeredLine({
   question,
   confirmed,
-  sessionState,
+  continuation,
   stage,
 }: LineInput): AnsweredLine {
   const title = questionView(question).title
@@ -106,7 +107,7 @@ export function answeredLine({
     }
   }
   const delivery = summary.delivery ?? null
-  const status = delivery ? deliveryWords(delivery, stage, sessionState) : null
+  const status = delivery ? deliveryWords(delivery, stage, continuation) : null
   if ('values_omitted' in summary) {
     return {
       ...base,
@@ -124,7 +125,6 @@ export function answeredLine({
     ...base,
     icon: deliveryIcon(delivery),
     answer: answerWords(question, summary.values),
-    // An earlier runner's answer has no inbox, so its line says nothing about reading.
     status,
     readAt: delivery?.read_at ?? null,
     answeredAt: summary.answered_at,

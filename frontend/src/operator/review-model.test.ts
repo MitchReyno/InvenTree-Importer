@@ -9,11 +9,19 @@ import type {
 } from '@invimport/contracts'
 import {
   approvedLotIds,
+  lastRounds,
   FILTER_LABELS,
   GROUP_LABELS,
   matchesFilter,
+  closedBySession,
   openQuestionsByLot,
+  parseReviewLocation,
+  settleFromHash,
+  settleHash,
+  questionedLotIds,
+  releasedLots,
   queueGroup,
+  quantityProvenance,
   REVIEW_FILTERS,
 } from './review-model'
 
@@ -35,19 +43,33 @@ describe('approvedLotIds', () => {
     ]).toEqual(['a'])
   })
 
-  it('joins the current review with the accepted one', () => {
-    expect([...approvedLotIds(review([['b', true]]), review([['a', true]]))].sort()).toEqual([
-      'a',
-      'b',
-    ])
+  it('takes a newer review alone, since a round may have released a lot', () => {
+    expect([...approvedLotIds(review([['b', true]]), review([['a', true]]))]).toEqual(['b'])
   })
+})
+
+it('a lot’s last round has it, or never added it and let it go', () => {
+  const round = (live: boolean) => ({ round_number: '2', run_id: null, outcome: 'waiting', live })
+
+  const lots = [
+    { lot_id: 'a', last_round: round(true) },
+    { lot_id: 'b', last_round: round(false) },
+    { lot_id: 'c' },
+  ]
+  const rounds = lastRounds({ lots } as unknown as OperatorReviewDto)
+  expect([...rounds.keys()]).toEqual(['a', 'b'])
+  expect(releasedLots({ lots } as unknown as OperatorReviewDto).size).toBe(0)
+  const never = { ...round(false), outcome: 'not_made' }
+  const review = { lots: [...lots, { lot_id: 'd', last_round: never }] }
+  expect([...releasedLots(review as unknown as OperatorReviewDto).keys()]).toEqual(['d'])
+  expect(lastRounds(undefined).size).toBe(0)
 })
 
 describe('the Needs answer filter', () => {
   const processing = {
     jobs: [
       {
-        stage: 'identifying',
+        stage: 'examine',
         questions: [
           { id: 'q-a', state: 'open', subject_id: 'a' },
           { id: 'q-b', state: 'answered', subject_id: 'b' },
@@ -77,6 +99,16 @@ describe('the Needs answer filter', () => {
     expect(matchesFilter(lot('b'), 'needs_answer', questions)).toBe(false)
   })
 
+  it('shows a lot with an asked field as needing an answer, beside the agents’ questions', () => {
+    const ids = questionedLotIds(processing, batch, [{ lot_id: 'b' }, { lot_id: 'gone' }])
+
+    expect([...ids].sort()).toEqual(['a', 'b', 'c', 'd'])
+    expect(matchesFilter(lot('b'), 'needs_answer', ids)).toBe(true)
+    // Answering it is not one of the agents' questions, so the panel offers none.
+    expect(openQuestionsByLot(processing, batch).has('b')).toBe(false)
+    expect(questionedLotIds(processing, batch, []).has('b')).toBe(false)
+  })
+
   it('offers a lot its oldest open question, whichever job asked it', () => {
     const asked = {
       jobs: [
@@ -92,7 +124,7 @@ describe('the Needs answer filter', () => {
           ],
         },
         {
-          stage: 'identifying',
+          stage: 'examine',
           questions: [
             {
               id: 'q-old',
@@ -110,10 +142,64 @@ describe('the Needs answer filter', () => {
     })
   })
 
+  it('offers a question that holds the lot’s approval before an older one that does not', () => {
+    const asked = {
+      jobs: [
+        {
+          stage: 'examine',
+          questions: [
+            { id: 'q-old', state: 'open', subject_id: 'a', asked_at: '2026-11-08T04:00:00Z' },
+            {
+              id: 'q-holds',
+              state: 'open',
+              subject_id: 'a',
+              asked_at: '2026-11-08T05:00:00Z',
+              blocks_approval: true,
+            },
+            {
+              id: 'q-holds-later',
+              state: 'open',
+              subject_id: 'a',
+              asked_at: '2026-11-08T06:00:00Z',
+              blocks_approval: true,
+            },
+          ],
+        },
+      ],
+    } as unknown as ProcessingSnapshotDto
+    expect(openQuestionsByLot(asked, batch).get('a')).toMatchObject({ id: 'q-holds' })
+  })
+
   it('shows nothing before Processing is read', () => {
     expect(matchesFilter(lot('a'), 'needs_answer')).toBe(false)
     expect(openQuestionsByLot(undefined, batch).size).toBe(0)
   })
+})
+
+it('lists what sessions closed about a lot or its Part, newest first', () => {
+  const closed = (id: string, subject_id: string, day?: number) => ({
+    id,
+    subject_id,
+    state: 'superseded',
+    ...(day
+      ? { closure: { reason: 'invalid', note: null, closed_at: `2026-12-0${day}T00:00:00.000Z` } }
+      : {}),
+  })
+
+  const questions = [
+    closed('older', 'a', 1),
+    closed('newer', 'part', 2),
+    closed('replaced', 'a'),
+    closed('elsewhere', 'b', 3),
+  ]
+  const processing = { jobs: [{ questions }] } as unknown as ProcessingSnapshotDto
+
+  const ids = (part_subject_id: string | null) =>
+    closedBySession(processing, { id: 'a', part_subject_id }).map((question) => question.id)
+
+  expect(ids('part')).toEqual(['newer', 'older'])
+  expect(ids(null)).toEqual(['older'])
+  expect(closedBySession(undefined, { id: 'a', part_subject_id: null })).toEqual([])
 })
 
 describe('excluded lots', () => {
@@ -185,5 +271,31 @@ describe('stepped questions in Review', () => {
     expect(questions.get('a')?.id).toBe('q-lot')
     expect(questions.get('b')?.id).toBe('q-part')
     expect(questions.has('c')).toBe(false)
+  })
+})
+
+describe('a link to what holds a lot', () => {
+  it('opens the lot in Review and names what to settle there', () => {
+    const hash = settleHash('batch', 'lot', 'problem')
+    expect(parseReviewLocation(hash)).toEqual({ lotId: 'lot', view: 'evidence', filter: 'all' })
+    expect(settleFromHash(hash)).toBe('problem')
+    expect(settleFromHash(settleHash('batch', 'lot', 'question'))).toBe('question')
+  })
+
+  it('names nothing for any other link', () => {
+    expect(settleFromHash('#batch/review/lots/lot?filter=blocking')).toBeNull()
+    expect(settleFromHash('#batch/review/lots/lot?settle=else')).toBeNull()
+  })
+})
+
+describe('where a lot’s quantity came from', () => {
+  it.each([
+    [{ mode: 'inherit' }, 'unset'],
+    [{ mode: 'unset' }, 'unset'],
+    [{ mode: 'set', value: '5' }, 'human'],
+    [{ mode: 'clear' }, 'cleared'],
+    [{ mode: 'unknown' }, 'unknown'],
+  ] as const)('reads %o as %s', (quantity, provenance) => {
+    expect(quantityProvenance(quantity)).toBe(provenance)
   })
 })

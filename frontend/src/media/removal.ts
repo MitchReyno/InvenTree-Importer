@@ -60,7 +60,9 @@ export function itemImpact(item: MediaEvidenceDto): RemovalImpact {
 
 /** A lot's or Part's label; an id the capture read doesn't hold says so rather than vanishing. */
 export function subjectLabel(batch: CaptureSnapshotDto, subjectId: string) {
-  const subject = [...batch.lots, ...batch.parts].find((item) => item.id === subjectId)
+  const subject = [...batch.lots.filter((lot) => !lot.retired), ...batch.parts].find(
+    (item) => item.id === subjectId,
+  )
   return subject?.label ?? 'A lot not in this view'
 }
 

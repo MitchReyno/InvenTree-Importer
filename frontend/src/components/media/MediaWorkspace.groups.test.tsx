@@ -1,19 +1,28 @@
+import { EMPTY_CAPTURE } from '@invimport/contracts/testing'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { pickOption } from '#/test/picker'
 import { test, expect, vi } from 'vitest'
-import type { CaptureSnapshotDto, MediaSnapshotDto, OperatorReviewDto } from '@invimport/contracts'
+import {
+  validate,
+  type CaptureSnapshotDto,
+  type MediaSnapshotDto,
+  type MediaVersionDto,
+  type OperatorReviewDto,
+} from '@invimport/contracts'
 import { IntakeRequestError } from '@invimport/contracts/client'
 import { createServerQueryClient } from '#/queries/client'
 import { serverQueryKey } from '#/queries/scope'
 import { ServerStateProvider } from '#/components/query/ServerStateProvider'
 import { fixtureScope, render } from '#/test/render'
 import { deferred } from '#/test/deferred'
+import { photoVersion } from '#/test/media-evidence'
 import { MediaWorkspace } from './MediaWorkspace'
 import type { MediaClient } from '#/media/types'
 import type { OperatorReviewClient } from '#/operator/types'
 
 const batch: CaptureSnapshotDto = {
+  ...EMPTY_CAPTURE,
   id: '10000000-0000-4000-8000-000000000001',
   source_id: '20000000-0000-4000-8000-000000000002',
   actor_id: fixtureScope.actorId,
@@ -22,7 +31,7 @@ const batch: CaptureSnapshotDto = {
   revision: '1',
   archived: false,
   updated_at: '2026-11-03T00:00:00Z',
-  defaults: { quantity: { mode: 'unknown' }, location: { mode: 'unset' } },
+  defaults: { location: { mode: 'unset' } },
   lots: [],
   parts: [],
   notes: [],
@@ -1065,6 +1074,100 @@ test('confirms a move with a toast whose Undo moves the files back', async () =>
   )
 })
 
+function original(id: string): MediaVersionDto {
+  return {
+    id: id.replace('0000', '1111'),
+    evidence_id: id,
+    kind: 'original',
+    digest: '0'.repeat(64),
+    byte_size: '100',
+    media_type: 'image/jpeg',
+    state: 'queued',
+    decoder_build: null,
+    recipe: null,
+    pages: [],
+  }
+}
+
+/** The batch after two uploads, two new groups and one move: media starts at 1 and each adds one. */
+const arranged: MediaSnapshotDto = {
+  ...initial,
+  revision: '6',
+  evidence: initial.evidence.map((item) => ({ ...item, versions: [original(item.id)] })),
+}
+
+/** The batch once the front label is in Packet B. */
+function frontInB(revision: string): MediaSnapshotDto {
+  return {
+    ...arranged,
+    revision,
+    evidence: arranged.evidence.map((item) =>
+      item.id === front ? { ...item, group_id: groupB } : item,
+    ),
+  }
+}
+
+test('the snapshots the Undo tests answer with are ones the contract accepts', () => {
+  for (const value of [arranged, frontInB('7')]) {
+    expect(() => validate('MediaSnapshot', value)).not.toThrow()
+  }
+})
+
+test('Undo is sent at the revision its move made, so it is refused after a later change', async () => {
+  const user = userEvent.setup()
+  const client = mediaClient()
+  vi.mocked(client.snapshot).mockResolvedValue(arranged)
+  vi.mocked(client.edit).mockImplementationOnce(async () => {
+    // Someone else adds a group before the page reads the batch again.
+    const moved = frontInB('8')
+    const shelf = { id: '80000000-0000-4000-8000-000000000008', label: 'Shelf 2' }
+    vi.mocked(client.snapshot).mockResolvedValue({ ...moved, groups: [...moved.groups, shelf] })
+    return frontInB('7')
+  })
+  vi.mocked(client.edit).mockRejectedValueOnce(new IntakeRequestError(412, 'revision_conflict'))
+  renderMoves(client)
+  await moveFrontToB(user)
+  expect(await screen.findByRole('region', { name: /Shelf 2/ })).toBeVisible()
+  await user.click(await screen.findByRole('button', { name: 'Undo' }))
+
+  await waitFor(() => expect(client.edit).toHaveBeenCalledTimes(2))
+  expect(vi.mocked(client.edit).mock.calls[1][1]).toMatchObject({ expected_revision: '7' })
+  expect(await screen.findByText(/^Files in this batch changed after the move/)).toBeVisible()
+  expect(screen.getAllByRole('alert')).toHaveLength(1)
+  expect(screen.getByRole('checkbox', { name: 'Select Front label' })).toBeChecked()
+  expect(screen.getByRole('region', { name: /Packet B · 1/ })).toBeVisible()
+})
+
+test('an Undo whose answer was lost says why when its retry is refused', async () => {
+  const user = userEvent.setup()
+  const client = mediaClient()
+  vi.mocked(client.snapshot).mockResolvedValueOnce(arranged).mockResolvedValue(frontInB('7'))
+  vi.mocked(client.edit)
+    .mockResolvedValueOnce(frontInB('7'))
+    .mockRejectedValueOnce(new Error('lost'))
+    .mockRejectedValueOnce(new IntakeRequestError(412, 'revision_conflict'))
+  renderMoves(client)
+  await moveFrontToB(user)
+  await user.click(await screen.findByRole('button', { name: 'Undo' }))
+  await user.click(await screen.findByRole('button', { name: 'Retry exact media request' }))
+
+  expect(await screen.findByText(/^Files in this batch changed after the move/)).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Retry exact media request' })).toBeNull()
+})
+
+test('Undo of a move waits while files are selected, so it cannot replace them', async () => {
+  const user = userEvent.setup()
+  const client = mediaClient()
+  vi.mocked(client.edit).mockResolvedValueOnce(frontInB('7'))
+  vi.mocked(client.snapshot).mockResolvedValueOnce(arranged).mockResolvedValue(frontInB('7'))
+  renderMoves(client)
+  await moveFrontToB(user)
+  await screen.findByRole('button', { name: 'Undo' })
+  await user.click(screen.getByRole('checkbox', { name: 'Select Back marking' }))
+  expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
+  expect(screen.getByRole('checkbox', { name: 'Select Back marking' })).toBeChecked()
+})
+
 test('a move confirmed while a viewer is open keeps its Undo out of reach until the viewer closes', async () => {
   const user = userEvent.setup()
   const client = mediaClient()
@@ -1338,4 +1441,115 @@ test('until its first media read lands, Capture shows the groups’ skeleton, no
   })
   expect(await screen.findByRole('region', { name: /Packet A/ })).toBeVisible()
   expect(screen.queryByText('Loading')).not.toBeInTheDocument()
+})
+
+test('lays each file’s tile at its page’s shape, and a pending file at 4:3', async () => {
+  const client = mediaClient()
+  const portrait = {
+    ...keptVersion(front, 'b5000000-0000-4000-8000-00000000000b'),
+    state: 'ready' as const,
+    pages: [{ page: 1, width: 3024, height: 4032, preview_id: 'preview-front' }],
+  }
+  vi.mocked(client.snapshot).mockResolvedValue({
+    ...initial,
+    evidence: [{ ...initial.evidence[0], versions: [portrait] }, initial.evidence[1]],
+  })
+  render(
+    <MediaWorkspace
+      batch={batch}
+      client={client}
+      disabled={false}
+      selectedSubject="defaults"
+      onDirtyChange={vi.fn()}
+    />,
+  )
+
+  const card = (name: string) =>
+    screen.getByRole('button', { name: `Open ${name}` }).closest('[data-evidence-card]')
+
+  expect(await screen.findByRole('button', { name: 'Open Front label' })).toBeVisible()
+  expect(card('Front label')).toHaveStyle({ '--tile-ratio': '0.75' })
+  expect(card('Back marking')).toHaveStyle({ '--tile-ratio': String(4 / 3) })
+})
+
+test('cutting pages asks for that range of the opened PDF, and a refusal is said in its viewer', async () => {
+  const user = userEvent.setup()
+  const book = photoVersion(0x61, 0x60, {
+    evidence_id: front,
+    media_type: 'application/pdf',
+    state: 'limit_exceeded',
+    pages: [],
+  })
+  const evidence = initial.evidence.map((item) =>
+    item.id === front ? { ...item, versions: [book] } : item,
+  )
+  const client = mediaClient()
+  vi.mocked(client.snapshot).mockResolvedValue({ ...initial, evidence })
+  vi.mocked(client.edit).mockRejectedValue(new IntakeRequestError(409, 'media_capacity'))
+  render(
+    <MediaWorkspace
+      batch={batch}
+      client={client}
+      disabled={false}
+      selectedSubject="defaults"
+      onDirtyChange={vi.fn()}
+    />,
+  )
+  await user.click(await screen.findByRole('button', { name: 'Open Front label' }))
+  const viewer = within(screen.getByRole('dialog'))
+  await user.type(viewer.getByRole('textbox', { name: 'First page' }), '140')
+  await user.type(viewer.getByRole('textbox', { name: 'Last page' }), '142')
+  await user.click(viewer.getByRole('button', { name: 'Cut pages' }))
+
+  expect(vi.mocked(client.edit).mock.calls[0][1]).toEqual({
+    expected_revision: '1',
+    change: {
+      kind: 'derive',
+      evidence_id: front,
+      derivation_id: expect.any(String),
+      recipe: {
+        version: 'pdf-page-extract/1',
+        source_version_id: book.id,
+        source_digest: book.digest,
+        first_page: 140,
+        last_page: 142,
+      },
+    },
+  })
+  expect(await viewer.findByRole('alert')).toHaveTextContent('holds as many versions as it can')
+  expect(viewer.getByRole('textbox', { name: 'First page' })).toHaveValue('140')
+})
+
+test('a crop or cut that failed names its file, until its file is cut again', async () => {
+  const recipe = {
+    version: 'pdf-page-extract/1' as const,
+    source_version_id: '90000000-0000-4000-8000-000000000009',
+    source_digest: 'a'.repeat(64),
+    first_page: 3,
+    last_page: 5,
+  }
+
+  const cut = (n: number, state: 'interrupted' | 'ready', first_page = 3) => ({
+    id: `80000000-0000-4000-8000-00000000000${n}`,
+    evidence_id: front,
+    recipe: { ...recipe, first_page },
+    state,
+    version_id: null,
+  })
+
+  const client = mediaClient()
+  const derivations = [cut(1, 'interrupted'), cut(2, 'ready'), cut(3, 'interrupted', 4)]
+  vi.mocked(client.snapshot).mockResolvedValue({ ...initial, derivations })
+  render(
+    <MediaWorkspace
+      batch={batch}
+      client={client}
+      disabled={false}
+      selectedSubject="defaults"
+      onDirtyChange={vi.fn()}
+    />,
+  )
+  expect(await screen.findByText(/Couldn’t cut/)).toHaveTextContent(
+    'Front label: Couldn’t cut pages 4–5. Try again.',
+  )
 })

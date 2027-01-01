@@ -1,0 +1,426 @@
+import { snapshotOf } from '#test/support/batch-routes.ts'
+import { settingsSave } from '@invimport/contracts/testing'
+import { assert, describe, test, type TestContext } from 'vitest'
+import type {
+  BatchAttentionDto,
+  BatchRecordsDto,
+  ManualRunDto,
+  ManualWorkspaceDto,
+  OperatorReviewDto,
+  SupportedEffectResultDto,
+} from '@invimport/contracts'
+import { headerWork, type HeaderReadConfig } from '#/header/work.service.ts'
+import { catalogueBatch } from '#test/support/catalogue-batch.ts'
+import { useSystemClock } from '#test/support/clocks.ts'
+import { answerEffect } from '#test/support/create-answers.ts'
+import { PART_144 } from '#test/support/existing-part-batch.ts'
+import { finishRound } from '#test/support/losing-rounds.ts'
+import { releasedBatch } from '#test/support/released-batch.ts'
+import { readRun, startRun } from '#test/support/manual-dispatch.ts'
+import { applyDispatched, sendFiles } from '#test/support/record-files-pass.ts'
+import type { manualFixture } from '#test/support/manual.ts'
+import { importRounds, REFUSED_PRICE, TAKEN_PRICE } from '#test/support/rounds.ts'
+
+useSystemClock()
+
+const { tolerance, supplier } = PART_144
+
+/** What the pages read of the batch's rounds. */
+function pages(fixture: Awaited<ReturnType<typeof manualFixture>>, batchId: string, lotId: string) {
+  const read = async <T>(path: string) => {
+    const { status, value } = await fixture.http(path)
+    assert.strictEqual(status, 200, JSON.stringify(value))
+    return value as T
+  }
+  return {
+    lot: async () => {
+      const { lots } = await read<OperatorReviewDto>(`/batches/${batchId}/operator-review`)
+      return lots.find(({ lot_id }) => lot_id === lotId)!
+    },
+    part: async () => {
+      const { records } = await read<BatchRecordsDto>(`/batches/${batchId}/records`)
+      return records.find((item) => item.match_target)!
+    },
+    /** The rounds that ask for somebody, in the batch's attention and in the header. */
+    needing: async () => {
+      const { items, changes } = await read<BatchAttentionDto>(`/batches/${batchId}/attention`)
+      const config = fixture.config as unknown as HeaderReadConfig
+      const { work } = await headerWork(fixture.api.pool, config, batchId)
+      return {
+        failed: changes.failed,
+        uncertain: changes.uncertain,
+        listed: items.filter(({ group }) => group === 'result').map(({ route }) => route),
+        header: work
+          .filter(({ kind, state }) => kind === 'import' && state !== 'settled_complete')
+          .map(({ id }) => id),
+      }
+    },
+    blocking: async () => {
+      const { lots } = await read<ManualWorkspaceDto>(`/batches/${batchId}/manual`)
+      return lots.find(({ lot_id }) => lot_id === lotId)!.issues.map(({ code }) => code)
+    },
+    effects: async (runId: string) =>
+      (await read<ManualRunDto>(`/runs/${runId}`)).supported_effects!,
+  }
+}
+
+describe('round-outcomes.service', () => {
+  test('each page says what a refused round did, and which round took it up', async (t) => {
+    const batch = await releasedBatch(t)
+    const { accepted, companyPart, company, price, round, valueChange } = batch
+    const { lot, part, effects, needing } = pages(batch.fixture, batch.batchId, batch.a)
+    assert.notProperty(await lot(), 'last_round')
+    await accepted(valueChange(tolerance, '1%'))
+    const mouser = await company(supplier)
+    await accepted(companyPart('supplier', { company: mouser, number: 'SKU-1' }))
+    await price(REFUSED_PRICE)
+
+    // The other lot is added, so the second round is all that is left of it.
+    const first = await round([batch.a, batch.b])
+
+    const one = { round_number: '1', run_id: first.runId }
+    const refused = await lot()
+    assert.isFalse(refused.approved)
+    assert.deepEqual(refused.last_round, {
+      ...one,
+      outcome: 'not_made',
+      rejected: true,
+      refused_fields: ['purchase_price_currency'],
+      live: false,
+    })
+    const changes = (await part()).part_changes!
+    assert.deepEqual(
+      changes.map(({ kind, last_planned, claimed_by }) => [kind, last_planned, claimed_by]),
+      [
+        ['parameter', { ...one, outcome: 'made', planned: '1%' }, undefined],
+        ['supplier_part', { ...one, outcome: 'made', planned: 'SKU-1' }, undefined],
+      ],
+    )
+    const ofOther = ({ operation_key: key, dependencies }: SupportedEffectResultDto) =>
+      key === batch.b || dependencies.includes(batch.b)
+    const again = new Map(
+      (await effects(first.runId))
+        .filter((effect) => !ofOther(effect))
+        .map(({ kind, may_prepare_again }) => [kind, may_prepare_again]),
+    )
+    assert.isTrue(again.get('create_stock'))
+    assert.isTrue(again.get('link_stock_barcode'))
+    assert.isUndefined(again.get('parameter_change'))
+    assert.deepEqual(await needing(), {
+      failed: 1,
+      uncertain: 0,
+      listed: [`${batch.batchId}/changes/added/${first.runId}`],
+      header: [first.runId],
+    })
+
+    await accepted(valueChange(tolerance, '2%', { base: '1%' }))
+    assert.isTrue((await part()).part_changes![0]!.last_planned!.confirmed_since)
+    await accepted(valueChange(tolerance, '1%', { base: '2%' }))
+    await price(TAKEN_PRICE)
+    await batch.setValue(tolerance, '5%')
+    const runId = await batch.approved(await batch.prepared())
+    // It has taken up what the first left, and nobody has queued it.
+    assert.deepEqual(await needing(), {
+      failed: 0,
+      uncertain: 0,
+      listed: [`${batch.batchId}/changes/added/${runId}`],
+      header: [runId],
+    })
+    await batch.apply(runId)
+    const second = { runId, states: await batch.states(runId) }
+
+    const two = { round_number: '2', run_id: second.runId }
+    const added = await lot()
+    assert.isTrue(added.approved)
+    const item = second.states.find(({ kind }) => kind === 'create_stock')!.remotePks[0]
+    assert.deepEqual(added.last_round, { ...two, outcome: 'made', live: true, stock_item: item })
+    const later = (await part()).part_changes!
+    assert.deepEqual(later[0]!.last_planned, { ...two, outcome: 'made', planned: '1%' })
+    // The second round left the supplier part out, since the first had added it.
+    assert.deepEqual(later[1]!.last_planned, { ...one, outcome: 'made', planned: 'SKU-1' })
+    assert.deepEqual(later[0]!.claimed_by, added.last_round)
+    const earlier = await effects(first.runId)
+    const stock = earlier.find(({ kind, rejected }) => kind === 'create_stock' && rejected)!
+    assert.deepEqual(stock.prepared_again, two)
+    assert.notProperty(stock, 'may_prepare_again')
+    assert.isTrue((await effects(second.runId)).every((effect) => !effect.may_prepare_again))
+    // All the first round fell short in is the second's.
+    assert.deepEqual(await needing(), { failed: 0, uncertain: 0, listed: [], header: [] })
+  })
+
+  test('an added lot stays claimed once it can no longer be prepared as it is', async (t) => {
+    const batch = await releasedBatch(t)
+    const { blocking } = pages(batch.fixture, batch.batchId, batch.a)
+    await batch.round()
+    assert.include(await blocking(), 'original_contribution_already_approved')
+
+    const current = await snapshotOf(batch.fixture, batch.batchId)
+    await batch.accepted(settingsSave(current, { default_location: { mode: 'unset' } }))
+
+    const codes = await blocking()
+    assert.include(codes, 'location_required')
+    assert.include(codes, 'original_contribution_already_approved')
+  })
+
+  test('a lot never sent names the step that ruled it out', async (t) => {
+    const batch = await catalogueBatch(t)
+    const { batch: snapshot, a } = batch.capture
+    const { lot, effects } = pages(batch.fixture, snapshot.id, a.id)
+    const { runId } = await importRounds(batch.fixture, batch).saidNotMade('part_drop_response')
+
+    assert.deepEqual((await lot()).last_round, {
+      round_number: '1',
+      run_id: runId,
+      outcome: 'not_made',
+      ruled_out_by: { kind: 'create_part', conflict: 'create_not_made' },
+      live: false,
+    })
+    const results = await effects(runId)
+    const again = (kind: string) =>
+      results.filter((effect) => effect.kind === kind).map((effect) => effect.may_prepare_again)
+    assert.deepEqual(again('create_part'), [true])
+    assert.isTrue(again('parameter').every(Boolean))
+    // InvenTree has the category, so a later round uses it.
+    assert.deepEqual(again('create_category'), [undefined])
+  })
+
+  test('Records and the lot say a Part is gone once another lot’s round finds it deleted', async (t) => {
+    const batch = await catalogueBatch(t)
+    const { batch: snapshot, a, b, partId } = batch.capture
+    const { lot } = pages(batch.fixture, snapshot.id, a.id)
+    await batch.edit({ kind: 'lot', id: b.id, part_subject_id: partId })
+    const rounds = importRounds(batch.fixture, batch)
+    const first = await rounds.round([a.id])
+    const [pk] = first.states.find(({ kind }) => kind === 'create_part')!.remotePks
+    const records = async () => {
+      const { value } = await batch.fixture.http(`/batches/${snapshot.id}/records`)
+      const all = (value as BatchRecordsDto).records
+      return {
+        made: all.flatMap(({ type, state, made_by }) =>
+          made_by ? [[type, state, made_by.round_number, made_by.outcome]] : [],
+        ),
+        stock: all.find(({ type, lot_ids }) => type === 'stock_item' && lot_ids[0] === a.id)!.state,
+      }
+    }
+    const OF_PART = ['part', 'manufacturer_part', 'parameter']
+    const saying = (state: string, outcome: string) =>
+      OF_PART.map((type) => [type, state, '1', outcome])
+    const before = await records()
+    assert.includeDeepMembers(before.made, saying('exists', 'made'))
+    assert.strictEqual(before.stock, 'exists')
+
+    const second = await rounds.approved(await batch.prepared([b.id]))
+    await batch.fake.deletePart(pk!)
+    await rounds.apply(second)
+
+    const after = await records()
+    assert.includeDeepMembers(after.made, saying('new', 'gone'))
+    assert.strictEqual(after.stock, 'new')
+    // The category it was in is still there.
+    assert.deepInclude(after.made, ['category', 'exists', '1', 'made'])
+    const own = (await lot()).last_round!
+    assert.deepInclude(own, { round_number: '1', outcome: 'gone', live: true })
+  })
+
+  test('a lot whose new location lost its parent names that step, and all of it can go again', async (t) => {
+    const batch = await releasedBatch(t)
+    const { lot, effects } = pages(batch.fixture, batch.batchId, batch.a)
+    await batch.inNewLocation('43')
+    const runId = await batch.approved(await batch.prepared())
+    await batch.fake.deleteOwnRecord('location', '43')
+    await batch.apply(runId)
+
+    assert.deepEqual((await lot()).last_round, {
+      round_number: '1',
+      run_id: runId,
+      outcome: 'not_made',
+      target_deleted: true,
+      ruled_out_by: { kind: 'create_location', target_deleted: true },
+      live: false,
+    })
+    const results = await effects(runId)
+    const of = (kind: string) => results.find((effect) => effect.kind === kind)!
+    assert.strictEqual(of('create_stock').deleted_need, of('create_location').operation_key)
+    assert.notProperty(of('create_location'), 'deleted_need')
+    // The barcode and the photo wait for the lot, and go with it.
+    for (const { kind, may_prepare_again } of results) {
+      assert.isTrue(may_prepare_again, kind)
+    }
+    assert.includeMembers(
+      results.map(({ kind }) => String(kind)),
+      ['link_stock_barcode'],
+    )
+  })
+})
+
+describe('a round’s provenance files', () => {
+  test('never make the round need somebody, whether they wait, are sent, stopped or done', async (t) => {
+    const batch = await releasedBatch(t)
+    const { fixture } = batch
+    const { needing } = pages(fixture, batch.batchId, batch.a)
+    const runId = await batch.approved(await batch.prepared([batch.a]))
+    const files = async () => (await readRun(fixture, runId)).record_files!
+    const nobody = { failed: 0, uncertain: 0, listed: [], header: [] }
+    const assertNobody = async (expected: Partial<Awaited<ReturnType<typeof files>>>) => {
+      assert.deepInclude(await files(), expected)
+      assert.deepEqual(await needing(), nobody)
+    }
+
+    await applyDispatched(fixture, await startRun(fixture, runId))
+    await assertNobody({ state: 'queued', ended: null, attached: 0 })
+
+    const { revision } = await readRun(fixture, runId)
+    const stop = await fixture.http(`/runs/${runId}/stop-record-files`, {
+      expected_run_revision: revision,
+    })
+    assert.strictEqual(stop.status, 200, JSON.stringify(stop.value))
+    await assertNobody({ state: 'stopping' })
+    await sendFiles(fixture)
+    await assertNobody({ state: 'ended', ended: 'stopped', attached: 0 })
+
+    const again = await fixture.http(`/runs/${runId}/attach-record-files`, {
+      expected_run_revision: (await readRun(fixture, runId)).revision,
+    })
+    assert.strictEqual(again.status, 200, JSON.stringify(again.value))
+    let sending = false
+    await sendFiles(fixture, {
+      checkpoint: async () => {
+        sending ||= (await files()).state === 'sending'
+        assert.deepEqual(await needing(), nobody)
+      },
+    })
+    assert.isTrue(sending)
+    await assertNobody({ state: 'ended', ended: 'done', unattached: [] })
+  })
+})
+
+describe('a stock note, on every page', () => {
+  const CLAIMED = 'original_contribution_already_approved'
+
+  /** A lot with a note, whose stock is made unless a test says otherwise. */
+  async function noted(t: TestContext) {
+    const batch = await releasedBatch(t)
+    const notes = { mode: 'set', value: 'Bent lead' }
+    const base = { notes: { mode: 'inherit' } }
+    await batch.accepted({ kind: 'lot', id: batch.a, stock: { notes, base } })
+    const { fake } = batch.fixture
+    const page = pages(batch.fixture, batch.batchId, batch.a)
+    const note = async (runId: string) =>
+      (await page.effects(runId)).find(({ kind }) => kind === 'stock_note')!
+
+    /** The item was made, so its lot stays with this round and nothing says it can go again. */
+    const assertOver = async (runId: string, expected: Partial<SupportedEffectResultDto>) => {
+      // The lot's photo may still be unsent, and is resumed.
+      await finishRound(batch.fixture.db.pool, batch, runId)
+      const shown = await note(runId)
+      assert.deepInclude(shown, expected)
+      assert.notProperty(shown, 'may_prepare_again')
+      assert.notProperty(shown, 'prepared_again')
+      assert.strictEqual((await page.lot()).last_round!.live, true)
+      assert.strictEqual((await batch.review()).value.code, CLAIMED)
+      assert.lengthOf(await fake.items(), 1)
+    }
+    return { ...batch, page, note, assertOver }
+  }
+
+  test('one InvenTree refused isn’t prepared again, since its item was made', async (t) => {
+    const { fake, round, page, assertOver } = await noted(t)
+    await fake.fault('reject_stock_note')
+    const { runId } = await round()
+    await fake.fault('none')
+
+    assert.strictEqual((await page.lot()).last_round!.outcome, 'made')
+    assert.strictEqual((await page.needing()).failed, 1)
+    await assertOver(runId, { certainty: 'none', rejected: true, refused_fields: ['content'] })
+    assert.isEmpty(await fake.notes())
+  })
+
+  test('one whose reply was lost ends by each answer, and is never sent again', async (t) => {
+    for (const answer of ['named', 'kept', 'not_made'] as const) {
+      const batch = await noted(t)
+      const { fake, note, page, assertOver } = batch
+      await fake.fault('stock_note_lost')
+      const { runId } = await batch.round()
+      await fake.fault('none')
+      const lost = await note(runId)
+      assert.deepInclude(lost, { certainty: 'unknown', remote_pks: [] })
+      assert.exists(lost.effect_answers?.lost)
+      const [stored] = await fake.notes()
+      const remotePk = String(stored!.pk)
+      const give = (given: Parameters<typeof answerEffect>[3]) =>
+        answerEffect(batch, runId, lost.operation_key, given)
+
+      if (answer === 'not_made') {
+        await fake.deleteNote(remotePk)
+        await give({ kind: 'settle_not_made', shownPks: [] })
+        await assertOver(runId, { certainty: 'none', conflict: 'create_not_made' })
+      } else if (answer === 'named') {
+        await give({ kind: 'name_record', remotePk })
+        await assertOver(runId, { certainty: 'confirmed', remote_pks: [remotePk] })
+      } else {
+        await fake.editNote(remotePk, '<p>theirs</p>')
+        await give({ kind: 'name_record', remotePk })
+        await give({ kind: 'keep_as_found', remotePk })
+        await assertOver(runId, { certainty: 'none', conflict: 'record_kept_as_found' })
+      }
+      // A round that fell short stays listed, even only in a record kept as found.
+      assert.strictEqual((await page.needing()).failed, answer === 'named' ? 0 : 1)
+      assert.lengthOf(await fake.notes(), answer === 'not_made' ? 0 : 1)
+    }
+  })
+
+  test('one whose stock was refused goes with it in the next round', async (t) => {
+    const { fake, price, round, page, note } = await noted(t)
+    await price(REFUSED_PRICE)
+    const first = await round()
+    assert.deepInclude(await note(first.runId), {
+      certainty: 'none',
+      not_sent_because: 'not_made',
+      may_prepare_again: true,
+    })
+
+    await price(TAKEN_PRICE)
+    const { runId } = await round()
+
+    const two = { round_number: '2', run_id: runId }
+    assert.deepInclude(await note(first.runId), { prepared_again: two })
+    assert.strictEqual((await note(runId)).certainty, 'confirmed')
+    assert.lengthOf(await fake.notes(), 1)
+    assert.deepEqual(await page.needing(), { failed: 0, uncertain: 0, listed: [], header: [] })
+  })
+
+  test('one whose item was deleted first is never sent, and nor is its lot', async (t) => {
+    const batch = await noted(t)
+    const { fake, note } = batch
+    let deleted = false
+    const checkpoint = async (phase: string) => {
+      const [item] = await fake.items()
+      const [run] = (await batch.fixture.db.pool.query('SELECT id FROM executor_run')).rows
+      const states = await batch.states(run.id)
+      const linked = states.find(({ kind }) => kind === 'link_stock_barcode')
+      if (phase === 'before_authorize' && item && linked?.certainty === 'confirmed' && !deleted) {
+        deleted = true
+        await fake.deleteItem(item.pk)
+      }
+    }
+    const { runId } = await batch.round(undefined, { checkpoint })
+    await finishRound(batch.fixture.db.pool, batch, runId)
+
+    const shown = await note(runId)
+    assert.deepInclude(shown, { certainty: 'none', target_deleted: true })
+    assert.notProperty(shown, 'deleted_need')
+    assert.notProperty(shown, 'may_prepare_again')
+    assert.strictEqual((await batch.review()).value.code, CLAIMED)
+    assert.isEmpty(await fake.notes())
+  })
+
+  test('one on a new location that lost its parent can go again with its lot', async (t) => {
+    const batch = await noted(t)
+    await batch.inNewLocation('43')
+    const runId = await batch.approved(await batch.prepared())
+    await batch.fake.deleteOwnRecord('location', '43')
+    await batch.apply(runId)
+
+    assert.isTrue((await batch.note(runId)).may_prepare_again)
+  })
+})

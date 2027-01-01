@@ -1,3 +1,5 @@
+import { clock } from '#/time/clock.ts'
+import { routeIdContext } from '#/errors/foreign.ts'
 import { randomUUID } from 'node:crypto'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import type { Pool } from 'pg'
@@ -7,28 +9,40 @@ import {
   validate,
   type CaptureEditDto,
   type CaptureListQueryDto,
+  type FieldAnswerDto,
   type CaptureObserveDto,
   type InventoryMappingDto,
   type BatchDefaultsUpdateDto,
 } from '@invimport/contracts'
-import { readBatchDefaults, resolveCreationDefaults, saveBatchDefaults } from './batch-defaults.ts'
+import {
+  readBatchDefaults,
+  resolveCreationDefaults,
+  saveBatchDefaults,
+} from './batch-defaults.service.ts'
 import { pathId, commandKey } from '#/api/request.ts'
 import { bootstrap, type DevConfig } from '#/config.ts'
-import { captureRepository, type CaptureHooks } from './repository.ts'
-import { CaptureError, fail } from './model.ts'
+import type { TemplateValues } from '#/inventory/parameter-values.ts'
+import { captureService, type CaptureHooks } from './capture.service.ts'
+import { CaptureFailed, fail } from './model.ts'
 import type { CatalogueReader } from './catalogue.ts'
-import { requireCurrentTargetContext } from './target-context.ts'
+import { requireCurrentTargetContext } from './target-context.service.ts'
+import { answerRefusals } from '#/api/errors.ts'
 
 export type CaptureReadOperation = CaptureObserveDto & { includeTags?: true }
 export type CaptureRead = (operation: CaptureReadOperation) => Promise<{
   label: string
   mapping?: InventoryMappingDto
+  /** A category's place in InvenTree's tree, and whether it holds only subcategories. */
+  path?: string
+  structural?: boolean
   partIdentity?: { category_id: string; tags?: string[] }
+  /** What a parameter template restricts its values to, when InvenTree said. */
+  templateValues?: TemplateValues
 }>
 
 const catalogueModel = (request: FastifyRequest): CatalogueModelDto => {
   const model = (request.params as { model: string }).model
-  if (model !== 'location' && model !== 'supplier') {
+  if (model !== 'location' && model !== 'supplier' && model !== 'category') {
     fail('invalid_catalogue_model', 400)
   }
   return model
@@ -43,7 +57,7 @@ export function registerCapture(
   catalogue?: CatalogueReader,
   hooks?: CaptureHooks,
 ) {
-  const repo = captureRepository(pool, config, hooks)
+  const repo = captureService(pool, config, hooks)
   const configured = bootstrap(config).status === 'configured'
 
   async function currentCatalogue(): Promise<CatalogueReader> {
@@ -73,22 +87,17 @@ export function registerCapture(
         fail('setup_required', 503)
       }
     })
-    scope.setErrorHandler((error, req, reply) => {
-      const conflict = error instanceof Error && error.message === 'payload_conflict'
-      if (!(error instanceof CaptureError) && !conflict) {
-        throw error
-      }
-      const code = conflict ? 'payload_conflict' : (error as CaptureError).code
-      reply.code(conflict ? 409 : (error as CaptureError).statusCode).send({
-        code,
-        message:
+    scope.setErrorHandler(
+      answerRefusals({
+        message: (code) =>
           code === 'revision_conflict'
             ? 'Another client saved first. Your unsaved input has not been applied.'
             : 'Capture request could not be accepted.',
-        recovery: code === 'revision_conflict' ? 'refresh' : 'none',
-        correlation_id: req.id,
-      })
-    })
+        recovery: (code) => (code === 'revision_conflict' ? 'refresh' : 'none'),
+        wrap: (cause, request) =>
+          new CaptureFailed('capture_failed', { cause, context: routeIdContext(request) }),
+      }),
+    )
     scope.get<{ Querystring: CaptureListQueryDto }>(
       '/api/v1/batches',
       { schema: { querystring: schemas.CaptureListQuery, response: { 200: schemas.CaptureList } } },
@@ -153,6 +162,11 @@ export function registerCapture(
       { schema: { body: schemas.CaptureEdit, response: { 200: schemas.CaptureSnapshot } } },
       (req) => repo.edit(pathId(req), commandKey(req), req.body),
     )
+    scope.post<{ Body: FieldAnswerDto }>(
+      '/api/v1/batches/:id/field-answers',
+      { schema: { body: schemas.FieldAnswer, response: { 200: schemas.CaptureSnapshot } } },
+      (req) => repo.answerField(pathId(req), commandKey(req), req.body),
+    )
     scope.get<{ Querystring: { q: string } }>(
       '/api/v1/batches/:id/catalogue/:model',
       {
@@ -207,8 +221,10 @@ export function registerCapture(
           ...wanted,
           label: observed.label,
           ...(observed.mapping ? { mapping: observed.mapping } : {}),
+          ...(observed.path ? { path: observed.path } : {}),
+          ...(observed.structural === undefined ? {} : { structural: observed.structural }),
           target_context_id: config.targetContextId,
-          observed_at: new Date().toISOString(),
+          observed_at: clock.wallNow().toISOString(),
         }
         validate('CaptureObservation', value)
         return reply.code(201).send(await repo.observe(id, key, value))

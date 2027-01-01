@@ -1,0 +1,6 @@
+schema: bench-intake
+created: 2026-12-15
+skip_specs: true
+x-planning:
+  id: BI-064
+  previousName: node-tests-on-vitest

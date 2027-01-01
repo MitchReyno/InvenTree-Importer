@@ -14,13 +14,14 @@ export const Muted = styled.span`
   color: ${color.muted};
 `
 
-export const EntryCrop = styled.img`
+/** A history crop's box: constant, so an entry never changes height when its crop loads. */
+export const EntryCrop = styled.span`
   display: block;
-  max-width: min(100%, 240px);
-  max-height: 160px;
-  object-fit: contain;
+  /* literal-allowed: the history crop box from the photo-framing design */
+  width: min(100%, 240px);
+  height: 160px;
+  overflow: hidden;
   border-radius: ${radius.thumb};
-  background: ${color.surface2};
 `
 
 export const DetailList = styled.ul`

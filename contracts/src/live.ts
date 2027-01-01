@@ -95,18 +95,33 @@ export const LiveFrame = Type.Union([
     min_sort: Type.Union([SessionHistoryCursor, Type.Null()]),
     entries: Type.Array(progressEntry, { maxItems: LIVE_PROGRESS_ENTRIES }),
   }),
+  /** The agent settings were saved: a hint to read, like `changed`, for state no batch owns. */
+  object({ type: Type.Literal('agent_settings'), protocol, revision: CursorSequence }),
   object({ type: Type.Literal('heartbeat'), protocol }),
 ])
+/**
+ * Where approvals write: the owned test fake, the local development InvenTree or an external
+ * server designated as writable, or nowhere (a read-only target).
+ */
+export const ApplyTarget = Type.Union(
+  (['owned_test', 'local_inventree', 'designated_server', 'none'] as const).map((value) =>
+    Type.Literal(value),
+  ),
+)
+export type ApplyTargetDto = Static<typeof ApplyTarget>
+
 export const Readiness = object({
   status: Type.Literal('ready'),
   api_version: Type.Literal('bench-intake-app/1'),
   deployment: Type.Literal('restricted-local-development'),
-  identity: Type.Literal('deferred_T11'),
+  /** How the server decides who may use it. */
+  identity: Type.Union([Type.Literal('development_key'), Type.Literal('inventree_login')]),
   /** Whether the processing profile gives sessions web access. */
   web: Type.Union([Type.Literal('available'), Type.Literal('unavailable')]),
   media: Type.Union([Type.Literal('configured'), Type.Literal('disabled')]),
   updates: Type.Literal('websocket-with-polling-fallback'),
-  apply: Type.Literal('separately-supervised-owned-fake-only'),
+  apply: Type.Literal('separately-supervised'),
+  apply_target: ApplyTarget,
 })
 export const liveSchemas = { LiveCursor, LiveReadyCursor, LiveSubscribe, LiveFrame, Readiness }
 export type LiveTopicDto = Static<typeof LiveTopic>

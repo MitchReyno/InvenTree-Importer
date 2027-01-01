@@ -1,14 +1,19 @@
 import styled from 'styled-components'
 import type { SessionHistoryDetailsDto } from '@invimport/contracts'
-import { SourceChip } from '#/components/ui'
-import { evidenceWords } from '#/operator/value-evidence'
+import { PhotoStage, SourceChip } from '#/components/ui'
+import { operatorReading, readingSource, readingWords } from '#/operator/value-evidence'
+import { ReadingMark } from '#/components/operator/ReadingMark'
 import { observationCrop } from '#/media/types'
 import { space } from '#/theme/generated/tokens'
+import { CropFallback } from './figures/CropFallback'
 import { EntryCrop } from './history-styles'
 
 type CurrentObservation = NonNullable<
   Extract<SessionHistoryDetailsDto, { kind: 'observation' }>['current']
 >
+
+/** A server from before read level 4 names no author, and its entries read as Examine's. */
+const BEFORE_AUTHORSHIP = { origin: 'agent' as const, operator_edited: false }
 
 /** An observation's crop, its reading with the source chip, and how many were visible. */
 export function ObservationReading({
@@ -18,23 +23,33 @@ export function ObservationReading({
   observation: CurrentObservation
   batchId: string
 }) {
-  const said = evidenceWords(observation.readings)
-  const reading = observation.readings.text ?? observation.readings.markings.join(' · ')
+  const authored = { ...(observation.authorship ?? BEFORE_AUTHORSHIP), ...observation }
+  const { source, certainty, tone, why } = readingSource(authored)
+  const reading = readingWords(observation.readings)
   return (
     <Observation>
-      <EntryCrop
-        src={observationCrop(batchId, observation.id)}
-        alt={`Crop of the observation: ${reading}`}
-        loading="lazy"
-      />
+      <EntryCrop>
+        <PhotoStage
+          image={{ src: observationCrop(batchId, observation.id) }}
+          alt={`Crop of the observation: ${reading}`}
+          fit="contain"
+          fallback={<CropFallback />}
+        />
+      </EntryCrop>
       <span>
         {reading}{' '}
-        <SourceChip
-          source={said.kind ? `Examine · ${said.kind}` : 'Examine'}
-          certainty={said.certainty ?? 'Read from the photo'}
-          tone={said.tone}
-          value={reading}
-          why="What the agent read in this region."
+        <ReadingMark
+          readings={observation.readings}
+          operator={operatorReading(authored)}
+          chip={
+            <SourceChip
+              source={source}
+              certainty={certainty}
+              tone={tone}
+              value={reading}
+              why={why}
+            />
+          }
         />
         {observation.visible_count !== null && ` · ${observation.visible_count} visible`}
       </span>

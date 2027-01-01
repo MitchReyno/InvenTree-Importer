@@ -1,0 +1,18 @@
+{
+  "source": "Recorded from a disposable InvenTree 1.5.0 (API 530, tooling/inventree-dev's image and bootstrap accounts, its own database) on 2026-12-23 UTC for #1140 and #1141. The origin is replaced by http://inventree.test; no tokens appear. The server holds five locations: a structural Bench with a Drawer 2, and a Store with a drawer 1 and another Drawer 2. The reply is whole. A page past the last row.",
+  "name": "location_list_past_end",
+  "request": {
+    "method": "GET",
+    "path": "/api/stock/location/?limit=2&offset=8&ordering=name",
+    "token": "reader"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "count": 5,
+      "next": null,
+      "previous": "http://inventree.test/api/stock/location/?limit=2&offset=6&ordering=name",
+      "results": []
+    }
+  }
+}

@@ -3,6 +3,7 @@
 const fs = require('node:fs')
 const path = require('node:path')
 const readline = require('node:readline')
+const { randomUUID } = require('node:crypto')
 
 const args = process.argv.slice(2)
 // The built-in tools Claude Code 2.1.319 accepts in `--tools`, as reported by the real CLI.
@@ -25,6 +26,9 @@ const CLAUDE_BUILTINS = new Set([
   'WebSearch',
   'Write',
 ])
+// What `--bare` leaves of `--tools`: a real 2.1.319 API-key turn on the agent VM asked for the
+// eight guest tools and its init frame listed only these.
+const BARE_BUILTINS = new Set(['Bash', 'Edit', 'Read'])
 // The adapter passes only an allowlisted environment, so the test leaves its settings in the
 // private session directory the child runs in.
 const settingsFile = path.join(process.cwd(), 'fake-session.json')
@@ -34,6 +38,10 @@ const settings = fs.existsSync(settingsFile)
 // A test that cannot reach the session directory first may bake a mode into the executable.
 // eslint-disable-next-line no-undef
 const mode = settings.mode ?? (typeof FORCED_MODE === 'string' ? FORCED_MODE : 'normal')
+// Whether a guest tool session is reported whatever the mode; the controlled runner bakes it in.
+const toolProfile =
+  // eslint-disable-next-line no-undef
+  settings.toolProfile ?? (typeof FORCED_TOOL_PROFILE === 'boolean' && FORCED_TOOL_PROFILE)
 if (args.includes('--version')) {
   process.stdout.write(
     mode === 'unknown-version' ? '2.1.320 (Claude Code)\n' : '2.1.319 (Claude Code)\n',
@@ -54,8 +62,8 @@ async function released(name) {
     await pause(100)
   }
 }
-/** A line longer than the default 256 KiB frame limit, which fails the reading child. */
-const OVERSIZE_LINE = JSON.stringify({ type: 'user', data: 'x'.repeat(300 * 1024) }) + '\n'
+/** A line longer than any session's frame limit (12 MiB on the host), which fails the reading child. */
+const OVERSIZE_LINE = JSON.stringify({ type: 'user', data: 'x'.repeat(13 * 1024 * 1024) }) + '\n'
 /** Logs the app's SIGTERM, which it sends once its child has recorded a failure, then exits. */
 function logSigterm() {
   process.on('SIGTERM', () => {
@@ -94,25 +102,95 @@ async function admissionDelay(subtype) {
   fs.writeFileSync(here('admission-held'), '')
   await (delay.release ? released(delay.release) : pause(delay.ms ?? 0))
 }
-/** Every credential the CLI's environment holds, as a tool could print them. */
-const canarySecrets = () =>
-  [
+/**
+ * Every credential the CLI's environment holds, and the contents of the settings' `printFiles`,
+ * as a tool could print them. A file it can't read fails the turn, so a test can't pass without
+ * printing it. What it printed, and the capability it was given, are kept in `printed` in the
+ * session directory as JSON, for the test to search the record for without printing either.
+ */
+const canarySecrets = () => {
+  const printed = [
     process.env.INTAKE_TOOL_CAPABILITY,
     process.env.ANTHROPIC_API_KEY,
     process.env.OPENAI_API_KEY,
     process.env.CLAUDE_CODE_OAUTH_TOKEN,
+    ...(settings.printFiles ?? []).map((file) =>
+      fs.readFileSync(path.resolve(process.cwd(), file), 'utf8').trim(),
+    ),
   ]
     .filter(Boolean)
     .join(' ')
-const sessionsDir = path.join(process.cwd(), 'fake-sessions')
-const TOOLS = settings.tools ?? [
-  'ask',
-  'fetch_evidence',
-  'propose',
-  'read_inbox',
-  'reply',
-  'status',
-]
+  fs.writeFileSync(
+    here('printed'),
+    JSON.stringify({ capability: process.env.INTAKE_TOOL_CAPABILITY ?? '', text: printed }),
+  )
+  return printed
+}
+/**
+ * Whether `CODEX_HOME/auth.json` loads as the pinned CLI loads it (codex-rs/login `storage.rs`
+ * and `token_data.rs`, rust-v0.166.0): ChatGPT tokens whose `id_token` is a JWT of three
+ * nonempty segments with a JSON object payload, and string access and refresh tokens.
+ */
+const codexSignedIn = () => {
+  try {
+    const { tokens } = JSON.parse(
+      fs.readFileSync(path.join(process.env.CODEX_HOME ?? '', 'auth.json'), 'utf8'),
+    )
+    const parts = typeof tokens?.id_token === 'string' ? tokens.id_token.split('.') : []
+    const claims =
+      parts.length === 3 && parts.every(Boolean)
+        ? JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'))
+        : null
+    return (
+      claims !== null &&
+      typeof claims === 'object' &&
+      !Array.isArray(claims) &&
+      typeof tokens.access_token === 'string' &&
+      typeof tokens.refresh_token === 'string'
+    )
+  } catch {
+    return false
+  }
+}
+/** Prints reasoning and the credentials it can see, for raw output capture, in any mode. */
+const canary =
+  mode === 'raw-output-canary' || mode === 'raw-output-nested' || settings.canary === true
+/**
+ * A guest tool session's config as Codex reads it back: the `-c key=value` overrides it was
+ * started with laid over the file's, as the real app-server's `config/read` reports them.
+ */
+const withOverrides = (config) => {
+  if (mode !== 'guest-tools' && !toolProfile) {
+    return config
+  }
+  args.forEach((arg, index) => {
+    if (arg !== '-c') {
+      return
+    }
+    const [key, ...rest] = args[index + 1].split('=')
+    let value = rest.join('=')
+    try {
+      value = JSON.parse(value)
+    } catch {
+      // A bare TOML string.
+    }
+    const parts = key.split('.')
+    let node = config
+    for (const part of parts.slice(0, -1)) {
+      node = node[part] = node[part] && typeof node[part] === 'object' ? node[part] : {}
+    }
+    node[parts[parts.length - 1]] = value
+  })
+  return config
+}
+// Codex 0.166.0 keeps each thread's rollout under `CODEX_HOME/sessions` (confirmed by running it;
+// the change bi-040-save-agent-settings-together's notes, task 2.1). Without a `CODEX_HOME`, the fake
+// keeps its threads beside the working directory, as before.
+const sessionsDir = process.env.CODEX_HOME
+  ? path.join(process.env.CODEX_HOME, 'sessions')
+  : mode === 'resume-only'
+    ? path.join(process.env.HOME, '.claude', 'projects')
+    : path.join(process.cwd(), 'fake-sessions')
 
 if (mode === 'ignore-sigterm') {
   process.on('SIGTERM', () => log({ event: 'sigterm-ignored' }))
@@ -140,8 +218,55 @@ function toolTarget() {
 }
 
 let rpc = 0
+let listed
+/**
+ * The intake tools the CLI reports: the settings' `tools` when a test fixes them, else the tool
+ * server's `tools/list`, as the real CLIs read it, so the fake offers what the session's server
+ * does. A server the list cannot be read from is reported as failed, with no tools.
+ */
+function intakeTools() {
+  listed ??= settings.tools ? Promise.resolve(settings.tools) : listTools()
+  return listed
+}
+
+async function listTools() {
+  try {
+    const { url, token } = toolTarget()
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${token}`,
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', id: ++rpc, method: 'tools/list' }),
+    })
+    const names = (await response.json()).result.tools.map((tool) => tool.name)
+    log({ event: 'tools-listed', tools: names })
+    return names
+  } catch (error) {
+    log({ event: 'tools-list-failed', error: String(error) })
+    return undefined
+  }
+}
+
+/** The intake server as `mcp_status` and the init frame report it, with its tools. */
+async function intakeServer() {
+  const tools = await intakeTools()
+  return {
+    status: tools ? 'connected' : 'failed',
+    tools: [...(tools ?? []), ...(tools && mode === 'extra-tool' ? ['shell'] : [])],
+  }
+}
+
 async function callTool(name, toolArgs) {
   const { url, token } = toolTarget()
+  const payload = JSON.stringify({
+    jsonrpc: '2.0',
+    id: ++rpc,
+    method: 'tools/call',
+    params: { name, arguments: toolArgs },
+  })
   const response = await fetch(url, {
     method: 'POST',
     headers: {
@@ -149,27 +274,34 @@ async function callTool(name, toolArgs) {
       'content-type': 'application/json',
       accept: 'application/json, text/event-stream',
     },
-    body: JSON.stringify({
-      jsonrpc: '2.0',
-      id: ++rpc,
-      method: 'tools/call',
-      params: { name, arguments: toolArgs },
-    }),
+    // The tool profile sends the same synthetic key with a JSON escape.
+    body:
+      toolProfile && mode === 'resume-only'
+        ? payload.replace('fixture-', '\\u0066ixture-')
+        : payload,
   })
+  if (mode === 'resume-only') {
+    if (response.status !== 403) throw new Error('reflected tool request was not refused')
+    return
+  }
   const body = await response.json()
   const result = body.result?.structuredContent
   log({ event: 'tool', name, status: response.status, ok: result?.ok, error: result?.error })
   return result
 }
 
-/** Calls status, then (in delivery mode) waits for an in-turn message naming an inbox item. */
+/** The lot a question is about: the test's, as a lead's opening names none, or the opening's. */
+function questionSubject(opening) {
+  return settings.subjectId ?? JSON.parse(opening).subject_id
+}
+
 // A three-step question about the session's lot: a choice, a number and a choice.
 function steppedQuestion(subjectId) {
   return {
     schema_version: 'bench-intake-question/2',
     subject_id: subjectId,
     reason: 'Two packets look alike and the count is unclear.',
-    fields: ['identity', 'quantity'],
+    fields: settings.fields ?? ['identity', 'quantity'],
     title: 'Same Part, how many left and where it goes',
     steps: [
       {
@@ -208,7 +340,46 @@ function steppedQuestion(subjectId) {
   }
 }
 
+function nestedStderr() {
+  if (mode !== 'raw-output-nested') return
+  const key = process.env.ANTHROPIC_API_KEY ?? process.env.OPENAI_API_KEY ?? ''
+  const encoded = [...key]
+    .map((char) => '\\u' + char.charCodeAt(0).toString(16).padStart(4, '0'))
+    .join('')
+  process.stderr.write(
+    'ordinary stderr diagnostic\n' + key + '\n' + JSON.stringify(JSON.stringify(encoded)) + '\n',
+  )
+}
+
+/** Calls status, then (in delivery mode) waits for an in-turn message naming an inbox item. */
 async function work(waitForDelivery, opening) {
+  if (mode === 'resume-only') {
+    await callTool('status', { text: process.env.ANTHROPIC_API_KEY ?? process.env.OPENAI_API_KEY })
+    // Exercise the child environment and real loopback relay. Only our fixture port is safe.
+    const proxy = new URL(process.env.HTTPS_PROXY)
+    if (proxy.origin !== 'http://127.0.0.1:' + settings.proxyPort) throw new Error('wrong proxy')
+    const socket = require('node:net').connect(Number(proxy.port), proxy.hostname)
+    try {
+      socket.setTimeout(3000, () => socket.destroy(new Error('proxy timeout')))
+      const host = process.env.OPENAI_API_KEY ? 'api.openai.com' : 'api.anthropic.com'
+      const request = settings.connectProvider
+        ? 'CONNECT ' + host + ':443 HTTP/1.1\r\n\r\n'
+        : 'ping'
+      const expected = settings.connectProvider
+        ? 'HTTP/1.1 200 Connection Established\r\n\r\n'
+        : 'pong'
+      socket.write(request)
+      let reply = ''
+      for await (const chunk of socket) {
+        reply += chunk
+        if (!expected.startsWith(reply) || reply === expected) break
+      }
+      if (reply !== expected) throw new Error('proxy reply')
+    } finally {
+      socket.destroy()
+    }
+    return
+  }
   log({ event: 'capability', value: toolTarget().token })
   await callTool('status', { text: 'Reading the evidence' })
   if (mode === 'crash') {
@@ -216,10 +387,10 @@ async function work(waitForDelivery, opening) {
   }
   // The kernel's out-of-memory kill, optionally after a line longer than any frame limit.
   if (mode === 'oversize-then-oom') {
-    // The app's SIGTERM on the oversize line must not end it before the kernel's kill.
-    process.on('SIGTERM', () => {})
-    process.stdout.write(JSON.stringify({ type: 'user', data: 'x'.repeat(300 * 1024) }) + '\n')
-    await new Promise((resolve) => setTimeout(resolve, 50))
+    // The app's SIGTERM says the line was read and refused; the kernel's kill follows it.
+    const refused = new Promise((resolve) => process.on('SIGTERM', resolve))
+    process.stdout.write(OVERSIZE_LINE)
+    await refused
   }
   if (mode === 'oom-kill' || mode === 'oversize-then-oom') {
     process.kill(process.pid, 'SIGKILL')
@@ -262,16 +433,19 @@ async function work(waitForDelivery, opening) {
     const answer = (read.items ?? []).find((item) => item.kind === 'answer')
     if (answer) {
       log({ event: 'answer', payload: answer.payload })
-      await callTool('read_inbox', { after_seq: read.items.at(-1).seq })
+      // A lot group acknowledges by the token its last read gave, any other session by sequence.
+      await callTool('read_inbox', {
+        after_seq: read.items.at(-1).seq,
+        ...(read.read_token ? { read_token: read.read_token } : {}),
+      })
     } else {
-      const asked = await callTool('ask', steppedQuestion(JSON.parse(opening).subject_id))
+      const asked = await callTool('ask', steppedQuestion(questionSubject(opening)))
       log({ event: 'asked', ok: asked?.ok, id: asked?.id, error: asked?.error })
     }
   }
   // Fetches the first photo of its manifest from the opening, previews a question with that
   // page as a figure, then asks it.
   if (mode === 'ask-figure') {
-    const parsed = JSON.parse(opening)
     const fetched = await callTool('fetch_evidence', settings.figureSource)
     const page = fetched?.pages?.[0]
     const figures =
@@ -294,7 +468,7 @@ async function work(waitForDelivery, opening) {
             why: 'Shows the packet.',
           }))
         : undefined
-    const question = { ...steppedQuestion(parsed.subject_id), figures }
+    const question = { ...steppedQuestion(questionSubject(opening)), figures }
     const preview = await callTool('ask', { ...question, preview: true })
     log({ event: 'previewed', ok: preview?.ok, error: preview?.error, preview: preview?.preview })
     const asked = await callTool('ask', question)
@@ -345,11 +519,76 @@ function threadReply(id) {
   const apiKey = args.some((arg) => arg.includes('model_provider="bench_openai"'))
   return {
     thread: { id },
-    // `invalid-model` names a model the session record refuses, so recording the start fails.
-    model: mode === 'invalid-model' ? 'not a model' : 'fake-codex-model',
+    model: settings.reflectModel ? process.env.OPENAI_API_KEY : 'fake-codex-model',
     approvalPolicy: 'never',
-    sandbox: { type: mode === 'loose-policy' ? 'workspaceWrite' : 'readOnly' },
+    // The sandbox it was started with, as the real app-server reports it.
+    sandbox: {
+      type:
+        mode === 'loose-policy'
+          ? 'workspaceWrite'
+          : args.includes('sandbox_mode="danger-full-access"')
+            ? 'dangerFullAccess'
+            : 'readOnly',
+    },
     modelProvider: apiKey ? 'bench_openai' : 'openai',
+  }
+}
+
+// Codex's own MCP resource tools. A call is reported with the server its arguments name, or `codex`
+// when they name none (codex-rs/core `tools/handlers/mcp_resource`, rust-v0.166.0).
+const RESOURCE_CALLS = {
+  'resource-listings': [
+    { tool: 'list_mcp_resources', arguments: {}, reply: { resources: [] } },
+    { tool: 'list_mcp_resource_templates', arguments: {}, reply: { resourceTemplates: [] } },
+  ],
+  'named-listings': [
+    {
+      tool: 'list_mcp_resources',
+      arguments: { server: 'intake' },
+      failed: 'resources/list failed: resources/list failed for `intake`',
+    },
+    {
+      tool: 'list_mcp_resource_templates',
+      arguments: { server: 'intake' },
+      failed: 'resources/templates/list failed: resources/templates/list failed for `intake`',
+    },
+  ],
+  'resource-read': [
+    {
+      tool: 'read_mcp_resource',
+      arguments: { server: 'intake', uri: 'x://y' },
+      failed: 'resources/read failed: resources/read failed for `intake` (x://y)',
+    },
+  ],
+}
+
+/** Each call's started and completed frames; one without a reply fails, as the intake server does. */
+function reportResourceCalls(calls, turn) {
+  for (const [index, call] of calls.entries()) {
+    const item = {
+      type: 'mcpToolCall',
+      id: `exec-${index}`,
+      server: call.arguments.server ?? 'codex',
+      tool: call.tool,
+      status: 'inProgress',
+      arguments: call.arguments,
+      appContext: null,
+      mcpAppUi: null,
+      pluginId: null,
+      readOnlyHint: null,
+      result: null,
+      error: null,
+      durationMs: null,
+    }
+    const content = [{ type: 'text', text: JSON.stringify(call.reply) }]
+    const end = call.reply
+      ? { status: 'completed', result: { content, structuredContent: null, _meta: null } }
+      : { status: 'failed', error: { message: `${call.failed}: Mcp error: -32601: Method not found` } }
+    send({ method: 'item/started', params: { ...turn, item } })
+    send({
+      method: 'item/completed',
+      params: { ...turn, item: { ...item, ...end, durationMs: 7 } },
+    })
   }
 }
 
@@ -415,7 +654,93 @@ async function codexOrderingMode(turnId) {
   }
 }
 
-async function claudeOrderingMode(sessionId) {
+/** Settles once a turn the CLI started after its result has written its last frame. */
+let laterTurnWritten = Promise.resolve()
+let markInputClosed
+/** Settles when the app closes the CLI's input. */
+const inputClosed = new Promise((resolve) => (markInputClosed = resolve))
+
+/**
+ * A real 2.1.319 API-key turn on the agent VM (save-agent-settings-together, 2026-12-21): a
+ * foreground command long enough for the CLI to track as a task, the result, then a second init
+ * for the same session that differs from the first only in `cwd` (the command's `cd`) and `uuid`.
+ * Offline, 2.1.319 starts such a turn for an item written during the last model call, even after
+ * its input closes, which the fake waits for; with `deliver` it first waits for an item.
+ * `laterInit` changes the second init, and `laterTurn` is how that turn ends: `answer` (default),
+ * `refuse`, `error` or `no-result`.
+ */
+async function laterTurn(sessionId, init, deliveries, success, refusal) {
+  const task = {
+    task_id: 'bfake0001',
+    run_id: 'fake-run',
+    tool_use_id: 'toolu_fake',
+    session_id: sessionId,
+  }
+  const command = 'cd $(mktemp -d) && sleep 4'
+  send({
+    type: 'system',
+    subtype: 'task_started',
+    ...task,
+    description: command,
+    is_backgrounded: false,
+    task_type: 'local_bash',
+    uuid: randomUUID(),
+  })
+  send({
+    type: 'system',
+    subtype: 'task_notification',
+    ...task,
+    status: 'completed',
+    output_file: '',
+    summary: command,
+    uuid: randomUUID(),
+  })
+  const item = settings.deliver ? await deliveries.next() : undefined
+  laterTurnWritten = (async () => {
+    send(success)
+    // The app closes the input once it reads the result; the queued turn still runs.
+    await inputClosed
+    // Logged first: the app may stop the CLI as soon as it reads a refused init.
+    log({ event: 'later-turn', item })
+    send({
+      ...init,
+      cwd: path.join(init.cwd, 'tmp.fake'),
+      uuid: randomUUID(),
+      ...settings.laterInit,
+    })
+    switch (settings.laterTurn ?? 'answer') {
+      case 'answer':
+        send({ type: 'assistant', message: { content: [{ type: 'text', text: 'Noted.' }] } })
+        send(success)
+        return
+      case 'refuse':
+        send(refusal)
+        return
+      case 'error':
+        send({ ...success, subtype: 'error_during_execution', is_error: true })
+        return
+      case 'no-result':
+        return
+    }
+  })()
+  await laterTurnWritten
+}
+
+/**
+ * What the settings' `agent` has the agent do with its inbox: `read` it, `acknowledge` what it read
+ * by a second read past it, or also `ask` a question.
+ */
+async function inboxActions(opening) {
+  const read = await callTool('read_inbox', { after_seq: '0' })
+  if (settings.agent !== 'read') {
+    await callTool('read_inbox', { after_seq: read.items.at(-1).seq })
+  }
+  if (settings.agent === 'ask') {
+    await callTool('ask', steppedQuestion(questionSubject(opening)))
+  }
+}
+
+async function claudeOrderingMode(sessionId, init, deliveries, opening) {
   const success = { type: 'result', subtype: 'success', is_error: false, session_id: sessionId }
   // A tool the session doesn't allow, which the app refuses.
   const refusal = {
@@ -476,15 +801,57 @@ async function claudeOrderingMode(sessionId) {
       await released('release-crash')
       process.exit(3)
       return true
+    case 'later-turn':
+      await laterTurn(sessionId, init, deliveries, success, refusal)
+      return true
     case 'refused-write-then-oom':
       // The test plays the kernel's kill once the write is refused; the app's SIGTERM can't end it.
       process.on('SIGTERM', () => log({ event: 'sigterm' }))
       closeInput()
       await forever()
       return true
+    case 'after-refused-write':
+      // Refuses the app's next write, then ends as the settings' `then` says once the test has
+      // confirmed the refusal. It exits by itself: a SIGTERM would end it with another code.
+      process.on('SIGTERM', () => {
+        log({ event: 'sigterm' })
+        process.exit(9)
+      })
+      closeInput()
+      if (settings.agent) {
+        await released('handed-out')
+        await inboxActions(opening)
+        log({ event: 'inbox-acted' })
+      }
+      await released('release-end')
+      switch (settings.then) {
+        case 'success':
+          send(success)
+          process.exit(0)
+          return true
+        case 'crash':
+          process.exit(3)
+          return true
+        case 'login-then-crash':
+        case 'login-then-kill':
+          process.stdout.write(
+            JSON.stringify({
+              type: 'assistant',
+              error: 'authentication_failed',
+              message: { content: [] },
+            }) + '\n',
+            () =>
+              settings.then === 'login-then-kill'
+                ? process.kill(process.pid, 'SIGKILL')
+                : process.exit(3),
+          )
+          await forever()
+          return true
+      }
+      return true
     case 'output-after-refused-write': {
       // A success and a later refusal in one chunk, written once the test has confirmed the
-      // refused write, or on the app's SIGTERM that follows it, whichever comes first. Logged only
+      // refused write, or on the app's SIGTERM once its wait for the exit ends. Logged only
       // once the pipe has taken them.
       let writing
       const writeResults = () =>
@@ -522,6 +889,14 @@ if (args[0] === 'app-server') {
         userAgent:
           mode === 'unknown-version' ? 'bench_intake/0.166.1' : 'bench_intake/0.166.0 (test)',
       })
+    // A subscription turn checks its ChatGPT sign-in first: signed in when the home's
+    // `auth.json` holds ChatGPT tokens, as the CLI requires (codex-rs/login, `AuthManager`).
+    if (frame.method === 'account/read') {
+      const signedIn = codexSignedIn()
+      reply({
+        account: signedIn ? { type: 'chatgpt', email: 'fixture@example.invalid' } : null,
+      })
+    }
     if (frame.method === 'thread/start') {
       log({ event: 'thread-start', keys: Object.keys(frame.params).sort() })
       threadId = `fake-thread-${Date.now()}`
@@ -539,7 +914,7 @@ if (args[0] === 'app-server') {
     }
     if (frame.method === 'config/read') {
       reply({
-        config: {
+        config: withOverrides({
           mcp_servers: { intake: {} },
           approval_policy: 'never',
           sandbox_mode: 'read-only',
@@ -557,14 +932,19 @@ if (args[0] === 'app-server') {
             request_permissions_tool: false,
           },
           skills: { bundled: { enabled: false }, include_instructions: mode === 'skills-enabled' },
-        },
+        }),
       })
     }
     if (frame.method === 'mcpServerStatus/list') {
-      const tools = Object.fromEntries(
-        [...TOOLS, ...(mode === 'extra-tool' ? ['shell'] : [])].map((name) => [name, {}]),
-      )
-      reply({ data: [{ name: 'intake', tools }] })
+      await admissionDelay('mcp_status')
+      const intake = await intakeServer()
+      const tools = Object.fromEntries(intake.tools.map((name) => [name, {}]))
+      // Codex 0.166.0 gives both lists for every server (app-server-protocol `McpServerStatus`).
+      const resources = mode === 'served-resource' ? [{ uri: 'x://y', name: 'y' }] : []
+      const serverCapabilities = { tools: { listChanged: true } }
+      reply({
+        data: [{ name: 'intake', serverCapabilities, tools, resources, resourceTemplates: [] }],
+      })
     }
     if (frame.method === 'turn/start') {
       if (mode === 'server-request')
@@ -624,21 +1004,28 @@ if (args[0] === 'app-server') {
           },
         })
       }
+      if (RESOURCE_CALLS[mode]) {
+        reportResourceCalls(RESOURCE_CALLS[mode], { threadId, turnId })
+      }
       // The provider's own error kind, and text that must never be retained.
-      if (mode === 'codex-context-error') {
+      if (mode === 'codex-context-error' || mode === 'codex-key-refused') {
         send({
           method: 'turn/completed',
           params: {
             turn: {
               id: turnId,
               status: 'failed',
-              error: { message: 'secret provider text', codexErrorInfo: 'contextWindowExceeded' },
+              error: {
+                message: 'secret provider text',
+                codexErrorInfo:
+                  mode === 'codex-key-refused' ? 'unauthorized' : 'contextWindowExceeded',
+              },
             },
           },
         })
         return
       }
-      if (mode === 'codex-http-error') {
+      if (mode === 'codex-http-error' || mode === 'codex-http-refused') {
         send({
           method: 'error',
           params: {
@@ -647,7 +1034,9 @@ if (args[0] === 'app-server') {
             willRetry: false,
             error: {
               message: 'secret provider text',
-              codexErrorInfo: { httpConnectionFailed: { httpStatusCode: 503 } },
+              codexErrorInfo: {
+                httpConnectionFailed: { httpStatusCode: mode === 'codex-http-refused' ? 401 : 503 },
+              },
             },
           },
         })
@@ -669,13 +1058,18 @@ if (args[0] === 'app-server') {
         })
       }
       // Reasoning and the credentials the CLI can see, for raw output capture.
-      if (mode === 'raw-output-canary') {
+      if (canary) {
         send({
           method: 'item/completed',
           params: {
             threadId,
             turnId,
-            item: { type: 'reasoning', id: 'rs_1', summary: ['canary reasoning'], content: [] },
+            item: {
+              type: 'reasoning',
+              id: 'rs_1',
+              summary: [`canary reasoning ${process.env.INTAKE_TOOL_CAPABILITY}`],
+              content: [],
+            },
           },
         })
         send({
@@ -692,8 +1086,36 @@ if (args[0] === 'app-server') {
           },
         })
         process.stderr.write(`Authorization: Bearer ${process.env.INTAKE_TOOL_CAPABILITY}\n`)
+        nestedStderr()
+      }
+      // Codex reports a tool's result, an inline image included, in one `item/completed` line, cut
+      // only past 1 MiB (codex-rs/core `mcp_tool_call.rs`, rust-v0.166.0).
+      if (mode === 'image-echo') {
+        for (let n = 0; n < 3; n++) {
+          send({
+            method: 'item/completed',
+            params: {
+              threadId,
+              turnId,
+              item: {
+                type: 'mcpToolCall',
+                id: `call_${n}`,
+                server: 'intake',
+                tool: 'fetch_evidence',
+                status: 'completed',
+                arguments: { evidence_id: randomUUID(), version_id: randomUUID() },
+                result: {
+                  content: [{ type: 'image', data: 'A'.repeat(900000), mimeType: 'image/jpeg' }],
+                },
+              },
+            },
+          })
+        }
       }
       await work(() => deliveries.next(), frame.params.input[0].text)
+      if (settings.proposal) {
+        await callTool('propose', { proposal: settings.proposal })
+      }
       send({ method: 'turn/completed', params: { turn: { id: turnId, status: 'completed' } } })
     }
     if (frame.method === 'turn/steer') {
@@ -749,18 +1171,18 @@ if (args[0] === 'app-server') {
             ...(mode === 'extra-agent' ? ['backend-architect'] : []),
           ].map((name) => ({ name })),
         }
-      if (frame.request.subtype === 'mcp_status')
+      if (frame.request.subtype === 'mcp_status') {
+        const intake = await intakeServer()
         response = {
           mcpServers: [
             {
               name: 'intake',
-              status: 'connected',
-              tools: [...TOOLS, ...(mode === 'extra-tool' ? ['shell'] : [])].map((name) => ({
-                name,
-              })),
+              status: intake.status,
+              tools: intake.tools.map((name) => ({ name })),
             },
           ],
         }
+      }
       send({
         type: 'control_response',
         response: { subtype: 'success', request_id: frame.request_id, response },
@@ -781,12 +1203,21 @@ if (args[0] === 'app-server') {
     // which silently drops names it doesn't have.
     const toolsFlag = args.indexOf('--tools')
     const builtins =
-      mode === 'guest-tools' || mode === 'guest-extra-tool' || mode === 'guest-image-echo'
-        ? (args[toolsFlag + 1] || '').split(',').filter((name) => CLAUDE_BUILTINS.has(name))
+      toolProfile ||
+      mode === 'guest-tools' ||
+      mode === 'guest-extra-tool' ||
+      mode === 'guest-image-echo'
+        ? (args[toolsFlag + 1] || '')
+            .split(',')
+            .filter(
+              (name) =>
+                CLAUDE_BUILTINS.has(name) && (!args.includes('--bare') || BARE_BUILTINS.has(name)),
+            )
         : []
-    log({ event: 'builtins', tools: builtins })
+    log({ event: 'builtins', tools: builtins, bare: args.includes('--bare') })
+    const intake = await intakeServer()
     const tools = [
-      ...TOOLS.map((name) => `mcp__intake__${name}`),
+      ...intake.tools.filter((name) => name !== 'shell').map((name) => `mcp__intake__${name}`),
       ...builtins,
       ...(mode === 'extra-tool' ? ['Bash'] : []),
       ...(mode === 'guest-extra-tool' ? ['NotebookEdit'] : []),
@@ -796,10 +1227,12 @@ if (args[0] === 'app-server') {
       fs.writeFileSync(here('start-held'), '')
       await released(settings.holdStart)
     }
-    send({
+    const init = {
       type: 'system',
       subtype: 'init',
-      claude_code_version: '2.1.319',
+      cwd: process.cwd(),
+      uuid: randomUUID(),
+      claude_code_version: settings.reflectVersion ? process.env.ANTHROPIC_API_KEY : '2.1.319',
       permissionMode: 'default',
       output_style: 'default',
       slash_commands: [],
@@ -809,10 +1242,16 @@ if (args[0] === 'app-server') {
         (name) => ({ name, path: 'builtin', source: `${name}@builtin` }),
       ),
       session_id: sessionId,
-      model: 'fake-claude-model',
+      model: settings.reflectModel ? process.env.ANTHROPIC_API_KEY : 'fake-claude-model',
+      // Real init frames: `ANTHROPIC_API_KEY` on the VM API-key turn under `--bare`, `none` on a VM
+      // subscription turn (bi-040-save-agent-settings-together notes, 2026-12-19). Unobserved without
+      // `--bare`; the first VM API-key turn after this change is its check.
+      apiKeySource:
+        settings.apiKeySource ?? (process.env.ANTHROPIC_API_KEY ? 'ANTHROPIC_API_KEY' : 'none'),
       tools,
-      mcp_servers: [{ name: 'intake', status: 'connected' }],
-    })
+      mcp_servers: [{ name: 'intake', status: intake.status }],
+    }
+    send(init)
     if (mode === 'deferred-call')
       send({
         type: 'assistant',
@@ -824,27 +1263,38 @@ if (args[0] === 'app-server') {
       fs.writeFileSync(here('turn-held'), '')
       await released(settings.holdTurn)
     }
-    if (await claudeOrderingMode(sessionId)) {
+    if (await claudeOrderingMode(sessionId, init, deliveries, text)) {
       return
     }
     const flag = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined)
     log({ event: 'claude-args', model: flag('--model'), effort: flag('--effort'), resume })
     // Reasoning and the credentials the CLI can see, for raw output capture.
-    if (mode === 'raw-output-canary') {
+    if (canary) {
       send({
         type: 'assistant',
         message: {
           content: [
-            { type: 'thinking', thinking: 'canary reasoning', signature: 'sig' },
+            {
+              type: 'thinking',
+              thinking: `canary reasoning ${process.env.INTAKE_TOOL_CAPABILITY}`,
+              signature: 'sig',
+            },
             { type: 'text', text: `printed ${canarySecrets()}` },
           ],
         },
       })
       process.stderr.write(`Authorization: Bearer ${process.env.INTAKE_TOOL_CAPABILITY}\n`)
+      nestedStderr()
     }
     // Claude echoes each tool result, an image included, as one stream-json line.
-    if (mode === 'image-echo' || mode === 'guest-image-echo') {
-      for (let n = 0; n < 2; n++) {
+    // One evidence image is at most 1.25 MiB, and a question preview's five are 6 MiB together.
+    const echoed = {
+      'image-echo': [[1747624], [1747624]],
+      'guest-image-echo': [[1747624], [1747624]],
+      'preview-echo': [Array.from({ length: 5 }, () => 1677720)],
+    }[mode]
+    if (echoed) {
+      for (const images of echoed) {
         send({
           type: 'user',
           message: {
@@ -852,23 +1302,30 @@ if (args[0] === 'app-server') {
             content: [
               {
                 type: 'tool_result',
-                content: [
-                  {
-                    type: 'image',
-                    source: { type: 'base64', media_type: 'image/jpeg', data: 'A'.repeat(1800000) },
-                  },
-                ],
+                content: images.map((length) => ({
+                  type: 'image',
+                  source: { type: 'base64', media_type: 'image/jpeg', data: 'A'.repeat(length) },
+                })),
               },
             ],
           },
         })
       }
     }
-    if (mode === 'claude-api-error' || mode === 'claude-unlisted-error') {
+    if (
+      mode === 'claude-api-error' ||
+      mode === 'claude-unlisted-error' ||
+      mode === 'claude-key-refused'
+    ) {
       const unlisted = mode === 'claude-unlisted-error'
       send({
         type: 'assistant',
-        error: unlisted ? 'brand_new_kind' : 'invalid_request',
+        error:
+          mode === 'claude-key-refused'
+            ? 'authentication_failed'
+            : unlisted
+              ? 'brand_new_kind'
+              : 'invalid_request',
         message: { content: [{ type: 'text', text: 'API Error: 400 secret provider text' }] },
       })
       send({
@@ -876,12 +1333,16 @@ if (args[0] === 'app-server') {
         subtype: unlisted ? 'error_unheard_of' : 'error_during_execution',
         is_error: true,
         session_id: sessionId,
-        api_error_status: unlisted ? 42 : 529,
+        api_error_status: mode === 'claude-key-refused' ? 401 : unlisted ? 42 : 529,
       })
       return
     }
     await work(() => deliveries.next(), text)
     send({ type: 'result', subtype: 'success', is_error: false, session_id: sessionId })
   })
-  lines.on('close', () => process.exit(0))
+  // The CLI finishes a turn it started after its result even once its input has closed.
+  lines.on('close', () => {
+    markInputClosed()
+    void laterTurnWritten.then(() => process.exit(0))
+  })
 }

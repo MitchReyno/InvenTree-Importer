@@ -5,6 +5,8 @@ import { ManualRun } from './manual.ts'
 import { AgentSelection } from './agent-selection.ts'
 import { SessionLatestStatus, SessionState } from './sessions.ts'
 import { label } from './capture-primitives.ts'
+import { MatchWork } from './match.ts'
+import { ApplyTarget } from './live.ts'
 
 const choice = <const T extends readonly string[]>(values: T) =>
   Type.Union(values.map((value) => Type.Literal(value)))
@@ -72,6 +74,20 @@ export const ConnectionStatus = Type.Object(
         ),
         /** The owned test target or a configured InvenTree; absent means configured. */
         kind: Type.Optional(choice(['owned_test', 'configured'])),
+        /** Where approvals write; absent from a server that predates it. */
+        writes: Type.Optional(ApplyTarget),
+        /** Whether approvals add stock with its stock details and tags. */
+        stock_details: Type.Optional(Type.Boolean()),
+        /** Whether a batch can ask for a purchase order. */
+        purchase_orders: Type.Optional(Type.Boolean()),
+        /** The designated target's label; null unless approvals write to a designated one. */
+        write_label: Type.Optional(
+          Type.Union([Type.String({ minLength: 1, maxLength: 100 }), Type.Null()]),
+        ),
+        /** The InvenTree user approvals write as; never a token. */
+        writer_username: Type.Optional(
+          Type.Union([Type.String({ pattern: '^[A-Za-z0-9_.@+-]{1,150}$' }), Type.Null()]),
+        ),
         /** Which read token reads use; never the token itself. */
         credential_source: Type.Optional(InventoryCredentialSource),
         /** When the saved token was written; null while the environment token is in use. */
@@ -92,7 +108,7 @@ const object = <T extends TProperties>(properties: T) =>
 
 export const HeaderWorkQuery = object({ batch_id: Type.Optional(Id) })
 
-/** Bounds the header's per-batch step counts: the open batch and a few with live work. */
+/** Bounds the header's per-batch step counts: the open batch and a few with work or a pause. */
 export const MAX_HEADER_BATCH_STEPS = 5
 
 /** Bounds the header's paused batches, which Resume is offered for; the Agents page lists them all. */
@@ -129,8 +145,11 @@ export const HeaderWork = object({
         stage: ProcessingStageV2,
         state: ProcessingState,
         input_current: Type.Union([Type.Boolean(), Type.Null()]),
-        occupies_lane: Type.Boolean(),
         blocked_code: Type.Union([ProcessingBlocker, Type.Null()]),
+        /** Waiting for Match or its group's continuation, not the operator: show it queued. */
+        parked: Type.Optional(Type.Literal(true)),
+        /** An interrupted session that can't resume: the job has failed, not waiting for a message. */
+        resume_unavailable: Type.Optional(Type.Literal(true)),
         steps: Type.Array(object({ stage: ProcessingStageV2, state: ProcessingState }), {
           maxItems: 5,
         }),
@@ -192,14 +211,17 @@ export const HeaderWork = object({
         batch_id: Id,
         /** The batch's agents are paused: its sessions start no new turn until resumed. */
         paused: Type.Boolean(),
+        /** The batch is archived: its agents can't resume until it is restored. */
+        batch_archived: Type.Optional(Type.Literal(true)),
         /** The batch's live lots, which a lot step's `ready_lots` is counted against. */
         lots: count,
         steps: object({
           examine: stepJobs,
           research: stepJobs,
           images: stepJobs,
-          inventory: stepJobs,
         }),
+        /** The batch's Match work, counted within Examine and Research. */
+        match_work: Type.Optional(MatchWork),
       }),
       { maxItems: MAX_HEADER_BATCH_STEPS },
     ),
@@ -209,9 +231,10 @@ export const HeaderWork = object({
     maxItems: MAX_HEADER_PAUSED_BATCHES,
   }),
   paused_truncated: Type.Boolean(),
+  /** More batches have work waiting with no job or session listed than `batch_steps` counts. */
+  waiting_truncated: Type.Optional(Type.Literal(true)),
   work_truncated: Type.Boolean(),
   sessions_truncated: Type.Boolean(),
-  lane_occupied: Type.Boolean(),
 })
 export type HeaderWorkDto = Static<typeof HeaderWork>
 export type HeaderWorkQueryDto = Static<typeof HeaderWorkQuery>

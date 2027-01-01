@@ -2,22 +2,14 @@ import { useId } from 'react'
 import styled from 'styled-components'
 import type { HeaderWorkDto } from '@invimport/contracts'
 import { color, radius, space, typeVar } from '#/theme/generated/tokens'
-import { observationFresh, preferredWork } from '#/header/observations'
+import { observationFresh } from '#/header/observations'
 import { useCachedBatchReads } from '#/header/useCachedBatchReads'
 import { useServerScope } from '#/context'
 import { useReadAfterHint, useReadAfterLoss, useReadNewer } from '#/queries/useReadAfterHint'
 import { serverQueryKey } from '#/queries/scope'
-import {
-  batchPaused,
-  batchStepCounts,
-  jobGroup,
-  otherOpenJobs,
-  processingProgress,
-  processingSegments,
-  segmentSteps,
-  slotHeld,
-} from '#/header/workSegments'
-import { workSummary, type WorkSummary } from '#/header/workSummary'
+import { type WorkSummary } from '#/header/workSummary'
+import { chipView } from '#/header/chip'
+import { openBatchView } from '#/header/openBatch'
 import {
   AiMark,
   Skeleton,
@@ -77,60 +69,47 @@ export function ActivityIndicator({
   const workCurrent = useReadAfterHint(workKey, 'nonStatus')
   const current = fresh && workCurrent
   const attentionAfterHint = useReadAfterHint(attentionKey, 'shown')
-  // The open batch's counts come from whichever read is newer, else from attention when the
-  // header doesn't count the batch.
+  // The open batch's counts come from whichever read is newer, else from attention when the header
+  // doesn't count the batch. A newer partial header read couldn't count it, so older counts don't
+  // stand in.
   const attentionNewer = useReadNewer(attentionKey, workKey)
   const headerCounts = !!data?.batch_steps?.some((entry) => entry.batch_id === batchId)
-  const countsFromAttention = !!cached.attention && (attentionNewer || !headerCounts)
+  const countsFromAttention =
+    !!cached.attention && (attentionNewer || (!headerCounts && !data?.work_truncated))
   // Bars move only while the reads that drew them started after the newest change the app heard of.
   const moving = fresh && workAfterHint && (!countsFromAttention || attentionAfterHint)
-  const summary = workSummary({
+  // The open batch's display, decided once from its counts; the popover derives the same.
+  const view = openBatchView({
     data,
     batchId,
     batchTitle: cached.title,
+    attention: cached.attention,
+    countsFromAttention,
     unavailable,
     fresh: current,
   })
-  const preferred = shownWork(data, batchId, summary)
-  const ownBatch = !!batchId && preferred?.batch_id === batchId
+  const summary = view.summary
+  // Everything beside the headline, from the headline's own subject.
+  const chip = chipView({ data, batchId, view, fresh: current })
+  const { segments, running, progress, more } = chip
+  const elsewhere = chip.subject?.batchId === batchId ? undefined : chip.subject?.batchId
   // Outside its batch the pill names the batch it shows, from that batch's cached read.
-  const shown = useCachedBatchReads(ownBatch ? undefined : preferred?.batch_id)
-  // The open batch's questions and progress, unless the pill names another batch's work.
-  const attention = batchId && (!preferred || ownBatch) ? cached.attention : undefined
-  // Each retained Processing job is one step, so the pill reads all of the batch's jobs.
-  const jobs =
-    current && data && preferred
-      ? data.work.filter((item) => jobGroup(item) === jobGroup(preferred))
-      : []
-  // Only steps actually running spin; queued and waiting steps do not.
-  const running = jobs.some((item) => item.steps.some((step) => step.state === 'running'))
+  // TODO(#1440): one live refresh withholds that name.
+  const shown = useCachedBatchReads(elsewhere)
+  const pausedTitle = data?.paused_batches.find((entry) => entry.batch_id === elsewhere)?.title
   const idle = summary.idle
   const headline = summary.headline
-  const name = summaryName(summary, batchId, preferred && !ownBatch ? shown.title : undefined)
-  // Processing work is agent work, so a fresh desktop pill for it leads with the AI mark. The phone
-  // button is the agents status button, so it always carries it.
-  const showMark = layout !== 'bar' || (current && preferred?.kind === 'processing')
-  const counts = batchStepCounts(
-    data,
-    preferred?.batch_id,
-    countsFromAttention ? attention : undefined,
-  )
-  const segments =
-    preferred?.kind === 'processing'
-      ? processingSegments(jobs, counts, batchPaused(data, preferred.batch_id, counts))
-      : preferred
-        ? segmentSteps(preferred)
-        : []
-  const progress = current && preferred?.kind === 'processing' ? processingProgress(counts) : ''
-  const more = current && data ? otherOpenJobs(data.work, preferred) : 0
-  const compact = !fresh
-    ? compactWord(unavailable, !!data)
-    : !current
-      ? 'Updating'
-      : compactSummaryWord(summary, !!preferred && slotHeld(preferred))
-  // A held slot outranks the spinner on the phone pill, where its word stands in for the labels.
-  const held = current && compact === 'Slot held'
-  const showSegments = current && !!preferred && layout !== 'condensed'
+  const name = summaryName(summary, batchId, elsewhere && (shown.title ?? pausedTitle))
+  // Agent work leads a fresh desktop pill with the AI mark. The phone button is the agents status
+  // button, so it always carries it.
+  const showMark = layout !== 'bar' || chip.agents
+  let compact: string | undefined = compactSummaryWord(summary)
+  if (!fresh) {
+    compact = compactWord(unavailable, !!data)
+  } else if (!current) {
+    compact = 'Updating'
+  }
+  const showSegments = segments.length > 0 && layout !== 'condensed'
   const stepWords = segments
     .map((step) => `${step.label}: ${WORK_STATE[step.state].word.toLowerCase()}`)
     .join(', ')
@@ -162,8 +141,8 @@ export function ActivityIndicator({
             </Glyph>
           )}
           {running && (
-            // At phone width a held slot's or an urgent headline's word takes the spinner's place.
-            <SpinnerSlot data-held={held || (fresh && urgent(summary))}>
+            // At phone width an urgent headline's word takes the spinner's place.
+            <SpinnerSlot data-worded={fresh && urgent(summary)}>
               <Spinner />
             </SpinnerSlot>
           )}
@@ -185,7 +164,7 @@ export function ActivityIndicator({
               <Skeleton width={space[12]} height={space[4]} />
             </ShortSkeleton>
           ) : (
-            (!fresh || !running || held || urgent(summary)) && (
+            (!fresh || !running || urgent(summary)) && (
               <ShortText aria-hidden="true" data-short={compact} />
             )
           )}
@@ -197,7 +176,7 @@ export function ActivityIndicator({
           {showSegments && layout === 'phone' && (
             <VisuallyHidden id={`${ids}-steps`}>{stepWords}</VisuallyHidden>
           )}
-          {fresh && preferred && (
+          {(progress || more > 0) && (
             <WideOnly>
               {progress && <Current id={`${ids}-progress`}>{progress}</Current>}
               {more > 0 && (
@@ -230,26 +209,6 @@ export function ActivityIndicator({
 }
 
 /**
- * The work the pill's segments show. Outside a batch it is only the headline's batch's work, so a
- * name, spinner and segments never come from another batch; a batch with only sessions shows none.
- */
-function shownWork(
-  data: HeaderWorkDto | undefined,
-  batchId: string | undefined,
-  summary: WorkSummary,
-) {
-  if (batchId || !data) {
-    return preferredWork(data, batchId)
-  }
-  if (!summary.batchId) {
-    return undefined
-  }
-  const own = data.work.filter((item) => item.batch_id === summary.batchId)
-
-  return own.length ? preferredWork({ ...data, work: own }, summary.batchId) : undefined
-}
-
-/**
  * The line under the headline: inside a batch, what else needs attention, or the batch whose work
  * the segments show when it is not the open one; outside one, the batch the pill names.
  */
@@ -270,13 +229,10 @@ function urgent(summary: WorkSummary) {
   )
 }
 
-/** One short word for the phone pill: the summary's state, or a held slot's. */
-function compactSummaryWord(summary: WorkSummary, held: boolean) {
+/** One short word for the phone pill: the summary's state. */
+function compactSummaryWord(summary: WorkSummary) {
   if (summary.idle) {
     return 'Idle'
-  }
-  if (held && !urgent(summary)) {
-    return 'Slot held'
   }
   // A failure or a wait names its step and count beside its glyph, as the full headline does.
   if (summary.short) {
@@ -375,12 +331,12 @@ const ShortText = styled.span`
   }
 `
 
-/** At phone width a held slot's word stands in for the spinner; the accent fill still marks running work. */
+/** At phone width an urgent headline's word stands in for the spinner; the accent fill still marks running work. */
 const SpinnerSlot = styled.span`
   display: contents;
   color: ${color.accent};
   ${media.compact} {
-    &[data-held='true'] {
+    &[data-worded='true'] {
       display: none;
     }
   }

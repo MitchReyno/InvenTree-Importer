@@ -1,0 +1,446 @@
+name: Intake Tests
+
+on:
+  workflow_call:
+    inputs:
+      baseline:
+        type: boolean
+        default: false
+      intake:
+        type: boolean
+        required: true
+      # A commit to test instead of the triggering ref; tier-baseline.yml measures a chosen one.
+      ref:
+        type: string
+        required: false
+        default: ''
+      # A draft pull request skips every job. Callers that are not a draft omit it.
+      draft:
+        type: boolean
+        required: false
+        default: false
+      # The kinds of test whose runs measure coverage, as a JSON list. A caller that omits it
+      # measures nothing.
+      coverage-kinds:
+        type: string
+        required: false
+        default: '[]'
+    # The Coverage job reads how each job that measures coverage went.
+    outputs:
+      unit:
+        description: The Unit job's result
+        value: ${{ jobs.unit.result }}
+      policy:
+        description: The Policy job's result
+        value: ${{ jobs.policy.result }}
+      integration:
+        description: The Integration shards' result
+        value: ${{ jobs.integration.result }}
+      functional:
+        description: The Functional shards' result
+        value: ${{ jobs.functional.result }}
+
+# Time limits here only stop a hang, as in test.yml: 20 minutes for a step that runs tests and 30
+# for its job.
+#
+# One job per kind of test. Checks read "Intake Tests / <kind>"; a kind too slow for one job
+# runs as shards named "<kind> (n/m)" under a rollup named for the kind.
+jobs:
+  unit:
+    name: Unit
+    if: ${{ inputs.intake && !inputs.draft && !inputs.baseline }}
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Sequence and property tests run the pinned ci counts.
+    env:
+      TEST_PROFILE: ci
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+      - uses: pnpm/action-setup@v5
+      - name: Frozen workspace install
+        run: pnpm install --frozen-lockfile
+      - name: Test report directory
+        run: mkdir -p "$RUNNER_TEMP/test-reports"
+      - name: Run intake unit tests
+        timeout-minutes: 20
+        run: node tooling/test-budgets/time-runs.cjs "$RUNNER_TEMP/test-reports/elapsed.json" "intake-server test:unit=pnpm --filter @invimport/intake-server test:unit"
+        # With its kind switched on, the run also measures coverage into coverage/, which the
+        # Coverage job gathers. An empty directory name measures nothing.
+        env:
+          TEST_VITEST_JSON: ${{ runner.temp }}/test-reports/intake-unit.json
+          TEST_COVERAGE_DIR: ${{ contains(fromJSON(inputs.coverage-kinds), 'unit') && format('{0}/coverage/intake-server/unit/tests', github.workspace) || '' }}
+      # Best effort, as is keeping them: only the Test speed job reads the timings, and it fails
+      # when a job left none.
+      - name: Test timings
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: >-
+          node tooling/test-budgets/timings.cjs "$RUNNER_TEMP/test-reports/speed.json" --artifact test-speed-intake-unit
+          --vitest "intake-server=$RUNNER_TEMP/test-reports/intake-unit.json"
+          --elapsed-file "$RUNNER_TEMP/test-reports/elapsed.json"
+      - name: Keep the test speed data
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v6
+        with:
+          name: test-speed-intake-unit
+          path: ${{ runner.temp }}/test-reports/
+          if-no-files-found: warn
+          overwrite: true
+          retention-days: 14
+      # Best effort: a failed upload leaves this job's result to its tests, and the Coverage job
+      # then reports the level as missing.
+      - name: Keep the coverage reports
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v6
+        with:
+          name: coverage-part-intake-unit
+          path: coverage/
+          if-no-files-found: warn
+          overwrite: true
+          retention-days: 14
+
+  policy:
+    name: Policy
+    if: ${{ inputs.intake && !inputs.draft && !inputs.baseline }}
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Sequence and property tests run the pinned ci counts.
+    env:
+      TEST_PROFILE: ci
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+      - uses: pnpm/action-setup@v5
+      - name: Frozen workspace install
+        run: pnpm install --frozen-lockfile
+      - name: Test report directory
+        run: mkdir -p "$RUNNER_TEMP/test-reports"
+      - name: Run intake policy tests
+        timeout-minutes: 20
+        run: pnpm --filter @invimport/intake-server test:policy
+        # With its kind switched on, the run also measures coverage into coverage/, which the
+        # Coverage job gathers. An empty directory name measures nothing.
+        env:
+          TEST_VITEST_JSON: ${{ runner.temp }}/test-reports/intake-policy.json
+          TEST_COVERAGE_DIR: ${{ contains(fromJSON(inputs.coverage-kinds), 'other') && format('{0}/coverage/intake-server/other/tests', github.workspace) || '' }}
+      # Best effort, as is keeping them: only the Test speed job reads the timings, and it fails
+      # when a job left none.
+      - name: Test timings
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: >-
+          node tooling/test-budgets/timings.cjs "$RUNNER_TEMP/test-reports/speed.json" --artifact test-speed-intake-policy
+          --vitest "intake-server=$RUNNER_TEMP/test-reports/intake-policy.json"
+      - name: Keep the test speed data
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v6
+        with:
+          name: test-speed-intake-policy
+          path: ${{ runner.temp }}/test-reports/
+          if-no-files-found: warn
+          overwrite: true
+          retention-days: 14
+      # Best effort: a failed upload leaves this job's result to its tests, and the Coverage job
+      # then reports the level as missing.
+      - name: Keep the coverage reports
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v6
+        with:
+          name: coverage-part-intake-policy
+          path: coverage/
+          if-no-files-found: warn
+          overwrite: true
+          retention-days: 14
+
+  # Integration files, four shards. Integration is the stable check for the group.
+  # A draft pull request skips every shard. Marking it ready runs them.
+  integration:
+    # A skipped matrix job shows this unexpanded, so the kind is spelled out.
+    name: Integration (${{ matrix.tier.label }})
+    if: ${{ inputs.intake && !inputs.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      # Let every shard finish so the rollup can publish every report.
+      fail-fast: false
+      matrix:
+        tier:
+          - { label: '1/4', script: 'test:pg', shard: '1/4', group: 'pg', level: 'integration', part: 'shard-1' }
+          - { label: '2/4', script: 'test:pg', shard: '2/4', group: 'pg', level: 'integration', part: 'shard-2' }
+          - { label: '3/4', script: 'test:pg', shard: '3/4', group: 'pg', level: 'integration', part: 'shard-3' }
+          - { label: '4/4', script: 'test:pg', shard: '4/4', group: 'pg', level: 'integration', part: 'shard-4' }
+    env: &intake-shard-env
+      INTAKE_TEST_ADMIN_URL: postgresql://postgres:ci-owned-disposable-only@127.0.0.1:5432/postgres
+      INTAKE_TEST_ALLOW_CREATE_DATABASE: owned-sandbox
+      TEST_PROFILE: ci
+    steps: &intake-shard-steps
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.ref }}
+      - name: Start the disposable test database
+        run: sh tooling/intake-test-pg/start-ci.sh
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+      - uses: pnpm/action-setup@v5
+      - name: Frozen workspace install
+        run: pnpm install --frozen-lockfile
+      - name: Build bounded decoder and isolated resource probe images
+        run: |
+          mkdir -p .temp/ci-media
+          node intake-server/scripts/build-media-image.cjs --output-file .temp/ci-media/decoder-image
+          IFS= read -r INTAKE_MEDIA_DECODER_IMAGE < .temp/ci-media/decoder-image
+          export INTAKE_MEDIA_DECODER_IMAGE
+          node intake-server/scripts/build-media-probe.cjs --output-file .temp/ci-media/probe-image
+          IFS= read -r INTAKE_MEDIA_PROBE_IMAGE < .temp/ci-media/probe-image
+          {
+            printf 'INTAKE_MEDIA_DECODER_IMAGE=%s\n' "$INTAKE_MEDIA_DECODER_IMAGE"
+            printf 'INTAKE_MEDIA_PROBE_IMAGE=%s\n' "$INTAKE_MEDIA_PROBE_IMAGE"
+          } >> "$GITHUB_ENV"
+      - name: Record the shard
+        env:
+          SHARD_NAME: ${{ matrix.tier.group == 'pg' && 'Integration' || 'Functional' }} (${{ matrix.tier.label }})
+          SHARD_KEY: ${{ matrix.tier.shard }}
+          TIER_SCRIPT: ${{ matrix.tier.script }}
+          REPORT_DIR: ${{ github.workspace }}/.temp/ci-shard-reports
+        run: |
+          mkdir -p "$REPORT_DIR"
+          TESTED_SHA=$(git rev-parse HEAD)
+          export TESTED_SHA
+          # The measured commit's own list of test files, which the rollup holds the shards to.
+          # A tier baseline may measure a commit from before the list existed, and says so.
+          if grep -q -- "'--list'" tooling/test-placement/node-collection.cjs 2>/dev/null; then
+            node tooling/test-placement/node-collection.cjs --list "$REPORT_DIR/collection.json"
+            export COLLECTION_LIST=uploaded
+          else
+            export COLLECTION_LIST=unsupported
+          fi
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          destination = Path(os.environ["REPORT_DIR"]) / "shard.json"
+          destination.write_text(
+              json.dumps(
+                  {
+                      "name": os.environ["SHARD_NAME"],
+                      "script": os.environ["TIER_SCRIPT"],
+                      "shard": os.environ["SHARD_KEY"],
+                      "sha": os.environ["TESTED_SHA"],
+                      "collection": os.environ["COLLECTION_LIST"],
+                  },
+                  indent=2,
+              )
+              + "\n",
+              encoding="utf-8",
+          )
+          PY
+      - name: Run ${{ matrix.tier.script }} ${{ matrix.tier.shard }}
+        id: tests
+        timeout-minutes: 20
+        env:
+          INTAKE_TEST_SHARD: ${{ matrix.tier.shard }}
+          # Every run lists its cases, so tier_reports.py can reuse a run instead of repeating it.
+          # Each report is named for both runners: a tier reads the pair of the runner it is on.
+          INTAKE_TEST_INVENTORY: ${{ github.workspace }}/.temp/ci-shard-reports/inventory.jsonl
+          INTAKE_TEST_JUNIT: ${{ github.workspace }}/.temp/ci-shard-reports/junit.xml
+          TEST_INVENTORY: ${{ github.workspace }}/.temp/ci-shard-reports/inventory.jsonl
+          TEST_VITEST_JUNIT: ${{ github.workspace }}/.temp/ci-shard-reports/junit.xml
+          TEST_VITEST_JSON: ${{ github.workspace }}/.temp/ci-shard-reports/vitest.json
+          # With its tier's kind switched on, the shard measures coverage into its own part of
+          # the tier's level. A tier baseline measures another commit, so it never does.
+          TEST_COVERAGE_DIR: ${{ !inputs.baseline && contains(fromJSON(inputs.coverage-kinds), matrix.tier.level) && format('{0}/coverage/intake-server/{1}/{2}', github.workspace, matrix.tier.level, matrix.tier.part) || '' }}
+          TIER_SCRIPT: ${{ matrix.tier.script }}
+        run: |
+          # A baseline of a commit from before the rename still has the old script names.
+          if ! node -e 'process.exit(require("./intake-server/package.json").scripts?.[process.argv[1]] ? 0 : 1)' "$TIER_SCRIPT"; then
+            case "$TIER_SCRIPT" in
+              test:functional:parallel) TIER_SCRIPT=test:process:parallel ;;
+              test:functional:serial) TIER_SCRIPT=test:process:serial ;;
+            esac
+          fi
+          pnpm --filter @invimport/intake-server run "$TIER_SCRIPT"
+      # The serial job also runs the files kept on the built-in runner, which report beside
+      # its own files. A measured commit from before that has neither the tool nor the files.
+      - name: Join the mounted files' report to the shard's
+        if: ${{ !cancelled() && steps.tests.outcome != 'skipped' }}
+        env:
+          REPORT_DIR: ${{ github.workspace }}/.temp/ci-shard-reports
+        run: |
+          if [ -f tooling/test-placement/merge-reports.cjs ]; then
+            node tooling/test-placement/merge-reports.cjs "$REPORT_DIR/inventory.jsonl" "$REPORT_DIR/junit.xml"
+          fi
+      - name: Upload the shard report
+        if: ${{ !cancelled() && steps.tests.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: intake-shard-${{ matrix.tier.group }}-${{ strategy.job-index }}
+          path: .temp/ci-shard-reports/
+          if-no-files-found: error
+          retention-days: 14
+      # Best effort, as in the jobs above. Only a shard that measured has a report to keep.
+      - name: Keep the coverage reports
+        if: ${{ !cancelled() && hashFiles('coverage/**') != '' }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v6
+        with:
+          name: coverage-part-intake-${{ matrix.tier.level }}-${{ matrix.tier.part }}
+          path: coverage/
+          if-no-files-found: warn
+          overwrite: true
+          retention-days: 14
+
+  # Parallel functional files in four shards, plus the serial job: the serial functional files
+  # and then the files kept on the built-in runner.
+  functional:
+    name: Functional (${{ matrix.tier.label }})
+    if: ${{ inputs.intake && !inputs.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        tier:
+          - { label: '1/4', script: 'test:functional:parallel', shard: '1/4', group: 'functional', level: 'functional', part: 'shard-1' }
+          - { label: '2/4', script: 'test:functional:parallel', shard: '2/4', group: 'functional', level: 'functional', part: 'shard-2' }
+          - { label: '3/4', script: 'test:functional:parallel', shard: '3/4', group: 'functional', level: 'functional', part: 'shard-3' }
+          - { label: '4/4', script: 'test:functional:parallel', shard: '4/4', group: 'functional', level: 'functional', part: 'shard-4' }
+          - { label: 'serial', script: 'test:functional:serial', shard: '', group: 'functional', level: 'functional', part: 'serial' }
+    env: *intake-shard-env
+    steps: *intake-shard-steps
+
+  # Require "Intake Tests / Integration". A skipped required check does not block a
+  # merge, so this skips only on the condition that skips the shards. Otherwise it
+  # runs whatever happened to them, a cancelled run included, and the report step
+  # fails unless every shard passed and uploaded its report.
+  integration-report:
+    name: Integration
+    needs: integration
+    if: ${{ always() && inputs.intake && !inputs.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # Reporting scripts come from the workflow's commit, not the measured one.
+      - uses: actions/checkout@v5
+        if: ${{ always() }}
+      # TODO(#1445): a lone shard's report downloads without its directory and reads as missing.
+      - uses: actions/download-artifact@v7
+        if: ${{ always() }}
+        continue-on-error: true
+        with:
+          pattern: intake-shard-pg-*
+          path: .temp/ci-shard-reports
+      - name: Publish the combined report
+        if: ${{ always() }}
+        env:
+          REPORT_DIR: ${{ github.workspace }}/.temp/ci-shard-reports
+          SHARD_RESULT: ${{ needs.integration.result }}
+          REPORT_TITLE: Intake integration
+          EXPECTED_SHARDS: 4
+          TIER_KINDS: integration
+          BASELINE: ${{ inputs.baseline }}
+        run: python3 .github/scripts/shard_report.py
+      - uses: actions/setup-node@v6
+        if: ${{ !cancelled() }}
+        with:
+          node-version-file: .node-version
+      # Best effort, as in the jobs above. Shards are named by index, so one that left no report
+      # is a missing one.
+      - name: Test timings
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: |
+          args=()
+          # A tier baseline may measure a commit whose integration tier wrote JUnit alone.
+          for index in 0 1 2 3; do
+            shard=".temp/ci-shard-reports/intake-shard-pg-$index/"
+            if [ -f "${shard}vitest.json" ]; then
+              args+=(--vitest "intake-server=${shard}vitest.json")
+            else
+              args+=(--junit "intake-server=${shard}junit.xml")
+            fi
+          done
+          node tooling/test-budgets/timings.cjs "$RUNNER_TEMP/speed.json" --artifact test-speed-intake-pg "${args[@]}"
+      - name: Keep the test speed data
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v6
+        with:
+          name: test-speed-intake-pg
+          path: ${{ runner.temp }}/speed.json
+          if-no-files-found: warn
+          overwrite: true
+          retention-days: 14
+
+  # Require "Intake Tests / Functional". Same skip and failure rules as above.
+  functional-report:
+    name: Functional
+    needs: functional
+    if: ${{ always() && inputs.intake && !inputs.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        if: ${{ always() }}
+      # TODO(#1445): a lone shard's report downloads without its directory and reads as missing.
+      - uses: actions/download-artifact@v7
+        if: ${{ always() }}
+        continue-on-error: true
+        with:
+          pattern: intake-shard-functional-*
+          path: .temp/ci-shard-reports
+      - name: Publish the combined report
+        if: ${{ always() }}
+        env:
+          REPORT_DIR: ${{ github.workspace }}/.temp/ci-shard-reports
+          SHARD_RESULT: ${{ needs.functional.result }}
+          REPORT_TITLE: Intake functional
+          EXPECTED_SHARDS: 5
+          TIER_KINDS: functional serial
+          BASELINE: ${{ inputs.baseline }}
+        run: python3 .github/scripts/shard_report.py
+      - uses: actions/setup-node@v6
+        if: ${{ !cancelled() }}
+        with:
+          node-version-file: .node-version
+      - name: Test timings
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: |
+          args=()
+          # A shard's Vitest report times its Vitest files. Its JUnit times the files on the
+          # built-in runner: the mounted ones, or every file of a commit from before Vitest.
+          for index in 0 1 2 3 4; do
+            shard=".temp/ci-shard-reports/intake-shard-functional-$index/"
+            if [ -f "${shard}vitest.json" ]; then
+              args+=(--vitest "intake-server=${shard}vitest.json")
+            fi
+            if [ -f "${shard}junit.xml" ] || [ ! -f "${shard}vitest.json" ]; then
+              args+=(--junit "intake-server=${shard}junit.xml")
+            fi
+          done
+          node tooling/test-budgets/timings.cjs "$RUNNER_TEMP/speed.json" --artifact test-speed-intake-functional "${args[@]}"
+      - name: Keep the test speed data
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v6
+        with:
+          name: test-speed-intake-functional
+          path: ${{ runner.temp }}/speed.json
+          if-no-files-found: warn
+          overwrite: true
+          retention-days: 14

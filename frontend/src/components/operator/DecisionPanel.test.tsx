@@ -1,16 +1,38 @@
-import type { CaptureSnapshotDto } from '@invimport/contracts'
-import { screen, within } from '@testing-library/react'
+import { EMPTY_CAPTURE, OPERATOR_LOT } from '@invimport/contracts/testing'
+import { useCallback, useState } from 'react'
+import type { CaptureSnapshotDto, ProcessingSnapshotDto } from '@invimport/contracts'
+import { act, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import type { DirtyReport, UnsavedChange } from '#/navigation/unsaved-changes'
+import { openQuestionsByLot } from '#/operator/review-model'
+import { flagsClient, problemFlag } from '#/test/lot-flags'
 import { render } from '#/test/render'
 import { DecisionPanel, recordLinks } from './DecisionPanel'
 import { batchCommands } from '#/test/batch-commands'
 import { BatchCommandsProvider } from '#/context'
 
-const batch = { id: 'b' } as unknown as CaptureSnapshotDto
-const lot = { id: 'l', label: 'Packet A' } as unknown as CaptureSnapshotDto['lots'][number]
+const batch = { ...EMPTY_CAPTURE, id: 'b' } as unknown as CaptureSnapshotDto
+const lot = {
+  ...OPERATOR_LOT,
+  id: 'l',
+  label: 'Packet A',
+} as unknown as CaptureSnapshotDto['lots'][number]
 
 describe('recordLinks', () => {
+  it('shows a stock item as existing only once a round added it', () => {
+    const stateOf = (facts: object) =>
+      recordLinks(batch, lot, undefined, facts as never, { value: '', provenance: 'unset' }).find(
+        (link) => link.kind === 'Stock item',
+      )?.state
+
+    const round = { round_number: '2', run_id: null, live: true }
+    expect(stateOf({ approved: true })).toBe('exists')
+    expect(stateOf({ approved: true, last_round: { ...round, outcome: 'made' } })).toBe('exists')
+    expect(stateOf({ approved: true, last_round: { ...round, outcome: 'waiting' } })).toBe('new')
+    expect(stateOf({ approved: false })).toBe('new')
+  })
+
   it('shows a location made at approval as new, not as existing', () => {
     const links = recordLinks(batch, lot, undefined, undefined, {
       value: 'New location Shelf 3 · created only after approval',
@@ -44,15 +66,34 @@ describe('the inline answer', () => {
     revision: '1',
     state: 'open',
     subject_id: 'l',
-    spec: { kind: 'quantity', prompt: 'How many?', reason: 'Torn label.' },
+    schema_version: 'bench-intake-question/2',
+    fields: ['quantity'],
+    reason: 'Torn label.',
+    steps: [
+      {
+        id: 'count',
+        prompt: 'How many?',
+        assumption: 'Ten, as the label says.',
+        answer: { kind: 'number' },
+      },
+    ],
   }
-  const open = { id: question.id, step: 'examine', question, captureRevision: '4' } as never
+
+  const reading = (questions: object[]) =>
+    ({
+      batch_id: 'b',
+      capture_revision: '4',
+      jobs: [{ stage: 'examine', questions }],
+    }) as unknown as ProcessingSnapshotDto
+
   const panelBatch = {
+    ...EMPTY_CAPTURE,
     id: 'b',
     revision: '4',
     archived: false,
     lots: [
       {
+        ...OPERATOR_LOT,
         id: 'l',
         label: 'Packet B',
         quantity: { mode: 'set', value: '17' },
@@ -61,12 +102,27 @@ describe('the inline answer', () => {
       },
     ],
     parts: [],
-    defaults: { quantity: { mode: 'unset' }, location: { mode: 'clear' } },
+    defaults: { location: { mode: 'clear' } },
     observations: [],
     notes: [],
   } as unknown as CaptureSnapshotDto
 
-  const panel = (openQuestion: never | null) => (
+  /** A question that arrives while the first is answered, which the lot's approval waits for. */
+  const blocking = {
+    ...question,
+    id: 'c0000000-0000-4000-8000-0000000000c1',
+    blocks_approval: true,
+    steps: [{ ...question.steps[0], prompt: 'Is it sealed?', answer: { kind: 'text' } }],
+  }
+
+  /** The panel as Review shows it on a Processing read of these questions. */
+  const panel = (
+    questions: object[],
+    {
+      answerQuestion = async () => {},
+      onDirtyChange,
+    }: { answerQuestion?: () => Promise<void>; onDirtyChange?: DirtyReport } = {},
+  ) => (
     <BatchCommandsProvider
       value={batchCommands({ edit: async () => true, reload: async () => {} })}
     >
@@ -78,15 +134,38 @@ describe('the inline answer', () => {
         activeLotIds={['l']}
         disabled={false}
         inspect={() => {}}
-        openQuestion={openQuestion}
-        answerQuestion={async () => {}}
+        processing={reading(questions)}
+        openQuestion={openQuestionsByLot(reading(questions), panelBatch).get('l') ?? null}
+        answerQuestion={answerQuestion}
+        onDirtyChange={onDirtyChange}
       />
     </BatchCommandsProvider>
   )
 
+  it('shows a question its session closed, with its reason, and not another lot’s', () => {
+    const closed = (more: object) => ({
+      ...question,
+      state: 'superseded',
+      closure: {
+        reason: 'invalid',
+        note: 'The reel is a different part.',
+        closed_at: '2026-12-30T00:00:00.000Z',
+      },
+      ...more,
+    })
+
+    render(panel([closed({}), closed({ id: blocking.id, subject_id: 'other' })]))
+    const notice = screen.getByText(/^How many/).closest('[data-closed-question]')
+    expect(notice).toHaveTextContent(
+      'Closed by the agent because it no longer applies: The reel is a different part.',
+    )
+    expect(document.querySelectorAll('[data-closed-question]')).toHaveLength(1)
+    expect(screen.queryByRole('button', { name: 'Answer here' })).toBeNull()
+  })
+
   it('waits for the lot editor, and the lot editor waits for it', async () => {
     const user = userEvent.setup()
-    render(panel(open))
+    render(panel([question]))
     await user.click(screen.getByRole('button', { name: 'Edit lot values' }))
     await user.click(screen.getByRole('button', { name: 'Answer here' }))
     const lotForm = screen.getByRole('form', { name: 'Edit Packet B' })
@@ -99,14 +178,12 @@ describe('the inline answer', () => {
     await user.clear(answerField())
     expect(lotForm.querySelector('fieldset')).not.toBeDisabled()
     await user.type(within(lotForm).getByLabelText('Quantity'), '1')
-    expect(
-      screen.getByRole('button', { name: 'Save answer and queue continuation' }),
-    ).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Send answer' })).toBeDisabled()
   })
 
   it('names each value’s source with a short chip whose details say why', async () => {
     const user = userEvent.setup()
-    render(panel(null))
+    render(panel([]))
     const unset = screen.getAllByRole('button', {
       name: 'Source: Not set, Needs a value. Show details.',
     })
@@ -120,17 +197,183 @@ describe('the inline answer', () => {
 
   it('keeps its draft when a later read no longer lists the question', async () => {
     const user = userEvent.setup()
-    const view = render(panel(open))
+    const view = render(panel([question]))
     await user.click(screen.getByRole('button', { name: 'Answer here' }))
     await user.type(screen.getByLabelText('Quantity'), '9')
-    view.rerender(panel(null))
+    view.rerender(panel([]))
     expect(screen.getByLabelText('Quantity')).toHaveValue('9')
     expect(screen.getByText(/superseded or its saved context changed/)).toBeVisible()
+  })
+
+  it('sends the answer being typed when a question that holds approval arrives, then offers that one', async () => {
+    const user = userEvent.setup()
+    const answerQuestion = vi.fn(async () => {})
+    const view = render(panel([question], { answerQuestion }))
+    await user.click(screen.getByRole('button', { name: 'Answer here' }))
+    await user.type(screen.getByLabelText('Quantity'), '9')
+
+    view.rerender(panel([question, blocking], { answerQuestion }))
+    expect(screen.queryByText(/superseded/)).toBeNull()
+    expect(screen.getByText(/Another question/)).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Answer here' })).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Send answer' }))
+    expect(answerQuestion).toHaveBeenCalledExactlyOnceWith(
+      question.id,
+      expect.objectContaining({ steps: [expect.objectContaining({ step_id: 'count' })] }),
+      expect.any(String),
+    )
+
+    view.rerender(panel([{ ...question, state: 'answered' }, blocking], { answerQuestion }))
+    await user.click(screen.getByRole('button', { name: 'Answer here' }))
+    expect(screen.getByRole('form', { name: 'Pinned application question' })).toHaveTextContent(
+      'Is it sealed?',
+    )
+  })
+
+  it('offers the question that holds approval once the other answer is discarded', async () => {
+    const user = userEvent.setup()
+    const view = render(panel([question]))
+    await user.click(screen.getByRole('button', { name: 'Answer here' }))
+    await user.type(screen.getByLabelText('Quantity'), '9')
+    view.rerender(panel([question, blocking]))
+    await user.clear(screen.getByLabelText('Quantity'))
+    await user.click(screen.getByRole('button', { name: 'Answer here' }))
+    expect(screen.getByRole('form', { name: 'Pinned application question' })).toHaveTextContent(
+      'Is it sealed?',
+    )
+  })
+
+  it('still refuses an answer whose question was superseded as another arrived', async () => {
+    const user = userEvent.setup()
+    const answerQuestion = vi.fn(async () => {})
+    const view = render(panel([question], { answerQuestion }))
+    await user.click(screen.getByRole('button', { name: 'Answer here' }))
+    await user.type(screen.getByLabelText('Quantity'), '9')
+    view.rerender(panel([{ ...question, state: 'superseded' }, blocking], { answerQuestion }))
+    expect(screen.getByText(/superseded or its saved context changed/)).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Send answer' })).toBeDisabled()
+    expect(answerQuestion).not.toHaveBeenCalled()
+  })
+
+  it('settles after a value is changed on a lot with a flag', async () => {
+    const user = userEvent.setup()
+    const renders = { count: 0 }
+    let named: readonly UnsavedChange[] = []
+
+    /** Keeps the named changes as `Batch` does, so each new list renders the panel again. */
+    function Parent() {
+      renders.count += 1
+      if (renders.count > 200) {
+        throw new Error('The panel never stops rendering')
+      }
+      const [changes, setChanges] = useState<readonly UnsavedChange[]>([])
+      named = changes
+      const report = useCallback<DirtyReport>((dirty, next = []) => {
+        setChanges(dirty ? next : [])
+      }, [])
+      return panel([], { onDirtyChange: report })
+    }
+
+    render(<Parent />, { clients: { processing: flagsClient('b', [problemFlag('l')]).processing } })
+    await screen.findByRole('group', { name: 'Problem' })
+    await user.click(screen.getByRole('button', { name: 'Edit lot values' }))
+    await user.type(screen.getByLabelText('Exact pieces'), '1')
+    const settled = renders.count
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)))
+    expect(renders.count).toBe(settled)
+    expect(named.map((change) => change.label)).toEqual(['Packet B · quantity'])
+  })
+})
+
+describe('a lot a round has', () => {
+  const claim = {
+    code: 'original_contribution_already_approved',
+    severity: 'blocking',
+    message: 'This lot is already approved.',
+    subject_id: 'l',
+    lot_id: 'l',
+    run_id: null,
+    dependency_digest: null,
+    disposition: null,
+  }
+
+  const show = (outcome: string, issues: object[] = [claim]) =>
+    render(
+      <BatchCommandsProvider
+        value={batchCommands({ edit: async () => true, reload: async () => {} })}
+      >
+        <DecisionPanel
+          batch={
+            {
+              ...EMPTY_CAPTURE,
+              id: 'b',
+              lots: [plain],
+              parts: [],
+              observations: [],
+              notes: [],
+              defaults,
+            } as never
+          }
+          lot={plain}
+          part={undefined}
+          workspace={{ lots: [], preparations: [], runs: [] } as never}
+          operatorLot={
+            {
+              lot_id: 'l',
+              approved: true,
+              review_state: 'reviewed',
+              shared_lot_ids: [],
+              predecessor_lot_ids: [],
+              issues,
+              last_round: { round_number: '1', run_id: null, outcome, live: true },
+            } as never
+          }
+          activeLotIds={['l']}
+          disabled={false}
+          inspect={() => {}}
+          openQuestion={null}
+          answerQuestion={async () => {}}
+        />
+      </BatchCommandsProvider>,
+    )
+
+  const defaults = { location: { mode: 'clear' } }
+  const plain = {
+    ...OPERATOR_LOT,
+    id: 'l',
+    label: 'Packet A',
+    quantity: { mode: 'set', value: '10' },
+    location: { mode: 'inherit' },
+    part_subject_id: null,
+  } as unknown as CaptureSnapshotDto['lots'][number]
+
+  it.each([
+    ['made', /^Round 1 added this lot/],
+    ['waiting', /^Round 1 /],
+    ['unknown', /^It isn’t known yet/],
+  ])('says it once when its round is %s, and calls nothing blocking', (outcome, said) => {
+    show(outcome)
+
+    const note = (_: string, element: Element | null) =>
+      ['P', 'DIV'].includes(element!.tagName) &&
+      said.test(element!.textContent) &&
+      element!.textContent.length < 120
+
+    expect(screen.getAllByText(note)).toHaveLength(1)
+    expect(screen.queryByText(/blocking|must be fixed/i)).toBeNull()
+    expect(screen.queryByText('This lot is already approved.')).toBeNull()
+  })
+
+  it('still lists what else blocks it', () => {
+    show('made', [claim, { ...claim, code: 'quantity_required', message: 'Enter a quantity.' }])
+    expect(screen.getByText(/1 blocking problem/)).toBeVisible()
+    expect(screen.getByText('Enter a quantity.')).toBeVisible()
   })
 })
 
 describe('excluding a lot', () => {
   const lot = {
+    ...OPERATOR_LOT,
     id: 'l',
     label: 'Packet B',
     quantity: { mode: 'set', value: '17' },
@@ -140,12 +383,13 @@ describe('excluding a lot', () => {
 
   const batchWith = (excluded?: object) =>
     ({
+      ...EMPTY_CAPTURE,
       id: 'b',
       revision: '4',
       archived: false,
       lots: [{ ...lot, ...(excluded ? { excluded } : {}) }],
       parts: [],
-      defaults: { quantity: { mode: 'unset' }, location: { mode: 'clear' } },
+      defaults: { location: { mode: 'clear' } },
       observations: [],
       notes: [],
     }) as unknown as CaptureSnapshotDto
@@ -207,6 +451,33 @@ describe('excluding a lot', () => {
     expect(screen.getByRole('button', { name: 'Exclude…' })).toBeEnabled()
   })
 
+  it.each([
+    ['agent_problem_open', 'What blocks this lot', 'Fix what blocks this lot first'],
+    ['quantity_required', '1 blocking problem', 'Fix 1 blocking problem first'],
+  ])('counts what blocks a lot only when each is one thing: %s', (code, title, reason) => {
+    const batch = batchWith()
+    const issues = [{ code, message: 'Settle it.', severity: 'blocking', subject_id: null }]
+    render(
+      <BatchCommandsProvider
+        value={batchCommands({ edit: async () => true, reload: async () => {} })}
+      >
+        <DecisionPanel
+          batch={batch}
+          lot={batch.lots[0]}
+          part={undefined}
+          workspace={{ lots: [], preparations: [], runs: [] } as never}
+          operatorLot={{ ...(operatorLot() as object), issues } as never}
+          activeLotIds={['l']}
+          disabled={false}
+          inspect={() => {}}
+          markReviewed={() => {}}
+        />
+      </BatchCommandsProvider>,
+    )
+    expect(screen.getByRole('region', { name: `Blocking: ${title}` })).toBeVisible()
+    expect(screen.getByText(reason)).toBeVisible()
+  })
+
   it('offers no Exclude for a lot an approval already includes', () => {
     const batch = batchWith()
     render(
@@ -229,6 +500,61 @@ describe('excluding a lot', () => {
     const footer = screen.getByRole('region', { name: 'Lot actions' })
     expect(within(footer).getByRole('button', { name: 'Exclude…' })).toBeDisabled()
     expect(within(footer).getByText('Already added')).toBeVisible()
+  })
+
+  it('doesn’t call a lot added whose receipt can’t be told from another', () => {
+    const batch = batchWith()
+    const last_round = {
+      round_number: '2',
+      run_id: null,
+      outcome: 'gone',
+      conflict: 'order_line_received',
+      live: true,
+    }
+    render(
+      <BatchCommandsProvider
+        value={batchCommands({ edit: async () => true, reload: async () => {} })}
+      >
+        <DecisionPanel
+          batch={batch}
+          lot={batch.lots[0]}
+          part={undefined}
+          workspace={{ lots: [], preparations: [], runs: [] } as never}
+          operatorLot={{ ...(operatorLot() as object), approved: true, last_round } as never}
+          activeLotIds={['l']}
+          disabled={false}
+          inspect={() => {}}
+          markReviewed={() => {}}
+        />
+      </BatchCommandsProvider>,
+    )
+    const footer = screen.getByRole('region', { name: 'Lot actions' })
+    expect(within(footer).getByText('It may be in InvenTree already')).toBeVisible()
+  })
+
+  it('says a round has the lot, and adds nothing, while it hasn’t added it', () => {
+    const batch = batchWith()
+    const last_round = { round_number: '2', run_id: null, outcome: 'waiting', live: true }
+    render(
+      <BatchCommandsProvider
+        value={batchCommands({ edit: async () => true, reload: async () => {} })}
+      >
+        <DecisionPanel
+          batch={batch}
+          lot={batch.lots[0]}
+          part={undefined}
+          workspace={{ lots: [], preparations: [], runs: [] } as never}
+          operatorLot={{ ...(operatorLot() as object), approved: true, last_round } as never}
+          activeLotIds={['l']}
+          disabled={false}
+          inspect={() => {}}
+          markReviewed={() => {}}
+        />
+      </BatchCommandsProvider>,
+    )
+    expect(screen.getByText('Round 2 has this lot and can still add it.')).toBeVisible()
+    const footer = screen.getByRole('region', { name: 'Lot actions' })
+    expect(within(footer).getByText('Round 2 has this lot')).toBeVisible()
   })
 
   it('says why an excluded lot is out, and includes it again', async () => {

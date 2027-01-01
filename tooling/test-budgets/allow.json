@@ -1,0 +1,314 @@
+[
+  {
+    "file": "contracts/src/testing/testing-builders.test.ts",
+    "issue": 643
+  },
+  {
+    "file": "intake-server/src/agents/child/child-lifecycle.test.ts",
+    "issue": 643
+  },
+  {
+    "file": "intake-server/src/agents/credentials/credential-command-channel.test.ts",
+    "issue": 643
+  },
+  {
+    "file": "intake-server/src/agents/raw-output/property.test.ts",
+    "issue": 643
+  },
+  {
+    "file": "intake-server/src/agents/raw-output/raw-output.test.ts",
+    "issue": 643
+  },
+  {
+    "file": "intake-server/src/agents/session/synthetic-lead/synthetic-lead.limits.test.ts",
+    "issue": 643
+  },
+  {
+    "file": "intake-server/src/agents/session/synthetic-lead/synthetic-lead.resume.test.ts",
+    "issue": 643
+  },
+  {
+    "file": "intake-server/src/agents/session/synthetic-lead/synthetic-lead.retries.test.ts",
+    "issue": 643
+  },
+  {
+    "file": "intake-server/src/agents/session/synthetic-lead/synthetic-lead.sequence.test.ts",
+    "issue": 643
+  },
+  {
+    "file": "intake-server/src/agents/shared-vm/credentials/credential-intent.test.ts",
+    "issue": 643
+  },
+  {
+    "file": "intake-server/src/agents/credential-routes.integration.test.ts",
+    "issue": 643
+  },
+  {
+    "file": "intake-server/src/events/request-recorder.sequence.integration.test.ts",
+    "issue": 643
+  },
+  {
+    "file": "intake-server/src/execution/attachments/manufacturer-datasheet-apply.service.test.ts",
+    "issue": 1101
+  },
+  {
+    "file": "intake-server/src/execution/effects/effects-apply.service.notes.test.ts",
+    "issue": 1101
+  },
+  {
+    "file": "intake-server/src/redaction/log-redaction.planted-credentials.test.ts",
+    "issue": 643
+  },
+  {
+    "file": "intake-server/src/review/record-basis.test.ts",
+    "issue": 1101
+  },
+  {
+    "file": "intake-server/src/review/runner/record-files-pass.service.sequence.test.ts",
+    "issue": 1101
+  },
+  {
+    "file": "media-decoder/src/lit-crop.lit-view.test.ts",
+    "issue": 643
+  },
+  {
+    "file": "media-decoder/src/logo-match.test.ts",
+    "issue": 643
+  },
+  {
+    "file": "media-decoder/src/preview.test.ts",
+    "issue": 643
+  },
+  {
+    "file": "media-decoder/src/view.test.ts",
+    "issue": 643
+  },
+  {
+    "file": "frontend/src/components/review/ReviewWorkspace.operator.test.tsx",
+    "issue": 671
+  },
+  {
+    "file": "frontend/src/components/settings/AgentsSection.test.tsx",
+    "issue": 671
+  },
+  {
+    "file": "frontend/src/electronics-current/scene.dom.test.ts",
+    "issue": 671
+  },
+  {
+    "file": "frontend/src/components/processing/fixtures/ProcessingProof.dom.test.ts",
+    "issue": 671
+  },
+  {
+    "file": "frontend/src/ProcessingShell.feature.test.tsx",
+    "issue": 774
+  },
+  {
+    "file": "frontend/src/components/settings/agents/useAgentsPage.dom.test.ts",
+    "issue": 970
+  },
+  {
+    "file": "frontend/src/components/settings/AgentsPageSave.test.tsx",
+    "issue": 671
+  },
+  {
+    "file": "intake-server/src/processing/session-input.lead-manifest.test.ts",
+    "issue": 1101
+  },
+  {
+    "file": "intake-server/src/processing/stable-identity.service.test.ts",
+    "issue": 1101
+  },
+  {
+    "file": "intake-server/src/processing/match/read.service.test.ts",
+    "issue": 1101
+  },
+  {
+    "file": "intake-server/src/processing/questions/answers.service.test.ts",
+    "issue": 1101
+  },
+  {
+    "file": "intake-server/src/processing/jobs/jobs.service.test.ts",
+    "issue": 1101
+  },
+  {
+    "file": "intake-server/src/processing/sessions/session-answers.service.test.ts",
+    "issue": 1101
+  },
+  {
+    "file": "intake-server/src/processing/sessions/session-attempts.service.test.ts",
+    "issue": 1101
+  },
+  {
+    "file": "intake-server/src/processing/sessions/session-replacement.service.test.ts",
+    "issue": 1101
+  },
+  {
+    "file": "intake-server/src/processing/session-input.lot-manifest.test.ts",
+    "issue": 1101
+  },
+  {
+    "file": "intake-server/src/agents/qualification-trace.test.ts",
+    "issue": 1101
+  },
+  {
+    "file": "intake-server/src/agents/session/synthetic-lead/synthetic-lead.removal.test.ts",
+    "issue": 1101
+  },
+  {
+    "file": "intake-server/src/processing/field-questions.service.test.ts",
+    "issue": 643
+  },
+  {
+    "file": "intake-server/src/execution/attachments/part-attachment-apply.service.test.ts",
+    "issue": 1271
+  },
+  {
+    "file": "intake-server/src/execution/attachments/part-attachment-index.service.test.ts",
+    "issue": 1271
+  },
+  {
+    "file": "intake-server/src/execution/attachments/stock-attachment-apply.service.test.ts",
+    "issue": 1271
+  },
+  {
+    "file": "intake-server/src/execution/effects/effects-apply.service.catalogue.test.ts",
+    "issue": 1271
+  },
+  {
+    "file": "intake-server/src/execution/effects/effects-apply.service.recovery.test.ts",
+    "issue": 1271
+  },
+  {
+    "file": "intake-server/src/execution/effects/effects-apply.service.test.ts",
+    "issue": 1271
+  },
+  {
+    "file": "intake-server/src/execution/effects/effects-index.service.test.ts",
+    "issue": 1271
+  },
+  {
+    "file": "intake-server/src/execution/effects/effects-output.service.test.ts",
+    "issue": 1271
+  },
+  {
+    "file": "intake-server/src/execution/effects/effects-preconditions.service.test.ts",
+    "issue": 1271
+  },
+  {
+    "file": "intake-server/src/execution/effects/effects-sent-body.service.test.ts",
+    "issue": 1271
+  },
+  {
+    "file": "intake-server/src/execution/effects/stock-attribution.service.test.ts",
+    "issue": 1271
+  },
+  {
+    "file": "intake-server/src/execution/effects/stock-tags.service.test.ts",
+    "issue": 1271
+  },
+  {
+    "file": "intake-server/src/processing/field-questions.service.reads.test.ts",
+    "issue": 1101
+  },
+  {
+    "file": "intake-server/src/review/approve-preparation.service.test.ts",
+    "issue": 1101
+  },
+  {
+    "file": "intake-server/src/review/prepare-selection.service.refusals.test.ts",
+    "issue": 1101
+  },
+  {
+    "file": "intake-server/src/operator-review/operator-review.service.test.ts",
+    "issue": 1101
+  },
+  {
+    "file": "intake-server/src/processing/lot-claim.service.test.ts",
+    "issue": 1101
+  },
+  {
+    "file": "intake-server/src/processing/start-fresh-eligibility.service.test.ts",
+    "issue": 1101
+  },
+  {
+    "file": "intake-server/src/capture/capture.service.test.ts",
+    "issue": 1101
+  },
+  {
+    "file": "intake-server/src/capture/capture.service.settings.test.ts",
+    "issue": 1101
+  },
+  {
+    "file": "intake-server/src/processing/read.service.test.ts",
+    "issue": 1101
+  },
+  {
+    "file": "intake-server/src/processing/processing.service.test.ts",
+    "issue": 1101
+  },
+  {
+    "file": "intake-server/src/processing/match/match.service.test.ts",
+    "issue": 1101
+  },
+  {
+    "file": "intake-server/src/processing/match/answers.service.test.ts",
+    "issue": 1101
+  },
+  {
+    "file": "intake-server/src/header/field-questions.service.test.ts",
+    "issue": 1101
+  },
+  {
+    "file": "intake-server/src/header/processing.service.test.ts",
+    "issue": 1101
+  },
+  {
+    "file": "intake-server/src/header/work.service.test.ts",
+    "issue": 1101
+  },
+  {
+    "file": "intake-server/src/agents/shared-vm/coordinator.turn-capacity.test.ts",
+    "issue": 643
+  },
+  {
+    "file": "intake-server/src/agents/shared-vm/model-catalog.test.ts",
+    "issue": 643
+  },
+  {
+    "file": "intake-server/src/agents/shared-vm/shared-vm-claude-catalog.test.ts",
+    "issue": 643
+  },
+  {
+    "file": "intake-server/src/agents/shared-vm/shared-vm-credential-command.test.ts",
+    "issue": 643
+  },
+  {
+    "file": "intake-server/src/agents/shared-vm/shared-vm-deliveries.test.ts",
+    "issue": 643
+  },
+  {
+    "file": "intake-server/src/agents/shared-vm/shared-vm-fault-sequence.test.ts",
+    "issue": 643
+  },
+  {
+    "file": "intake-server/src/agents/shared-vm/shared-vm-lane-sequence.test.ts",
+    "issue": 643
+  },
+  {
+    "file": "intake-server/src/agents/shared-vm/shared-vm-lanes.test.ts",
+    "issue": 643
+  },
+  {
+    "file": "intake-server/src/agents/shared-vm/shared-vm-provider-status.test.ts",
+    "issue": 643
+  },
+  {
+    "file": "intake-server/src/agents/shared-vm/shared-vm-raw-output.test.ts",
+    "issue": 643
+  },
+  {
+    "file": "intake-server/src/agents/shared-vm/shared-vm-turn-end.test.ts",
+    "issue": 643
+  }
+]

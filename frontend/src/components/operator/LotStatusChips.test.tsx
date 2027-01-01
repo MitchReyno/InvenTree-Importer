@@ -27,6 +27,29 @@ it('shows lot state as the shared Pill, with each status glyph drawn once', () =
   expect(screen.getByText('1 blocking').closest('[data-tone]')).toHaveAttribute('data-tone', 'bad')
 })
 
+it('gives no number for an issue that may stand for several problems', () => {
+  const issues = [{ id: 'i', code: 'agent_problem_open', severity: 'blocking', disposition: null }]
+  render(<LotStatusChips lot={lot({ issues: issues as never })} />)
+  expect(screen.getByText('Blocking')).toBeInTheDocument()
+})
+
+it('counts nothing as blocking for a lot that only its round holds', () => {
+  const round = { round_number: '1', run_id: null, outcome: 'made', live: true } as const
+  const claim = {
+    id: 'i',
+    code: 'original_contribution_already_approved',
+    severity: 'blocking',
+    disposition: null,
+  }
+  const { rerender } = render(
+    <LotStatusChips lot={lot({ issues: [claim] as never, last_round: round })} />,
+  )
+  expect(screen.queryByText(/blocking/i)).toBeNull()
+  const other = { ...claim, id: 'j', code: 'quantity_required' }
+  rerender(<LotStatusChips lot={lot({ issues: [claim, other] as never, last_round: round })} />)
+  expect(screen.getByText('1 blocking')).toBeInTheDocument()
+})
+
 it('an excluded lot shows Excluded alone, not the block its exclusion raises', () => {
   render(
     <LotStatusChips

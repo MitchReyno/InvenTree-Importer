@@ -4,15 +4,18 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite --host 127.0.0.1",
     "build": "node scripts/check-contrast.cjs && tsc -b && vite build",
-    "typecheck": "tsc -b",
-    "lint": "node scripts/generate-tokens.cjs --check && node scripts/check-contrast.cjs && node scripts/check-literal-colors.cjs && eslint . --max-warnings 0",
-    "tokens": "node scripts/generate-tokens.cjs",
     "check:masthead": "node scripts/check-masthead-mask.cjs",
     "check:request-targets": "node scripts/check-request-targets.cjs",
+    "dev": "vite --host 127.0.0.1",
+    "lint": "node scripts/generate-tokens.cjs --check && node scripts/check-contrast.cjs && node scripts/check-literal-colors.cjs && eslint . --max-warnings 0",
+    "lint:tests": "eslint --max-warnings 0 'src/**/*.test.ts'",
     "screenshots": "node scripts/check-screenshots.cjs",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:policy": "vitest run --project policy",
+    "test:unit": "vitest run --project unit --project unit-dom --project policy",
+    "tokens": "node scripts/generate-tokens.cjs",
+    "typecheck": "tsc -b"
   },
   "dependencies": {
     "@dnd-kit/dom": "0.5.3",
@@ -29,11 +32,13 @@
     "react-hook-form": "7.91.0",
     "react-moveable": "0.56.0",
     "react-select": "5.10.2",
+    "react-zoom-pan-pinch": "4.4.0",
     "styled-components": "6.6.0",
     "three": "0.186.1"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
+    "@invimport/test-kit": "workspace:*",
     "@testing-library/dom": "10.4.2",
     "@testing-library/jest-dom": "7.0.1",
     "@testing-library/react": "16.3.3",
@@ -43,6 +48,7 @@
     "@types/react-dom": "19.3.0",
     "@types/three": "0.186.0",
     "@vitejs/plugin-react": "6.1.2",
+    "@vitest/coverage-v8": "5.0.5",
     "eslint": "10.14.0",
     "eslint-plugin-react-hooks": "7.1.1",
     "globals": "17.13.0",

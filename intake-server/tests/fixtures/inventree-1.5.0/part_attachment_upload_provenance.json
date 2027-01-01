@@ -1,0 +1,35 @@
+{
+  "source": "Recorded from the local development InvenTree 1.5.0 (API 530, tooling/inventree-dev) on 2026-12-10 UTC for import-parity-with-cli task 1. The origin is replaced by http://inventree.test; no tokens appear.",
+  "name": "part_attachment_upload_provenance",
+  "request": {
+    "method": "POST",
+    "path": "/api/attachment/",
+    "token": "writer",
+    "body": "<multipart: model_type=part, model_id=13, comment=Import provenance, attachment=provenance-073aef-part.json>"
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "pk": 13,
+      "attachment": "/media/attachments/part/13/provenance-073aef-part.json",
+      "thumbnail": null,
+      "filename": "provenance-073aef-part.json",
+      "link": null,
+      "comment": "Import provenance",
+      "is_image": false,
+      "upload_date": "2026-12-10",
+      "upload_user": 3,
+      "user_detail": {
+        "pk": 3,
+        "username": "intake-writer",
+        "first_name": "",
+        "last_name": "",
+        "email": "intake-writer@localhost"
+      },
+      "file_size": 97,
+      "model_type": "part",
+      "model_id": 13,
+      "tags": []
+    }
+  }
+}

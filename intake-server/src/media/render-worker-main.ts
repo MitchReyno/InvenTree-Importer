@@ -1,11 +1,18 @@
+import '#/time/install.ts'
 import { drainMedia } from './drain.ts'
 import { decoderSlots, localSlots } from './local-launcher.ts'
-import { readMediaStoreIdentity } from './store-identity.ts'
+import { readMediaStoreIdentity } from './blobs/store-identity.service.ts'
 import { mediaRuntimeConfig } from './runtime-config.ts'
 import { database } from '#/db/database.ts'
 import { id } from '#/execution/plan.ts'
-import { BlobStore } from './blob-store.ts'
-import { isolatedViewRenderer, runFigureRenderConsumer } from './figure-render-consumer.ts'
+import { BlobStore } from './blobs/blob-store.service.ts'
+import {
+  isolatedViewRenderer,
+  runFigureRenderConsumer,
+} from './figure-renders/figure-render-consumer.ts'
+import { runEntrypoint } from '#/events/entrypoint.ts'
+import { writeMarker } from '#/events/interface-lines.ts'
+import { log } from '#/events/log.ts'
 
 /** Supervised figure render consumer. No inventory/provider credentials or .env discovery. */
 async function main() {
@@ -27,7 +34,7 @@ async function main() {
   const db = database(databaseUrl)
   try {
     const store = await BlobStore.initialize(blobRoot, await readMediaStoreIdentity(db.pool))
-    process.stdout.write('FIGURE_RENDER_READY\n')
+    writeMarker('stdout', 'FIGURE_RENDER_READY')
     const mode = process.env.INTAKE_MEDIA_DRAIN ?? '0'
     if (mode === '1') {
       const slots = process.env.INTAKE_MEDIA_DISPATCH_SOCKET
@@ -55,7 +62,7 @@ async function main() {
       signal: stop.signal,
       onOutcome: (outcome) => {
         if (outcome !== 'idle') {
-          process.stdout.write(JSON.stringify({ event: 'figure_render', outcome }) + '\n')
+          log.info({ event: 'figure_render', outcome })
         }
       },
     })
@@ -64,7 +71,6 @@ async function main() {
   }
 }
 
-main().catch(() => {
-  process.stderr.write('Figure render consumer stopped; queued renders stay for the next one.\n')
-  process.exitCode = 1
-})
+runEntrypoint('figure-render', main, () =>
+  writeMarker('stderr', 'Figure render consumer stopped; queued renders stay for the next one.'),
+)

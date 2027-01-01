@@ -1,3 +1,4 @@
+import { WritesBlocked } from '#/lifecycle/write-gate'
 import { mediaDisplayLabels, mediaIdentityLabels } from '#/media/identity-labels'
 import { useId, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react'
 import styled from 'styled-components'
@@ -11,8 +12,10 @@ import type {
 import { Paragraph, Small, Banner, Toast, Button, HelpButton, ReadState } from '#/components/ui'
 import { EvidenceSkeleton } from './EvidenceSkeleton'
 import { ChoicePicker } from '#/forms'
+import { derivationText, unfinishedDerivations } from '#/media/page-extract'
 import type { MediaClient } from '#/media/types'
 import { useEvidenceWorkspace } from '#/media/useEvidenceWorkspace'
+import { revisionAfter } from '#/operator/revision-after'
 import { uploadProgress, useUploadQueue, type UploadItem } from '#/media/useUploadQueue'
 import { uploadRefusal } from '#/media/upload-gate'
 import { usePastedFiles } from '#/browser/usePastedFiles'
@@ -55,6 +58,8 @@ interface Props {
   afterActions?: ReactNode
   /** A photo the address names: its viewer opens on arrival, or it says it was removed. */
   photoId?: string
+  /** The version of it the viewer opens at. */
+  versionId?: string
 }
 
 const GROUPS_EXPLANATION =
@@ -66,7 +71,14 @@ function plural(count: number, word: string) {
 
 /** What Undo on the confirmation toast sends back. */
 type ToastUndo =
-  { kind: 'move'; ids: string[]; groupId: string | null } | { kind: 'restore'; ids: string[] }
+  | {
+      kind: 'move'
+      ids: string[]
+      groupId: string | null
+      /** The one the move made, so Undo is refused if anything has changed since. */
+      revision: string
+    }
+  | { kind: 'restore'; ids: string[] }
 
 type Confirmation = {
   /** Each confirmed change gets its own toast, even when its message repeats. */
@@ -79,12 +91,19 @@ type Confirmation = {
 type PendingRemoval = {
   items: MediaEvidenceDto[]
   revision: string
+  /** The files are the held selection, which stays at the revision it was made on. */
+  selection: boolean
   /** The remove has been sent; the snapshot it confirms then moves past `revision`. */
   sending?: boolean
 }
 
 const EVIDENCE_CHANGED =
   'The saved evidence changed after this opened. Close it and choose Delete again.'
+const SELECTION_CHANGED =
+  'The saved evidence changed after you selected these files. Close this and choose “Reload membership for a new move”.'
+
+const UNDO_REFUSED =
+  'Files in this batch changed after the move, so it wasn’t undone. To move files back, select them and choose “Reload membership for a new move” first.'
 
 /**
  * Marks a region that script is about to focus, so it shows the focus ring even when the action
@@ -127,6 +146,7 @@ export function MediaWorkspace({
   headingId,
   afterActions,
   photoId,
+  versionId,
 }: Props) {
   const state = useEvidenceWorkspace(batch.id, client, disabled, onDirtyChange)
   const { snapshot, drafts, command, edit } = state
@@ -135,7 +155,7 @@ export function MediaWorkspace({
   const uploads = useUploadQueue({
     currentRevision: async () => (await state.refresh()).revision,
     upload: (file, key, revision) => client.upload(batch.id, revision, file.name, file, key),
-    finish: async (receipt, groupId) => {
+    finish: async (receipt, groupId, accessHeld) => {
       const current = await state.refresh()
       const original = current.evidence.find((item) => item.id === receipt.evidence_id)
       if (!original?.versions.some((version) => version.id === receipt.version.id)) {
@@ -151,6 +171,9 @@ export function MediaWorkspace({
       // sends no move; this file waits in Ungrouped rather than holding a selection for nothing.
       if (disabled || command.hasPendingIntent() || drafts.isDirty('selection')) {
         return false
+      }
+      if (!accessHeld()) {
+        throw new WritesBlocked('no_access')
       }
       // Original retention is complete before membership is attempted. The read above is fresh,
       // even if this handler's render still shows an earlier failed poll.
@@ -332,7 +355,7 @@ export function MediaWorkspace({
   )
   const bulkDeleteRefusal = bulkApprovalRefusal(selectedItems, fileName)
 
-  function requestRemoval(items: MediaEvidenceDto[]) {
+  function requestRemoval(items: MediaEvidenceDto[], selection = false) {
     // A request in flight would move the revision the dialog pins.
     if (!snapshot || !items.length || command.busy) {
       return
@@ -343,7 +366,8 @@ export function MediaWorkspace({
     removalOpener.current = active instanceof HTMLElement ? active : null
     removalConfirmed.current = false
     removalOpener.current?.blur()
-    setRemoval({ items, revision: snapshot.revision })
+    const revision = (selection && state.selectedRevision()) || snapshot.revision
+    setRemoval({ items, revision, selection })
   }
 
   function focusAfterRemoval(pending: PendingRemoval) {
@@ -376,7 +400,8 @@ export function MediaWorkspace({
       return null
     }
     if (snapshot && snapshot.revision !== pending.revision) {
-      return EVIDENCE_CHANGED
+      // With nothing left selected there is no selection to reload.
+      return pending.selection && state.selected.length ? SELECTION_CHANGED : EVIDENCE_CHANGED
     }
     return waitReason('Delete')
   }
@@ -412,7 +437,10 @@ export function MediaWorkspace({
   async function undoFromToast(undo: ToastUndo) {
     setToast(null)
     if (undo.kind === 'move') {
-      await state.move(undo.ids, undo.groupId)
+      // TODO(#1689): an unrelated media edit since the move refuses Undo too.
+      await state.move(undo.ids, undo.groupId, undo.revision, {
+        conflictMessage: UNDO_REFUSED,
+      })
       return
     }
     const saved = await restore(undo.ids)
@@ -437,12 +465,16 @@ export function MediaWorkspace({
       ? (snapshot?.groups.find((group) => group.id === groupId)?.label ?? 'a group')
       : 'Ungrouped'
     const [origin] = origins
+    const revision = state.revisionFor(ids)
     const confirmation: Confirmation = {
       id: crypto.randomUUID(),
       message: `Moved ${plural(ids.length, 'file')} to ${name}`,
-      undo: origins.size === 1 ? { kind: 'move', ids, groupId: origin ?? null } : undefined,
+      undo:
+        origins.size === 1 && revision
+          ? { kind: 'move', ids, groupId: origin ?? null, revision: revisionAfter(revision) }
+          : undefined,
     }
-    const result = await state.move(ids, groupId)
+    const result = await state.move(ids, groupId, revision)
     if (result === 'saved') {
       setToast(confirmation)
     } else if (result === 'unconfirmed' && command.hasPendingIntent()) {
@@ -536,10 +568,7 @@ export function MediaWorkspace({
           aria-label="Refresh saved evidence"
           disabled={command.busy}
           onClick={() =>
-            void state
-              .refresh()
-              .then((value) => uploads.forgetPlaced(value.evidence))
-              .catch(() => state.setError('Refresh failed. Local drafts are preserved.'))
+            void state.refreshSaved().then((value) => value && uploads.forgetPlaced(value.evidence))
           }
         >
           Refresh
@@ -619,7 +648,7 @@ export function MediaWorkspace({
                 variant="warn"
                 aria-describedby={bulkDeleteRefusal ? bulkRefusalId : undefined}
                 disabled={blocked('selection') || bulkDeleteRefusal !== null}
-                onClick={() => requestRemoval(selectedItems)}
+                onClick={() => requestRemoval(selectedItems, true)}
               >
                 Delete {plural(state.selected.length, 'file')}…
               </Button>
@@ -649,6 +678,7 @@ export function MediaWorkspace({
                   <EvidenceGroupPanel
                     key={groupId ?? 'ungrouped'}
                     initialOpenId={photoId}
+                    linkedVersionId={versionId}
                     batch={batch}
                     snapshot={snapshot}
                     groupId={groupId}
@@ -717,13 +747,11 @@ export function MediaWorkspace({
             />
           )}
 
-          {snapshot.derivations
-            .filter((item) => item.state !== 'ready')
-            .map((item) => (
-              <Paragraph key={item.id} role="status">
-                Crop preparation: {item.state.replaceAll('_', ' ')}
-              </Paragraph>
-            ))}
+          {unfinishedDerivations(snapshot.derivations).map((item) => (
+            <Paragraph key={item.id} role="status">
+              {displayLabels.evidence.get(item.evidence_id)}: {derivationText(item)}
+            </Paragraph>
+          ))}
         </>
       )}
       {crop && snapshot && (
@@ -763,7 +791,10 @@ export function MediaWorkspace({
           message={toast.message}
           action={
             // Undo waits for other drafts, as any move does, so it cannot discard them.
-            toast.undo && !(frozen || drafts.hasOtherSources('selection', 'drag'))
+            toast.undo &&
+            !(frozen || drafts.hasOtherSources('selection', 'drag')) &&
+            // A move takes the selection's place; a restore leaves it.
+            !(toast.undo.kind === 'move' && state.selected.length)
               ? { label: 'Undo', onClick: () => void undoFromToast(toast.undo!) }
               : undefined
           }

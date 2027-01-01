@@ -63,7 +63,7 @@ describe('EvidenceTile', () => {
 
     expect(screen.queryByRole('img')).not.toBeInTheDocument()
     expect(screen.getAllByText('IMG_2041.jpg').length).toBeGreaterThan(0)
-    expect(screen.getByText('Document')).toBeInTheDocument()
+    expect(screen.getByText('Document · 1 lot')).toBeInTheDocument()
   })
 })
 

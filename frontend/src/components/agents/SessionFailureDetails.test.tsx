@@ -12,7 +12,7 @@ import {
 } from '@invimport/contracts'
 import { SessionFailureDetails } from './SessionFailureDetails'
 import { H, attemptHeader, history } from '#/test/session-history'
-import { SessionPanel } from '#/components/processing/SessionPanel'
+import { SessionPanel } from '#/components/processing/session/SessionPanel'
 import { debugModeController } from '#/debug/debug-mode'
 
 const details: SessionFailureDto = {
@@ -118,6 +118,37 @@ test('details load lazily, open by keyboard, close and reuse the retained result
   expect(screen.queryByRole('region', { name: 'Failure details' })).not.toBeInTheDocument()
   fireEvent.click(button)
   expect(load).toHaveBeenCalledTimes(1)
+})
+test('the details name what a refused Codex turn was refused for', async () => {
+  const refused = (refused_tool: SessionFailureDto['refused_tool']) => {
+    const load = vi.fn().mockResolvedValue({ ...details, refused_tool })
+    const view = render(<SessionFailureDetails attemptId="attempt" failure={details} load={load} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Show details' }))
+    return view
+  }
+
+  const call = refused({
+    event: 'item',
+    type: 'mcpToolCall',
+    server: 'intake',
+    tool: 'read_mcp_resource',
+  })
+  expect(await screen.findByText('item mcpToolCall · intake · read_mcp_resource')).toBeVisible()
+  expect(screen.getByText('Refused')).toBeVisible()
+  call.unmount()
+
+  const request = refused({
+    event: 'request',
+    type: 'item/tool/requestUserInput',
+    server: null,
+    tool: null,
+  })
+  expect(await screen.findByText('request item/tool/requestUserInput')).toBeVisible()
+  request.unmount()
+
+  refused(undefined)
+  expect(await screen.findByText('agent_tool_refused')).toBeVisible()
+  expect(screen.queryByText('Refused')).not.toBeInTheDocument()
 })
 test('old sessions and failed reads show explicit unavailable states', async () => {
   const legacy = render(<SessionFailureDetails attemptId="legacy" />)

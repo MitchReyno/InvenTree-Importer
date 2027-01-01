@@ -7,8 +7,11 @@
     "./protocol": "./src/decoder-protocol.ts"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit",
-    "test": "tsx --test tests/*.test.ts"
+    "test": "vitest run",
+    "test:other": "vitest run --project policy --project functional",
+    "test:policy": "vitest run --project policy",
+    "test:unit": "vitest run --project unit",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@invimport/contracts": "workspace:*",
@@ -17,8 +20,8 @@
     "sharp": "0.35.5"
   },
   "devDependencies": {
+    "@invimport/test-kit": "workspace:*",
     "@types/node": "24.19.2",
-    "tsx": "4.23.15",
     "typescript": "6.0.3"
   }
 }

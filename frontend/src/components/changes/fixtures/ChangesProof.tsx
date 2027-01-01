@@ -1,3 +1,4 @@
+import { EMPTY_CAPTURE, OPERATOR_LOT } from '@invimport/contracts/testing'
 import type {
   BatchAttentionDto,
   CaptureSnapshotDto,
@@ -92,6 +93,7 @@ const lots: Record<number, LotInfo> = {
 }
 
 const capture = {
+  ...EMPTY_CAPTURE,
   id: batchId,
   source_id: '20000000-0000-4000-8000-000000000002',
   actor_id: scope.actorId,
@@ -100,7 +102,7 @@ const capture = {
   revision: '9',
   archived: false,
   updated_at: '2026-11-06T09:00:00Z',
-  defaults: { quantity: { mode: 'unknown' }, location: { mode: 'unset' } },
+  defaults: { location: { mode: 'unset' } },
   parts: Object.entries(parts).map(([n, info]) => ({
     id: partId(Number(n)),
     label: info.label,
@@ -108,6 +110,7 @@ const capture = {
     choice: { mode: 'unset' },
   })),
   lots: Object.entries(lots).map(([n, info]) => ({
+    ...OPERATOR_LOT,
     id: lotId(Number(n)),
     label: info.label,
     revision: '1',
@@ -240,11 +243,11 @@ function treeFor(shown: ManualPreviewDto): PreparationNodeDto[] {
   const diode = nodes.find((node) => node.key === 'part:pk:29')
   if (diode) {
     diode.state = 'update'
-    diode.changes = [{ field: 'Image', before: null, after: `Image for ${parts[4].label}` }]
+    diode.changes = [{ field: 'Image', before: null, after: 'IMG_2041.jpg' }]
     add({
       key: 'attachment:diode-photo',
       kind: 'attachment',
-      label: `Image for ${parts[4].label}`,
+      label: 'Image · IMG_2041.jpg',
       parent_key: diode.key,
       part_subject_id: partId(4),
     })
@@ -292,6 +295,8 @@ const runBase = (n: number) => ({
   revision: '4',
   round_number: String(n),
   approved_at: new Date(Date.UTC(2026, 10, 8, 9, 30 + n * 12)).toISOString(),
+  // The proof's preparations are `bench-effects-plan/2`, so its runs name that plan's capability.
+  capability: 'owned-fake-effects/2' as const,
   cancellation_requested: false,
   attributed_stock_ids: [] as string[],
   cursor: { stream_id: '70000000-0000-4000-8000-000000000007', sequence: String(n) },
@@ -463,6 +468,12 @@ const manualClient = {
   recover: async () => {
     throw new Error('fixture recovery is disabled')
   },
+  attachRecordFiles: async () => {
+    throw new Error('fixture files are disabled')
+  },
+  stopRecordFiles: async () => {
+    throw new Error('fixture files are disabled')
+  },
 }
 
 const captureClient = {
@@ -491,6 +502,7 @@ const header = {
       navigation_url: 'https://inventree.example.test/',
       label: 'Test InvenTree',
       kind: 'owned_test' as const,
+      writes: 'owned_test' as const,
     },
   }),
   work: async () => ({
@@ -502,7 +514,6 @@ const header = {
     paused_truncated: false,
     work_truncated: false,
     sessions_truncated: false,
-    lane_occupied: false,
   }),
 }
 
@@ -526,7 +537,7 @@ const attention = async (): Promise<BatchAttentionDto> => ({
     running: 0,
     lots: 0,
     paused: false,
-    steps: { examine: noSteps, research: noSteps, images: noSteps, inventory: noSteps },
+    steps: { examine: noSteps, research: noSteps, images: noSteps },
   },
   review: { to_check: 1, changed_after_review: 0, needs_answer: 0, to_decide: 1, records: 0 },
   changes: {

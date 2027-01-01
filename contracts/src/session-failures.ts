@@ -67,6 +67,53 @@ export const CODEX_ERROR_KINDS = [
   'activeTurnNotSteerable',
 ] as const
 
+/** codex-cli 0.166.0's `ThreadItem` types, from its app-server JSON schema. */
+export const CODEX_ITEM_TYPES = [
+  'userMessage',
+  'hookPrompt',
+  'agentMessage',
+  'functionCallOutput',
+  'plan',
+  'reasoning',
+  'commandExecution',
+  'fileChange',
+  'mcpToolCall',
+  'dynamicToolCall',
+  'collabAgentToolCall',
+  'subAgentActivity',
+  'webSearch',
+  'imageView',
+  'sleep',
+  'imageGeneration',
+  'enteredReviewMode',
+  'exitedReviewMode',
+  'contextCompaction',
+] as const
+
+/** codex-cli 0.166.0's `ServerRequest` methods, from its app-server's stable JSON schema. */
+export const CODEX_REQUEST_METHODS = [
+  'item/commandExecution/requestApproval',
+  'item/fileChange/requestApproval',
+  'item/tool/requestUserInput',
+  'mcpServer/elicitation/request',
+  'item/permissions/requestApproval',
+  'item/tool/call',
+  'account/chatgptAuthTokens/refresh',
+  'attestation/generate',
+  'applyPatchApproval',
+  'execCommandApproval',
+] as const
+
+/** The app's MCP server, and the name Codex gives its own resource listings. */
+export const REFUSED_TOOL_SERVERS = ['intake', 'codex'] as const
+
+/** Codex's built-in MCP resource tools, the only tools a refused call is named by. */
+export const REFUSED_TOOL_NAMES = [
+  'list_mcp_resources',
+  'list_mcp_resource_templates',
+  'read_mcp_resource',
+] as const
+
 /**
  * Every typed failure code a diagnostic records. `agent_unknown` stands for an untyped error,
  * whose text is never kept.
@@ -118,6 +165,20 @@ export const SessionProviderError = Type.Object(
     kind: literals(['unknown', ...CLAUDE_ERROR_KINDS, ...CODEX_ERROR_KINDS]),
     result: Type.Union([literals(CLAUDE_RESULT_TYPES), Type.Null()]),
     http_status: Type.Union([Type.Integer({ minimum: 100, maximum: 599 }), Type.Null()]),
+  },
+  { additionalProperties: false },
+)
+
+/**
+ * What a session refused of Codex's, from fixed lists: an unlisted name is `unknown`. The server
+ * and tool are given for an MCP tool call only, and its arguments and result never are.
+ */
+export const SessionRefusedTool = Type.Object(
+  {
+    event: literals(['item', 'request']),
+    type: literals(['unknown', ...CODEX_ITEM_TYPES, ...CODEX_REQUEST_METHODS]),
+    server: Type.Union([literals(['unknown', ...REFUSED_TOOL_SERVERS]), Type.Null()]),
+    tool: Type.Union([literals(['unknown', ...REFUSED_TOOL_NAMES]), Type.Null()]),
   },
   { additionalProperties: false },
 )
@@ -182,6 +243,8 @@ export const SessionFailure = Type.Object(
      * Absent from failures retained before it existed and from turns settled from a journal.
      */
     provider_error: Type.Optional(SessionProviderError),
+    /** What a Codex turn was refused for; absent when admission's MCP server check refused it or the journal settled it. */
+    refused_tool: Type.Optional(SessionRefusedTool),
   },
   { additionalProperties: false },
 )

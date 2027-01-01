@@ -1,4 +1,4 @@
-import { NativeSessionError } from './failure-model.ts'
+import { NativeSessionError } from './failures/failure-model.ts'
 import { isAbsolute, join, resolve } from 'node:path'
 import { lstat, mkdir } from 'node:fs/promises'
 import type { AgentSelectionDto } from '@invimport/contracts'
@@ -8,11 +8,16 @@ export interface NativeAgentHost {
   claudeExecutable: string
   stateRoot: string
   env: NodeJS.ProcessEnv
-  guestTools?: boolean
+  /**
+   * Runs in a VM tool worker: it has the built-in tools, and its key can only be the one its keeper
+   * mounted.
+   */
+  guest?: boolean
+  guestRoot?: string
+  guestProxyPort?: number
+  guestKey?: { provider: 'claude' | 'codex'; key: string }
   guestCodexSubscription?: boolean
   guestClaudeToken?: string
-  /** The guest's Claude credential store, read again when a turn's raw output is finalized. */
-  claudeStoreDirectory?: string
   /** A guest tool worker's container out-of-memory kill count; a host session has none. */
   containerOomKills?: () => number | undefined
 }
@@ -77,13 +82,27 @@ export function agentEnvironment(
     selection.provider === 'codex' &&
     selection.authentication === 'subscription'
   ) {
+    // One fixed home for every sign-in version, since Codex's state database stores absolute
+    // rollout paths; the databases live in the durable thread store (design decision 7).
     env.CODEX_HOME = '/run/codex-state/account'
+    env.CODEX_SQLITE_HOME = '/run/codex-threads/sqlite'
     env.HTTPS_PROXY = 'http://127.0.0.1:14316'
     env.NO_PROXY = '127.0.0.1,localhost'
   }
   if (selection.authentication === 'api_key') {
     const keyName = selection.provider === 'codex' ? 'OPENAI_API_KEY' : 'ANTHROPIC_API_KEY'
-    const key = host.env[keyName]
+    const key = host.guest
+      ? host.guestKey?.provider === selection.provider
+        ? host.guestKey.key
+        : undefined
+      : host.env[keyName]
+    if (host.guest) {
+      env.HTTPS_PROXY = 'http://127.0.0.1:' + (host.guestProxyPort ?? 14316)
+      env.NO_PROXY = 'localhost,127.0.0.1,::1'
+      if (selection.provider === 'codex') {
+        env.CODEX_HOME = join(host.guestRoot ?? '/', 'run/codex-api')
+      }
+    }
     if (!key?.trim()) {
       throw new NativeSessionError('agent_login_required')
     }

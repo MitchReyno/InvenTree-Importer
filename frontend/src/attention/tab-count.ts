@@ -79,8 +79,6 @@ export function tabCount(tab: TabKey, input: TabCountInput): TabCount | undefine
       return stepCount(processing.steps.research)
     case 'processing/images':
       return stepCount(processing.steps.images)
-    case 'processing/inventory':
-      return stepCount(processing.steps.inventory)
     case 'processing/match': {
       const questions = processing.match?.questions ?? 0
 

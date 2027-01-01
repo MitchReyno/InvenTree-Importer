@@ -1,4 +1,5 @@
-import type { MediaEvidenceDto } from '@invimport/contracts'
+import type { MediaEvidenceDto, MediaRemovedEvidenceDto } from '@invimport/contracts'
+import { extractedPages } from '@invimport/contracts/media'
 
 export interface MediaIdentityLabels {
   evidence: ReadonlyMap<string, string>
@@ -41,7 +42,8 @@ export function mediaIdentityLabels(evidence: readonly MediaEvidenceDto[]): Medi
     const evidenceLabel = `${item.label} · evidence ${shortIds.get(item.id)}`
     evidenceLabels.set(item.id, evidenceLabel)
     for (const version of item.versions) {
-      const kind = version.kind === 'original' ? 'original' : 'crop'
+      const derived = extractedPages(version) ?? 'crop'
+      const kind = version.kind === 'original' ? 'original' : derived
       versionLabels.set(version.id, `${evidenceLabel} · ${kind} ${shortIds.get(version.id)}`)
     }
   }
@@ -50,7 +52,7 @@ export function mediaIdentityLabels(evidence: readonly MediaEvidenceDto[]): Medi
 
 /**
  * Labels for normal viewing: a file's name and the version's kind. Files sharing a name are
- * numbered; identifiers stay in the viewer's Details.
+ * numbered; identifiers stay in the viewer's Details. Deleted files and their versions are named too.
  */
 export function mediaDisplayLabels(
   evidence: readonly MediaEvidenceDto[],
@@ -58,12 +60,20 @@ export function mediaDisplayLabels(
 ): MediaIdentityLabels {
   const evidenceLabels = evidenceDisplayNames(evidence, removed)
   const versionLabels = new Map<string, string>()
-  for (const item of evidence) {
+  const files = [
+    ...evidence,
+    ...removed.map((item) => ({ ...item, versions: item.removed_versions ?? [] })),
+  ]
+  for (const item of files) {
     const name = evidenceLabels.get(item.id) ?? item.label
     let crops = 0
     for (const version of item.versions) {
       if (version.kind === 'original') {
         versionLabels.set(version.id, `${name} · original`)
+      } else if (version.media_type === 'application/pdf') {
+        // A deleted file's versions carry no recipe, so its pages aren't known.
+        const pages = 'recipe' in version ? extractedPages(version) : null
+        versionLabels.set(version.id, `${name} · ${pages ?? 'cut pages'}`)
       } else {
         crops += 1
         versionLabels.set(version.id, `${name} · crop ${crops}`)
@@ -76,7 +86,7 @@ export function mediaDisplayLabels(
 type NamedFile = Pick<MediaEvidenceDto, 'id' | 'label'>
 
 /** A deleted file, which keeps its place among the batch's files in upload order. */
-type DeletedFile = NamedFile & { position: number }
+type DeletedFile = NamedFile & Pick<MediaRemovedEvidenceDto, 'position' | 'removed_versions'>
 
 /**
  * Every file in upload order: each deleted file at its position, the present files filling the

@@ -1,11 +1,14 @@
+import { useRef, type RefObject } from 'react'
 import styled from 'styled-components'
 import type { UseQueryResult } from '@tanstack/react-query'
 import type {
   BatchRecordDto,
   CaptureSnapshotDto,
+  FieldQuestionDto,
+  LotRoundDto,
   RecordExistingValuesDto,
 } from '@invimport/contracts'
-import type { ExistingValuesState } from '#/records/useBatchRecords'
+import type { ExistingValuesState, RecordsClient } from '#/records/useBatchRecords'
 import {
   Banner,
   Button,
@@ -22,40 +25,37 @@ import {
 } from '#/components/ui'
 import { batchHref } from '#/navigation/batch-route'
 import { useReportRefreshing } from '#/context'
-import { AskControl } from './AskControl'
+import { LotFlags } from '#/components/operator/LotFlags'
+import { LotRoundNote } from '#/components/operator/LotRoundNote'
+import { CategoryCheckNote } from './CategoryCheckNote'
 import { ProposedCompanyEditor } from './ProposedCompanyEditor'
-import { STATE_LABELS, STEP_LABELS, scopeText, specOf } from '#/records/model'
+import { FIELD_LABELS } from '#/records/field-rows'
+import { proposedStart, startCategory } from '#/records/start-category'
+import { STATE_LABELS, scopeText, specOf } from '#/records/model'
 import { color, radius, space, type } from '#/theme/generated/tokens'
+import { BoughtAs } from './BoughtAs'
 import { CompanyEditor } from './CompanyEditor'
 import { ParameterEditor } from './ParameterEditor'
+import { CatalogueDraftEditor } from './CatalogueDraftEditor'
+import { DraftOffers } from './DraftOffers'
+import { referenceKey } from '@invimport/contracts'
 import { PartDecision } from './PartDecision'
 import { PartEditor } from './PartEditor'
 import { SourcingEditor } from './SourcingEditor'
 import { TemplateEditor } from './TemplateEditor'
-import { FieldSourceChip } from './FieldSourceChip'
+import { KeptOutputs } from './KeptOutputs'
+import { RecordFields } from './RecordFields'
+import { RecordRoundNote } from './RecordRoundNote'
 import { RecordDescription } from './RecordDescription'
 import { LocationDetail } from './LocationDetail'
 import { LocationProposal } from './LocationProposal'
 import { ProposedValues } from './ProposedValues'
+import { DatasheetFetch } from './DatasheetFetch'
 import { ExistingPartFills } from './ExistingPartFills'
+import { ExistingPartChanges } from './ExistingPartChanges'
+import { SupplierDraftNote } from './SupplierDraftNote'
+import { StockDetailsEditor } from './StockDetailsEditor'
 import type { Save } from './draft'
-
-const FIELD_LABELS: Record<string, string> = {
-  name: 'Name',
-  description: 'Description',
-  category: 'Category',
-  tags: 'Tags',
-  company: 'Company',
-  mpn: 'MPN',
-  sku: 'SKU',
-  value: 'Value',
-  quantity: 'Quantity',
-  parameter: 'Parameter',
-  manufacturer: 'Manufacturer',
-  supplier: 'Supplier',
-  units: 'Units',
-  path: 'Path',
-}
 
 /** Where other records are edited, for types Records shows but does not edit. */
 const EDITED_ELSEWHERE: Partial<Record<BatchRecordDto['type'], string>> = {
@@ -64,6 +64,9 @@ const EDITED_ELSEWHERE: Partial<Record<BatchRecordDto['type'], string>> = {
   stock_item: 'Stock items are the batch’s lots; their quantities are set in Lots.',
   tag: 'Tags are set per Part. Open a Part to change its tags.',
 }
+
+/** Shared records whose edit rewrites the operator's values on every Part using them. */
+const BULK_EDITED: ReadonlySet<BatchRecordDto['type']> = new Set(['company', 'parameter_template'])
 
 type Props = {
   batch: CaptureSnapshotDto
@@ -79,8 +82,18 @@ type Props = {
   ask?: (step: string) => ((text: string, key: string) => Promise<void>) | undefined
   /** The target's current values, for a record it already holds. */
   existing?: ExistingValuesState | UseQueryResult<RecordExistingValuesDto>
-  /** Present for a `/7` batch: Match replaces the Inventory step, so there is no Inventory ask. */
-  pipeline?: 'match'
+  /** Reads what an existing Part holds, for the changes one approval can make to it. */
+  readPart?: RecordsClient['existingPart']
+  /** Reads what a lot on the batch's order was bought as. */
+  readBoughtAs?: RecordsClient['boughtAs']
+  /** The record's lots' field questions, read once it has an asked field. */
+  questions?: readonly FieldQuestionDto[]
+  /** The batch no longer has the record, which stays open for its unsaved changes. */
+  dropped?: boolean
+  /** What the last round to have each lot did with it. */
+  rounds?: ReadonlyMap<string, LotRoundDto>
+  /** The title, for a page that moves the focus to it. */
+  titleRef?: RefObject<HTMLHeadingElement | null>
 }
 
 const EXISTING_COLUMNS: DataColumn[] = [
@@ -146,10 +159,7 @@ function ExistingValues({
     )
   }
   if (!entry) {
-    // Only records past the per-request limit are left unread.
-    return query.data?.truncated ? (
-      <Small>This batch maps more records than one read covers; this one was not read.</Small>
-    ) : null
+    return null
   }
   if (entry.status !== 'found') {
     return (
@@ -201,24 +211,44 @@ export function RecordDetail({
   dirty = false,
   ask,
   existing,
-  pipeline,
+  readPart,
+  readBoughtAs,
+  questions,
+  dropped = false,
+  rounds,
+  titleRef,
 }: Props) {
+  const ownTitle = useRef<HTMLHeadingElement>(null)
+  const title = titleRef ?? ownTitle
   // A value not supported yet shows at its field when the record lists that field. A proposed
   // description shows in Not supported yet, as a description field with its count.
   const listed = new Set(
     record.fields.map((field) => field.name).filter((name) => name !== 'description'),
   )
-  const atField = (record.unsupported ?? []).filter((item) => listed.has(item.field))
   const elsewhere = (record.unsupported ?? []).filter((item) => !listed.has(item.field))
   const target = record.target
   const spec = target && 'part_subject_id' in target ? specOf(batch, target.part_subject_id) : null
   const report = reportFor(record.key)
+  // Only an agent's value uses the record, so no edit of the operator's values reaches it.
+  const agentOnly =
+    (!target && record.mapped !== undefined && BULK_EDITED.has(record.type)) ||
+    (target?.kind === 'parameter' &&
+      'template_pk' in target &&
+      spec !== null &&
+      !spec.parameters.some((item) => referenceKey(item.template) === `pk:${target.template_pk}`))
+  const stockLot =
+    record.type === 'stock_item'
+      ? batch.lots.find((lot) => lot.id === record.lot_ids[0] && !lot.retired)
+      : undefined
   return (
     <Card aria-label={record.label}>
       <Head>
-        <Title>{record.label}</Title>
+        <Title ref={title} tabIndex={-1}>
+          {record.label}
+        </Title>
         <RecordStatePill state={record.state}>{STATE_LABELS[record.state]}</RecordStatePill>
       </Head>
+      <RecordRoundNote batchId={batch.id} round={record.made_by} />
       {target && <Small>{scopeText(batch, target)}</Small>}
       {record.lot_ids.length > 0 && record.type !== 'location' && (
         <Small>
@@ -256,14 +286,7 @@ export function RecordDetail({
       {existing && record.mapped && <ExistingValues record={record} query={existing} />}
       <RecordDescription batch={batch} record={record} existing={existing} />
       {record.type === 'location' && (
-        <LocationDetail
-          batch={batch}
-          record={record}
-          records={records}
-          existing={existing}
-          ask={pipeline === 'match' ? undefined : ask?.('inventory')}
-          report={reportFor('ask:location')}
-        />
+        <LocationDetail batch={batch} record={record} records={records} existing={existing} />
       )}
       {record.location_proposal && (
         <LocationProposal
@@ -277,59 +300,79 @@ export function RecordDetail({
       <ExistingPartFills
         batch={batch}
         record={record}
+        readPart={readPart}
         save={save}
         disabled={disabled}
         reportFor={reportFor}
+        dropped={dropped}
+        recordTitle={title}
+      />
+      {record.datasheet_fetch && (
+        <DatasheetFetch
+          batchId={batch.id}
+          offer={record.datasheet_fetch}
+          hasPart={record.part_ids.length > 0}
+          disabled={disabled}
+          report={reportFor(`${record.key}:datasheet`)}
+        />
+      )}
+      {record.type === 'part' && (
+        <ExistingPartChanges
+          batch={batch}
+          record={record}
+          readPart={readPart}
+          save={save}
+          disabled={disabled}
+          reportFor={reportFor}
+          dropped={dropped}
+          recordTitle={title}
+          rounds={rounds}
+        />
+      )}
+      {stockLot && (
+        <LotRoundNote batch={batch} lot={stockLot} round={rounds?.get(stockLot.id)} on="Records" />
+      )}
+      {stockLot && (
+        <LotFlags batch={batch} lotId={stockLot.id} report={reportFor(`${record.key}:flags`)} />
+      )}
+      {/* A lot a round has is on its order already, or on none. */}
+      {stockLot &&
+        readBoughtAs &&
+        batch.settings_intent?.value.purchase_order?.enabled &&
+        !rounds?.get(stockLot.id)?.live && (
+          <BoughtAs
+            batch={batch}
+            lotId={stockLot.id}
+            readBoughtAs={readBoughtAs}
+            save={save}
+            disabled={disabled}
+            report={reportFor(`${record.key}:bought-as`)}
+          />
+        )}
+      <RecordFields
+        batch={batch}
+        record={record}
+        records={records}
+        questions={questions}
+        proposedCategoryId={startCategory(records, record)}
+        ask={ask}
+        save={save}
+        disabled={disabled}
+        reportFor={(source) =>
+          reportFor(source.startsWith('ask:') ? source : `${record.key}:${source}`)
+        }
       />
       <ProposedValues batch={batch} record={record} save={save} disabled={disabled} />
-      {record.fields.length > 0 && (
-        <DataTable
-          caption={`${record.label}: saved values and who set them`}
-          columns={FIELD_COLUMNS}
-          rows={record.fields.map((field) => {
-            const label = FIELD_LABELS[field.name] ?? field.name
-            return {
-              id: field.name,
-              label,
-              name: `${label} as saved`,
-              cells: {
-                field: { value: label },
-                value: { value: field.value ?? '—' },
-                source: {
-                  value: '',
-                  content: (
-                    <Source>
-                      <FieldSourceChip label={label} field={field} />
-                      {field.origin.kind === 'step' &&
-                        (() => {
-                          const send = ask?.(field.origin.step)
-                          const step = STEP_LABELS[field.origin.step]
-                          return send ? (
-                            <AskControl
-                              step={step}
-                              value={field.value}
-                              prefill={`Please check the ${label.toLowerCase()} of ${record.label}.`}
-                              send={send}
-                              storeKey={`${batch.id}:ask:${record.key}:${field.name}`}
-                              report={reportFor(`ask:${field.name}`)}
-                            />
-                          ) : null
-                        })()}
-                      {atField
-                        .filter((item) => item.field === field.name)
-                        .map((item, index) => (
-                          <Small key={index}>
-                            Proposed {item.value}: {item.why}
-                            {item.nearest && ` Instead: ${item.nearest}`}
-                            {item.reason && ` Proposed because: ${item.reason}`}
-                          </Small>
-                        ))}
-                    </Source>
-                  ),
-                },
-              },
-            }
-          })}
+      <KeptOutputs batchId={batch.id} lots={batch.lots} outputs={record.kept_outputs} />
+      {/* TODO(#1427): an unsaved edit is lost when its lot is retired. */}
+      {stockLot && (
+        <StockDetailsEditor
+          batch={batch}
+          lotId={stockLot.id}
+          save={save}
+          disabled={disabled}
+          unapplied={record.stock_details_unapplied === true}
+          report={reportFor(`${record.key}:stock`)}
         />
       )}
       {elsewhere.length > 0 && (
@@ -351,6 +394,7 @@ export function RecordDetail({
               <Small>{item.why}</Small>
               {item.nearest && <Small>Instead: {item.nearest}</Small>}
               {item.reason && <Small>Proposed because: {item.reason}</Small>}
+              <CategoryCheckNote check={item.category_check} />
             </div>
           ))}
         </Unsupported>
@@ -383,6 +427,8 @@ export function RecordDetail({
           report={report}
         />
       )}
+      {/* TODO(#1427): an unsaved edit is lost when the Part stops being one to create. */}
+      {/* TODO(#1503): a Part an earlier round made can still be edited here. */}
       {target?.kind === 'part' && spec && (
         <PartEditor
           batch={batch}
@@ -413,12 +459,46 @@ export function RecordDetail({
           report={report}
         />
       )}
+      {record.catalogue_draft && (
+        <CatalogueDraftEditor
+          key={record.catalogue_draft.draft_id}
+          batch={batch}
+          draftId={record.catalogue_draft.draft_id}
+          unapplied={record.catalogue_unapplied === true}
+          save={save}
+          disabled={disabled}
+          report={report}
+        />
+      )}
+      {record.supplier_draft && (
+        <SupplierDraftNote
+          batch={batch}
+          draftId={record.supplier_draft.draft_id}
+          made={record.state === 'exists'}
+        />
+      )}
+      {target?.kind === 'part' && spec && record.draft_offers && (
+        <DraftOffers
+          batch={batch}
+          partId={target.part_subject_id}
+          spec={spec}
+          offers={record.draft_offers}
+          save={save}
+          disabled={disabled}
+        />
+      )}
       {target?.kind === 'parameter' &&
         spec?.parameters
-          .filter((item) => item.template.pk === target.template_pk)
+          .filter(
+            (item) =>
+              referenceKey(item.template) ===
+              ('template_pk' in target
+                ? `pk:${target.template_pk}`
+                : `draft:${target.template_draft_id}`),
+          )
           .map((parameter) => (
             <ParameterEditor
-              key={parameter.template.pk}
+              key={referenceKey(parameter.template)}
               batch={batch}
               partId={target.part_subject_id}
               parameter={parameter}
@@ -427,16 +507,23 @@ export function RecordDetail({
               report={report}
             />
           ))}
-      {record.decision?.code === 'part_choice_required' && record.part_ids[0] && (
-        <PartDecision
-          batch={batch}
-          partId={record.part_ids[0]}
-          save={save}
-          disabled={disabled}
-          report={report}
-        />
-      )}
+      {record.decision?.code === 'part_choice_required' &&
+        (record.part_ids[0] || (record.type === 'part' && record.lot_ids.length > 0)) && (
+          <PartDecision
+            batch={batch}
+            subject={
+              record.part_ids[0] ? { partId: record.part_ids[0] } : { lotIds: record.lot_ids }
+            }
+            {...(proposedStart(record) ? { proposed: proposedStart(record) } : {})}
+            save={save}
+            disabled={disabled}
+            report={report}
+          />
+        )}
       {!target && EDITED_ELSEWHERE[record.type] && <Small>{EDITED_ELSEWHERE[record.type]}</Small>}
+      {agentOnly && (
+        <Small>This comes from an agent’s value. Open its Part to confirm or replace it.</Small>
+      )}
     </Card>
   )
 }
@@ -461,18 +548,6 @@ const Title = styled.h2`
   margin: 0;
   ${type.h2}
 `
-const FIELD_COLUMNS: DataColumn[] = [
-  { id: 'field', header: 'Field', nowrap: true },
-  { id: 'value', header: 'Value' },
-  { id: 'source', header: 'Source' },
-]
-
-const Source = styled.div`
-  display: grid;
-  gap: ${space[2]};
-  justify-items: start;
-`
-
 const Unsupported = styled.section`
   display: grid;
   gap: ${space[4]};

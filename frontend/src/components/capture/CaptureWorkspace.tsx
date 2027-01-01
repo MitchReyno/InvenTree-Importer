@@ -26,6 +26,7 @@ export function CaptureWorkspace({
   operatorReview,
   settings,
   photoId,
+  versionId,
 }: CaptureWorkspaceProps) {
   const { observe, reload } = useBatchCommands()
   const { processing } = useApiClients()
@@ -160,9 +161,7 @@ export function CaptureWorkspace({
           </Banner>
         </PageNotice>
       )}
-      {batch.creation_notices && (
-        <CreationNotices key={batch.id} notices={batch.creation_notices} />
-      )}
+      <CreationNotices key={batch.id} notices={batch.creation_notices} />
       <CaptureGrid data-capture-grid>
         <EvidencePanel
           batch={batch}
@@ -173,6 +172,7 @@ export function CaptureWorkspace({
           notesSlot={setNotesTarget}
           afterActions={phone ? glance : undefined}
           photoId={photoId}
+          versionId={versionId}
         />
         <SettingsColumn>
           {!phone && glance}

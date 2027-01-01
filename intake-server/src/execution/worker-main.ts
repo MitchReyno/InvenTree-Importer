@@ -1,11 +1,17 @@
-import { readMediaStoreIdentity } from '#/media/store-identity.ts'
-import { BlobStore } from '#/media/blob-store.ts'
+import '#/time/install.ts'
+import { readMediaStoreIdentity } from '#/media/blobs/store-identity.service.ts'
+import { BlobStore } from '#/media/blobs/blob-store.service.ts'
 import { database } from '#/db/database.ts'
-import { loadRun } from './authority.ts'
-import { executeRun } from './apply.ts'
-import { ExternalGate, WriterConnection } from './ownership.ts'
+import { loadRun } from './authority.service.ts'
+import { executeRun } from './apply.service.ts'
+import { sendRecordFiles } from './record-files/record-files-apply.service.ts'
+import { ExternalGate, WriterConnection } from './ownership.service.ts'
 import type { WorkerInput } from './supervisor.ts'
 import { settled } from '#/events/settled.ts'
+import { configureLog, log } from '#/events/log.ts'
+import { registerConfigSecrets } from '#/redaction/secrets.ts'
+
+let logConfigured = false
 
 let started = false
 let stopping = false
@@ -29,29 +35,34 @@ process.on(
         return
       }
       started = true
+      // Registered before anything can fail: the URL, the target credential and the claim token.
+      registerConfigSecrets(input)
+      configureLog({ role: 'apply', level: input.logLevel })
+      logConfigured = true
       const db = database(input.databaseUrl)
       const writer = new WriterConnection(input.databaseUrl)
       try {
         const authority = await loadRun(db.pool, input.runId)
         await writer.acquire(authority.plan.deploymentId)
-        const result = await executeRun(
-          {
-            pool: db.pool,
-            mediaStore: input.mediaBlobRoot
-              ? await BlobStore.initialize(
-                  input.mediaBlobRoot,
-                  await readMediaStoreIdentity(db.pool),
-                )
-              : undefined,
-            writer,
-            gate: new ExternalGate(input.gateRoot),
-            claimToken: input.claimToken,
-            profile: input.profile,
-            stopped: () => stopping,
-          },
-          input.runId,
-          input.recoveryIds,
-        )
+        const { mediaBlobRoot } = input
+        const openMediaStore = mediaBlobRoot
+          ? async () => BlobStore.initialize(mediaBlobRoot, await readMediaStoreIdentity(db.pool))
+          : undefined
+        const deps = {
+          pool: db.pool,
+          writer,
+          gate: new ExternalGate(input.gateRoot),
+          claimToken: input.claimToken,
+          profile: input.profile,
+          stopped: () => stopping,
+        }
+        const result = input.recordFiles
+          ? await sendRecordFiles({ ...deps, openMediaStore }, input.runId, input.recordFiles)
+          : await executeRun(
+              { ...deps, mediaStore: await openMediaStore?.() },
+              input.runId,
+              input.recoveryIds,
+            )
         if (process.connected) {
           await new Promise<void>((resolve, reject) =>
             process.send!({ kind: 'result', result }, (error) =>
@@ -59,7 +70,8 @@ process.on(
             ),
           )
         }
-      } catch {
+      } catch (error) {
+        log.error({ event: 'apply_run_failed', run_id: input.runId, error })
         process.exitCode = 1
       } finally {
         await writer.close()
@@ -71,7 +83,10 @@ process.on(
     },
     // A failed cleanup may leave connections open, so exit now, as the unhandled rejection did.
     (error) => {
-      console.error(error)
+      if (!logConfigured) {
+        configureLog({ role: 'apply', level: 'error' })
+      }
+      log.error({ event: 'process_stopped', error })
       process.exit(1)
     },
   ),

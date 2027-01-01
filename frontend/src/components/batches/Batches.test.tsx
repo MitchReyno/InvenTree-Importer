@@ -37,6 +37,7 @@ const client = () => ({
   read: vi.fn(),
   create: vi.fn(),
   edit: vi.fn(),
+  answerField: vi.fn(),
   observe: vi.fn(),
 })
 
@@ -52,7 +53,6 @@ test('rows and the Continue card say what stage the batch is at, its evidence an
         examine: { jobs: 1, ready: 0, running: 1 },
         research: idle,
         images: idle,
-        inventory: idle,
       },
       evidence: { photos: 4, documents: 1, other: 0 },
       possible_duplicates: 1,
@@ -290,4 +290,31 @@ test('the Inbox polls at the retained interval, so a truncated channel still ref
   } finally {
     vi.useRealTimers()
   }
+})
+
+test('a batch’s unreadable mark stays while the list refreshes, and goes when that fails', async () => {
+  const api = client()
+  const list = deferred<never>()
+  api.list.mockReturnValueOnce(list.promise)
+  const cache = createServerQueryClient()
+  const options = { q: '', archived: 'exclude', offset: '0' }
+  const other = { ...saved, id: '10000000-0000-4000-8000-000000000009', title: 'Drawer' }
+  cache.setQueryData(serverQueryKey(fixtureScope, 'batches', JSON.stringify(options)), {
+    batches: [
+      { ...saved, workflow: null },
+      { ...other, workflow: null },
+    ],
+    truncated: false,
+  })
+  render(<Batches client={api} onDirtyChange={vi.fn()} />, { cache })
+  expect(screen.getAllByText('Can’t be read')).toHaveLength(2)
+
+  await act(async () => {
+    list.reject(new Error('offline'))
+    await list.promise.catch(() => undefined)
+  })
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('summaries could not be loaded')
+  expect(screen.queryByText('Can’t be read')).toBeNull()
+  expect(screen.getByRole('link', { name: 'Drawer' })).toBeVisible()
 })

@@ -1,0 +1,159 @@
+import { useSystemClock } from '#test/support/clocks.ts'
+import { assert, expect, test, describe } from 'vitest'
+import { processingFixture } from '#test/support/processing.ts'
+import { leadSession } from '#test/support/sessions.ts'
+import { transaction } from '#/db/database.ts'
+import { claimSessionSlot, releaseSessionSlot } from '#/agents/session/slots.service.ts'
+import { acquireAgentSupervisor } from '#/agents/worker.service.ts'
+import { singleProvider } from '#test/support/agent-settings.ts'
+import { saveAgentSettings } from '#/agents/settings.service.ts'
+
+useSystemClock()
+
+describe('session-slots', () => {
+  type Fixture = Awaited<ReturnType<typeof processingFixture>>
+
+  async function fourQueuedSessions(fixture: Fixture) {
+    const sessions = []
+    while (sessions.length < 4) {
+      // Sequential so queue order follows the batches. A lead waits for no Match outcome.
+      sessions.push(await leadSession(fixture, await fixture.seedCapture(), { state: 'queued' }))
+    }
+    return sessions
+  }
+
+  const claim = (fixture: Fixture, attemptId: string) =>
+    transaction(fixture.runner.pool, (client) =>
+      claimSessionSlot(client, fixture.config, attemptId),
+    )
+  /** Settlement frees the slot and the session leaves the queue. */
+  const release = (fixture: Fixture, attemptId: string) =>
+    transaction(fixture.runner.pool, async (client) => {
+      await releaseSessionSlot(client, attemptId)
+      await client.query("UPDATE agent_session SET session_state='finished' WHERE attempt_id=$1", [
+        attemptId,
+      ])
+    })
+  const occupied = async (fixture: Fixture) =>
+    (
+      await fixture.db.pool.query<{ attempt_id: string }>(
+        'SELECT attempt_id FROM agent_slot WHERE attempt_id IS NOT NULL ORDER BY slot_index',
+      )
+    ).rows.map((row) => row.attempt_id)
+
+  async function limit(fixture: Fixture, value: number) {
+    const current = await fixture.http('/agent-settings')
+    await saveAgentSettings(
+      fixture.api.pool,
+      fixture.config,
+      singleProvider({
+        expected_revision: (current.value as { revision: string }).revision,
+        selection: { provider: 'claude', authentication: 'api_key', model: 'claude-sonnet-5-5' },
+        session_concurrency: value,
+      }),
+    )
+  }
+
+  test('with a limit of 3 the fourth session waits, then starts when a slot frees', async () => {
+    const fixture = await processingFixture()
+    try {
+      const [a, b, c, d] = await fourQueuedSessions(fixture)
+      assert.strictEqual(await claim(fixture, a.attempt), true)
+      assert.strictEqual(await claim(fixture, b.attempt), true)
+      assert.strictEqual(await claim(fixture, c.attempt), true)
+      assert.strictEqual(await claim(fixture, d.attempt), false)
+      assert.deepEqual(await occupied(fixture), [a.attempt, b.attempt, c.attempt])
+      // A claim already held is kept, not doubled.
+      assert.strictEqual(await claim(fixture, a.attempt), true)
+      assert.strictEqual((await occupied(fixture)).length, 3)
+      await release(fixture, b.attempt)
+      assert.strictEqual(await claim(fixture, d.attempt), true)
+      assert.deepEqual((await occupied(fixture)).sort(), [a.attempt, c.attempt, d.attempt].sort())
+    } finally {
+      await fixture.dispose()
+    }
+  })
+
+  test('queued sessions start oldest first', async () => {
+    const fixture = await processingFixture()
+    try {
+      const [a, b, c, d] = await fourQueuedSessions(fixture)
+      await limit(fixture, 2)
+      assert.strictEqual(await claim(fixture, a.attempt), true)
+      // One slot left: the newest queued session cannot take it ahead of the older ones.
+      assert.strictEqual(await claim(fixture, d.attempt), false)
+      assert.strictEqual(await claim(fixture, b.attempt), true)
+      await release(fixture, a.attempt)
+      assert.strictEqual(await claim(fixture, d.attempt), false)
+      assert.strictEqual(await claim(fixture, c.attempt), true)
+    } finally {
+      await fixture.dispose()
+    }
+  })
+
+  test('lowering the limit leaves running sessions alone and only stops new claims', async () => {
+    const fixture = await processingFixture()
+    try {
+      const [a, b, c, d] = await fourQueuedSessions(fixture)
+      for (const session of [a, b, c]) {
+        assert.strictEqual(await claim(fixture, session.attempt), true)
+      }
+      await limit(fixture, 1)
+      assert.deepEqual(await occupied(fixture), [a.attempt, b.attempt, c.attempt])
+      assert.strictEqual(await claim(fixture, d.attempt), false)
+      await release(fixture, a.attempt)
+      await release(fixture, b.attempt)
+      assert.strictEqual(await claim(fixture, d.attempt), false)
+      await release(fixture, c.attempt)
+      assert.strictEqual(await claim(fixture, d.attempt), true)
+    } finally {
+      await fixture.dispose()
+    }
+  })
+
+  test('an occupied slot blocks a new supervisor until every slot is released', async () => {
+    const fixture = await processingFixture()
+    try {
+      const [a, b, c] = await fourQueuedSessions(fixture)
+      assert.strictEqual(await claim(fixture, a.attempt), true)
+      assert.strictEqual(await claim(fixture, b.attempt), true)
+      assert.strictEqual(await claim(fixture, c.attempt), true)
+      await expect(acquireAgentSupervisor(fixture.runner.pool, fixture.config, {})).rejects.toThrow(
+        /agent_reap_confirmation_required/,
+      )
+      for (const session of [a, b, c]) {
+        await release(fixture, session.attempt)
+      }
+      const { owner } = await acquireAgentSupervisor(fixture.runner.pool, fixture.config, {})
+      owner.release(true)
+    } finally {
+      await fixture.dispose()
+    }
+  })
+
+  test('the settings API saves and returns the running-session limit', async () => {
+    const fixture = await processingFixture()
+    try {
+      const initial = await fixture.http('/agent-settings')
+      assert.strictEqual((initial.value as { session_concurrency: number }).session_concurrency, 3)
+      await limit(fixture, 5)
+      const saved = await fixture.http('/agent-settings')
+      assert.strictEqual((saved.value as { session_concurrency: number }).session_concurrency, 5)
+    } finally {
+      await fixture.dispose()
+    }
+  })
+
+  test('concurrent claims cannot both take the last slot', async () => {
+    const fixture = await processingFixture()
+    try {
+      const [a, b] = await fourQueuedSessions(fixture)
+      await limit(fixture, 1)
+      const results = await Promise.all([claim(fixture, a.attempt), claim(fixture, b.attempt)])
+      assert.deepEqual(results, [true, false])
+      assert.deepEqual(await occupied(fixture), [a.attempt])
+    } finally {
+      await fixture.dispose()
+    }
+  })
+})

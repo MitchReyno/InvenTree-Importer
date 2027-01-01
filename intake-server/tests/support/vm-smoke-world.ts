@@ -6,35 +6,29 @@ import { once } from 'node:events'
 import { performance } from 'node:perf_hooks'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { TestContext } from 'node:test'
-import { processingFixture } from './processing.ts'
-import { ownedResources } from './owned-resources.ts'
+import type { TestHooks } from '@invimport/test-kit'
+import { ownedResources } from '@invimport/test-kit/owned'
+import { freePort } from '@invimport/test-kit/io'
 import { type Deadline, noGuestLeft, within } from './vm-smoke.ts'
-import { lotSession } from './sessions.ts'
-import { singleProvider } from './agent-settings.ts'
-import { saveAgentSettings } from '#/agents/settings.ts'
-import { startSessionToolServer } from '#/agents/tools/server.ts'
+import { relayLaunches, type Launch } from './relay-launches.ts'
+import { formedLotSessions, type LotSession } from './lot-sessions.ts'
+import { startRawOutputWriter } from '../../src/agents/raw-output/storage.service.ts'
 import {
   runSessionTurn,
   type SessionDriver,
   type SessionRunnerDeps,
-} from '#/agents/session/session-runner.ts'
+} from '#/agents/session/session-runner.service.ts'
 import { startSessionBridge, type TurnTiming } from '#/agents/shared-vm/coordinator.ts'
 
 /** The coordinator's defaults (`TURN_TIMING` in `coordinator.ts`, not exported). */
 export const DEFAULT_TURN_TIMING: TurnTiming = {
-  toolWorkerPeerWaitMs: 45_000,
-  peerWaitMs: 15_000,
+  peerWaitMs: 45_000,
   startupHoldMs: 120_000,
   startupWaitMs: 180_000,
   startedIdleMs: 30_000,
 }
 
-export interface SmokeSession {
-  job: string
-  attempt: string
-  batch: string
-}
+export type SmokeSession = LotSession
 
 export interface SmokeWorldOptions {
   sessions: number
@@ -46,30 +40,25 @@ export interface SmokeWorldOptions {
   text?: (attempt: string) => string | undefined
   /** In-turn messages, by attempt; none unless given. */
   nextDelivery?: (attempt: string) => Promise<{ text: string; seq: bigint } | undefined>
+  /** The sessions' provider; Claude unless given. Both use their subscription. */
+  provider?: 'claude' | 'codex'
+  /** Stores each turn's raw output record, as the worker does with retention on. */
+  rawOutput?: boolean
 }
 
 /** The route of the smoke sessions' lane offers: Claude subscription, tool worker. */
 export const SMOKE_ROUTE = 'claude tools'
 
-async function freePort() {
-  const probe = createServer()
-  probe.listen(0, '127.0.0.1')
-  await once(probe, 'listening')
-  const { port } = probe.address() as { port: number }
-  probe.close()
-  await once(probe, 'close')
-  return port
-}
-
 /**
  * Stands between the relays and the bridge on `INTAKE_VM_PORT`, passing bytes on unchanged, and
- * reads each connection's lane offer (the `bench-lane/1 <route>` line `relay.mjs` writes first)
- * and the bridge's start reply (`LANE_START` in `lane-offers.ts`), so a test sees a route's open
- * offers: offered, not started and not closed.
+ * reads each connection's lane offer (the `bench-lane/2 <provider> <method> tools` line
+ * `relay.mjs` writes first) and the bridge's start line (`laneStart` in `lane-offers.ts`), so a
+ * test sees a route's open offers: offered, not started and not closed.
  */
 export interface LaneRecord {
   /** The relay end's local port: `lane_port` in the relay's `guest_launch` line. */
   relayPort: number
+  /** `<provider> <kind>`, as `SMOKE_ROUTE` names it. */
   route: string
   /** When the offer line and the bridge's `go` passed, on the test's monotonic clock. */
   offeredAt?: number
@@ -109,17 +98,17 @@ async function laneWitness(listenPort: number, bridgePort: number) {
       if (lineEnd >= 0) {
         offered = true
         record.offeredAt = performance.now()
-        record.route = fromRelay
-          .subarray(0, lineEnd)
-          .toString('latin1')
-          .replace(/^bench-lane\/1 /, '')
+        const offer = /^bench-lane\/2 (\S+) \S+ (\S+)$/.exec(
+          fromRelay.subarray(0, lineEnd).toString('latin1'),
+        )
+        record.route = offer ? `${offer[1]} ${offer[2]}` : ''
         if (!started) {
-          open.set(relay, fromRelay.subarray(0, lineEnd).toString('latin1'))
+          open.set(relay, record.route)
         }
       }
     })
     bridge.on('data', (bytes: Buffer) => {
-      if (started || fromBridge.length > 16) {
+      if (started || fromBridge.length > 64) {
         return
       }
       fromBridge = Buffer.concat([fromBridge, bytes])
@@ -140,7 +129,7 @@ async function laneWitness(listenPort: number, bridgePort: number) {
   await once(server, 'listening')
 
   const openOffers = (route: string) =>
-    [...open.values()].filter((line) => line === `bench-lane/1 ${route}`).length
+    [...open.values()].filter((offered) => offered === route).length
 
   const close = async () => {
     for (const socket of sockets) {
@@ -152,24 +141,9 @@ async function laneWitness(listenPort: number, bridgePort: number) {
   return { openOffers, records, close }
 }
 
-/** One guest launch from the relay's `guest_launch` line: its run ID and the lane it serves. */
-export interface Launch {
-  runId: string
-  lanePort?: number
-}
-
-/** The launches this run's relays logged so far (`INTAKE_TEST_VM_RELAY_LOG`, written by `smoke.sh`). */
-export async function relayLaunches(): Promise<Launch[]> {
-  const text = await readFile(process.env.INTAKE_TEST_VM_RELAY_LOG!, 'utf8')
-  const launches: Launch[] = []
-  for (const line of text.split('\n')) {
-    if (!line.startsWith('{"event":"guest_launch"')) {
-      continue
-    }
-    const entry = JSON.parse(line) as { run_id: string; lane_port?: number }
-    launches.push({ runId: entry.run_id, lanePort: entry.lane_port })
-  }
-  return launches
+/** The relay's own launches this run's relays logged so far (`INTAKE_TEST_VM_RELAY_LOG`, written by `smoke.sh`). */
+async function loggedLaunches() {
+  return relayLaunches(await readFile(process.env.INTAKE_TEST_VM_RELAY_LOG!, 'utf8'))
 }
 
 /**
@@ -199,41 +173,37 @@ async function claimWitness(pool: Pool) {
 }
 
 /**
- * A processing fixture, the real tool server and the bridge to the paired relays, with
- * `sessions` queued lot sessions on the Claude subscription tool route (`shared-vm-agent/3`).
+ * A formed batch's fixture, its real tool server and the bridge to the paired relays, with
+ * `sessions` queued Research sessions of that one batch on the subscription tool route
+ * (`shared-vm-agent/4`).
  * Records when each turn's driver is entered and counts each call of its real `recordChild`, and
  * sees the route's open lane offers through a pass-through in front of the bridge.
  */
-export async function smokeWorld(t: TestContext, options: SmokeWorldOptions) {
+export async function smokeWorld(t: TestHooks, options: SmokeWorldOptions) {
   // Each release stands alone (a socket, a directory, a sandbox database), so one that fails
   // doesn't keep the rest, the run's directory under `smoke.sh`'s state among them.
   const own = ownedResources(t, { continuePastFailure: true })
   const root = await mkdtemp(join(tmpdir(), 'vm-smoke-'))
   own(() => rm(root, { recursive: true, force: true }))
-  const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
-  own(() => fixture.dispose())
-  const selection = { provider: 'claude', authentication: 'subscription', model: 'haiku' } as const
-  await saveAgentSettings(
-    fixture.api.pool,
-    fixture.config,
-    singleProvider({
-      selection,
-      expected_revision: '0',
-      session_concurrency: options.sessionLimit,
-    }),
-  )
-  const server = await startSessionToolServer({
-    pool: fixture.runner.pool,
-    config: fixture.config,
-    statusIntervalMs: 0,
+  const selection =
+    options.provider === 'codex'
+      ? ({ provider: 'codex', authentication: 'subscription', model: 'gpt-6.1-sol' } as const)
+      : ({ provider: 'claude', authentication: 'subscription', model: 'haiku' } as const)
+  // After `own`, so everything it holds is released before the batch's fixture and tool server.
+  const {
+    formed: { fixture, server },
+    sessions,
+  } = await formedLotSessions(t, {
+    count: options.sessions,
+    selection,
+    sessionConcurrency: options.sessionLimit,
   })
-  own(() => server.close())
   const bridgePort = await freePort()
   const bridge = await startSessionBridge(
     process.env.INTAKE_VM_PAIR!,
     bridgePort,
     // The smoke turns reach no deployment, so nothing needs protecting.
-    { protectedHosts: [], confirmEvidence: server.confirmEvidence },
+    { protectedHosts: [] },
     undefined,
     undefined,
     { ...DEFAULT_TURN_TIMING, ...options.timing },
@@ -243,20 +213,8 @@ export async function smokeWorld(t: TestContext, options: SmokeWorldOptions) {
   own(() => lanes.close())
   const claimsOf = await claimWitness(fixture.db.pool)
   // Launches logged before this world are other steps'; only later ones can be this world's.
-  const launchBase = (await relayLaunches()).length
-  const worldLaunches = async () => (await relayLaunches()).slice(launchBase)
-  const sessions: SmokeSession[] = []
-  const profile = { id: 'shared-vm-agent/3', agent: selection, settingsRevision: '1' } as const
-  while (sessions.length < options.sessions) {
-    const capture = await fixture.seedCapture()
-    for (const lot of [capture.packetA, capture.packetB].slice(
-      0,
-      options.sessions - sessions.length,
-    )) {
-      const { job, attempt } = await lotSession(fixture, capture, lot, { state: 'queued', profile })
-      sessions.push({ job, attempt, batch: capture.batch.id })
-    }
-  }
+  const launchBase = (await loggedLaunches()).length
+  const worldLaunches = async () => (await loggedLaunches()).slice(launchBase)
   /** When each attempt's turn entered the driver, on the monotonic clock (`performance.now()`). */
   const entered = new Map<string, number>()
   /** Calls of the real `recordChild` by attempt, counted before each runs. */
@@ -287,9 +245,9 @@ export async function smokeWorld(t: TestContext, options: SmokeWorldOptions) {
         // Counted at the call, so a command recorded and then cleared with the slot still counts.
         recordChild:
           recordChild &&
-          (async (child) => {
+          (async (child, mounted) => {
             recordCalls.set(attempt, (recordCalls.get(attempt) ?? 0) + 1)
-            return recordChild(child)
+            return recordChild(child, mounted)
           }),
       },
     )
@@ -323,8 +281,28 @@ export async function smokeWorld(t: TestContext, options: SmokeWorldOptions) {
     config: fixture.config,
     host: { stateRoot: root, env: {}, claudeExecutable: '/unused', codexExecutable: '/unused' },
     toolUrl: server.url,
-    drivers: { 'shared-vm-agent/3': driver },
+    drivers: { 'shared-vm-agent/4': driver },
     turnCapacity: options.turnCapacity ?? bridge.turnCapacity,
+  }
+  if (options.rawOutput) {
+    const writing = new AbortController()
+    deps.rawOutputWriter = startRawOutputWriter(fixture.runner.pool, writing.signal)
+    own(async () => {
+      writing.abort()
+      await deps.rawOutputWriter!.close()
+    })
+  }
+  /** The attempt's stored raw output records, once the writer has none in hand. */
+  const rawOutputRows = async (session: SmokeSession) => {
+    await deps.rawOutputWriter!.idle()
+    const rows = await fixture.db.pool.query<{
+      capture: string
+      meta: string
+      settled_state: string
+    }>('SELECT capture, meta, settled_state FROM agent_session_raw_output WHERE attempt_id=$1', [
+      session.attempt,
+    ])
+    return rows.rows
   }
   const stop = new AbortController()
   const running = new Set<Promise<unknown>>()
@@ -366,7 +344,8 @@ export async function smokeWorld(t: TestContext, options: SmokeWorldOptions) {
     launches: worldLaunches,
     /** Waits for every guest container this world's relays launched to be removed. */
     noGuestLeft: async () => noGuestLeft((await worldLaunches()).map((launch) => launch.runId)),
-    openOffers: () => lanes.openOffers(SMOKE_ROUTE),
+    openOffers: () => lanes.openOffers(options.provider === 'codex' ? 'codex tools' : SMOKE_ROUTE),
+    rawOutputRows,
     run,
     cancel,
     own,

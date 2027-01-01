@@ -1,20 +1,38 @@
-import { startCredentialProcess } from './credential-process.ts'
-import { providerProxy } from './provider-proxy.ts'
+import '#/time/install.ts'
+import { processStartedAt } from '#/time/clock.ts'
+import { startCredentialProcess } from './credentials/credential-process.ts'
+import { providerProxy, startManagementProxy } from './provider-proxy.ts'
 import { STATUS_SOCKET } from './provider-status.ts'
-import { COMMAND_SOCKET } from './credential-command.ts'
+import { COMMAND_SOCKET } from './credentials/credential-command.ts'
 import { CATALOG_SOCKET } from './model-catalog.ts'
+import { keeperRetireClient } from './keeper-retire.ts'
+import { rawOutputEvents } from '#/agents/raw-output/events.ts'
+import { runEntrypoint } from '#/events/entrypoint.ts'
 
-process.umask(0o077)
-const provider = process.env.INTAKE_VM_CODEX_SUBSCRIPTION === '1' ? 'codex' : 'claude'
-await startCredentialProcess(
-  provider,
-  {
-    claudeStore: '/run/claude-store',
-    codexState: '/run/codex-state',
-    pairDirectory: '/run/bench-pair',
-    statusSocket: STATUS_SOCKET,
-    commandSocket: COMMAND_SOCKET,
-    catalogSocket: CATALOG_SOCKET,
-  },
-  () => providerProxy('codex'),
-)
+async function main() {
+  rawOutputEvents.enable()
+  process.umask(0o077)
+  const provider = process.env.INTAKE_VM_CODEX_SUBSCRIPTION === '1' ? 'codex' : 'claude'
+  // Node fetch for key checks and lists has its own API-only socket. Account CLI
+  // processes keep the subscription proxy at 14316.
+  if (provider === 'codex') {
+    await startManagementProxy(process.env)
+  }
+  await startCredentialProcess(
+    provider,
+    {
+      claudeVersions: '/run/claude-versions',
+      codexVersions: '/run/codex-versions',
+      pairDirectory: '/run/bench-pair',
+      statusSocket: STATUS_SOCKET,
+      commandSocket: COMMAND_SOCKET,
+      catalogSocket: CATALOG_SOCKET,
+      readyFile: '/tmp/bench-status/ready',
+    },
+    () => providerProxy(provider),
+    keeperRetireClient(),
+    processStartedAt,
+  )
+}
+
+runEntrypoint('vm-credentials', main)

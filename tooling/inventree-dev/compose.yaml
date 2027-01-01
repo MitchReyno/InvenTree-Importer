@@ -1,9 +1,9 @@
-# Local development InvenTree. Drive it with `pnpm inventree:dev`, not plain
+# Local development InvenTree. Drive it with `pnpm dev:inventree`, not plain
 # `docker compose`: the CLI owns secrets, ordering and ownership checks.
 name: bench-inventree-dev
 
 x-inventree: &inventree
-  image: inventree/inventree@sha256:36027b18ac12e428d0adeda1428325a79c915d571f9c22e2efa0d736f68a3d53
+  image: inventree/inventree@sha256:01d8279b07bf3aa61c9f56f54fbd43f7ea73814ab14185e7ae86c61fcdb0d3f7
   labels:
     bench-intake.owner: inventree-dev
   restart: "no"
@@ -16,6 +16,8 @@ x-inventree: &inventree
     INVENTREE_DB_USER: inventree
     INVENTREE_CACHE_ENABLED: "False"
     INVENTREE_PLUGINS_ENABLED: "False"
+    # The experimental OAuth2/OIDC provider, for signing in to the app with an InvenTree account.
+    INVENTREE_FLAGS: '{"OIDC": [{"condition": "boolean", "value": true}]}'
     INVENTREE_AUTO_UPDATE: "False"
     INVENTREE_LOG_LEVEL: WARNING
     INVENTREE_GUNICORN_WORKERS: "2"
@@ -63,10 +65,9 @@ services:
       - path: ${BENCH_INVENTREE_DEV_STATE:?}/inventree-init.env
         required: false
 
+  # Reached only through inventree-proxy, as in InvenTree's own deployment.
   inventree-server:
     <<: *inventree
-    ports:
-      - 127.0.0.1:4320:8000
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/', timeout=3)"]
       interval: 3s
@@ -76,6 +77,24 @@ services:
   inventree-worker:
     <<: *inventree
     command: ["invoke", "worker"]
+
+  # The stack's front door: serves `/media/` once InvenTree's `/auth/` accepts the request, and
+  # passes everything else to inventree-server. Same image as `PROXY_IMAGE` in lib.cjs.
+  inventree-proxy:
+    image: caddy@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d
+    labels:
+      bench-intake.owner: inventree-dev
+    restart: "no"
+    depends_on:
+      inventree-server:
+        condition: service_healthy
+    ports:
+      - 127.0.0.1:4320:80
+    volumes:
+      - ./proxy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - bench-inventree-dev-data:/var/www:ro
+    cpus: 0.5
+    mem_limit: 128m
 
 volumes:
   bench-inventree-dev-db:

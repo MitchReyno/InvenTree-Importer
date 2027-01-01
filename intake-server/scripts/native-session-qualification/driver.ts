@@ -96,6 +96,7 @@ async function upload(batchId: string, label: string, lines: string[]) {
 
 async function settle(selection: { model: string }) {
   const current = await agents.settings()
+  // TODO(#972): the old settings shape; the contract refuses it.
   await agents.saveSettings({
     expected_revision: current.revision,
     selection: { provider, authentication: 'subscription', model: selection.model },

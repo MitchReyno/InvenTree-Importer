@@ -1,6 +1,6 @@
 # Capability delta
 
-<!-- For NEW capabilities only, retain Purpose and replace its paragraph with a meaningful explanation of at least 50 characters. Remove Purpose for existing-capability deltas. Keep only applicable native delta sections below; repeat complete requirements/scenarios as needed. A skip_specs change must not create this file. -->
+<!-- Authoring rules: `openspec/schemas/bench-intake/guides/planning.md#behavioral-delta-specs`. Keep `## Purpose` (>=50 chars) for NEW capabilities only; remove it for existing-capability deltas. Keep only applicable native delta sections (`ADDED`, `MODIFIED`, `REMOVED`, `RENAMED`). Copy full existing requirement blocks before editing `MODIFIED` requirements. A `skip_specs: true` change must not create this file. -->
 
 ## Purpose
 
@@ -23,5 +23,3 @@ The system SHALL deliver the stated observable outcome within the explicitly def
 - **GIVEN** the change-specific invalid, stale or unavailable precondition
 - **WHEN** the action reaches the relevant boundary
 - **THEN** the system returns the defined outcome and preserves the stated invariants
-
-<!-- For MODIFIED Requirements, copy the full existing requirement block and all scenarios before editing. REMOVED Requirements need Reason and Migration. RENAMED Requirements use native FROM/TO entries. Do not leave illustrative requirements or placeholder scenarios in a real delta. -->

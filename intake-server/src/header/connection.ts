@@ -1,9 +1,14 @@
+import { clock } from '#/time/clock.ts'
 import type { ConnectionStatusDto, InventoryCredentialDto } from '@invimport/contracts'
 import { CONNECTION_PROBE_TIMEOUT_MS, InventoryTransportError } from '#/inventory/transport.ts'
 import type { DevConfig } from '#/config.ts'
+import type { ApplyTargetView } from '#/operations/apply-target.service.ts'
 import { readBoundedBody } from '#/capture/bounded-body.ts'
+import { IntakeError } from '#/errors/intake-error.ts'
 
-type Binding = Pick<DevConfig, 'actorId' | 'targetId' | 'targetContextId' | 'targetKind'>
+type Binding = Pick<DevConfig, 'actorId' | 'targetId' | 'targetContextId' | 'targetKind'> & {
+  applyTarget?: ApplyTargetView
+}
 type Observation = ConnectionStatusDto['target']
 const CACHE_MS = 30000
 /** Forced checks are counted on their own, so a background poll never delays one. */
@@ -13,7 +18,9 @@ const DEADLINE_MS = CONNECTION_PROBE_TIMEOUT_MS
 const VERSION_BODY_MAX_BYTES = 16 * 1024
 const VERSION_PATTERN = /^[ -~]{1,64}$/
 
-class ProbeTimeout extends Error {}
+class ProbeTimeout extends IntakeError {
+  readonly code = 'probe_timeout'
+}
 
 export function observationFreshness(
   observedAt: number | null,
@@ -53,12 +60,13 @@ function navigation(origin: string | undefined): URL | null {
 export async function probeResult(
   probe: () => Promise<Response>,
 ): Promise<Pick<Observation, 'state' | 'failure_code'>> {
-  let timer: ReturnType<typeof setTimeout> | undefined
+  let cancelTimer: (() => void) | undefined
   const timeout = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => reject(new ProbeTimeout()), DEADLINE_MS)
+    cancelTimer = clock.after(DEADLINE_MS, () => reject(new ProbeTimeout()))
   })
   try {
     const response = await Promise.race([probe(), timeout])
+    // Only the status and content type are read; a failed cancel cannot change the outcome.
     void response.body?.cancel().catch(() => undefined)
     if (response.status >= 300 && response.status < 400) {
       return { state: 'unavailable', failure_code: 'redirect_refused' }
@@ -86,25 +94,25 @@ export async function probeResult(
     }
     return { state: 'unavailable', failure_code: failure }
   } finally {
-    clearTimeout(timer)
+    cancelTimer?.()
   }
 }
 
 /** The root's `version` string, or null for anything unreadable; never fails the probe. */
 async function versionResult(read: () => Promise<Response>) {
   let responded = false
-  let timer: ReturnType<typeof setTimeout> | undefined
+  let cancelTimer: (() => void) | undefined
   const timeout = new Promise<null>((resolve) => {
-    timer = setTimeout(() => resolve(null), DEADLINE_MS)
+    cancelTimer = clock.after(DEADLINE_MS, () => resolve(null))
   })
   const attempt = (async () => {
     const response = await read()
     if (!response.ok || !response.body) {
-      await response.body?.cancel()
+      await response.body?.cancel().catch(() => undefined)
       return null
     }
     if (!/^application\/json(?:\s*;|$)/i.test(response.headers.get('content-type') ?? '')) {
-      await response.body.cancel()
+      await response.body.cancel().catch(() => undefined)
       return null
     }
     const bytes = await readBoundedBody(response.body, VERSION_BODY_MAX_BYTES, DEADLINE_MS)
@@ -120,7 +128,7 @@ async function versionResult(read: () => Promise<Response>) {
     const version = await Promise.race([attempt, timeout])
     return { version, responded }
   } finally {
-    clearTimeout(timer)
+    cancelTimer?.()
   }
 }
 
@@ -147,10 +155,7 @@ export function connectionStatus(
   binding: Binding,
   origin: string | undefined,
   probe?: TargetProbe,
-  now: () => number = Date.now,
   version?: TargetProbe,
-  /** Monotonic milliseconds for the forced-check window, so a clock change can't skip it. */
-  elapsed: () => number = () => performance.now(),
   /**
    * The read token in use: its source is reported with each observation, captured when the
    * probe starts, and the token itself is used only to keep it out of the version string.
@@ -164,7 +169,17 @@ export function connectionStatus(
   }
   const url = navigation(origin)
   const kind = binding.targetKind ?? 'configured'
-  let completed: { at: number; value: Observation } | undefined
+  // Where approvals write is fixed for the process: the deployment it was started with.
+  const writes = binding.applyTarget
+    ? {
+        writes: binding.applyTarget.writes,
+        write_label: binding.applyTarget.label,
+        writer_username: binding.applyTarget.writer,
+        stock_details: binding.applyTarget.stockDetails,
+        purchase_orders: binding.applyTarget.purchaseOrders,
+      }
+    : {}
+  let completed: { at: number; monotonicAt: number; value: Observation } | undefined
   let pending: Promise<void> | undefined
   let lastForced: number | undefined
   // Counts resets, so a probe started before one can't publish after it.
@@ -186,6 +201,7 @@ export function connectionStatus(
         label: null,
         failure_code: origin ? 'invalid_configuration' : null,
         kind,
+        ...writes,
       },
     }
   }
@@ -211,10 +227,12 @@ export function connectionStatus(
       if (started !== generation) {
         return
       }
-      const at = now()
+      const at = clock.epochMs()
+      const monotonicAt = clock.now()
       const versionString = read?.version ?? null
       completed = {
         at,
+        monotonicAt,
         value: {
           ...result,
           root_responded: read?.responded,
@@ -228,6 +246,7 @@ export function connectionStatus(
           navigation_url: target.href,
           label: target.host,
           kind,
+          ...writes,
           ...source,
         },
       }
@@ -265,6 +284,7 @@ export function connectionStatus(
         navigation_url: target.href,
         label: target.host,
         kind,
+        ...writes,
         ...credential?.state(),
       },
     }
@@ -277,7 +297,10 @@ export function connectionStatus(
     const observation = completed
     return {
       ...scope,
-      target: { ...observation.value, freshness: observationFreshness(observation.at, now()) },
+      target: {
+        ...observation.value,
+        freshness: observationFreshness(observation.at, clock.epochMs()),
+      },
     }
   }
 
@@ -286,7 +309,11 @@ export function connectionStatus(
     if (none) {
       return none
     }
-    if (!completed || now() - completed.at >= CACHE_MS || now() < completed.at) {
+    if (
+      !completed ||
+      clock.now() - completed.monotonicAt >= CACHE_MS ||
+      clock.epochMs() < completed.at
+    ) {
       await observe(url!, probe!)
     }
     return latest()
@@ -305,7 +332,7 @@ export function connectionStatus(
     if (
       completed &&
       lastForced !== undefined &&
-      elapsed() - lastForced < MIN_FORCED_CHECK_INTERVAL_MS
+      clock.now() - lastForced < MIN_FORCED_CHECK_INTERVAL_MS
     ) {
       return latest()
     }
@@ -313,7 +340,7 @@ export function connectionStatus(
     await observe(url!, probe!)
     // A check that began with the old token can't charge the new token's window.
     if (started === generation) {
-      lastForced = elapsed()
+      lastForced = clock.now()
     }
     return latest()
   }

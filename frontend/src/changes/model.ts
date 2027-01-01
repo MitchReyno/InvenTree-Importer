@@ -7,14 +7,19 @@ import {
   type PreparationNodeKind,
 } from '@invimport/contracts'
 import type { ReviewFilter } from '#/operator/review-model'
+import { stockDetailLines } from './stock-details'
 
 type Node = PreparationNodeDto
 export type TreeItem = { node: Node; children: TreeItem[] }
 
 const SECTIONS: [PreparationNodeKind, string][] = [
+  ['purchase_order', 'Purchase order'],
+  ['order_line', 'Order lines'],
   ['stock_item', 'Stock items'],
   ['part', 'Parts'],
   ['category', 'Categories'],
+  ['parameter_template', 'Parameter templates'],
+  ['category_parameter', 'Template links'],
   ['company', 'Companies'],
   ['manufacturer_part', 'Manufacturer parts'],
   ['supplier_part', 'Supplier parts'],
@@ -31,11 +36,52 @@ export const STATE_LABELS: Record<Node['state'], string> = {
   not_ticked: 'Not ticked',
 }
 
-/** An update's changes, one line each: "Image · none → Image for CAP 100nF". */
-export function changeLines(node: Node) {
-  return (node.changes ?? []).map(
-    (change) => `${change.field} · ${change.before ?? 'none'} → ${change.after ?? 'none'}`,
+type Change = NonNullable<Node['changes']>[number]
+
+/** "5% → 1%" on the field's own row, else "Tolerance: 5% → 1%" or "Adds Image: Tube label". */
+function changeText({ field, before, after }: Change, label: string) {
+  const values = `${before ?? 'none'} → ${after ?? 'none'}`
+  if (field === label) {
+    return values
+  }
+  return before === null && after !== null ? `Adds ${field}: ${after}` : `${field}: ${values}`
+}
+
+/** An update's changes, each on its own line. */
+const changeLines = (node: Node) =>
+  (node.changes ?? []).map((change) => changeText(change, node.label)).join('\n')
+
+/** What a node's row says after its label: what it carries, adds or changes. */
+export function nodeLines(node: Node) {
+  return [node.detail, ...stockDetailLines(node.stock_details), changeLines(node)].filter(
+    (line) => line !== null && line !== '',
   )
+}
+
+const ON_A_PART: readonly string[] = ['parameter', 'manufacturer_part', 'supplier_part']
+
+/** What a file can go on, in a row's words. */
+const FILE_RECORDS: Partial<Record<Node['kind'], string>> = {
+  part: 'Part',
+  manufacturer_part: 'manufacturer part',
+  stock_item: 'stock item',
+}
+
+/**
+ * By type, the record a file goes on or the existing Part a new or changed row is on, which the
+ * tree shows by its place.
+ */
+export function onRecord(node: Node, nodes: readonly Node[]) {
+  const parent = nodes.find(({ key }) => key === node.parent_key)
+  const holder = parent && FILE_RECORDS[parent.kind]
+  if (node.kind === 'attachment' && holder) {
+    // One known only by its number already says what it is.
+    return `on ${holder} ${parent.label.replace(/^Manufacturer part (?=#)/, '')}`
+  }
+  if (!ON_A_PART.includes(node.kind) || !['new', 'update'].includes(node.state)) {
+    return null
+  }
+  return parent && parent.state !== 'new' ? `on ${parent.label}` : null
 }
 
 /**
@@ -67,28 +113,42 @@ function nest(roots: Node[], childrenOf: (node: Node) => Node[]): TreeItem[] {
   return roots.map((node) => ({ node, children: nest(childrenOf(node), childrenOf) }))
 }
 
-/** Category › Part › its records and stock; a stock item names its location on its row. */
+/** Records with no place under a category or Part, listed after those that have one. */
+const STANDALONE: readonly string[] = ['parameter_template', 'company', 'purchase_order']
+
+/** The category view leaves out locations, and companies InvenTree has, which its rows name. */
+const inCategoryTree = ({ kind, state }: Node) =>
+  kind !== 'location' && (kind !== 'company' || state !== 'exists')
+
+/**
+ * Category › Part › its records and stock, then the new parameter templates and companies, and
+ * the order with its lines; a
+ * stock item names its location on its row.
+ */
 export function categoryTree(nodes: Node[]): TreeItem[] {
   const places = new Map(
     nodes.filter((node) => node.kind === 'location').map((node) => [node.key, node.label]),
   )
-  const shown = nodes
-    .filter((node) => node.kind !== 'company' && node.kind !== 'location')
-    .map((node) =>
-      node.kind === 'stock_item' && node.state !== 'not_ticked'
-        ? {
-            ...node,
-            label: `${node.label} · ${(node.location_key && places.get(node.location_key)) || 'No location'}`,
-          }
-        : node,
-    )
+  const shown = nodes.filter(inCategoryTree).map((node) =>
+    node.kind === 'stock_item' && node.state !== 'not_ticked'
+      ? {
+          ...node,
+          label: `${node.label} · ${(node.location_key && places.get(node.location_key)) || 'No location'}`,
+        }
+      : node,
+  )
   const keys = new Set(shown.map((node) => node.key))
+  const roots = shown.filter((node) => node.parent_key === null || !keys.has(node.parent_key))
   return nest(
-    shown.filter((node) => node.parent_key === null || !keys.has(node.parent_key)),
+    [
+      ...roots.filter(({ kind }) => !STANDALONE.includes(kind)),
+      ...roots.filter(({ kind }) => STANDALONE.includes(kind)),
+    ],
     (parent) => shown.filter((node) => node.parent_key === parent.key),
   )
 }
 
+// TODO(#1449): InvenTree uses the Part's default location for such stock, if it has one.
 const NO_LOCATION: Node = {
   key: 'location:none',
   kind: 'location',
@@ -128,6 +188,12 @@ export function flatten(items: TreeItem[]): Node[] {
 
 const APPROVED = 'original_contribution_already_approved'
 
+/** Lots a round added or still has, so no other may add them. */
+export function claimedLotIds({ lots }: Pick<ManualWorkspaceDto, 'lots'>): ReadonlySet<string> {
+  const claimed = lots.filter(({ issues }) => issues.some(({ code }) => code === APPROVED))
+  return new Set(claimed.map((lot) => lot.lot_id))
+}
+
 /** Reviewed lots with nothing to fix, not yet added. */
 export function readyLotIds(workspace: Pick<ManualWorkspaceDto, 'lots'>) {
   return workspace.lots
@@ -142,13 +208,34 @@ export type LeftOutLot = { lotId: string; reason: string; filter: ReviewFilter }
 const ISSUE_FILTERS: Record<string, ReviewFilter> = {
   part_choice_required: 'blocking',
   quantity_required: 'blocking',
+  field_unanswered: 'blocking',
+  value_unconfirmed: 'blocking',
+  question_unanswered: 'blocking',
+  agent_problem_open: 'blocking',
   location_required: 'blocking',
   location_conflict: 'blocking',
   location_groups_unavailable: 'blocking',
   location_draft_parent_invalid: 'blocking',
+  catalogue_draft_refused: 'blocking',
+  catalogue_draft_unplanned: 'blocking',
   warning_unresolved: 'warnings',
   changed_after_review: 'changed',
   lot_excluded: 'excluded',
+}
+
+/** The Review filter an issue's lot opens under. */
+export const issueFilter = (code: string): ReviewFilter => ISSUE_FILTERS[code] ?? 'all'
+
+/** Whether the operator settles the issue in Review, rather than reviewing or including the lot. */
+const settled = (code: string) => !['changed', 'excluded'].includes(issueFilter(code))
+
+/** Everything to settle on the lots that can't be approved yet, in the lots' order. */
+export function issuesToSettle(workspace: Pick<ManualWorkspaceDto, 'lots'>) {
+  return workspace.lots
+    .filter(
+      ({ issues }) => !issues.some(({ code }) => code === APPROVED || code === 'lot_excluded'),
+    )
+    .flatMap(({ issues }) => issues.filter(({ code }) => settled(code)))
 }
 
 export function leftOutLots(workspace: Pick<ManualWorkspaceDto, 'lots'>): LeftOutLot[] {
@@ -158,9 +245,7 @@ export function leftOutLots(workspace: Pick<ManualWorkspaceDto, 'lots'>): LeftOu
     }
     if (lot.issues.length > 0) {
       const issue = lot.issues[0]
-      return [
-        { lotId: lot.lot_id, reason: issue.message, filter: ISSUE_FILTERS[issue.code] ?? 'all' },
-      ]
+      return [{ lotId: lot.lot_id, reason: issue.message, filter: issueFilter(issue.code) }]
     }
     return lot.reviewed
       ? []
@@ -222,6 +307,7 @@ export function previewNodes(preview: ManualPreviewDto): Node[] {
       parent_key: part,
       location_key: location,
       lot_id: effect.lot_id,
+      ...(effect.stock_details ? { stock_details: effect.stock_details } : {}),
     })
   }
   return [...nodes.values()]
@@ -280,8 +366,8 @@ function stockUnder(nodes: Node[]) {
  * The preparation's records as the operator's ticks leave them, until the new preparation is
  * read. A lot unticked since it was prepared keeps its stock item and attachments, marked Not
  * ticked; so does a record whose stock is all unticked lots', such as a new Part (with its
- * parameters, sourcing and images under it) or a new location. A company has no link to the
- * stock it serves in the tree, so it stays as prepared.
+ * parameters, sourcing and images under it) or a new location. A company, parameter template or purchase
+ * order has no link to the stock it serves in the tree, so it stays as prepared.
  */
 export function withTicks(nodes: Node[], prepared: readonly string[], ticked: readonly string[]) {
   const unticked = new Set(prepared.filter((lot) => !ticked.includes(lot)))
@@ -325,6 +411,7 @@ export function withTicks(nodes: Node[], prepared: readonly string[], ticked: re
       state: 'not_ticked' as const,
       detail: node.lot_id !== null ? 'Left for later' : 'Only unticked lots use it',
       changes: undefined,
+      stock_details: undefined,
     }
   })
 }

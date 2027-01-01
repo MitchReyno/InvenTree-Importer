@@ -45,11 +45,33 @@ export function InfoIcon(props: IconProps) {
   )
 }
 
+/** Stacked pages: a value's sources. */
+export function SourcesIcon(props: IconProps) {
+  return (
+    <svg {...outline} strokeWidth={2} {...props}>
+      <path d="M9 6.5V3h6.5L19 6.5V17h-3" />
+      <path d="M5 6.5h6.5L15 10v11H5z" />
+      <path d="M11.5 6.5V10H15" />
+      <path d="M7.5 14h5" />
+      <path d="M7.5 17.5h5" />
+    </svg>
+  )
+}
+
 export function SettingsIcon(props: IconProps) {
   return (
     <svg {...outline} strokeWidth={1.8} {...props}>
       <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
       <circle cx="12" cy="12" r="3" />
+    </svg>
+  )
+}
+
+export function AccountIcon(props: IconProps) {
+  return (
+    <svg {...outline} strokeWidth={1.8} {...props}>
+      <circle cx="12" cy="8" r="4" />
+      <path d="M4.5 20c1-4 4-6 7.5-6s6.5 2 7.5 6" />
     </svg>
   )
 }
@@ -66,6 +88,36 @@ export function BackIcon(props: IconProps) {
   return (
     <svg {...outline} strokeWidth={1.8} {...props}>
       <path d="M19 12H5M11 6l-6 6 6 6" />
+    </svg>
+  )
+}
+
+/** A closed padlock: a choice the app fixes. */
+export function LockIcon(props: IconProps) {
+  return (
+    <svg {...outline} strokeWidth={2} {...props}>
+      <rect x="5" y="11" width="14" height="9" rx="2" />
+      <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+    </svg>
+  )
+}
+
+/** Two bars: work or approval waits for an answer. */
+export function HoldIcon(props: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden focusable={false} {...props}>
+      <rect x="6.5" y="5" width="4" height="14" rx="1.2" />
+      <rect x="13.5" y="5" width="4" height="14" rx="1.2" />
+    </svg>
+  )
+}
+
+/** A question mark in a ring: the app asks about a value. */
+export function QuestionIcon(props: IconProps) {
+  return (
+    <svg {...outline} strokeWidth={2.2} {...props}>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M9.6 9.3a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.2-2.4 3.6M12 17h.01" />
     </svg>
   )
 }

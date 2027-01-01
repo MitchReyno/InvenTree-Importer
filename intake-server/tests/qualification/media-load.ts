@@ -1,8 +1,9 @@
+import '#/time/install.ts'
 import { cameraPhotos, recordPublicationTimes } from './media-load-fixtures.ts'
 // Explicit disposable workload. Invoke once per profile so each run gets fresh database and RSS counters.
 import { decoderResources } from './decoder-resources.ts'
 import assert from 'node:assert/strict'
-import { createHash, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { mkdtemp, rm, realpath } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -12,14 +13,15 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { createServer as httpServer } from 'node:http'
 import sharp from 'sharp'
 import type { CaptureSnapshotDto, MediaReceiptDto } from '@invimport/contracts'
+import { sha256Hex } from '@invimport/test-kit'
 import { createServer } from '#/api/server.ts'
 import { registerCapture } from '#/capture/routes.ts'
 import { registerMediaRoutes } from '#/media/routes.ts'
 import { database, transaction } from '#/db/database.ts'
-import { readMediaStoreIdentity } from '#/media/store-identity.ts'
-import { BlobStore } from '#/media/blob-store.ts'
-import { processMediaCommand } from '#/media/worker.ts'
-import { scopedConnectionStatus } from '#/header/binding.ts'
+import { readMediaStoreIdentity } from '#/media/blobs/store-identity.service.ts'
+import { BlobStore } from '#/media/blobs/blob-store.service.ts'
+import { processMediaCommand } from '#/media/worker.service.ts'
+import { scopedConnectionStatus } from '#/header/binding.service.ts'
 import { createDecoderDispatcher } from '#/media/decoder-dispatcher.ts'
 import { launchDecoder } from '#/media/docker-decoder.ts'
 import { drainMedia } from '#/media/drain.ts'
@@ -27,8 +29,8 @@ import {
   enqueueFigureRenders,
   renderFigureStep,
   sweepFigureRenders,
-} from '#/media/figure-renders.ts'
-import { isolatedViewRenderer } from '#/media/figure-render-consumer.ts'
+} from '#/media/figure-renders/figure-renders.service.ts'
+import { isolatedViewRenderer } from '#/media/figure-renders/figure-render-consumer.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { grantFoundation, grantProjection } from '#/operations/grants.ts'
 import { grantCapture, grantCaptureRead } from '#/capture/grants.ts'
@@ -40,7 +42,6 @@ assert.match(image ?? '', /^sha256:[a-f0-9]{64}$/)
 const profile = process.argv[2]
 assert.ok(['original', 'shared', 'one', 'two', 'adverse'].includes(profile))
 const slots = profile === 'two' || profile === 'adverse' ? 2 : 1
-const hash = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex')
 const p95 = (values: number[]) =>
   values.slice().sort((a, b) => a - b)[Math.ceil(values.length * 0.95) - 1]
 
@@ -197,7 +198,7 @@ async function run() {
       .png()
       .toBuffer()
     const seed = await upload(maintenance.id, 1, data)
-    assert.equal(await processMediaCommand(media.pool, store, binding, image!), true)
+    assert.equal(await processMediaCommand(media.pool, store, binding, image!, {}), true)
     await transaction(db.pool, async (client) => {
       await client.query(
         'ALTER TABLE media_preview_rendition DISABLE TRIGGER media_preview_rendition_immutable',
@@ -309,7 +310,7 @@ async function run() {
       const module = pathToFileURL(
         join(process.env.INTAKE_BENCH_BASELINE_ROOT, 'intake-server/src/media/backfill.ts'),
       ).href
-      const previous: typeof import('#/media/backfill.ts') = await import(module)
+      const previous: typeof import('#/media/backfill.service.ts') = await import(module)
       return previous
     }
     const previous = profile === 'original' ? await loadLegacy() : undefined
@@ -398,7 +399,7 @@ async function run() {
     assert.equal(new Set(rows.rows.map((r) => r.version_id)).size, 12)
     const fingerprints = retained.map((receipt, i) => {
       const row = rows.rows.find((r) => r.version_id === receipt.version.id)
-      assert.equal(row?.original, hash(inputs[i % 6]))
+      assert.equal(row?.original, sha256Hex(inputs[i % 6]))
       assert.equal(row.width, i % 2 ? 1600 : 2400)
       assert.equal(row.height, i % 2 ? 2400 : 1600)
       return row.preview
@@ -411,7 +412,7 @@ async function run() {
     )
     assert.equal(published.rowCount, 36)
     for (const digest of new Set<string>(published.rows.flatMap((r) => [r.page, r.rendition])))
-      assert.equal(hash(await store.read(digest)), digest)
+      assert.equal(sha256Hex(await store.read(digest)), digest)
     const renditions = retained.map((r) =>
       published.rows.filter((x) => x.version_id === r.version.id).map((x) => x.rendition),
     )

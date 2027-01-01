@@ -80,13 +80,13 @@ Create a purchase order SHALL appear directly below supplier, disabled and greye
 
 ### Requirement: Evidence-based responsive placement
 
-Capture SHALL default to the original mockup's composition: evidence on the left, settings on the right. It SHALL remove the editable Physical lots and Part proposals panes and the persistent subject-editor chrome. It MAY show a read-only Proposed lots glance in the settings column, giving each lot's name and state, and its agent's latest status line when agent sessions exist, with a link to Review. It SHALL use the design-system tokens in both themes, and keep the three evidence actions, the groups and a compact stage hierarchy. Narrow layouts SHALL reflow without horizontal overflow of the page or loss of drafts. Current requested field behaviour overrides obsolete mockup controls.
+Capture SHALL default to evidence on the left and settings on the right. It SHALL remove the editable Physical lots and Part proposals panes and the persistent subject-editor chrome. It MAY show a read-only Proposed lots glance in the settings column, giving each lot's name and state, and its agent's latest status line when agent sessions exist, with a link to Review. It SHALL use the design-system tokens in both themes, and keep the three evidence actions, the groups and a compact stage hierarchy. Narrow layouts SHALL reflow without horizontal overflow of the page or loss of drafts. Current requested field behaviour overrides obsolete earlier layout controls.
 
 #### Scenario: Select a layout after comparison
 
 - **GIVEN** the original Capture composition and representative synthetic content
 - **WHEN** the revised view is checked at desktop, 360px/390px and native 200% zoom
-- **THEN** it follows the mockup's two-column hierarchy by default, stacks accessibly on narrow screens, preserves draft/focus continuity and records any necessary deviation; no new right-versus-top layout experiment is required.
+- **THEN** it follows the two-column hierarchy by default, stacks accessibly on narrow screens, preserves draft/focus continuity and records any necessary deviation; no new right-versus-top layout experiment is required.
 
 #### Scenario: Capture no longer exposes subject panes
 
@@ -153,3 +153,13 @@ A default location or supplier that no longer exists in InvenTree SHALL be left 
 - **GIVEN** a saved default location that no longer exists in InvenTree
 - **WHEN** a batch is created
 - **THEN** the batch has no default location, and Capture says the saved default wasn't found
+
+### Requirement: A waiting settings draft stays at its own save's revision
+
+When a save in the settings panel is confirmed by an exact retry, a draft waiting behind it SHALL be sent at the revision that save made, not at any later revision the answer shows, so it never overwrites a change made in between.
+
+#### Scenario: Another change between a save and its retry
+
+- **GIVEN** instructions whose save was applied but not confirmed, a changed title waiting behind them, and a change saved elsewhere since
+- **WHEN** the operator retries the instructions
+- **THEN** the title is sent at the revision the instructions made, and is refused as a conflict instead of overwriting the other change

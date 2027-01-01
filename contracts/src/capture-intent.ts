@@ -2,7 +2,9 @@ import { Type, type Static, type TSchema } from '@sinclair/typebox'
 import { Id, PositivePk, Revision } from './scalars.ts'
 import { mappedReference } from './effects.ts'
 import { calendarDate, captureTags, label, object } from './capture-primitives.ts'
-import type { CaptureContextDto, CaptureLotContextDto, CaptureSnapshotDto } from './capture.ts'
+import { CaptureStockDefaultsEdit } from './capture-stock.ts'
+import { CapturePurchaseOrder } from './purchase-order.ts'
+import type { CaptureContextDto, CaptureSnapshotDto } from './capture.ts'
 
 /**
  * Batch settings intent. These records are retained human requests, never approved effects:
@@ -54,6 +56,8 @@ export const CaptureSettingsIntent = object({
   supplier: object({ absent: Type.Boolean(), selection: CaptureSupplierSelection }),
   order: object({ reference: autoValue(orderReference), purchase_date: autoValue(calendarDate) }),
   shared_tags: object({ manual: captureTags, auto: Type.Boolean() }),
+  /** Absent until Create a purchase order is first turned on. */
+  purchase_order: Type.Optional(CapturePurchaseOrder),
 })
 
 export const CaptureLogoReference = object({ evidence_id: Id, version_id: Id })
@@ -111,8 +115,16 @@ export const CaptureBatchSettingsChange = object({
     batch: Type.Union([settingNote, Type.Null()]),
     order: Type.Union([settingNote, Type.Null()]),
   }),
-  /** The complete active draft set; a retained draft omitted here is retired. */
+  /**
+   * The active drafts these settings use. A retained draft omitted here is retired, unless a Part
+   * still names it.
+   */
   drafts: Type.Array(CaptureReferenceDraft, { maxItems: MAX_REFERENCE_DRAFTS }),
+  /**
+   * The batch's stock defaults, complete when present, with the values they were edited from;
+   * omitted leaves them unchanged.
+   */
+  stock_defaults: Type.Optional(CaptureStockDefaultsEdit),
 })
 
 export const captureIntentSchemas = {
@@ -133,43 +145,17 @@ export type CaptureSettingNoteScopeDto = Static<typeof CaptureSettingNoteScope>
 export type CaptureDefaultLocationSettingDto = Static<typeof CaptureDefaultLocationSetting>
 export type CaptureBatchSettingsChangeDto = Static<typeof CaptureBatchSettingsChange>
 
-/**
- * Read-time mapping for batches saved before intent existed. Legacy unset and unknown both mean
- * no human value: they map to Auto, whose unresolved state is unknown for review.
- */
-export function captureIntentFromLegacy(
-  context: CaptureContextDto | CaptureLotContextDto | undefined,
-): CaptureSettingsIntentDto {
-  const supplier = context?.supplier
-  const purchaseDate = context?.purchase_date
-  const tags = context?.tags
-
-  let supplierIntent: CaptureSettingsIntentDto['supplier'] = {
-    absent: false,
-    selection: { mode: 'unset' },
-  }
-  if (supplier?.mode === 'set') {
-    supplierIntent = { absent: false, selection: { mode: 'existing', reference: supplier.value } }
-  } else if (supplier?.mode === 'clear') {
-    supplierIntent = { absent: true, selection: { mode: 'unset' } }
-  }
-
-  let purchaseDateIntent: CaptureSettingsIntentDto['order']['purchase_date'] = { mode: 'auto' }
-  if (purchaseDate?.mode === 'set') {
-    purchaseDateIntent = { mode: 'manual', value: purchaseDate.value }
-  } else if (purchaseDate?.mode === 'clear') {
-    purchaseDateIntent = { mode: 'none' }
-  }
-
+/** The intent of a batch whose settings were never saved. */
+export function emptySettingsIntent(): CaptureSettingsIntentDto {
   return {
-    supplier: supplierIntent,
-    order: { reference: { mode: 'auto' }, purchase_date: purchaseDateIntent },
-    shared_tags: { manual: tags?.mode === 'set' ? [...tags.value] : [], auto: false },
+    supplier: { absent: false, selection: { mode: 'unset' } },
+    order: { reference: { mode: 'auto' }, purchase_date: { mode: 'auto' } },
+    shared_tags: { manual: [], auto: false },
   }
 }
 
-/** Batch-level legacy context derived from intent, so existing consumers keep their inputs. */
-export function legacyContextFromIntent(intent: CaptureSettingsIntentDto): CaptureContextDto {
+/** The batch-level context a settings save keeps beside its intent, for Processing, Review and lots. */
+export function batchContextFromIntent(intent: CaptureSettingsIntentDto): CaptureContextDto {
   let supplier: CaptureContextDto['supplier'] = { mode: 'unset' }
   if (intent.supplier.absent) {
     supplier = { mode: 'clear' }
@@ -195,78 +181,7 @@ export function legacyContextFromIntent(intent: CaptureSettingsIntentDto): Captu
   return { supplier, purchase_date: purchaseDate, tags }
 }
 
-/** Structural equality independent of object key order; arrays keep their order. */
-function sameStructure(left: unknown, right: unknown): boolean {
-  if (Array.isArray(left) || Array.isArray(right)) {
-    return (
-      Array.isArray(left) &&
-      Array.isArray(right) &&
-      left.length === right.length &&
-      left.every((item, index) => sameStructure(item, right[index]))
-    )
-  }
-  if (left && right && typeof left === 'object' && typeof right === 'object') {
-    const leftKeys = Object.keys(left).sort()
-    const rightKeys = Object.keys(right).sort()
-    return (
-      sameStructure(leftKeys, rightKeys) &&
-      leftKeys.every((key) =>
-        sameStructure(
-          (left as Record<string, unknown>)[key],
-          (right as Record<string, unknown>)[key],
-        ),
-      )
-    )
-  }
-  return left === right
-}
-
-/**
- * Next batch-level legacy context after an intent save. A field keeps its retained legacy mode
- * (including `unknown` and `clear`) unless that field's intent changed, so an unrelated save
- * never collapses human distinctions the intent mapping cannot represent. Returns undefined
- * when nothing changes and no legacy row exists yet.
- */
-export function nextLegacyContext(
-  current: CaptureContextDto | CaptureLotContextDto | undefined,
-  previous: CaptureSettingsIntentDto,
-  next: CaptureSettingsIntentDto,
-): CaptureContextDto | undefined {
-  const derived = legacyContextFromIntent(next)
-  const retained: CaptureContextDto = {
-    supplier:
-      current?.supplier.mode === 'inherit'
-        ? { mode: 'unset' }
-        : (current?.supplier ?? { mode: 'unset' }),
-    purchase_date:
-      current?.purchase_date.mode === 'inherit'
-        ? { mode: 'unset' }
-        : (current?.purchase_date ?? { mode: 'unset' }),
-    tags:
-      current?.tags.mode === 'inherit' ? { mode: 'unset' } : (current?.tags ?? { mode: 'unset' }),
-  }
-  const result: CaptureContextDto = {
-    supplier: sameStructure(previous.supplier, next.supplier)
-      ? retained.supplier
-      : derived.supplier,
-    purchase_date: sameStructure(previous.order.purchase_date, next.order.purchase_date)
-      ? retained.purchase_date
-      : derived.purchase_date,
-    tags: sameStructure(previous.shared_tags.manual, next.shared_tags.manual)
-      ? retained.tags
-      : derived.tags,
-  }
-  if (current === undefined && sameStructure(result, retained)) {
-    return undefined
-  }
-  return result
-}
-
-/** Retained intent when present, otherwise the deterministic legacy mapping. */
+/** The saved intent, or the empty one before the first save. */
 export function effectiveSettingsIntent(snapshot: CaptureSnapshotDto): CaptureSettingsIntentDto {
-  if (snapshot.settings_intent) {
-    return snapshot.settings_intent.value
-  }
-  const batchContext = snapshot.context?.find((record) => record.subject_id === null)
-  return captureIntentFromLegacy(batchContext?.value)
+  return snapshot.settings_intent?.value ?? emptySettingsIntent()
 }

@@ -1,3 +1,4 @@
+import { EMPTY_CAPTURE, OPERATOR_LOT } from '@invimport/contracts/testing'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { pickOption } from '#/test/picker'
@@ -15,6 +16,7 @@ const lotId = '30000000-0000-4000-8000-000000000003'
 const evidenceId = '60000000-0000-4000-8000-000000000006'
 const versionId = '80000000-0000-4000-8000-000000000008'
 const batch: CaptureSnapshotDto = {
+  ...EMPTY_CAPTURE,
   id: '10000000-0000-4000-8000-000000000001',
   source_id: '20000000-0000-4000-8000-000000000002',
   actor_id: '50000000-0000-4000-8000-000000000005',
@@ -23,10 +25,11 @@ const batch: CaptureSnapshotDto = {
   revision: '4',
   archived: false,
   updated_at: '2026-11-03T00:00:00Z',
-  defaults: { quantity: { mode: 'unknown' }, location: { mode: 'clear' } },
+  defaults: { location: { mode: 'clear' } },
   parts: [],
   lots: [
     {
+      ...OPERATOR_LOT,
       id: lotId,
       label: 'Packet A',
       revision: '1',

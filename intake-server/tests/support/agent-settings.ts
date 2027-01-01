@@ -24,6 +24,8 @@ export function singleProvider({
     | 'part_description_style'
     | 'new_batch_instructions'
     | 'auto_tags_default'
+    | 'low_confidence'
+    | 'important_fields'
     | 'stage_selections'
     | 'lots_per_session'
     | 'web'
@@ -31,6 +33,7 @@ export function singleProvider({
 >): AgentSettingsUpdateDto {
   const other = selection.provider === 'claude' ? 'codex' : 'claude'
   return {
+    page_save: 1,
     expected_revision,
     save_id: randomUUID(),
     providers: {
@@ -53,6 +56,8 @@ export function singleProvider({
     new_batch_instructions: '',
     part_description_style: '',
     auto_tags_default: false,
+    low_confidence: 'provisional',
+    important_fields: ['quantity'],
     web: { public_pages: true, prefer_datasheets: true },
     ...rest,
   }

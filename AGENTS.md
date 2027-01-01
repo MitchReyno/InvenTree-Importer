@@ -1,61 +1,104 @@
 # Project guidance
 
+**Purpose** — Tell agents what to read and do before editing, reviewing or publishing a change.
+
+**Include** — Mandatory checks, protected data and triggers for following specialist procedures.
+
+**Exclude** — Use [writing guidance](DOCUMENTATION.md) for editorial decisions and [OpenSpec](docs/openspec.md) for planning steps.
+
 ## Read the code guidelines first
 
-Agents must read the relevant code guidelines before writing, changing or reviewing any code, including tests and scripts. This is a requirement, not background reading:
+Before writing, changing or reviewing code (including tests and scripts) or documentation, read the applicable files below in this session. Read them before the first edit or finding. Reread changed files. A summary or earlier session cannot substitute.
+Name them in delegated briefs and require the same reading. Cite the rule behind each review finding.
 
-- Always read the [shared code guidelines](CODE_GUIDELINES.md).
-- Also read the guidelines of every application the work touches: [backend](backend/CODE_GUIDELINES.md), [frontend](frontend/CODE_GUIDELINES.md) or [intake server](intake-server/CODE_GUIDELINES.md).
-- Packages without their own guidelines, such as `contracts`, `media-decoder` and `tooling`, follow the shared guidelines plus any guidelines their README names.
+## Required reading
 
-Read them in the current session before the first edit or the first review finding. A summary, memory or earlier session does not count, and a file that changes during the work must be read again. When delegating implementation or review to a subagent or another agent, name these files in the brief and require it to read them. A review checks the change against the guidelines and cites the rule each finding breaks.
+Follow every applicable row. Combine paths for work across areas and read each file once unless it changes.
+
+- **Always** [Shared guidelines](CODE_GUIDELINES.md), [ownership](ARCHITECTURE.md) and [testing strategy](TESTING.md).
+- **Documentation** [Writing and reviewing guides](DOCUMENTATION.md).
+- **Backend** [Guidelines](backend/CODE_GUIDELINES.md), [README](backend/README.md) and [architecture](backend/ARCHITECTURE.md).
+- **Frontend** [Guidelines](frontend/CODE_GUIDELINES.md), [README](frontend/README.md) and [architecture](frontend/ARCHITECTURE.md).
+- **Frontend tests** [Test guide](frontend/TESTING.md).
+- **Intake-server** [Guidelines](intake-server/CODE_GUIDELINES.md), [README](intake-server/README.md) and [architecture](intake-server/ARCHITECTURE.md).
+- **Intake-server tests** [Test guide](intake-server/TESTING.md).
+- **Contracts tests** [Test guide](contracts/TESTING.md).
+- **Media-decoder tests** [Test guide](media-decoder/TESTING.md).
+- **Test-kit tests** [Test guide](test-kit/TESTING.md).
+
+For code and tests read existing READMEs from each package root through the affected directories. Include siblings when their responsibilities change. Follow package guidelines named there and every affected package’s TESTING.md for test work.
 
 ## Project map
 
-Read [ARCHITECTURE.md](ARCHITECTURE.md) for application ownership. For work in an application, also read its README and architecture: [backend](backend/README.md), [backend architecture](backend/ARCHITECTURE.md); [frontend](frontend/README.md), [frontend architecture](frontend/ARCHITECTURE.md); [intake server](intake-server/README.md), [intake-server architecture](intake-server/ARCHITECTURE.md). Keep the owning architecture and active references current when boundaries change. Current required behavior is in the [main specs](openspec/specs/); backend import execution follows the [durable import execution spec](openspec/specs/durable-import-execution/spec.md) and its sibling import specs. Plan nontrivial work as an OpenSpec change (see [docs/openspec.md](docs/openspec.md)) and record departures from the plan, unexpected challenges and open items in that change's `notes.md` as they happen. A change that adds or alters persisted state (checkpoints, session `memory` fields, outbox or retry records) keeps a state table in its `design.md`: each field's meaning, what sets, clears and reads it, and the invariant it keeps. During review loops, record each round's findings, decisions and pre-review impact check in the change's `notes.md`. Do not write handover documents, even where an older plan under `docs/` still asks for one; this rule overrides those clauses. Put routine verification and review outcomes in the PR description, and attach evidence (screenshots, recordings, recorded output) there instead of committing it; see [evidence goes on the PR](CODE_GUIDELINES.md#evidence-goes-on-the-pr).
+Update owning architecture and active references when boundaries change. Follow [main specs](openspec/specs/), including [durable execution](openspec/specs/durable-import-execution/spec.md) and sibling import specs.
+Plan nontrivial changes in OpenSpec. For persisted state include a design table of each field’s meaning, setters, clearers, readers and invariant.
+
+Record departures, surprises and open items as they arise in the change’s `notes.md`, plus each round’s findings, decisions and pre-review impact check.
+Never write handovers, even if older plans request them. Put routine verification, review outcomes and [evidence](CODE_GUIDELINES.md#evidence-goes-on-the-pr) on the PR.
 
 ## Portable paths
 
-Do not add local absolute file path references to repository files, including instructions, examples, scripts, tests, skills, and agent definitions. Use repository-relative paths, named project-level skills, environment variables, or runtime path discovery instead. Do not embed a developer's checkout, home, or temporary-directory paths. Standard interpreter shebangs and web/API paths are unaffected by this rule.
+Use repository-relative paths, project skills, environment variables or runtime discovery everywhere. Never embed local checkout, home or temporary paths. Standard shebangs and web/API paths are fine.
 
 ## Shared skills
 
-Project skills are maintained as duplicate copies in `.claude/skills/` and `.agents/skills/`, so Claude Code and Codex can use the same workflows.
-
-Whenever you create or modify a skill in this repository, make the same change in both locations. This includes `SKILL.md` and all supporting scripts, references, and assets. Mirror skill renames and deletions as well.
-
-Before finishing a skill change, verify that the corresponding skill directories contain the same files with identical contents. Keep them as real copies, not symlinks.
+Mirror all skill changes, including assets, moves and deletions, as identical real files under `.agents/skills/` and `.claude/skills/`. Verify byte parity before finishing.
 
 ## Custom agents in Codex
 
-The Claude custom agents have Codex TOML counterparts in `.codex/agents/`: `component-researcher`, `component-image-cropper`, and `company-logo-finder`. When a shared skill calls for one of these Claude agent types, use the Codex agent with the same name and pass the brief the skill specifies. References to Claude's Skill tool mean loading the corresponding project-level skill by name and following its instructions.
-
-Keep each Claude custom agent and its Codex counterpart synchronized when creating, modifying, renaming, or deleting agents. Preserve the same workflow and description while adapting skill loading and tool references to each host.
+Keep Claude agents and `.codex/agents/` TOML counterparts synchronised, adapting host tools only. Use the same named agent with the specified brief. Load named project skills when Claude instructions invoke the Skill tool.
 
 ## Known issues
 
-Record every defect or unhandled case that a change finds and leaves for follow-up as a GitHub issue labelled `known-issue`, with an issue type and the Priority field set to Critical, High, Medium, or Low. Do not add a `priority:` label; the field is the priority. Search open and closed issues first and do not file a duplicate. Link a related issue, and use a sub-issue when the new one is part of an existing one. Effort, Start date and Target date are optional, as [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md) describes. That guide gives the other fields, how to file one and how to close it. List the issue in the PR body and, for an OpenSpec change, in its `notes.md` open items, and mark a defect that sits at one code site with `TODO(#n): <what is wrong here>`. A change that fixes an issue removes its TODOs and says `Fixes #n`. `pnpm test:known-issues` checks the rules on a stand-in list; CI checks them against the live issues. Before archiving a change, check that each of its open items about merged behaviour has an issue. A finding the change fixes before it merges is recorded only in its PR body (and its `notes.md`, for an OpenSpec change), not as a known issue.
+Follow [known issues](docs/KNOWN_ISSUES.md) for every deferred defect or unhandled case in merged behaviour, and [technical debt](docs/tech-debt.md) for debt you find and leave. Search open and closed issues first. File once with `known-issue`, type, Priority field and Effort when clear. Link related issues and use sub-issues where applicable.
+List in PR and change notes, add a site-specific `TODO(#n)` where applicable and check coverage before archive. Set In progress when starting a fix, Backlog if stopped. Only the fix removes TODOs and says `Fixes #n`. Otherwise use `Related: #n` or `Planned fix for #n`.
 
-The tracker holds defects in merged code. A finding about behaviour a plan or unmerged PR has not built yet is a limit of that change, not a defect: fix it in the plan before implementation whenever you can, so the issue is never introduced. Defer it only when fixing it is out of proportion to the change, and say why in the plan. Record a deferred limit under `design.md`'s "Risks and open decisions" (the PR body, for a change planned there) and in the plan PR's body. When a later change will build the behaviour, name the follow-up plan or backlog item that owns it and add the limit to that item, so its delivery PR sees it. The PR that builds the behaviour fixes the limit or opens its known issue in the same change; if the behaviour stays unbuilt when the change is archived, its final notes link the follow-up plan or backlog item that owns it instead.
+Fix unmerged findings before merge and record on PR and in change notes. For disproportionate unbuilt work, document the limit, reason and follow-up owner in design risks, PR and owning plan. Delivery fixes it or files the issue. Link outstanding owners at archive.
+State each issue's [origin](docs/KNOWN_ISSUES.md#stating-the-origin), `Introduced` if the change causes or worsens it or you cannot tell, otherwise `Pre-existing`, with evidence and the PR that introduced it when easily found. Keep the two apart in issues, PR descriptions, change notes, review findings and final reports.
+When the main goal is fixing issues, try not to introduce new ones. If one is unavoidable, justify it in the PR. The [review bar](docs/KNOWN_ISSUES.md#changes-that-fix-issues) is somewhat higher than for features.
+Agree scope and blocking severity before review, proportionate to deployment risk. Record out-of-scope findings separately.
 
-Agree a change's scope and the bar for a blocking review finding before the first review round, sized to the code's stakes: fixture agents such as the synthetic lead and other undeployed code warrant a lower bar than deployed paths. Findings outside them are recorded as above, not fixed in the loop.
+## Impact analysis before committing
+
+Before each commit, follow [impact analysis](docs/impact-analysis.md) for the final formatted index, even without the hook. Run `pnpm impact report`, check readers, siblings, order, state, tests and docs, then try to break the change.
+Do this yourself unless explicitly authorised to delegate. Fix findings, restage and repeat. Record both passes with `pnpm impact ack --summary "..." --adversarial "..."`. Editing a file voids its acknowledgement.
+
+Use `pnpm impact status` for exemptions. Judgment-only files still need the adversarial pass. Record pre-review impact in change notes. Never bypass the hook without explicit permission for that commit.
 
 ## Testing
 
-- Run `pnpm test` for the normal suite. It excludes the slow scanner/TUI tests.
-- Do not run the full intake PostgreSQL tier or the full intake process tier locally. Those commands are `pnpm db:intake test`, `pnpm db:intake test:process`, `pnpm test:intake:pg`, `pnpm test:intake:process`, and the intake-server scripts `test:pg`, `test:process`, `test:process:parallel` and `test:process:serial` when they include every file. GitHub Actions runs the full tiers as the Intake database jobs. Before relying on those jobs, run the fast suite and only the individual PostgreSQL or process test files that cover the change, to catch most failures from the change.
-- After changing skills or agents, run `pnpm workflow-sync`. These checks compare all skill files and agent counterparts, allowing only the explicitly reviewed Codex adaptations in the test.
-- Run `pnpm test:scanner` when changing scanner/TUI behavior; it installs the scanner extra and runs the TUI tests. Use `pnpm test:all` to run both suites.
-- Scripted tool servers and fixture replies in `intake-server` tests must return only what the real tools can: keep them within the `@invimport/contracts` limits, and pin evidence and version IDs wherever the code under test sorts by them. A simulated batch or session server must also behave as the intake server does: next to each behaviour it models (when a lot's observation-set version changes, which notices Review's actions send, what each contract version checks), cite the `intake-server/src` code it follows.
-- Agent session code whose behavior depends on event order (removal, Undo, edits, refused or failed writes, retries across turns) gets a seeded randomised sequence test checking its invariants, in addition to scenario regressions. Its generator also injects Review events between the agent's tool calls within a turn, not only between turns.
-- Run `pnpm lint:backend` (or `uv run --project backend ruff check --config backend/pyproject.toml backend`) on changed Python files. Add or update regression tests for behavior changes, and report the checks run and any failures.
+- Add regressions for behaviour changes. [Ship colocated unit tests with new logic](TESTING.md#what-a-change-ships). Only `pnpm test:obligations --update` may add gaps.
+
+- Run `pnpm test`, plus `pnpm test:scanner` for scanner/TUI changes. Run `pnpm lint:backend` for Python edits and frontend typecheck, lint, tests and build for frontend changes. Report checks and failures.
+
+- Run `pnpm workflow-sync` after skill or agent changes.
+
+- Do not run the full intake PostgreSQL tier or the full intake functional tier locally. Those commands are `pnpm db:intake test`, `pnpm db:intake test:functional`, `pnpm test:intake:integration`, `pnpm test:intake:functional`, and the intake-server scripts `test:pg`, `test:functional`, `test:functional:parallel` and `test:functional:serial` when they include every file.
+  GitHub Actions runs the full tiers as the **Intake Tests** integration and functional jobs. Before relying on those jobs, run the fast suite and only the individual PostgreSQL or functional test files that cover the change, to catch most failures from the change.
+
+- Scripted tool servers and fixture replies in `intake-server` tests must return only what the real tools can: keep them within the `@invimport/contracts` limits, and pin evidence and version IDs wherever the code under test sorts by them.
+  A simulated batch or session server must also behave as the intake server does: next to each behaviour it models (when a lot's observation-set version changes, which notices Review's actions send, what each contract version checks), cite the `intake-server/src` code it follows.
+
+- Agent session code whose behavior depends on event order (removal, Undo, edits, refused or failed writes, retries across turns) gets a seeded randomised sequence test checking its invariants, in addition to scenario regressions.
+  Its generator also injects Review events between the agent's tool calls within a turn, not only between turns.
 
 ## Repository layout and local data
 
-The Python project is under `backend/` and remains uv-managed. The React/TypeScript intake scaffold is under `frontend/`, managed through the root pnpm workspace. Shared docs, skills and agents stay at repository root. From root use `uv run --project backend invimport ...` or `pnpm backend ...`; root pnpm checks delegate to the correct project. Use the pinned Node LTS in `.node-version` and package manager in root `package.json`. Run frontend typecheck, lint, tests and build after frontend changes.
+Use pinned Node and pnpm from `.node-version` and `package.json`. Run `uv run --project backend invimport` from root.
 
-Root `.env`, `.local_imports`, `.cache`, `.temp` and backups are not moved. Omitted managed data defaults from the backend cwd share root data; explicit relative arguments always retain caller-cwd meaning. Importer config defaults to `backend/config/`. Platform execution/scanner state and explicit state overrides retain their existing identity. Do not migrate, delete or reseed real local data as part of layout/tooling work. See `docs/repository-layout.md`.
+Root `.env`, `.local_imports`, `.cache`, `.temp` and backups are not moved. Omitted managed data defaults from the backend cwd share root data; explicit relative arguments always retain caller-cwd meaning.
+Importer config defaults to `backend/config/`. Platform execution/scanner state and explicit state overrides retain their existing identity.
+Do not migrate, delete or reseed real local data as part of layout/tooling work. See `docs/repository-layout.md`.
+
+## Database contents
+
+No batch counts as real until the owner says app data must be kept, even after writes to a real InvenTree. Until real batches exist, name incompatible test rows in the plan and PR. Remove only those before running, preserving configuration and unaffected data. Apply a new migration on the existing database. Never edit applied migrations. Refuse startup on migration mismatch.
+Never delete retained data to resolve startup failure. Follow [recovery](docs/development.md).
+
+No backfills, old-shape readers, compatibility rollbacks or old-row tests. Leave existing compatibility until removing its path ([BI-011](openspec/changes/bi-011-remove-unused-legacy-code/)). Once real batches exist, migrate or preserve compatibility. Do not build that now.
+Keep client and server contracts aligned. Remote inventory is outside this rule. Preserve external-effect guarantees for witnesses and idempotency records. Deleting a row never undoes a remote write.
 
 ## Integration trunk
 
-`main` is the integration trunk. Target feature branches and their pull requests at `main`. Keep each change on its own conventional feature branch and obtain independent review before opening a pull request. `interactive-app` was the trunk until [#32](https://github.com/MitchReyno/InvenTree-Importer/pull/32). [`archive/pre-interactive-app`](https://github.com/MitchReyno/InvenTree-Importer/tree/archive/pre-interactive-app) keeps the tip of `main` from before that cutover.
+Use a conventional feature branch per change targeting `main`. Commit, push and open a draft PR before first review. Mark ready only after a round finds nothing new.
+A failed coverage check is advisory. [Judge each case](docs/workspace-checks.md#before-merging) before merging.

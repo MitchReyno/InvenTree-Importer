@@ -1,0 +1,39 @@
+{
+  "source": "Recorded from the local development InvenTree 1.5.0 (API 530, tooling/inventree-dev) on 2026-12-10 UTC for import-parity-with-cli task 1. The origin is replaced by http://inventree.test; no tokens appear. Read after the main recording run (bi043-recording-073aef), which created bi043-recording-073aef-maker and, in another case, bi043-recording-073aef-MAKER, both manufacturers with no email.",
+  "name": "company_list_by_name_same_case",
+  "request": {
+    "method": "GET",
+    "path": "/api/company/?name=bi043-recording-073aef-maker&ordering=name&limit=100&offset=0",
+    "token": "writer"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "count": 1,
+      "next": null,
+      "previous": null,
+      "results": [
+        {
+          "pk": 7,
+          "name": "bi043-recording-073aef-maker",
+          "description": "",
+          "website": "",
+          "phone": "",
+          "email": "",
+          "currency": "USD",
+          "contact": "",
+          "link": "",
+          "image": null,
+          "active": true,
+          "is_customer": false,
+          "is_manufacturer": true,
+          "is_supplier": false,
+          "notes": null,
+          "parts_supplied": 0,
+          "parts_manufactured": 2,
+          "tax_id": ""
+        }
+      ]
+    }
+  }
+}

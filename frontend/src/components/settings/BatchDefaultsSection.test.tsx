@@ -35,6 +35,7 @@ const records: Record<CatalogueModelDto, CatalogueRecordDto[]> = {
   supplier: [
     { kind: 'supplier', pk: '7', name: 'Mouser Electronics', description: '', manufacturer: false },
   ],
+  category: [],
 }
 
 const saved: BatchDefaultsDto = {
@@ -318,4 +319,17 @@ test('cold mount, focusing, and clearing defaults make zero candidate calls; ope
   expect(await screen.findByRole('option', { name: /Drawer 4 · #11/ })).toBeVisible()
   expect(api.catalogue.candidatesAll).toHaveBeenCalledTimes(2)
   expect(api.catalogue.candidatesAll).toHaveBeenLastCalledWith('location')
+})
+
+test('a save refused for access keeps the choice and saves once access is back', async () => {
+  const user = userEvent.setup()
+  const api = clients()
+  api.batchDefaults.save.mockRejectedValueOnce(new IntakeRequestError(401, 'sign_in_required'))
+  await renderDefaults(api)
+  await user.click(screen.getByRole('button', { name: 'No supplier' }))
+  await user.click(screen.getByRole('button', { name: 'Save' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('nothing was saved')
+  await user.click(screen.getByRole('button', { name: 'Save' }))
+  expect(await screen.findByText(/^Saved\./)).toBeVisible()
+  expect(api.batchDefaults.save.mock.calls[1]).toEqual(api.batchDefaults.save.mock.calls[0])
 })

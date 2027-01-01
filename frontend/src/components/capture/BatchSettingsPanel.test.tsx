@@ -1,3 +1,4 @@
+import { EMPTY_CAPTURE, OPERATOR_LOT, nextCapture } from '@invimport/contracts/testing'
 import { act, fireEvent, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Profiler, useState } from 'react'
@@ -12,6 +13,8 @@ import { IntakeRequestError } from '@invimport/contracts/client'
 import type { SettingsPorts } from '#/capture/types'
 import type { CatalogueClient } from '#/catalogue/types'
 import { fixtureScope, render } from '#/test/render'
+import { createServerQueryClient } from '#/queries/client'
+import { serverQueryKey } from '#/queries/scope'
 import { CaptureWorkspace } from './CaptureWorkspace'
 import { ApiClientsProvider, UpdateHealthContext, BatchCommandsProvider } from '#/context'
 import { batchCommands } from '#/test/batch-commands'
@@ -28,27 +31,41 @@ function savedRevision(label: string) {
 }
 
 const batch: CaptureSnapshotDto = {
+  ...EMPTY_CAPTURE,
   id: '10000000-0000-4000-8000-000000000001',
   source_id: '20000000-0000-4000-8000-000000000002',
   actor_id: '30000000-0000-4000-8000-000000000003',
   target_context_id: fixtureScope.targetContextId,
   title: 'Two packets',
   revision: '1',
-  updated_at: '2026-11-03T00:00:00Z',
+  updated_at: '2026-11-03T00:00:00.000Z',
   archived: false,
-  defaults: { quantity: { mode: 'unknown' }, location: { mode: 'clear' } },
+  defaults: { location: { mode: 'clear' } },
   lots: [],
   parts: [],
   notes: [],
   observations: [],
-  cursor: { stream_id: '50000000-0000-4000-8000-000000000005', sequence: '0' },
+  cursor: { stream_id: '50000000-0000-4000-8000-000000000005', sequence: '1' },
 }
 const review: OperatorReviewDto = {
+  batch_id: batch.id,
   revision: '1',
   lots: [],
   retired_lots: [],
   instructions: [],
-} as unknown as OperatorReviewDto
+  cursor: batch.cursor,
+}
+
+/** The batch's instructions as saved by a request sent at `revision`. */
+function instruction(text: string, revision: string): OperatorReviewDto['instructions'][number] {
+  return {
+    group_id: null,
+    version: (BigInt(revision) + 1n).toString(),
+    text,
+    actor_id: batch.actor_id,
+    created_at: '2026-11-03T00:00:00Z',
+  }
+}
 
 type Save = {
   change: CaptureBatchSettingsChangeDto
@@ -59,7 +76,14 @@ type Save = {
 }
 
 let saves: Save[]
-let instructs: { text: string; revision: string; key: string; resolve: () => void }[]
+let instructs: {
+  text: string
+  revision: string
+  key: string
+  /** Answers with the review as it is by then: right after this save unless `now` is given. */
+  resolve: (now?: string) => void
+  reject: (error: unknown) => void
+}[]
 
 function nextSnapshot(base: CaptureSnapshotDto, save: Save): CaptureSnapshotDto {
   return { ...base, title: save.change.title, revision: (BigInt(save.revision) + 1n).toString() }
@@ -94,12 +118,20 @@ function Host({
     accept: (snapshot) => setCurrent(snapshot),
     read: read ?? (async () => current),
     instruct: (text, revision, key) =>
-      new Promise((resolve) =>
+      new Promise((resolve, reject) =>
         instructs.push({
           text,
           revision,
           key,
-          resolve: () => resolve({ ...review, revision: (BigInt(revision) + 1n).toString() }),
+          resolve: (now = (BigInt(revision) + 1n).toString()) =>
+            resolve({
+              ...review,
+              revision: now,
+              instructions: [instruction(text, revision)],
+              // Creating the batch and each save since published one event.
+              cursor: { ...batch.cursor, sequence: now },
+            }),
+          reject,
         }),
       ),
     catalogue,
@@ -296,6 +328,30 @@ test('custom instructions save separately in the same serialized revision queue'
   )
 })
 
+test('a draft waiting behind retried instructions never takes in a change saved in between', async () => {
+  // The batch as it is after the instructions, saved at 2, and another change, saved at 3.
+  const later = nextCapture(batch, { events: 2, batch: 2 }, (saved) => ({
+    ...saved,
+    title: 'Two packets, one open',
+  }))
+  const { user, title, panel } = setup({ read: async () => later })
+  await user.type(within(panel).getByRole('textbox', { name: 'Custom instructions' }), 'Keep lots')
+  await idle()
+  await user.type(title, ' A')
+  await act(async () => instructs[0].reject(new TypeError('network')))
+  await idle()
+  await user.click(screen.getByRole('button', { name: 'Retry the same save' }))
+  await act(async () => instructs[1].resolve('3'))
+  await settle()
+
+  expect(saves).toEqual([
+    expect.objectContaining({
+      revision: '2',
+      change: expect.objectContaining({ title: 'Two packets A' }),
+    }),
+  ])
+})
+
 test('a disconnected API disables fields, keeps drafts and reads before resuming', async () => {
   const read = vi.fn(async () => batch)
   const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
@@ -483,6 +539,7 @@ test('lot overrides stay visible and link to the pinned Review subject', () => {
       ...batch,
       lots: [
         {
+          ...OPERATOR_LOT,
           id: lotId,
           label: 'Packet A',
           revision: '1',
@@ -587,6 +644,58 @@ test('a refused logo is reported and a replacement file can be chosen', async ()
   expect(await within(panel).findByText(/The logo was refused/)).toBeVisible()
   expect(within(panel).getByLabelText('Supplier logo (optional)')).toBeEnabled()
   expect(dirty).toHaveBeenLastCalledWith(false)
+})
+
+test('a logo picked as access is lost is kept, and goes with Try again', async () => {
+  const uploadLogo = vi
+    .fn<NonNullable<SettingsPorts['uploadLogo']>>()
+    .mockRejectedValueOnce(new IntakeRequestError(401, 'sign_in_required'))
+    .mockReturnValue(new Promise(() => undefined))
+  const { user, panel } = setup({ uploadLogo })
+  const supplier = within(panel).getByRole('combobox', { name: 'Supplier' })
+  await user.type(supplier, 'Rare Parts')
+  await user.click(await screen.findByRole('option', { name: 'New supplier “Rare Parts”' }))
+  await settle()
+  await act(async () => saves[0].resolve(nextSnapshot(batch, saves[0])))
+  await settle()
+  const file = new File(['png'], 'logo.png', { type: 'image/png' })
+  await user.upload(within(panel).getByLabelText('Supplier logo (optional)'), file)
+  await settle()
+  expect(await within(panel).findByText(/The logo isn’t uploaded yet/)).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Try the same save again' }))
+  await settle()
+  expect(uploadLogo).toHaveBeenCalledTimes(2)
+  expect(uploadLogo.mock.calls[1][0]).toBe(file)
+})
+
+test('a supplier refused for a manufacturer draft’s name says which draft and what to do', async () => {
+  const drafted: CaptureSnapshotDto = {
+    ...batch,
+    catalogue_drafts: [
+      {
+        draft_id: '60000000-0000-4000-8000-000000000006',
+        kind: 'manufacturer',
+        value: { name: 'Northbay Crystal' },
+        version: '1',
+        actor_id: batch.actor_id,
+        created_at: '2026-12-11T00:00:00.000Z',
+      },
+    ],
+  }
+  const { user, panel } = setup({ initial: drafted })
+  const supplier = within(panel).getByRole('combobox', { name: 'Supplier' })
+  await user.type(supplier, 'Northbay Crystal')
+  await user.click(await screen.findByRole('option', { name: 'New supplier “Northbay Crystal”' }))
+  await settle()
+  await act(async () => saves[0].reject(new IntakeRequestError(422, 'company_draft_name_taken')))
+  await settle()
+  const status = within(panel).getByText(/^Batch settings: Not saved/)
+  expect(status).toHaveTextContent(
+    'Northbay Crystal is already a new manufacturer in Review, and a batch’s new suppliers and manufacturers can’t share a name. Use one company for both, or rename this supplier.',
+  )
+  await user.clear(within(panel).getByLabelText('Supplier name'))
+  await user.type(within(panel).getByLabelText('Supplier name'), 'Northbay Supply')
+  expect(within(panel).queryByText(/already a new manufacturer/)).not.toBeInTheDocument()
 })
 
 test('an unconfirmed logo upload says so until the same upload is retried', async () => {
@@ -1014,7 +1123,6 @@ function countingCatalogue() {
 const batchWithSavedChoices: CaptureSnapshotDto = {
   ...batch,
   defaults: {
-    quantity: { mode: 'unknown' },
     location: {
       mode: 'set',
       value: {
@@ -1130,10 +1238,7 @@ test('opening Default location and Parent location shares one location candidate
   const { candidates, client } = countingCatalogue()
   const batchWithLocationDraft: CaptureSnapshotDto = {
     ...batch,
-    defaults: {
-      quantity: { mode: 'unknown' },
-      location: { mode: 'unset' },
-    },
+    defaults: { location: { mode: 'unset' } },
     settings_intent: {
       version: '1',
       actor_id: batch.actor_id,
@@ -1172,4 +1277,223 @@ test('opening Default location and Parent location shares one location candidate
   await user.click(within(panel).getByRole('combobox', { name: 'Parent location' }))
   expect(await screen.findByRole('option', { name: /Drawer 4 · #11/ })).toBeVisible()
   expect(candidates).toHaveBeenCalledTimes(1)
+})
+
+const NO_STOCK_DEFAULTS = {
+  batch: { mode: 'unset' },
+  tags: { mode: 'unset' },
+  packaging: { mode: 'unset' },
+  currency: { mode: 'unset' },
+}
+
+/** The defaults a save sent, without the base they were edited from. */
+function sentDefaults(save: Save) {
+  const { base: _base, ...defaults } = save.change.stock_defaults ?? { base: {} }
+  return defaults
+}
+
+/** The snapshot after a save, with the stock defaults the server then holds: those it wrote. */
+function savedWithStock(base: CaptureSnapshotDto, save: Save): CaptureSnapshotDto {
+  const defaults = Object.fromEntries(
+    Object.entries(sentDefaults(save)).filter(([, value]) => value.mode !== 'unset'),
+  )
+  return { ...nextSnapshot(base, save), stock: { defaults, lots: base.stock.lots } }
+}
+
+test('stock defaults for every lot autosave with the batch settings, each save sending them all', async () => {
+  const { user, panel, title } = setup()
+  await user.type(title, '!')
+  await user.tab()
+  await settle()
+  // Unchanged defaults write nothing, so a batch without any sends them all unset, from unset.
+  expect(saves[0].change.stock_defaults).toEqual({ ...NO_STOCK_DEFAULTS, base: NO_STOCK_DEFAULTS })
+  await act(async () => saves[0].resolve(savedWithStock(batch, saves[0])))
+  await settle()
+
+  const stock = within(panel).getByRole('group', { name: 'Stock defaults for every lot' })
+  await user.type(within(stock).getByRole('textbox', { name: 'Stock batch' }), '8231')
+  await user.type(within(stock).getByRole('textbox', { name: 'Stock tags' }), 'NOS, surplus')
+  await user.type(within(stock).getByRole('textbox', { name: 'Currency' }), 'aud')
+  await user.tab()
+  await idle()
+  // Input typed while a save is in flight is sent once that save is acknowledged, from the
+  // defaults that save left: the operator's own, so the server doesn't refuse them as changed.
+  for (let index = 1; index < saves.length; index += 1) {
+    const save = saves[index]
+    await act(async () => save.resolve(savedWithStock(batch, save)))
+    await idle()
+  }
+  expect(saves.length).toBeGreaterThan(2)
+  expect(sentDefaults(saves.at(-1)!)).toEqual({
+    batch: { mode: 'set', value: '8231' },
+    tags: { mode: 'set', value: ['NOS', 'surplus'] },
+    packaging: { mode: 'unset' },
+    currency: { mode: 'set', value: 'AUD' },
+  })
+  expect(saves.at(-1)?.change.stock_defaults?.base).toEqual(sentDefaults(saves.at(-2)!))
+})
+
+test('a stock default saved once can be cleared again', async () => {
+  const { user, panel } = setup()
+  const stock = within(panel).getByRole('group', { name: 'Stock defaults for every lot' })
+  const field = within(stock).getByRole('textbox', { name: 'Stock batch' })
+  await user.type(field, '8231')
+  await user.tab()
+  await idle()
+  for (let index = 0; index < saves.length; index += 1) {
+    const save = saves[index]
+    await act(async () => save.resolve(savedWithStock(batch, save)))
+    await idle()
+  }
+  expect(saves.at(-1)?.change.stock_defaults?.batch).toEqual({ mode: 'set', value: '8231' })
+  const sent = saves.length
+
+  await user.clear(field)
+  await user.tab()
+  await idle()
+  expect(saves.length).toBe(sent + 1)
+  expect(saves.at(-1)?.change.stock_defaults).toEqual({
+    ...NO_STOCK_DEFAULTS,
+    base: { ...NO_STOCK_DEFAULTS, batch: { mode: 'set', value: '8231' } },
+  })
+})
+
+const withCurrency = (currency: string, revision: string) =>
+  ({
+    ...batch,
+    revision,
+    stock: { defaults: { currency: { mode: 'set', value: currency } }, lots: [] },
+  }) as unknown as CaptureSnapshotDto
+
+/** The operator's save meets a newer revision, and they keep their edits over it. */
+async function keepOverNewer(user: ReturnType<typeof setup>['user']) {
+  await idle()
+  await act(async () => saves[0].reject(new IntakeRequestError(412, 'revision_conflict')))
+  await settle()
+  await user.click(
+    screen.getByRole('button', { name: 'Keep my edits and save them over the newer version' }),
+  )
+  await settle()
+}
+
+test('a default the operator left alone follows one saved since, with no conflict', async () => {
+  let read = withCurrency('AUD', '5')
+  const { user, panel, title } = setup({ read: async () => read })
+  await user.type(title, ' A')
+  await keepOverNewer(user)
+  const stock = within(panel).getByRole('group', { name: 'Stock defaults for every lot' })
+  expect(within(stock).queryByRole('group', { name: /changed since/ })).toBeNull()
+  expect(within(stock).getByRole('textbox', { name: 'Currency' })).toHaveValue('AUD')
+  expect(saves[1]).toMatchObject({ revision: '5', change: { title: 'Two packets A' } })
+  expect(saves[1].change.stock_defaults).toMatchObject({
+    currency: { mode: 'set', value: 'AUD' },
+    base: { currency: { mode: 'set', value: 'AUD' } },
+  })
+
+  // Saved again before this save arrived: the refusal reads it, follows it and resends.
+  read = withCurrency('USD', '5')
+  await act(async () =>
+    saves[1].reject(new IntakeRequestError(409, 'stock_field_changed', undefined, ['currency'])),
+  )
+  await settle()
+  expect(within(stock).queryByRole('group', { name: /changed since/ })).toBeNull()
+  expect(saves).toHaveLength(3)
+  expect(saves[2]).toMatchObject({ revision: '5' })
+  expect(saves[2].change.stock_defaults).toMatchObject({
+    currency: { mode: 'set', value: 'USD' },
+    base: { currency: { mode: 'set', value: 'USD' } },
+  })
+})
+
+/** The operator typed NZD while another client saved AUD; nothing is sent until they choose. */
+async function changedBoth(user: ReturnType<typeof setup>['user'], panel: HTMLElement) {
+  const stock = within(panel).getByRole('group', { name: 'Stock defaults for every lot' })
+  await user.type(within(stock).getByRole('textbox', { name: 'Currency' }), 'NZD')
+  await keepOverNewer(user)
+  expect(saves).toHaveLength(1)
+  const changed = within(stock).getByRole('group', {
+    name: 'Currency changed since you started editing',
+  })
+  expect(changed).toHaveTextContent('now AUD')
+  expect(within(stock).getByRole('textbox', { name: 'Currency' })).toHaveValue('NZD')
+  return changed
+}
+
+test('a default the operator changed that was saved since is shown, and they keep their own', async () => {
+  const { user, panel } = setup({ read: async () => withCurrency('AUD', '5') })
+  const changed = await changedBoth(user, panel)
+  await user.click(within(changed).getByRole('button', { name: 'Keep mine' }))
+  await idle()
+  expect(saves).toHaveLength(2)
+  expect(saves[1]).toMatchObject({ revision: '5' })
+  expect(saves[1].change.stock_defaults).toMatchObject({
+    currency: { mode: 'set', value: 'NZD' },
+    base: { currency: { mode: 'set', value: 'AUD' } },
+  })
+})
+
+test('a default the operator changed that was saved since can be taken in place of theirs', async () => {
+  const { user, panel } = setup({ read: async () => withCurrency('AUD', '5') })
+  const changed = await changedBoth(user, panel)
+  await user.click(within(changed).getByRole('button', { name: 'Take the new value' }))
+  await idle()
+  const stock = within(panel).getByRole('group', { name: 'Stock defaults for every lot' })
+  expect(within(stock).getByRole('textbox', { name: 'Currency' })).toHaveValue('AUD')
+  expect(saves[1].change.stock_defaults).toMatchObject({
+    currency: { mode: 'set', value: 'AUD' },
+    base: { currency: { mode: 'set', value: 'AUD' } },
+  })
+})
+
+test('stock defaults say they are not applied only when the deployment reports so', () => {
+  const note = (stock_details?: boolean) => {
+    const cache = createServerQueryClient()
+    if (stock_details !== undefined) {
+      cache.setQueryData(serverQueryKey(fixtureScope, 'header-connection'), {
+        target: { writes: 'owned_test', stock_details },
+      })
+    }
+    const view = render(<Host />, { cache })
+    const text = view.getByRole('group', { name: 'Stock defaults for every lot' }).textContent
+    view.unmount()
+    return text
+  }
+
+  expect(note(false)).toContain('Not applied by this deployment yet')
+  expect(note(true)).not.toContain('Not applied')
+  // Until the connection has answered, it isn't known.
+  expect(note()).not.toContain('Not applied')
+})
+
+test('clearing a default currency a lot’s price uses is held back with its reason', async () => {
+  const lot = (n: number, retired: boolean) => ({
+    id: `60000000-0000-4000-8000-00000000000${n}`,
+    label: retired ? 'Split tube' : 'Tube of 68000s',
+    revision: '1',
+    contribution_key: `70000000-0000-4000-8000-00000000000${n}`,
+    part_subject_id: null,
+    quantity: { mode: 'set', value: '12' },
+    location: { mode: 'inherit' },
+    ...(retired ? { retired: true } : {}),
+  })
+
+  const priced = (n: number) => ({
+    lot_id: `60000000-0000-4000-8000-00000000000${n}`,
+    price: { mode: 'set', value: { amount: '0.35' } },
+  })
+
+  const initial = {
+    ...batch,
+    lots: [lot(1, false), lot(2, true)],
+    stock: { defaults: { currency: { mode: 'set', value: 'AUD' } }, lots: [priced(1), priced(2)] },
+  } as unknown as CaptureSnapshotDto
+  const { user, panel } = setup({ initial })
+  const stock = within(panel).getByRole('group', { name: 'Stock defaults for every lot' })
+  await user.clear(within(stock).getByRole('textbox', { name: 'Currency' }))
+  await user.tab()
+  await idle()
+  expect(within(stock).getByRole('alert').textContent).toMatch(
+    /Tube of 68000s has a unit price that uses the default currency/,
+  )
+  expect(saves).toHaveLength(0)
 })

@@ -1,6 +1,6 @@
 import type { CaptureSnapshotDto, ProcessingSnapshotDto } from '@invimport/contracts'
 import { WORK_STATE, type WorkState } from '#/components/ui'
-import { mostPressing, workState } from '#/header/workSegments'
+import { mostPressing, sessionAwareState, workPill, workState } from '#/header/workSegments'
 import { processingStepFor } from '#/navigation/batch-route'
 import type { WorkStep } from './source'
 
@@ -8,12 +8,11 @@ type Job = ProcessingSnapshotDto['jobs'][number]
 type Lot = CaptureSnapshotDto['lots'][number]
 
 /** The steps that run per lot; Examine runs once for the whole batch. */
-export type LotStage = 'research' | 'images' | 'inventory'
+export type LotStage = 'research' | 'images'
 
 export const LOT_STAGES: { step: LotStage; label: string }[] = [
   { step: 'research', label: 'Research' },
   { step: 'images', label: 'Images' },
-  { step: 'inventory', label: 'Inventory' },
 ]
 
 /** A lot's state at one step, from its own job or, failing that, its Part's. */
@@ -29,11 +28,17 @@ export type LotStep = {
 
 export type LotSteps = { lotId: string; label: string; steps: Record<LotStage, LotStep> }
 
-/** A lot step's word: a lot queued without a session yet says it waits for one. */
+/**
+ * A lot step's word: a lot queued without a session yet says it waits for one, and an interrupted
+ * one says Interrupted, as its job's card does.
+ */
 export function lotStepWord(step: LotStep) {
-  return step.state === 'queued' && step.job?.state === 'unclaimed'
-    ? 'Waiting for a session'
-    : WORK_STATE[step.state].word
+  if (step.state === 'queued' && step.job?.state === 'unclaimed') {
+    return 'Waiting for a session'
+  }
+  const own = step.job ? workPill(step.job.state, step.job.session_state ?? null).label : undefined
+
+  return own ?? WORK_STATE[step.state].word
 }
 
 /** A replaced or stopped attempt yields to another job for the same subject and step. */
@@ -58,7 +63,7 @@ function lotStep(jobs: Job[], lot: Lot, step: LotStage, paused: boolean): LotSte
   if (!job) {
     return { state: 'not_started', job: null, partId: null, hasOutput: false }
   }
-  const state = workState(job.state, { paused })
+  const state = workState(sessionAwareState(job.state, job.session_state), { paused })
 
   return {
     state,
@@ -84,7 +89,6 @@ export function lotSteps(
       steps: {
         research: lotStep(jobs, lot, 'research', paused),
         images: lotStep(jobs, lot, 'images', paused),
-        inventory: lotStep(jobs, lot, 'inventory', paused),
       },
     }))
     .sort((a, b) => a.label.localeCompare(b.label))
@@ -110,11 +114,13 @@ export function stepSummary(
   { paused = false }: { paused?: boolean } = {},
 ): StepSummary {
   if (step === 'examine') {
-    // The lead session's state when there is one; older Reading and Identifying jobs otherwise.
+    // The lead session's state when it has one; its job's state otherwise.
     const lead = examineJobs.find((job) => job.subject_id === null && job.session_state)
     const states = lead
       ? [workState(lead.session_state ?? lead.state, { paused })]
-      : examineJobs.map((job) => workState(job.state, { paused }))
+      : examineJobs.map((job) =>
+          workState(sessionAwareState(job.state, job.session_state), { paused }),
+        )
     const state = mostPressing(states) ?? 'not_started'
     const text = rows.length ? `${plural(rows.length, 'lot')} formed` : 'No lots formed yet'
     return { text, state }

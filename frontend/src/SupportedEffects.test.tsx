@@ -1,3 +1,4 @@
+import { EMPTY_CAPTURE, OPERATOR_LOT } from '@invimport/contracts/testing'
 import { expect, test, vi } from 'vitest'
 import { picker } from '#/test/picker'
 import { screen, waitFor, within } from '@testing-library/react'
@@ -15,6 +16,7 @@ const partId = '20000000-0000-4000-8000-000000000002'
 const context = '30000000-0000-4000-8000-000000000003'
 const categoryId = '40000000-0000-4000-8000-000000000004'
 const batch: CaptureSnapshotDto = {
+  ...EMPTY_CAPTURE,
   id: batchId,
   source_id: batchId,
   title: 'Shared Part capture',
@@ -23,7 +25,7 @@ const batch: CaptureSnapshotDto = {
   updated_at: 'fixture',
   actor_id: batchId,
   target_context_id: context,
-  defaults: { quantity: { mode: 'unset' }, location: { mode: 'unset' } },
+  defaults: { location: { mode: 'unset' } },
   parts: [{ id: partId, label: 'Shared resistor', revision: '1', choice: { mode: 'unset' } }],
   lots: [],
   notes: [],
@@ -67,14 +69,12 @@ test('human explicitly chooses one shared new Part with an observed category and
   await waitFor(() => expect(category).toHaveFocus())
   expect(category).toHaveAttribute('aria-required', 'true')
   expect(category).toHaveAttribute('aria-invalid', 'true')
-  expect(category).toHaveAccessibleDescription(/Choose an observed category\./)
+  expect(category).toHaveAccessibleDescription(/Choose a category\./)
   expect(edit).not.toHaveBeenCalled()
   onDirty.mockClear()
   await user.type(category, 'resis')
   expect(onDirty).not.toHaveBeenCalled()
-  await user.click(
-    within(screen.getByRole('listbox')).getByRole('option', { name: 'Resistors (#81)' }),
-  )
+  await user.click(within(screen.getByRole('listbox')).getByRole('option', { name: 'Resistors' }))
   expect(onDirty).toHaveBeenCalledExactlyOnceWith(true)
   await user.click(screen.getByRole('button', { name: 'Save human changes' }))
   await waitFor(() => expect(edit).toHaveBeenCalledOnce())
@@ -152,6 +152,7 @@ test('Review presents an explicit new shared Part without asking for an existing
     },
   }
   const lot: CaptureSnapshotDto['lots'][number] = {
+    ...OPERATOR_LOT,
     id: '50000000-0000-4000-8000-000000000005',
     label: 'Packet A',
     revision: '1',

@@ -1,11 +1,14 @@
+import '#/time/install.ts'
 import { randomUUID } from 'node:crypto'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import sharp from 'sharp'
 import { manualProcess } from '../support/manual-process.ts'
-import { mediaRepository } from '#/media/repository.ts'
-import { processMediaCommand } from '#/media/worker.ts'
+import { mediaService } from '#/media/media.service.ts'
+import { processMediaCommand } from '#/media/worker.service.ts'
 import { decodeQueuedMedia } from '../support/media-decode.ts'
+
+// Raw output's events are discarded in this process.
 
 const image = process.env.INTAKE_MEDIA_DECODER_IMAGE
 if (!image || !/^sha256:[a-f0-9]{64}$/.test(image)) {
@@ -36,7 +39,7 @@ try {
     throw new Error('media_fixture_store_missing')
   }
   const store = fixture.store
-  const receipt = await mediaRepository(fixture.api.pool, fixture.config, store).upload(
+  const receipt = await mediaService(fixture.api.pool, fixture.config, store).upload(
     capture.batch.id,
     randomUUID(),
     '1',
@@ -56,7 +59,7 @@ try {
     if (decoding || stopped) {
       return
     }
-    decoding = processMediaCommand(fixture.db.pool, store, fixture.config, image)
+    decoding = processMediaCommand(fixture.db.pool, store, fixture.config, image, {})
       .catch(() => process.stderr.write('Owned preview decoder interrupted.\n'))
       .finally(() => {
         decoding = null

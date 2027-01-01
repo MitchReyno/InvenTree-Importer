@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { Pool } from 'pg'
 import { grantAgentWriter } from '#/processing/grants.ts'
 import { developmentRuntimeUrl } from './postgres-url.ts'
+import { generatePassword, rolePasswordSql, secretFromUrl } from '#/redaction/secrets.ts'
 
 /** Private login for the Examine lead session. Kept beside app.json, never in it. */
 export const AGENT_WRITER_FILE = 'agent-writer.json'
@@ -25,7 +26,7 @@ export async function readAgentWriterUrl(
     if (error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT') {
       return undefined
     }
-    throw new Error('private_agent_writer_required')
+    throw new Error('private_agent_writer_required', { cause: error })
   }
   if (
     !stat.isFile() ||
@@ -50,7 +51,7 @@ export async function readAgentWriterUrl(
   ) {
     throw new Error('invalid_agent_writer_state')
   }
-  const url = developmentRuntimeUrl(parsed.url, databaseName)
+  const url = developmentRuntimeUrl(secretFromUrl(parsed.url), databaseName)
   if (!/^intake_agent_writer_[a-f0-9]{32}$/.test(url.username)) {
     throw new Error('dedicated_agent_writer_required')
   }
@@ -60,8 +61,14 @@ export async function readAgentWriterUrl(
 /**
  * Creates the Examine writer role once per namespace and re-applies its grants on later starts.
  * The admin URL identifies the database; the stored URL is the new role's own login.
+ * `beforeCreate` is told the role's name before it exists, so a test can drop it.
  */
-export async function ensureAgentWriter(pool: Pool, root: string, adminDatabaseUrl: string) {
+export async function ensureAgentWriter(
+  pool: Pool,
+  root: string,
+  adminDatabaseUrl: string,
+  beforeCreate: (role: string) => void = () => {},
+) {
   const admin = new URL(adminDatabaseUrl)
   const databaseName = admin.pathname.slice(1)
   if (!/^intake_[a-z0-9_]+$/.test(databaseName)) {
@@ -88,9 +95,10 @@ export async function ensureAgentWriter(pool: Pool, root: string, adminDatabaseU
     }
   } else {
     const name = `intake_agent_writer_${randomUUID().replaceAll('-', '')}`
-    const password = randomUUID()
+    const password = generatePassword()
+    beforeCreate(name)
     await pool.query(
-      `CREATE ROLE ${name} LOGIN PASSWORD '${password}' NOSUPERUSER NOCREATEDB NOCREATEROLE CONNECTION LIMIT 4`,
+      `CREATE ROLE ${name} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE CONNECTION LIMIT 4; ${rolePasswordSql(name, password)}`,
     )
     await pool.query(`COMMENT ON ROLE ${name} IS '${binding}'`)
     const url = new URL(adminDatabaseUrl)
@@ -116,8 +124,8 @@ export async function ensureAgentWriter(pool: Pool, root: string, adminDatabaseU
     ) {
       throw new Error('agent_writer_binding_mismatch')
     }
-  } catch {
-    throw new Error('agent_writer_login_failed')
+  } catch (error) {
+    throw new Error('agent_writer_login_failed', { cause: error })
   } finally {
     await writer.end()
   }

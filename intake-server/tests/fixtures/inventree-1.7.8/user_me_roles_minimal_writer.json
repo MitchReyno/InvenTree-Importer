@@ -1,0 +1,164 @@
+{
+  "source": "Recorded from a disposable InvenTree 1.7.8 (API 570, image sha256:01d8279b07bf, its own database, plugins off) on 2026-12-27 UTC for bi-085-write-to-inventree-1-7 task 1. The origin is replaced by http://inventree.test; no tokens appear. The reply is whole. Minimal is a non-staff writer with view, add and change on parts, categories, stock items, stock locations and purchase orders, and no other role.",
+  "name": "user_me_roles_minimal_writer",
+  "request": {
+    "method": "GET",
+    "path": "/api/user/me/roles/",
+    "token": "minimal"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "user": 4,
+      "username": "intake-minimal",
+      "roles": {
+        "admin": null,
+        "part_category": [
+          "view",
+          "add",
+          "change"
+        ],
+        "part": [
+          "view",
+          "add",
+          "change"
+        ],
+        "pricing": null,
+        "bom": null,
+        "stock_location": [
+          "view",
+          "add",
+          "change"
+        ],
+        "stock": [
+          "view",
+          "add",
+          "change"
+        ],
+        "build": null,
+        "purchase_order": [
+          "view",
+          "add",
+          "change"
+        ],
+        "sales_order": null,
+        "return_order": null,
+        "transfer_order": null
+      },
+      "permissions": {
+        "address": [
+          "add",
+          "change",
+          "view"
+        ],
+        "company": [
+          "add",
+          "change",
+          "view"
+        ],
+        "contact": [
+          "add",
+          "change",
+          "view"
+        ],
+        "manufacturerpart": [
+          "add",
+          "change",
+          "view"
+        ],
+        "supplierpart": [
+          "add",
+          "change",
+          "view"
+        ],
+        "supplierpricebreak": [
+          "add",
+          "change",
+          "view"
+        ],
+        "purchaseorder": [
+          "add",
+          "change",
+          "view"
+        ],
+        "purchaseorderextraline": [
+          "add",
+          "change",
+          "view"
+        ],
+        "purchaseorderlineitem": [
+          "add",
+          "change",
+          "view"
+        ],
+        "bomitem": [
+          "add",
+          "change",
+          "view"
+        ],
+        "part": [
+          "add",
+          "change",
+          "view"
+        ],
+        "partcategory": [
+          "add",
+          "change",
+          "view"
+        ],
+        "partcategoryparametertemplate": [
+          "add",
+          "change",
+          "view"
+        ],
+        "partcategorystar": [
+          "add",
+          "change",
+          "view"
+        ],
+        "partrelated": [
+          "add",
+          "change",
+          "view"
+        ],
+        "partstar": [
+          "add",
+          "change",
+          "view"
+        ],
+        "partstocktake": [
+          "add",
+          "change",
+          "view"
+        ],
+        "parttesttemplate": [
+          "add",
+          "change",
+          "view"
+        ],
+        "stockitem": [
+          "add",
+          "change",
+          "view"
+        ],
+        "stockitemtestresult": [
+          "add",
+          "change",
+          "view"
+        ],
+        "stocklocation": [
+          "add",
+          "change",
+          "view"
+        ],
+        "stocklocationtype": [
+          "add",
+          "change",
+          "view"
+        ]
+      },
+      "is_staff": false,
+      "is_superuser": false
+    }
+  }
+}

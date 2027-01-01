@@ -1,19 +1,39 @@
-import type { RecordFieldDto, RecordOriginDto } from '@invimport/contracts'
-import { SourceChip } from '#/components/ui'
+import type { CaptureSnapshotDto, RecordFieldDto, RecordOriginDto } from '@invimport/contracts'
+import { SourceChip, UndeterminedValue } from '#/components/ui'
+import { AgentValueChip } from '#/components/operator/AgentValueChip'
 import { STEP_LABELS } from '#/records/model'
-import { evidenceWords } from '#/operator/value-evidence'
+import { sentence, valueWhy } from '#/records/outcome-words'
+import { evidenceWords, knownSources } from '#/operator/value-evidence'
 
 type StepOrigin = Extract<RecordOriginDto, { kind: 'step' }>
 
-/** A step's value in words: what it came from and how well its sources agree, when it said. */
-function stepSource(origin: Exclude<RecordOriginDto, { kind: 'operator' }>) {
+/** What an estimate does now: used, or waiting to be accepted; its outcome says when unconfirmed. */
+function estimateWhy(step: string, used: string | undefined) {
+  if (used === 'accepted') {
+    return `${step}’s estimate, used as the quantity; replace it on the lot to change it.`
+  }
+  return used === 'provisional'
+    ? `${step}’s estimate.`
+    : `${step}’s estimate; accept or replace it on the lot.`
+}
+
+/** The agent's own reason, then what an estimate does now. */
+function agentWhy(origin: Extract<RecordOriginDto, { kind: 'step' | 'estimate' }>) {
+  if (origin.kind === 'step') {
+    return origin.chosen_because ?? origin.stated_reason
+  }
+  return `${sentence(origin.stated_reason)} ${estimateWhy(STEP_LABELS[origin.step], origin.used)}`.trim()
+}
+
+/** A step's value with no level, as a retained earlier proposal gives it, or an estimate. */
+function attribution(origin: Extract<RecordOriginDto, { kind: 'step' | 'estimate' }>) {
   const step = STEP_LABELS[origin.step]
   if (origin.kind === 'estimate') {
     return {
       source: step,
       certainty: 'Estimated',
       tone: 'likely' as const,
-      why: `${step}’s estimate; accept or replace it on the lot.`,
+      why: valueWhy(agentWhy(origin), origin),
     }
   }
   const said = evidenceWords(origin)
@@ -22,7 +42,13 @@ function stepSource(origin: Exclude<RecordOriginDto, { kind: 'operator' }>) {
     source: said.kind ? `${step} · ${said.kind}` : step,
     certainty: said.certainty ?? 'Proposed',
     tone: said.tone,
-    why: origin.chosen_because ?? `Proposed by the ${step} step.`,
+    why: valueWhy(
+      agentWhy(origin) ??
+        (origin.used === 'accepted'
+          ? `Used from the ${step} step.`
+          : `Proposed by the ${step} step.`),
+      origin,
+    ),
     evidence: otherValues(origin),
   }
 }
@@ -41,21 +67,50 @@ function otherValues(origin: StepOrigin) {
   return `Other sources say ${values.join(', ')}.`
 }
 
-/** Who set a record's field, as a short chip whose details give the value and why. */
-export function FieldSourceChip({ label, field }: { label: string; field: RecordFieldDto }) {
-  const value = field.value ?? '—'
-  if (field.origin.kind === 'operator') {
-    return (
-      <SourceChip
-        source="You"
-        certainty="Your edit"
-        tone="user"
-        field={label}
-        value={value}
-        why="You set this value."
-      />
-    )
-  }
+type Props = {
+  batch: CaptureSnapshotDto
+  label: string
+  field: RecordFieldDto
+}
 
-  return <SourceChip {...stepSource(field.origin)} field={label} value={value} />
+/**
+ * Who set a record's field. An agent's value with a level shows its level and sources; a field
+ * the agent could not determine shows why; the operator's own value shows "You".
+ */
+export function FieldSourceChip({ batch, label, field }: Props) {
+  const value = field.value ?? '—'
+  const origin = field.origin
+  switch (origin.kind) {
+    case 'operator':
+      return (
+        <SourceChip
+          source="You"
+          certainty="Your edit"
+          tone="user"
+          field={label}
+          value={value}
+          why="You set this value."
+        />
+      )
+    case 'undetermined':
+      return <UndeterminedValue field={label} why={origin.why} />
+    case 'estimate':
+    case 'step':
+      if (origin.confidence && origin.sources) {
+        // TODO(#1337): the source kind is not shown.
+        return (
+          <AgentValueChip
+            known={knownSources(batch)}
+            field={label}
+            value={value}
+            step={origin.step}
+            confidence={origin.confidence}
+            sources={origin.sources}
+            why={valueWhy(agentWhy(origin), origin)}
+          />
+        )
+      }
+
+      return <SourceChip {...attribution(origin)} field={label} value={value} />
+  }
 }

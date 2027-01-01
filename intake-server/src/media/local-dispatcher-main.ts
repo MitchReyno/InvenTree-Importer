@@ -1,3 +1,5 @@
+import '#/time/install.ts'
+import { every } from '#/time/clock.ts'
 import { createHash } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
 import { chmod, lstat, rm } from 'node:fs/promises'
@@ -48,23 +50,30 @@ async function main() {
     )
     server.listen(path)
     await once(server, 'listening')
-    await chmod(path, 0o600)
+    // A failure after binding closes the listener under the election lock, so no caller reaches
+    // an owner that has reported failure, and the process exits.
+    await chmod(path, 0o600).catch(async (error: unknown) => {
+      server.closeAllConnections()
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+      await rm(path, { force: true }).catch(() => undefined)
+      throw error
+    })
     process.send('ready')
     const stop = new AbortController()
     for (const signal of ['SIGTERM', 'SIGINT'] as const) {
       process.once(signal, () => stop.abort())
     }
     // Allow the electing caller time to connect.
-    const untilIdle = setInterval(() => {
+    const stopIdleCheck = every(200, () => {
       if (server.idleFor(900)) {
         stop.abort()
       }
-    }, 200)
+    })
     try {
       await once(stop.signal, 'abort')
       await server.drain()
     } finally {
-      clearInterval(untilIdle)
+      stopIdleCheck()
     }
   } finally {
     lock.close()

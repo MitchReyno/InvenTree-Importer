@@ -1,5 +1,6 @@
 import { Type, type Static, type TProperties } from '@sinclair/typebox'
-import { Id, PositivePk, Digest } from './scalars.ts'
+import { Id, IsoTime, PositivePk, Digest } from './scalars.ts'
+import { RoundRef } from './round-ref.ts'
 
 const object = <T extends TProperties>(properties: T) =>
   Type.Object(properties, { additionalProperties: false })
@@ -73,13 +74,54 @@ export const SupportedEffectKind = Type.Union(
       'part_attachment',
       'create_location',
       'create_company',
+      'create_category',
+      'create_template',
+      'create_category_link',
+      'create_manufacturer',
       'part_image',
       'datasheet_fill',
       'parameter_fill',
+      'parameter_change',
+      'add_manufacturer_part',
+      'add_supplier_part',
+      'manufacturer_datasheet',
+      'create_order',
+      'order_note',
+      'create_order_line',
+      'issue_order',
+      'complete_order',
+      'link_stock_barcode',
+      'stock_tags',
+      'stock_note',
+      'stock_attachment',
     ] as const
   ).map((value) => Type.Literal(value)),
 )
-/** Why a Part image or gaps fill was refused: its re-read found the field no longer empty. */
+/**
+ * A `/5` plan's catalogue effects (300), plus the create, link, tags, note and up to eight stock
+ * attachments of each of its ten stock lines, and its purchase order's four steps and ten lines.
+ */
+export const MAX_SUPPORTED_EFFECTS = 434
+/** Files a `/5` plan puts on one Part: cut pages, and the document they were cut from. */
+export const MAX_PART_FILES = 2
+/**
+ * Why an effect was refused or stopped: a Part image or gaps fill whose re-read found the field
+ * no longer empty, a `/4` stock line whose key or item another barcode already holds, a `/4`
+ * link the operator settled without the intake barcode, a `/4` link never sent whose item was
+ * deleted, a `/5` stock item that held other tags than the ones planned, an attachment left unknown
+ * that InvenTree has since deleted with its stock item or Part, a Part image or parameter fill left
+ * unknown that it has since deleted with its Part, or a create, upload or tags update left unknown
+ * whose own record it has since deleted. A `/5` change to an existing Part stops when the parameter
+ * no longer holds the reviewed value, the Part is locked, its template no longer takes the approved
+ * value, the Part already has a manufacturer or supplier part of that company, the company is no
+ * longer a manufacturer or supplier, or the Part is no longer purchaseable. Or the operator's
+ * answer for an unknown effect: it made nothing, or its record is kept as it is. Or an item
+ * InvenTree has may be the one an earlier round of a stock line made, though the operator said that
+ * round made nothing. A purchase order's steps stop when several orders have its tag, or the one
+ * that has it differs; when someone moved it to another status; when a lot's line differs or
+ * something was received on it; when an InvenTree setting would complete it early or convert a
+ * price; or when the Part is virtual. Or the operator left it as it was, its status unchanged.
+ */
 export const SupportedEffectConflict = Type.Union(
   (
     [
@@ -88,19 +130,56 @@ export const SupportedEffectConflict = Type.Union(
       'parameter_present',
       'parameter_filled',
       'parameter_missing',
+      'attribution_key_taken',
+      'attribution_conflict',
+      'attribution_key_unlinked',
+      'link_not_attributed',
+      'attachment_parent_missing',
+      'link_item_missing',
+      'part_missing',
+      'own_record_missing',
+      'tags_conflict',
+      'existing_value_changed',
+      'part_locked',
+      'parameter_value_refused',
+      'manufacturer_part_present',
+      'supplier_part_present',
+      'company_role_missing',
+      'part_not_purchaseable',
+      'create_not_made',
+      'record_kept_as_found',
+      'earlier_stock_found',
+      'order_not_unique',
+      'order_differs',
+      'order_status_changed',
+      'order_line_differs',
+      'order_line_received',
+      'order_settings_changed',
+      'order_left_as_is',
+      'part_virtual',
     ] as const
   ).map((value) => Type.Literal(value)),
 )
+/** InvenTree's limit for a parameter's value, which a change's preview and conflict both show. */
+export const PARAMETER_VALUE_MAX_CHARACTERS = 500
+/** A `/5` Part waits for its new category and manufacturer, and 32 new templates and their links. */
+const MAX_EFFECT_DEPENDENCIES = 66
 export const SupportedEffectPreview = object({
   operation_key: Id,
-  /** The Part subject, or the reference draft for a new location or company. */
+  /** The Part subject, or the draft a new location, company or catalogue record comes from. */
   part_subject_id: Id,
   kind: SupportedEffectKind,
   label: text,
-  dependencies: Type.Array(Id, { maxItems: 32, uniqueItems: true }),
-  inputs: Type.Record(Type.String({ maxLength: 64 }), Type.String({ maxLength: 256 }), {
-    maxProperties: 16,
-  }),
+  dependencies: Type.Array(Id, { maxItems: MAX_EFFECT_DEPENDENCIES, uniqueItems: true }),
+  inputs: Type.Record(
+    Type.String({ maxLength: 64 }),
+    Type.String({ maxLength: PARAMETER_VALUE_MAX_CHARACTERS }),
+    { maxProperties: 16 },
+  ),
+  /** The choices a `/5` template is created with, whose `inputs` hold only their count and digest. */
+  choices: Type.Optional(
+    Type.Array(Type.String({ minLength: 1, maxLength: 100 }), { minItems: 1, maxItems: 48 }),
+  ),
 })
 export const PartOutput = object({
   label: text,
@@ -109,13 +188,61 @@ export const PartOutput = object({
   spec_sha256: Digest,
   certainty: Type.Union([Type.Literal('none'), Type.Literal('unknown'), Type.Literal('confirmed')]),
   remote_pks: Type.Array(PositivePk, { uniqueItems: true }),
+  /** Later work may use the Part: confirmed, not inspected as missing or changed, not deleted. */
   usable: Type.Boolean(),
+  /** InvenTree told this run that the Part was deleted; it is never created again. */
+  deleted: Type.Optional(Type.Literal(true)),
   verification: Type.Union([
     Type.Null(),
     Type.Literal('matches'),
     Type.Literal('missing_or_changed'),
     Type.Literal('unavailable'),
   ]),
+})
+/** The most stock items one "nothing was made" answer looks through, shows or rules out. */
+export const MAX_MATCHING_STOCK = 100
+/** Stock equal to what a lost create sent, which the operator says is or isn't the one. */
+export const MatchingStock = object({
+  pk: PositivePk,
+  quantity: Type.String({ maxLength: 64 }),
+  location_pk: Type.Union([Type.Null(), PositivePk]),
+  batch: Type.String({ maxLength: 256 }),
+  /** When InvenTree says it was created: its own text, in its own zone, which it doesn't name. */
+  inventree_created: Type.String({ maxLength: 64 }),
+})
+/** What the latest check of an unknown effect's record found, when it didn't match. */
+export const EffectRecordCheck = object({
+  remote_pk: PositivePk,
+  /**
+   * `differs`: the effect's own kind of record, on its own Part or item, with other values.
+   * `elsewhere`: on another. `older`: stock made before the create was sent.
+   */
+  found: Type.Union(
+    (['differs', 'elsewhere', 'older', 'missing', 'unreadable'] as const).map((value) =>
+      Type.Literal(value),
+    ),
+  ),
+  /** The sent fields it holds other values for, by InvenTree's names. */
+  fields: Type.Array(Type.String({ pattern: '^[A-Za-z_]{1,64}$' }), { maxItems: 8 }),
+  /** The operator may keep it as it is, which settles the effect. */
+  keepable: Type.Boolean(),
+})
+/** What an unknown effect's operator can answer, given only while nothing is still being sent. */
+export const EffectAnswers = object({
+  /** The record is lost: it may have been made, but nothing names it. */
+  lost: Type.Union([
+    Type.Null(),
+    object({
+      /** When "nothing was made" is accepted, and whether it is by now. */
+      not_made_from: IsoTime,
+      not_made_ready: Type.Boolean(),
+      /** Stock that contradicts the latest "nothing was made". */
+      matching_stock: Type.Array(MatchingStock, { maxItems: MAX_MATCHING_STOCK }),
+      /** That answer's look through InvenTree's stock didn't finish, so it settled nothing. */
+      stock_unread: Type.Boolean(),
+    }),
+  ]),
+  check: Type.Union([Type.Null(), EffectRecordCheck]),
 })
 export const SupportedEffectResult = object({
   ...SupportedEffectPreview.properties,
@@ -131,16 +258,62 @@ export const SupportedEffectResult = object({
     Type.Null(),
     Type.Literal('resume_effect'),
     Type.Literal('verify_effect'),
+    Type.Literal('resend_link'),
+    Type.Literal('settle_without_link'),
+    Type.Literal('resend_tags'),
+    Type.Literal('resend_receive'),
+    Type.Literal('settle_not_received'),
+    Type.Literal('resend_order_action'),
+    Type.Literal('leave_order_as_is'),
   ]),
-  /** InvenTree refused the latest create as invalid (400) and no record is attributed to it. */
+  /**
+   * InvenTree refused the write's values (400) and stored nothing. It is never sent again. An
+   * update, link or tags step still names the record it was sent to in `remote_pks`.
+   */
   rejected: Type.Optional(Type.Literal(true)),
+  /** The fields InvenTree's refusal names, such as `units`. */
+  refused_fields: Type.Optional(
+    Type.Array(Type.String({ pattern: '^[a-z_]{1,64}$' }), { minItems: 1, maxItems: 8 }),
+  ),
   /** Refused before sending: the field it expected to be empty was filled. Nothing was written. */
   conflict: Type.Optional(SupportedEffectConflict),
+  /** When that conflict was recorded, for one that is the operator's own answer. */
+  effect_answered_at: Type.Optional(IsoTime),
+  /** What the operator can answer for an unknown effect nothing else can settle. */
+  effect_answers: Type.Optional(EffectAnswers),
+  /** The item a `/4` conflict names: the key's owner, or the created item another barcode keys. */
+  key_owner: Type.Optional(PositivePk),
   /**
-   * Unknown with no record attributed, so no check can settle it: look in InvenTree. It is never
-   * sent again.
+   * What a refused change to an existing Part found there: the parameter's value now, or the MPN or
+   * SKU of the company part it already has. Null when InvenTree holds no number.
    */
-  manual_inspection: Type.Optional(Type.Literal(true)),
+  existing_record: Type.Optional(
+    object({
+      pk: PositivePk,
+      value: Type.Union([Type.String({ maxLength: PARAMETER_VALUE_MAX_CHARACTERS }), Type.Null()]),
+    }),
+  ),
+  /** The `/4` stock line's latest key scan answered nothing provable; it may be resumed. */
+  attribution_unreadable: Type.Optional(Type.Literal(true)),
+  /** Never sent, and a record it was for or names is deleted, so it never will be. */
+  target_deleted: Type.Optional(Type.Literal(true)),
+  /** With `target_deleted`: the create of its round it waits for, when that is what a record is gone for. */
+  deleted_need: Type.Optional(Id),
+  /** Never sent, and a create it needs made nothing or was kept as found, so it never will be. */
+  not_sent_because: Type.Optional(
+    Type.Union([Type.Literal('not_made'), Type.Literal('kept_as_found')]),
+  ),
+  /**
+   * Confirmed, but the Part or stock item it was written to has since been found deleted. What it
+   * wrote may have gone too, or be left on no record.
+   */
+  parent_deleted: Type.Optional(Type.Literal(true)),
+  /** The confirmed stock item a link, tags step or stock attachment belongs to, to inspect it by. */
+  stock_item: Type.Optional(PositivePk),
+  /** This round never made it, and a lot that needs it can be prepared and approved again. */
+  may_prepare_again: Type.Optional(Type.Literal(true)),
+  /** This round never made it, and this later one was approved to. */
+  prepared_again: Type.Optional(RoundRef),
 })
 export const effectsSchemas = {
   InventoryModel,
@@ -150,6 +323,9 @@ export const effectsSchemas = {
   SupportedEffectConflict,
   SupportedEffectPreview,
   PartOutput,
+  MatchingStock,
+  EffectRecordCheck,
+  EffectAnswers,
   SupportedEffectResult,
 }
 export type InventoryPartSpecDto = Static<typeof InventoryPartSpec>
@@ -158,3 +334,6 @@ export type InventoryModelDto = Static<typeof InventoryModel>
 export type SupportedEffectPreviewDto = Static<typeof SupportedEffectPreview>
 export type SupportedEffectResultDto = Static<typeof SupportedEffectResult>
 export type PartOutputDto = Static<typeof PartOutput>
+export type MatchingStockDto = Static<typeof MatchingStock>
+export type EffectRecordCheckDto = Static<typeof EffectRecordCheck>
+export type EffectAnswersDto = Static<typeof EffectAnswers>

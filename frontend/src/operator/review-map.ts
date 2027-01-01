@@ -1,5 +1,6 @@
 import { lotItemCount, type CaptureSnapshotDto, type MediaSnapshotDto } from '@invimport/contracts'
 import { evidenceDisplayNames } from '#/media/identity-labels'
+import { regionLabel } from './value-evidence'
 
 /**
  * A direct link can be unlinked here. A link through the lot's Part belongs to the Part, and one
@@ -51,6 +52,7 @@ export type MapFile = {
   /** Regions observations record on this file; empty before observations exist. */
   regions: MapRegion[]
   edges: MapEdge[]
+  /** In no lot. A datasheet fetched for a lot is there to be attached, so it never counts. */
   unused: boolean
 }
 export type MapLot = {
@@ -97,9 +99,7 @@ export function reviewMap(
   }
 
   const active = new Set(lots.map((lot) => lot.id))
-  const observations = (batch.evidence_observations ?? []).filter(
-    (item) => item.status === 'active',
-  )
+  const observations = batch.evidence_observations.filter((item) => item.status === 'active')
 
   const regionsOf = (file: MediaSnapshotDto['evidence'][number]): MapRegion[] => {
     const versions = new Set((file.versions ?? []).map((version) => version.id))
@@ -107,8 +107,7 @@ export function reviewMap(
       .filter((item) => versions.has(item.evidence_version_id))
       .map((item, index) => ({
         id: item.id,
-        label:
-          item.readings?.markings?.find(Boolean) || item.readings?.text || `Region ${index + 1}`,
+        label: regionLabel(item.readings, index),
         lotId:
           item.lot_id !== null && item.lot_id !== undefined && active.has(item.lot_id)
             ? item.lot_id
@@ -143,7 +142,7 @@ export function reviewMap(
       links,
       regions,
       edges: lotIds.map((lotId) => ({ lotId, style: shows(lotId) ? 'solid' : 'dotted' })),
-      unused: lotIds.length === 0,
+      unused: lotIds.length === 0 && !file.fetched_from,
     }
   })
   const mapLots: MapLot[] = lots.map((lot) => {

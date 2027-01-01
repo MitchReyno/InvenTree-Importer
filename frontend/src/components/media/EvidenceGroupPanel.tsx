@@ -1,5 +1,5 @@
 import { GroupLocationControl } from './GroupLocationControl'
-import { useState, type ReactNode } from 'react'
+import { useCallback, useState, type ReactNode } from 'react'
 import type {
   CaptureSnapshotDto,
   MediaSnapshotDto,
@@ -23,7 +23,7 @@ import { useEvidenceDropZone } from './EvidenceDropZone'
 import { useFileDrop } from './useFileDrop'
 import { EvidenceDragHandle } from './EvidenceDragHandle'
 import { MediaEvidenceCard } from './MediaEvidenceCard'
-import { EvidenceFileTile } from './EvidenceFileTile'
+import { EvidenceFileTile, fileTileShape } from './EvidenceFileTile'
 import { UploadTile } from './UploadTile'
 import { MediaEvidenceRelations } from './MediaEvidenceRelations'
 import { MediaTextEditor } from './MediaTextEditor'
@@ -35,6 +35,8 @@ import type { CaptureEdit } from '#/capture/types'
 type Props = {
   /** A file the address names; its viewer opens on arrival when it is in this group. */
   initialOpenId?: string
+  /** The version of that file the address names, which its viewer opens at. */
+  linkedVersionId?: string
   batch: CaptureSnapshotDto
   snapshot: MediaSnapshotDto
   groupId: string | null
@@ -82,8 +84,11 @@ type Props = {
   actionsRef?: (evidenceId: string, element: HTMLButtonElement | null) => void
 }
 
+const extractKey = (evidenceId: string) => `extract:${evidenceId}`
+
 export function EvidenceGroupPanel({
   initialOpenId,
+  linkedVersionId,
   batch,
   snapshot,
   groupId,
@@ -126,11 +131,27 @@ export function EvidenceGroupPanel({
 
   const [openId, setOpenId] = useState<string | null>(() => namedHere(initialOpenId))
   // A link to another photo while Capture stays mounted opens it, unless a note draft is open.
-  const [linkedPhoto, setLinkedPhoto] = useState(initialOpenId)
+  const link = `${initialOpenId}/${linkedVersionId}`
+  const [openedLink, setOpenedLink] = useState(link)
+  // Marked only for the visit the link made; opening the file again from its tile marks nothing.
+  const [linkVisited, setLinkVisited] = useState(false)
   // Closing the viewer would unmount the note editor and lose its draft.
   const [noteDirty, setNoteDirty] = useState(false)
-  if (linkedPhoto !== initialOpenId && !noteDirty) {
-    setLinkedPhoto(initialOpenId)
+  const [rangeDirty, setRangeDirty] = useState(false)
+  // Stable per file, as the form tells a replaced callback its state again.
+  const extractSource = openId ? extractKey(openId) : null
+  const reportRange = useCallback(
+    (value: boolean) => {
+      setRangeDirty(value)
+      if (extractSource) {
+        dirty(extractSource)(value)
+      }
+    },
+    [dirty, extractSource],
+  )
+  if (openedLink !== link && !noteDirty) {
+    setOpenedLink(link)
+    setLinkVisited(false)
     setOpenId(namedHere(initialOpenId))
   }
   const [instructions, setInstructions] = useState(false)
@@ -174,6 +195,7 @@ export function EvidenceGroupPanel({
   function closeViewer() {
     setNoteId(null)
     setOpenId(null)
+    setLinkVisited(true)
   }
 
   const label = `${name} · ${evidence.length} files`
@@ -290,6 +312,7 @@ export function EvidenceGroupPanel({
               evidenceId={item.id}
               label={controlLabel}
               disabled={blocked('selection')}
+              ratio={fileTileShape(item).ratio}
             >
               {(handle) => (
                 <EvidenceFileTile
@@ -359,10 +382,34 @@ export function EvidenceGroupPanel({
         <Dialog title={fileName(opened)} onClose={closeViewer} closeDisabled={noteDirty}>
           <MediaEvidenceCard
             labels={labels}
+            names={displayLabels}
+            linkedVersionId={
+              opened.id === initialOpenId && !linkVisited ? linkedVersionId : undefined
+            }
             batchId={batch.id}
             evidence={opened}
             disabled={blocked('crop')}
             onCrop={crop}
+            extract={{
+              derivations: snapshot.derivations.filter((item) => item.evidence_id === opened.id),
+              disabled: blocked(extractKey(opened.id)),
+              onDirtyChange: reportRange,
+              onExtract: (version, range) =>
+                edit(
+                  {
+                    kind: 'derive',
+                    evidence_id: opened.id,
+                    derivation_id: crypto.randomUUID(),
+                    recipe: {
+                      version: 'pdf-page-extract/1',
+                      source_version_id: version.id,
+                      source_digest: version.digest,
+                      ...range,
+                    },
+                  },
+                  snapshot.revision,
+                ),
+            }}
           />
           <MediaNoteSummary title="Evidence note" note={opened.note} />
           <Button disabled={blocked(`note:${opened.id}`)} onClick={() => setNoteId(opened.id)}>
@@ -392,8 +439,8 @@ export function EvidenceGroupPanel({
               }
             />
           )}
-          {noteDirty && notice && <Paragraph role="alert">{notice}</Paragraph>}
-          {noteDirty && pending && retained}
+          {(noteDirty || rangeDirty) && notice && <Paragraph role="alert">{notice}</Paragraph>}
+          {(noteDirty || rangeDirty) && pending && retained}
           <MediaEvidenceRelations
             batch={batch}
             evidence={opened}

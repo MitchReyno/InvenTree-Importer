@@ -1,0 +1,37 @@
+{
+  "source": "Recorded from a disposable InvenTree 1.7.8 (API 570, image sha256:01d8279b07bf, its own database, plugins off) on 2026-12-27 UTC for bi-085-write-to-inventree-1-7 task 1. The origin is replaced by http://inventree.test; no tokens appear. The reply is whole.",
+  "name": "note_create_empty_content",
+  "request": {
+    "method": "POST",
+    "path": "/api/note/",
+    "token": "writer",
+    "body": {
+      "model_type": "stockitem",
+      "model_id": 26,
+      "title": "Import notes",
+      "content": ""
+    }
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "pk": 31,
+      "template": false,
+      "model_type": "stock.stockitem",
+      "model_id": 26,
+      "primary": false,
+      "title": "Import notes",
+      "description": "",
+      "content": "",
+      "updated": "2026-12-27 04:51",
+      "updated_by": 3,
+      "updated_by_detail": {
+        "pk": 3,
+        "username": "intake-writer",
+        "first_name": "",
+        "last_name": "",
+        "email": "intake-writer@localhost"
+      }
+    }
+  }
+}

@@ -25,6 +25,14 @@ function send(message) {
 }
 
 record({ started: codex ? 'codex' : 'claude', pid: process.pid, args: process.argv.slice(2) })
+// Codex 0.166.0 exits at start when `CODEX_HOME` names a directory that isn't there.
+const codexHome = process.env.CODEX_HOME
+if (codex && codexHome && !existsSync(codexHome)) {
+  process.stderr.write(
+    `Error: CODEX_HOME points to "${codexHome}", but that path does not exist\n`,
+  )
+  process.exit(1)
+}
 if (mode === 'hang') {
   // Answers nothing and ignores SIGTERM, so only the reader's SIGKILL ends it.
   process.on('SIGTERM', () => {})
@@ -45,7 +53,7 @@ process.stdin.on('data', (chunk) => {
     if (mode === 'hang') {
       continue
     }
-    answerWhenReleased(() => (codex ? answerCodex(message) : answerClaude(message)))
+    answerWhenReleased(() => (codex ? answerCodex(message) : answerClaude(message)), message.method)
   }
 })
 process.stdin.on('end', () => {
@@ -57,12 +65,14 @@ if (mode === 'hang') {
   setInterval(() => {}, 1000)
 }
 
-// With a gate, a reply waits for the test to create that file, after any delay.
+// With a gate, replies wait for the test to create that file, after any delay.
+// An optional method limits the gate to that request; other handshakes still complete.
 const gate = process.env.MODEL_CATALOG_GATE
+const gateMethod = process.env.MODEL_CATALOG_GATE_METHOD
 
-function answerWhenReleased(answer) {
+function answerWhenReleased(answer, method) {
   const check = () => {
-    if (!gate || existsSync(gate)) {
+    if (!gate || (gateMethod && gateMethod !== method) || existsSync(gate)) {
       answer()
       return
     }
@@ -89,7 +99,20 @@ function answerCodex(message) {
     return
   }
   if (message.method === 'model/list') {
+    if (mode === 'key-error') {
+      const key = process.env.OPENAI_API_KEY
+      send({
+        id: message.id,
+        error: {
+          code: -32000,
+          message: 'fixture catalogue error',
+          data: { chunks: key.match(/.{1,9}/g) },
+        },
+      })
+      return
+    }
     const page = JSON.parse(readFileSync(join(fixtures, 'codex-model-list-0.166.0.json'), 'utf8'))
+    if (mode === 'large-unused-fields') page.data[0].description = 'x'.repeat(70000)
     send({ method: 'account/rateLimits/updated', params: {} })
     send({ id: message.id, result: page })
   }

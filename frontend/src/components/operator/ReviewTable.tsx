@@ -1,17 +1,18 @@
 import styled from 'styled-components'
 import { color, size, space, typeVar } from '#/theme/generated/tokens'
-import type {
-  CaptureSnapshotDto,
-  MediaSnapshotDto,
-  OperatorLotDto,
-  OperatorReviewDto,
+import {
+  shownSku,
+  type CaptureSnapshotDto,
+  type MediaSnapshotDto,
+  type OperatorLotDto,
+  type OperatorReviewDto,
 } from '@invimport/contracts'
 import { display } from '#/capture/display'
 import {
   PROVENANCE_LABELS,
-  blockingIssues,
+  blockingLabel,
   lotLocationFact,
-  lotProvenance,
+  quantityProvenance,
   openWarnings,
   type Provenance,
 } from '#/operator/review-model'
@@ -33,7 +34,7 @@ export interface ReviewTableProps {
 
 /** One state per lot, most pressing first. */
 function LotState({ lot }: { lot: OperatorLotDto }) {
-  const blocking = blockingIssues(lot).length
+  const blocking = blockingLabel(lot)
   const warnings = openWarnings(lot).length
   if (lot.excluded) {
     return (
@@ -46,7 +47,7 @@ function LotState({ lot }: { lot: OperatorLotDto }) {
     return <Pill tone="ok">Approved</Pill>
   }
   if (blocking) {
-    return <Pill status="blocking">{blocking} blocking</Pill>
+    return <Pill status="blocking">{blocking}</Pill>
   }
   if (warnings) {
     return (
@@ -115,11 +116,13 @@ export function ReviewTable({
     return {
       id: lot.lot_id,
       label: lot.label,
+      // An approved lot is settled, so it never joins a selection.
+      unselectable: lot.approved,
       cells: {
         state: { value: '', content: <LotState lot={lot} /> },
         mpn: { value: facts.mpn ?? '' },
         dateCode: { value: facts.dateCode ?? '' },
-        sku: { value: facts.supplierSku ?? '' },
+        sku: { value: facts.supplierSku ? shownSku(facts.supplierSku) : '' },
         item: {
           value: lot.label,
           content: (
@@ -130,7 +133,7 @@ export function ReviewTable({
         },
         qty: {
           value: display(capture.quantity, batch, 'quantity'),
-          ...markers(lotProvenance(capture.quantity, batch.defaults.quantity)),
+          ...markers(quantityProvenance(capture.quantity)),
         },
         location: {
           value: `${location.value} · ${PROVENANCE_LABELS[location.provenance]}`,
@@ -162,7 +165,8 @@ export function ReviewTable({
           selected,
           disabled,
           onToggle: toggle,
-          onToggleAll: () => toggleAll(lots.map((lot) => lot.lot_id)),
+          onToggleAll: () =>
+            toggleAll(rows.filter((row) => !row.unselectable).map((row) => row.id)),
         }}
       />
       {!lots.length && <Empty>No lots match this filter.</Empty>}

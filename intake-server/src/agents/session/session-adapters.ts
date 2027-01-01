@@ -1,20 +1,30 @@
-import { NativeSessionError, providerError } from '#/agents/failure-model.ts'
+import { openClaudeTurn, openCodexTurn } from './turn/opening.ts'
+import { claudeLimits, codexLimits } from './turn/output-limits.ts'
+import { safeGuestOutput } from '#/agents/guest-credential-output.ts'
+import { NativeSessionError, providerError } from '#/agents/failures/failure-model.ts'
 import { randomUUID } from 'node:crypto'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { AgentEffortDto, AgentSelectionDto } from '@invimport/contracts'
-import { AgentChild, DEFAULT_LIMITS, record, TOOL_SESSION_LIMITS } from '#/agents/child.ts'
+import { AgentChild, record } from '#/agents/child/child.ts'
 import type { NativeAgentHost } from '#/agents/environment.ts'
-import type { RawOutputSink } from '#/agents/raw-output.ts'
+import type { RawOutputSink } from '#/agents/raw-output/raw-output.ts'
+import type { RawOutputCutoff } from '#/agents/raw-output/raw-output.ts'
 import { sessionRawOutputRecorder } from './session-raw-output.ts'
 import { admitClaudeSession } from './claude-session-admission.ts'
+import {
+  codexRequestRefused,
+  requireCodexItem,
+  requireOnlyAppServer,
+  type CodexToolPolicy,
+} from './codex-items.ts'
 import {
   deliveryFailureHandler,
   SessionResumeUnavailable,
   TurnEnding,
   turnError,
-} from './turn-error.ts'
-import { CODEX_CONFIG, rejectHostCustomizations } from '#/agents/codex.ts'
+} from './turn/turn-error.ts'
+import { CODEX_CONFIG, rejectHostCustomizations } from '#/agents/providers/codex.ts'
 import {
   hasAdmission,
   rememberAdmission,
@@ -22,8 +32,12 @@ import {
   requireCodexSessionConfig,
   requireCodexSessionVersion,
   requireClaudeSessionVersion,
-  requireClaudeSessionConfig,
 } from './session-admission.ts'
+import { requireCodexThreadPolicy } from './codex-thread-policy.ts'
+import { claudeBareMode } from './claude-auth.ts'
+import { ClaudeTurns } from './claude-turns.ts'
+import { IntakeError } from '#/errors/intake-error.ts'
+import { sleep } from '#/time/clock.ts'
 
 /** The MCP server name both providers see; tool names are `mcp__intake__<tool>`. */
 export const SESSION_MCP_SERVER = 'intake'
@@ -39,7 +53,11 @@ export interface SessionTurn {
   toolUrl: string
   capability: string
   tools: readonly string[]
-  /** Pending operator items to put into the running turn, as text. */
+  /**
+   * Pending operator items to put into the running turn, as text. A read that failed briefly
+   * answers `undefined`, as an empty inbox does. A rejection is a
+   * delivery failure, which ends the turn unless its result was already decided.
+   */
   nextDelivery: () => Promise<{ text: string; seq: bigint } | undefined>
   /** Called for each item the CLI accepted into the running turn. */
   onDelivered: (seq: bigint) => void
@@ -50,16 +68,23 @@ export interface SessionTurn {
    * carrying it is written. Never called for a turn on Default.
    */
   onEffortSent: (effort: AgentEffortDto) => Promise<void>
+  /**
+   * Sends the opening once the runner has checked again that the turn may start: admitting the CLI
+   * takes seconds, in which Review can change it. Throws, having sent nothing, when it may not.
+   */
+  sendGate?: (send: () => Promise<void>) => Promise<void>
 }
 
 // Defined with the turn's error mapping; their importers keep this path.
-export { cliEndedBeforeInit, SessionResumeUnavailable } from './turn-error.ts'
+export { cliEndedBeforeInit, SessionResumeUnavailable } from './turn/turn-error.ts'
 
 /**
  * The turn found no free runner connection although its route has one: it sent nothing, so the
  * session goes back to the queue. Not a `NativeSessionError`, so it is never retained as a failure.
  */
-export class SessionCapacityUnavailable extends Error {
+export class SessionCapacityUnavailable extends IntakeError {
+  readonly code = 'session_capacity_unavailable'
+
   constructor() {
     super('session_capacity_unavailable')
   }
@@ -93,7 +118,7 @@ export function deliveryLoop(
           }
           continue
         }
-        await new Promise((resolve) => setTimeout(resolve, DELIVERY_POLL_MS))
+        await sleep(DELIVERY_POLL_MS, { signal }).catch(() => undefined)
       }
     } catch (error) {
       fail(error)
@@ -103,6 +128,15 @@ export function deliveryLoop(
     stopped = true
     release()
     await done.catch(() => undefined)
+  }
+}
+
+// Reject reflected guest credentials before storing admission or sending start metadata.
+function checkGuestMetadata(host: NativeAgentHost, id: string, model: string) {
+  // TODO(#1270): a subscription turn's own token is not checked, here or in `startMcpProxy`.
+  const key = host.guestKey?.key
+  if (key && !safeGuestOutput([id, model], key)) {
+    throw new NativeSessionError('agent_protocol_invalid')
   }
 }
 
@@ -136,7 +170,7 @@ export async function runClaudeSession(
     throw new SessionResumeUnavailable()
   }
   await requireClaudeSessionVersion(host.claudeExecutable, cwd, env, signal, turn.onCliVersion)
-  const builtins = host.guestTools ? GUEST_CLAUDE_TOOLS : []
+  const builtins = host.guest ? GUEST_CLAUDE_TOOLS : []
   const mcpConfig = join(cwd, 'mcp.json')
   // The file names the variable, never the capability; the CLI expands it from the environment.
   await writeFile(
@@ -179,13 +213,14 @@ export async function runClaudeSession(
     turn.instructions,
     ...(turn.resume ? ['--resume', turn.resume] : ['--session-id', sessionId]),
   ]
-  if (selection.authentication === 'api_key') {
+  if (claudeBareMode(selection, Boolean(host.guest))) {
     args.push('--bare')
   }
   const local = new AbortController()
   const turnSignal = AbortSignal.any([signal, local.signal])
   const childEnv = { ...env, [SESSION_CAPABILITY_VARIABLE]: turn.capability }
-  const recorder = rawOutput && turnRecorder(host, selection, childEnv, turn.capability)
+  const recorder =
+    rawOutput && turnRecorder(host, selection, childEnv, turn.capability, rawOutput.cutoff)
   const child = new AgentChild(
     host.claudeExecutable,
     args,
@@ -193,7 +228,7 @@ export async function runClaudeSession(
     childEnv,
     turnSignal,
     'lines',
-    host.guestTools ? TOOL_SESSION_LIMITS : DEFAULT_LIMITS,
+    claudeLimits(host),
     host.containerOomKills,
     recorder && { tap: recorder, providerIsChild: true },
   )
@@ -229,82 +264,21 @@ export async function runClaudeSession(
   }
 
   let initialized = false
-  let assistantError: unknown
-
-  /** Checks the init frame; returns the model it reports. */
-  const checkInit = (message: Record<string, unknown>) => {
-    requireClaudeSessionConfig(message)
-    const tools = Array.isArray(message.tools) ? [...message.tools].sort() : []
-    const servers = Array.isArray(message.mcp_servers) ? message.mcp_servers.map(record) : []
-    const onlyAppTools =
-      JSON.stringify(tools) === JSON.stringify(expectedTools) &&
-      servers.length === 1 &&
-      servers[0].name === SESSION_MCP_SERVER &&
-      servers[0].status === 'connected'
-    if (initialized || message.session_id !== sessionId || typeof message.model !== 'string') {
-      throw new NativeSessionError('agent_protocol_invalid')
-    }
-    if (!onlyAppTools) {
-      throw new NativeSessionError('agent_tool_refused')
-    }
-    return message.model
-  }
-
-  /** Checks any frame; returns whether it is the turn's successful result. */
-  const checkFrame = (message: Record<string, unknown>) => {
-    if (
-      message.type === 'assistant' &&
-      message.error === 'authentication_failed' &&
-      host.guestClaudeToken
-    ) {
-      throw new NativeSessionError('agent_login_required', {
-        providerError: providerError('claude', { kind: message.error }),
-      })
-    }
-    if (message.type === 'assistant' && message.error !== undefined) {
-      // Kept to name why the turn fails; only a listed kind is ever retained.
-      assistantError = message.error
-    }
-    if (message.type === 'assistant') {
-      const content = record(message.message).content
-      if (!Array.isArray(content)) {
-        throw new NativeSessionError('agent_protocol_invalid')
-      }
-      for (const block of content.map(record)) {
-        const appTool =
-          block.type === 'tool_use' &&
-          typeof block.name === 'string' &&
-          expectedTools.includes(block.name)
-        if (!appTool && !['text', 'thinking', 'redacted_thinking'].includes(String(block.type))) {
-          throw new NativeSessionError('agent_tool_refused')
-        }
-      }
-    }
-    if (message.type !== 'result') {
-      return false
-    }
-    if (!initialized || message.session_id !== sessionId) {
-      throw new NativeSessionError('agent_protocol_invalid')
-    }
-    if (message.is_error !== false || message.subtype !== 'success') {
-      throw new NativeSessionError('agent_turn_failed', {
-        providerError: providerError('claude', {
-          kind: assistantError,
-          result: message.subtype,
-          httpStatus: message.api_error_status,
-        }),
-      })
-    }
-    return true
-  }
+  const turns = new ClaudeTurns(
+    selection,
+    sessionId,
+    expectedTools,
+    SESSION_MCP_SERVER,
+    Boolean(host.guestClaudeToken) || selection.authentication === 'api_key',
+  )
 
   let stopDelivery: (() => Promise<void>) | undefined
   try {
     await admitClaudeSession(child, turn.tools, turnSignal)
-    await fromChild(child.send(userMessage(turn.text)))
-    if (selection.effort !== undefined) {
-      await turn.onEffortSent(selection.effort)
-    }
+
+    const send = () => fromChild(child.send(userMessage(turn.text)))
+
+    await openClaudeTurn(turn, selection, send)
     while (true) {
       signal.throwIfAborted()
       const value = await fromChild(child.next())
@@ -313,10 +287,15 @@ export async function runClaudeSession(
       }
       const message = fromFrame(() => record(value))
       if (message.type === 'system' && message.subtype === 'init') {
-        const model = fromFrame(() => checkInit(message))
+        const model = fromFrame(() => turns.begin(message))
+        // A later turn of the process is checked as above and changes nothing it reported.
+        if (initialized) {
+          continue
+        }
         if (typeof message.claude_code_version === 'string') {
           turn.onCliVersion?.(message.claude_code_version)
         }
+        checkGuestMetadata(host, sessionId, model)
         initialized = true
         await rememberAdmission(cwd, selection, sessionId)
         await turn.onStarted({ providerSessionId: sessionId, actualModel: model })
@@ -329,22 +308,24 @@ export async function runClaudeSession(
               return false
             }
             try {
-              await child.send(userMessage(text))
-            } catch (error) {
+              await child.send(userMessage(text), { onRefusal: 'awaitExit' })
+            } catch {
+              // Not delivered, so the item stays pending, and the read reports how the CLI ended.
               // Recorded here, as the loop may already have stopped waiting for this write.
               ending.noteRefusedWrite()
-              throw error
+              return false
             }
             return true
           },
           turnSignal,
           failDelivery,
-          // No further poll once the CLI has exited, so no item is handed out that it can't take.
-          () => child.exited,
+          // No further poll once the CLI has exited or refused an item: it can take no other.
+          () => child.exited || ending.refusedWrite,
         )
       }
-      if (fromFrame(() => checkFrame(message))) {
-        // Provisional: the drain below still checks the rest of the output and the exit.
+      if (fromFrame(() => turns.read(message)) && !ending.succeeded) {
+        // Provisional: the drain below still checks the rest of the output, any later turn and
+        // the exit.
         ending.succeed()
         await stopDelivery?.()
         child.endInput()
@@ -353,7 +334,8 @@ export async function runClaudeSession(
     if (!initialized && turn.resume) {
       throw new SessionResumeUnavailable()
     }
-    if (!ending.succeeded) {
+    // A later turn that ended without its result may have left a delivered item unanswered.
+    if (!ending.succeeded || turns.open) {
       throw new NativeSessionError('agent_result_missing')
     }
   } catch (error) {
@@ -382,14 +364,18 @@ function turnRecorder(
   selection: AgentSelectionDto,
   childEnv: NodeJS.ProcessEnv,
   capability: string,
+  cutoff: RawOutputCutoff,
 ) {
-  return sessionRawOutputRecorder(host, selection, childEnv, {
-    variable: SESSION_CAPABILITY_VARIABLE,
-    value: capability,
-  })
+  return sessionRawOutputRecorder(
+    host,
+    selection,
+    childEnv,
+    { variable: SESSION_CAPABILITY_VARIABLE, value: capability },
+    cutoff,
+  )
 }
 
-/** Qualified `/2` settings; `/1` retains its independent compatibility policy. */
+/** The Codex settings a session turn runs with, over the shared base. */
 const CODEX_SESSION_CONFIG: Record<string, unknown> = {
   ...CODEX_CONFIG,
   'features.goals': false,
@@ -414,12 +400,12 @@ export async function runCodexSession(
   if (turn.resume && !(await hasAdmission(cwd, selection, turn.resume))) {
     throw new SessionResumeUnavailable()
   }
-  // The same dedicated-home preflight as `/1`, before any child starts.
+  // The dedicated-home preflight, before any child starts.
   await rejectHostCustomizations(env.CODEX_HOME!)
   const args = ['app-server', '--strict-config', '--listen', 'stdio://']
   const config = {
     ...CODEX_SESSION_CONFIG,
-    ...(host.guestTools
+    ...(host.guest
       ? {
           sandbox_mode: 'danger-full-access',
           'features.shell_tool': true,
@@ -453,23 +439,26 @@ export async function runCodexSession(
   const local = new AbortController()
   const turnSignal = AbortSignal.any([signal, local.signal])
   const childEnv = { ...env, [SESSION_CAPABILITY_VARIABLE]: turn.capability }
-  const recorder = rawOutput && turnRecorder(host, selection, childEnv, turn.capability)
-  // The subscription route launches through `flock`, whose spawn doesn't prove Codex started.
-  const launchedByWrapper = host.guestCodexSubscription === true
+  const recorder =
+    rawOutput && turnRecorder(host, selection, childEnv, turn.capability, rawOutput.cutoff)
+  // The turn keeper holds the sign-in version this turn mounts, so no lock wraps the launch.
   const child = new AgentChild(
-    launchedByWrapper ? 'flock' : host.codexExecutable,
-    launchedByWrapper
-      ? ['-s', '-n', '-F', '/run/codex-state/use.lock', host.codexExecutable, ...args]
-      : args,
+    host.codexExecutable,
+    args,
     cwd,
     childEnv,
     turnSignal,
     'lines',
-    DEFAULT_LIMITS,
+    codexLimits(host),
     undefined,
-    recorder && { tap: recorder, providerIsChild: !launchedByWrapper },
+    recorder && { tap: recorder, providerIsChild: true },
   )
   const failDelivery = deliveryFailureHandler(ending, child, () => local.abort())
+  const policy: CodexToolPolicy = {
+    server: SESSION_MCP_SERVER,
+    tools: turn.tools,
+    guest: host.guest,
+  }
   let sequence = 0
   const pending = new Map<number, (message: Record<string, unknown>) => void>()
   const notifications: Record<string, unknown>[] = []
@@ -498,14 +487,14 @@ export async function runCodexSession(
     return { replied }
   }
 
-  /** Routes one frame: a reply to its request, a notification to the queue. */
+  /** Routes one frame: a reply to its request; how the turn ended to the queue. */
   const route = (value: unknown) => {
     const message = record(value)
     if ('method' in message && 'id' in message) {
-      throw new NativeSessionError('agent_tool_refused')
+      throw codexRequestRefused(message.method)
     }
     if (message.method === 'item/started' || message.method === 'item/completed') {
-      requireAppItem(record(record(message.params).item), turn.tools, host.guestTools)
+      requireCodexItem(record(record(message.params).item), policy)
     }
     if ('id' in message) {
       const resolve = pending.get(Number(message.id))
@@ -514,12 +503,12 @@ export async function runCodexSession(
       }
       pending.delete(Number(message.id))
       resolve(message)
-    } else {
+    } else if (message.method === 'turn/completed' || message.method === 'error') {
       notifications.push(message)
     }
   }
 
-  /** The single reader: routes responses to their requests and keeps notifications in order. */
+  /** The single reader: routes each frame as it arrives, in order. */
   const pump = async () => {
     const value = await fromChild(child.next())
     if (value === undefined) {
@@ -584,7 +573,7 @@ export async function runCodexSession(
             cwd,
             ephemeral: false,
             approvalPolicy: 'never',
-            sandbox: host.guestTools ? 'danger-full-access' : 'read-only',
+            sandbox: host.guest ? 'danger-full-access' : 'read-only',
             baseInstructions: turn.instructions,
           })
     } catch (error) {
@@ -597,50 +586,34 @@ export async function runCodexSession(
     if (typeof threadId !== 'string' || typeof thread.model !== 'string') {
       throw new NativeSessionError('agent_protocol_invalid')
     }
-    // The effective policy, as for earlier profiles: no approvals, read-only, the chosen provider.
-    if (
-      thread.approvalPolicy !== 'never' ||
-      record(thread.sandbox).type !== (host.guestTools ? 'dangerFullAccess' : 'readOnly') ||
-      thread.modelProvider !== (selection.authentication === 'api_key' ? 'bench_openai' : 'openai')
-    ) {
-      throw new NativeSessionError('agent_policy_refused')
-    }
+    requireCodexThreadPolicy(thread, selection, host.guest)
     const effective = record((await request('config/read', { includeLayers: false, cwd })).config)
-    requireCodexSessionConfig(effective, host.guestTools)
-    const servers = Object.keys(record(effective.mcp_servers ?? {}))
-    const status = await request('mcpServerStatus/list', {})
-    const listed = Array.isArray(status.data) ? status.data.map(record) : []
-    const intake = listed.find((server) => server.name === SESSION_MCP_SERVER)
-    const tools = Object.keys(record(intake?.tools ?? {})).sort()
-    if (
-      servers.length !== 1 ||
-      servers[0] !== SESSION_MCP_SERVER ||
-      listed.length !== 1 ||
-      JSON.stringify(tools) !== JSON.stringify([...turn.tools].sort())
-    ) {
-      throw new NativeSessionError('agent_tool_refused')
-    }
+    requireCodexSessionConfig(effective, host.guest)
+    const servers = record(effective.mcp_servers ?? {})
+    requireOnlyAppServer(servers, await request('mcpServerStatus/list', {}), policy)
     if (turn.resume && threadId !== turn.resume) {
       throw new SessionResumeUnavailable()
     }
+    checkGuestMetadata(host, threadId, thread.model)
     await rememberAdmission(cwd, selection, threadId)
-    await turn.onStarted({ providerSessionId: threadId, actualModel: thread.model })
+    const started = { providerSessionId: threadId, actualModel: thread.model }
+
     // Sent on every turn, a resumed thread's included: the CLI otherwise keeps the thread's last
     // override or the user's configured default.
-    const turnStart = await fromChild(
-      write('turn/start', {
-        threadId,
-        input: [{ type: 'text', text: turn.text, text_elements: [] }],
-        ...(selection.effort === undefined ? {} : { effort: selection.effort }),
-      }),
-    )
-    if (selection.effort !== undefined) {
-      await turn.onEffortSent(selection.effort)
-    }
+    const start = () =>
+      fromChild(
+        write('turn/start', {
+          threadId,
+          input: [{ type: 'text', text: turn.text, text_elements: [] }],
+          ...(selection.effort === undefined ? {} : { effort: selection.effort }),
+        }),
+      )
+
+    const turnStart = await openCodexTurn(turn, selection, started, start)
     let turnId: string
     try {
-      const started = await result(turnStart.replied)
-      const id = record(started.turn).id
+      const reply = await result(turnStart.replied)
+      const id = record(reply.turn).id
       if (typeof id !== 'string') {
         throw new NativeSessionError('agent_protocol_invalid')
       }
@@ -663,6 +636,7 @@ export async function runCodexSession(
             input: [{ type: 'text', text, text_elements: [] }],
           })
         } catch (error) {
+          // TODO(#420): a refused steer fails the turn and loses output the CLI had completed.
           // Recorded here, as the loop may already have stopped waiting for this write.
           ending.noteRefusedWrite()
           throw error
@@ -685,11 +659,7 @@ export async function runCodexSession(
       if (completed) {
         const ended = record(record(completed.params).turn)
         if (ended.status !== 'completed') {
-          throw providerFailure(
-            new NativeSessionError('agent_turn_failed', {
-              providerError: codexTurnError(ended.error),
-            }),
-          )
+          throw providerFailure(codexFailure(ended.error, selection.authentication))
         }
         ending.succeed()
         break
@@ -699,11 +669,7 @@ export async function runCodexSession(
         (item) => item.method === 'error' && record(item.params).willRetry !== true,
       )
       if (failure) {
-        throw providerFailure(
-          new NativeSessionError('agent_turn_failed', {
-            providerError: codexTurnError(record(failure.params).error),
-          }),
-        )
+        throw providerFailure(codexFailure(record(failure.params).error, selection.authentication))
       }
       if (!(await pump())) {
         throw new NativeSessionError('agent_result_missing')
@@ -731,36 +697,15 @@ export async function runCodexSession(
   }
 }
 
-/** Item types an app-tools session can produce; anything else, such as a command, is refused. */
-const SESSION_ITEM_TYPES = new Set([
-  'userMessage',
-  'agentMessage',
-  'reasoning',
-  'contextCompaction',
-])
-
-function requireAppItem(
-  item: Record<string, unknown>,
-  tools: readonly string[],
-  guestTools = false,
-) {
-  if (
-    guestTools &&
-    ['commandExecution', 'fileChange', 'imageView', 'webSearch'].includes(String(item.type))
-  ) {
-    return
-  }
-  if (SESSION_ITEM_TYPES.has(String(item.type))) {
-    return
-  }
-  const appCall =
-    item.type === 'mcpToolCall' &&
-    item.server === SESSION_MCP_SERVER &&
-    typeof item.tool === 'string' &&
-    tools.includes(item.tool)
-  if (!appCall) {
-    throw new NativeSessionError('agent_tool_refused')
-  }
+/** Only a final rejection settles a key turn as waiting for login. */
+function codexFailure(error: unknown, method: AgentSelectionDto['authentication']) {
+  const detail = codexTurnError(error)
+  const login =
+    method === 'api_key' &&
+    (detail.kind === 'unauthorized' || detail.http_status === 401 || detail.http_status === 403)
+  return new NativeSessionError(login ? 'agent_login_required' : 'agent_turn_failed', {
+    providerError: detail,
+  })
 }
 
 /**

@@ -9,9 +9,11 @@ import { color, space, typeVar } from '#/theme/generated/tokens'
 import { EarlierAttempts } from './EarlierAttempts'
 import { FailureSummary } from './FailureSummary'
 import { SessionFailureDetails, type FailureLoader } from './SessionFailureDetails'
+import { RawOutputButton } from './RawOutputButton'
+import type { RawOutputReader } from './RawOutputDialog'
 import type { BatchNames } from './AgentSessions'
 import type { SessionLot } from '#/processing/source'
-import { SessionLots } from '#/components/processing/SessionLots'
+import { SessionLots } from '#/components/processing/session/SessionLots'
 
 /** Attempt states that have ended; a worker may still hold the slot of one. */
 export const ENDED = new Set(['ready', 'failed', 'cancelled', 'superseded', 'interrupted'])
@@ -26,6 +28,7 @@ type RowProps = {
   loadFailure?: FailureLoader
   /** False while a status hint is newer than the read that supplied the status line. */
   statusCurrent?: boolean
+  rawOutput?: RawOutputReader
 }
 
 /**
@@ -40,6 +43,7 @@ export function AgentSessionCell({
   names,
   loadFailure,
   statusCurrent = true,
+  rawOutput,
 }: RowProps) {
   const [details, setDetails] = useState(false)
   const step = processingStepFor(session.stage)
@@ -47,7 +51,7 @@ export function AgentSessionCell({
   const failed = needsRecovery(session)
   // A retained failure shows whatever the row offers, a cancelled turn's included.
   const showFailure = failed || session.failure !== undefined
-  // An earlier profile's attempt has no session history, so it has no page to open.
+  // TODO(#1296): every listed attempt has a session, so this is always true.
   const hasPage = session.session_state !== null
   const notes = [
     session.state === 'waiting_for_user' && 'holds no slot',
@@ -74,6 +78,7 @@ export function AgentSessionCell({
         <SessionFailureDetails
           key={`${session.attempt_id}:${session.failure?.id ?? 'legacy'}`}
           attemptId={session.attempt_id}
+          jobId={session.job_id}
           failure={session.failure}
           load={loadFailure}
         />
@@ -112,6 +117,9 @@ export function AgentSessionCell({
           >
             Failure details
           </Button>
+          {rawOutput && (
+            <RawOutputButton attemptId={session.attempt_id} reader={rawOutput} subject={title} />
+          )}
           {lotLive && (
             <Link
               href={batchHref(session.batch_id, {

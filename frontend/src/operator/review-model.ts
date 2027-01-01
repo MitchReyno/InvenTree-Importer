@@ -8,6 +8,8 @@ import {
   type OperatorIssueDto,
   type OperatorLotDto,
   type OperatorReviewDto,
+  type FieldQuestionDto,
+  type LotRoundDto,
   type ProcessingSnapshotDto,
 } from '@invimport/contracts'
 import { display } from '#/capture/display'
@@ -75,8 +77,42 @@ export function reviewHash(batchId: string, value: ReviewLocation): string {
   )
 }
 
+/** What holds a lot that a link can take the operator to: an agent's question or its problem. */
+export type SettleTarget = 'question' | 'problem'
+
+/** A link to the line on the lot where it is settled. */
+export function settleHash(batchId: string, lotId: string, settle: SettleTarget): string {
+  return `${reviewHash(batchId, { lotId, view: 'evidence', filter: 'all' })}?settle=${settle}`
+}
+
+export function settleFromHash(hash: string): SettleTarget | null {
+  const settle = new URLSearchParams(hash.split('?')[1] ?? '').get('settle')
+  return settle === 'question' || settle === 'problem' ? settle : null
+}
+
+/** What there is to settle on a lot, leaving out that a round has it, which its last round's words say. */
+export const toSettle = ({ issues, last_round: round }: OperatorLotDto) =>
+  round ? issues.filter(({ code }) => code !== 'original_contribution_already_approved') : issues
+
 export function blockingIssues(lot: OperatorLotDto): OperatorIssueDto[] {
-  return lot.issues.filter((issue) => issue.severity === 'blocking')
+  return toSettle(lot).filter((issue) => issue.severity === 'blocking')
+}
+
+/** Issues raised once for however many questions or problems hold the lot. */
+const FOR_SEVERAL: ReadonlySet<string> = new Set(['question_unanswered', 'agent_problem_open'])
+
+/** Whether the number of issues is the number of things to settle, so it can be shown as one. */
+export function countsEach(issues: readonly { code: string }[]): boolean {
+  return !issues.some((issue) => FOR_SEVERAL.has(issue.code))
+}
+
+/** What blocks a lot, in a chip's words; null when nothing does. */
+export function blockingLabel(lot: OperatorLotDto): string | null {
+  const blocking = blockingIssues(lot)
+  if (!blocking.length) {
+    return null
+  }
+  return countsEach(blocking) ? `${blocking.length} blocking` : 'Blocking'
 }
 
 export function openWarnings(lot: OperatorLotDto): OperatorIssueDto[] {
@@ -100,9 +136,36 @@ export type OpenQuestion = {
   captureRevision: string
 }
 
+/** A question by its ID as Processing reads now, whatever its state, or undefined once it has left. */
+export function questionInRead(
+  processing: ProcessingSnapshotDto | undefined,
+  questionId: string,
+): OpenQuestion | undefined {
+  for (const job of processing?.jobs ?? []) {
+    const question = job.questions.find((item) => item.id === questionId)
+    if (question) {
+      return asOpenQuestion(processing!, job, question)
+    }
+  }
+  return undefined
+}
+
+function asOpenQuestion(
+  processing: ProcessingSnapshotDto,
+  job: ProcessingSnapshotDto['jobs'][number],
+  question: OpenQuestion['question'],
+): OpenQuestion {
+  return {
+    id: question.id,
+    step: processingStepFor(job.stage),
+    question,
+    captureRevision: processing.capture_revision,
+  }
+}
+
 /**
- * Each active lot's oldest open Processing question: its own, else its Part's, since a job can be
- * about a Part that several lots share.
+ * Each active lot's open Processing question, one that holds its approval first, then the oldest:
+ * its own, else its Part's, since a job can be about a Part that several lots share.
  */
 export function openQuestionsByLot(
   processing: ProcessingSnapshotDto | undefined,
@@ -111,16 +174,15 @@ export function openQuestionsByLot(
   const bySubject = new Map<string, OpenQuestion>()
   const asked = (processing?.jobs ?? [])
     .flatMap((job) => job.questions.map((question) => ({ job, question })))
-    .sort((a, b) => oldestQuestionFirst(a.question, b.question))
+    .sort(
+      (a, b) =>
+        Number(b.question.blocks_approval ?? false) - Number(a.question.blocks_approval ?? false) ||
+        oldestQuestionFirst(a.question, b.question),
+    )
   for (const { job, question } of asked) {
     const subject = question.subject_id
     if (question.state === 'open' && subject && !bySubject.has(subject)) {
-      bySubject.set(subject, {
-        id: question.id,
-        step: processingStepFor(job.stage),
-        question,
-        captureRevision: processing!.capture_revision,
-      })
+      bySubject.set(subject, asOpenQuestion(processing!, job, question))
     }
   }
   const byLot = new Map<string, OpenQuestion>()
@@ -133,6 +195,43 @@ export function openQuestionsByLot(
     }
   }
   return byLot
+}
+
+/** The questions about a lot or its Part that the session asking them closed, newest first. */
+export function closedBySession(
+  processing: ProcessingSnapshotDto | undefined,
+  lot: Pick<CaptureSnapshotDto['lots'][number], 'id' | 'part_subject_id'>,
+) {
+  return (processing?.jobs ?? [])
+    .flatMap((job) => job.questions)
+    .flatMap((question) =>
+      question.closure &&
+      question.subject_id &&
+      [lot.id, lot.part_subject_id].includes(question.subject_id)
+        ? [{ question, closedAt: Date.parse(question.closure.closed_at) }]
+        : [],
+    )
+    .sort((a, b) => b.closedAt - a.closedAt)
+    .map(({ question }) => question)
+}
+
+/**
+ * Lots with something to answer: an asked field of their own, or an open Processing question on the
+ * lot or its Part.
+ */
+export function questionedLotIds(
+  processing: ProcessingSnapshotDto | undefined,
+  batch: { lots: readonly Pick<CaptureSnapshotDto['lots'][number], 'id' | 'part_subject_id'>[] },
+  fieldQuestions: readonly Pick<FieldQuestionDto, 'lot_id'>[] = [],
+): ReadonlySet<string> {
+  const ids = new Set(openQuestionsByLot(processing, batch).keys())
+  const lots = new Set(batch.lots.map((lot) => lot.id))
+  for (const question of fieldQuestions) {
+    if (lots.has(question.lot_id)) {
+      ids.add(question.lot_id)
+    }
+  }
+  return ids
 }
 
 export function matchesFilter(
@@ -215,24 +314,39 @@ export function retiredLotIds(
   batch?: CaptureSnapshotDto,
 ): ReadonlySet<string> {
   const fromReview = review?.retired_lots.map((lot) => lot.lot_id) ?? []
-  const fromSnapshot = batch?.lots.filter((lot) => lot.retired === true).map((lot) => lot.id) ?? []
+  const fromSnapshot = batch?.lots.filter((lot) => lot.retired).map((lot) => lot.id) ?? []
   return new Set([...fromReview, ...fromSnapshot])
 }
 
-/** Lots already added to inventory. Adding is never undone, so an older accepted review still counts. */
+/** Lots a round added or still can, in the newest review: a later one may have released a lot. */
 export function approvedLotIds(
   current: OperatorReviewDto | undefined,
   accepted: OperatorReviewDto | undefined,
 ): ReadonlySet<string> {
-  const ids = new Set<string>()
-  for (const review of [current, accepted]) {
-    for (const lot of review?.lots ?? []) {
-      if (lot.approved) {
-        ids.add(lot.lot_id)
-      }
-    }
-  }
-  return ids
+  const lots = (current ?? accepted)?.lots ?? []
+  return new Set(lots.flatMap((lot) => (lot.approved ? [lot.lot_id] : [])))
+}
+
+/** The round that has each lot no other round may add, as the lot's `last_round` says. */
+export function lastRounds(
+  review: OperatorReviewDto | undefined,
+): ReadonlyMap<string, LotRoundDto> {
+  return new Map(
+    (review?.lots ?? []).flatMap(({ lot_id: lotId, last_round: round }) =>
+      round ? [[lotId, round] as const] : [],
+    ),
+  )
+}
+
+/** The round that had each lot and never added it, so the lot can be prepared again. */
+export function releasedLots(
+  review: OperatorReviewDto | undefined,
+): ReadonlyMap<string, LotRoundDto> {
+  return new Map(
+    (review?.lots ?? []).flatMap(({ lot_id: lotId, last_round: round }) =>
+      round && !round.live && round.outcome === 'not_made' ? [[lotId, round] as const] : [],
+    ),
+  )
 }
 
 /** Each lot's direct predecessors, read from the retired lots' successors so every level is known. */
@@ -327,12 +441,17 @@ export function lotLocationFact(
   }
 }
 
+/** A lot's quantity has no batch default, so one not given is unset. */
+export function quantityProvenance(quantity: CaptureSnapshotDto['lots'][number]['quantity']) {
+  return quantity.mode === 'inherit' ? 'unset' : lotProvenance(quantity, { mode: 'unset' })
+}
+
 type Selection = CaptureSnapshotDto['lots'][number]['quantity' | 'location']
 
 /** An explicit lot value overriding a set batch default is an override, not just human input. */
 export function lotProvenance(
   value: Selection,
-  defaultValue: CaptureSnapshotDto['defaults']['quantity' | 'location'],
+  defaultValue: CaptureSnapshotDto['defaults']['location'],
 ): Provenance {
   if (value.mode === 'inherit') {
     return 'inherited'

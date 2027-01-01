@@ -1,7 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import styled from 'styled-components'
 import type { TreeItem } from '#/changes/model'
-import { STATE_LABELS, changeLines } from '#/changes/model'
+import { STATE_LABELS, nodeLines } from '#/changes/model'
 import { RecordStatePill, Button, Pill, TreeView, parentIds, type TreeNode } from '#/components/ui'
 import { CheckboxLabel } from '#/forms'
 import { space } from '#/theme/generated/tokens'
@@ -45,23 +45,27 @@ function summary(counts: Tally) {
 
 const KIND_LABELS: Record<string, string> = {
   category: 'Category',
+  parameter_template: 'Parameter template',
+  category_parameter: 'Template link',
   part: 'Part',
   parameter: 'Parameter',
   company: 'Company',
   manufacturer_part: 'Manufacturer part',
   supplier_part: 'Supplier part',
   stock_item: 'Stock item',
+  purchase_order: 'Purchase order',
+  order_line: 'Order line',
   location: 'Location',
 }
 
-/** A row's detail: what it carries, what an update changes, and a summary while it is folded. */
+/** A row's detail: what it carries, adds or changes, and a summary while it is folded. */
 function detailOf(
   item: TreeItem,
   folded: boolean,
   lotHref: ((lotId: string) => string) | undefined,
 ): ReactNode {
   const { node, children } = item
-  const lines = [node.detail, ...changeLines(node)].filter(Boolean)
+  const lines = nodeLines(node)
   const reviewHref =
     node.state === 'not_ticked' && node.lot_id && lotHref ? lotHref(node.lot_id) : null
   const totals = folded && children.length > 0 ? summary(tally(children)) : ''
@@ -172,6 +176,7 @@ const Counts = styled.span`
   margin-right: auto;
 `
 const Details = styled.span`
+  white-space: pre-line;
   display: inline-flex;
   flex-wrap: wrap;
   gap: ${space[1]} ${space[4]};

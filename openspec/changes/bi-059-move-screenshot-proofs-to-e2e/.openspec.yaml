@@ -1,0 +1,30 @@
+schema: bench-intake
+created: 2026-12-12
+x-planning:
+  # planning.json estimate: M — making the check required, Playwright screenshot assertions with committed baselines and a fixed render setup, and retiring two scripts.
+  type: Maintenance
+  priority: Medium
+  size: M
+  decision: Blocked
+  conditions: BI-041 (`test-kinds-and-test-kit`) is Done (satisfied). Mitch's
+    decision to make `End-to-end` required (not yet made).
+  blocker: Blocked — waiting on Mitch's decision to make `End-to-end` a required
+    check, due once it has run for two weeks without a flaky failure, the
+    earliest being 2026-12-26.
+  prerequisites:
+    - bi-041-test-kinds-and-test-kit
+  intent: Two visual proofs run only by hand, so CI never checks them. The
+    screenshot diff (`frontend/scripts/check-screenshots.cjs`) compares every
+    fixture page, in both themes at desktop and phone width, against a baseline
+    kept in gitignored `frontend/.screenshots/`. The masthead check
+    (`check-masthead-mask.cjs`) samples six masthead frames per scenario on each
+    run, with no stored baseline. At 1440 and 1100 px it fails when the
+    electronics drawing shows inside a text box. With reduced motion at 1440 px,
+    it fails when the first and last frames differ by more than its pixel
+    threshold, or when no parts are drawn. Once Mitch decides it, this item
+    first makes BI-041's `End-to-end` check required, then moves both proofs
+    into Playwright, with committed baselines for the screenshot diff and the
+    masthead's assertions kept, and retires the scripts with a mapped list of
+    their assertions.
+  id: BI-059
+  previousName: move-screenshot-proofs-to-e2e

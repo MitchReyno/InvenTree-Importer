@@ -1,0 +1,510 @@
+import { useSystemClock } from '#test/support/clocks.ts'
+import { assert, expect, test, describe } from 'vitest'
+import { createHash, randomUUID } from 'node:crypto'
+import type { CaptureEditDto, ProcessingAnswerV2Dto } from '@invimport/contracts'
+import { sealed } from '#/processing/model.ts'
+import { answerQuestion } from '#/processing/questions/answers.service.ts'
+import { lockCaptureForEdit } from '#/capture/capture.service.ts'
+import type { LockCapture } from '#/processing/capture.ts'
+import {
+  type Capture,
+  type Session,
+  callOnce,
+  withSessions,
+  numberStep,
+  placeStep,
+  stepped,
+} from '#test/support/session-questions.ts'
+import { reliedNow } from '#test/support/relied-values.ts'
+import { captureRevision, processingOf } from '#test/support/batch-routes.ts'
+import type { Fixture } from '#test/support/lot-pipeline.ts'
+
+useSystemClock()
+
+describe('answering a stepped question', () => {
+  async function lotQuantity(fixture: Fixture, batchId: string, lotId: string) {
+    const batch = (await fixture.http(`/batches/${batchId}`)).value as {
+      lots: { id: string; quantity: unknown }[]
+    }
+    return batch.lots.find((lot) => lot.id === lotId)!.quantity
+  }
+
+  async function notes(fixture: Fixture, batchId: string, subjectId: string) {
+    const batch = (await fixture.http(`/batches/${batchId}`)).value as {
+      notes: { subject_id: string | null; text: string }[]
+    }
+    return batch.notes.filter((note) => note.subject_id === subjectId).map((note) => note.text)
+  }
+
+  /** The batch's published `capture_changed` payloads, oldest first, as parsed JSON. */
+  async function captureChanges(fixture: Fixture, batchId: string): Promise<unknown[]> {
+    const rows = await fixture.db.pool.query<{ payload: string }>(
+      `SELECT convert_from(e.public_bytes, 'UTF8') AS payload
+       FROM ui_event e JOIN ui_stream s ON s.id = e.stream_id
+      WHERE s.stream_key = $1 AND e.kind = 'capture_changed'
+      ORDER BY e.sequence`,
+      [`capture:${batchId}`],
+    )
+    return rows.rows.map((row): unknown => JSON.parse(row.payload))
+  }
+
+  async function answerRows(fixture: Fixture, jobId: string) {
+    const rows = await fixture.db.pool.query<{ answers: string; inbox: string }>(
+      `SELECT (SELECT count(*) FROM processing_answer WHERE job_id=$1) AS answers,
+      (SELECT count(*) FROM agent_session_inbox WHERE session_lineage_id=$1 AND kind='answer') AS inbox`,
+      [jobId],
+    )
+    return rows.rows[0]
+  }
+
+  /** An open stepped question on session a's lot, and what an answer to it must name. */
+  async function askedQuestion(
+    context: { fixture: Fixture; capture: Capture; url: string; a: Session },
+    steps?: unknown[],
+  ) {
+    const { fixture, capture, url, a } = context
+    const asked = await callOnce(url, a.token, 'ask', stepped(capture.packetA.id, steps))
+    assert.strictEqual(asked.ok, true, JSON.stringify(asked))
+    const revision = await captureRevision(fixture, capture.batch.id)
+    return {
+      questionId: asked.id!,
+      path: `/batches/${capture.batch.id}/questions/${asked.id}/answers`,
+      base: {
+        schema_version: 'bench-intake-answer/2' as const,
+        expected_question_revision: '1',
+        expected_capture_revision: revision,
+        attempt_id: a.attempt,
+        input_sha256: sealed(a.manifest).digest.toString('hex'),
+      },
+    }
+  }
+
+  const fullAnswer: ProcessingAnswerV2Dto['steps'] = [
+    { step_id: 'same_part', value: { kind: 'choice', option_id: 'same' } },
+    { step_id: 'left', value: { kind: 'number', value: '380', basis: 'estimated' } },
+    { step_id: 'place', value: { kind: 'choice', option_id: 'drawer_r4' } },
+  ]
+
+  test('a stepped answer sets the quantity and one note in one transaction and reaches the session', async () => {
+    await withSessions(async ({ fixture, capture, url, a }) => {
+      const note = a.manifest.notes.find((item) => item.subject_id === capture.packetA.id)!
+      const noteSource = {
+        kind: 'note',
+        note_id: note.id,
+        text_sha256: createHash('sha256').update(note.text, 'utf8').digest('hex'),
+      }
+      const proposed = await callOnce(url, a.token, 'propose', {
+        proposal: {
+          schema_version: 'research/1',
+          subject_id: capture.packetA.id,
+          summary: 'A reel of about 380 parts.',
+          sources: [noteSource],
+          relies_on: {
+            fields: ['quantity'],
+            sources: [noteSource],
+            values: [
+              await reliedNow(
+                { fixture, batchId: capture.batch.id },
+                capture.packetA.id,
+                'quantity',
+              ),
+            ],
+          },
+        },
+      })
+      assert.strictEqual(proposed.ok, true, JSON.stringify(proposed))
+      const { path, base, questionId } = await askedQuestion({ fixture, capture, url, a })
+      const publishedBefore = await captureChanges(fixture, capture.batch.id)
+      const answered = await fixture.http(path, { ...base, steps: fullAnswer })
+      assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
+      const receipt = answered.value as { capture_revision: string; answer_id: string }
+      // A quantity edit and a note edit: two capture revisions.
+      assert.strictEqual(
+        BigInt(receipt.capture_revision),
+        BigInt(base.expected_capture_revision) + 2n,
+      )
+      // Published once, at the final revision, never at the one between the two edits.
+      assert.deepEqual(
+        (await captureChanges(fixture, capture.batch.id)).slice(publishedBefore.length),
+        [{ batch_id: capture.batch.id, revision: receipt.capture_revision }],
+      )
+      assert.deepEqual(await lotQuantity(fixture, capture.batch.id, capture.packetA.id), {
+        mode: 'set',
+        value: '380',
+      })
+      assert.ok(
+        (await notes(fixture, capture.batch.id, capture.packetA.id)).includes(
+          'Are both packets the same Part? — Yes, same Part\nWhere does it go? — Drawer R4',
+        ),
+      )
+      const question = (await processingOf(fixture, capture.batch.id)).jobs
+        .find((job) => job.id === a.job)!
+        .questions.find((item) => item.id === questionId)!
+      assert.strictEqual(question.state, 'answered')
+      // The proposal that relied on the lot's quantity is stale.
+      const stale = await fixture.db.pool.query<{ reason: string }>(
+        'SELECT s.reason FROM processing_proposal_stale s JOIN processing_proposal p ON p.id=s.proposal_id WHERE p.attempt_id=$1',
+        [a.attempt],
+      )
+      assert.deepEqual(
+        stale.rows.map((row) => row.reason),
+        ['answer_received'],
+      )
+      // One inbox item with each step's value, the option's ID and label and the number's basis.
+      const read = await callOnce(url, a.token, 'read_inbox', { after_seq: '0' })
+      const answers = read.items!.filter((item) => item.kind === 'answer')
+      assert.strictEqual(answers.length, 1)
+      assert.deepEqual(answers[0].payload, {
+        question_id: questionId,
+        answer_id: receipt.answer_id,
+        steps: [
+          {
+            step_id: 'same_part',
+            value: { kind: 'choice', option_id: 'same', label: 'Yes, same Part' },
+          },
+          { step_id: 'left', value: { kind: 'number', value: '380', basis: 'estimated' } },
+          {
+            step_id: 'place',
+            value: { kind: 'choice', option_id: 'drawer_r4', label: 'Drawer R4' },
+          },
+        ],
+      })
+    })
+  })
+
+  test('a refused note edit after the quantity edit rolls the whole answer back', async () => {
+    await withSessions(async ({ fixture, capture, url, a }) => {
+      const { questionId, base } = await askedQuestion({ fixture, capture, url, a })
+      // Inject a refusal of the second edit: the note names a subject the batch doesn't hold.
+      const refusingNote: LockCapture = async (client, binding, batchId, expected) => {
+        const locked = await lockCaptureForEdit(client, binding, batchId, expected)
+        return {
+          ...locked,
+          applyInOrder: (edits: readonly CaptureEditDto[]) => {
+            assert.strictEqual(edits.length, 2)
+            const [quantity, note] = edits
+            assert.strictEqual(note.change.kind, 'note')
+            return locked.applyInOrder([
+              quantity,
+              { ...note, change: { ...note.change, subject_id: randomUUID() } } as CaptureEditDto,
+            ])
+          },
+        }
+      }
+      await expect(
+        answerQuestion(
+          fixture.api.pool,
+          fixture.config,
+          refusingNote,
+          capture.batch.id,
+          questionId,
+          randomUUID(),
+          { ...base, steps: fullAnswer } satisfies ProcessingAnswerV2Dto,
+        ),
+      ).rejects.toSatisfy(
+        (value) =>
+          ((error: { code?: string }) => error.code === 'subject_not_found')(value) === true,
+      )
+      assert.strictEqual(
+        await captureRevision(fixture, capture.batch.id),
+        base.expected_capture_revision,
+      )
+      assert.deepEqual(await lotQuantity(fixture, capture.batch.id, capture.packetA.id), {
+        mode: 'inherit',
+      })
+      assert.deepEqual(await answerRows(fixture, a.job), { answers: '0', inbox: '0' })
+      const question = (await processingOf(fixture, capture.batch.id)).jobs
+        .find((job) => job.id === a.job)!
+        .questions.find((item) => item.id === questionId)!
+      assert.strictEqual(question.state, 'open')
+    })
+  })
+
+  test('a combined note over the limit or an inbox payload over its limit is refused before any edit', async () => {
+    await withSessions(async ({ fixture, capture, url, a }) => {
+      const prompt = (n: number) => `${n} `.padEnd(500, 'p')
+      // Three text steps and a number step answered in words: all four lines count.
+      const longSteps = [1, 2, 3, 4].map((n) => ({
+        id: `t${n}`,
+        prompt: prompt(n),
+        assumption: 'None yet.',
+        answer: { kind: n === 4 ? 'number' : 'text' },
+      }))
+      const long = await askedQuestion({ fixture, capture, url, a }, longSteps)
+      const words = 'w'.repeat(2048)
+      const overNote = await fixture.http(long.path, {
+        ...long.base,
+        steps: longSteps.map((step) => ({
+          step_id: step.id,
+          value: { kind: 'text', text: words },
+        })),
+      })
+      assert.strictEqual(overNote.status, 422)
+      // Three lines fit in 8192 characters; the number step's line in words crosses the limit.
+      assert.deepEqual(
+        [
+          (overNote.value as { code: string }).code,
+          (overNote.value as { step_id?: string }).step_id,
+        ],
+        ['invalid_answer', 't4'],
+      )
+      const stillOpen = (await processingOf(fixture, capture.batch.id)).jobs
+        .find((job) => job.id === a.job)!
+        .questions.find((item) => item.id === long.questionId)!
+      assert.strictEqual(stillOpen.state, 'open')
+      assert.deepEqual(await lotQuantity(fixture, capture.batch.id, capture.packetA.id), {
+        mode: 'inherit',
+      })
+
+      // The note fits, but escaped text in the delivered payload doesn't, as jsonb measures it.
+      const short = [1, 2, 3].map((n) => ({
+        id: `e${n}`,
+        prompt: `Step ${n}?`,
+        assumption: 'None yet.',
+        answer: { kind: 'text' },
+      }))
+      const escapedQuestion = await askedQuestion({ fixture, capture, url, a }, short)
+      const payload = (texts: string[]) => ({
+        question_id: escapedQuestion.questionId,
+        answer_id: randomUUID(),
+        steps: short.map((step, index) => ({
+          step_id: step.id,
+          value: { kind: 'text', text: texts[index] },
+        })),
+      })
+      // Fill to just under 32,768 bytes as compact JSON; jsonb's spacing then crosses the limit.
+      const escaped = (count: number) => '\u0001'.repeat(count)
+      const fill = (padding: number) => [
+        escaped(2048),
+        escaped(2048),
+        `${escaped(1250)}${'x'.repeat(padding)}`,
+      ]
+      const compactBytes = (texts: string[]) => Buffer.byteLength(JSON.stringify(payload(texts)))
+      let padding = 0
+      while (compactBytes(fill(padding + 1)) <= 32760) {
+        padding += 1
+      }
+      const texts = fill(padding)
+      assert.ok(compactBytes(texts) <= 32768, 'fits as compact JSON')
+      const measured = await fixture.db.pool.query<{ bytes: number }>(
+        'SELECT octet_length($1::jsonb::text)::int AS bytes',
+        [JSON.stringify(payload(texts))],
+      )
+      assert.ok(measured.rows[0].bytes > 32768, `jsonb text is ${measured.rows[0].bytes} bytes`)
+      const overPayload = await fixture.http(escapedQuestion.path, {
+        ...escapedQuestion.base,
+        expected_capture_revision: await captureRevision(fixture, capture.batch.id),
+        steps: short.map((step, index) => ({
+          step_id: step.id,
+          value: { kind: 'text', text: texts[index] },
+        })),
+      })
+      assert.strictEqual(overPayload.status, 422, JSON.stringify(overPayload.value))
+      assert.strictEqual((overPayload.value as { code: string }).code, 'invalid_answer')
+      assert.strictEqual(
+        await captureRevision(fixture, capture.batch.id),
+        long.base.expected_capture_revision,
+      )
+      assert.deepEqual(await answerRows(fixture, a.job), { answers: '0', inbox: '0' })
+    })
+  })
+
+  test('a wrong kind, an unknown option or a missing step is refused with nothing recorded', async () => {
+    await withSessions(async ({ fixture, capture, url, a }) => {
+      const { path, base } = await askedQuestion({ fixture, capture, url, a })
+      const refused: [string, unknown[], string | undefined][] = [
+        [
+          'a number for a choice step',
+          [
+            { step_id: 'same_part', value: { kind: 'number', value: '2', basis: 'counted' } },
+            ...fullAnswer.slice(1),
+          ],
+          'same_part',
+        ],
+        [
+          'an unknown option',
+          [
+            { step_id: 'same_part', value: { kind: 'choice', option_id: 'maybe' } },
+            ...fullAnswer.slice(1),
+          ],
+          'same_part',
+        ],
+        [
+          '"Something else" where the step does not allow it',
+          [
+            { step_id: 'same_part', value: { kind: 'choice', other: 'Unsure' } },
+            ...fullAnswer.slice(1),
+          ],
+          'same_part',
+        ],
+        ['a missing step', fullAnswer.slice(0, 2), 'place'],
+        ['a repeated step', [...fullAnswer, fullAnswer[0]], 'same_part'],
+        [
+          'a step the question does not have',
+          [...fullAnswer, { step_id: 'extra', value: { kind: 'text', text: 'x' } }],
+          undefined,
+        ],
+      ]
+      for (const [label, steps, stepId] of refused) {
+        const result = await fixture.http(path, { ...base, steps })
+        assert.strictEqual(result.status, 422, `${label}: ${JSON.stringify(result.value)}`)
+        const error = result.value as { code: string; step_id?: string }
+        assert.deepEqual([error.code, error.step_id], ['invalid_answer', stepId], label)
+      }
+      // An answer of one value and no steps fails the answer contract, before the question is read.
+      const oneValue = await fixture.http(path, {
+        ...base,
+        value: { kind: 'clarification', text: 'Same.' },
+      })
+      assert.deepEqual(
+        [oneValue.status, (oneValue.value as { code: string }).code],
+        [400, 'invalid_request'],
+      )
+      assert.strictEqual(
+        await captureRevision(fixture, capture.batch.id),
+        base.expected_capture_revision,
+      )
+      assert.deepEqual(await answerRows(fixture, a.job), { answers: '0', inbox: '0' })
+    })
+  })
+
+  test('a number step answered in words writes a one-line note and leaves the quantity alone', async () => {
+    await withSessions(async ({ fixture, capture, url, a }) => {
+      const { path, base, questionId } = await askedQuestion({ fixture, capture, url, a }, [
+        numberStep,
+      ])
+      const answered = await fixture.http(path, {
+        ...base,
+        steps: [
+          { step_id: 'left', value: { kind: 'text', text: 'Still sealed\r\n  in\u0085the\vreel' } },
+        ],
+      })
+      assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
+      assert.deepEqual(await lotQuantity(fixture, capture.batch.id, capture.packetA.id), {
+        mode: 'inherit',
+      })
+      // The note keeps one line per step; the session gets the words as written.
+      assert.ok(
+        (await notes(fixture, capture.batch.id, capture.packetA.id)).includes(
+          'How many are left? — Still sealed in the reel',
+        ),
+      )
+      const read = await callOnce(url, a.token, 'read_inbox', { after_seq: '0' })
+      const answer = read.items!.find((item) => item.kind === 'answer')!
+      assert.deepEqual(answer.payload.steps, [
+        { step_id: 'left', value: { kind: 'text', text: 'Still sealed\r\n  in\u0085the\vreel' } },
+      ])
+      assert.strictEqual(answer.payload.question_id, questionId)
+    })
+  })
+
+  test('answers replay by key and adopt or refuse by payload', async () => {
+    await withSessions(async ({ fixture, capture, url, a }) => {
+      const { path, base } = await askedQuestion({ fixture, capture, url, a })
+      const answer = { ...base, steps: fullAnswer }
+      const changed = {
+        ...base,
+        steps: [
+          fullAnswer[0],
+          fullAnswer[1],
+          { step_id: 'place', value: { kind: 'choice', option_id: 'reel_rack' } },
+        ],
+      }
+      const key = randomUUID()
+      const first = await fixture.http(path, answer, key)
+      assert.strictEqual(first.status, 200, JSON.stringify(first.value))
+      assert.deepEqual(await fixture.http(path, answer, key), first)
+      const otherPayloadSameKey = await fixture.http(path, changed, key)
+      assert.strictEqual(otherPayloadSameKey.status, 409)
+      assert.strictEqual((otherPayloadSameKey.value as { code: string }).code, 'payload_conflict')
+      const adopted = await fixture.http(path, answer, randomUUID())
+      assert.deepEqual(adopted.value, first.value)
+      const conflicting = await fixture.http(path, changed, randomUUID())
+      assert.strictEqual(conflicting.status, 409)
+      assert.strictEqual((conflicting.value as { code: string }).code, 'payload_conflict')
+      assert.deepEqual(await answerRows(fixture, a.job), { answers: '1', inbox: '1' })
+    })
+  })
+
+  test('an empty answer or unstorable text is refused naming the step, with nothing recorded', async () => {
+    await withSessions(async ({ fixture, capture, url, a }) => {
+      const one = await askedQuestion({ fixture, capture, url, a }, [placeStep])
+      const empty = await fixture.http(one.path, { ...one.base, steps: [] })
+      assert.strictEqual(empty.status, 422, JSON.stringify(empty.value))
+      assert.strictEqual((empty.value as { step_id?: string }).step_id, 'place')
+      const nul = await fixture.http(one.path, {
+        ...one.base,
+        steps: [{ step_id: 'place', value: { kind: 'choice', other: 'Bin\u000012' } }],
+      })
+      assert.strictEqual(nul.status, 422, JSON.stringify(nul.value))
+      assert.strictEqual((nul.value as { step_id?: string }).step_id, 'place')
+      assert.strictEqual(
+        await captureRevision(fixture, capture.batch.id),
+        one.base.expected_capture_revision,
+      )
+      assert.deepEqual(await answerRows(fixture, a.job), { answers: '0', inbox: '0' })
+    })
+  })
+
+  test('a one-step choice is stored open, the session keeps running, and the picked option reaches it', async () => {
+    await withSessions(async ({ fixture, capture, url, a }) => {
+      const { path, base, questionId } = await askedQuestion({ fixture, capture, url, a }, [
+        placeStep,
+      ])
+      const asked = (await processingOf(fixture, capture.batch.id)).jobs
+        .find((job) => job.id === a.job)!
+        .questions.find((item) => item.id === questionId)!
+      assert.strictEqual(asked.state, 'open')
+      const attempt = await fixture.db.pool.query<{ state: string }>(
+        'SELECT state FROM processing_attempt WHERE id=$1',
+        [a.attempt],
+      )
+      assert.strictEqual(attempt.rows[0].state, 'running')
+
+      const answered = await fixture.http(path, {
+        ...base,
+        steps: [{ step_id: 'place', value: { kind: 'choice', option_id: 'drawer_r4' } }],
+      })
+      assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
+      assert.ok(
+        (await notes(fixture, capture.batch.id, capture.packetA.id)).includes(
+          'Where does it go? — Drawer R4',
+        ),
+      )
+      const read = await callOnce(url, a.token, 'read_inbox', { after_seq: '0' })
+      const answer = read.items!.find((item) => item.kind === 'answer')!
+      assert.deepEqual(answer.payload.steps, [
+        { step_id: 'place', value: { kind: 'choice', option_id: 'drawer_r4', label: 'Drawer R4' } },
+      ])
+    })
+  })
+
+  test('"Something else" on a step that allows it is noted and reaches the session in the operator\u2019s words', async () => {
+    await withSessions(async ({ fixture, capture, url, a }) => {
+      const { path, base, questionId } = await askedQuestion({ fixture, capture, url, a }, [
+        placeStep,
+      ])
+      const words = 'Bin 12, behind the reel rack'
+      const answered = await fixture.http(path, {
+        ...base,
+        steps: [{ step_id: 'place', value: { kind: 'choice', other: words } }],
+      })
+      assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
+      assert.ok(
+        (await notes(fixture, capture.batch.id, capture.packetA.id)).includes(
+          `Where does it go? — ${words}`,
+        ),
+      )
+      const question = (await processingOf(fixture, capture.batch.id)).jobs
+        .find((job) => job.id === a.job)!
+        .questions.find((item) => item.id === questionId)!
+      assert.strictEqual(question.state, 'answered')
+      const read = await callOnce(url, a.token, 'read_inbox', { after_seq: '0' })
+      const answers = read.items!.filter((item) => item.kind === 'answer')
+      assert.strictEqual(answers.length, 1)
+      assert.deepEqual(answers[0].payload.steps, [
+        { step_id: 'place', value: { kind: 'choice', other: words } },
+      ])
+    })
+  })
+})

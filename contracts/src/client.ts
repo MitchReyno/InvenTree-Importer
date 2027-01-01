@@ -2,6 +2,7 @@ import type {
   BatchCreate,
   CaptureEdit,
   CaptureObserve,
+  ManualPrepareScope,
   ManualScope,
   Approval,
   ManualRunCommand,
@@ -12,7 +13,9 @@ import type {
   PreparationTree,
 } from '../generated/api.d.ts'
 import type { HeaderWorkQueryDto, InventoryCredentialReplaceDto } from './header.ts'
+import type { SignInStartDto } from './access.ts'
 import type { CaptureListQueryDto } from './capture.ts'
+import type { FieldAnswerDto } from './processing.ts'
 import type { CatalogueModelDto } from './catalogue.ts'
 import type { BatchDefaultsUpdateDto } from './batch-defaults.ts'
 import type { RecordExistingLookupRequestDto } from './records.ts'
@@ -39,6 +42,16 @@ export function captureClient(baseUrl: string, csrfToken: string, transport: typ
     edit: (id: string, input: CaptureEdit, key: string) =>
       successfulData(
         client.POST('/api/v1/batches/{id}/edits', {
+          params: { path: { id } },
+          body: input,
+          headers: commandHeaders(key),
+        }),
+      ),
+
+    /** Answers a quantity or stock-field question; refused as changed when its basis moved. */
+    answerField: (id: string, input: FieldAnswerDto, key: string) =>
+      successfulData(
+        client.POST('/api/v1/batches/{id}/field-answers', {
           params: { path: { id } },
           body: input,
           headers: commandHeaders(key),
@@ -143,7 +156,7 @@ export function manualClient(baseUrl: string, csrfToken: string, transport: type
         }),
       ),
 
-    prepare: (id: string, input: ManualScope, key: string) =>
+    prepare: (id: string, input: ManualPrepareScope, key: string) =>
       manualPreparationResponse(
         client.POST('/api/v1/batches/{id}/preparations', {
           params: { path: { id } },
@@ -190,6 +203,25 @@ export function manualClient(baseUrl: string, csrfToken: string, transport: type
           headers: commandHeaders(key),
         }),
       ),
+
+    /** Sends every provenance file of a round that isn't attached. */
+    attachRecordFiles: (id: string, input: ManualRunCommand, key: string) =>
+      successfulData(
+        client.POST('/api/v1/runs/{id}/attach-record-files', {
+          params: { path: { id } },
+          body: input,
+          headers: commandHeaders(key),
+        }),
+      ),
+
+    stopRecordFiles: (id: string, input: ManualRunCommand, key: string) =>
+      successfulData(
+        client.POST('/api/v1/runs/{id}/stop-record-files', {
+          params: { path: { id } },
+          body: input,
+          headers: commandHeaders(key),
+        }),
+      ),
   }
 }
 
@@ -202,6 +234,28 @@ export function intakeClient(baseUrl: string, transport: typeof fetch = fetch) {
     readiness: () => successfulData(client.GET('/api/v1/readiness')),
 
     bootstrap: () => successfulData(client.GET('/api/v1/bootstrap')),
+  }
+}
+
+/** Signing in and out. Only starting a sign-in works without a session's CSRF token. */
+export function sessionClient(
+  baseUrl: string,
+  csrfToken: string | null,
+  transport: typeof fetch = fetch,
+) {
+  const client = typedClient(baseUrl, transport, csrfToken ?? undefined)
+
+  return {
+    start: (input: SignInStartDto) =>
+      successfulData(client.POST('/api/v1/session/sign-in', { body: input })),
+
+    /** Reports that the operator used the page, which keeps the session from expiring. */
+    active: () => successfulData(client.POST('/api/v1/session/activity')),
+
+    /** Asks InvenTree for the user's permissions again. Read bootstrap for the result. */
+    checkAgain: () => successfulData(client.POST('/api/v1/session/check')),
+
+    signOut: () => successfulData(client.POST('/api/v1/session/sign-out')),
   }
 }
 
@@ -283,6 +337,20 @@ export function recordsClient(baseUrl: string, csrfToken: string, transport: typ
         client.POST('/api/v1/batches/{id}/records/existing/lookup', {
           params: { path: { id: batchId } },
           body,
+        }),
+      ),
+    /** Which supplier part a lot on the batch's order goes on it as, and those it could. */
+    boughtAs: (batchId: string, lotId: string) =>
+      successfulData(
+        client.GET('/api/v1/batches/{id}/lots/{lot_id}/bought-as', {
+          params: { path: { id: batchId, lot_id: lotId } },
+        }),
+      ),
+    /** What one existing Part of the batch holds in the target that a change could touch. */
+    existingPart: (batchId: string, partPk: string) =>
+      successfulData(
+        client.GET('/api/v1/batches/{id}/records/existing/parts/{part_pk}', {
+          params: { path: { id: batchId, part_pk: partPk } },
         }),
       ),
   }

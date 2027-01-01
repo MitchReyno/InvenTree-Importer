@@ -35,16 +35,6 @@ const noSteps = {
     queued: 0,
     ready_lots: 0,
   },
-  inventory: {
-    questions: 0,
-    failed: 0,
-    jobs: 0,
-    ready: 0,
-    running: 0,
-    waiting: 0,
-    queued: 0,
-    ready_lots: 0,
-  },
 }
 
 const b = 'b0000000-0000-4000-8000-000000000001'
@@ -161,6 +151,29 @@ describe('NeedsYouPanel', () => {
     expect(pill).toHaveFocus()
   })
 
+  it('lists a flagged problem with its lot, after the questions, linking to its line', async () => {
+    const user = userEvent.setup()
+    const problem = {
+      key: 'problem:f',
+      group: 'problem' as const,
+      tab: 'review' as const,
+      title: 'The label says 20 pieces, but 17 were counted.',
+      detail: 'Resistor bag',
+      route: `${b}/review/lots/l?settle=problem`,
+    }
+    render(<NeedsYouPanel attention={{ ...attention, items: [...attention.items, problem] }} />)
+    await user.click(screen.getByRole('button', { name: '4 need you' }))
+    const row = within(screen.getByRole('region', { name: 'Problems · Review' })).getByRole(
+      'listitem',
+    )
+    expect(row).toHaveTextContent('Resistor bag')
+    expect(within(row).getByText('Holds approval')).toBeInTheDocument()
+    expect(within(row).getByRole('link', { name: `Resolve: ${problem.title}` })).toHaveAttribute(
+      'href',
+      `#${b}/review/lots/l?settle=problem`,
+    )
+  })
+
   it('says when nothing needs the operator and when the list is truncated', () => {
     const { rerender } = render(<NeedsYouPanel attention={{ ...attention, items: [] }} />)
     expect(screen.getByText('Nothing needs you')).toBeInTheDocument()
@@ -204,7 +217,9 @@ describe('NeedsYouPanel question rows', () => {
             question('q3', 'How many 1N4148 diodes are in the bag?', [
               { kind: 'number', assumption: 'Using 200 (estimate)' },
             ]),
-            question('q4', 'Is the label torn?', [{ kind: 'text', assumption: null }]),
+            question('q4', 'Is the label torn?', [
+              { kind: 'text', assumption: 'Reading the visible part only' },
+            ]),
           ],
         }}
       />,
@@ -217,7 +232,7 @@ describe('NeedsYouPanel question rows', () => {
     expect(rows[1]).toHaveTextContent('ATmega328P-AU')
     expect(rows[2]).toHaveTextContent('· a number')
     expect(rows[2]).toHaveTextContent('Using 200 (estimate)')
-    // An earlier runner question recorded no assumption.
     expect(rows[3]).toHaveTextContent('Is the label torn? · in words')
+    expect(rows[3]).toHaveTextContent('Reading the visible part only')
   })
 })

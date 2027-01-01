@@ -1,8 +1,13 @@
-import Fastify, { type FastifyInstance } from 'fastify'
+import Fastify, { type FastifyInstance, type FastifyRequest, type FastifyReply } from 'fastify'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { HISTORY_HEADER, schemas, validate } from '@invimport/contracts'
 import { strictJson } from '@invimport/contracts/json'
-import { bootstrap, type DevConfig, type RuntimeFeatures } from '#/config.ts'
+import { forReadLevel } from '#/api/read-level.ts'
+import { SESSION_ROUTES, type SignInGate } from '#/access/gate.ts'
+import { bootstrap, signInBootstrap, type DevConfig, type RuntimeFeatures } from '#/config.ts'
+import { installRequestRecorder } from '#/events/request-recorder.ts'
+import { requestLogging } from '#/events/log-controller.ts'
+import { registerSecret } from '#/redaction/secrets.ts'
 import {
   hasMismatchedHistory,
   markOutdatedWrite,
@@ -11,11 +16,20 @@ import {
   replaysReceipts,
   writeCurrent,
 } from './client-level.ts'
+import { logRequestFailure } from '#/api/errors.ts'
+import { isStoredDataFault } from '#/errors/stored-data-fault.ts'
 
-const liveAuthorities = new WeakMap<FastifyInstance, (token: string) => boolean>()
+interface LiveAuthority {
+  /** Whether a subscription's token belongs to whoever opened the connection. */
+  authorized(request: FastifyRequest, token: string): boolean
+  /** Whether an open connection may stay open. */
+  stillAllowed(request: FastifyRequest): Promise<boolean>
+}
 
-export function authorizeLive(app: FastifyInstance, token: string): boolean {
-  return liveAuthorities.get(app)?.(token) === true
+const liveAuthorities = new WeakMap<FastifyInstance, LiveAuthority>()
+
+export function liveAuthority(app: FastifyInstance): LiveAuthority {
+  return liveAuthorities.get(app)!
 }
 
 type ContractName = keyof typeof schemas
@@ -82,28 +96,72 @@ export function installContracts(app: FastifyInstance) {
   })
 }
 
+/** Fastify's listen line, without the address it would otherwise print. */
+export const LISTEN_TEXT = { listenTextResolver: () => 'listening' }
+
+export const LIVE_ROUTE = '/api/v1/live'
+
+/** One refusal for every reason, which the page answers by reading bootstrap. */
+export function refuseLive(reply: FastifyReply, correlationId: string) {
+  return reply.code(403).send({
+    code: 'live_unavailable',
+    message: 'Live connection unavailable.',
+    recovery: 'refresh',
+    correlation_id: correlationId,
+  })
+}
+
+/** Requests logged at `debug`: health, readiness and static assets, which a browser makes often. */
+const QUIET_ROUTES: ReadonlySet<string> = new Set([
+  '/api/v1/health',
+  '/api/v1/readiness',
+  '/',
+  '/*',
+])
+
+/** The static fallback also catches unknown API paths; those are API misses, not assets. */
+// TODO(#724): a percent-encoded `/api/` prefix is not recognised here.
+const apiMiss = (request: FastifyRequest) =>
+  request.routeOptions.url === '/*' && request.url.startsWith('/api/')
+
+export interface ServerTimeouts {
+  requestTimeout?: number
+  connectionTimeout?: number
+}
+
 /** No DB connections, workers or target requests are started by constructing the web API. */
 export function createServer(
   config: DevConfig,
   features: RuntimeFeatures = { mediaEnabled: false },
+  /** Sign-in mode. Its sessions replace the development key's per-start token. */
+  signIn?: SignInGate,
+  timeouts?: ServerTimeouts,
 ) {
   const app = Fastify({
-    logger: false,
+    ...requestLogging(),
     bodyLimit: 262144,
-    requestTimeout: 10000,
-    connectionTimeout: 10000,
+    requestTimeout: timeouts?.requestTimeout ?? 10000,
+    connectionTimeout: timeouts?.connectionTimeout ?? 10000,
     routerOptions: { maxParamLength: 128 },
   })
-  const csrfToken = randomBytes(32).toString('hex')
+  // Registered, so a logged request's headers never carry it.
+  const csrfToken = registerSecret(randomBytes(32).toString('hex'), 'command token')
   const configured = bootstrap(config).status === 'configured'
-  liveAuthorities.set(
-    app,
-    (token) =>
-      configured &&
-      /^[a-f0-9]{64}$/.test(token) &&
-      timingSafeEqual(Buffer.from(token), Buffer.from(csrfToken)),
-  )
+
+  const developmentToken = (token: unknown) =>
+    configured &&
+    typeof token === 'string' &&
+    /^[a-f0-9]{64}$/.test(token) &&
+    timingSafeEqual(Buffer.from(token), Buffer.from(csrfToken))
+
+  liveAuthorities.set(app, {
+    authorized: (request, token) =>
+      signIn ? signIn.ownsToken(request, token) : developmentToken(token),
+    stillAllowed: async (request) => !signIn || (await signIn.stillAllowed(request)),
+  })
   installContracts(app)
+  // First, so a request the guards below refuse is still recorded.
+  installRequestRecorder(app, { quietRoutes: QUIET_ROUTES, unmatched: apiMiss })
   app.addHook('onRequest', async (req, reply) => {
     reply.header('cache-control', 'no-store').header('x-content-type-options', 'nosniff')
     if (
@@ -117,23 +175,33 @@ export function createServer(
         correlation_id: req.id,
       })
     }
-    if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
-      const token = req.headers['x-intake-csrf']
-      if (
-        !configured ||
-        req.headers.origin !== config.origin ||
-        typeof token !== 'string' ||
-        token.length !== 64 ||
-        !/^[0-9a-f]{64}$/.test(token) ||
-        !timingSafeEqual(Buffer.from(token), Buffer.from(csrfToken))
-      ) {
-        return reply.code(403).send({
-          code: 'access_denied',
-          message: 'Development command authorization refused.',
+    const writes = !['GET', 'HEAD', 'OPTIONS'].includes(req.method)
+    if (signIn) {
+      const refusal = await signIn.check(req, config.origin)
+      if (refusal && req.routeOptions.url === LIVE_ROUTE) {
+        return refuseLive(reply, req.id)
+      }
+      if (refusal) {
+        return reply.code(refusal.status).send({
+          code: refusal.code,
+          message: refusal.message,
           recovery: 'none',
           correlation_id: req.id,
         })
       }
+    } else if (
+      writes &&
+      (req.headers.origin !== config.origin || !developmentToken(req.headers['x-intake-csrf']))
+    ) {
+      return reply.code(403).send({
+        code: 'access_denied',
+        message: 'Development command authorization refused.',
+        recovery: 'none',
+        correlation_id: req.id,
+      })
+    }
+    // Signing in and out saves no work, and an outdated tab must still be able to do both.
+    if (writes && !req.routeOptions.url?.startsWith(SESSION_ROUTES)) {
       // Legacy operator chat with no history header replays an exact receipt; an explicit history
       // mismatch is always refused here.
       if (!writeCurrent(req.headers, features.historyId) && !readsOnly(req.url)) {
@@ -144,6 +212,10 @@ export function createServer(
       }
     }
   })
+  // Every response, so a read can't reach an older build in a shape it refuses.
+  app.addHook('preSerialization', async (req, _reply, payload) =>
+    forReadLevel(req.headers, payload),
+  )
   // Every response names its history, so a tab sees a restore on any read or command.
   const history = features.noDatabase ? 'none' : features.historyId
   if (history) {
@@ -158,9 +230,16 @@ export function createServer(
     }
   })
   app.setErrorHandler((error, req, reply) => {
-    const candidate = error instanceof Error && 'statusCode' in error ? error.statusCode : 500
+    // A damaged-data fault can carry a refusal's status, which it isn't.
+    const candidate =
+      error instanceof Error && 'statusCode' in error && !isStoredDataFault(error)
+        ? error.statusCode
+        : 500
     const status =
       typeof candidate === 'number' && candidate >= 400 && candidate < 500 ? candidate : 500
+    if (status === 500) {
+      logRequestFailure(error, req)
+    }
     reply.code(status).send({
       code: status === 500 ? 'internal_error' : 'invalid_request',
       message: status === 500 ? 'Request could not be completed.' : 'Request was rejected.',
@@ -180,8 +259,10 @@ export function createServer(
     status: 'ok',
     api_version: 'bench-intake-app/1',
   }))
-  app.get('/api/v1/bootstrap', { schema: { response: { 200: schemas.Bootstrap } } }, async () =>
-    bootstrap(config, configured ? csrfToken : null, features),
+  app.get('/api/v1/bootstrap', { schema: { response: { 200: schemas.Bootstrap } } }, async (req) =>
+    signIn
+      ? signInBootstrap(config, await signIn.access(req), features)
+      : bootstrap(config, configured ? csrfToken : null, features),
   )
   return app
 }

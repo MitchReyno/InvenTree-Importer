@@ -1,0 +1,5 @@
+schema: bench-intake
+created: 2026-11-05
+x-planning:
+  id: BI-006
+  previousName: simplify-intake-entry

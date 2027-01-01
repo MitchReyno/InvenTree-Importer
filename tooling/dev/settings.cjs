@@ -3,7 +3,7 @@
  * children understand. Pure: no files, network or processes.
  */
 
-const { join, isAbsolute } = require('node:path')
+const { join, isAbsolute, resolve, sep } = require('node:path')
 
 class DevelopmentSettingsError extends Error {
   /** @param {string} code @param {{ name: string, replacement?: string, hint?: string }[]} names */
@@ -24,8 +24,7 @@ const RETIRED_SETTINGS = [
   },
   {
     name: 'INTAKE_PROCESSING_PROFILE',
-    replacement:
-      'INTAKE_USE_MOCK_AI_AGENTS, INTAKE_USE_AGENT_SESSIONS, INTAKE_RUN_AGENTS_IN_VM, INTAKE_VM_AGENT_TOOLS',
+    replacement: 'INTAKE_USE_MOCK_AI_AGENTS, INTAKE_RUN_AGENTS_IN_VM',
   },
   {
     name: 'INTAKE_READ_ORIGIN',
@@ -34,6 +33,12 @@ const RETIRED_SETTINGS = [
   { name: 'INTAKE_DEV_API_KEY', replacement: 'INTAKE_INVENTREE_TOKEN' },
   // Provider sign-in goes through the intake API, so there is no credential proxy to turn on.
   { name: 'INTAKE_PERSONAL_MANAGEMENT', hint: 'unused; remove it' },
+  // Every profile runs agent sessions.
+  { name: 'INTAKE_USE_AGENT_SESSIONS', hint: 'unused; remove it' },
+  // Every VM turn has a tool worker.
+  { name: 'INTAKE_VM_AGENT_TOOLS', hint: 'unused; remove it' },
+  // No start drains a profile.
+  { name: 'INTAKE_VM_AGENT_DRAIN', hint: 'unused; remove it' },
 ]
 
 /** The credential-reference length limit `developmentTarget` and the API enforce. */
@@ -96,13 +101,21 @@ function externalTarget(settings) {
   }
 }
 
+/** Settings that only mean something for an external server, besides its address. */
+const EXTERNAL_SETTINGS = [
+  'INTAKE_INVENTREE_TOKEN',
+  'INTAKE_CREDENTIAL_REF',
+  'INTAKE_INVENTREE_WRITE_ORIGIN',
+  'INTAKE_INVENTREE_WRITER_TOKEN_FILE',
+]
+
 /** Real-server settings an explicit mock overrides, in the order they are reported. */
 function overriddenByMock(settings) {
   const ignored = []
   if (switchValue(settings, 'INTAKE_USE_LOCAL_INVENTREE') === true) {
     ignored.push('INTAKE_USE_LOCAL_INVENTREE')
   }
-  for (const name of ['INTAKE_INVENTREE_URL', 'INTAKE_INVENTREE_TOKEN', 'INTAKE_CREDENTIAL_REF']) {
+  for (const name of ['INTAKE_INVENTREE_URL', ...EXTERNAL_SETTINGS]) {
     if (present(settings, name)) {
       ignored.push(name)
     }
@@ -114,9 +127,7 @@ function resolveInventory(settings) {
   const mock = switchValue(settings, 'INTAKE_USE_MOCK_INVENTREE')
   const local = switchValue(settings, 'INTAKE_USE_LOCAL_INVENTREE') === true
   const external = present(settings, 'INTAKE_INVENTREE_URL')
-  const externalCredentials = ['INTAKE_INVENTREE_TOKEN', 'INTAKE_CREDENTIAL_REF'].filter((name) =>
-    present(settings, name),
-  )
+  const externalSettings = EXTERNAL_SETTINGS.filter((name) => present(settings, name))
 
   if (mock === true) {
     return {
@@ -128,7 +139,7 @@ function resolveInventory(settings) {
   // The local stack owns its origin, key and database server; nothing may redirect them.
   const localConflicts = [
     ...(external ? ['INTAKE_INVENTREE_URL'] : []),
-    ...externalCredentials,
+    ...externalSettings,
     ...(present(settings, 'INTAKE_DEV_ADMIN_URL') ? ['INTAKE_DEV_ADMIN_URL'] : []),
   ]
   if (local && localConflicts.length > 0) {
@@ -138,10 +149,10 @@ function resolveInventory(settings) {
     )
   }
 
-  if (!external && externalCredentials.length > 0) {
+  if (!external && externalSettings.length > 0) {
     throw new DevelopmentSettingsError(
       'conflicting_development_target_settings',
-      externalCredentials.map((name) => ({ name })),
+      externalSettings.map((name) => ({ name })),
     )
   }
 
@@ -157,46 +168,83 @@ function resolveInventory(settings) {
   return { targetSettings: { INTAKE_TARGET_PROFILE: 'fake' }, ignored: [] }
 }
 
-/** Only the owned mock can be written to; real servers are always read-only. */
+/** Writes default to off for every server but the mock. */
 function resolveReadOnly(settings, targetKind) {
-  const requested = switchValue(settings, 'INTAKE_INVENTREE_READ_ONLY')
-  const mock = targetKind === 'fake'
-  if (!mock && requested === false) {
-    throw new DevelopmentSettingsError('inventree_writes_not_supported')
+  return switchValue(settings, 'INTAKE_INVENTREE_READ_ONLY') ?? targetKind !== 'fake'
+}
+
+/** Whether a path is the repository or in it, however it is written. */
+function insideRepository(path, repository) {
+  const resolved = resolve(path)
+  return resolved === repository || resolved.startsWith(repository + sep)
+}
+
+/**
+ * What a live app needs: `pnpm dev` writing to a designated external server. Naming the server a
+ * second time keeps a changed address from turning on writes to it. Every missing or wrong setting
+ * is refused together, by name.
+ */
+function resolveLive(settings, { access, mockAgents, repository }) {
+  const address = settings.INTAKE_INVENTREE_URL
+  const tokenFile = settings.INTAKE_INVENTREE_WRITER_TOKEN_FILE
+  const wrong = []
+  // One spelling, so the address typed to designate the server is the one compared here.
+  if (!/^https:/.test(address) || !URL.canParse(address) || new URL(address).origin !== address) {
+    wrong.push({
+      name: 'INTAKE_INVENTREE_URL',
+      hint: 'writing needs an HTTPS address in lower case, with nothing after the host and port',
+    })
   }
-  return requested ?? !mock
+  if (settings.INTAKE_INVENTREE_WRITE_ORIGIN !== address) {
+    wrong.push({
+      name: 'INTAKE_INVENTREE_WRITE_ORIGIN',
+      hint: 'must be exactly the same as INTAKE_INVENTREE_URL',
+    })
+  }
+  if (!tokenFile || !isAbsolute(tokenFile) || insideRepository(tokenFile, repository)) {
+    wrong.push({
+      name: 'INTAKE_INVENTREE_WRITER_TOKEN_FILE',
+      hint: "the absolute path of a private file outside the repository, holding only the writer's token",
+    })
+  }
+  if (access.mode !== 'inventree-login') {
+    wrong.push({ name: 'INTAKE_ACCESS_MODE', hint: 'use inventree-login' })
+  }
+  if (mockAgents) {
+    wrong.push({ name: 'INTAKE_USE_MOCK_AI_AGENTS', hint: 'set false for real agents' })
+  }
+  if (wrong.length > 0) {
+    throw new DevelopmentSettingsError('inventree_writes_need_designation', [
+      ...wrong,
+      {
+        name: 'INTAKE_INVENTREE_READ_ONLY',
+        hint: 'unset it to only read the server; to write, fix the settings above and designate the server once with `pnpm dev:designate`',
+      },
+    ])
+  }
+  return { writerTokenFile: tokenFile }
 }
 
 function resolveProcessing(settings) {
   const mockAgents = switchValue(settings, 'INTAKE_USE_MOCK_AI_AGENTS') ?? true
-  const sessions = switchValue(settings, 'INTAKE_USE_AGENT_SESSIONS') ?? true
   const agentsInVm = switchValue(settings, 'INTAKE_RUN_AGENTS_IN_VM') ?? false
-  const vmTools = switchValue(settings, 'INTAKE_VM_AGENT_TOOLS') ?? true
 
-  if (agentsInVm && !sessions) {
-    throw new DevelopmentSettingsError('unsupported_agent_settings')
+  if (mockAgents && agentsInVm) {
+    throw new DevelopmentSettingsError('scripted_vm_agents_unsupported', [
+      {
+        name: 'INTAKE_USE_MOCK_AI_AGENTS',
+        hint: 'scripted agents run only on the host; set false for real agents in the VM',
+      },
+      { name: 'INTAKE_RUN_AGENTS_IN_VM', hint: 'or leave unset to run them on the host' },
+    ])
   }
   if (mockAgents) {
-    return {
-      profile: sessions ? 'synthetic-session/1' : 'synthetic-research/2',
-      mockAgents,
-      agentsInVm,
-      vmTools,
-    }
-  }
-  if (agentsInVm) {
-    return {
-      profile: vmTools ? 'shared-vm-agent/3' : 'shared-vm-agent/1',
-      mockAgents,
-      agentsInVm,
-      vmTools,
-    }
+    return { profile: 'synthetic-session/1', mockAgents, agentsInVm }
   }
   return {
-    profile: sessions ? 'native-agent/2' : 'native-agent/1',
+    profile: agentsInVm ? 'shared-vm-agent/4' : 'native-agent/3',
     mockAgents,
     agentsInVm,
-    vmTools,
   }
 }
 
@@ -245,17 +293,16 @@ function resolveVmPairing(settings, stateDirectory, defaulted) {
 }
 
 /** Whether `pnpm dev` runs the VM side: on for real VM agents unless switched off. */
-function resolveManaged(settings, { mockAgents, agentsInVm }) {
+function resolveManaged(settings, agentsInVm) {
   const requested = switchValue(settings, 'INTAKE_VM_MANAGED')
-  const realVmAgents = agentsInVm && !mockAgents
-  if (requested === true && !realVmAgents) {
+  if (requested === true && !agentsInVm) {
     throw new DevelopmentSettingsError('vm_launch_requires_real_vm_agents', [
       { name: 'INTAKE_VM_MANAGED' },
       { name: 'INTAKE_RUN_AGENTS_IN_VM' },
       { name: 'INTAKE_USE_MOCK_AI_AGENTS' },
     ])
   }
-  return requested ?? realVmAgents
+  return requested ?? agentsInVm
 }
 
 function resolveEvidenceDelivery(settings) {
@@ -269,7 +316,7 @@ function resolveEvidenceDelivery(settings) {
 }
 
 /** The VM `pnpm dev` boots and relays into; a null guest directory is looked up after boot. */
-function resolveVmLaunch(settings, pairing, { vmTools, keepRunning }, defaulted) {
+function resolveVmLaunch(settings, pairing, keepRunning, defaulted) {
   const value = (name) => {
     if (present(settings, name)) {
       return settings[name]
@@ -296,7 +343,6 @@ function resolveVmLaunch(settings, pairing, { vmTools, keepRunning }, defaulted)
     image,
     pair: pairing.pair,
     port: pairing.port,
-    tools: vmTools,
     evidenceDelivery: resolveEvidenceDelivery(settings),
     keepRunning,
   }
@@ -322,7 +368,54 @@ function resolveSecretsDir(settings) {
   return settings.INTAKE_SECRETS_DIR
 }
 
-function resolveDevelopmentSettings(settings, { stateDirectory } = {}) {
+/** HTTPS, or an address on this computer, as the API requires of the server users sign in to. */
+function isPrivateAddress(address) {
+  const { protocol, hostname } = new URL(address)
+  return protocol === 'https:' || ['127.0.0.1', 'localhost', '[::1]'].includes(hostname)
+}
+
+/**
+ * How browsers get access. The API checks the values; here only what the launcher alone can tell
+ * is refused, so a requested sign-in mode never starts as anything else.
+ */
+function resolveAccess(settings, targetKind) {
+  const mode = settings.INTAKE_ACCESS_MODE || 'development-key'
+  if (mode === 'development-key') {
+    return { mode }
+  }
+  if (mode !== 'inventree-login') {
+    throw new DevelopmentSettingsError('invalid_development_setting', [
+      { name: 'INTAKE_ACCESS_MODE', hint: 'use development-key or inventree-login' },
+    ])
+  }
+  if (targetKind === 'fake') {
+    throw new DevelopmentSettingsError('sign_in_requires_inventree', [
+      {
+        name: 'INTAKE_ACCESS_MODE',
+        hint: 'the mock inventory has no sign-in; use the local or an external InvenTree',
+      },
+    ])
+  }
+  const inventory = settings.INTAKE_INVENTREE_URL
+  if (targetKind === 'read-only' && URL.canParse(inventory) && !isPrivateAddress(inventory)) {
+    throw new DevelopmentSettingsError('invalid_development_setting', [
+      { name: 'INTAKE_INVENTREE_URL', hint: 'signing in needs an HTTPS address' },
+    ])
+  }
+  if (present(settings, 'INTAKE_PUBLIC_ORIGINS')) {
+    throw new DevelopmentSettingsError('invalid_development_setting', [
+      { name: 'INTAKE_PUBLIC_ORIGINS', hint: 'pnpm dev passes its own addresses; unset this' },
+    ])
+  }
+  return {
+    mode,
+    issuer: settings.INTAKE_SIGN_IN_ISSUER || undefined,
+    clientId: settings.INTAKE_SIGN_IN_CLIENT_ID || undefined,
+    ownerUserId: settings.INTAKE_OWNER_USER_ID || undefined,
+  }
+}
+
+function resolveDevelopmentSettings(settings, { stateDirectory, repository } = {}) {
   refuseRetiredSettings(settings)
   const evidenceDelivery = resolveEvidenceDelivery(settings)
   const evidenceImage = settings.INTAKE_VM_EVIDENCE_IMAGE || 'preview'
@@ -333,22 +426,32 @@ function resolveDevelopmentSettings(settings, { stateDirectory } = {}) {
   }
   const { targetSettings, ignored } = resolveInventory(settings)
   const readOnly = resolveReadOnly(settings, targetSettings.INTAKE_TARGET_PROFILE)
-  const { profile, mockAgents, agentsInVm, vmTools } = resolveProcessing(settings)
+  const access = resolveAccess(settings, targetSettings.INTAKE_TARGET_PROFILE)
+  const { profile, mockAgents, agentsInVm } = resolveProcessing(settings)
+  const writesExternally = targetSettings.INTAKE_TARGET_PROFILE === 'read-only' && !readOnly
+  const live = writesExternally ? resolveLive(settings, { access, mockAgents, repository }) : null
+  const syntheticRoute = 'local'
+  if (settings.INTAKE_SYNTHETIC_ROUTE && settings.INTAKE_SYNTHETIC_ROUTE !== syntheticRoute) {
+    throw new DevelopmentSettingsError('synthetic_route_mismatch', [
+      { name: 'INTAKE_SYNTHETIC_ROUTE', hint: `use ${syntheticRoute}` },
+    ])
+  }
   // Checked whether or not the VM is managed, like the other switches.
   const keepRunning = switchValue(settings, 'INTAKE_VM_KEEP_RUNNING') ?? false
   const secretsDir = resolveSecretsDir(settings)
-  const managed = resolveManaged(settings, { mockAgents, agentsInVm })
+  const managed = resolveManaged(settings, agentsInVm)
   const defaulted = []
   const vmPairing = agentsInVm ? resolveVmPairing(settings, stateDirectory, defaulted) : null
-  const vm = managed
-    ? resolveVmLaunch(settings, vmPairing, { vmTools, keepRunning }, defaulted)
-    : null
+  const vm = managed ? resolveVmLaunch(settings, vmPairing, keepRunning, defaulted) : null
   return {
     evidenceImage,
     evidenceDelivery,
-    targetSettings,
+    targetSettings: live ? { ...targetSettings, INTAKE_LIVE_APP: '1' } : targetSettings,
     readOnly,
+    live,
+    access,
     profile,
+    syntheticRoute,
     mockAgents,
     agentsInVm,
     ignored,
@@ -364,21 +467,24 @@ function resolveDevelopmentSettings(settings, { stateDirectory } = {}) {
  * not the agent switches are on yet, so setup can run before them.
  */
 function resolveVmSetup(settings, { stateDirectory } = {}) {
+  refuseRetiredSettings(settings)
   const defaulted = []
-  const vmTools = switchValue(settings, 'INTAKE_VM_AGENT_TOOLS') ?? true
   const keepRunning = switchValue(settings, 'INTAKE_VM_KEEP_RUNNING') ?? false
   const pairing = resolveVmPairing(settings, stateDirectory, defaulted)
-  return resolveVmLaunch(settings, pairing, { vmTools, keepRunning }, defaulted)
+  return resolveVmLaunch(settings, pairing, keepRunning, defaulted)
 }
 
 /** User-facing and internal target names; only the resolved internal values may reach the policy. */
 const TARGET_SETTING_NAMES = [
   'INTAKE_TARGET_PROFILE',
+  'INTAKE_LIVE_APP',
   'INTAKE_READ_ORIGIN',
   'INTAKE_CREDENTIAL_REF',
   'INTAKE_DEV_API_KEY',
   'INTAKE_INVENTREE_URL',
   'INTAKE_INVENTREE_TOKEN',
+  'INTAKE_INVENTREE_WRITE_ORIGIN',
+  'INTAKE_INVENTREE_WRITER_TOKEN_FILE',
 ]
 
 /** The settings `developmentTarget` and the state helpers read, with the resolved target in place. */
@@ -453,13 +559,25 @@ function defaultedValues(resolved) {
 }
 
 /** What the app runs, in the terms of the switches that chose it. */
-function startupSummary(targetKind, resolved) {
-  const access = resolved.readOnly ? 'read-only' : 'writable'
+function startupSummary(targetKind, resolved, { commit } = {}) {
+  let access = resolved.readOnly ? 'read-only' : 'writable'
+  if (resolved.live) {
+    access = 'LIVE: approvals add records to it'
+  }
+  if (!resolved.readOnly && targetKind === 'local-inventree') {
+    access = 'writable: approvals add records to it'
+  }
   const where = resolved.agentsInVm ? ' in the VM' : ''
   const lines = [
     `Inventory: ${INVENTORY_NAMES[targetKind]} (${access}).`,
     `Processing: ${resolved.profile}${where}.`,
   ]
+  if (commit) {
+    lines.push(`Code: commit ${commit.slice(0, 12)}, on main.`)
+  }
+  if (resolved.access.mode === 'inventree-login') {
+    lines.push('Access: sign-in with InvenTree.')
+  }
   if (resolved.ignored.length > 0) {
     lines.push(`Ignored because the mock inventory is selected: ${resolved.ignored.join(', ')}.`)
   }

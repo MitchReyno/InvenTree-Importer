@@ -4,6 +4,7 @@ import {
   appendFileSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   mkdirSync,
   writeFileSync,
   cpSync,
@@ -16,8 +17,11 @@ import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
+const impactAnalysisFiles = readdirSync(join(root, 'tooling/impact-analysis')).map(
+  (name) => `tooling/impact-analysis/${name}`,
+)
 
-function fixture(t) {
+function fixture(t, { impactGate = false } = {}) {
   const cwd = mkdtempSync(join(tmpdir(), 'invimport-format-test-'))
   t.after(() => rmSync(cwd, { recursive: true, force: true }))
   for (const file of [
@@ -28,6 +32,23 @@ function fixture(t) {
     '.remarkrc.json',
     'eslint.config.mjs',
     'tooling/eslint/readability.mjs',
+    'tooling/eslint/typed-rules.mjs',
+    // The data-layer rules read the ownership map when ESLint loads.
+    'tooling/eslint/data-layer.mjs',
+    'intake-server/table-ownership.json',
+    // The clock rules read their lists when ESLint loads.
+    'tooling/clock/ast-helpers.cjs',
+    'tooling/eslint/clock.mjs',
+    'intake-server/clock-rule.json',
+    'tooling/test-placement/eslint.mjs',
+    'tooling/test-placement/intake-rules.cjs',
+    'tooling/test-placement/suites.mjs',
+    ...impactAnalysisFiles,
+    // The typed rules need each package's TypeScript project.
+    'intake-server/tsconfig.json',
+    'contracts/tsconfig.json',
+    'media-decoder/tsconfig.json',
+    'test-kit/tsconfig.json',
   ]) {
     mkdirSync(dirname(join(cwd, file)), { recursive: true })
     cpSync(join(root, file), join(cwd, file))
@@ -35,8 +56,18 @@ function fixture(t) {
   // Reuse installed tools, never install shared hooks or change the source worktree's index.
   symlinkSync(join(root, 'node_modules'), join(cwd, 'node_modules'), 'junction')
   symlinkSync(join(root, 'backend'), join(cwd, 'backend'), 'junction')
+  // `backend` is linked from the real tree. Without UV_NO_SYNC, every `uv run` here reinstalls
+  // the project from this fixture's path and points the shared environment's scripts at it.
+  const env = { ...process.env, UV_NO_SYNC: '1' }
+  delete env.VIRTUAL_ENV
+  // The impact-analysis gate has its own tests; here it would block every formatting commit.
+  if (impactGate) {
+    delete env.SKIP
+  } else {
+    env.SKIP = 'impact-analysis'
+  }
   const run = (command, args, status = 0) => {
-    const result = spawnSync(command, args, { cwd, encoding: 'utf8', timeout: 120_000 })
+    const result = spawnSync(command, args, { cwd, env, encoding: 'utf8', timeout: 120_000 })
     assert.equal(result.error, undefined)
     assert.equal(
       result.status,
@@ -100,8 +131,8 @@ test('code CLI formats supported languages, is idempotent, and preserves exclude
     'contracts/generated/probe.ts': 'export const generated={value:1};\n',
     'contracts/vectors/probe.json': '{"exact":true}\n',
     'intake-server/tests/fixtures/probe.json': '{"exact":true}\n',
-    'docs/bench-intake/reference/original.html': '<div>  original </div>\n',
-    'docs/bench-intake/reference/original.json': '{"exact":true}\n',
+    'docs/example/original.html': '<div>  original </div>\n',
+    'docs/example/original.json': '{"exact":true}\n',
     'intake-server/migrations/0001_foundation.sql': '-- immutable\nSELECT  1;\n',
     '.claude/worktrees/probe/probe.ts': 'export const local={value:1};\n',
     '.amp/in/artifacts/probe.json': '{"exact":true}\n',
@@ -134,7 +165,9 @@ test('real hooks report rewrites without staging them, then pass after explicit 
     'probe.py': 'value={"hello":1}\n',
     'probe.md': `# Heading\n\n${'Unwrapped prose. '.repeat(30).trim()}\n`,
     'contracts/generated/probe.json': '{"exact":true}\n',
-    'docs/bench-intake/reference/original.py': 'value={"exact":True}\n',
+    'intake-server/tests/fixtures/original.py': 'value={"exact":True}\n',
+    'wrapped.md':
+      '# Steps\n\nRead the [guide](probe.md)\nbefore continuing.\\\nNext line.\n\n- [ ] Prepare\n  - [ ] Check `code`\n    and continue.\n\n```text\nunchanged\n```\n',
   }
   for (const [file, value] of Object.entries(before)) write(file, value)
   git('add', '--', ...Object.keys(before))
@@ -146,18 +179,62 @@ test('real hooks report rewrites without staging them, then pass after explicit 
     assert.notEqual(read(file), before[file], file)
     assert.equal(git('show', `:${file}`), before[file], `must not stage ${file}`)
   }
+  assert.equal(read('wrapped.md'), before['wrapped.md'])
   assert.equal(read('probe.md'), before['probe.md'], 'remark must not hard-wrap prose')
   assert.equal(read('contracts/generated/probe.json'), before['contracts/generated/probe.json'])
   assert.equal(
-    read('docs/bench-intake/reference/original.py'),
-    before['docs/bench-intake/reference/original.py'],
+    read('intake-server/tests/fixtures/original.py'),
+    before['intake-server/tests/fixtures/original.py'],
   )
   git('add', '--', ...Object.keys(before))
   run('git', ['-c', 'commit.gpgsign=false', 'commit', '-m', 'test: formatting hook'])
+  assert.equal(git('show', 'HEAD:wrapped.md'), before['wrapped.md'])
   run('pnpm', ['format:python:check', 'probe.py'])
   const python = read('probe.py')
   run('pnpm', ['format:python', 'probe.py'])
   assert.equal(read('probe.py'), python)
+})
+
+test('the impact-analysis hook blocks an unacknowledged commit until the pass is recorded', (t) => {
+  const { run, write, git } = fixture(t, { impactGate: true })
+  write('docs/notes.md', '# Notes\n')
+  write('probe.cjs', "module.exports = { message: 'hello' }\n")
+  git('add', '--', 'docs/notes.md', 'probe.cjs')
+  run('pnpm', ['hooks:install'])
+  const commit = ['-c', 'commit.gpgsign=false', 'commit', '-m', 'test: impact gate']
+  const refused = run('git', commit, 1)
+  assert.match(refused, /impact-analysis: this commit needs an impact analysis pass/)
+  assert.match(refused, /A probe\.cjs/)
+  assert.match(refused, /A docs\/notes\.md/)
+  assert.match(refused, /pnpm impact report/)
+  run('node', ['tooling/impact-analysis/cli.cjs', 'report'])
+  const summary = 'Checked probe.cjs: new module, nothing imports it yet; no tests needed.'
+  const adversarial =
+    'Tried an empty export and a note beside the module; the gate still listed both.'
+  run('node', [
+    'tooling/impact-analysis/cli.cjs',
+    'ack',
+    '--summary',
+    summary,
+    '--adversarial',
+    adversarial,
+  ])
+  run('git', commit)
+  // `git commit -a` commits a temporary index; the hook must judge those bytes, not the old ones.
+  write('probe.cjs', "module.exports = { message: 'changed' }\n")
+  const all = ['-c', 'commit.gpgsign=false', 'commit', '-a', '-m', 'test: impact gate, all']
+  assert.match(run('git', all, 1), /probe\.cjs: changed since it was acknowledged/)
+  git('add', 'probe.cjs')
+  run('node', ['tooling/impact-analysis/cli.cjs', 'report'])
+  run('node', [
+    'tooling/impact-analysis/cli.cjs',
+    'ack',
+    '--summary',
+    summary,
+    '--adversarial',
+    adversarial,
+  ])
+  run('git', all)
 })
 
 test('partial staging is preserved and malformed code fails the actual hook', (t) => {
@@ -182,18 +259,17 @@ test('partial staging is preserved and malformed code fails the actual hook', (t
   hook('prettier', 1)
 })
 
-test('large-file exception admits only the preserved original table screenshot', (t) => {
+test('large added files are rejected', (t) => {
   const { write, git, hook } = fixture(t)
-  const original = 'docs/bench-intake/reference/07-table.png'
-  const adjacent = 'docs/bench-intake/reference/08-table.png'
-  const content = 'x'.repeat(512_001)
-  write(original, content)
-  git('add', '--', original)
+  const allowed = 'docs/example/allowed.bin'
+  const large = 'docs/example/large.bin'
+  write(allowed, 'x'.repeat(512_000))
+  git('add', '--', allowed)
   hook('check-added-large-files')
-  write(adjacent, content)
-  git('add', '--', adjacent)
+  write(large, 'x'.repeat(512_001))
+  git('add', '--', large)
   const output = hook('check-added-large-files', 1)
-  assert.ok(output.includes(adjacent), 'adjacent large reference must still be rejected')
+  assert.ok(output.includes(large), 'large added files must be rejected')
 })
 
 test('shared readability hook rejects missing separation without rewriting or staging source', (t) => {
@@ -203,12 +279,14 @@ test('shared readability hook rejects missing separation without rewriting or st
   write(source, condensed)
   write('intake-server/src/probe.ts', 'export const value = 1\n')
   write('contracts/src/probe.ts', 'export const value = 1\n')
+  write('media-decoder/src/probe.ts', 'export const value = 1\n')
+  write('test-kit/src/probe.ts', 'export const value = 1\n')
   const preserved = 'export const exactProtocol = {\n'
   write('intake-server/src/fixtures/protocol.ts', preserved)
   write('contracts/src/generated/protocol.ts', preserved)
   git('add', source)
   const output = hook('eslint-readability', 1)
-  assert.ok(output.includes('padding-line-between-statements'))
+  assert.ok(output.includes('padding-line-between-statements'), output)
   assert.equal(read(source), condensed)
   assert.equal(git('show', ':' + source), condensed)
   run('pnpm', ['format:readability'])

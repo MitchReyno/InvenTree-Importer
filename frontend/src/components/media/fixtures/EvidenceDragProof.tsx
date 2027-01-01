@@ -58,6 +58,7 @@ function Zone({ id, hasFile }: { id: string | null; hasFile: boolean }) {
           evidenceId="synthetic-original"
           label="Synthetic original"
           disabled={false}
+          ratio={4 / 3}
         >
           {(handle) => <p>{handle} Synthetic original · unchanged identity</p>}
         </EvidenceDragHandle>

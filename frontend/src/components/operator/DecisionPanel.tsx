@@ -17,25 +17,37 @@ import {
 } from '#/components/ui'
 import styled from 'styled-components'
 import { color, space, typeVar } from '#/theme/generated/tokens'
+import { alreadyAdded } from '@invimport/contracts'
+import { mayBeAdded } from '#/changes/round-words'
 import type {
   CaptureSnapshotDto,
   ManualWorkspaceDto,
   MediaSnapshotDto,
   OperatorLotDto,
   ProcessingAnswerDto,
+  ProcessingSnapshotDto,
 } from '@invimport/contracts'
 import { useDirtySources } from '#/operator/useDirtySources'
 import { display } from '#/capture/display'
 import {
+  blockingIssues,
+  closedBySession,
+  countsEach,
+  toSettle,
   lotLocationFact,
-  lotProvenance,
+  quantityProvenance,
   partProvenance,
+  questionInRead,
   type OpenQuestion,
+  type SettleTarget,
 } from '#/operator/review-model'
-import { QuestionAnswer } from '#/components/processing/QuestionAnswer'
+import { ClosedQuestion } from '#/components/processing/questions/ClosedQuestion'
+import { QuestionAnswer } from '#/components/processing/questions/QuestionAnswer'
+import { closedLinks } from '#/processing/answered-items'
 import { CompareMatches } from './CompareMatches'
 import { ProvenanceChip } from './ProvenanceChip'
 import { partFacts, type PartFacts } from '#/operator/part-facts'
+import { LotRoundNote } from './LotRoundNote'
 import { SharedTagsChoice } from './SharedTagsChoice'
 import { IssuePanel } from './IssuePanel'
 import { QuickLotEdit } from './QuickLotEdit'
@@ -43,6 +55,8 @@ import { ExcludeForm } from './ExcludeLot'
 import { RestructureDialog, type RestructureKind } from './RestructureDialog'
 import { batchHref } from '#/navigation/batch-route'
 import { AgentLine } from './AgentLine'
+import { AgentQuestion } from './AgentQuestion'
+import { LotFlags } from './LotFlags'
 import type { LotStatus } from '#/processing/source'
 import { problemActions } from '#/operator/problem-actions'
 import type { Provenance } from '#/operator/review-model'
@@ -64,6 +78,8 @@ interface Props {
   activeLotIds: string[]
   disabled: boolean
   inspect: (lotId: string) => void
+  /** The Processing read, for the question being answered, whichever the lot offers now. */
+  processing?: ProcessingSnapshotDto
   /** The lot's open Processing question, which problems can offer to answer. */
   openQuestion?: OpenQuestion | null
   /** Answers the open question in place, queued to the asking session. */
@@ -83,6 +99,10 @@ interface Props {
   quickEditRequested?: boolean
   /** The requested quick editor was closed. */
   onQuickEditClosed?: () => void
+  /** What a link to this lot asked to settle, which takes focus once it shows. */
+  settle?: SettleTarget | null
+  /** That was shown, or is no longer there to settle. */
+  onSettleShown?: () => void
   /** The lot's latest agent status line, where a session works on it. */
   agent?: LotStatus | null
   /** The agent line was read after the last status hint. */
@@ -99,14 +119,22 @@ function reviewBlockReason(lot: OperatorLotDto | undefined) {
     return 'Include it again to review it'
   }
   if (lot.approved) {
-    return 'Already added'
+    const round = lot.last_round
+    if (round && mayBeAdded(round)) {
+      return 'It may be in InvenTree already'
+    }
+    return round && !alreadyAdded(round)
+      ? `Round ${round.round_number} has this lot`
+      : 'Already added'
   }
   if (lot.review_state === 'reviewed') {
     return 'Already reviewed'
   }
-  const blocking = lot.issues.filter((issue) => issue.severity === 'blocking').length
-  if (blocking) {
-    return `Fix ${blocking} blocking ${blocking === 1 ? 'problem' : 'problems'} first`
+  const blocking = blockingIssues(lot)
+  if (blocking.length) {
+    return countsEach(blocking)
+      ? `Fix ${blocking.length} blocking ${blocking.length === 1 ? 'problem' : 'problems'} first`
+      : 'Fix what blocks this lot first'
   }
   const warnings = lot.issues.filter(
     (issue) => issue.severity === 'warning' && !issue.disposition,
@@ -116,6 +144,10 @@ function reviewBlockReason(lot: OperatorLotDto | undefined) {
   }
   return null
 }
+
+/** A round that has the lot may not have added it yet; without `last_round` it isn't known. */
+const isAdded = (lot: OperatorLotDto | undefined) =>
+  Boolean(lot?.approved && (!lot.last_round || alreadyAdded(lot.last_round)))
 
 /** The InvenTree records this lot becomes, each opening Review › Records. */
 export function recordLinks(
@@ -141,7 +173,7 @@ export function recordLinks(
     {
       kind: 'Stock item',
       label: lot.label,
-      state: operatorLot?.approved ? 'exists' : 'new',
+      state: isAdded(operatorLot) ? 'exists' : 'new',
       href: records,
     },
     {
@@ -158,6 +190,7 @@ function partValue(batch: CaptureSnapshotDto, part: Part | undefined) {
     return 'No Part proposal'
   }
   if (part.choice.mode === 'create') {
+    // TODO(#1503): also said of a Part an earlier round made.
     return `Create shared Part: ${part.choice.spec.name}`
   }
   if (part.choice.mode !== 'set') {
@@ -184,6 +217,7 @@ export function DecisionPanel({
   disabled,
   inspect,
   markReviewed,
+  processing,
   openQuestion = null,
   answerQuestion,
   answerWaitReason,
@@ -195,6 +229,8 @@ export function DecisionPanel({
   onDirtyChange,
   agent = null,
   agentCurrent = true,
+  settle = null,
+  onSettleShown,
 }: Props) {
   const { edit, reload } = useBatchCommands()
   const { operator } = useApiClients()
@@ -211,8 +247,22 @@ export function DecisionPanel({
   }
 
   const [excluding, setExcluding] = useState(false)
-  // The question being answered is pinned, so a later read cannot drop the draft or its retry.
+  // The question being answered is pinned, so a later read cannot drop its draft or retry.
   const [answering, setAnswering] = useState<OpenQuestion | null>(null)
+  const answeringNow = answering ? questionInRead(processing, answering.id) : undefined
+  const answeringAnother =
+    answering !== null && openQuestion !== null && openQuestion.id !== answering.id
+  // With nothing typed there is nothing to lose, so the question offered now can be opened instead.
+  const canOpenAnswer = !answering || (answeringAnother && !drafts.isDirty('answer'))
+  // A clean form follows a moved revision, so discarding a draft offers the current context.
+  // TODO(#1476): a clean form whose question has closed stays open, empty and without a warning.
+  if (
+    answeringNow?.question.state === 'open' &&
+    answeringNow.captureRevision !== answering?.captureRevision &&
+    !drafts.isDirty('answer')
+  ) {
+    setAnswering(answeringNow)
+  }
   const [restructure, setRestructure] = useState<RestructureKind | null>(null)
   const sharing = batch.lots.filter(
     (other) =>
@@ -249,7 +299,7 @@ export function DecisionPanel({
       source: valueSource({
         field: 'Quantity',
         value: quantityText,
-        provenance: lotProvenance(lot.quantity, batch.defaults.quantity),
+        provenance: quantityProvenance(lot.quantity),
       }),
     },
     ...(lot.estimated_quantity
@@ -283,43 +333,34 @@ export function DecisionPanel({
     <>
       <Heading>{lot.label}</Heading>
       <RecordChain links={recordLinks(batch, lot, part, operatorLot, location)} />
+      <LotRoundNote batch={batch} lot={lot} round={operatorLot?.last_round} on="Lots" />
       <AgentLine batchId={batch.id} status={agent} current={agentCurrent} />
-      {openQuestion && (
-        <Paragraph>
-          Processing has an open question about this lot.{' '}
-          {answerQuestion && !answering && (
-            <>
-              <Button
-                size="sm"
-                reasonDisplay="quiet"
-                disabledReason={answerWaitReason}
-                onClick={() => setAnswering(openQuestion)}
-              >
-                Answer here
-              </Button>{' '}
-            </>
-          )}
-          <Link
-            href={batchHref(batch.id, {
-              tab: 'processing',
-              step: openQuestion.step,
-              questionId: openQuestion.id,
-            })}
-          >
-            Answer the open question
-          </Link>
-        </Paragraph>
-      )}
+      <AgentQuestion
+        batchId={batch.id}
+        question={openQuestion}
+        waitReason={answerWaitReason}
+        answeringAnother={answeringAnother}
+        onAnswer={answerQuestion && canOpenAnswer ? () => setAnswering(openQuestion) : undefined}
+        focus={settle === 'question'}
+        onFocused={onSettleShown}
+      />
+      {closedBySession(processing, lot).map((question) => (
+        <ClosedQuestion
+          key={question.id}
+          question={question}
+          {...closedLinks(processing!.jobs, question, batch.id)}
+        />
+      ))}
       {answerQuestion && answering && (
         <>
           <QuestionAnswer
-            key={answering.id}
+            key={`${answering.id}:${answering.captureRevision}`}
             batchId={batch.id}
             lot={lot.label}
             question={answering.question}
             captureRevision={answering.captureRevision}
-            currentQuestion={openQuestion?.id === answering.id ? openQuestion.question : undefined}
-            currentCaptureRevision={openQuestion?.captureRevision ?? answering.captureRevision}
+            currentQuestion={answeringNow?.question}
+            currentCaptureRevision={answeringNow?.captureRevision ?? answering.captureRevision}
             disabled={
               disabled || drafts.hasOtherSources('answer') || answerWaitReason !== undefined
             }
@@ -338,6 +379,15 @@ export function DecisionPanel({
           )}
         </>
       )}
+      <Flags>
+        <LotFlags
+          batch={batch}
+          lotId={lot.id}
+          report={drafts.forSource('flags')}
+          focusProblem={settle === 'problem'}
+          onFocused={onSettleShown}
+        />
+      </Flags>
       <KeyValue rows={lotRows} />
       <PartExtras aria-label="Shared Part proposal">
         <Small>{part?.label ?? 'No shared proposal'}</Small>
@@ -380,7 +430,7 @@ export function DecisionPanel({
       {operatorLot ? (
         <IssuePanel
           batch={batch}
-          issues={operatorLot.issues}
+          issues={toSettle(operatorLot)}
           partLotLabels={[lot.id, ...operatorLot.shared_lot_ids].map(
             (id) => batch.lots.find((value) => value.id === id)?.label ?? id,
           )}
@@ -555,7 +605,7 @@ type ValueSource = {
   field: string
   value: string
   provenance: Provenance
-  /** Examine's estimate, which the operator accepts or replaces. */
+  /** Examine's estimate, which is used or waits for the operator, by its confidence. */
   estimated?: boolean
   openEvidence?: () => void
 }
@@ -570,7 +620,7 @@ function valueSource({ field, value, provenance, estimated = false, openEvidence
         tone="likely"
         field={field}
         value={value}
-        why="Examine’s estimate from the evidence; accept or replace it on the lot."
+        why="Examine’s estimate from the evidence. One it is sure of is used as the quantity; confirm or replace any other."
         onOpen={openEvidence}
       />
     )
@@ -627,6 +677,13 @@ const ButtonKbd = styled(Kbd)`
   background: transparent;
   color: inherit;
 `
+const Flags = styled.div`
+  margin: ${space[5]} 0;
+  &:empty {
+    display: none;
+  }
+`
+
 const PartExtras = styled.div`
   display: grid;
   justify-items: start;

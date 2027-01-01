@@ -1,0 +1,115 @@
+{
+  "source": "Recorded from the local development InvenTree 1.5.0 (API 530, tooling/inventree-dev) on 2026-12-10 UTC for import-parity-with-cli task 1. The origin is replaced by http://inventree.test; no tokens appear. The Part has two manufacturer parts and two supplier parts.",
+  "name": "manufacturer_part_list_for_part_and_manufacturer",
+  "request": {
+    "method": "GET",
+    "path": "/api/company/part/manufacturer/?manufacturer_detail=true&part_detail=true&ordering=MPN&manufacturer=7&part=13&limit=100&offset=0",
+    "token": "writer"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "count": 2,
+      "next": null,
+      "previous": null,
+      "results": [
+        {
+          "pk": 7,
+          "part": 13,
+          "manufacturer": 7,
+          "manufacturer_detail": {
+            "pk": 7,
+            "active": true,
+            "name": "bi043-recording-073aef-maker",
+            "description": "",
+            "image": null,
+            "thumbnail": "/static/img/blank_image.thumbnail.png",
+            "currency": "USD",
+            "tax_id": ""
+          },
+          "description": null,
+          "MPN": "bi043-recording-073aef-MPN-1",
+          "link": null,
+          "barcode_hash": "",
+          "part_detail": {
+            "pk": 13,
+            "IPN": "",
+            "barcode_hash": "",
+            "category_default_location": null,
+            "default_location": null,
+            "default_expiry": 0,
+            "name": "bi043-recording-073aef-part",
+            "revision": "",
+            "full_name": "bi043-recording-073aef-part",
+            "description": "",
+            "image": null,
+            "thumbnail": "/static/img/blank_image.thumbnail.png",
+            "active": true,
+            "locked": false,
+            "assembly": false,
+            "component": true,
+            "minimum_stock": "0.000000",
+            "is_template": false,
+            "purchaseable": true,
+            "salable": false,
+            "testable": false,
+            "trackable": false,
+            "virtual": false,
+            "consumable": false,
+            "units": "",
+            "pricing_min": 0.081291,
+            "pricing_max": 1.25
+          }
+        },
+        {
+          "pk": 8,
+          "part": 13,
+          "manufacturer": 7,
+          "manufacturer_detail": {
+            "pk": 7,
+            "active": true,
+            "name": "bi043-recording-073aef-maker",
+            "description": "",
+            "image": null,
+            "thumbnail": "/static/img/blank_image.thumbnail.png",
+            "currency": "USD",
+            "tax_id": ""
+          },
+          "description": null,
+          "MPN": "bi043-recording-073aef-MPN-2",
+          "link": null,
+          "barcode_hash": "",
+          "part_detail": {
+            "pk": 13,
+            "IPN": "",
+            "barcode_hash": "",
+            "category_default_location": null,
+            "default_location": null,
+            "default_expiry": 0,
+            "name": "bi043-recording-073aef-part",
+            "revision": "",
+            "full_name": "bi043-recording-073aef-part",
+            "description": "",
+            "image": null,
+            "thumbnail": "/static/img/blank_image.thumbnail.png",
+            "active": true,
+            "locked": false,
+            "assembly": false,
+            "component": true,
+            "minimum_stock": "0.000000",
+            "is_template": false,
+            "purchaseable": true,
+            "salable": false,
+            "testable": false,
+            "trackable": false,
+            "virtual": false,
+            "consumable": false,
+            "units": "",
+            "pricing_min": 0.081291,
+            "pricing_max": 1.25
+          }
+        }
+      ]
+    }
+  }
+}

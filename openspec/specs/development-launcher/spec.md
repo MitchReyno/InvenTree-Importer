@@ -1,13 +1,14 @@
 # development-launcher Specification
 
 ## Purpose
+
 `pnpm dev` turns a small set of independently named switches into the processing profile, inventory target and optional services of the local app, so a developer can tell from the setting names alone what the app will run, and retired profile names fail with a pointer to their replacements.
 
 ## Requirements
 
 ### Requirement: Processing switches select the profile
 
-The development launcher SHALL select the processing profile from `INTAKE_USE_MOCK_AI_AGENTS` (default true), `INTAKE_USE_AGENT_SESSIONS` (default true), `INTAKE_RUN_AGENTS_IN_VM` (default false) and `INTAKE_VM_AGENT_TOOLS` (default true), and SHALL pass only the resulting existing profile ID to its child processes.
+The development launcher SHALL select the processing profile from `INTAKE_USE_MOCK_AI_AGENTS` (default true) and `INTAKE_RUN_AGENTS_IN_VM` (default false), and SHALL pass to the API and worker children only the resulting existing profile ID and the synthetic route `local`. Every profile it can select runs agent sessions and seals `bench-intake-input/7` stage inputs, and the session worker is the only processing worker it starts. Scripted agents run only on the host: mock agents with agents in the VM SHALL be refused with `scripted_vm_agents_unsupported`, and an `INTAKE_SYNTHETIC_ROUTE` other than `local` with `synthetic_route_mismatch`, before any setup, by every command that resolves these settings (`pnpm dev`, `pnpm codex:login` and `pnpm dev:wipe-batches`).
 
 #### Scenario: Profile table
 
@@ -15,15 +16,12 @@ The development launcher SHALL select the processing profile from `INTAKE_USE_MO
 - **WHEN** the launcher resolves the profile
 - **THEN** it selects:
 
-| Mock agents | Sessions | VM | Other | Profile |
-|---|---|---|---|---|
-| true | false | false | | `synthetic-research/2` |
-| true | true | false | | `synthetic-session/1` on the host |
-| true | true | true | | `synthetic-session/1` through the VM bridge |
-| false | false | false | | `native-agent/1` |
-| false | true | false | | `native-agent/2` |
-| false | true | true | tools false | `shared-vm-agent/1` |
-| false | true | true | tools true | `shared-vm-agent/3` |
+| Mock agents | VM    | Profile                                    |
+| ----------- | ----- | ------------------------------------------ |
+| true        | false | `synthetic-session/1` on the host          |
+| true        | true  | Refused (`scripted_vm_agents_unsupported`) |
+| false       | false | `native-agent/3`                           |
+| false       | true  | `shared-vm-agent/4`                        |
 
 #### Scenario: Defaults
 
@@ -31,33 +29,57 @@ The development launcher SHALL select the processing profile from `INTAKE_USE_MO
 - **WHEN** `pnpm dev` starts
 - **THEN** the profile is `synthetic-session/1` on the host, and the startup output names it.
 
-#### Scenario: Unsupported combination
-
-- **GIVEN** `INTAKE_RUN_AGENTS_IN_VM=true` with `INTAKE_USE_AGENT_SESSIONS=false`
-- **WHEN** the launcher resolves the profile
-- **THEN** it refuses with `unsupported_agent_settings` before any setup.
-
 #### Scenario: VM pairing required
 
-- **GIVEN** `INTAKE_RUN_AGENTS_IN_VM=true` with an explicit `INTAKE_VM_PORT` that is not a port from 1 to 65535
+- **GIVEN** `INTAKE_USE_MOCK_AI_AGENTS=false` and `INTAKE_RUN_AGENTS_IN_VM=true` with an explicit `INTAKE_VM_PORT` that is not a port from 1 to 65535
 - **WHEN** the launcher resolves the profile
 - **THEN** it refuses with `invalid_vm_launch_setting` before any setup, naming `INTAKE_VM_PORT`.
 
 #### Scenario: VM pairing defaults
 
-- **GIVEN** `INTAKE_RUN_AGENTS_IN_VM=true` without `INTAKE_VM_PAIR` and `INTAKE_VM_PORT`
+- **GIVEN** `INTAKE_USE_MOCK_AI_AGENTS=false` and `INTAKE_RUN_AGENTS_IN_VM=true` without `INTAKE_VM_PAIR` and `INTAKE_VM_PORT`
 - **WHEN** the launcher resolves the profile
 - **THEN** it uses the default pairing directory and port 14313 instead of refusing.
 
 #### Scenario: VM credential management
 
-- **GIVEN** `INTAKE_RUN_AGENTS_IN_VM=true`
+- **GIVEN** real agents in the VM (`INTAKE_USE_MOCK_AI_AGENTS=false`, `INTAKE_RUN_AGENTS_IN_VM=true`) or the VM switch off
 - **WHEN** the UI process starts
-- **THEN** it serves the personal credential management proxy; with the VM switch off it does not.
+- **THEN** it proxies no `/personal-runner` path; credential changes go through the intake API.
+
+#### Scenario: Children share the route
+
+- **GIVEN** the default switches
+- **WHEN** `pnpm dev` starts
+- **THEN** the API and session worker children both receive `synthetic-session/1` and the `local` route through their environment allowlists.
+
+#### Scenario: Unsupported combination
+
+- **GIVEN** each combination of mock agents and VM
+- **WHEN** `pnpm dev` validates the settings
+- **THEN** mock agents with VM on is refused with `scripted_vm_agents_unsupported`, naming `INTAKE_USE_MOCK_AI_AGENTS` and `INTAKE_RUN_AGENTS_IN_VM` and starting nothing, and each other combination maps to a profile in the table.
+
+#### Scenario: Bridge route requested
+
+- **GIVEN** `INTAKE_SYNTHETIC_ROUTE=bridge` in an env file or the shell
+- **WHEN** `pnpm dev` resolves its settings
+- **THEN** it refuses with `synthetic_route_mismatch`, naming the variable with the hint to use `local`, and starts nothing.
+
+#### Scenario: Drain then switch
+
+- **GIVEN** VM tool sessions, with `INTAKE_VM_AGENT_DRAIN` set to any non-empty value
+- **WHEN** `pnpm dev` starts
+- **THEN** it refuses with `retired_development_setting` and starts nothing.
+
+#### Scenario: Switch before the drain completes
+
+- **GIVEN** mock agents off and VM on
+- **WHEN** `pnpm dev` starts
+- **THEN** the children receive `shared-vm-agent/4`, and no start step sets, reads or waits on a drain.
 
 ### Requirement: Switch values and retired names
 
-Each switch SHALL accept `true`, `false`, `1` or `0` in any letter case, and treat an empty value as unset. The launcher and `pnpm codex:login` SHALL refuse the retired names `INTAKE_TARGET_PROFILE`, `INTAKE_PROCESSING_PROFILE`, `INTAKE_READ_ORIGIN`, `INTAKE_DEV_API_KEY` and `INTAKE_PERSONAL_MANAGEMENT` in their settings.
+Each switch SHALL accept `true`, `false`, `1` or `0` in any letter case, and treat an empty value as unset. The launcher and `pnpm codex:login` SHALL refuse the retired names `INTAKE_TARGET_PROFILE`, `INTAKE_PROCESSING_PROFILE`, `INTAKE_READ_ORIGIN`, `INTAKE_DEV_API_KEY`, `INTAKE_PERSONAL_MANAGEMENT`, `INTAKE_USE_AGENT_SESSIONS`, `INTAKE_VM_AGENT_DRAIN` and `INTAKE_VM_AGENT_TOOLS`. Each name that has a replacement SHALL be reported with it. `INTAKE_PERSONAL_MANAGEMENT`, `INTAKE_USE_AGENT_SESSIONS`, `INTAKE_VM_AGENT_DRAIN` and `INTAKE_VM_AGENT_TOOLS` SHALL be reported as unused, and `INTAKE_PERSONAL_MANAGEMENT` SHALL NOT be reported as replaced by `INTAKE_RUN_AGENTS_IN_VM`. The replacement reported for `INTAKE_PROCESSING_PROFILE` SHALL name only switches that still exist.
 
 #### Scenario: Invalid switch value
 
@@ -69,7 +91,19 @@ Each switch SHALL accept `true`, `false`, `1` or `0` in any letter case, and tre
 
 - **GIVEN** an env file or shell setting containing `INTAKE_PROCESSING_PROFILE` or another retired name
 - **WHEN** `pnpm dev` or `pnpm codex:login` starts
-- **THEN** it refuses with `retired_development_setting` and names each retired variable with its replacement, without echoing values.
+- **THEN** it refuses with `retired_development_setting`, names each retired variable, gives the replacement where one exists, names `INTAKE_PERSONAL_MANAGEMENT` as unused, and echoes no values.
+
+#### Scenario: Sessions switch left in an env file
+
+- **GIVEN** an env file that still sets `INTAKE_USE_AGENT_SESSIONS=false` or `INTAKE_VM_AGENT_DRAIN=true`
+- **WHEN** `pnpm dev` starts
+- **THEN** it refuses with `retired_development_setting`, names the variable as unused, and starts nothing, so the setting is never silently ignored.
+
+#### Scenario: VM tools switch left in an env file
+
+- **GIVEN** an env file that sets `INTAKE_VM_AGENT_TOOLS` to `true` or `false`
+- **WHEN** `pnpm dev`, `pnpm vm:setup` or `pnpm codex:login` starts
+- **THEN** it refuses with `retired_development_setting`, names `INTAKE_VM_AGENT_TOOLS` as unused, echoes no value and starts nothing.
 
 ### Requirement: VM launch settings are validated
 
@@ -95,19 +129,25 @@ The launcher SHALL accept an instance name matching `^[a-z0-9][a-z0-9-]*$`, an a
 
 ### Requirement: Launcher brings up the VM, tunnels and relays
 
-When it manages the VM, the launcher SHALL, before the agent worker starts, boot the named Lima instance if it is not running (recording that this run booted it), forward loopback ports 14315 and 14317 into the VM on its own SSH connection for the credential panels, and start one Claude and one Codex subscription relay on `INTAKE_VM_PORT`, with built-in tools exactly when `INTAKE_VM_AGENT_TOOLS` is true.
+When it manages the VM, the launcher SHALL, before the agent worker starts, boot the named Lima instance if it is not running (recording that this run booted it), and start four relays on `INTAKE_VM_PORT`, one per provider route: Claude subscription (`INTAKE_VM_CLAUDE_SUBSCRIPTION=1`), Codex subscription (`INTAKE_VM_CODEX_SUBSCRIPTION=1`), Claude API key and Codex API key (`INTAKE_VM_API_KEY_PROVIDER=claude` or `codex`). Each relay SHALL carry only its own route's flag and SHALL run with built-in tools (`INTAKE_VM_BUILTIN_TOOLS=1`). It SHALL NOT forward ports 14315 or 14317, and SHALL NOT open an SSH tunnel for credential management. The development UI SHALL NOT proxy `/personal-runner/claude` or `/personal-runner/codex`.
 
 #### Scenario: Stopped VM
 
 - **GIVEN** the named VM is stopped
 - **WHEN** `pnpm dev` starts with VM management
-- **THEN** it boots the VM, then starts the tunnel and both relays, and the app reports ready
+- **THEN** it boots the VM, then starts the four relays, and the app reports ready
 
-#### Scenario: Relays without tools
+#### Scenario: Relays always carry tools
 
-- **GIVEN** `INTAKE_VM_AGENT_TOOLS=false`
+- **GIVEN** real agents in the VM with VM management on, under any setting
 - **WHEN** the launcher starts the relays
-- **THEN** each relay runs with its provider's subscription flag and without the built-in tools flag
+- **THEN** each of the four relays runs with its own route's flag (a subscription flag or `INTAKE_VM_API_KEY_PROVIDER`, never both) and the built-in tools flag, and none runs without tools
+
+#### Scenario: Credential paths are not proxied
+
+- **GIVEN** real agents in the VM (`INTAKE_USE_MOCK_AI_AGENTS=false`, `INTAKE_RUN_AGENTS_IN_VM=true`) or the VM switch off
+- **WHEN** the UI process starts
+- **THEN** it does not proxy `/personal-runner/claude` or `/personal-runner/codex`
 
 #### Scenario: VM fails to boot
 
@@ -117,35 +157,35 @@ When it manages the VM, the launcher SHALL, before the agent worker starts, boot
 
 ### Requirement: VM children outlive reloads and fail loudly
 
-The tunnel and relays SHALL survive source-code reloads of the application services. If either exits while the app is running, the launcher SHALL report it by name and stop the app.
+The relays SHALL survive source-code reloads of the application services. If a relay exits while the app is running, the launcher SHALL report it by name and stop the app.
 
 #### Scenario: Source reload
 
 - **GIVEN** the app is running with launcher-managed relays
 - **WHEN** source code changes and the application services restart
-- **THEN** the tunnel and relays keep running and reconnect to the restarted session worker
+- **THEN** the relays keep running and reconnect to the restarted session worker
 
 #### Scenario: Relay dies
 
 - **GIVEN** the app is running with launcher-managed relays
-- **WHEN** a relay or the tunnel exits
+- **WHEN** a relay exits
 - **THEN** the launcher writes that it stopped and stops the app
 
 ### Requirement: Launcher stops what it started
 
-When the app stops for any reason after VM management began, the launcher SHALL first stop the application processes it owns and wait for them to exit, and only then stop the relays and tunnel, so a stopping agent worker can still confirm its VM turns were reaped. It SHALL then stop the VM if, and only if, this run booted it and `INTAKE_VM_KEEP_RUNNING` is not true. A VM stop failure SHALL be reported with the command to retry and SHALL NOT prevent the rest of shutdown, including the supervisor lock release.
+When the app stops for any reason after VM management began, the launcher SHALL first stop the application processes it owns and wait for them to exit, and only then stop the relays, so a stopping agent worker can still confirm its VM turns were reaped. It SHALL then stop the VM if, and only if, this run booted it and `INTAKE_VM_KEEP_RUNNING` is not true. A VM stop failure SHALL be reported with the command to retry and SHALL NOT prevent the rest of shutdown, including the supervisor lock release.
 
 #### Scenario: VM booted by this run
 
 - **GIVEN** `pnpm dev` booted the VM
 - **WHEN** the developer presses Ctrl-C
-- **THEN** the app stops, then the relays and tunnel stop, then the VM stops
+- **THEN** the app stops, then the relays stop, then the VM stops
 
 #### Scenario: VM already running
 
 - **GIVEN** the VM was running before `pnpm dev` started
 - **WHEN** the app stops
-- **THEN** the relays and tunnel stop after the app and the VM keeps running
+- **THEN** the relays stop after the app and the VM keeps running
 
 #### Scenario: Relays outlive the stopping worker
 
@@ -177,47 +217,47 @@ With agents in the VM, the development launcher SHALL default `INTAKE_VM_PORT` t
 
 #### Scenario: Explicit values win
 
-- **GIVEN** `INTAKE_VM_NAME=bench-agent-m1-local` and an explicit `INTAKE_VM_PAIR`
+- **GIVEN** real agents in the VM (`INTAKE_USE_MOCK_AI_AGENTS=false`, `INTAKE_RUN_AGENTS_IN_VM=true`) with `INTAKE_VM_NAME=bench-agent-m1-local` and an explicit `INTAKE_VM_PAIR`
 - **WHEN** `pnpm dev` starts
 - **THEN** it uses those values, and the summary does not mark them as defaults
 
 #### Scenario: The worker gets the resolved pairing
 
-- **GIVEN** agents in the VM, scripted or real, managed or not, with `INTAKE_VM_PAIR` and `INTAKE_VM_PORT` unset
+- **GIVEN** real agents in the VM, managed or not, with `INTAKE_VM_PAIR` and `INTAKE_VM_PORT` unset
 - **WHEN** the agent worker starts
 - **THEN** its environment carries the default pairing directory and port 14313
 
 #### Scenario: Pairing follows the state directory
 
-- **GIVEN** `INTAKE_DEV_STATE` names another private directory and `INTAKE_VM_PAIR` is unset
+- **GIVEN** real agents in the VM, `INTAKE_DEV_STATE` naming another private directory and `INTAKE_VM_PAIR` unset
 - **WHEN** the launcher resolves the pairing directory
 - **THEN** it uses `vm-pair` inside that directory
 
 ### Requirement: VM management is on by default for real VM agents
 
-The launcher SHALL boot and stop the VM, its credential tunnel and its relays whenever real agents run in the VM, unless `INTAKE_VM_MANAGED` is false. `INTAKE_VM_MANAGED=true` with scripted agents or without agents in the VM SHALL be refused with `vm_launch_requires_real_vm_agents`. With management off, the launcher SHALL start nothing on the VM side, as before.
+The launcher SHALL boot and stop the VM and its relays whenever real agents run in the VM, unless `INTAKE_VM_MANAGED` is false. `INTAKE_VM_MANAGED=true` with scripted agents on the host or without agents in the VM SHALL be refused with `vm_launch_requires_real_vm_agents`; scripted agents in the VM are refused before this check (`scripted_vm_agents_unsupported`). With management off, the launcher SHALL start nothing on the VM side, as before.
 
 #### Scenario: Default on
 
 - **GIVEN** real agents in the VM and no `INTAKE_VM_MANAGED`
 - **WHEN** `pnpm dev` starts
-- **THEN** it boots the VM if needed and starts the tunnel and both relays
+- **THEN** it boots the VM if needed and starts its four relays
 
 #### Scenario: Opted out
 
 - **GIVEN** real agents in the VM and `INTAKE_VM_MANAGED=false`
 - **WHEN** `pnpm dev` starts
-- **THEN** it starts no VM, tunnel or relay, and relays the developer runs keep working
+- **THEN** it starts no VM or relay, and relays the developer runs keep working
 
 #### Scenario: Scripted agents in the VM
 
 - **GIVEN** scripted agents with `INTAKE_RUN_AGENTS_IN_VM=true` and no `INTAKE_VM_MANAGED`
 - **WHEN** `pnpm dev` starts
-- **THEN** it starts nothing on the VM side, as before
+- **THEN** it refuses with `scripted_vm_agents_unsupported` and starts nothing
 
 #### Scenario: Management asked for without real VM agents
 
-- **GIVEN** `INTAKE_VM_MANAGED=true` with scripted agents
+- **GIVEN** `INTAKE_VM_MANAGED=true` with scripted agents and the VM switch off
 - **WHEN** `pnpm dev` resolves its settings
 - **THEN** it refuses with `vm_launch_requires_real_vm_agents` before any setup
 
@@ -255,7 +295,7 @@ When the launcher manages the VM, it SHALL check before booting that the pairing
 
 ### Requirement: One-command VM setup
 
-`pnpm vm:setup` SHALL prepare everything VM agents need, using the same VM settings and defaults as `pnpm dev`. It builds the app, guest and runner images, creates or starts the named Lima instance from the repository's template, loads the runner image, pairs, creates the operator key file, and provisions both providers' guest services for the browser origin `pnpm dev` will serve. It SHALL end by printing the remaining steps.
+`pnpm vm:setup` SHALL prepare everything VM agents need, using the same VM settings and defaults as `pnpm dev`. It builds the app, guest and runner images, creates or starts the named Lima instance from the repository's template, loads the runner image, pairs, and provisions both providers' guest services. It SHALL NOT create an operator key. It SHALL end by printing the remaining steps.
 
 #### Scenario: Fresh clone
 
@@ -265,29 +305,29 @@ When the launcher manages the VM, it SHALL check before booting that the pairing
 
 #### Scenario: Tailnet origin
 
-- **GIVEN** guest services provisioned for `http://127.0.0.1:4330`, and `INTAKE_DEV_TAILSCALE` now on
+- **GIVEN** guest services already provisioned, and `INTAKE_DEV_TAILSCALE` now on
 - **WHEN** the developer runs `pnpm vm:setup`
-- **THEN** both guest management services are replaced for the tailnet origin, and the pairing, store and sign-in directories are kept
+- **THEN** the guest services are not replaced merely because the browser origin changed, and the pairing, store and sign-in directories are kept
 
 ### Requirement: VM setup is safe to rerun
 
-`pnpm vm:setup` SHALL skip each step whose result is already in place. It SHALL NOT replace an existing pairing, operator key, provider sign-in or VM disk, and SHALL create an operator key only when neither side has one. A pairing present on only one side SHALL stop the run with `vm_pairing_mismatch`, naming both directories and removing neither.
+`pnpm vm:setup` SHALL skip each step whose result is already in place. It SHALL NOT replace an existing pairing, provider sign-in or VM disk, and SHALL NOT create, delete or overwrite an operator key file. A pairing present on only one side SHALL stop the run with `vm_pairing_mismatch`, naming both directories and removing neither.
 
 #### Scenario: Rerun on a working setup
 
 - **GIVEN** a VM that `pnpm vm:setup` already prepared, with a saved Claude token and a ChatGPT sign-in
 - **WHEN** the developer runs `pnpm vm:setup` again
-- **THEN** it reports each step as already done, and the pairing, operator key and both sign-ins are unchanged
+- **THEN** it reports each step as already done, and the pairing and both sign-ins are unchanged
 
 #### Scenario: Operator key on one side only
 
-- **GIVEN** an existing pairing whose guest operator key is present but whose host key file is missing, or whose two keys differ
-- **WHEN** `pnpm vm:setup` reaches the operator key step
-- **THEN** it stops with `vm_operator_key_mismatch`, generates nothing and overwrites neither key
+- **GIVEN** a host or guest operator key file, whether or not the two sides match, including a key present on only one side
+- **WHEN** `pnpm vm:setup` runs
+- **THEN** it does not stop for the key, and it leaves every existing key file in place
 
 #### Scenario: Guest service stopped
 
-- **GIVEN** a prepared VM whose Claude management container is stopped
+- **GIVEN** a prepared VM whose Claude credential container is stopped
 - **WHEN** the developer runs `pnpm vm:setup`, or `pnpm dev` starts with VM management
 - **THEN** the container is started and confirmed running before setup reports done or the relays start, and a failed start stops the run naming that service
 
@@ -315,7 +355,7 @@ When the launcher manages the VM, it SHALL check before booting that the pairing
 
 ### Requirement: The runner image is kept current
 
-Each runner image SHALL carry a digest of the source inputs of the build stages it was built from; files only other stages copy SHALL NOT change it. The runner SHALL be built on an app image stage without the UI. When the launcher manages the VM, it SHALL check before starting the relays that the guest image digest matches the checkout, that each guest service runs that image for the current origin, and that the browser policy matches the checkout. A missing or stale guest image SHALL be rebuilt and loaded, and the guest services that run from it restarted, with the startup output saying so. A stale local image SHALL be built while the VM boots.
+Each runner image SHALL carry a digest of the source inputs of the build stages it was built from; files only other stages copy SHALL NOT change it. The runner SHALL be built on an app image stage without the UI. When the launcher manages the VM, it SHALL check before starting the relays that the guest image digest matches the checkout, that each guest service runs that image, and that the browser policy matches the checkout. A missing or stale guest image SHALL be rebuilt and loaded, and the guest services that run from it restarted, with the startup output saying so. A stale local image SHALL be built while the VM boots.
 
 Before the relays start, the launcher SHALL remove the runner images no container uses. When this run booted the VM, it SHALL first remove stopped turn containers created before that boot, never one that is running or was created since; on a VM that was already running it SHALL leave turn containers alone, since another relay may own them. After moving the services to the current image, whichever run loaded it, it SHALL remove the image they ran before. It SHALL remove only images labelled as runner images and never one a container uses. A failed removal SHALL be reported and SHALL NOT stop startup. `pnpm vm:setup` SHALL remove unused runner images the same way, but SHALL NOT remove turn containers.
 
@@ -363,7 +403,7 @@ Before the relays start, the launcher SHALL remove the runner images no containe
 
 ### Requirement: A failed image refresh stops startup
 
-If the rebuild or load fails, startup SHALL fail before any relay starts, and shutdown SHALL follow the existing stop rules. A load that fails because the guest ran out of disk SHALL fail with `vm_disk_full`, naming the VM and how to free space or grow its disk; any other failed rebuild or load SHALL fail with `vm_runner_image_refresh_failed`. A refresh SHALL check the operator key as `pnpm vm:setup` does before reprovisioning. With VM management off, a stale image SHALL produce a warning naming `pnpm vm:setup`, and nothing is rebuilt.
+If the rebuild or load fails, startup SHALL fail before any relay starts, and shutdown SHALL follow the existing stop rules. A load that fails because the guest ran out of disk SHALL fail with `vm_disk_full`, naming the VM and how to free space or grow its disk; any other failed rebuild or load SHALL fail with `vm_runner_image_refresh_failed`. A missing or mismatched operator key SHALL NOT stop the refresh. With VM management off, a stale image SHALL produce a warning naming `pnpm vm:setup`, and nothing is rebuilt.
 
 #### Scenario: Rebuild fails
 
@@ -379,31 +419,15 @@ If the rebuild or load fails, startup SHALL fail before any relay starts, and sh
 
 #### Scenario: Refresh with a missing or mismatched operator key
 
-- **GIVEN** a stale runner image, and a host operator key file that is missing or differs from the guest's key
+- **GIVEN** a stale runner image, and no operator key file, or host and guest key files that differ
 - **WHEN** `pnpm dev` starts with VM management
-- **THEN** startup fails with `vm_operator_key_mismatch` before any guest service is reprovisioned, no relay starts, and neither key changes
+- **THEN** the refresh continues, neither key file is changed, and startup does not fail with `vm_operator_key_mismatch`
 
 #### Scenario: Unmanaged VM with a stale image
 
 - **GIVEN** `INTAKE_VM_MANAGED=false` and a stale runner image
 - **WHEN** `pnpm dev` starts
 - **THEN** it warns that the image is stale, names `pnpm vm:setup`, and starts as before
-
-### Requirement: Operator reap check
-
-`pnpm agents:reap` SHALL run the same held-capacity check the agent worker runs at startup, for the configured development database and with the same VM side `pnpm dev` would start, without starting the app. It SHALL print each slot or lane it released and each it kept with its reason, exit successfully only when nothing remains held, and stop what it started. It SHALL refuse while another `pnpm dev` is running.
-
-#### Scenario: A stale slot is confirmed gone
-
-- **GIVEN** `pnpm dev` is stopped and a slot is held by a VM turn whose removal the guest confirms
-- **WHEN** the developer runs `pnpm agents:reap`
-- **THEN** it prints that the attempt's slot was released, exits 0, and the next `pnpm dev` starts
-
-#### Scenario: A slot cannot be confirmed
-
-- **GIVEN** a slot held by a turn the check cannot confirm
-- **WHEN** the developer runs `pnpm agents:reap`
-- **THEN** it prints the attempt and the reason, leaves the slot held, and exits non-zero with `agent_reap_confirmation_required`
 
 ### Requirement: A runner build and load stay exact
 
@@ -446,3 +470,101 @@ The runner's source digest SHALL refuse an input whose effect on the build it ca
 - **GIVEN** a runner Dockerfile that is a symbolic link
 - **WHEN** the digest is computed
 - **THEN** it fails with `runner_digest_unsupported_link` rather than hashing the link
+
+### Requirement: Live app settings are named and complete
+
+The launcher SHALL write to an external InvenTree only when `INTAKE_INVENTREE_READ_ONLY` is `false`, `INTAKE_INVENTREE_WRITE_ORIGIN` equals `INTAKE_INVENTREE_URL` exactly, `INTAKE_INVENTREE_WRITER_TOKEN_FILE` names a private file outside the repository, sign-in with InvenTree is on and agents are real. Otherwise it SHALL refuse before starting any service or touching any state, naming each setting but no value.
+
+#### Scenario: Only the address changed
+
+- **GIVEN** live settings for one server
+- **WHEN** only `INTAKE_INVENTREE_URL` is changed to another server and the launcher starts
+- **THEN** it refuses, naming `INTAKE_INVENTREE_WRITE_ORIGIN`, and nothing has started.
+
+#### Scenario: Scripted agents
+
+- **GIVEN** live settings with scripted agents
+- **WHEN** the launcher starts
+- **THEN** it refuses, naming `INTAKE_USE_MOCK_AI_AGENTS`.
+
+### Requirement: Live app runs only code on main
+
+The live app and its designation command SHALL refuse unless the source of the app, its packages and its tooling has no uncommitted or untracked files, and the commit is on `origin/main` as last fetched. A change to any of that source after the check SHALL stop the app as an operator's stop does. It MUST NOT restart the app or apply a migration.
+
+#### Scenario: Unmerged branch
+
+- **GIVEN** a clean checkout of a commit that isn't on `origin/main`
+- **WHEN** the live app starts
+- **THEN** it refuses before touching the live database, and says which commit it found.
+
+#### Scenario: Frontend edited while running
+
+- **GIVEN** a running live app with an idle runner
+- **WHEN** a frontend source file changes
+- **THEN** the app stops, says why, and doesn't start again by itself.
+
+#### Scenario: Source edited during startup
+
+- **GIVEN** a live app that passed the code check and is still starting
+- **WHEN** a source file changes before the runner starts
+- **THEN** the runner doesn't start and the app stops.
+
+### Requirement: Live app keeps its own data
+
+The live app SHALL use a state directory and database that no other start opens, including a read-only start for the same server. A start SHALL refuse a state directory made for the other kind.
+
+#### Scenario: Read-only start for the same server
+
+- **GIVEN** a stopped live app with an approved run
+- **WHEN** `pnpm dev` starts read-only for the same server with a development key
+- **THEN** the live app's batches and runs aren't there, so none can be started, resumed or approved.
+
+#### Scenario: State directory of the other kind
+
+- **GIVEN** `INTAKE_APP_STATE` naming the live app's directory
+- **WHEN** `pnpm dev` starts read-only
+- **THEN** it refuses and changes nothing.
+
+### Requirement: Interrupted designation can be finished
+
+Running the designation command again with the same settings SHALL finish one that stopped part-way. When a finished designation's gate has since been deleted, the command SHALL refuse and make no new gate.
+
+#### Scenario: Stopped before the end
+
+- **GIVEN** a designation that was killed after it was recorded
+- **WHEN** the command runs again with the same settings
+- **THEN** the live app can start, and the server has one designation.
+
+#### Scenario: Gate deleted later
+
+- **GIVEN** a live app that has started before, and whose gate was deleted
+- **WHEN** the designation command runs
+- **THEN** it refuses and no gate exists.
+
+### Requirement: Commands that wipe development data pause the app
+
+With `--write`, `pnpm dev:wipe-batches`, `pnpm dev:inventree:reset` and `pnpm dev:clean` SHALL pause each running app whose data they remove, SHALL change nothing until its processes have exited, and SHALL let it start again when they end for any reason. They SHALL refuse, pausing and changing nothing, when such an app is live, still starting or otherwise can't be paused. Without `--write` they SHALL pause nothing.
+
+#### Scenario: Batches wiped while the app runs
+
+- **GIVEN** `pnpm dev` is running and ready
+- **WHEN** the developer runs `pnpm dev:wipe-batches --write`
+- **THEN** the app stops, the batches are removed, and the same `pnpm dev` reports ready again without them
+
+#### Scenario: The command dies
+
+- **GIVEN** an app paused for a command
+- **WHEN** the command is killed
+- **THEN** the app starts again
+
+#### Scenario: Live app
+
+- **GIVEN** a running live app
+- **WHEN** a command that would remove its data runs with `--write`
+- **THEN** it refuses, and the live app keeps running with its data
+
+#### Scenario: Stopped while paused
+
+- **GIVEN** an app paused for a command, whose run booted the VM
+- **WHEN** the developer presses Ctrl-C in `pnpm dev`
+- **THEN** the VM is stopped and the app does not start again

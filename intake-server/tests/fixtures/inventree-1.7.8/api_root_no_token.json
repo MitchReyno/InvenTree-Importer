@@ -1,0 +1,17 @@
+{
+  "source": "Recorded from a disposable InvenTree 1.7.8 (API 570, image sha256:01d8279b07bf, its own database, plugins off) on 2026-12-27 UTC for bi-085-write-to-inventree-1-7 task 1. The origin is replaced by http://inventree.test; no tokens appear. The reply is trimmed to the fields shown.",
+  "name": "api_root_no_token",
+  "request": {
+    "method": "GET",
+    "path": "/api/",
+    "token": "none"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "server": "InvenTree",
+      "version": "1.7.8",
+      "apiVersion": 570
+    }
+  }
+}

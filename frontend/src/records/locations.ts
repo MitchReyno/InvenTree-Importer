@@ -12,7 +12,7 @@ export type LocationUse =
   | { kind: 'default' }
   | { kind: 'override'; lots: number }
   | { kind: 'decision' }
-  /** The app proposes it for `/7` lots, each with its reason, until the operator confirms it. */
+  /** The app proposes it for lots, each with its reason, until the operator confirms it. */
   | { kind: 'proposed'; reasons: string[] }
 
 const DRAFT_PREFIX = 'location:draft:'
@@ -208,7 +208,10 @@ export function stockQuantityText(records: readonly BatchRecordDto[] | undefined
     return stock.decision ? 'Quantity needs a decision' : 'Not known'
   }
   if (quantity.origin.kind === 'estimate') {
-    return `About ${quantity.value} pcs · Examine’s estimate, not yet accepted`
+    const { used } = quantity.origin
+    const standing =
+      used === 'accepted' ? '' : used === 'provisional' ? ', unconfirmed' : ', not yet accepted'
+    return `About ${quantity.value} pcs · Examine’s estimate${standing}`
   }
 
   return `${quantity.value} pcs`

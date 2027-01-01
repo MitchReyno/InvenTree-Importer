@@ -1,7 +1,9 @@
+import { clock } from '#/time/clock.ts'
 import {
   CATALOGUE_CANDIDATE_LIMIT,
   CATALOGUE_QUERY_MAX_CHARACTERS,
   CATALOGUE_SEARCH_PAGE_SIZE,
+  CATEGORY_PATH_MAX_CHARACTERS,
   validate,
   type CatalogueCandidatesDto,
   type CatalogueModelDto,
@@ -13,6 +15,8 @@ import type { ListOperation, ReadOperation } from '#/inventory/transport.ts'
 import { readBoundedBody } from './bounded-body.ts'
 import { storableText } from '#/db/storable-text.ts'
 import { fail } from './model.ts'
+import { IntakeError, type ErrorContext } from '#/errors/intake-error.ts'
+import { log } from '#/events/log.ts'
 
 export type { ListOperation }
 
@@ -22,19 +26,17 @@ export type CatalogueRecordLookup =
   | { status: 'unavailable' }
 
 export interface CatalogueReader {
-  search(model: CatalogueModelDto, query: string): Promise<CatalogueSearchDto>
+  search(model: CatalogueModelDto, query: string, limit?: number): Promise<CatalogueSearchDto>
   candidates(model: CatalogueModelDto): Promise<CatalogueCandidatesDto>
   /** One record by PK, for saved defaults: a missing or unreachable record is a status, not an error. */
   record(model: CatalogueModelDto, pk: string): Promise<CatalogueRecordLookup>
 }
 
-interface CatalogueTarget {
+export interface CatalogueTarget {
   /** `timeoutMs` bounds the whole request, including waiting for response headers. */
   list: (operation: ListOperation, timeoutMs: number) => Promise<Response>
   read: (operation: ReadOperation) => Promise<Response>
   targetContextId: string
-  /** Injectable monotonic clock in milliseconds; defaults to performance.now. */
-  now?: () => number
 }
 
 const PAGE_BODY_MAX_BYTES = 512 * 1024
@@ -48,15 +50,20 @@ const MAX_PK = 9223372036854775807n
 const NUMERIC_ID = /^[1-9][0-9]{0,18}$/
 const TEXT_MAX_CHARACTERS = 2048
 
-/** Raised for any target response that is not exactly the admitted shape. */
-class InvalidCatalogueResponse extends Error {
-  constructor() {
-    super('catalogue_response_invalid')
+/**
+ * Raised for any target response that is not exactly the admitted shape. Its stack names the
+ * check that refused it; its context carries the answer's status when that was the reason.
+ */
+class InvalidCatalogueResponse extends IntakeError {
+  readonly code = 'catalogue_response_invalid'
+
+  constructor(context?: ErrorContext) {
+    super('catalogue_response_invalid', { context })
   }
 }
 
-function invalid(): never {
-  throw new InvalidCatalogueResponse()
+function invalid(context?: ErrorContext): never {
+  throw new InvalidCatalogueResponse(context)
 }
 
 function exactPk(value: unknown): string {
@@ -92,20 +99,23 @@ function decodeRecord(model: CatalogueModelDto, value: unknown): CatalogueRecord
   const pk = exactPk(row.pk)
   const name = boundedText(row.name, { required: true })
   const description = boundedText(row.description ?? null, { required: false })
-  if (model === 'location') {
+  if (model === 'location' || model === 'category') {
     const parent = row.parent === null ? null : exactPk(row.parent)
     if (typeof row.structural !== 'boolean') {
       invalid()
     }
-    return {
-      kind: 'location',
-      pk,
-      name,
-      description,
-      path: boundedText(row.pathstring, { required: false }),
-      parent_pk: parent,
-      structural: row.structural,
+    const placed = { parent_pk: parent, structural: row.structural }
+    if (model === 'category') {
+      // As for a location, a blank path is allowed; the name alone then places it.
+      const path = boundedText(row.pathstring, { required: false }) || name
+      if ([...path].length > CATEGORY_PATH_MAX_CHARACTERS) {
+        invalid()
+      }
+      return { kind: 'category', pk, name, description, path, ...placed }
     }
+    // TODO(#1537): nothing reads a location's `structural`, so stock there is refused at the write.
+    const path = boundedText(row.pathstring, { required: false })
+    return { kind: 'location', pk, name, description, path, ...placed }
   }
   if (typeof row.is_supplier !== 'boolean' || typeof row.is_manufacturer !== 'boolean') {
     invalid()
@@ -117,13 +127,14 @@ function decodeRecord(model: CatalogueModelDto, value: unknown): CatalogueRecord
 }
 
 async function responseBytes(response: Response, maxBytes: number, deadlineMs = BODY_DEADLINE_MS) {
+  // The answer is already unusable in both cases; a failed cancel cannot change that.
   if (!response.ok || !response.body) {
-    await response.body?.cancel()
-    invalid()
+    await response.body?.cancel().catch(() => undefined)
+    invalid({ status: response.status, body: response.body !== null })
   }
   if (deadlineMs <= 0) {
-    await response.body.cancel()
-    invalid()
+    await response.body.cancel().catch(() => undefined)
+    invalid({ reason: 'deadline_spent' })
   }
   return readBoundedBody(response.body, maxBytes, deadlineMs)
 }
@@ -175,13 +186,17 @@ async function decodePage(
   return { count, records }
 }
 
-function listKind(model: CatalogueModelDto): ListOperation['kind'] {
-  return model === 'location' ? 'list_locations' : 'list_supplier_companies'
-}
+const LIST_KINDS = {
+  location: 'list_locations',
+  supplier: 'list_supplier_companies',
+  category: 'list_categories',
+} as const satisfies Record<CatalogueModelDto, ListOperation['kind']>
 
-function detailKind(model: CatalogueModelDto): ReadOperation['kind'] {
-  return model === 'location' ? 'get_location' : 'get_company'
-}
+const DETAIL_KINDS = {
+  location: 'get_location',
+  supplier: 'get_company',
+  category: 'get_category',
+} as const satisfies Record<CatalogueModelDto, ReadOperation['kind']>
 
 function requireQuery(query: string) {
   const valid =
@@ -200,7 +215,6 @@ function numericId(query: string) {
 
 export function catalogueReader(target: CatalogueTarget): CatalogueReader {
   let inFlight = 0
-  const now = target.now ?? (() => performance.now())
 
   async function bounded<T>(work: () => Promise<T>): Promise<T> {
     if (inFlight >= MAX_CONCURRENT_READS) {
@@ -209,9 +223,10 @@ export function catalogueReader(target: CatalogueTarget): CatalogueReader {
     inFlight += 1
     try {
       return await work()
-    } catch {
+    } catch (error) {
       // Invalid shapes and transport, body or decoder failures are all unavailability,
-      // never an empty catalogue.
+      // never an empty catalogue. The refusal carries none of this, so the cause is logged.
+      log.warn({ event: 'catalogue_read_failed', refusal_code: 'catalogue_unavailable', error })
       return fail('catalogue_unavailable', 503)
     } finally {
       inFlight -= 1
@@ -227,9 +242,9 @@ export function catalogueReader(target: CatalogueTarget): CatalogueReader {
   }
 
   async function exactId(model: CatalogueModelDto, pk: string) {
-    const response = await target.read({ kind: detailKind(model), pk })
+    const response = await target.read({ kind: DETAIL_KINDS[model], pk })
     if (response.status === 404) {
-      await response.body?.cancel()
+      await response.body?.cancel().catch(() => undefined)
       return { status: 'not_found' as const }
     }
     const bytes = await responseBytes(response, DETAIL_BODY_MAX_BYTES)
@@ -266,12 +281,16 @@ export function catalogueReader(target: CatalogueTarget): CatalogueReader {
     }
   }
 
-  async function search(model: CatalogueModelDto, query: string): Promise<CatalogueSearchDto> {
+  async function search(
+    model: CatalogueModelDto,
+    query: string,
+    limit = CATALOGUE_SEARCH_PAGE_SIZE,
+  ): Promise<CatalogueSearchDto> {
     requireQuery(query)
     const result = await bounded(async () => {
       const operation = {
-        kind: listKind(model),
-        limit: CATALOGUE_SEARCH_PAGE_SIZE,
+        kind: LIST_KINDS[model],
+        limit,
         offset: 0,
         search: query,
       }
@@ -298,22 +317,22 @@ export function catalogueReader(target: CatalogueTarget): CatalogueReader {
   /** Name-ordered snapshot independent of strict search, so typo matches can still be ranked. */
   async function candidates(model: CatalogueModelDto): Promise<CatalogueCandidatesDto> {
     const result = await bounded(async () => {
-      const deadline = now() + SNAPSHOT_DEADLINE_MS
+      const deadline = clock.now() + SNAPSHOT_DEADLINE_MS
       const byPk = new Map<string, CatalogueRecordDto>()
       let total = 0
       let exhausted = false
       for (let offset = 0; offset < CATALOGUE_CANDIDATE_LIMIT; offset += SNAPSHOT_PAGE_SIZE) {
         const limit = Math.min(SNAPSHOT_PAGE_SIZE, CATALOGUE_CANDIDATE_LIMIT - offset)
-        const operation = { kind: listKind(model), limit, offset }
+        const operation = { kind: LIST_KINDS[model], limit, offset }
         // Every request and body read gets only what remains of the whole snapshot budget.
-        const requestBudget = Math.min(BODY_DEADLINE_MS, Math.floor(deadline - now()))
+        const requestBudget = Math.min(BODY_DEADLINE_MS, Math.floor(deadline - clock.now()))
         if (requestBudget < 1) {
           invalid()
         }
         const response = await target.list(operation, requestBudget)
-        const bodyBudget = Math.min(BODY_DEADLINE_MS, Math.floor(deadline - now()))
+        const bodyBudget = Math.min(BODY_DEADLINE_MS, Math.floor(deadline - clock.now()))
         const page = await decodePage(model, response, operation, bodyBudget)
-        if (now() > deadline) {
+        if (clock.now() > deadline) {
           invalid()
         }
         total = page.count

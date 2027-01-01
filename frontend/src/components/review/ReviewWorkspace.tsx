@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   Banner,
   SegmentedControl,
@@ -22,6 +22,7 @@ import type {
   MediaSnapshotDto,
   OperatorReviewDto,
   ProcessingAnswerDto,
+  FieldQuestionDto,
   ProcessingSnapshotDto,
 } from '@invimport/contracts'
 import { ReviewQueue, visibleQueueLotIds } from './ReviewQueue'
@@ -29,8 +30,10 @@ import {
   blockingIssues,
   openWarnings,
   openQuestionsByLot,
+  questionedLotIds,
   parseReviewLocation,
   reviewHash,
+  settleFromHash,
   retiredLotIds,
   type ReviewFilter,
   type ReviewLocation,
@@ -60,12 +63,9 @@ interface Props {
   mediaUnavailable?: boolean
   mediaLoading?: boolean
   processing?: ProcessingSnapshotDto
-  /** True only after a successful mounted Processing read at the displayed capture revision. */
-  processingCurrent?: boolean
-  /** `processingCurrent` checked again on the cache when a candidate is accepted. */
-  processingCurrentNow?: () => boolean
   /** The Processing read's agent status lines were read after the last status hint. */
   agentLinesCurrent?: boolean
+  fieldQuestions?: readonly FieldQuestionDto[]
   /** Drawn from restored snapshots before Capture's read lands; commands are already disabled. */
   displayOnly?: boolean
   /** Why commands wait for a read still landing; they then stay focusable and say so quietly. */
@@ -187,9 +187,8 @@ export function ReviewWorkspace({
   mediaUnavailable,
   mediaLoading,
   processing,
-  processingCurrent = false,
-  processingCurrentNow,
   agentLinesCurrent = true,
+  fieldQuestions,
   displayOnly = false,
   waitReason,
   selected,
@@ -222,14 +221,17 @@ export function ReviewWorkspace({
   // The lot whose quick editor E asked to open; any successful navigation drops the request.
   const [quickEditLotId, setQuickEditLotId] = useState<string | null>(null)
   const [editing, setEditing] = useState(() => initialEditor(batch))
+  // What the link that opened this lot asked to settle, until it has been shown.
+  const [settle, setSettle] = useState(() => (displayOnly ? null : settleFromHash(location.hash)))
   const evidenceRef = useRef<HTMLElement>(null)
   const queueRef = useRef<HTMLDivElement>(null)
   const previousFocus = useRef(route.lotId)
   const retired = retiredLotIds(operatorReview, batch)
   const activeLotIds = batch.lots.filter((lot) => !retired.has(lot.id)).map((lot) => lot.id)
   const openQuestions = openQuestionsByLot(processing, batch)
+  const questioned = questionedLotIds(processing, batch, fieldQuestions)
   const agentLines = processing ? subjectStatuses(processing) : new Map<string, LotStatus>()
-  const visibleIds = visibleQueueLotIds(batch, operatorReview, route.filter, openQuestions)
+  const visibleIds = visibleQueueLotIds(batch, operatorReview, route.filter, questioned)
   const focused = route.lotId && activeLotIds.includes(route.lotId) ? route.lotId : null
 
   // Review opens on the first queued lot, so its evidence shows without a separate step.
@@ -257,12 +259,46 @@ export function ReviewWorkspace({
     if (focused && skipEvidenceFocus.current) {
       skipEvidenceFocus.current = false
     } else if (focused) {
-      evidenceRef.current?.focus({ preventScroll: true })
+      // A link to what holds the lot focuses that line instead.
+      if (!settle) {
+        evidenceRef.current?.focus({ preventScroll: true })
+      }
     } else if (previousFocus.current) {
       queueRef.current?.focus({ preventScroll: true })
     }
     previousFocus.current = focused
+    // Only a move to another lot takes focus, not the end of what a link asked for.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focused])
+
+  // A link to a lot, such as the approval check's, opens it here too. Review writes its own moves
+  // with replaceState, which fires no hashchange. Unsaved work keeps the lot it belongs to.
+  const { isDirty } = drafts
+  useEffect(() => {
+    function follow() {
+      const next = parseReviewLocation(location.hash)
+      if (isDirty() || !next.lotId || !batch.lots.some((lot) => lot.id === next.lotId)) {
+        return
+      }
+      setNavigationBlocked(false)
+      setQuickEditLotId(null)
+      setRoute(next)
+      setSettle(settleFromHash(location.hash))
+    }
+
+    addEventListener('hashchange', follow)
+    return () => removeEventListener('hashchange', follow)
+  }, [batch.lots, isDirty])
+
+  /** The link is spent, so nothing takes focus again and the same link works a second time. */
+  const settleShown = useCallback(() => {
+    setSettle(null)
+    const [path, query = ''] = location.hash.split('?')
+    const params = new URLSearchParams(query)
+    params.delete('settle')
+    const rest = params.toString()
+    writeHash(`${path}${rest ? `?${rest}` : ''}`)
+  }, [])
 
   function navigate(next: Partial<ReviewLocation>): boolean {
     if (drafts.isDirty()) {
@@ -272,6 +308,8 @@ export function ReviewWorkspace({
     setNavigationBlocked(false)
     // A quick-edit request belongs to the lot and view being left; a blocked move keeps it.
     setQuickEditLotId(null)
+    // Nor does what a link asked for follow the operator to another lot.
+    setSettle(null)
     const value = { ...route, ...next }
     setRoute(value)
     const sameLot = value.lotId === route.lotId
@@ -361,8 +399,8 @@ export function ReviewWorkspace({
       {reviewUnavailable && !reviewWaiting && (
         <div role="status">
           <Banner tone="warn">
-            Current operator review is unavailable or changed. Local drafts and exact retry intents
-            are retained; reload saved values deliberately before new commands.
+            Commands wait until the batch’s latest review is loaded. Anything you haven’t saved is
+            kept.
           </Banner>
         </div>
       )}
@@ -490,7 +528,7 @@ export function ReviewWorkspace({
         <ReviewFilters
           review={operatorReview}
           filter={route.filter}
-          questionLotIds={openQuestions}
+          questionLotIds={questioned}
           questionsKnown={processing !== undefined}
           choose={(filter: ReviewFilter) => navigate({ filter })}
         />
@@ -549,8 +587,6 @@ export function ReviewWorkspace({
                 mediaUnavailable={mediaUnavailable}
                 mediaLoading={mediaLoading}
                 processing={processing}
-                processingCurrent={processingCurrent}
-                processingCurrentNow={processingCurrentNow}
                 // Accepting remounts Review at the new revision, so any open draft fences it.
                 editDisabled={busy || stale || batch.archived || drafts.dirty}
               />
@@ -584,11 +620,14 @@ export function ReviewWorkspace({
                 }
                 inspect={inspect}
                 markReviewed={() => reviewLots([lot.id])}
+                processing={processing}
                 openQuestion={openQuestions.get(lot.id) ?? null}
                 answerQuestion={answerQuestion}
                 answerWaitReason={answerWaitReason}
                 agent={agentLines.get(lot.id) ?? null}
                 agentCurrent={agentLinesCurrent}
+                settle={settle}
+                onSettleShown={settleShown}
                 editPart={openEditor}
                 subjectsDisabled={busy || batch.archived || drafts.dirty}
                 openEvidence={() => evidenceRef.current?.focus()}

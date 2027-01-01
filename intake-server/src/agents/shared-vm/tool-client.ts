@@ -1,33 +1,87 @@
-import { evidenceRequest } from './evidence-request.ts'
-import { ResearchReapPendingError } from '#/research/errors.ts'
-import { workerOutcomeError } from './worker-outcome.ts'
+import type { TurnCredential } from './lane-binding.ts'
+import { evidenceRequest } from './evidence/evidence-request.ts'
+import { ResearchReapPendingError } from '#/agents/reap-pending.ts'
+import { dropReporter, readWorkerFrame, turnEndError } from './turns/turn-end.ts'
 import { connect } from 'node:net'
 import { once } from 'node:events'
 import { guestEvidenceReplyLimit, Frames } from './frames.ts'
-import type { nativeTurn } from './native-turn.ts'
+import type { nativeTurn } from './turns/native-turn.ts'
+import { awaitTrailer, RAW_OUTPUT_FIELD, remainingMs, trailerSource } from './raw-output-trailer.ts'
+
+/** Whether this image's tool worker and supervisor were launched to negotiate the trailer. */
+export function rawOutputHandshake(env: NodeJS.ProcessEnv = process.env) {
+  return env.INTAKE_VM_RAW_OUTPUT_HANDSHAKE === '1'
+}
+
+/** Where the tool container's worker listens (`tool-worker.ts`). */
+export const TOOL_WORKER_SOCKET = '/run/turn/worker.sock'
 
 /**
  * The supervisor's side of a tool turn, relaying the worker at `socketPath`. The worker can use
- * only the coordinator operations of its assigned turn.
+ * only the coordinator operations of its assigned turn. A field the worker's end drops is logged
+ * to `log`.
  */
-export function isolatedToolTurnAt(socketPath: string): typeof nativeTurn {
+export function isolatedToolTurnAt(
+  socketPath: string,
+  credential: TurnCredential,
+): typeof nativeTurn {
+  const reportDrop = dropReporter()
   return async (context, opening, request) => {
     context.signal.throwIfAborted()
     const socket = connect({ path: socketPath, signal: context.signal })
+    const selection = context.manifest.agent
+    // Offered only under the launcher's handshake, for a turn whose guest keeps a record.
+    const trailer =
+      context.rawOutput && selection && rawOutputHandshake() ? context.rawOutput : undefined
+    // Set once the trailer reader owns the connection; nothing here closes it after that.
+    let handedOff = false
     try {
       await once(socket, 'connect')
       const frames = new Frames(socket)
-      await frames.send({ manifest: context.manifest, identity: context.identity, opening })
-      for (;;) {
-        const message = await frames.read().catch(() => {
-          throw new ResearchReapPendingError()
-        })
-        if (message.outcome === 'done') {
+
+      const handOff = () => {
+        if (!trailer || !selection) {
           return
         }
-        const failure = workerOutcomeError(message, context.manifest.agent?.provider)
-        if (failure) {
-          throw failure
+        handedOff = true
+        trailer.collect(
+          trailerSource(
+            selection.provider,
+            () =>
+              awaitTrailer({
+                frames,
+                socket,
+                route: selection,
+                hop: 'worker',
+                cutoff: trailer.cutoff,
+                signal: trailer.discarded,
+              }),
+            socket,
+            trailer.discarded,
+            trailer.cutoff,
+          ),
+        )
+      }
+
+      await frames.send({
+        credential,
+        manifest: context.manifest,
+        identity: context.identity,
+        opening,
+        ...(trailer ? { [RAW_OUTPUT_FIELD]: { cutoff_ms: remainingMs(trailer.cutoff) } } : {}),
+      })
+      for (;;) {
+        const message = await frames.read().catch((error: unknown) => {
+          throw new ResearchReapPendingError({ cause: error })
+        })
+        const end = readWorkerFrame(message, context.manifest.agent?.provider, reportDrop)
+        if (end?.outcome === 'done') {
+          handOff()
+          return
+        }
+        if (end) {
+          handOff()
+          throw turnEndError(end)
         }
         const body = message.request
         if (
@@ -56,9 +110,9 @@ export function isolatedToolTurnAt(socketPath: string): typeof nativeTurn {
         )
       }
     } finally {
-      socket.destroy()
+      if (!handedOff) {
+        socket.destroy()
+      }
     }
   }
 }
-
-export const isolatedToolTurn = isolatedToolTurnAt('/run/turn/worker.sock')

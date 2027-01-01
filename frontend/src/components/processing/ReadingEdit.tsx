@@ -4,7 +4,9 @@ import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { space } from '#/theme/generated/tokens'
 import { Button, HelpButton, VisuallyHidden } from '#/components/ui'
 import { Label, TextArea } from '#/forms'
+import { activeObservation, useReplan } from '#/capture/replan'
 import type { CaptureEdit } from '#/capture/types'
+import { readingName } from '#/operator/value-evidence'
 import { useReportDirty } from '#/navigation/useReportDirty'
 
 type Observation = NonNullable<CaptureSnapshotDto['evidence_observations']>[number]
@@ -28,10 +30,7 @@ export function ReadingEdit({
   onDirty: (dirty: boolean) => void
 }) {
   const { readings } = observation
-  const name = (readings.markings.join(' · ') || readings.text || 'this region').replace(
-    /\s+/g,
-    ' ',
-  )
+  const name = readingName(readings) || 'this region'
   // One field per marking keeps each marking whole, whatever characters it holds.
   const [markings, setMarkings] = useState<string[]>(readings.markings)
   const [text, setText] = useState(readings.text ?? '')
@@ -65,10 +64,21 @@ export function ReadingEdit({
     )
   }
 
+  // An untouched form follows new readings, so older ones never read as the operator's change.
+  const [shownOver, setShownOver] = useState({ over, form: baselineForm })
+  if (shownOver.over !== over) {
+    const typed = savedForm(markings, text)
+    if (JSON.stringify(typed) === JSON.stringify(shownOver.form)) {
+      setMarkings(readings.markings)
+      setText(readings.text ?? '')
+    }
+    setShownOver({ over, form: baselineForm })
+  }
+
   const dirty = differs(markings, text)
+  const replan = useReplan(dirty)
   useReportDirty(dirty, onDirty)
   // Readings passed in by the parent can make the draft clean or dirty with no event here.
-  // Processing currently remounts on each revision, so this covers the component's contract.
   useEffect(() => {
     onDirty(dirty)
   }, [dirty, onDirty])
@@ -91,17 +101,39 @@ export function ReadingEdit({
         event.preventDefault()
         setSaving(true)
         const { markings: saved, text: kept } = savedForm(markings, text)
-        void save({
-          kind: 'observation',
+
+        // The region and the kind of source go with the reading, so they are the ones saved now.
+        const correct = (from: Observation) => ({
+          kind: 'observation' as const,
           observation_id: observation.id,
-          evidence_version_id: observation.evidence_version_id,
-          page: observation.page,
-          region: observation.region,
+          evidence_version_id: from.evidence_version_id,
+          page: from.page,
+          region: from.region,
           readings: {
             markings: saved,
             ...(kept ? { text: kept } : {}),
+            ...(from.readings.source_kind ? { source_kind: from.readings.source_kind } : {}),
           },
         })
+
+        const replaced = (from: Observation) => ({
+          reading: savedForm(from.readings.markings, from.readings.text ?? ''),
+          region: [from.evidence_version_id, from.page, from.region],
+        })
+
+        void save(
+          correct(observation),
+          undefined,
+          undefined,
+          replan(
+            replaced(observation),
+            (latest) => {
+              const now = activeObservation(latest, observation.id)
+              return now ? replaced(now) : null
+            },
+            (latest) => correct(activeObservation(latest, observation.id) ?? observation),
+          ),
+        )
           .then((result) => {
             // The draft takes the saved form, so the reloaded readings match it and the guard stays
             // released.

@@ -1,0 +1,36 @@
+schema: bench-intake
+created: 2026-12-11
+x-planning:
+  # planning.json estimate: XL — a designated target profile and manifest-driven gating, a designation command with a migration and writer identity, a conformant fake, a new plan version with barcode attribution, real replies and stock attachments, a fresh `/4` mock, launcher, readiness and UI labels, and a local qualification, in seven PRs after the plan.
+  type: Feature
+  priority: Unassessed
+  size: XL
+  decision: Done
+  conditions: "BI-009 (Done) supplies the local InvenTree. BI-022 PR-G2c
+    (activation, which switches on the `/3` effects deployment) before PR-E, and
+    BI-022's archive (its PR-Z) before this change syncs, because both modify
+    the same requirements. Any external write needs Mitch's go-ahead at the
+    time. Related: BI-043, BI-005."
+  prerequisites:
+    - bi-009-local-inventree-dev
+    - bi-022-agent-stage-inputs-outputs
+  intent: "Bench Intake can apply an approved plan only to its own fake inventory:
+    the transport, the apply runner and the launcher all refuse to write to a
+    real server, and every write capability is `owned-fake-*`. Extend the app's
+    executor to write to a designated InvenTree, first the local development
+    server and then an external server Mitch designates with `pnpm
+    apply:designate`, keeping its guarantees (one committed intent per request,
+    at most one send, unknown outcomes stay unknown, recovery only under the
+    original run). Real stock is attributed as the CLI does it: scan the lot's
+    own key, create, link the key, then read it back, under a new
+    `bench-effects-plan/4`. The fake is brought into line with InvenTree 1.5.0,
+    and the local server is qualified before any external write."
+  id: BI-042
+  previousName: write-to-real-inventree
+  delivery:
+    mergedImplementation: "#1150"
+    acceptance: "PR-A to PR-G merged in #596, #608, #613, #649, #1145, #687 and
+      #1150. The local qualification in #1150 applied and recovered real writes
+      to InvenTree 1.5.0. Defects found on the way merged in #1161, #1239 and
+      #1243. No external InvenTree has been written to; Mitch authorizes that
+      separately."

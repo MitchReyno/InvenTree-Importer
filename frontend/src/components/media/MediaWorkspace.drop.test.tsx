@@ -1,3 +1,4 @@
+import { EMPTY_CAPTURE } from '@invimport/contracts/testing'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
@@ -7,11 +8,14 @@ import type {
   MediaSnapshotDto,
   MediaVersionDto,
 } from '@invimport/contracts'
+import { WriteGateContext } from '#/context'
+import { createWriteGate } from '#/lifecycle/write-gate'
 import { fixtureScope, render } from '#/test/render'
 import type { MediaClient } from '#/media/types'
 import { EvidencePanel } from '#/components/capture/EvidencePanel'
 
 const batch: CaptureSnapshotDto = {
+  ...EMPTY_CAPTURE,
   id: '10000000-0000-4000-8000-000000000001',
   source_id: '20000000-0000-4000-8000-000000000002',
   actor_id: fixtureScope.actorId,
@@ -20,7 +24,7 @@ const batch: CaptureSnapshotDto = {
   revision: '1',
   archived: false,
   updated_at: '2026-11-03T00:00:00Z',
-  defaults: { quantity: { mode: 'unknown' }, location: { mode: 'unset' } },
+  defaults: { location: { mode: 'unset' } },
   lots: [],
   parts: [],
   notes: [],
@@ -126,15 +130,21 @@ function pasteInto(target: Element, files: File[]) {
 
 function renderWorkspace(
   client: MediaClient,
-  { disabled = false, archived = false }: { disabled?: boolean; archived?: boolean } = {},
+  {
+    disabled = false,
+    archived = false,
+    gate,
+  }: { disabled?: boolean; archived?: boolean; gate?: ReturnType<typeof createWriteGate> } = {},
 ) {
   return render(
-    <EvidencePanel
-      batch={{ ...batch, archived }}
-      frozen={disabled}
-      onMediaDirtyChange={vi.fn()}
-      onNoteDirtyChange={vi.fn()}
-    />,
+    <WriteGateContext.Provider value={gate}>
+      <EvidencePanel
+        batch={{ ...batch, archived }}
+        frozen={disabled}
+        onMediaDirtyChange={vi.fn()}
+        onNoteDirtyChange={vi.fn()}
+      />
+    </WriteGateContext.Provider>,
     { clients: { media: client } },
   )
 }
@@ -179,6 +189,28 @@ test('three photos and a PDF dropped on a group upload into it as one run of fou
   for (const name of ['a.jpg', 'b.jpg', 'c.jpg']) {
     expect(within(group).getByRole('checkbox', { name: `Select ${name}` })).toBeVisible()
   }
+})
+
+test('a dropped file isn’t moved by itself once access lost after its upload returns', async () => {
+  const { client } = mediaStore()
+  const access = createWriteGate()
+  const upload = vi.mocked(client.upload).getMockImplementation()!
+  vi.mocked(client.upload).mockImplementation(async (...args) => {
+    const receipt = await upload(...args)
+    access.setAccess(false)
+    access.setAccess(true)
+    return receipt
+  })
+  renderWorkspace(client, { gate: access })
+  const group = await editable()
+
+  dropOn(group, [jpeg('a.jpg'), jpeg('b.jpg')])
+  const again = await within(group).findByRole('button', { name: 'Read a.jpg again' })
+  expect(client.upload).toHaveBeenCalledOnce()
+  expect(client.edit).not.toHaveBeenCalled()
+
+  await userEvent.click(again)
+  await waitFor(() => expect(client.edit).toHaveBeenCalledOnce())
 })
 
 test('an unsupported file in a drop shows Not added while the photos upload', async () => {

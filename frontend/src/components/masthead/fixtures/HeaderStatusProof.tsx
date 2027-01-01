@@ -48,7 +48,6 @@ const attention: BatchAttentionDto = {
       examine: { ...noWork, jobs: 12, ready: 12 },
       research: { ...noWork, questions: 3, jobs: 12, ready: 7, running: 2 },
       images: noWork,
-      inventory: noWork,
     },
   },
   review: { to_check: 0, changed_after_review: 0, needs_answer: 0, to_decide: 0, records: 0 },
@@ -72,8 +71,8 @@ function batchReads() {
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString()
 
 /**
- * A batch part-way through: Examine formed its lots and waits on two questions, Research's turn runs,
- * Images has 9 of 12 lots and Inventory waits on both. Pausing it hatches the unfinished stages.
+ * A batch part-way through: Examine formed its lots and waits on two questions, Research's turn runs
+ * and Images has 9 of 12 lots. Pausing it hatches the unfinished stages.
  */
 function stagesWork(paused: boolean): HeaderWorkDto {
   const id = (n: number) => `2000000${n}-0000-4000-8000-00000000000${n}`
@@ -106,7 +105,6 @@ function stagesWork(paused: boolean): HeaderWorkDto {
       stage,
       state,
       input_current: true,
-      occupies_lane: state === 'running',
       blocked_code: null,
       steps: [{ stage, state }],
       steps_complete: false,
@@ -129,7 +127,6 @@ function stagesWork(paused: boolean): HeaderWorkDto {
           examine: { ...noWork, jobs: 1, ready: 1, questions: 2 },
           research: { ...noWork, jobs: 12, ready: 7, running: 1, ready_lots: 7 },
           images: { ...noWork, jobs: 12, ready: 9, ready_lots: 9 },
-          inventory: noWork,
         },
       },
     ],
@@ -137,7 +134,95 @@ function stagesWork(paused: boolean): HeaderWorkDto {
     paused_truncated: false,
     work_truncated: false,
     sessions_truncated: false,
-    lane_occupied: true,
+  }
+}
+
+const otherBatch = '10000000-0000-4000-8000-000000000009'
+const quietMatch = {
+  questions: 0,
+  waiting_questions: 0,
+  searching: 0,
+  unavailable: 0,
+  unsettled: 0,
+}
+
+/**
+ * Two batches: in one, Match asks about one lot and searches InvenTree for another while Research
+ * works on the two it has settled, and holds their Research and Images; the other's Images job runs.
+ */
+function matchWork(): HeaderWorkDto {
+  const job = (n: number, batch: string, stage: string, state: 'running') =>
+    ({
+      kind: 'processing' as const,
+      id: `3000000${n}-0000-4000-8000-00000000000${n}`,
+      batch_id: batch,
+      attempt_id: `3000000${n}-0000-4000-8000-00000000000${n}`,
+      stage,
+      state,
+      input_current: true,
+      blocked_code: null,
+      steps: [{ stage, state }],
+      steps_complete: false,
+    }) as HeaderWorkDto['work'][number]
+
+  return {
+    ...identity,
+    observed_at: new Date().toISOString(),
+    work: [job(1, batchId, 'research', 'running'), job(2, otherBatch, 'images', 'running')],
+    active_sessions: [
+      {
+        attempt_id: '30000001-0000-4000-8000-000000000001',
+        batch_id: batchId,
+        job_id: '30000001-0000-4000-8000-000000000001',
+        stage: 'research',
+        state: 'running',
+        selection: { provider: 'claude', authentication: 'subscription', model: 'sonnet' },
+        actual_model: 'claude-sonnet-5-5',
+        progress: 'responding',
+        occupies_lane: true,
+        session_state: 'running',
+        latest_status: { text: 'Checking the reel label against the datasheet', at: minutesAgo(1) },
+        current: true,
+      },
+    ],
+    batch_steps: [
+      {
+        batch_id: batchId,
+        paused: false,
+        lots: 4,
+        steps: {
+          examine: { ...noWork, jobs: 1, ready: 1 },
+          research: { ...noWork, jobs: 2, ready: 1, running: 1, ready_lots: 1 },
+          images: { ...noWork, jobs: 1, ready: 1, ready_lots: 1 },
+        },
+        match_work: {
+          examine: { ...quietMatch, questions: 1, searching: 1, unsettled: 2 },
+          research: quietMatch,
+          open_questions: 1,
+          held: { research: { choice: 1, other: 1 }, images: { choice: 1, other: 1 } },
+        },
+      },
+      {
+        batch_id: otherBatch,
+        paused: false,
+        lots: 3,
+        steps: {
+          examine: { ...noWork, jobs: 1, ready: 1 },
+          research: { ...noWork, jobs: 3, ready: 3, ready_lots: 3 },
+          images: { ...noWork, jobs: 3, ready: 2, running: 1, ready_lots: 2 },
+        },
+        match_work: {
+          examine: quietMatch,
+          research: quietMatch,
+          open_questions: 0,
+          held: { research: { choice: 0, other: 0 }, images: { choice: 0, other: 0 } },
+        },
+      },
+    ],
+    paused_batches: [],
+    paused_truncated: false,
+    work_truncated: false,
+    sessions_truncated: false,
   }
 }
 
@@ -153,6 +238,7 @@ type Scenario =
   | 'transport-stale'
   | 'stages'
   | 'attention'
+  | 'match'
 
 const keepBootstrap = () => undefined
 
@@ -204,6 +290,30 @@ export function HeaderStatusProof() {
       if (scenario.current === 'offline') {
         throw new Error('owned_fixture_offline')
       }
+      if (scenario.current === 'match') {
+        const matched = matchWork()
+        // The batch screen's attention read gives the same counts as the header's.
+        const counted = matched.batch_steps![0]
+        const attentionKey = serverQueryKey(scope, 'attention', batchId, '4')
+        const counts: BatchAttentionDto = {
+          ...attention,
+          processing: {
+            questions: 1,
+            failed: 0,
+            running: 1,
+            lots: counted.lots,
+            paused: counted.paused,
+            steps: counted.steps,
+            match_work: counted.match_work,
+          },
+        }
+        void cache.fetchQuery({
+          queryKey: attentionKey,
+          queryFn: freshReads(cache).track(attentionKey, async () => counts),
+          staleTime: 0,
+        })
+        return matched
+      }
       if (scenario.current === 'stages') {
         const staged = stagesWork(paused.current)
         // The open batch's own attention read gives its counts, as on the batch screen, read
@@ -239,7 +349,6 @@ export function HeaderStatusProof() {
         paused_truncated: false,
         work_truncated: scenario.current === 'partial',
         sessions_truncated: scenario.current === 'partial',
-        lane_occupied: false,
       }
       if (scenario.current !== 'idle' && scenario.current !== 'unconfigured') {
         // The server's shape: one retained job per Processing step, each carrying that step.
@@ -250,13 +359,11 @@ export function HeaderStatusProof() {
                 [1, 'examine', 'waiting_for_user'],
                 [2, 'images', 'running'],
                 [3, 'research', 'failed'],
-                [4, 'inventory', 'queued'],
               ] as const)
             : ([
                 [1, 'examine', 'ready'],
                 [2, 'research', 'running'],
                 [3, 'images', 'queued'],
-                [4, 'inventory', 'queued'],
               ] as const)
         for (const [index, stage, state] of steps) {
           const jobId = index === 2 ? attempt : `2000000${index}-0000-4000-8000-00000000000${index}`
@@ -268,7 +375,6 @@ export function HeaderStatusProof() {
             stage,
             state,
             input_current: true,
-            occupies_lane: state === 'running',
             blocked_code: null,
             steps: [{ stage, state }],
             steps_complete: false,
@@ -305,7 +411,6 @@ export function HeaderStatusProof() {
           latest_status: null,
           current: true,
         })
-        value.lane_occupied = true
       }
       return value
     },
@@ -340,7 +445,11 @@ export function HeaderStatusProof() {
                 truncated: false,
               }}
             >
-              <IntakeConnectionProvider read={readHealth} refreshBootstrap={keepBootstrap} bootstrapFailed={false}>
+              <IntakeConnectionProvider
+                read={readHealth}
+                refreshBootstrap={keepBootstrap}
+                bootstrapFailed={false}
+              >
                 <HeaderStatus client={client} batchId={batchId} />
               </IntakeConnectionProvider>
             </UpdateHealthContext.Provider>
@@ -366,6 +475,7 @@ export function HeaderStatusProof() {
                 'transport-stale',
                 'stages',
                 'attention',
+                'match',
               ] satisfies Scenario[]
             ).map((state) => (
               <button

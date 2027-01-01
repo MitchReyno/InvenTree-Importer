@@ -2,6 +2,7 @@
  * `pnpm vm:setup` prepares the agent VM in one rerunnable command, and `pnpm dev` keeps its runner
  * image current. Both use the checks and steps in `vm-provision.cjs`, so they agree on "current".
  */
+const { randomUUID } = require('node:crypto')
 const { constants } = require('node:os')
 const { join, resolve } = require('node:path')
 const { pathToFileURL } = require('node:url')
@@ -13,8 +14,10 @@ const {
   runCommand,
   startVmChildren,
 } = require('./vm.cjs')
+const { resolveVmSetup, settingsRefusalLines, DevelopmentSettingsError } = require('./settings.cjs')
 const {
   VmSetupError,
+  awaitManagementReady,
   browserPolicyCurrent,
   guestMemoryCurrent,
   buildImages,
@@ -38,6 +41,14 @@ const {
   servicesState,
   sourceDigest,
 } = require('./vm-provision.cjs')
+const {
+  checkNoRelays,
+  claimVmLock,
+  fenceTurns,
+  installKeeper,
+  keeperCurrent,
+  openTurns,
+} = require('./vm-keeper.cjs')
 
 /** Names the default guest directory before the guest exists to look it up. */
 const GUEST_DIR_LABEL = '~/bench-intake-guest in the guest'
@@ -54,9 +65,13 @@ const NAMED_FAILURES = new Set([
   'vm_guest_service_start_failed',
   'vm_guest_service_provision_failed',
   'vm_guest_service_conflict',
+  'vm_guest_service_not_ready',
   'vm_runner_image_name_reserved',
   'vm_disk_full',
   'vm_setup_cancelled',
+  'vm_relays_running',
+  'vm_refresh_lock_held',
+  'vm_refresh_lock_unavailable',
 ])
 
 /** How a step's result reads; `changed` and anything else read as done. */
@@ -74,7 +89,11 @@ async function step(name, write, action, signal) {
   try {
     result = await action()
   } catch (error) {
-    if (error instanceof VmSetupError && NAMED_FAILURES.has(error.code)) {
+    // A relay found running is reported as itself, whichever step found it.
+    if (
+      NAMED_FAILURES.has(error?.code) &&
+      (error instanceof VmSetupError || error.code === 'vm_relays_running')
+    ) {
       throw error
     }
     throw new VmSetupError('vm_setup_step_failed', name, { cause: error })
@@ -125,6 +144,38 @@ async function ensureRunnerLoaded(context) {
   return 'changed'
 }
 
+/**
+ * Installs this checkout's turn keeper before the runner image changes. The install closes
+ * admission and drains the keeper's runs first; a current keeper is still closed and drained,
+ * since later steps may change policy or services. The last step reopens it.
+ */
+async function ensureTurnKeeper(context) {
+  const imageCurrent = (await guestImageDigest(context)) === context.digest
+  const current = await keeperCurrent(context)
+  if (imageCurrent && current) {
+    await fenceTurns(context)
+    return 'done'
+  }
+  await installKeeper(context)
+  return 'changed'
+}
+
+/**
+ * Serialises refreshes of one VM: takes the host lock `pnpm vm:setup` and `pnpm dev` share, and
+ * refuses while any relay for the VM runs, which catches a `pnpm dev` from an older release too.
+ * Resolves the lock's release.
+ */
+async function serialiseVm(plan, { env }) {
+  const release = await claimVmLock(plan.name, { env })
+  try {
+    checkNoRelays(plan.name, { env })
+  } catch (error) {
+    release()
+    throw error
+  }
+  return release
+}
+
 /** The pairing is checked before anything is built or written, so a mismatch changes nothing. */
 async function checkIdentity(context) {
   await checkPairing(context)
@@ -136,6 +187,7 @@ async function provisionGuest(context) {
   const { write, signal } = context
   await step('Pairing checks', write, () => checkIdentity(context), signal)
   await step('Images', write, () => ensureImages(context), signal)
+  await step('Turn keeper', write, () => ensureTurnKeeper(context), signal)
   await step('Runner image in the VM', write, () => ensureRunnerLoaded(context), signal)
   await step('Pairing', write, () => ensurePairing(context), signal)
   await step('Browser policy', write, () => ensureBrowserPolicy(context), signal)
@@ -143,6 +195,17 @@ async function provisionGuest(context) {
   await step('Guest services', write, () => ensureGuestServices(context), signal)
   // The services now run the current image, so the one they ran before is unused.
   await reclaimSuperseded(context)
+  await step('Turn admission', write, () => admitTurns(context), signal)
+}
+
+/**
+ * Reopens the keeper for the runner image now in the VM, once the management processes
+ * serve: it is closed only while a refresh runs.
+ */
+async function admitTurns(context) {
+  await awaitManagementReady(context)
+  await openTurns({ ...context, digest: context.digest })
+  return 'changed'
 }
 
 function nextSteps(plan) {
@@ -170,11 +233,36 @@ async function runVmSetup({
   write = STANDARD_WRITE,
   signal,
   settleMs,
+  readyTimeoutMs,
+  readyPollMs,
   digestOf = sourceDigest,
+  serialise = serialiseVm,
+  checkRelays,
 }) {
-  const context = { plan, repository, exec, env, write, signal, settleMs }
+  const context = {
+    plan,
+    repository,
+    exec,
+    env,
+    write,
+    signal,
+    settleMs,
+    readyTimeoutMs,
+    readyPollMs,
+    checkRelays,
+  }
   checkRunnerTag(plan)
   await checkPrerequisites({ exec, env })
+  const release = await serialise(plan, { env })
+  try {
+    await setupSerialised(context, digestOf)
+  } finally {
+    release()
+  }
+}
+
+async function setupSerialised(context, digestOf) {
+  const { plan, repository, exec, env, write, signal } = context
   context.digest = await digestOf(repository)
   let booted = false
   context.onBoot = () => {
@@ -224,42 +312,68 @@ async function runVmSetup({
  */
 async function refreshRunner({
   plan,
+  installClaim,
   guestDir,
   repository,
   exec = runCommand,
   env,
   write = STANDARD_WRITE,
   settleMs,
+  readyTimeoutMs,
+  readyPollMs,
   localBuild,
   freshBoot = false,
   signal,
   digestOf = sourceDigest,
+  checkRelays,
 }) {
   const context = {
     plan,
+    installClaim,
     guestDir,
     repository,
     exec,
     env,
     write,
     settleMs,
+    readyTimeoutMs,
+    readyPollMs,
+    checkRelays,
     // Ctrl-C stops a build mid-way; nothing is loaded or reprovisioned after it.
     buildSignal: signal,
   }
   checkRunnerTag(plan)
   // A pairing that doesn't match its guest would never authenticate; nothing starts on it.
   await checkPairing(context)
+  context.digest = await digestOf(repository)
+  const turnKeeperCurrent = await keeperCurrent(context)
   // Only a VM this run just booted can have no turn under way: another relay may be using one
   // that was already running. Then turn containers left by its last stop can go, with their images.
-  await reclaimSuperseded(context, { leftoverTurns: freshBoot, signal })
-  context.digest = await digestOf(repository)
+  // An older keeper may have no sweep command. Reclaim through its replacement before loading.
+  const deferSweep = freshBoot && !turnKeeperCurrent
+  if (!deferSweep) {
+    await reclaimSuperseded(context, { leftoverTurns: freshBoot, signal })
+  }
   const imageCurrent = (await guestImageDigest(context)) === context.digest
-  const policyCurrent = !plan.tools || (await browserPolicyCurrent(context))
+  const policyCurrent = await browserPolicyCurrent(context)
   const memoryCurrent = await guestMemoryCurrent(context)
   const services = await servicesState(context)
   const servicesCurrent = Object.values(services).every(({ state }) => state === 'current')
-  if (imageCurrent && policyCurrent && memoryCurrent && servicesCurrent) {
+  if (imageCurrent && policyCurrent && memoryCurrent && servicesCurrent && turnKeeperCurrent) {
+    // Reused services may have just started, on a boot, with a keeper still open from before it.
+    await awaitManagementReady(context)
     return false
+  }
+  // Before anything changes, admission closes and the keeper's runs drain. The managed launcher
+  // reopens it once its relays run.
+  try {
+    await installKeeper(context)
+  } catch (error) {
+    throw new VmSetupError('vm_setup_step_failed', `turn keeper in ${plan.name}`, { cause: error })
+  }
+  signal?.throwIfAborted()
+  if (deferSweep) {
+    await reclaimSuperseded(context, { leftoverTurns: true, signal })
   }
   if (!imageCurrent) {
     write.out(`Refreshing the runner image in VM ${plan.name}.\n`)
@@ -314,6 +428,7 @@ async function refreshRunner({
     // The services may have moved off an image, this run's load or an earlier one's.
     await reclaimSuperseded(context, { signal })
   }
+  await awaitManagementReady(context)
   return true
 }
 
@@ -352,6 +467,21 @@ function startLocalBuild({
 }
 
 /**
+ * The VM lock as `pnpm dev` takes it: once for each VM, and then held until the launcher exits.
+ * A run that starts again after a pause already holds it, and its own lock would refuse it.
+ */
+function launcherVmLock(claim = serialiseVm) {
+  const held = new Map()
+  return async (plan, options) => {
+    if (!held.has(plan.name)) {
+      held.set(plan.name, await claim(plan, options))
+    }
+  }
+}
+
+const lockForLauncher = launcherVmLock()
+
+/**
  * The launcher's VM side, in order: boot (recorded through `onBoot` before it starts, so the
  * launcher's shutdown stops a VM this run booted even after a failure), the guest directory, the
  * runner refresh, then the relays. A failed refresh starts no relay. A stale local
@@ -366,7 +496,10 @@ async function startManagedVm(plan, options) {
     startBuild = startLocalBuild,
     startChildren = startVmChildren,
     confirmChildren = confirmVmChildren,
+    serialise = lockForLauncher,
+    openAdmission = openTurnAdmission,
   } = steps
+  const installClaim = randomUUID()
   const bootAndRefresh = async (localBuild) => {
     let booted = false
     const recordBoot = () => {
@@ -378,6 +511,7 @@ async function startManagedVm(plan, options) {
     const guestDir = await guestDirectory(plan, { env, signal })
     signal?.throwIfAborted()
     const refreshed = await refresh({
+      installClaim,
       plan,
       guestDir,
       repository,
@@ -394,6 +528,8 @@ async function startManagedVm(plan, options) {
 
   // A reserved runner tag is refused before the build could overwrite the image it names.
   checkRunnerTag(plan)
+  // Held until this launcher exits, so no `pnpm vm:setup` refreshes the VM under its relays.
+  await serialise(plan, { env })
   const localBuild = startBuild({ plan, repository, env, signal })
   let guestDir
   try {
@@ -409,7 +545,24 @@ async function startManagedVm(plan, options) {
     { ...plan, guestDir },
     { launch, execPath, repository, baseEnv: env },
   )
-  return { children, confirmed: confirmChildren(children, { signal }) }
+  // Only once its relays run does the managed launcher reopen the keeper, for their image.
+  const confirmed = confirmChildren(children, { signal }).then(() =>
+    openAdmission(plan, { env, installClaim }),
+  )
+  return { children, confirmed }
+}
+
+/**
+ * Opens the turn keeper for the runner image now in the VM, checking first that the management
+ * processes running now serve: one may have restarted since the refresh.
+ */
+async function openTurnAdmission(
+  plan,
+  { env, installClaim, exec = runCommand, readyTimeoutMs, readyPollMs },
+) {
+  await awaitManagementReady({ plan, env, exec, readyTimeoutMs, readyPollMs })
+  const digest = await guestImageDigest({ plan, env, exec })
+  await openTurns({ exec, plan, env, digest, installClaim })
 }
 
 /** With the VM unmanaged, only the local image is compared, so the VM is never touched. */
@@ -427,8 +580,11 @@ async function staleImageWarning({
   return `The runner image ${plan.image} is older than this checkout; run pnpm vm:setup to refresh it.\n`
 }
 
-/** Explains a setup failure in one line, naming what it concerns. */
+/** Explains a setup failure, naming what it concerns: in one line, or one more per setting. */
 function failureLine(error) {
+  if (error instanceof DevelopmentSettingsError) {
+    return settingsRefusalLines(error).join('\n')
+  }
   if (!(error instanceof VmSetupError)) {
     return error?.message ?? String(error)
   }
@@ -462,7 +618,6 @@ async function main() {
   const repository = resolve(__dirname, '../..')
   const env = hostToolEnv()
   const { developmentEnvironment } = require('./environment.cjs')
-  const { resolveVmSetup } = require('./settings.cjs')
   const settings = await developmentEnvironment(repository)
   const { stateDirectory } = await import(
     pathToFileURL(join(repository, 'intake-server/src/dev/pg-identity.ts')).href
@@ -498,10 +653,12 @@ if (require.main === module) {
 }
 
 module.exports = {
+  launcherVmLock,
   runVmSetup,
   refreshRunner,
   startManagedVm,
   startLocalBuild,
+  openTurnAdmission,
   hostToolEnv,
   staleImageWarning,
   failureLine,

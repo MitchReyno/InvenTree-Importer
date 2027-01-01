@@ -4,8 +4,10 @@ import { focusManager, useQuery, useQueryClient } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { setDebugMode } from '#/test/debug-mode'
 import type { BatchAttentionDto, ConnectionStatusDto, HeaderWorkDto } from '@invimport/contracts'
+import { testId } from '@invimport/contracts/testing'
 import { render, fixtureScope } from '#/test/render'
 import { stubPhoneViewport } from '#/test/viewport'
+import { headerRead, importRun, type ImportRun } from '#/test/header-work'
 import { freshReads } from '#/queries/fresh-reads'
 import { deferred } from '#/test/deferred'
 import { serverQueryKey } from '#/queries/scope'
@@ -31,6 +33,7 @@ const scope = {
   target_context_id: fixtureScope.targetContextId,
 }
 const batchId = '10000000-0000-4000-8000-000000000001'
+const otherBatch = '10000000-0000-4000-8000-000000000002'
 const id = '20000000-0000-4000-8000-000000000002'
 
 function connection(): ConnectionStatusDto {
@@ -86,7 +89,6 @@ function work(): HeaderWorkDto {
     paused_truncated: false,
     work_truncated: false,
     sessions_truncated: false,
-    lane_occupied: false,
   }
 }
 
@@ -198,7 +200,6 @@ test('current batch work, retained steps and logically cancelled occupied agents
         stage: 'research',
         state: 'running',
         input_current: true,
-        occupies_lane: true,
         blocked_code: null,
         steps: [{ stage: 'research', state: 'running' }],
         steps_complete: false,
@@ -224,7 +225,6 @@ test('current batch work, retained steps and logically cancelled occupied agents
     paused_truncated: false,
     work_truncated: true,
     sessions_truncated: true,
-    lane_occupied: true,
   })
   render(
     <>
@@ -335,20 +335,7 @@ test('workflow retains original-run navigation and shared observers deduplicate 
   const api = client()
   vi.mocked(api.work).mockResolvedValue({
     ...work(),
-    work: [
-      {
-        kind: 'import',
-        id,
-        batch_id: batchId,
-        stage: 'inventory',
-        state: 'recovery_required',
-        steps: [
-          { name: 'approval', state: 'confirmed' },
-          { name: 'inventory', state: 'unknown' },
-        ],
-        steps_complete: false,
-      },
-    ],
+    work: [importRun({ id, batch_id: batchId, state: 'recovery_required' })],
   })
   render(
     <>
@@ -428,7 +415,6 @@ test('current-batch work takes priority over another running batch without losin
     stage: 'images' as const,
     state: 'running' as const,
     input_current: true,
-    occupies_lane: true,
     blocked_code: null,
     steps: [{ stage: 'images' as const, state: 'running' as const }],
     steps_complete: false,
@@ -444,7 +430,6 @@ test('current-batch work takes priority over another running batch without losin
         attempt_id: other,
         stage: 'research',
         state: 'waiting_for_user',
-        occupies_lane: false,
         steps: [{ stage: 'research', state: 'waiting_for_user' }],
       },
     ],
@@ -687,13 +672,11 @@ function processingWork(): HeaderWorkDto {
         stage: 'research',
         state: 'running',
         input_current: true,
-        occupies_lane: true,
         blocked_code: null,
         steps: [
           { stage: 'examine', state: 'ready' },
           { stage: 'research', state: 'running' },
           { stage: 'images', state: 'failed' },
-          { stage: 'inventory', state: 'queued' },
         ],
         steps_complete: true,
       },
@@ -714,7 +697,6 @@ function processingWork(): HeaderWorkDto {
         session_state: 'waiting_input' as const,
       },
     ],
-    lane_occupied: true,
   }
 }
 
@@ -731,7 +713,6 @@ const attention: BatchAttentionDto = {
       examine: { ...stepCounts, jobs: 4, ready: 4 },
       research: { ...stepCounts, jobs: 10, ready: 6, running: 2 },
       images: { ...stepCounts, failed: 1, jobs: 2 },
-      inventory: stepCounts,
     },
   },
   review: { to_check: 0, changed_after_review: 0, needs_answer: 0, to_decide: 0, records: 0 },
@@ -797,12 +778,10 @@ test('counts from a newer header read win over older attention counts, so a fini
     {
       ...finished.work[0],
       state: 'ready',
-      occupies_lane: false,
       steps: [{ stage: 'research', state: 'ready' }],
     } as HeaderWorkDto['work'][number],
   ]
   finished.active_sessions = []
-  finished.lane_occupied = false
   finished.batch_steps = [
     {
       batch_id: batchId,
@@ -812,7 +791,6 @@ test('counts from a newer header read win over older attention counts, so a fini
         examine: { ...stepCounts, jobs: 4, ready: 4 },
         research: { ...stepCounts, jobs: 10, ready: 10, ready_lots: 10 },
         images: stepCounts,
-        inventory: stepCounts,
       },
     },
   ]
@@ -831,6 +809,22 @@ test('counts from a newer header read win over older attention counts, so a fini
 
   await waitFor(() => expect(research).toHaveTextContent('Done'))
   expect(document.querySelectorAll('[data-animated="true"]')).toHaveLength(0)
+})
+
+test('a newer read that couldn’t count the open batch shows no older counts', async () => {
+  const api = client()
+  vi.mocked(api.work).mockResolvedValue({ ...work(), work: [], work_truncated: true })
+  render(
+    <ServerStateProvider scope={fixtureScope} client={createServerQueryClient()}>
+      {/* The batch screen's attention read starts first, so it is the older read. */}
+      <BatchReads attention={attention} />
+      <HeaderStatus client={api} batchId={batchId} />
+    </ServerStateProvider>,
+  )
+
+  const trigger = await screen.findByRole('button', { name: 'Workflow activity' })
+  await waitFor(() => expect(trigger).toHaveAccessibleDescription(/^Status incomplete/))
+  expect(trigger).not.toHaveTextContent('Images')
 })
 
 test('a failed refresh keeps the last stages shown, still, beside the unavailable notice', async () => {
@@ -860,7 +854,7 @@ test('a failed refresh keeps the last stages shown, still, beside the unavailabl
   expect(moving()).toBe(0)
 })
 
-test('inside its batch the activity label names what waits, then counts the agents holding a slot, with no batch name or question count', async () => {
+test('inside its batch the activity label names what failed or waits, from the bars’ counts, with no batch name or question count', async () => {
   const api = client()
   vi.mocked(api.work).mockResolvedValue(processingWork())
   render(
@@ -870,12 +864,11 @@ test('inside its batch the activity label names what waits, then counts the agen
     </>,
   )
 
-  expect(await screen.findByText('Research waiting for you · 1')).toBeInTheDocument()
+  // The counts' failed Images job leads, as the bars show it; the waiting one follows.
+  expect(await screen.findByText('Images failed · 1')).toBeInTheDocument()
   const trigger = screen.getByRole('button', { name: 'Workflow activity' })
   await waitFor(() =>
-    expect(trigger).toHaveAccessibleDescription(
-      'Research waiting for you · 1 2 agents working Research: 6 of 10',
-    ),
+    expect(trigger).toHaveAccessibleDescription(/^Images failed · 1 .*Research: 6 of 10$/),
   )
   expect(trigger).not.toHaveTextContent('Mouser 3381-22')
   expect(trigger).not.toHaveTextContent('3')
@@ -886,7 +879,6 @@ test('inside its batch the activity label names what waits, then counts the agen
     'Examine: done',
     'Research: working',
     'Images: failed',
-    'Inventory: not started',
   ])
 })
 
@@ -914,7 +906,6 @@ test('away from the batch the header step counts give the partial fill and "Rese
           examine: { ...step, jobs: 4, ready: 4 },
           research: { ...step, jobs: 5, ready: 3, running: 1, ready_lots: 3 },
           images: step,
-          inventory: step,
         },
       },
     ],
@@ -930,6 +921,723 @@ test('away from the batch the header step counts give the partial fill and "Rese
   const panel = screen.getByRole('dialog', { name: 'Workflow details' })
   const job = within(panel).getByRole('region', { name: 'Other batch · Processing' })
   expect(job.querySelector('[data-state="working"] i')).toHaveStyle({ width: '60%' })
+})
+
+test('inside a batch with no agent work, the pill draws its bars from Match work', async () => {
+  const api = client()
+  const step = {
+    jobs: 0,
+    ready: 0,
+    running: 0,
+    waiting: 0,
+    queued: 0,
+    questions: 0,
+    failed: 0,
+    ready_lots: 0,
+  }
+  const quiet = { questions: 0, waiting_questions: 0, searching: 0, unavailable: 0, unsettled: 0 }
+  const hold = { choice: 1, other: 0 }
+  vi.mocked(api.work).mockResolvedValue({
+    ...processingWork(),
+    work: [],
+    active_sessions: [],
+    batch_steps: [
+      {
+        batch_id: batchId,
+        paused: false,
+        lots: 1,
+        steps: {
+          examine: { ...step, jobs: 1, ready: 1 },
+          research: step,
+          images: step,
+        },
+        match_work: {
+          examine: { ...quiet, questions: 1, unsettled: 1 },
+          research: quiet,
+          open_questions: 1,
+          held: { research: hold, images: hold },
+        },
+      },
+    ],
+  })
+  render(<HeaderStatus client={api} batchId={batchId} />)
+
+  const trigger = await screen.findByRole('button', { name: 'Workflow activity' })
+  await waitFor(() =>
+    expect(trigger.querySelector('[data-state="waiting_for_you"]')).not.toBeNull(),
+  )
+  expect(trigger.querySelectorAll('[data-state="queued"]')).toHaveLength(2)
+})
+
+test('another batch’s running job doesn’t take the pill from the open batch’s Match work', async () => {
+  const api = client()
+  const step = {
+    jobs: 0,
+    ready: 0,
+    running: 0,
+    waiting: 0,
+    queued: 0,
+    questions: 0,
+    failed: 0,
+    ready_lots: 0,
+  }
+  const quiet = { questions: 0, waiting_questions: 0, searching: 0, unavailable: 0, unsettled: 0 }
+  const hold = { choice: 1, other: 0 }
+  vi.mocked(api.work).mockResolvedValue({
+    ...processingWork(),
+    // Another batch is running Research: the pill stays on the open batch.
+    work: processingWork().work.map((item) => ({ ...item, batch_id: otherBatch })),
+    active_sessions: processingWork().active_sessions.map((session) => ({
+      ...session,
+      batch_id: otherBatch,
+    })),
+    batch_steps: [
+      {
+        batch_id: batchId,
+        paused: false,
+        lots: 1,
+        steps: {
+          examine: { ...step, jobs: 1, ready: 1 },
+          research: step,
+          images: step,
+        },
+        match_work: {
+          examine: { ...quiet, questions: 1, unsettled: 1 },
+          research: quiet,
+          open_questions: 1,
+          held: { research: hold, images: hold },
+        },
+      },
+    ],
+  })
+  render(<HeaderStatus client={api} batchId={batchId} />)
+
+  const trigger = await screen.findByRole('button', { name: 'Workflow activity' })
+  await waitFor(() =>
+    expect(trigger.querySelector('[data-state="waiting_for_you"]')).not.toBeNull(),
+  )
+  expect(trigger.querySelectorAll('[data-state="queued"]')).toHaveLength(2)
+})
+
+test('an import of some of the open batch’s lots doesn’t take the pill from its Match work', async () => {
+  const api = client()
+  const step = {
+    jobs: 0,
+    ready: 0,
+    running: 0,
+    waiting: 0,
+    queued: 0,
+    questions: 0,
+    failed: 0,
+    ready_lots: 0,
+  }
+  const quiet = { questions: 0, waiting_questions: 0, searching: 0, unavailable: 0, unsettled: 0 }
+  const hold = { choice: 1, other: 0 }
+  vi.mocked(api.work).mockResolvedValue({
+    ...processingWork(),
+    // Some of the batch's lots were imported; the rest wait on a match choice.
+    work: [
+      importRun({
+        id: '30000000-0000-4000-8000-000000000001',
+        batch_id: batchId,
+        state: 'settled_complete',
+      }),
+      // The batch's Examine lead finished; the header lists it beside the import.
+      {
+        kind: 'processing',
+        id: '30000000-0000-4000-8000-000000000002',
+        batch_id: batchId,
+        attempt_id: '30000000-0000-4000-8000-000000000003',
+        stage: 'examine',
+        state: 'ready',
+        input_current: true,
+        blocked_code: null,
+        steps: [{ stage: 'examine', state: 'ready' }],
+        steps_complete: true,
+      },
+    ],
+    active_sessions: [],
+    batch_steps: [
+      {
+        batch_id: batchId,
+        paused: false,
+        lots: 1,
+        steps: {
+          examine: { ...step, jobs: 1, ready: 1 },
+          research: step,
+          images: step,
+        },
+        match_work: {
+          examine: { ...quiet, questions: 1, unsettled: 1 },
+          research: quiet,
+          open_questions: 1,
+          held: { research: hold, images: hold },
+        },
+      },
+    ],
+  })
+  render(<HeaderStatus client={api} batchId={batchId} />)
+
+  const trigger = await screen.findByRole('button', { name: 'Workflow activity' })
+  await waitFor(() =>
+    expect(trigger.querySelector('[data-state="waiting_for_you"]')).not.toBeNull(),
+  )
+  expect(trigger.querySelectorAll('[data-state="queued"]')).toHaveLength(2)
+})
+
+/** The chip's bars, in order, as a screen reader hears them. */
+function barsOf(trigger: HTMLElement) {
+  return within(trigger)
+    .queryAllByRole('listitem', { hidden: true })
+    .map((step) => step.textContent)
+}
+
+function parkedSearchWork(): HeaderWorkDto {
+  const step = {
+    jobs: 0,
+    ready: 0,
+    running: 0,
+    waiting: 0,
+    queued: 0,
+    questions: 0,
+    failed: 0,
+    ready_lots: 0,
+  }
+  const quiet = { questions: 0, waiting_questions: 0, searching: 0, unavailable: 0, unsettled: 0 }
+  return {
+    ...processingWork(),
+    // Check again ran while the Research group worked; its turn ended before the search settled.
+    work: [
+      {
+        kind: 'processing',
+        id: '40000000-0000-4000-8000-000000000001',
+        batch_id: batchId,
+        attempt_id: '40000000-0000-4000-8000-000000000002',
+        stage: 'research',
+        state: 'waiting_for_user',
+        input_current: true,
+        blocked_code: null,
+        parked: true,
+        steps: [{ stage: 'research', state: 'waiting_for_user' }],
+        steps_complete: false,
+      },
+    ],
+    active_sessions: [],
+    batch_steps: [
+      {
+        batch_id: batchId,
+        paused: false,
+        lots: 1,
+        steps: {
+          examine: { ...step, jobs: 1, ready: 1 },
+          research: { ...step, jobs: 1, queued: 1 },
+          images: step,
+        },
+        match_work: {
+          examine: quiet,
+          research: { ...quiet, searching: 1, unsettled: 1 },
+          open_questions: 0,
+          held: { research: { choice: 0, other: 1 }, images: { choice: 0, other: 1 } },
+        },
+      },
+    ],
+  }
+}
+
+test('a lot parked for its search after its group’s turn reads as queued, not waiting for you', async () => {
+  const user = userEvent.setup()
+  const api = client()
+  vi.mocked(api.work).mockResolvedValue(parkedSearchWork())
+  render(<HeaderStatus client={api} batchId={batchId} />)
+
+  const trigger = await screen.findByRole('button', { name: 'Workflow activity' })
+  await waitFor(() => expect(trigger).not.toHaveAccessibleDescription(/waiting for you/i))
+  expect(screen.queryByText(/Research waiting for you/)).toBeNull()
+  await user.click(trigger)
+  const panel = screen.getByRole('dialog', { name: 'Workflow details' })
+  const job = within(panel).getAllByRole('region')[0]
+  expect(job).toHaveTextContent('Searching InvenTree for 1 lot')
+  expect(job).not.toHaveTextContent('Waiting for you')
+})
+
+test('away from any batch, “Import queued” draws the queued run, not an earlier run left incomplete', async () => {
+  const api = client()
+  const done = { ...quietStep, jobs: 1, ready: 1, ready_lots: 1 }
+  const read = clearVerdict({}, true)
+  read.batch_steps![0].steps = {
+    examine: { ...quietStep, jobs: 1, ready: 1 },
+    research: done,
+    images: done,
+  }
+  // Only a settled run leaves its batch free to approve another round (`historyIssues`,
+  // `intake-server/src/review/authority.service.ts`). The earlier run's ID sorts first.
+  const runs = [partialImport('settled_incomplete', 1), partialImport('queued', 2)]
+  vi.mocked(api.work).mockResolvedValue(headerRead({ ...read, work: runs }))
+  render(<HeaderStatus client={api} />)
+
+  const trigger = await screen.findByRole('button', { name: 'Workflow activity' })
+  await waitFor(() => expect(trigger).toHaveAccessibleDescription(/^Import queued/))
+  expect(barsOf(trigger)).toEqual(['Approval: done', 'Dispatch: queued', 'Inventory: not started'])
+})
+
+test('inside a batch, an import at work leads one that failed, with its own bars', async () => {
+  const api = client()
+  const settled = { ...quietStep, jobs: 1, ready: 1, ready_lots: 1 }
+  const read = clearVerdict()
+  read.batch_steps![0].steps = {
+    examine: { ...quietStep, jobs: 1, ready: 1 },
+    research: settled,
+    images: settled,
+  }
+  const runs = [partialImport('settled_incomplete', 1), partialImport('running', 2)]
+  vi.mocked(api.work).mockResolvedValue(headerRead({ ...read, work: runs }))
+  render(<HeaderStatus client={api} batchId={batchId} />)
+
+  const trigger = await screen.findByRole('button', { name: 'Workflow activity' })
+  await waitFor(() =>
+    expect(trigger).toHaveAccessibleDescription(/^Import working Import failed · 1/),
+  )
+  expect(barsOf(trigger)).toEqual(['Approval: done', 'Dispatch: working', 'Inventory: working'])
+  expect(trigger).toHaveAccessibleDescription(/1 more job/)
+})
+
+test('inside an idle batch, the chip counts another batch’s work without drawing it', async () => {
+  const api = client()
+  const elsewhere = { ...job('research', 'queued', 7), batch_id: otherBatch }
+  vi.mocked(api.work).mockResolvedValue({
+    ...work(),
+    work: [elsewhere],
+    batch_steps: [countedSteps({})],
+  })
+  render(<HeaderStatus client={api} batchId={batchId} />)
+
+  const trigger = await screen.findByRole('button', { name: 'Workflow activity' })
+  await waitFor(() => expect(trigger).toHaveAccessibleDescription(/no agents working 1 more job/))
+  expect(barsOf(trigger)).toEqual([])
+})
+
+/** A batch whose only work is one lot's Match question, which no job or session stands for. */
+function matchQuestion(paused: boolean): HeaderWorkDto {
+  const read = clearVerdict({}, paused)
+  read.batch_steps![0].steps = {
+    examine: { ...quietStep, jobs: 1, ready: 1 },
+    research: { ...quietStep, jobs: 1, queued: 1 },
+    images: { ...quietStep, jobs: 1, queued: 1 },
+  }
+  read.batch_steps![0].match_work = {
+    examine: { ...quietMatch, questions: 1, unsettled: 1 },
+    research: quietMatch,
+    open_questions: 1,
+    held: { research: { choice: 1, other: 0 }, images: { choice: 1, other: 0 } },
+  }
+  return headerRead(read)
+}
+
+test.each([
+  ['paused', true, 'Bench bag'],
+  ['not paused', false, 'Other batch'],
+])(
+  'away from any batch, a %s batch’s Match question leads the chip and is listed',
+  async (_, paused, title) => {
+    const user = userEvent.setup()
+    const api = client()
+    vi.mocked(api.work).mockResolvedValue(matchQuestion(paused))
+    render(<HeaderStatus client={api} />)
+
+    const trigger = await screen.findByRole('button', { name: 'Workflow activity' })
+    await waitFor(() =>
+      expect(trigger).toHaveAccessibleDescription(
+        `Match waiting for you · 1 ${paused ? 'Bench bag' : 'Application-wide'}`,
+      ),
+    )
+    expect(barsOf(trigger)).toEqual([
+      'Examine: waiting for you',
+      `Research: ${paused ? 'paused' : 'queued'}`,
+      `Images: ${paused ? 'paused' : 'queued'}`,
+    ])
+    await user.click(trigger)
+    const panel = screen.getByRole('dialog', { name: 'Workflow details' })
+    expect(within(panel).getByRole('region', { name: `${title} · Processing` })).toHaveTextContent(
+      '1 lot needs you to choose a match',
+    )
+    expect(panel).not.toHaveTextContent('No active work listed')
+  },
+)
+
+test('inside a batch, another batch’s Match question is counted and listed', async () => {
+  const user = userEvent.setup()
+  const api = client()
+  const read = matchQuestion(false)
+  const [entry] = read.batch_steps!
+  vi.mocked(api.work).mockResolvedValue({
+    ...read,
+    batch_steps: [countedSteps({}), { ...entry, batch_id: otherBatch }],
+  })
+  render(<HeaderStatus client={api} batchId={batchId} />)
+
+  const trigger = await screen.findByRole('button', { name: 'Workflow activity' })
+  await waitFor(() => expect(trigger).toHaveAccessibleDescription(/1 more job/))
+  await user.click(trigger)
+  expect(screen.getByRole('region', { name: 'Other batch · Processing' })).toHaveTextContent(
+    '1 lot needs you to choose a match',
+  )
+})
+
+test('away from any batch, a waiting question leads another batch’s running agent', async () => {
+  const api = client()
+  const running = { ...job('research', 'running', 7), batch_id: otherBatch }
+  vi.mocked(api.work).mockResolvedValue({ ...matchQuestion(true), work: [running] })
+  render(<HeaderStatus client={api} />)
+
+  const trigger = await screen.findByRole('button', { name: 'Workflow activity' })
+  await waitFor(() =>
+    expect(trigger).toHaveAccessibleDescription('Match waiting for you · 1 Bench bag 1 more job'),
+  )
+})
+
+test('away from any batch, an import leading the chip still counts the batch’s paused Processing', async () => {
+  const api = client()
+  const running = partialImport('running')
+  vi.mocked(api.work).mockResolvedValue(headerRead(clearVerdict({ work: [running] }, true)))
+  render(<HeaderStatus client={api} />)
+
+  const trigger = await screen.findByRole('button', { name: 'Workflow activity' })
+  await waitFor(() => expect(trigger).toHaveAccessibleDescription(/^Import working/))
+  expect(trigger).toHaveAccessibleDescription(/1 more job/)
+})
+
+test('away from any batch, a running import beside the search doesn’t take the bars from it', async () => {
+  const api = client()
+  const read = parkedSearchWork()
+  const running = partialImport('running')
+  vi.mocked(api.work).mockResolvedValue(headerRead({ ...read, work: [...read.work, running] }))
+  render(<HeaderStatus client={api} />)
+
+  const trigger = await screen.findByRole('button', { name: 'Workflow activity' })
+  await waitFor(() => expect(trigger).toHaveAccessibleDescription(/^Match searching InvenTree/))
+  const steps = within(trigger).getAllByRole('listitem', { hidden: true })
+  expect(steps.map((step) => step.textContent)).toEqual([
+    'Examine: done',
+    'Research: working',
+    'Images: queued',
+  ])
+})
+
+test('away from any batch, a parked lot’s Match search reads as searching, as its bars show', async () => {
+  const api = client()
+  vi.mocked(api.work).mockResolvedValue(parkedSearchWork())
+  render(<HeaderStatus client={api} />)
+
+  const trigger = await screen.findByRole('button', { name: 'Workflow activity' })
+  await waitFor(() => expect(trigger).toHaveAccessibleDescription(/^Match searching InvenTree/))
+  expect(trigger).not.toHaveAccessibleDescription(/Research queued/)
+})
+
+const quietStep = {
+  jobs: 0,
+  ready: 0,
+  running: 0,
+  waiting: 0,
+  queued: 0,
+  questions: 0,
+  failed: 0,
+  ready_lots: 0,
+}
+const quietMatch = {
+  questions: 0,
+  waiting_questions: 0,
+  searching: 0,
+  unavailable: 0,
+  unsettled: 0,
+}
+
+function researchJob(index: number, extra: { parked?: true } = {}) {
+  return {
+    kind: 'processing' as const,
+    id: `4100000${index}-0000-4000-8000-000000000001`,
+    batch_id: batchId,
+    attempt_id: `4100000${index}-0000-4000-8000-000000000002`,
+    stage: 'research' as const,
+    state: 'waiting_for_user' as const,
+    input_current: true,
+    blocked_code: null,
+    ...extra,
+    steps: [{ stage: 'research' as const, state: 'waiting_for_user' as const }],
+    steps_complete: false,
+  }
+}
+
+test('a parked lot beside a real wait counts once in the headline and reads queued in Details', async () => {
+  const user = userEvent.setup()
+  const api = client()
+  vi.mocked(api.work).mockResolvedValue({
+    ...processingWork(),
+    work: [researchJob(1, { parked: true }), researchJob(2)],
+    active_sessions: [],
+    batch_steps: [
+      {
+        batch_id: batchId,
+        paused: false,
+        lots: 2,
+        steps: {
+          examine: { ...quietStep, jobs: 1, ready: 1 },
+          research: { ...quietStep, jobs: 2, waiting: 1, queued: 1, questions: 1 },
+          images: quietStep,
+        },
+      },
+    ],
+  })
+  render(<HeaderStatus client={api} batchId={batchId} />)
+
+  expect(await screen.findByText('Research waiting for you · 1')).toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Workflow activity' }))
+  const details = within(screen.getByRole('dialog', { name: 'Workflow details' }))
+    .getByText('Details')
+    .closest('details')!
+  expect(details).toHaveTextContent('research · Queued')
+  expect(details).toHaveTextContent('research · Waiting for you')
+})
+
+const searchingAgain = {
+  examine: { ...quietMatch, searching: 1, unsettled: 1 },
+  research: quietMatch,
+  open_questions: 1,
+  held: { research: { choice: 0, other: 1 }, images: { choice: 0, other: 1 } },
+}
+
+test('a question kept through Check again doesn’t make the batch pill ask while Match searches, from the header’s counts', async () => {
+  const user = userEvent.setup()
+  const api = client()
+  vi.mocked(api.work).mockResolvedValue({
+    ...processingWork(),
+    work: [],
+    active_sessions: [],
+    batch_steps: [
+      {
+        batch_id: batchId,
+        paused: false,
+        lots: 1,
+        steps: {
+          examine: { ...quietStep, jobs: 1, ready: 1 },
+          research: quietStep,
+          images: quietStep,
+        },
+        match_work: searchingAgain,
+      },
+    ],
+  })
+  render(<HeaderStatus client={api} batchId={batchId} />)
+
+  // The headline reads the same counts as the bars: Match is searching, not idle.
+  expect(await screen.findByText('Match searching InvenTree')).toBeInTheDocument()
+  await user.click(await screen.findByRole('button', { name: 'Workflow activity' }))
+  const job = within(screen.getByRole('dialog', { name: 'Workflow details' })).getByRole('region', {
+    name: /· Processing$/,
+  })
+  expect(job).toHaveTextContent('Searching InvenTree for 1 lot')
+  expect(within(job).queryByText(/Waiting for you/)).toBeNull()
+})
+
+for (const [name, examine, pill] of [
+  ['searching', { searching: 1, unsettled: 1 }, 'Working'],
+  ['couldn’t search', { unavailable: 1, unsettled: 1 }, 'Waiting for you'],
+] as const) {
+  test(`a batch whose only work is Match shows its pill while Match ${name}`, async () => {
+    const user = userEvent.setup()
+    const api = client()
+    vi.mocked(api.work).mockResolvedValue({
+      ...processingWork(),
+      work: [],
+      active_sessions: [],
+      batch_steps: [
+        {
+          batch_id: batchId,
+          paused: false,
+          lots: 1,
+          steps: {
+            examine: quietStep,
+            research: quietStep,
+            images: quietStep,
+          },
+          match_work: {
+            examine: { ...quietMatch, ...examine },
+            research: quietMatch,
+            open_questions: 0,
+            held: { research: { choice: 0, other: 1 }, images: { choice: 0, other: 1 } },
+          },
+        },
+      ],
+    })
+    render(<HeaderStatus client={api} batchId={batchId} />)
+
+    await user.click(await screen.findByRole('button', { name: 'Workflow activity' }))
+    const job = within(screen.getByRole('dialog', { name: 'Workflow details' })).getByRole(
+      'region',
+      { name: /· Processing$/ },
+    )
+    const heading = job.firstElementChild as HTMLElement
+    expect(heading).toHaveTextContent(pill)
+  })
+}
+
+function clearVerdict(extra: Partial<HeaderWorkDto> = {}, paused = false): HeaderWorkDto {
+  return {
+    ...processingWork(),
+    // An operator-entered lot: no Examine attempt, and its stages wait for a group claim.
+    work: [],
+    active_sessions: [],
+    batch_steps: [
+      {
+        batch_id: batchId,
+        paused,
+        lots: 1,
+        steps: {
+          examine: quietStep,
+          research: { ...quietStep, jobs: 1, queued: 1 },
+          images: { ...quietStep, jobs: 1, queued: 1 },
+        },
+        match_work: {
+          examine: quietMatch,
+          research: quietMatch,
+          open_questions: 0,
+          held: { research: { choice: 0, other: 0 }, images: { choice: 0, other: 0 } },
+        },
+      },
+    ],
+    // The header lists every paused live batch (`pausedBatches`, `agents/pause.service.ts`).
+    paused_batches: paused ? [{ batch_id: batchId, title: 'Bench bag' }] : [],
+    ...extra,
+  }
+}
+
+/** A run importing some of the batch's lots, in the state given. */
+function partialImport(state: ImportRun['state'], n = 14) {
+  return importRun({ id: testId('d', n), batch_id: batchId, state })
+}
+
+for (const [name, work] of [
+  ['with nothing listed', []],
+  ['beside a finished import of some lots', [partialImport('settled_complete')]],
+] as const) {
+  test(`after a clear verdict queues Research and Images, before any claim, the chip shows their bars ${name}`, async () => {
+    const user = userEvent.setup()
+    const api = client()
+    vi.mocked(api.work).mockResolvedValue(clearVerdict({ work: [...work] }))
+    render(<HeaderStatus client={api} batchId={batchId} />)
+
+    expect(await screen.findByText('Research queued')).toBeInTheDocument()
+    expect(screen.queryByText(/no agents working/)).toBeNull()
+    const trigger = screen.getByRole('button', { name: 'Workflow activity' })
+    const steps = within(trigger).getAllByRole('listitem', { hidden: true })
+    expect(steps.map((step) => step.textContent)).toEqual([
+      'Examine: not started',
+      'Research: queued',
+      'Images: queued',
+    ])
+    await user.click(trigger)
+    const job = within(screen.getByRole('dialog', { name: 'Workflow details' })).getByRole(
+      'region',
+      { name: /· Processing$/ },
+    )
+    expect(job.firstElementChild).toHaveTextContent('Queued')
+  })
+}
+
+test('once newer counts show Processing done, an older running job doesn’t take the chip from a failed import', async () => {
+  const api = client()
+  const failed = partialImport('recovery_required')
+  const done = { ...stepCounts, jobs: 1, ready: 1 }
+  // The header doesn't count the batch, so the attention read's counts decide its Processing.
+  vi.mocked(api.work).mockResolvedValue({
+    ...processingWork(),
+    work: [job('images', 'running', 5), failed],
+    active_sessions: [],
+    batch_steps: [],
+  })
+  render(
+    <>
+      <BatchReads
+        attention={{
+          ...attention,
+          processing: {
+            ...attention.processing,
+            questions: 0,
+            failed: 0,
+            running: 0,
+            steps: { examine: done, research: done, images: done },
+          },
+        }}
+      />
+      <HeaderStatus client={api} batchId={batchId} />
+    </>,
+  )
+
+  const trigger = await screen.findByRole('button', { name: 'Workflow activity' })
+  await waitFor(() => expect(trigger).toHaveAccessibleDescription(/^Import failed · 1/))
+  expect(trigger).not.toHaveAccessibleDescription(/more job/)
+  const steps = within(trigger).getAllByRole('listitem', { hidden: true })
+  expect(steps.map((step) => step.textContent)).not.toContain('Images: working')
+})
+
+test('with only counted bars of its own, the chip still counts another batch’s work', async () => {
+  const api = client()
+  const elsewhere = { ...job('research', 'running', 7), batch_id: otherBatch }
+  vi.mocked(api.work).mockResolvedValue(clearVerdict({ work: [elsewhere] }))
+  render(<HeaderStatus client={api} batchId={batchId} />)
+
+  const trigger = await screen.findByRole('button', { name: 'Workflow activity' })
+  await waitFor(() => expect(trigger).toHaveAccessibleDescription(/1 more job/))
+})
+
+test('a paused batch whose cleared lots wait for a claim says paused, not queued', async () => {
+  const api = client()
+  vi.mocked(api.work).mockResolvedValue(clearVerdict({}, true))
+  render(<HeaderStatus client={api} batchId={batchId} />)
+
+  // The headline follows the rows, which the pause decides.
+  const trigger = await screen.findByRole('button', { name: 'Workflow activity' })
+  await waitFor(() => expect(trigger).toHaveAccessibleDescription(/ paused/))
+  expect(screen.queryByText('Research queued')).toBeNull()
+})
+
+test('a question kept through Check again doesn’t make the batch pill ask while Match searches, from the attention read', async () => {
+  const user = userEvent.setup()
+  const api = client()
+  vi.mocked(api.work).mockResolvedValue({
+    ...processingWork(),
+    work: [],
+    active_sessions: [],
+    batch_steps: [],
+  })
+  const searching = {
+    ...attention,
+    processing: {
+      ...attention.processing,
+      questions: 1,
+      failed: 0,
+      running: 0,
+      lots: 1,
+      steps: {
+        examine: { ...quietStep, jobs: 1, ready: 1 },
+        research: quietStep,
+        images: quietStep,
+      },
+      match_work: searchingAgain,
+    },
+  }
+  render(
+    <>
+      <BatchReads attention={searching} />
+      <HeaderStatus client={api} batchId={batchId} />
+    </>,
+  )
+
+  await user.click(await screen.findByRole('button', { name: 'Workflow activity' }))
+  const job = within(screen.getByRole('dialog', { name: 'Workflow details' })).getByRole('region', {
+    name: /· Processing$/,
+  })
+  await waitFor(() => expect(job).toHaveTextContent('Searching InvenTree for 1 lot'))
+  expect(within(job).queryByText(/Waiting for you/)).toBeNull()
 })
 
 test('a batch the header read does not count shows its running step without a fraction', async () => {
@@ -1028,15 +1736,11 @@ test('other open jobs show as +N beside the named one', async () => {
     ...busy,
     work: [
       ...busy.work,
-      {
-        kind: 'import',
+      importRun({
         id: 'd0000000-0000-4000-8000-00000000000d',
         batch_id: 'c0000000-0000-4000-8000-00000000000c',
-        stage: 'inventory',
         state: 'running',
-        steps: [{ name: 'approval', state: 'confirmed' }],
-        steps_complete: false,
-      },
+      }),
     ],
   })
   render(<HeaderStatus client={api} batchId={batchId} />)
@@ -1057,6 +1761,7 @@ test('the connection panel leads with host, last check and Open InvenTree, and n
       ...connection().target,
       state: 'reachable',
       kind: 'owned_test',
+      writes: 'owned_test',
       observed_at: at,
       failure_code: null,
     },
@@ -1110,7 +1815,6 @@ test('at phone width a failed job still draws a word, never an empty pill', asyn
       {
         ...busy.work[0],
         state: 'failed',
-        occupies_lane: false,
         steps: [{ stage: 'research', state: 'failed' }],
       } as HeaderWorkDto['work'][number],
     ],
@@ -1125,7 +1829,7 @@ test('at phone width a failed job still draws a word, never an empty pill', asyn
 })
 
 /** The server's shape: one retained job per step, each with that one step. */
-function job(stage: 'examine' | 'research' | 'images' | 'inventory', state: string, n: number) {
+function job(stage: 'examine' | 'research' | 'images', state: string, n: number) {
   const jobId = `9000000${n}-0000-4000-8000-000000000000`
   return {
     kind: 'processing' as const,
@@ -1135,7 +1839,6 @@ function job(stage: 'examine' | 'research' | 'images' | 'inventory', state: stri
     stage,
     state,
     input_current: true,
-    occupies_lane: state === 'running',
     blocked_code: null,
     steps: [{ stage, state }],
     steps_complete: false,
@@ -1156,7 +1859,7 @@ test('the planned steps come from all of the batch’s jobs, one step each', asy
       within(trigger)
         .getAllByRole('listitem', { hidden: true })
         .map((step) => step.textContent),
-    ).toEqual(['Examine: done', 'Research: working', 'Images: queued', 'Inventory: not started']),
+    ).toEqual(['Examine: done', 'Research: working', 'Images: queued']),
   )
 })
 
@@ -1168,15 +1871,11 @@ test('an import run keeps its own state, apart from Processing’s questions and
     ...busy,
     work: [
       ...busy.work,
-      {
-        kind: 'import',
+      importRun({
         id: 'd0000000-0000-4000-8000-00000000000d',
         batch_id: batchId,
-        stage: 'inventory',
         state: 'recovery_required',
-        steps: [{ name: 'approval', state: 'confirmed' }],
-        steps_complete: true,
-      },
+      }),
     ],
     active_sessions: busy.active_sessions.map((session) => ({
       ...session,
@@ -1184,9 +1883,21 @@ test('an import run keeps its own state, apart from Processing’s questions and
       current: true,
     })),
   })
+  // No failure: an agent waits on Images, so the batch heading asks for the questions.
+  const asking = {
+    ...attention,
+    processing: {
+      ...attention.processing,
+      failed: 0,
+      steps: {
+        ...attention.processing.steps,
+        images: { ...attention.processing.steps.images, failed: 0, waiting: 1 },
+      },
+    },
+  }
   render(
     <>
-      <BatchReads attention={attention} />
+      <BatchReads attention={asking} />
       <HeaderStatus client={api} batchId={batchId} />
     </>,
   )
@@ -1221,61 +1932,251 @@ test('at phone width a read that is not current names its state, with no cached 
   expect(trigger).not.toHaveTextContent('3')
 })
 
-test('a cancelled attempt that still holds its slot says so, on the pill and in the panel', async () => {
-  const user = userEvent.setup()
+const noJobs = {
+  jobs: 0,
+  ready: 0,
+  running: 0,
+  waiting: 0,
+  queued: 0,
+  questions: 0,
+  failed: 0,
+  ready_lots: 0,
+}
+
+/** The open batch's counts, which the server sends with every read of a batch. */
+function countedSteps(research: Partial<typeof noJobs>) {
+  return {
+    batch_id: batchId,
+    paused: false,
+    lots: 1,
+    steps: {
+      examine: noJobs,
+      research: { ...noJobs, ...research },
+      images: noJobs,
+    },
+  }
+}
+
+const secondBatch = 'c0000000-0000-4000-8000-00000000000c'
+const thirdBatch = 'd0000000-0000-4000-8000-00000000000d'
+
+/** A batch's cancelled attempt, whose session runs on in its slot until it settles. */
+function cancelledHolding(batch: string) {
+  const [running] = processingWork().active_sessions
+  return {
+    ...running,
+    batch_id: batch,
+    attempt_id: 'c1000000-0000-4000-8000-00000000000c',
+    job_id: 'c2000000-0000-4000-8000-00000000000c',
+    state: 'cancelled' as const,
+  }
+}
+
+const ownResearch = job('research', 'running', 5)
+const ownSession = {
+  ...processingWork().active_sessions[0],
+  attempt_id: ownResearch.kind === 'processing' ? ownResearch.attempt_id : '',
+  job_id: ownResearch.id,
+}
+
+/** Two other batches at work beside an idle open one, with sessions in the order given. */
+function twoWorking(sessionOrder: string[]): Partial<HeaderWorkDto> {
+  const jobs = [secondBatch, thirdBatch].map((batch, index) => ({
+    ...job('images', 'running', 6 + index),
+    batch_id: batch,
+  }))
+  return {
+    work: jobs,
+    batch_steps: [countedSteps({})],
+    active_sessions: sessionOrder.map((batch) => {
+      const own = jobs.find((item) => item.batch_id === batch)!
+      return { ...ownSession, batch_id: batch, job_id: own.id, attempt_id: own.id }
+    }),
+  }
+}
+
+/** A batch paused by Pause all before anything started on its lot. */
+function pausedEmpty(batch: string) {
+  return { ...countedSteps({}), batch_id: batch, paused: true }
+}
+
+const settledMatch = {
+  examine: { questions: 0, waiting_questions: 0, searching: 0, unavailable: 0, unsettled: 0 },
+  research: { questions: 0, waiting_questions: 0, searching: 0, unavailable: 0, unsettled: 0 },
+  open_questions: 0,
+  held: { research: { choice: 0, other: 0 }, images: { choice: 0, other: 0 } },
+}
+/** One lot answered "Something else" before its Research, and one rebound after it. */
+const heldForChoice = {
+  ...settledMatch,
+  examine: { ...settledMatch.examine, unsettled: 1 },
+  held: { research: { choice: 1, other: 0 }, images: { choice: 1, other: 0 } },
+}
+const sentBack = {
+  ...settledMatch,
+  research: { ...settledMatch.research, unsettled: 1 },
+  held: { research: { choice: 0, other: 1 }, images: { choice: 0, other: 1 } },
+}
+
+const importing = partialImport('running')
+
+test.each<{
+  name: string
+  open?: string
+  read: Partial<HeaderWorkDto>
+  headline: string
+  more: number
+}>([
+  {
+    name: 'another batch’s cancelled session holding a slot, with no job of its own',
+    open: batchId,
+    read: {
+      work: [ownResearch],
+      batch_steps: [countedSteps({ jobs: 1, running: 1 })],
+      active_sessions: [ownSession, cancelledHolding(secondBatch)],
+    },
+    headline: 'Research working',
+    more: 1,
+  },
+  {
+    name: 'that batch once, when it has queued work too',
+    open: batchId,
+    read: {
+      work: [ownResearch, { ...job('images', 'queued', 6), batch_id: secondBatch }],
+      batch_steps: [countedSteps({ jobs: 1, running: 1 })],
+      active_sessions: [ownSession, cancelledHolding(secondBatch)],
+    },
+    headline: 'Research working',
+    more: 1,
+  },
+  {
+    name: 'only the third batch, when the headline is the held slot itself',
+    open: batchId,
+    read: {
+      work: [job('research', 'queued', 5), { ...job('images', 'queued', 6), batch_id: thirdBatch }],
+      batch_steps: [countedSteps({ jobs: 1, queued: 1 })],
+      active_sessions: [cancelledHolding(secondBatch)],
+    },
+    headline: 'Agent lane in use',
+    more: 1,
+  },
+  {
+    name: 'the open batch’s own held slot, when its import leads',
+    open: batchId,
+    read: {
+      work: [importing],
+      batch_steps: [countedSteps({ jobs: 1 })],
+      active_sessions: [cancelledHolding(batchId)],
+    },
+    headline: 'Import working',
+    more: 1,
+  },
+  {
+    name: 'one of two working batches, when the one listed first holds the first slot',
+    open: batchId,
+    read: twoWorking([secondBatch, thirdBatch]),
+    headline: 'Agent lane in use',
+    more: 1,
+  },
+  {
+    name: 'one of two working batches, when the one listed last holds the first slot',
+    open: batchId,
+    read: twoWorking([thirdBatch, secondBatch]),
+    headline: 'Agent lane in use',
+    more: 1,
+  },
+  {
+    name: 'the open batch’s queued Processing, when its import leads',
+    open: batchId,
+    read: {
+      work: [importing, job('research', 'queued', 5)],
+      batch_steps: [countedSteps({ jobs: 1, queued: 1 })],
+    },
+    headline: 'Import working',
+    more: 1,
+  },
+  {
+    name: 'another batch’s queue away from a batch, when the headline has only a session',
+    read: {
+      work: [{ ...job('images', 'queued', 6), batch_id: thirdBatch }],
+      active_sessions: [cancelledHolding(secondBatch)],
+    },
+    headline: '1 agent working',
+    more: 1,
+  },
+  {
+    name: 'an import away from its batch, when the headline is that batch’s held slot',
+    read: { work: [importing], active_sessions: [cancelledHolding(batchId)] },
+    headline: '1 agent working',
+    more: 1,
+  },
+  {
+    name: 'a paused batch whose lots wait for a claim, with no job listed',
+    open: batchId,
+    read: {
+      work: [ownResearch],
+      batch_steps: [
+        countedSteps({ jobs: 1, running: 1 }),
+        { ...countedSteps({ jobs: 1, queued: 1 }), batch_id: secondBatch, paused: true },
+      ],
+      active_sessions: [ownSession],
+    },
+    headline: 'Research working',
+    more: 1,
+  },
+  {
+    name: 'a paused batch whose lot waits for a choice',
+    open: batchId,
+    read: {
+      work: [ownResearch],
+      batch_steps: [
+        countedSteps({ jobs: 1, running: 1 }),
+        { ...pausedEmpty(secondBatch), match_work: heldForChoice },
+      ],
+      active_sessions: [ownSession],
+    },
+    headline: 'Research working',
+    more: 1,
+  },
+  {
+    name: 'a paused batch whose researched lot went back to Match',
+    open: batchId,
+    read: {
+      work: [ownResearch],
+      batch_steps: [
+        countedSteps({ jobs: 1, running: 1 }),
+        { ...pausedEmpty(secondBatch), match_work: sentBack },
+      ],
+      active_sessions: [ownSession],
+    },
+    headline: 'Research working',
+    more: 1,
+  },
+  {
+    name: 'no paused batch without work, beside an idle open one',
+    open: batchId,
+    read: { batch_steps: [countedSteps({}), pausedEmpty(secondBatch), pausedEmpty(thirdBatch)] },
+    headline: 'no agents working',
+    more: 0,
+  },
+  {
+    name: 'no paused batch without work, away from a batch',
+    read: { batch_steps: [pausedEmpty(secondBatch), pausedEmpty(thirdBatch)] },
+    headline: 'Agent activity',
+    more: 0,
+  },
+])('+N counts $name', async ({ open, read, headline, more }) => {
   const api = client()
-  vi.mocked(api.work).mockResolvedValue({
-    ...work(),
-    work: [
-      { ...job('research', 'cancelled', 4), occupies_lane: true } as HeaderWorkDto['work'][number],
-    ],
-    lane_occupied: true,
-  })
-  render(<HeaderStatus client={api} batchId={batchId} />)
+  vi.mocked(api.work).mockResolvedValue({ ...work(), ...read })
+  render(<HeaderStatus client={api} batchId={open} />)
   const trigger = await screen.findByRole('button', { name: 'Workflow activity' })
 
-  await waitFor(() =>
-    expect(trigger.querySelector('[data-short]')).toHaveAttribute('data-short', 'Slot held'),
-  )
-  await user.click(trigger)
-  expect(within(screen.getByRole('dialog')).getByText('Working · slot held')).toBeInTheDocument()
-})
-
-test('another batch’s cancelled job still holding its slot counts in +N', async () => {
-  const api = client()
-  vi.mocked(api.work).mockResolvedValue({
-    ...work(),
-    work: [
-      job('research', 'running', 5),
-      {
-        ...job('images', 'cancelled', 6),
-        batch_id: 'c0000000-0000-4000-8000-00000000000c',
-        occupies_lane: true,
-      } as HeaderWorkDto['work'][number],
-    ],
-  })
-  render(<HeaderStatus client={api} batchId={batchId} />)
-  const trigger = await screen.findByRole('button', { name: 'Workflow activity' })
-
-  await waitFor(() => expect(trigger).toHaveAccessibleDescription(/1 more job/))
-})
-
-test('on phones a held slot outranks the spinner of a merely queued sibling', async () => {
-  const api = client()
-  vi.mocked(api.work).mockResolvedValue({
-    ...work(),
-    work: [
-      { ...job('research', 'cancelled', 7), occupies_lane: true } as HeaderWorkDto['work'][number],
-      job('images', 'queued', 8),
-    ],
-    lane_occupied: true,
-  })
-  render(<HeaderStatus client={api} batchId={batchId} />)
-  const trigger = await screen.findByRole('button', { name: 'Workflow activity' })
-
-  await waitFor(() =>
-    expect(trigger.querySelector('[data-short]')).toHaveAttribute('data-short', 'Slot held'),
-  )
+  await waitFor(() => expect(trigger).toHaveTextContent(headline))
+  if (more) {
+    expect(trigger).toHaveAccessibleDescription(new RegExp(`\\b${more} more job`))
+  } else {
+    expect(trigger).not.toHaveAccessibleDescription(/more job/)
+  }
 })
 
 test('outside a batch the activity label names the batch it shows, from that batch’s cached read', async () => {
@@ -1320,7 +2221,6 @@ test('outside a batch the pill shows only the work of the batch its headline nam
       },
     ],
     work_truncated: true,
-    lane_occupied: true,
   })
   render(<HeaderStatus client={api} />)
   const trigger = await screen.findByRole('button', { name: 'Workflow activity' })
@@ -1353,7 +2253,7 @@ describe('at phone width', () => {
     expect(status.querySelector('[data-ai-mark]')).not.toBeNull()
     await waitFor(() =>
       expect(status).toHaveAccessibleDescription(
-        /Examine: done, Research: working, Images: failed, Inventory: queued/,
+        /Examine: done, Research: working, Images: failed/,
       ),
     )
     expect(status.compareDocumentPosition(menu) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
@@ -1403,7 +2303,6 @@ describe('at phone width', () => {
     vi.mocked(api.work).mockResolvedValue({
       ...work(),
       work: [job('research', 'running', 1), job('images', 'failed', 2)],
-      lane_occupied: true,
     })
     render(<HeaderStatus client={api} batchId={batchId} />)
     const status = await screen.findByRole('button', { name: 'Workflow activity' })
@@ -1458,23 +2357,39 @@ describe('at phone width', () => {
   })
 })
 
-test('the server menu says where approvals write for a live target too', async () => {
+test('the server menu names a designated target, and says a read-only one writes nowhere', async () => {
   const user = userEvent.setup()
   const api = client()
+  const reachable = {
+    ...connection().target,
+    state: 'reachable' as const,
+    kind: 'configured' as const,
+    failure_code: null,
+  }
   vi.mocked(api.connection).mockResolvedValue({
     ...connection(),
     target: {
-      ...connection().target,
-      state: 'reachable',
-      kind: 'configured',
-      failure_code: null,
+      ...reachable,
+      writes: 'designated_server',
+      write_label: 'Workshop InvenTree',
+      writer_username: 'intake-writer',
     },
+  })
+  const view = render(<HeaderStatus client={api} batchId={batchId} />)
+  await user.click(await screen.findByRole('button', { name: 'Connection status' }))
+  const panel = screen.getByRole('dialog', { name: 'Connection details' })
+  expect(panel).toHaveTextContent('Approvals add records to Workshop InvenTree.')
+  expect(panel).not.toHaveTextContent(/test InvenTree|live inventory/)
+  view.unmount()
+
+  vi.mocked(api.connection).mockResolvedValue({
+    ...connection(),
+    target: { ...reachable, writes: 'none', write_label: null, writer_username: null },
   })
   render(<HeaderStatus client={api} batchId={batchId} />)
   await user.click(await screen.findByRole('button', { name: 'Connection status' }))
-
   expect(screen.getByRole('dialog', { name: 'Connection details' })).toHaveTextContent(
-    'Approvals write to this InvenTree, your live inventory.',
+    'Approvals can’t write anywhere: this InvenTree is read-only.',
   )
 })
 
@@ -1854,6 +2769,7 @@ describe('header work read cadence', () => {
   })
 })
 
+// TODO(#723): these step 61–130 s of fake time and can pass Vitest's 5 s timeout under heavy load.
 describe('Resume on a quiet live channel', () => {
   function pausedWork(): HeaderWorkDto {
     return { ...work(), paused_batches: [{ batch_id: batchId, title: 'Heyyy' }] }
@@ -1910,11 +2826,14 @@ describe('Resume on a quiet live channel', () => {
   })
 })
 
-test('a lane released in another target context shows after the next verification read, with no hint', async () => {
+// TODO(#723): steps OCCUPANCY_VERIFY_MS of fake time and can pass Vitest's 5 s timeout under heavy load.
+test('a released slot shows after the next verification read, with no hint', async () => {
   vi.useFakeTimers()
   const api = client()
-  // A foreign claim: the lane is occupied but no scoped session holds it.
-  vi.mocked(api.work).mockImplementationOnce(async () => ({ ...work(), lane_occupied: true }))
+  vi.mocked(api.work).mockImplementationOnce(async () => ({
+    ...work(),
+    active_sessions: processingWork().active_sessions,
+  }))
   render(
     <RetainedPollIntervalContext.Provider value={false}>
       <HeaderStatus client={api} batchId={batchId} />
@@ -1925,11 +2844,11 @@ test('a lane released in another target context shows after the next verificatio
   })
   fireEvent.click(screen.getByRole('button', { name: 'Workflow activity' }))
   const panel = screen.getByRole('dialog', { name: 'Workflow details' })
-  expect(panel).toHaveTextContent('Processing lane occupied')
+  expect(panel).toHaveTextContent('Physical lane occupied')
   await act(async () => {
     await vi.advanceTimersByTimeAsync(OCCUPANCY_VERIFY_MS)
   })
-  expect(panel).not.toHaveTextContent('Processing lane occupied')
+  expect(panel).not.toHaveTextContent('Physical lane occupied')
 })
 
 test('with contact recovery pending, a reconnect, ready and reset send no further check', async () => {

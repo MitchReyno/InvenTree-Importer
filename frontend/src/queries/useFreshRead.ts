@@ -58,7 +58,8 @@ export interface FreshReadOptions<T> {
   queryKey: QueryKey
   queryFn: () => Promise<T>
   enabled?: boolean
-  refetchInterval?: number | false
+  /** Milliseconds, or how to work them out from the data as each read lands. */
+  refetchInterval?: number | false | ((data: T | undefined) => number | false)
   /** A page's own test of the data, such as a matching capture revision, for the `current` phase. */
   current?: (data: T) => boolean
   /** Display-only data restored from session storage; shown while the query has none. */
@@ -83,6 +84,11 @@ export interface FreshRead<T> {
   commandsReady: boolean
   /** Identifies the verified read shown; it changes with each new one, even of equal data. */
   verifiedRead?: number
+  /**
+   * The start order of the last network read made since this observer mounted. Unlike `verified`, a
+   * later failure keeps it, so it says what the page has learned, not what a command may rely on.
+   */
+  lastRead?: number
   /** Commands ready on a read that started after the last live hint, for commands with no revision. */
   settledAfterHint: boolean
   /** The shown read started after every hint relevant to what it displays. */
@@ -141,11 +147,14 @@ export function useFreshRead<T>({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [registry, hash, enabled, observer])
 
-  const query = useQuery({
+  const query = useQuery<T>({
     queryKey,
     queryFn: registry.track(queryKey, () => queryFn()),
     enabled,
-    refetchInterval: recoveryInterval(client, queryKey, enabled, refetchInterval),
+    refetchInterval:
+      typeof refetchInterval === 'function'
+        ? ({ state }) => recoveryInterval(client, queryKey, enabled, refetchInterval(state.data))
+        : recoveryInterval(client, queryKey, enabled, refetchInterval),
     placeholderData:
       keepPrevious === 'unless-failed'
         ? keepUnlessFailed
@@ -175,6 +184,9 @@ export function useFreshRead<T>({
   })
 
   const renderedRead = registry.adoptedOrder(queryKey)
+  const lastRead = registry.lastReadOrder(queryKey)
+  const readSinceMount =
+    enabled && mountOrder !== undefined && lastRead !== undefined && lastRead > mountOrder
 
   // At dispatch the cache must still hold the read this render showed: a newer one may have
   // changed what the command would act on, so the operator sees it first.
@@ -200,6 +212,7 @@ export function useFreshRead<T>({
     phase,
     verified,
     verifiedRead: verified ? renderedRead : undefined,
+    lastRead: readSinceMount ? lastRead : undefined,
     // A control dispatches from what it shows, so it waits while a retained read is on screen.
     commandsReady: verified && !failed && registry.showsVerified(queryKey),
     settledAfterHint: settledAfterHint && !failed,

@@ -1,11 +1,13 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
-import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQueries, useQueryClient } from '@tanstack/react-query'
 import {
   MAX_EXISTING_RECORDS,
   defaultLocationDraft,
   type BatchRecordDto,
   type BatchRecordsDto,
   type CaptureSnapshotDto,
+  type ExistingPartHoldingsDto,
+  type LotBoughtAsDto,
   type RecordExistingLookupRequestDto,
   type RecordExistingValuesDto,
   type RecordTypeDto,
@@ -23,13 +25,15 @@ const DRAFT_LOCATION_PREFIX = 'location:draft:'
 
 export type RecordsClient = {
   read: (batchId: string) => Promise<BatchRecordsDto>
-  /** Legacy batch-wide read; retained for callers/mocks without targeted lookup. */
-  existing?: (batchId: string) => Promise<RecordExistingValuesDto>
   /** Targeted current values for requested mapped record keys at a known revision. */
   existingLookup?: (
     batchId: string,
     body: RecordExistingLookupRequestDto,
   ) => Promise<RecordExistingValuesDto>
+  /** What one existing Part of the batch holds in InvenTree that a change could touch. */
+  existingPart?: (batchId: string, partPk: string) => Promise<ExistingPartHoldingsDto>
+  /** Which supplier part a lot on the batch's order goes on it as, and those it could. */
+  boughtAs?: (batchId: string, lotId: string) => Promise<LotBoughtAsDto>
 }
 
 export type ExistingValuesState = {
@@ -119,9 +123,6 @@ export function needsAskSessions(
     return false
   }
   if (selected) {
-    if (selected.type === 'location' && selected.lot_ids.length > 0) {
-      return true
-    }
     const hasOwners = selected.part_ids.length > 0 || selected.lot_ids.length > 0
     if (
       hasOwners &&
@@ -186,8 +187,8 @@ export function useBatchRecords(
 }
 
 /**
- * Reads current target values only for the requested mapped record keys. Uses bounded sequential
- * POST lookups when available, and falls back to the legacy GET for older clients.
+ * Reads current target values only for the requested mapped record keys, in bounded sequential
+ * lookups. A client without a lookup reads nothing.
  */
 export function useExistingValues(
   client: RecordsClient | undefined,
@@ -247,6 +248,7 @@ export function useExistingValues(
 
         let found: RecordExistingValuesDto
         try {
+          // TODO(#1502): a save can move the revision before this is answered, which is then a 409.
           found = await client!.existingLookup!(batchId, {
             revision: revision!,
             keys: chunk,
@@ -276,15 +278,6 @@ export function useExistingValues(
     })),
   })
 
-  const legacyQuery = useQuery({
-    queryKey: serverQueryKey(scope, 'records-existing', batchId, revision ?? 'unknown'),
-    queryFn: () => client!.existing!(batchId),
-    enabled:
-      !useLookup && keys.length > 0 && client?.existing !== undefined && revision !== undefined,
-    staleTime: EXISTING_STALE_MS,
-    retry: false,
-  })
-
   const refetchChunks = useCallback(async () => {
     const failed = chunkQueries.filter((query) => query.isError)
     const targets = failed.length > 0 ? failed : chunkQueries
@@ -292,21 +285,6 @@ export function useExistingValues(
       await query.refetch()
     }
   }, [chunkQueries])
-
-  if (!useLookup) {
-    const failed = legacyQuery.isError || legacyQuery.fetchStatus === 'paused'
-    const pending = legacyQuery.isPending && legacyQuery.fetchStatus === 'fetching'
-    return {
-      data: legacyQuery.data,
-      isPending: legacyQuery.isPending,
-      isFetching: legacyQuery.isFetching,
-      isError: legacyQuery.isError,
-      fetchStatus: legacyQuery.fetchStatus,
-      failedKeys: failed ? new Set(keys) : new Set(),
-      pendingKeys: pending ? new Set(keys) : new Set(),
-      refetch: () => legacyQuery.refetch(),
-    }
-  }
 
   if (lookupClosed) {
     const kept = closedLookups(queryClient)

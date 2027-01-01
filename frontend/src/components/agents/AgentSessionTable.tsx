@@ -13,6 +13,7 @@ import { STEP_LABEL } from '#/components/processing/ProcessingParts'
 import { workState } from '#/header/workSegments'
 import { listedLots, sessionSubject, shownLots } from '#/processing/source'
 import type { FailureLoader } from './SessionFailureDetails'
+import type { RawOutputReader } from './RawOutputDialog'
 import { AgentSessionCell, ENDED } from './AgentSessionCell'
 import type { BatchNames } from './AgentSessions'
 
@@ -41,6 +42,7 @@ export function AgentSessionTable({
   names,
   loadFailure,
   statusStale,
+  rawOutput,
 }: {
   caption: string
   rows: readonly AgentSessionDto[]
@@ -48,6 +50,7 @@ export function AgentSessionTable({
   loadFailure?: FailureLoader
   /** Jobs whose status line was read before the last status hint, from `useSessionList`. */
   statusStale?: ReadonlySet<string>
+  rawOutput?: RawOutputReader
 }) {
   return (
     <Table>
@@ -78,6 +81,7 @@ export function AgentSessionTable({
                     names={names}
                     loadFailure={loadFailure}
                     statusCurrent={!statusStale?.has(session.job_id)}
+                    rawOutput={rawOutput}
                   />
                 ),
               },

@@ -1,0 +1,31 @@
+name: Main obligations
+
+# The test-obligations check for every push to main. It compares a push with the commit before it,
+# so a later push cannot report what an earlier one broke, and a later push cancels the CI run.
+# No concurrency group: a group would cancel a waiting run even with cancel-in-progress off.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  # The same job as lint.yml's, which gives pull requests their required check.
+  obligations:
+    name: Test obligations
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # The commit under test and its first parent, which the gap-list rules compare with.
+          fetch-depth: 2
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+      - uses: pnpm/action-setup@v5
+      - name: Frozen workspace install
+        run: pnpm install --frozen-lockfile
+      - name: Check test obligations
+        run: pnpm test:obligations --comparison first-parent --summary-file "$GITHUB_STEP_SUMMARY"

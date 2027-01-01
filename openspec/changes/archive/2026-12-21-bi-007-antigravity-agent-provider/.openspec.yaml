@@ -1,0 +1,14 @@
+schema: bench-intake
+created: 2026-12-21
+x-planning:
+  decision: Cancelled
+  id: BI-007
+  previousName: antigravity-agent-provider
+  intent: Add Google Antigravity (`agy` CLI) as a third native agent provider
+    beside Claude and Codex. The CLI offers stream-JSON, an ACP server,
+    conversation resume and MCP, but no confirmed way to disable its built-in
+    tools, so a lockdown spike would have had to come first.
+  size: Unknown
+  evidence: Cancelled — no longer planned.
+  conditions: A tool-lockdown spike (not started) and BI-006's session protocol
+    and tool server (Done).

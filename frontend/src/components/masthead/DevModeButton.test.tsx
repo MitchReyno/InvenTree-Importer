@@ -10,11 +10,12 @@ const readiness = {
   status: 'ready',
   api_version: 'bench-intake-app/1',
   deployment: 'restricted-local-development',
-  identity: 'deferred_T11',
+  identity: 'development_key',
   web: 'unavailable',
   media: 'configured',
   updates: 'websocket-with-polling-fallback',
-  apply: 'separately-supervised-owned-fake-only',
+  apply: 'separately-supervised',
+  apply_target: 'owned_test',
 }
 
 function transport(ok = true) {
@@ -52,6 +53,8 @@ test('the pill opens developer tools by keyboard, switches debug mode and closes
   const tools = await screen.findByRole('dialog', { name: 'Developer tools' })
   expect(pill).toHaveAttribute('aria-expanded', 'true')
   expect(tools).toHaveTextContent('Development build')
+  // Where approvals write is the server menu's to say.
+  expect(tools).not.toHaveTextContent(/approvals|InvenTree/i)
   expect(await screen.findByText('Reachable')).toBeInTheDocument()
   expect(fetch).toHaveBeenCalledTimes(1)
   expect(screen.getByRole('button', { name: 'Check setup again' })).toBeInTheDocument()

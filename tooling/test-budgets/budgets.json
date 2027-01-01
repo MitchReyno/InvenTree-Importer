@@ -1,0 +1,74 @@
+{
+  "perFileSeconds": {
+    "unit": 2.6,
+    "component": 15.9
+  },
+  "perTestSeconds": {
+    "feature": 15
+  },
+  "runSpeed": {
+    "minimumFiles": 5,
+    "groups": {
+      "frontend": [
+        "frontend unit",
+        "frontend unit-dom",
+        "frontend feature",
+        "frontend component",
+        "frontend scripts"
+      ],
+      "contracts": ["contracts contract", "media-decoder unit", "test-kit test:unit"],
+      "intake-server": ["intake-server unit"]
+    }
+  },
+  "elapsedSeconds": {
+    "contracts test:unit": {
+      "atReferenceSpeed": 85,
+      "ceiling": 120
+    },
+    "media-decoder test:unit": 33,
+    "test-kit test:unit": 10,
+    "intake-server test:unit": {
+      "atReferenceSpeed": 500,
+      "ceiling": 800
+    },
+    "frontend unit": {
+      "atReferenceSpeed": 12,
+      "ceiling": 36
+    },
+    "frontend unit-dom": {
+      "atReferenceSpeed": 34,
+      "ceiling": 102
+    },
+    "frontend policy": {
+      "atReferenceSpeed": 6,
+      "ceiling": 18
+    },
+    "frontend scripts": 5,
+    "frontend component": {
+      "atReferenceSpeed": 580,
+      "ceiling": 1000
+    },
+    "frontend feature": {
+      "atReferenceSpeed": 58,
+      "ceiling": 190
+    }
+  },
+  "enforced": [
+    "file:intake-server:unit",
+    "file:contracts:unit",
+    "file:media-decoder:unit",
+    "file:test-kit:unit",
+    "file:frontend:unit",
+    "file:frontend:component",
+    "test:feature",
+    "elapsed:contracts test:unit",
+    "elapsed:media-decoder test:unit",
+    "elapsed:test-kit test:unit",
+    "elapsed:intake-server test:unit",
+    "elapsed:frontend unit",
+    "elapsed:frontend unit-dom",
+    "elapsed:frontend policy",
+    "elapsed:frontend component",
+    "elapsed:frontend feature"
+  ]
+}

@@ -1,7 +1,7 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const { execFileSync } = require('node:child_process')
-const { cp, mkdir, mkdtemp, readFile, rm, writeFile } = require('node:fs/promises')
+const { chmod, cp, mkdir, mkdtemp, readFile, rm, writeFile } = require('node:fs/promises')
 const { tmpdir } = require('node:os')
 const { join } = require('node:path')
 const { guestCertificateValid, hostPairingValid } = require('../dev/vm-provision.cjs')
@@ -92,4 +92,38 @@ test('each side of a pairing is checked for its CA, its key and the peer it name
   // The host's certificate where the guest's should be: same CA, wrong peer.
   assert.equal(await guestCertificateValid(ca, await certificate(made, 'host')), false)
   assert.equal(await guestCertificateValid(ca, await certificate(other, 'guest')), false)
+})
+
+/** An `openssl` on PATH that prints the subject line the way `style` does, whichever is installed. */
+async function opensslPrinting(root, style) {
+  const real = execFileSync('sh', ['-c', 'command -v openssl'], { encoding: 'utf8' }).trim()
+  const subject = style === 'libressl' ? 's/^subject= */subject= /' : 's/^subject= */subject=/'
+  const bin = join(root, style)
+  await mkdir(bin)
+  const shim = join(bin, 'openssl')
+  // Only the subject call is piped, so every other call keeps its own exit status.
+  await writeFile(
+    shim,
+    `#!/bin/sh\ncase " $* " in\n*" -subject "*) '${real}' "$@" | sed '${subject}' ;;\n*) exec '${real}' "$@" ;;\nesac\n`,
+  )
+  await chmod(shim, 0o755)
+  return { ...process.env, PATH: `${bin}:${process.env.PATH}` }
+}
+
+test('the peer name is read from both OpenSSL and LibreSSL subject lines', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'vm-pairing-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const made = await pairing(root, 'made')
+  const other = await pairing(root, 'other')
+  const ca = join(made, 'host', 'ca.pem')
+  const guest = await readFile(join(made, 'guest', 'cert.pem'), 'utf8')
+  const otherGuest = await readFile(join(other, 'guest', 'cert.pem'), 'utf8')
+
+  for (const style of ['openssl', 'libressl']) {
+    const env = await opensslPrinting(root, style)
+    assert.equal(await hostPairingValid({ plan: { pair: join(made, 'host') }, env }), true, style)
+    assert.equal(await hostPairingValid({ plan: { pair: join(made, 'guest') }, env }), false, style)
+    assert.equal(await guestCertificateValid(ca, guest, { env }), true, style)
+    assert.equal(await guestCertificateValid(ca, otherGuest, { env }), false, style)
+  }
 })

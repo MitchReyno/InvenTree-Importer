@@ -1,5 +1,6 @@
 import { Type, type Static, type TProperties } from '@sinclair/typebox'
-import { copyValidationIssues } from './validation-issues.ts'
+import { DecodeError } from './json.ts'
+import { copyValidationIssues, listableInFull } from './validation-issues.ts'
 import { sharedValidationSchemas } from './validation-schemas.ts'
 export type { ValidationIssue } from './validation-issues.ts'
 import { Ajv2020, type ValidateFunction } from 'ajv/dist/2020.js'
@@ -12,8 +13,13 @@ import {
   Quantity,
   validInt64,
 } from './scalars.ts'
+import { accessSchemas } from './access.ts'
+export * from './access.ts'
 import { effectsSchemas } from './effects.ts'
 export * from './effects.ts'
+export * from './round-ref.ts'
+export * from './round-steps.ts'
+export * from './round-order.ts'
 import { headerSchemas } from './header.ts'
 export * from './header.ts'
 import { attentionSchemas } from './attention.ts'
@@ -22,12 +28,17 @@ import { captureSchemas } from './capture.ts'
 import { recordSchemas } from './records.ts'
 import { catalogueSchemas } from './catalogue.ts'
 import { manualSchemas } from './manual.ts'
+import { purchaseOrderSchemas } from './purchase-order.ts'
+export * from './purchase-order.ts'
+import { boughtAsSchemas } from './bought-as.ts'
+export * from './bought-as.ts'
 import { preparationTreeSchemas } from './preparation-tree.ts'
 export * from './preparation-tree.ts'
 import { mediaSchemas } from './media.ts'
-import { processingSchemas, QuestionStepId } from './processing.ts'
+import { FieldQuestionChanged, processingSchemas, QuestionStepId } from './processing.ts'
 import { operatorReviewSchemas } from './operator-review.ts'
-import { researchSchemas } from './research.ts'
+import { PAGE_PROBLEM_CODES } from './agent-settings-page.ts'
+export * from './agent-settings-page.ts'
 import { agentSchemas } from './agents.ts'
 export * from './agents.ts'
 import { modelCatalogSchemas } from './agent-model-catalog.ts'
@@ -38,7 +49,10 @@ import { liveSchemas } from './live.ts'
 import { sessionFailureSchemas } from './session-failures.ts'
 export * from './session-failures.ts'
 export * from './session-failure-text.ts'
+export * from './start-fresh-refusals.ts'
+export * from './session-continuation.ts'
 export * from './raw-output.ts'
+import { rawOutputSchemas } from './raw-output.ts'
 import { sessionSchemas } from './sessions.ts'
 import { evidenceObservationSchemas } from './evidence-observations.ts'
 import { briefSchemas } from './brief.ts'
@@ -59,16 +73,64 @@ export * from './live.ts'
 export * from './client-level.ts'
 export * from './scalars.ts'
 export * from './capture.ts'
+export * from './capture-manufacturers.ts'
+export * from './category-check.ts'
 export * from './records.ts'
 export * from './records-projection.ts'
+export * from './datasheet-advice.ts'
+export { stockFactConfirm, type StockFact } from './records-stock.ts'
+export {
+  citedEntry,
+  mediaKindsOf,
+  recordSources,
+  referencedEntries,
+  type MediaKinds,
+  type OtherValue,
+} from './records-sources.ts'
 export * from './catalogue-assessment.ts'
 export * from './capture-intent.ts'
 export * from './catalogue.ts'
 export * from './manual.ts'
+export * from './run-outcome.ts'
+export * from './provenance-file-facts.ts'
+export * from './round-promises.ts'
+export * from './output-patch.ts'
 export * from './processing.ts'
 export * from './questions.ts'
 export * from './value-evidence.ts'
-export * from './research.ts'
+export * from './sources-summary.ts'
+export * from './sha256.ts'
+export * from './examine-material.ts'
+export * from './field-question.ts'
+export * from './field-questions.ts'
+export * from './lot-fields.ts'
+export * from './value-outcome.ts'
+export {
+  agentIssues,
+  agentStock,
+  lotAgentUse,
+  partAgentValues,
+  stockSources,
+  type AgentStock,
+  type AgentValueSource,
+  type AgentValueUse,
+  type LotAgentUse,
+} from './records-outcomes.ts'
+export {
+  examinePickEntry,
+  PART_TAGS_MAX,
+  proposalsBySubject,
+  type FillConfirmation,
+} from './records-proposed.ts'
+export type { ChangeConfirmation, CompanyPartConfirmation } from './records-part-changes.ts'
+export type { LotPartRounds, PartRound } from './records-rounds.ts'
+export { templateOf, type MadeRecord } from './records-made.ts'
+export * from './field-basis.ts'
+export * from './value-in-force.ts'
+export * from './value-notice-words.ts'
+export * from './identifiers.ts'
+export * from './stored-text.ts'
+export * from './inventree-versions.ts'
 export * from './media.ts'
 export * from './operator-review.ts'
 
@@ -167,22 +229,30 @@ export const ErrorDto = object({
     (['refresh', 'wait', 'review', 'none'] as const).map((value) => Type.Literal(value)),
   ),
   correlation_id: Type.String({ maxLength: 64 }),
+  problems: Type.Optional(
+    Type.Array(
+      object({
+        field: Type.String({ minLength: 1, maxLength: 96 }),
+        code: Type.Union(PAGE_PROBLEM_CODES.map((code) => Type.Literal(code))),
+      }),
+      { minItems: 1, maxItems: 32 },
+    ),
+  ),
   /** `invalid_answer` only: the question step the refusal is about. */
   step_id: Type.Optional(QuestionStepId),
-})
-export const Bootstrap = object({
-  mode: Type.Literal('development-key'),
-  banner: Type.Literal('Single-operator development mode — not a verified human session'),
-  status: Type.Union([Type.Literal('configured'), Type.Literal('setup_required')]),
-  actor_id: Id,
-  target_id: Id,
-  target_context_id: Id,
-  mutation_enabled: Type.Literal(false),
-  media_enabled: Type.Optional(Type.Boolean()),
-  permission_gate: Type.Literal('deferred_T11'),
-  csrf_token: Type.Union([Digest, Type.Null()]),
-  /** The database history this server serves; later servers send it, so a tab can see a restore. */
-  history_id: Type.Optional(Id),
+  /** `field_question_changed` only: the lot's field questions as they are now. */
+  questions: Type.Optional(FieldQuestionChanged.properties.questions),
+  /** `company_ambiguous` only: the companies the name could be. */
+  companies: Type.Optional(
+    Type.Array(object({ pk: PositivePk, name: Type.String({ minLength: 1, maxLength: 256 }) }), {
+      minItems: 2,
+      maxItems: 100,
+    }),
+  ),
+  /** `stock_field_changed` only: the stock fields saved since the edit's base was read. */
+  fields: Type.Optional(
+    Type.Array(Type.String({ pattern: '^[a-z_]{1,32}$' }), { minItems: 1, maxItems: 7 }),
+  ),
 })
 export const Health = object({
   status: Type.Literal('ok'),
@@ -199,19 +269,20 @@ export const schemas = {
   RunSnapshot,
   WorkerEnvelope,
   ErrorDto,
-  Bootstrap,
   Health,
+  ...accessSchemas,
   ...captureSchemas,
   ...recordSchemas,
+  ...boughtAsSchemas,
   ...catalogueSchemas,
   ...headerSchemas,
   ...attentionSchemas,
   ...effectsSchemas,
   ...manualSchemas,
+  ...purchaseOrderSchemas,
   ...preparationTreeSchemas,
   ...processingSchemas,
   ...operatorReviewSchemas,
-  ...researchSchemas,
   ...mediaSchemas,
   ...liveSchemas,
   ...agentSchemas,
@@ -219,6 +290,7 @@ export const schemas = {
   ...batchDefaultsSchemas,
   ...sessionSchemas,
   ...sessionFailureSchemas,
+  ...rawOutputSchemas,
   ...evidenceObservationSchemas,
   ...briefSchemas,
   ...stageInputSchemas,
@@ -226,14 +298,14 @@ export const schemas = {
   ...matchSchemas,
   ...imagesReviewSchemas,
 }
-export type BootstrapDto = Static<typeof Bootstrap>
 export type ApprovalDto = Static<typeof Approval>
 
-// Public failures deliberately expose no diagnostic list; stop on the first error.
-function contractAjv() {
+// Public failures deliberately expose no diagnostic list; stop on the first error. Exported so the
+// test builders check parts of a contract with the same rules.
+export function contractAjv({ allErrors = false } = {}) {
   const instance = new Ajv2020({
     strict: true,
-    allErrors: false,
+    allErrors,
     coerceTypes: false,
     useDefaults: false,
     removeAdditional: false,
@@ -357,9 +429,8 @@ function validatorFor(name: ContractName) {
 }
 
 /**
- * Validators compiled from the original inlined schemas. Issue lists come from these, because a
- * shared schema reports fewer errors inside `anyOf`; only rejected values reach them, compiling
- * on each contract's first rejection. Contracts the rewrite leaves out use them throughout.
+ * Validators compiled from the original inlined schemas, for contracts the rewrite leaves out and
+ * for listing the issues of a value too large to list in full.
  */
 const originalAjv = contractAjv()
 const originalValidators = new Map<ContractName, ValidateFunction>()
@@ -373,9 +444,26 @@ function originalValidatorFor(name: ContractName) {
   return validator
 }
 
+/**
+ * Validators that report every fault rather than the first, compiled from the original schemas on
+ * a contract's first rejection. Issue lists come from these, so one reply can name all there is to
+ * correct; a shared schema would report fewer errors inside `anyOf`.
+ */
+const listingAjv = contractAjv({ allErrors: true })
+const listingValidators = new Map<ContractName, ValidateFunction>()
+
+function listingValidatorFor(name: ContractName) {
+  let validator = listingValidators.get(name)
+  if (!validator) {
+    validator = listingAjv.compile(schemas[name])
+    listingValidators.set(name, validator)
+  }
+  return validator
+}
+
 export function validate(name: keyof typeof schemas, value: unknown): void {
   if (!conforms(name, value)) {
-    throw new Error('invalid_contract')
+    throw new DecodeError('invalid_contract')
   }
 }
 
@@ -387,16 +475,34 @@ export function conforms(name: keyof typeof schemas, value: unknown): boolean {
   return validatorFor(name)(value)
 }
 
-/** Copies bounded schema issues immediately; existing validate callers keep their error contract. */
-export function validationIssues(name: keyof typeof schemas, value: unknown) {
-  const validator = validatorFor(name)
-  if (validator(value)) {
+function reportedErrors(name: ContractName, value: unknown) {
+  if (listableInFull(value)) {
+    const listing = listingValidatorFor(name)
+    try {
+      listing(value)
+      return listing.errors ?? []
+    } catch {
+      // Listing goes on to compare a list's malformed items, which throws on one whose own
+      // `valueOf` or `toString` isn't a function. The first fault is found before that.
+    }
+  }
+  const original = originalValidatorFor(name)
+  original(value)
+  return original.errors ?? []
+}
+
+/**
+ * What to correct in a refused value, bounded, for the shape the value itself selects wherever a
+ * contract offers several. Empty when the value matches. No reason offers a name in `unavailable`,
+ * a value or field of the contract its sender cannot use.
+ */
+export function validationIssues(
+  name: keyof typeof schemas,
+  value: unknown,
+  unavailable: readonly string[] = [],
+) {
+  if (conforms(name, value)) {
     return []
   }
-  const diagnostic = originalValidatorFor(name)
-  // A contract left out of the rewrite already ran its original validator.
-  if (diagnostic !== validator) {
-    diagnostic(value)
-  }
-  return copyValidationIssues(schemas[name], diagnostic.errors ?? [])
+  return copyValidationIssues(schemas[name], reportedErrors(name, value), value, unavailable)
 }

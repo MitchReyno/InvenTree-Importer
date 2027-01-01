@@ -1,15 +1,18 @@
 import { homedir } from 'node:os'
 import type { AgentSelectionDto } from '@invimport/contracts'
 import type { NativeAgentHost } from '#/agents/environment.ts'
-import { RawOutputRecorder, type RawOutputRoute } from '#/agents/raw-output.ts'
-import { environmentSecrets } from '#/agents/raw-output-redaction.ts'
-import { claudeStoreReader } from '#/agents/shared-vm/claude-store-reader.ts'
+import {
+  RawOutputRecorder,
+  type RawOutputCutoff,
+  type RawOutputRoute,
+} from '#/agents/raw-output/raw-output.ts'
+import { environmentSecrets } from '#/agents/raw-output/redaction.ts'
 
 /**
- * Where a turn's raw output may keep text. Only routes whose credentials the recorder can know
- * keep it: an API key from the environment, and the Claude VM subscription token with its store
- * read again at the end. Every other route, the Codex and host subscriptions included, keeps
- * totals only.
+ * Whether a turn's raw output may keep text. Only routes whose credential the app put in the
+ * CLI's environment, where the recorder learns it, keep text: an API key, and the Claude VM
+ * subscription token. Every other route, the Codex and host subscriptions included, keeps totals
+ * only.
  */
 export function rawOutputRoute(
   host: NativeAgentHost,
@@ -19,16 +22,8 @@ export function rawOutputRoute(
     return { kind: 'text' }
   }
   const claudeVmSubscription =
-    selection.provider === 'claude' &&
-    host.guestClaudeToken !== undefined &&
-    host.claudeStoreDirectory !== undefined
-  if (claudeVmSubscription) {
-    return {
-      kind: 'claude_vm_subscription',
-      readStore: claudeStoreReader(host.claudeStoreDirectory!),
-    }
-  }
-  return { kind: 'withheld' }
+    selection.provider === 'claude' && host.guestClaudeToken !== undefined
+  return { kind: claudeVmSubscription ? 'text' : 'withheld' }
 }
 
 /**
@@ -40,8 +35,11 @@ export function sessionRawOutputRecorder(
   selection: AgentSelectionDto,
   env: NodeJS.ProcessEnv,
   capability: { variable: string; value: string },
+  /** The turn's capture cutoff, on the local `clock.now()` monotonic clock. */
+  cutoff?: RawOutputCutoff,
 ) {
   return new RawOutputRecorder({
+    cutoff,
     provider: selection.provider,
     route: rawOutputRoute(host, selection),
     secrets: [{ value: capability.value, label: capability.variable }, ...environmentSecrets(env)],

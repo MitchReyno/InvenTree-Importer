@@ -1,95 +1,171 @@
 import {
+  type CaptureSnapshotDto,
+  type ProcessingBlockerDto,
+  type ProcessingJobDto,
+  type SealedMatchDto,
+  type SessionStateDto,
+} from '@invimport/contracts'
+import { canonical, canonicalRecord, strictJson } from '@invimport/contracts/json'
+import {
   automationIntentNotes,
   captureContextNotes,
   isAutomationIntentNote,
 } from '#/capture/context-input.ts'
-import { nativeProfileId, nativeInstructionDigest } from '#/agents/policy.ts'
-import { canonical, canonicalRecord, strictJson } from '@invimport/contracts/json'
-import {
-  validate,
-  type CaptureSnapshotDto,
-  type ProcessingInputDto,
-  type ProcessingInputV1Dto,
-  type ProcessingInputV2Dto,
-  type ProcessingInputV5Dto,
-  type ProcessingInputV3Dto,
-  type ProcessingInputV4Dto,
-  type AgentSelectionDto,
-  type ProcessingCommandDto,
-  type ProcessingQuestionSpecDto,
-  type ProcessingProposalDto,
-} from '@invimport/contracts'
-import {
-  instructionVersion,
-  instructionDigest,
-  toolProfileVersion,
-  mediaInstructionVersion,
-  mediaInstructionDigest,
-  researchInstructionVersion,
-  researchInstructionDigest,
-  researchToolProfileVersion,
-} from './policy.ts'
-import { decodeMediaInputs } from '#/media/inputs.ts'
 import { sha256, verifyBytes } from '#/db/authority.ts'
-import { canonicalSourceUrl } from '#/research/source-policy.ts'
-import { MAX_RESEARCH_SOURCE_URLS } from '#/research/limits.ts'
+import { decodeMediaInputs } from '#/media/inputs.service.ts'
+import { MAX_PROCESSING_INPUT_BYTES } from './limits.ts'
+import { Refusal, type RefusalOptions } from '#/errors/refusal.ts'
 
-export const handlerVersion = 'processing/1'
+/** A generous upper bound for the read-model fields around one proposal or question. */
+export const RESULT_PROJECTION_BYTES = 512
 
-export const profileId = 'synthetic-research/1'
+/** The read's extra fields around one question figure: its state, label and page size. */
+export const FIGURE_PROJECTION_BYTES = 384
 
-export const mediaHandlerVersion = 'processing/2'
-
-export const mediaProfileId = 'synthetic-research/2'
-
-export const researchHandlerVersion = 'processing/3'
-
-export const researchProfileId = 'restricted-research-stub/1'
-
-export type SelectedProcessingProfile =
-  | typeof mediaProfileId
-  | typeof researchProfileId
-  | typeof nativeProfileId
-  | 'native-agent/2'
-  | 'shared-vm-agent/1'
-  | 'shared-vm-agent/2'
-  | 'shared-vm-agent/3'
-  | 'shared-vm-agent/4'
-  | 'synthetic-session/1'
-
-export const stageOrder = ['reading', 'identifying', 'research', 'images', 'inventory'] as const
-
-export type Stage = (typeof stageOrder)[number]
-/**
- * Session profiles run one batch-level Examine lead stage, then Research and Images in parallel
- * per lot once its identity is stable, then Inventory.
- */
-export const sessionStageOrder = ['examine', 'research', 'images', 'inventory'] as const
-
-export function stageOrderFor(profileId: string | undefined) {
-  return profileId === 'native-agent/2' ||
-    profileId === 'shared-vm-agent/4' ||
-    profileId === 'shared-vm-agent/3' ||
-    profileId === 'shared-vm-agent/2' ||
-    profileId === 'shared-vm-agent/1' ||
-    profileId === 'synthetic-session/1'
-    ? sessionStageOrder
-    : stageOrder
+export interface GuideRow {
+  section: string
+  title: string
+  text_bytes: Buffer
+  text_digest: Buffer
 }
 
-export class ProcessingError extends Error {
+export interface StoredAnswerRow {
+  id: string
+  question_id: string
+  value_bytes: Buffer
+  created_at: Date
+}
+
+export interface DeliveryRow {
+  question_id: string
+  seq: string
+  acked_seq: string | null
+  acked_at: Date | null
+}
+
+/** Why a proposal stopped being current; mirrors `processing_proposal_stale.reason`. */
+export type StaleReason =
+  | 'answer_received'
+  | 'operator_correction'
+  | 'evidence_removed'
+  | 'lot_regrouped'
+  | 'source_superseded'
+
+export interface Candidate {
+  batch_id: string
+  stream_id: string
+  lead_job_id: string | null
+  /** Changes when evidence becomes ready, or the batch, its media or the agent settings change, so a skipped batch retries. */
+  signature: string
+}
+
+export interface ImagesProposalRow {
+  id: string
+  job_id: string
+  value_bytes: Buffer
+  value_digest: Buffer
+  created_at: Date
+}
+
+export interface CropRow {
+  proposal_id: string
+  image_index: number
+  render_state: 'queued' | 'ready' | 'failed' | null
+  removed: boolean
+  document: boolean
+  evidence_id: string
+  label: string
+}
+
+export interface QueuedLot {
+  id: string
+  subject_id: string
+  generation: string
+  retry_match: SealedMatchDto | null
+  /** The step's instructions saved when the lot was queued; null for none. */
+  step_instructions: string | null
+  /** How long it has waited since it was last queued, by the database's clock. */
+  waited_ms: number
+}
+
+/** The stages whose sessions serve a lot group. */
+export const LOT_GROUP_STAGES = ['research', 'images'] as const
+
+export type LotGroupStage = (typeof LOT_GROUP_STAGES)[number]
+
+/** Why a lot's part in a group ended while the group goes on. */
+export type MembershipEnd = 'released' | 'finished' | 'cancelled' | 'failed'
+
+export interface LotMember {
+  jobId: string
+  lotId: string
+  inputId: string
+  state: 'active' | MembershipEnd
+}
+
+/** How a lot's unclaimed queue entry ends without running. */
+export type UnclaimedEnd = 'superseded' | 'cancelled' | 'failed'
+
+export type FigureRow = {
+  question_id: string
+  figure_index: number
+  render_state: 'queued' | 'ready' | 'failed' | null
+  removed: boolean
+  document: boolean
+  label: string
+  page_width: number
+  page_height: number
+}
+
+export type Currentness = NonNullable<ProcessingJobDto['proposals'][number]['currentness']>
+
+/** A session proposal's staleness and the open questions that make it provisional. */
+export interface ProposalCurrentnessFacts {
+  stale: Extract<Currentness, { state: 'stale' }>['reason'] | null
+  /** Open questions of current attempts on the same subject sharing one of its fields. */
+  provisionalQuestionIds: string[]
+}
+
+export type JobStage = Stage | 'examine'
+
+export interface CurrentJob {
+  id: string
+  batch_id: string
+  subject_id: string | null
+  stage: JobStage
+  session_state: SessionStateDto | null
+  attempt_id: string | null
+  job_state: string
+  retry_match: SealedMatchDto | null
+  grouped: boolean
+  membership_state: string | null
+  manifest_bytes: Buffer | null
+  manifest_digest: Buffer | null
+}
+
+export const stageOrder = ['research', 'images'] as const
+
+export type Stage = (typeof stageOrder)[number]
+
+export class ProcessingError extends Refusal {
   constructor(
-    public readonly code: string,
-    public readonly statusCode = 409,
+    code: string,
+    statusCode = 409,
     /** The question step an `invalid_answer` is about, when it is about one. */
     public readonly stepId?: string,
+    options?: RefusalOptions,
   ) {
-    super(code)
+    super(statusCode, code, { details: { step_id: stepId }, ...options })
   }
 }
 
 export function fail(code: string, status = 409): never {
   throw new ProcessingError(code, status)
+}
+
+/** Throws that stored data is damaged: the refusal's class, so readers that go on without it still can. */
+export function failDamaged(code: string): never {
+  throw new ProcessingError(code, 409, undefined, { damaged: true })
 }
 
 /** Refuses an answer because of one of its question's steps, which the response names. */
@@ -120,15 +196,23 @@ export function unseal(bytes: Buffer, digest: Buffer, maxBytes?: number): unknow
   verifyBytes(bytes, digest)
   const value: unknown = strictJson(bytes.toString('utf8'), maxBytes)
   if (resealedText(value) !== bytes.toString('utf8')) {
-    fail('noncanonical_retained_input')
+    failDamaged('noncanonical_retained_input')
   }
   return value
 }
 
 const MAX_PROCESSING_HUMAN_NOTES = 1000
 
-function requireNoteCapacity(notes: readonly unknown[]) {
+/** An input takes this many notes; more would fail its contract. */
+export function requireNoteCapacity(notes: readonly unknown[]) {
   if (notes.length > MAX_PROCESSING_HUMAN_NOTES) {
+    fail('processing_input_capacity', 422)
+  }
+}
+
+/** An input holds its media manifest whole, so one over the input's own cap can never be sealed. */
+export function requireMediaRoom(media: RetainedMediaDescriptor) {
+  if (Buffer.byteLength(media.manifest) > MAX_PROCESSING_INPUT_BYTES) {
     fail('processing_input_capacity', 422)
   }
 }
@@ -145,14 +229,7 @@ function withoutAssignedLocation<T extends object>(subject: T): T {
   return subject
 }
 
-function captureInputFields(
-  snapshot: CaptureSnapshotDto,
-  subjectId: string,
-  stage: Stage,
-  dependencies: string[],
-  answerId: string | null,
-  allowCreate = false,
-) {
+function captureInputFields(snapshot: CaptureSnapshotDto, subjectId: string) {
   const lot = snapshot.lots.find((item) => item.id === subjectId)
   const part = snapshot.parts.find((item) => item.id === subjectId)
   if (!lot && !part) {
@@ -170,27 +247,15 @@ function captureInputFields(
     ...automationIntentNotes(snapshot),
   ]
   requireNoteCapacity([...notes, ...contextNotes])
-  // /1–/3 stay frozen. A create choice is scoped to this subject; newer observation
-  // models and mapping fields stay out of the sealed document.
-  const creates = [lot ?? part, linkedPart].some(
-    (scoped) => scoped && 'choice' in scoped && scoped.choice.mode === 'create',
-  )
-  if (creates && !allowCreate) {
-    fail('unsupported_processing_input')
-  }
   return {
-    creates,
     batch_id: snapshot.id,
     source_id: snapshot.source_id,
     capture_revision: snapshot.revision,
-    subject_id: subjectId,
-    stage,
-    dependencies,
-    answer_id: answerId,
     defaults: snapshot.defaults,
     subject: withoutAssignedLocation((lot ?? part)!),
     linked_part: linkedPart ? withoutAssignedLocation(linkedPart) : null,
     notes: [...notes, ...contextNotes],
+    // Newer observation models and mapping fields stay out of the sealed document.
     observations: snapshot.observations.flatMap((observation) => {
       if (observation.model !== 'part' && observation.model !== 'location') {
         return []
@@ -198,36 +263,6 @@ function captureInputFields(
       const { mapping: _mapping, ...frozen } = observation
       return [frozen]
     }),
-  }
-}
-
-/** Legacy constructor preserves the original /1 fields and exact empty-media semantics. */
-export function inputManifest(
-  snapshot: CaptureSnapshotDto,
-  subjectId: string,
-  stage: Stage,
-  dependencies: string[],
-  answerId: string | null,
-): ProcessingInputV1Dto {
-  const { creates: _creates, ...fields } = captureInputFields(
-    snapshot,
-    subjectId,
-    stage,
-    dependencies,
-    answerId,
-  )
-  if (!fields.notes.some((note) => !isAutomationIntentNote(note, snapshot.id))) {
-    fail('retained_manual_evidence_required', 422)
-  }
-
-  return {
-    ...fields,
-    schema_version: 'bench-intake-input/1',
-    profile_id: profileId,
-    instruction_version: instructionVersion,
-    instruction_sha256: instructionDigest,
-    tool_profile_version: toolProfileVersion,
-    media: [],
   }
 }
 
@@ -252,45 +287,35 @@ export function processingSubjectScope(snapshot: CaptureSnapshotDto, subjectId: 
   return [...subjectIds].sort()
 }
 
-/** No clock, stream cursor or browser value contributes authority to an input. */
-export function mediaInputManifest(
+/**
+ * What a lot session's input seals from Capture and its retained media: the lot, its linked Part,
+ * the batch defaults, the notes and the Part and location observations. No clock, stream cursor
+ * or browser value contributes authority to an input.
+ */
+export function sessionCaptureFields(
   snapshot: CaptureSnapshotDto,
   subjectId: string,
-  stage: Stage,
-  dependencies: string[],
-  answerId: string | null,
   media: RetainedMediaDescriptor,
-  /** Only the synthetic media handler admits a create choice, and only as input `/5`. */
-  { allowCreate = false }: { allowCreate?: boolean } = {},
-): ProcessingInputV2Dto | ProcessingInputV5Dto {
-  const { creates, ...fields } = captureInputFields(
-    snapshot,
-    subjectId,
-    stage,
-    dependencies,
-    answerId,
-    allowCreate,
-  )
+) {
   const decodedMedia = decodeMediaInputs(
     Buffer.from(media.manifest, 'utf8'),
     Buffer.from(media.sha256, 'hex'),
   )
-  const mediaVersion = strictJson(media.manifest) as { version?: string }
-  if (
-    (mediaVersion.version !== 'media-inputs/1' && mediaVersion.version !== 'media-inputs/3') ||
-    decodedMedia.attachments.some((attachment) => attachment.destination === 'part_attachment')
-  ) {
+  // Before any limit: a limit fails the lot, and an attachment only holds it until it is cleared.
+  if (decodedMedia.attachments.some((attachment) => attachment.destination === 'part_attachment')) {
     fail('unsupported_processing_input')
   }
+  requireMediaRoom(media)
+  const fields = captureInputFields(snapshot, subjectId)
   const expectedSubjectIds = processingSubjectScope(snapshot, subjectId)
   const subjectScopeMatches = canonical(decodedMedia.subjectIds) === canonical(expectedSubjectIds)
   if (decodedMedia.batchId !== snapshot.id || !subjectScopeMatches) {
-    fail('processing_media_binding_invalid')
+    failDamaged('processing_media_binding_invalid')
   }
 
   const mediaNotes = [
-    ...(decodedMedia.context?.groups.flatMap((group) => (group.note ? [group.note] : [])) ?? []),
-    ...(decodedMedia.context?.evidenceNotes.map((item) => item.note) ?? []),
+    ...decodedMedia.context.groups.flatMap((group) => (group.note ? [group.note] : [])),
+    ...decodedMedia.context.evidenceNotes.map((item) => item.note),
   ]
     .filter((note) => note.text.trim().length > 0)
     .map((note) => ({
@@ -310,105 +335,33 @@ export function mediaInputManifest(
     fail('retained_evidence_required', 422)
   }
 
-  return {
-    ...fields,
-    notes,
-    schema_version: creates ? 'bench-intake-input/5' : 'bench-intake-input/2',
-    profile_id: mediaProfileId,
-    instruction_version: mediaInstructionVersion,
-    instruction_sha256: mediaInstructionDigest,
-    tool_profile_version: toolProfileVersion,
-    media: { ...media },
-  }
+  return { ...fields, notes }
 }
 
-export function approvedResearchSources(values: readonly string[]): string[] {
-  if (values.length > MAX_RESEARCH_SOURCE_URLS) {
-    fail('processing_source_policy_invalid', 503)
-  }
+/** What a waiting lot's own inputs can hold it back for, until the operator changes them. */
+const WAITING_INPUT_BLOCKERS = [
+  'unsupported_processing_input',
+  'retained_evidence_required',
+] as const satisfies readonly ProcessingBlockerDto[]
+
+export type WaitingInputBlocker = (typeof WAITING_INPUT_BLOCKERS)[number]
+
+/**
+ * Why no session can take the lot's inputs as they are, or undefined. The claim leaves such a lot
+ * waiting and the Processing read says why. Any other refusal is left to sealing.
+ */
+export function waitingInputBlocker(
+  snapshot: CaptureSnapshotDto,
+  subjectId: string,
+  media: RetainedMediaDescriptor,
+): WaitingInputBlocker | undefined {
   try {
-    return [...new Set(values.map((value) => canonicalSourceUrl(value).href))].sort()
-  } catch {
-    return fail('processing_source_policy_invalid', 503)
-  }
-}
-
-export function researchInputManifest(
-  snapshot: CaptureSnapshotDto,
-  subjectId: string,
-  stage: Stage,
-  dependencies: string[],
-  answerId: string | null,
-  media: RetainedMediaDescriptor,
-  sourceUrls: readonly string[],
-): ProcessingInputV3Dto {
-  const fields = mediaInputManifest(snapshot, subjectId, stage, dependencies, answerId, media)
-  return {
-    ...fields,
-    schema_version: 'bench-intake-input/3',
-    profile_id: researchProfileId,
-    instruction_version: researchInstructionVersion,
-    instruction_sha256: researchInstructionDigest,
-    tool_profile_version: researchToolProfileVersion,
-    source_urls: approvedResearchSources(sourceUrls),
-  }
-}
-
-/** Integrity and runtime shape checks are separate, both required at each retained-data boundary. */
-export function decodeProcessingInput(bytes: Buffer, digest: Buffer): ProcessingInputDto {
-  const value = unseal(bytes, digest)
-  validate('ProcessingInput', value)
-  return value as ProcessingInputDto
-}
-
-export function decodeProcessingCommand(bytes: Buffer, digest: Buffer): ProcessingCommandDto {
-  const value = unseal(bytes, digest)
-  validate('ProcessingCommand', value)
-  return value as ProcessingCommandDto
-}
-
-export function decodeQuestionSpec(bytes: Buffer, digest: Buffer): ProcessingQuestionSpecDto {
-  const value = unseal(bytes, digest)
-  validate('ProcessingQuestionSpec', value)
-  return value as ProcessingQuestionSpecDto
-}
-
-export function decodeProposal(bytes: Buffer, digest: Buffer): ProcessingProposalDto {
-  const value = unseal(bytes, digest)
-  validate('ProcessingProposal', value)
-  return value as ProcessingProposalDto
-}
-
-/** The one-turn runner sends no effort, so its `/4` input never seals one. */
-function oneTurnSelection({
-  effort: _effort,
-  ...selection
-}: AgentSelectionDto): ProcessingInputV4Dto['agent'] {
-  return selection
-}
-
-export function nativeInputManifest(
-  snapshot: CaptureSnapshotDto,
-  subjectId: string,
-  stage: Stage,
-  dependencies: string[],
-  answerId: string | null,
-  media: RetainedMediaDescriptor,
-  /** The selection resolved for this stage, or the one a retained input sealed. */
-  settings: { revision: string; selection: AgentSelectionDto | undefined },
-): ProcessingInputV4Dto {
-  if (!settings.selection || settings.revision === '0') {
-    fail('agent_default_required', 422)
-  }
-  const fields = mediaInputManifest(snapshot, subjectId, stage, dependencies, answerId, media)
-  return {
-    ...fields,
-    schema_version: 'bench-intake-input/4',
-    profile_id: nativeProfileId,
-    instruction_version: 'native-agent/1',
-    instruction_sha256: nativeInstructionDigest,
-    tool_profile_version: 'native-no-tools/1',
-    agent: oneTurnSelection(settings.selection),
-    settings_revision: settings.revision,
+    sessionCaptureFields(snapshot, subjectId, media)
+    return undefined
+  } catch (error) {
+    if (!(error instanceof ProcessingError)) {
+      throw error
+    }
+    return WAITING_INPUT_BLOCKERS.find((code) => code === error.code)
   }
 }

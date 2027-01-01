@@ -1,6 +1,6 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { mkdtemp, writeFile, symlink } = require('node:fs/promises')
+const { mkdtemp, rm, writeFile, symlink } = require('node:fs/promises')
 const { tmpdir } = require('node:os')
 const { execFileSync } = require('node:child_process')
 const { join, resolve } = require('node:path')
@@ -48,8 +48,9 @@ test('the switches load from the file, and retired names still load so the launc
     INTAKE_VM_RUNNER_IMAGE: 'bench-intake-runner:personal-test',
     INTAKE_VM_KEEP_RUNNING: 'false',
     INTAKE_VM_MANAGED: 'true',
+    INTAKE_VM_AGENT_DRAIN: 'true',
     INTAKE_TARGET_PROFILE: 'local-inventree',
-    INTAKE_PROCESSING_PROFILE: 'native-agent/2',
+    INTAKE_PROCESSING_PROFILE: 'native-agent/3',
     INTAKE_PERSONAL_MANAGEMENT: '1',
   }
   await writeFile(
@@ -174,6 +175,56 @@ test('a fresh clone that copies the template runs the mock inventory and scripte
   assert.equal(resolved.vm, null)
 })
 
+test('the retired VM tool switch is refused from an env file and from the shell, for pnpm dev and pnpm vm:setup', async () => {
+  const { resolveDevelopmentSettings, resolveVmSetup } = require('../dev/settings.cjs')
+  const { failureLine } = require('../dev/vm-setup.cjs')
+  const root = await directory()
+  const refused = (settings) => {
+    for (const resolveSettings of [resolveDevelopmentSettings, resolveVmSetup]) {
+      assert.throws(() => resolveSettings(settings, { stateDirectory: '/state' }), {
+        message: 'retired_development_setting',
+        names: [{ name: 'INTAKE_VM_AGENT_TOOLS', hint: 'unused; remove it' }],
+      })
+    }
+    assert.throws(
+      () => resolveVmSetup(settings, { stateDirectory: '/state' }),
+      (error) =>
+        failureLine(error) ===
+        'retired_development_setting\n  INTAKE_VM_AGENT_TOOLS: unused; remove it',
+    )
+  }
+  refused(await developmentEnvironment(root, { INTAKE_VM_AGENT_TOOLS: 'true' }))
+  await writeFile(join(root, '.env'), 'INTAKE_VM_AGENT_TOOLS=false\n')
+  refused(await developmentEnvironment(root, {}))
+})
+
+test('a bridge route is refused from an env file and from the shell', async () => {
+  const { resolveDevelopmentSettings } = require('../dev/settings.cjs')
+  const root = await directory()
+  const refused = (settings) =>
+    assert.throws(() => resolveDevelopmentSettings(settings, { stateDirectory: '/state' }), {
+      message: 'synthetic_route_mismatch',
+    })
+  refused(await developmentEnvironment(root, { INTAKE_SYNTHETIC_ROUTE: 'bridge' }))
+  await writeFile(join(root, '.env'), 'INTAKE_SYNTHETIC_ROUTE=bridge\n')
+  refused(await developmentEnvironment(root, {}))
+})
+
+test("the services' log level loads from the file; an undocumented variable does not", async (t) => {
+  const repository = await mkdtemp(join(tmpdir(), 'intake-dev-env-'))
+  t.after(() => rm(repository, { recursive: true, force: true }))
+  await writeFile(join(repository, '.env'), 'INTAKE_LOG_LEVEL=debug\nUNRELATED_SETTING=never\n')
+  const env = await developmentEnvironment(repository, { PATH: '/bin' }, repository)
+  assert.equal(env.INTAKE_LOG_LEVEL, 'debug')
+  assert.equal(env.UNRELATED_SETTING, undefined)
+})
+
+test('the standalone API child receives the log level', () => {
+  const env = apiEnvironment({ PATH: '/bin', INTAKE_LOG_LEVEL: 'warn', UNRELATED_SETTING: 'x' })
+  assert.equal(env.INTAKE_LOG_LEVEL, 'warn')
+  assert.equal(env.UNRELATED_SETTING, undefined)
+})
+
 test('standalone API child receives runtime settings but no setup/provider or unrelated shell secrets', () => {
   const inherited = {
     PATH: '/controlled/bin',
@@ -185,6 +236,7 @@ test('standalone API child receives runtime settings but no setup/provider or un
     OPENAI_API_KEY: 'synthetic-provider-never-runtime',
     ANTHROPIC_API_KEY: 'synthetic-second-provider-never-runtime',
     INTAKE_CODEX_EXECUTABLE: 'never-spawn',
+    INTAKE_VM_AGENT_DRAIN: 'true',
     NODE_OPTIONS: '--require=never-load',
     VITE_PRIVATE_TOKEN: 'never-browser',
     ARBITRARY_SECRET: 'never-child',
@@ -205,6 +257,7 @@ test('standalone API child receives runtime settings but no setup/provider or un
     'OPENAI_API_KEY',
     'ANTHROPIC_API_KEY',
     'INTAKE_CODEX_EXECUTABLE',
+    'INTAKE_VM_AGENT_DRAIN',
     'NODE_OPTIONS',
     'VITE_PRIVATE_TOKEN',
     'ARBITRARY_SECRET',

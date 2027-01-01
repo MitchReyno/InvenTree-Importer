@@ -1,3 +1,4 @@
+import { EMPTY_CAPTURE, OPERATOR_LOT } from '@invimport/contracts/testing'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
@@ -34,6 +35,7 @@ const questionId = '90000000-0000-4000-8000-000000000009'
 
 function lot(id: string, label: string, key: string) {
   return {
+    ...OPERATOR_LOT,
     id,
     label,
     revision: '1',
@@ -45,6 +47,7 @@ function lot(id: string, label: string, key: string) {
 }
 
 const batch: CaptureSnapshotDto = {
+  ...EMPTY_CAPTURE,
   id: batchId,
   source_id: '40000000-0000-4000-8000-000000000004',
   title: 'Surfaces fixture',
@@ -53,7 +56,7 @@ const batch: CaptureSnapshotDto = {
   updated_at: '2026-11-02T12:00:00Z',
   actor_id: actor,
   target_context_id: context,
-  defaults: { quantity: { mode: 'unset' }, location: { mode: 'unset' } },
+  defaults: { location: { mode: 'unset' } },
   parts: [],
   lots: [
     lot(active, 'Active packet', 'a0000000-0000-4000-8000-000000000001'),
@@ -90,7 +93,7 @@ const snapshot: ProcessingSnapshotDto = {
     {
       id: jobId,
       subject_id: retired,
-      stage: 'reading',
+      stage: 'examine',
       revision: '2',
       state: 'waiting_for_user',
       attempt_id: attemptId,
@@ -107,11 +110,17 @@ const snapshot: ProcessingSnapshotDto = {
           revision: '1',
           state: 'open',
           subject_id: active,
-          spec: {
-            kind: 'quantity',
-            prompt: 'How many?',
-            reason: 'Unclear label.',
-          },
+          schema_version: 'bench-intake-question/2',
+          fields: ['quantity'],
+          reason: 'Unclear label.',
+          steps: [
+            {
+              id: 'count',
+              prompt: 'How many?',
+              assumption: 'Ten, as the label says.',
+              answer: { kind: 'number' },
+            },
+          ],
         },
       ],
     },

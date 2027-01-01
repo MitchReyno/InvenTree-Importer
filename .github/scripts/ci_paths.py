@@ -25,12 +25,14 @@ CHECKS = (
     "formatting",
     "frontend_static",
     "intake_static",
+    "e2e",
 )
 # A comment-only .ts, .tsx, .js, .mjs or .cjs change keeps lint, typecheck and formatting, and skips tests.
 STATIC_INSTEAD_OF_TESTS = {
     "frontend": "frontend_static",
     "intake": "intake_static",
     "backend": None,
+    "e2e": None,
 }
 MARKDOWN_SUFFIXES = {".md", ".markdown", ".mdown", ".mkdn", ".mkd", ".mkdown"}
 WORKSPACE_INPUTS = {
@@ -127,24 +129,48 @@ def path_checks(path: str) -> set[str]:
     if not markdown and path.startswith(("backend/", "spikes/")):
         selected["backend"] = True
         selected["backend_lint"] = True
-    # The backend stub reads this route contract; it is not prose documentation.
+    # The backend stub and the intake inventory fake read this route contract; it is not prose.
     if path == "docs/InvenTree API.yaml":
         selected["backend"] = True
+        selected["intake"] = True
     if (
         contract_input
         or (not markdown and path.startswith("frontend/"))
         or path in WORKSPACE_INPUTS
     ):
         selected["frontend"] = True
-    # Shared readability and unused-code tooling run in the TypeScript job for both apps.
+    # Shared readability, unused-code and test placement tooling, and the test kit both apps'
+    # tests import, serve both apps' jobs.
     if not markdown and (
         path in ("eslint.config.mjs", "knip.json")
+        or path.startswith("test-kit/")
+        # The placement probes in `test:tooling` run Vitest through this config.
+        # It also loads the frontend ESLint config and the DOM setup.
+        or path
+        in (
+            "frontend/vite.config.ts",
+            "frontend/eslint.config.js",
+            "frontend/src/test-setup.ts",
+            # The typed ESLint probes lint a file this config must include.
+            "frontend/tsconfig.json",
+        )
         or path.startswith(
             (
                 "tooling/eslint/",
                 "tooling/tests/readability",
                 "tooling/unused-code/",
                 "tooling/tests/unused-code",
+                # Both test runners load the placement guard and feed the budget report.
+                "tooling/test-placement/",
+                "tooling/test-budgets/",
+                "tooling/tests/test-placement",
+                "tooling/tests/test-budgets",
+                # The coverage settings and runs that both apps' test jobs measure with.
+                "tooling/test-coverage/",
+                # The source inventory and the test levels, which every coverage config and
+                # the coverage runner read.
+                "tooling/test-obligations/",
+                "tooling/tests/test-obligations",
             )
         )
     ):
@@ -167,15 +193,27 @@ def path_checks(path: str) -> set[str]:
                 "tooling/tests/inventree-dev",
             )
         )
+        # The intake policy test imports the table-ownership analyser and its types.
+        or (not markdown and path.startswith("tooling/data-layer/"))
         # The OpenSpec sync overlap check runs with the other Node tooling tests.
         or path.startswith(("tooling/openspec/", "tooling/tests/openspec-"))
-        # Guest egress and tool-turn policy tests run in the intake job.
+        # Any file under tooling/tests, whatever its name, meets the suite's inventory test.
+        or (not markdown and path.startswith("tooling/tests/"))
+        # The tooling tests read these for the placement and time-limit rules.
+        or path
+        in ("e2e/package.json", "e2e/playwright.config.ts", "e2e/scripts/ci.cjs")
+        # Guest egress and turn keeper tests run in the intake job.
         or (not markdown and path.startswith("tooling/deployment/"))
         or (not markdown and path.startswith("tooling/inventree-dev/"))
         # The local InvenTree seed fixture is checked against the importer config.
         or (not markdown and path.startswith("backend/config/"))
     ):
         selected["intake"] = True
+    # The journeys run the built UI against the intake server, so either app can break them.
+    if not markdown and path.startswith("e2e/"):
+        selected["e2e"] = True
+        # The TypeScript lint job's unused-code check covers this workspace.
+        selected["intake_static"] = True
     # The TypeScript lint job also checks tooling scripts for undefined names.
     if not markdown and path.startswith("tooling/") and suffix in (".cjs", ".mjs"):
         selected["intake"] = True
@@ -188,11 +226,22 @@ def path_checks(path: str) -> set[str]:
             # Backend crop/logo tests execute skill scripts; mirror equality alone is insufficient.
             if path.startswith((".agents/skills/", ".claude/skills/")):
                 selected["backend"] = True
-    if prettier_formats(path) or configures_prettier(path) or path in WORKSPACE_INPUTS:
+    # `pnpm test:formatting` copies this file and runs the real hooks.
+    if (
+        prettier_formats(path)
+        or configures_prettier(path)
+        or path in WORKSPACE_INPUTS
+        or path == ".pre-commit-config.yaml"
+        # The hook tests install Ruff and pre-commit from the backend project.
+        or path
+        in ("backend/pyproject.toml", "backend/uv.lock", "backend/.python-version")
+    ):
         selected["formatting"] = True
     # This targeted backend test also validates the root/frontend command surface.
     if path in WORKSPACE_INPUTS or path == "frontend/package.json":
         selected["workflow_sync"] = True
+    if selected["frontend"] or selected["intake"]:
+        selected["e2e"] = True
     return {name for name, wanted in selected.items() if wanted}
 
 
@@ -223,6 +272,7 @@ def changed_files(event_name: str, event: dict, cwd: Path) -> list[Change] | Non
         head = event["pull_request"]["head"]["sha"]
         merge_base = True
     elif event_name == "push":
+        # TODO(#1299): misses the suites of an earlier push whose run this one cancelled.
         base, head = event["before"], event["after"]
         merge_base = False
     else:

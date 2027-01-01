@@ -8,11 +8,12 @@ const readiness = {
   status: 'ready',
   api_version: 'bench-intake-app/1',
   deployment: 'restricted-local-development',
-  identity: 'deferred_T11',
+  identity: 'development_key',
   web: 'unavailable',
   media: 'configured',
   updates: 'websocket-with-polling-fallback',
-  apply: 'separately-supervised-owned-fake-only',
+  apply: 'separately-supervised',
+  apply_target: 'owned_test',
 }
 
 function readinessTransport(ok = true, overrides: Partial<typeof readiness> = {}) {

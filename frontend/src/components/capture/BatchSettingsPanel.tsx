@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Controller, useForm } from 'react-hook-form'
 import styled from 'styled-components'
@@ -16,12 +16,13 @@ import {
   Button,
 } from '#/components/ui'
 import { TextField, SharedTagsInput, Fieldset, Form, Input, Label, TextArea } from '#/forms'
-import type {
-  CaptureBatchSettingsChangeDto,
-  CaptureDefaultLocationSettingDto,
-  CaptureReferenceDraftDto,
-  MediaReceiptDto,
-  OperatorReviewDto,
+import {
+  stockDefaults,
+  type CaptureDefaultLocationSettingDto,
+  type CaptureReferenceDraftDto,
+  type MediaReceiptDto,
+  type OperatorReviewDto,
+  type StockDefaultField,
 } from '@invimport/contracts'
 import type {
   CaptureObserve,
@@ -31,17 +32,40 @@ import type {
 } from '#/capture/types'
 import {
   referenceLabel,
+  changesOrder,
   settingsChange,
   settingsValues,
+  followedStockDefaults,
+  orderProblems,
+  stockDefaultConflicts,
+  stockDefaultFields,
+  stockDefaultsProblem,
+  supplierName,
+  supplierUnset,
+  unsavableSettings,
+  withOrder,
+  withSavedOrder,
+  withStockBase,
+  type SettingsPayload,
   type SettingsValues,
 } from '#/capture/settings-model'
+import { heldFields, orderRefusal, orderWords } from '#/capture/order-refusal'
 import type { QueueState } from '#/capture/save-queue'
+import { useBatchOrder } from '#/capture/useBatchOrder'
+import { revisionAfter } from '#/operator/revision-after'
 import { useSaveQueue } from '#/capture/useSaveQueue'
+import { holdsSettings, orderSpent } from '#/changes/orders'
+import { useWritesBlocked } from '#/context'
 import { useCatalogue } from '#/catalogue/useCatalogue'
 import { DefaultLocationField } from './DefaultLocationField'
+import { HeldSupplier } from './HeldSupplier'
 import { PurchaseOrderPreview } from './PurchaseOrderPreview'
+import { PurchaseOrderSettings } from './PurchaseOrderSettings'
+import { StockDefaults } from './StockDefaults'
 import { SupplierField, type LogoUpload } from './SupplierField'
+import { useApprovalTarget } from '#/header/approval-target'
 import { batchHref } from '#/navigation/batch-route'
+import { supplierClash } from '#/records/catalogue-drafts'
 import { reportDirty, type DirtyReport } from '#/navigation/unsaved-changes'
 
 type Props = Pick<CaptureWorkspaceProps, 'operatorReview'> & {
@@ -64,6 +88,7 @@ type LogoResult = { receipt: MediaReceiptDto; draftId: string }
 const MAX_INSTRUCTION_CHARACTERS = 8192
 const RECONCILE_RETRY_MS = 2000
 const LOGO_UNCONFIRMED = 'Logo upload not confirmed. Retry the same upload or reload saved values.'
+const LOGO_HELD = 'The logo isn’t uploaded yet. It goes with Try again, once you have access.'
 const LOGO_REFUSED = 'The logo was refused. Choose a PNG or JPEG image within the size limit.'
 
 const latestInstructions = (review: OperatorReviewDto | undefined) =>
@@ -76,7 +101,7 @@ function laneState(state: QueueState, lane: string): AutosaveState {
   if (!state.connected && status !== 'saved') {
     return 'disconnected'
   }
-  return status
+  return state.blocked === 'no_access' && status === 'pending' ? 'no_access' : status
 }
 
 /**
@@ -96,6 +121,10 @@ export function BatchSettingsPanel({
 }: Props) {
   const initial = useRef(settingsValues(batch))
   const [queue, state] = useSaveQueue(batch.revision)
+  const noAccess = useWritesBlocked() === 'no_access'
+  useEffect(() => {
+    queue.setAccess(!noAccess)
+  }, [noAccess, queue])
   const { control, register, getValues, setValue, reset, watch } = useForm<SettingsValues>({
     defaultValues: initial.current,
   })
@@ -115,16 +144,44 @@ export function BatchSettingsPanel({
   const reconciled = useRef(connected)
   const [readAttempt, setReadAttempt] = useState(0)
   const editable = ports !== undefined && connected && !batch.archived && !paused
+  const writesTo = useApprovalTarget()
   const locations = useCatalogue(ports?.catalogue, batch.id, 'location', editable)
   const suppliers = useCatalogue(ports?.catalogue, batch.id, 'supplier', editable)
   const values = watch()
+  const { order: heldOrder, refresh: refreshOrder } = useBatchOrder(batch, ports?.workspace)
+  // An order that is on can be turned off wherever the app now writes.
+  const ordersShown = writesTo?.purchaseOrders || values.intent.purchase_order?.enabled
+  const orderHolds = heldOrder ? holdsSettings(heldOrder) : false
+  // Why the last change to the order was put back, until the next change to a setting.
+  const [orderRefused, setOrderRefused] = useState<string | null>(null)
 
   // Batch rebuilds its ports on every render, so Effects read the latest through this ref. It is
   // updated before the Effects below run, so a lane registered now starts from this commit's text.
   const instructionText = instructionRecord?.text ?? ''
-  const latest = useRef({ ports, adoptRead, attachLogo, instructionText })
+
+  const stockBase = () => getValues('stockBase')
+
+  const latest = useRef({
+    ports,
+    adoptRead,
+    attachLogo,
+    instructionText,
+    batch,
+    stockBase,
+    savedSettings,
+    refusedSettings,
+  })
   useEffect(() => {
-    latest.current = { ports, adoptRead, attachLogo, instructionText }
+    latest.current = {
+      ports,
+      adoptRead,
+      attachLogo,
+      instructionText,
+      batch,
+      stockBase,
+      savedSettings,
+      refusedSettings,
+    }
   })
   const hasPorts = ports !== undefined
   const instructionLane = Boolean(ports?.instruct) && operatorReview !== undefined
@@ -135,21 +192,28 @@ export function BatchSettingsPanel({
     if (!hasPorts) {
       return
     }
-    queue.register<CaptureBatchSettingsChangeDto | null, Snapshot>(
+    queue.register<SettingsPayload | null, Snapshot>(
       'settings',
       {
-        send: (change, revision, key) => latest.current.ports!.save(change!, revision, key),
+        // The base is the one the fields hold as this is sent, after any save acknowledged since.
+        send: (change, revision, key) =>
+          latest.current.ports!.save(
+            withStockBase(change!, latest.current.stockBase()),
+            revision,
+            key,
+          ),
         revisionOf: (snapshot) => snapshot.revision,
-        onAcknowledged: (snapshot) => latest.current.ports!.accept(snapshot),
+        onAcknowledged: (snapshot) => latest.current.savedSettings(snapshot),
+        onRejected: () => void latest.current.refusedSettings(),
       },
-      settingsChange(initial.current),
+      settingsChange(initial.current, latest.current.batch),
     )
     if (instructionLane) {
       queue.register<string, OperatorReviewDto>(
         'instructions',
         {
           send: (text, revision, key) => latest.current.ports!.instruct!(text, revision, key),
-          revisionOf: (review) => review.revision,
+          revisionOf: (_review, revision) => revisionAfter(revision),
           onAcknowledged: (review) => void latest.current.adoptRead(review.revision),
         },
         latest.current.instructionText,
@@ -168,8 +232,7 @@ export function BatchSettingsPanel({
             ),
             draftId: payload!.draft_id,
           }),
-          // Every retained command advances the batch revision by exactly one.
-          revisionOf: (_result, revision) => (BigInt(revision) + 1n).toString(),
+          revisionOf: (_result, revision) => revisionAfter(revision),
           onAcknowledged: (result) => latest.current.attachLogo(result),
           onRejected: () => {
             setLogo({ state: 'failed', message: LOGO_REFUSED })
@@ -204,7 +267,9 @@ export function BatchSettingsPanel({
   const shownLogo: LogoUpload =
     state.blocked === 'unconfirmed' && state.lanes.logo === 'pending'
       ? { state: 'failed', message: LOGO_UNCONFIRMED }
-      : logo
+      : state.blocked === 'no_access' && logo.state === 'uploading'
+        ? { state: 'failed', message: LOGO_HELD }
+        : logo
 
   // Instructions can arrive after Capture. A new saved version becomes the lane's acknowledged
   // baseline; the textbox follows it until the operator types, otherwise the draft is compared again.
@@ -234,7 +299,7 @@ export function BatchSettingsPanel({
       const next = settingsValues(batch)
       // Unavailable instructions are not confirmed empty: keep their baseline until a projection arrives.
       queue.reset(batch.revision, {
-        settings: settingsChange(next),
+        settings: settingsChange(next, batch),
         ...(operatorReview && { instructions: latestInstructions(operatorReview)?.text ?? '' }),
       })
       reset(next)
@@ -295,13 +360,19 @@ export function BatchSettingsPanel({
   }
 
   function schedule() {
+    queueSettings(latest.current.batch)
+  }
+
+  /** Queues the settings as checked against `current`, which a read just taken can be. */
+  function queueSettings(current: Snapshot) {
+    setOrderRefused(null)
     const immediate = !textEdit.current
     textEdit.current = false
     reportEdited()
     if (composing.current) {
       return
     }
-    const change = settingsChange(getValues())
+    const change = settingsChange(getValues(), current)
     if (change) {
       queue.update('settings', change, { immediate })
     } else {
@@ -362,10 +433,129 @@ export function BatchSettingsPanel({
     schedule()
   }
 
+  /** The fields' stock defaults now stand on what this save left, which is their own values. */
+  function savedSettings(snapshot: Snapshot) {
+    setValue('stockBase', stockDefaults(snapshot.stock))
+    ports!.accept(snapshot)
+  }
+
+  /** A default saved since the fields took it is read, so each one shows what it holds now. */
+  async function refusedSettings() {
+    const { failure } = queue.state()
+    if (failure?.code === 'order_ended') {
+      startAnotherOrder()
+      return
+    }
+    const refusal = orderRefusal(failure, heldOrder)
+    if (refusal) {
+      putOrderBack(heldFields(failure))
+      setOrderRefused(refusal)
+      refreshOrder()
+      return
+    }
+    if (failure?.code !== 'stock_field_changed') {
+      return
+    }
+    try {
+      const snapshot = await ports!.read()
+      ports!.accept(snapshot)
+      // Defaults the operator left alone follow; only those they changed wait for a choice.
+      if (followDefaults(snapshot)) {
+        queueSettings(snapshot)
+        queue.resend('settings')
+      }
+    } catch {
+      // The refusal stays shown; reading again on reconnection shows the defaults.
+    }
+  }
+
+  /**
+   * Shows the settings an order refused as they are saved, or the order itself when it named none,
+   * and sends whatever else was changed with them.
+   */
+  function putOrderBack(fields: readonly string[]) {
+    if (fields.length) {
+      restoreOrderFields((field) => fields.includes(field))
+    } else {
+      const saved = settingsValues(batch).intent.purchase_order!
+      const { draft_id, enabled } = saved
+      setValue('intent.purchase_order', {
+        ...saved,
+        ...getValues('intent.purchase_order'),
+        draft_id,
+        enabled,
+      })
+    }
+    queueSettings(batch)
+  }
+
+  function restoreOrderFields(restores: (field: string) => boolean) {
+    const back = withSavedOrder(getValues(), batch, {
+      supplier: restores('supplier'),
+      order_number: restores('order_number'),
+      purchase_date: restores('purchase_date'),
+    })
+    setValue('drafts', back.drafts)
+    setValue('intent', back.intent)
+  }
+
+  /** The order was left because it had ended, so turning it on again means another. */
+  function startAnotherOrder() {
+    const order = getValues('intent.purchase_order')!
+    setValue('intent.purchase_order', { ...order, draft_id: crypto.randomUUID() })
+    queueSettings(latest.current.batch)
+  }
+
+  // A round approved elsewhere can take what was still being entered here.
+  const heldNow = useEffectEvent(() => {
+    if (changesOrder(getValues(), batch)) {
+      restoreOrderFields(() => true)
+      queueSettings(batch)
+    }
+  })
+  useEffect(() => {
+    if (orderHolds) {
+      heldNow()
+    }
+  }, [orderHolds])
+
+  /** Moves each default the operator left alone to the value saved since; true if any moved. */
+  function followDefaults(snapshot: Snapshot) {
+    const next = followedStockDefaults(getValues(), snapshot)
+    if (!next) {
+      return false
+    }
+    setValue('stock', next.stock)
+    setValue('stockBase', next.stockBase)
+    return true
+  }
+
+  /** Sends the operator's own value over a default saved since, now edited from it. */
+  function keepStockDefault(field: StockDefaultField) {
+    const saved = stockDefaults(batch.stock)
+    setValue('stockBase', { ...getValues('stockBase'), [field]: saved[field] })
+    schedule()
+    queue.resend('settings')
+  }
+
+  /** Shows the default saved since in place of the operator's value. */
+  function takeStockDefault(field: StockDefaultField) {
+    const saved = stockDefaults(batch.stock)
+    for (const [key, value] of Object.entries(stockDefaultFields(field, saved[field]))) {
+      setValue(`stock.${key as keyof SettingsValues['stock']}`, value)
+    }
+    setValue('stockBase', { ...getValues('stockBase'), [field]: saved[field] })
+    schedule()
+    queue.resend('settings')
+  }
+
   async function keepEdits() {
     try {
       const snapshot = await ports!.read()
       ports!.accept(snapshot)
+      followDefaults(snapshot)
+      // A default the operator changed that was saved since holds the draft until they choose.
+      queueSettings(snapshot)
       queue.rebase(snapshot.revision)
     } catch {
       // Remain blocked; the alert stays visible with its recovery actions.
@@ -424,7 +614,17 @@ export function BatchSettingsPanel({
   }, [collapsible])
   const summary = settingsSummary(batch, values)
   const titleInvalid = !values.title.trim()
-  const settingsStatus = laneState(state, 'settings')
+  const unsavable = unsavableSettings(values, batch)
+  // Whichever lane it holds, a logo's included, this line offers the way on.
+  const heldForAccess = state.connected && state.blocked === 'no_access'
+  const settingsStatus =
+    heldForAccess || (noAccess && state.dirty) ? 'no_access' : laneState(state, 'settings')
+  // The server refuses a supplier draft named like a manufacturer draft; say which and what to do.
+  const nameTaken =
+    state.failure?.code === 'company_draft_name_taken'
+      ? supplierClash(batch, values.drafts)
+      : undefined
+  const refused = nameTaken ?? orderWords(state.failure)
 
   return (
     <Settings role="region" aria-labelledby="batch-settings-title" data-area="settings">
@@ -454,14 +654,22 @@ export function BatchSettingsPanel({
             Batch settings
           </Heading>
         )}
-        <AutosaveStatus label="Batch settings" state={settingsStatus} revision={state.revision} />
+        <AutosaveStatus
+          label="Batch settings"
+          state={settingsStatus}
+          revision={state.revision}
+          messages={refused ? { rejected: `Not saved · ${refused}` } : undefined}
+          retryLabel="Try again"
+          onRetry={noAccess ? undefined : () => queue.tryAgain()}
+        />
       </Head>
       {!ports && (
         <div role="status">
           <Banner tone="plain">Settings editing is unavailable in this view.</Banner>
         </div>
       )}
-      {ports && !connected && (
+      {/* Lost access has its own notice, above the page. */}
+      {ports && !connected && !noAccess && (
         <div role="status">
           <Banner tone="warn">
             Application connection unavailable. Settings are read-only until it returns; unsaved
@@ -540,6 +748,7 @@ export function BatchSettingsPanel({
               Enter a batch title. The previous title stays saved until then.
             </Small>
           )}
+          {unsavable && <Small role="alert">{unsavable}</Small>}
           <Controller
             name="batchNote"
             control={control}
@@ -580,26 +789,72 @@ export function BatchSettingsPanel({
             }}
           />
           <LocationOverrides batch={batch} />
-          <SupplierField
-            batch={batch}
-            value={values.intent.supplier}
-            drafts={values.drafts}
-            currentDrafts={() => getValues('drafts')}
-            catalogue={suppliers}
-            observe={observe}
-            disabled={!editable}
-            logo={shownLogo}
-            onUploadLogo={ports?.uploadLogo ? uploadLogo : undefined}
-            onChange={(supplier, drafts) => {
-              setValue('intent.supplier', supplier)
-              setValue('drafts', drafts)
-              schedule()
-            }}
-            onTextEdit={() => {
-              textEdit.current = true
-            }}
-          />
-          <PurchaseOrderPreview order={values.intent.order} orderNote={values.orderNote} />
+          {orderHolds ? (
+            <HeldSupplier batch={batch} />
+          ) : (
+            <SupplierField
+              batch={batch}
+              value={values.intent.supplier}
+              drafts={values.drafts}
+              currentDrafts={() => getValues('drafts')}
+              catalogue={suppliers}
+              observe={observe}
+              disabled={!editable}
+              logo={shownLogo}
+              onUploadLogo={ports?.uploadLogo ? uploadLogo : undefined}
+              onChange={(supplier, drafts) => {
+                setValue('intent.supplier', supplier)
+                setValue('drafts', drafts)
+                schedule()
+              }}
+              onTextEdit={() => {
+                textEdit.current = true
+              }}
+            />
+          )}
+          {ordersShown ? (
+            <PurchaseOrderSettings
+              batchId={batch.id}
+              order={orderHolds ? settingsValues(batch).intent.order : values.intent.order}
+              orderNote={values.orderNote}
+              purchaseOrder={values.intent.purchase_order}
+              held={heldOrder}
+              needsSupplier={supplierUnset(values.intent)}
+              problems={orderProblems(values, batch)}
+              refusal={orderRefused}
+              disabled={!editable}
+              onEnabled={(enabled) => {
+                const spent = heldOrder ? orderSpent(heldOrder) : false
+                setValue('intent', withOrder(getValues(), enabled, batch, spent))
+                schedule()
+              }}
+              onChoice={(choice) => {
+                setValue('intent.purchase_order', {
+                  ...getValues('intent.purchase_order')!,
+                  ...choice,
+                })
+                schedule()
+              }}
+              onOrder={(order, typed) => {
+                setValue('intent.order', order)
+                if (typed) {
+                  scheduleText()
+                } else {
+                  schedule()
+                }
+              }}
+              onNote={(note) => {
+                setValue('orderNote', note)
+                if (note) {
+                  scheduleText()
+                } else {
+                  schedule()
+                }
+              }}
+            />
+          ) : (
+            <PurchaseOrderPreview order={values.intent.order} orderNote={values.orderNote} />
+          )}
           <Controller
             name="intent.shared_tags"
             control={control}
@@ -615,6 +870,19 @@ export function BatchSettingsPanel({
                 }}
               />
             )}
+          />
+          <StockDefaults
+            register={register}
+            problem={stockDefaultsProblem(values, batch)}
+            conflicts={stockDefaultConflicts(values, batch)}
+            // Said only once the server has answered: until then it isn't known.
+            unapplied={writesTo?.stockDetails === false}
+            // A retry must resend the exact request, so the base can't move while one is unconfirmed.
+            resolving={state.blocked === 'unconfirmed' || state.lanes.settings === 'saving'}
+            onText={scheduleText}
+            onChoice={schedule}
+            onKeep={keepStockDefault}
+            onTake={takeStockDefault}
           />
           {state.lanes.instructions && (
             <Instructions>
@@ -641,6 +909,8 @@ export function BatchSettingsPanel({
                 label="Custom instructions"
                 state={laneState(state, 'instructions')}
                 revision={state.revision}
+                retryLabel="Try again"
+                onRetry={() => queue.tryAgain()}
               />
             </Instructions>
           )}
@@ -654,18 +924,7 @@ export function BatchSettingsPanel({
 function settingsSummary(batch: Snapshot, values: SettingsValues) {
   const draftName = (id: string) => values.drafts.find((draft) => draft.draft_id === id)?.value.name
 
-  const parts: string[] = []
-  const supplier = values.intent.supplier
-  if (supplier.absent) {
-    parts.push('No supplier')
-  } else if (supplier.selection.mode === 'existing') {
-    parts.push(referenceLabel(batch, supplier.selection.reference.observation_id))
-  } else if (supplier.selection.mode === 'draft') {
-    const name = draftName(supplier.selection.draft_id)
-    if (name) {
-      parts.push(name)
-    }
-  }
+  const parts = [supplierName(batch, values)].filter((name) => name !== undefined)
   const location = values.defaultLocation
   if (location.mode === 'set') {
     parts.push(referenceLabel(batch, location.value.observation_id))

@@ -38,7 +38,10 @@ function configuredCategoryPaths(text) {
   return paths
 }
 
-/** The importer, pointed at the local instance only: no root .env, no username/password. */
+/**
+ * The importer, pointed at the local instance only, with no root .env. It signs in as the admin,
+ * since InvenTree lets only staff create parameter templates.
+ */
 function importerCommand(ctx, state, args, baseEnv = process.env) {
   const env = Object.fromEntries(
     Object.entries(baseEnv).filter(
@@ -56,7 +59,12 @@ function importerCommand(ctx, state, args, baseEnv = process.env) {
       '/dev/null',
       ...args,
     ],
-    env: { ...env, INVENTREE_URL: ORIGIN, INVENTREE_TOKEN: state.tokens.writer },
+    env: {
+      ...env,
+      INVENTREE_URL: ORIGIN,
+      INVENTREE_USER: 'admin',
+      INVENTREE_PASSWORD: state.admin_password,
+    },
   }
 }
 
@@ -262,6 +270,7 @@ async function seed(ctx, state, deps = {}) {
     ['categories', '--write'],
   ]) {
     const result = await run(importerCommand(ctx, state, args))
+    // TODO(#1149): the importer's output is dropped, so a failed seed can't say why it failed.
     if (result.status !== 0) throw refuse('inventree_dev_seed_import_failed')
   }
   const check = await run(checkCommand(ctx, state))

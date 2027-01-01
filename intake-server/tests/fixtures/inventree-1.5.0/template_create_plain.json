@@ -1,0 +1,27 @@
+{
+  "source": "Recorded from the local development InvenTree 1.5.0 (API 530, tooling/inventree-dev) on 2026-12-10 UTC for import-parity-with-cli task 1. The origin is replaced by http://inventree.test; no tokens appear.",
+  "name": "template_create_plain",
+  "request": {
+    "method": "POST",
+    "path": "/api/parameter/template/",
+    "token": "writer",
+    "body": {
+      "name": "bi043-recording-073aef-tolerance"
+    }
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "pk": 164,
+      "name": "bi043-recording-073aef-tolerance",
+      "units": "",
+      "description": "",
+      "model_type": null,
+      "checkbox": false,
+      "choices": "",
+      "selectionlist": null,
+      "enabled": true,
+      "unique": 0
+    }
+  }
+}

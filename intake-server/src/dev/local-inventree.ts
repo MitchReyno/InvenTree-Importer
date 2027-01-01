@@ -3,9 +3,9 @@ import { readPrivateFile, stateDirectory } from './pg-identity.ts'
 
 // Erasable TypeScript only: the dev supervisor loads this module through Node's type stripping.
 
-/** The file `pnpm inventree:dev up` keeps for the local InvenTree instance. */
+/** The file `pnpm dev:inventree up` keeps for the local InvenTree instance. */
 export const LOCAL_STATE_FILE = 'inventree-dev.json'
-const TOKEN = /^inv-[A-Za-z0-9]{20,80}-\d{8}$/
+const TOKEN = /^inv-2-([a-f0-9]{20})\.([a-f0-9]{40})-\d{8}$/
 
 /** The instance ID that scopes app state, and the read-only token the app reads with. */
 export async function readLocalInventree(
@@ -30,4 +30,31 @@ export async function readLocalInventree(
     throw new Error('local_inventree_not_ready_run_up')
   }
   return { instanceId, readToken }
+}
+
+/**
+ * The writer and reader tokens designation checks and the runner writes with. Only setup reads
+ * the writer token, and only to put it in the runner's private configuration.
+ */
+export async function readLocalWriter(
+  env: Record<string, string | undefined> = process.env,
+): Promise<{ writerToken: string; readerToken: string }> {
+  const text = await readPrivateFile(join(stateDirectory(env), LOCAL_STATE_FILE))
+  let tokens: { reader?: unknown; writer?: unknown } | null | undefined
+  try {
+    tokens = text === undefined ? undefined : JSON.parse(text).tokens
+  } catch {
+    throw new Error('invalid_local_inventree_state')
+  }
+  const writerToken = tokens?.writer
+  const readerToken = tokens?.reader
+  if (
+    typeof writerToken !== 'string' ||
+    !TOKEN.test(writerToken) ||
+    typeof readerToken !== 'string' ||
+    !TOKEN.test(readerToken)
+  ) {
+    throw new Error('local_inventree_not_ready_run_up')
+  }
+  return { writerToken, readerToken }
 }

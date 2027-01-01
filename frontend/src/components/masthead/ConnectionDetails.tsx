@@ -7,6 +7,7 @@ import { Button, DebugDetails, EventTime, eventTimeText, KeyValue } from '#/comp
 import { observationFresh, safeTargetNavigation, timestampFresh } from '#/header/observations'
 import { IntakeConnectionLabel } from './IntakeConnectionLabel'
 import { targetStatus } from '#/header/observations'
+import { approvalSentence, approvalTarget } from '#/header/approval-target'
 import { DevBadge } from './DevBadge'
 import { type UpdateHealth } from '#/context'
 
@@ -97,6 +98,8 @@ export function ConnectionDetails({
     targetObservation = targetFresh ? 'Fresh target observation' : 'Stale target observation'
   }
   const navigation = safeTargetNavigation(target?.navigation_url)
+  const writesSentence = approvalSentence(approvalTarget(target))
+  // TODO(#1254): before the connection read answers, a configured server reads this too.
   const host = navigation ? new URL(navigation).hostname : (target?.label ?? 'No configured target')
 
   return (
@@ -133,12 +136,7 @@ export function ConnectionDetails({
       {targetFresh && !apiUnavailable && target?.failure_code === 'unauthorized' && (
         <Line>{refusedToken(target.credential_source)}</Line>
       )}
-      {target?.kind === 'owned_test' && (
-        <Line>Approvals write only to this test InvenTree, never to a real one.</Line>
-      )}
-      {target?.kind === 'configured' && (
-        <Line>Approvals write to this InvenTree, your live inventory.</Line>
-      )}
+      {writesSentence && <Line>{writesSentence}</Line>}
       <DevBadge />
       <Actions aria-label="Server">
         {inventree}

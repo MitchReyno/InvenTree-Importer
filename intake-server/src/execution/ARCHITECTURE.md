@@ -1,134 +1,220 @@
-# Narrow stock executor
+# Stock and effects executor
 
-This module implements T03, with T04 consuming its public seams from the manual approval API. The [server architecture](../../ARCHITECTURE.md) describes the integrated manual boundary. No import, web startup, migration or scheduler acknowledgment launches physical apply.
+**Purpose** — Trace a reviewed plan from reservation to physical execution and verification.
+
+**Include** — Server authority, ownership, cancellation, certainty and the binding between a target and its permitted capabilities.
+
+**Exclude** — Read [effect rules](effects.md) before changing writes and [claims](claims.md) before changing what a later round may make.
+
+The [server architecture](../../ARCHITECTURE.md) describes the manual approval boundary. No import, web startup, migration or scheduler acknowledgment launches physical apply.
 
 ## Scope and capability
 
-Only existing Part references and new stock are supported, with exact positive canonical decimal quantity, an explicit existing location or null, and the frozen `bi1:<originalSourceKey>:<contributionKey>` barcode. There is no Part creation, mutable plan, arbitrary URL/action, attachment, provider, credential lookup or Python dependency. `plan.ts` reuses the shared TypeBox scalar patterns and strict canonical-byte helpers; it rejects unknown fields, changed build, invalid scalars and unsupported capabilities before reservation or transport.
+The original stock plan (`owned-fake-stock/1`) accepts existing Part references and new stock with exact positive canonical decimal quantity, an explicit existing location or null and the frozen `bi1:<originalSourceKey>:<contributionKey>` barcode.
+`plan.ts` checks canonical bytes, build, scalar patterns, fields and capability before reservation or transport.
 
-The sole qualified capability is **`owned-fake-stock/1`**, not an InvenTree version alias. The inspected InvenTree 1.5.0/API530 stock serializer lacks writable `barcode`; `barcode_hash` is read-only. This executor does not claim that posting its fake payload to that API assigns a barcode or provides attribution. Unsupported real profiles are rejected, not optimistically retried. Qualification of a real profile requires a separately reviewed endpoint/effect policy and observed disposable HTTP evidence. Deterministic barcodes are original-contribution attribution, never server-side create idempotency.
+Never send that fake payload to a real server. InvenTree 1.5.0/API530 lacks a writable stock serializer barcode and `barcode_hash` is read-only.
+Deterministic barcodes attribute contributions and cannot make creates idempotent. See [plan 4](effects.md#effects-plan-4-barcode-attribution-real-replies-and-stock-attachments) for scan, link and read-back.
+Check [target designation](#designated-targets) and the exact capability before any send. A new real profile needs reviewed endpoint and effect rules and observed disposable HTTP evidence.
 
 ## Authority and server-internal integration
 
-Migration `0003_executor.sql` depends only on `0001_foundation.sql`. There is no dependency on capture SQL, shared browser DTO changes or migration 0002. Executor tables retain deployment, original-source mappings, approval bytes/digest, run, operations, cancellation/recovery selections and request/result/effect/verification authority. Composite FKs bind exact parents. Immutable triggers and narrow runtime grants prevent rewriting/deleting history. The retained source guard has a mutable active-run pointer but immutable identity; contribution uniqueness also spans all original-source aliases for a target. DBA/migrator DDL remains trusted, not a tenant security boundary.
+Migration `0003_executor.sql` depends only on `0001_foundation.sql`. There is no dependency on capture SQL, shared browser DTO changes or migration 0002.
+Executor tables retain deployment, original-source mappings, approval bytes/digest, run, operations, cancellation/recovery selections and request/result/effect/verification authority.
+Composite FKs bind exact parents. Immutable triggers and narrow runtime grants prevent rewriting/deleting history. The retained source guard has a mutable active-run pointer but immutable identity; a contribution's [chain of claims](claims.md) also spans all original-source aliases for a target.
+DBA/migrator DDL remains trusted, not a tenant security boundary.
 
-T04 supplies original source/contribution authority from retained server-owned lineage through its constrained native-source bridge. New browser IDs are not evidence of new contributions. `retainOriginalSource(client, { targetId, sourceId, originalSourceKey })` is an immutable source-owner enrollment seam, provisioned separately from approval/apply roles. Reenrollment with a changed original key conflicts. It is not an approval shortcut, source inference algorithm or HTTP route.
+The manual API supplies original source/contribution authority from retained server-owned lineage through its constrained native-source bridge.
+New browser IDs are not evidence of new contributions. `retainOriginalSource(client, { targetId, sourceId, originalSourceKey })` is an immutable source-owner enrollment seam, provisioned separately from approval/apply roles.
+Reenrollment with a changed original key conflicts. It is not an approval shortcut, source inference algorithm or HTTP route.
 
-After its own current review/dependency/access checks, T04 calls `reserveApprovedStock(client, reservation)` inside its caller-owned transaction. A reservation includes `approvalId`, stable `preparationId`, proposed `runId`/`commandId`, authenticated `actorId`, and **the exact retained** canonical `bytes`/SHA-256 `digest`. The bytes decode as `StockPlan` in `plan.ts`. Do not regenerate an approved plan from a mutable projection or use `encodePlan` to hide changed retained bytes. Caller commit atomically includes its domain approval/events/idempotency and this module's approval/run/operation/command/outbox/source reservation. Changed bytes or actor under the same preparation conflict; exact replay adopts the original run/command/approval, never a new run. `executorTransaction` is the qualified no-retry pg transaction wrapper, including borrowed-client socket-error handling and uncertain COMMIT propagation. `loadRun` additionally returns the verified retained `planDigest`; consumers do not read executor approval SQL for it. `source.ts` owns source locking/history and qualified deployment lookup. The delivery grant is read-only over executor authority, with only shared outbox acknowledgment updates; approval/apply grants stay separate.
+After its own current review/dependency/access checks, the manual API calls `reserveApprovedStock(client, reservation)` inside its caller-owned transaction.
+A reservation includes `approvalId`, stable `preparationId`, proposed `runId`/`commandId`, authenticated `actorId`, and **the exact retained** canonical `bytes`/SHA-256 `digest`.
+The bytes decode as `StockPlan` in `plan.ts`. Do not regenerate an approved plan from a mutable projection or use `encodePlan` to hide changed retained bytes.
+Caller commit atomically includes its domain approval/events/idempotency and this module's approval/run/operation/command/outbox/source reservation.
+Changed bytes or actor under the same preparation conflict; exact replay adopts the original run/command/approval, never a new run.
+`executorTransaction` is the qualified no-retry pg transaction wrapper, including borrowed-client socket-error handling and uncertain COMMIT propagation.
+`loadRun` additionally returns the verified retained `planDigest`; consumers do not read executor approval SQL for it. `source.service.ts` owns source locking/history and qualified deployment lookup.
+The delivery grant is read-only over executor authority, with only shared outbox acknowledgment updates; approval/apply grants stay separate.
 
-Original approved contributions stay pinned even after cancellation, safe partial settlement, a later round, stock consumption or deletion. Safe new contributions may proceed only after no unresolved source history remains. Original pending/proven-not-sent work uses `selectRecovery`, not a fresh preparation/run. Unknown creates block siblings, old recovery selections and later source rounds. No barcode/payload search, broad retry or replacement-stock action exists.
+An approved contribution stays its run's even after cancellation, stock consumption or deletion. Only one that an over run certainly never made can be approved again ([claims](claims.md)).
+A new round may proceed only after no unresolved source history remains. A step that can still be sent uses `selectRecovery`, not a fresh preparation/run.
+Unknown creates block siblings, old recovery selections and later source rounds until a check or [the operator's answer](effects.md#a-refused-write-and-a-create-with-no-retained-record) settles them. No barcode/payload search, broad retry or replacement-stock action exists.
 
-`deliverStockCommand(pool, dbosClient, commandId)` validates retained original run/command authority before one bounded delivery through the foundation's public DBOS adapter. Scheduler identity/full arguments/version/queue must agree before outbox ACK. This does not start apply or grant a write. T04’s separately started scheduler handler independently binds the retained command and invokes `startApply` with trusted owned-fake deployment settings. The executor module itself installs no scheduler daemon or HTTP route.
+`deliverStockCommand(pool, dbosClient, commandId)` validates retained original run/command authority before one bounded delivery through the foundation's public DBOS adapter.
+Scheduler identity/full arguments/version/queue must agree before outbox ACK. This does not start apply or grant a write.
+The manual API’s separately started scheduler handler independently binds the retained command and invokes `startApply` with trusted owned-fake deployment settings.
+The executor module itself installs no scheduler daemon or HTTP route.
 
 ## Physical ownership and restore boundary
 
-`startApply` in `supervisor.ts` is the explicit process-launch seam. Deployment supplies private `databaseUrl`, `gateRoot`, target-bound `profile`, original `runId`, and optional selected `recoveryIds`. These are trusted server settings, never browser URLs/raw keys. The supervisor acquires an atomic, non-expiring host claim before forking `worker-main.ts`; only this physical child creates the writable transport closure. Secrets travel over private IPC, not command arguments or inherited root environment. It is serial, single-host execution, not distributed failover.
+`startApply` in `supervisor.ts` is the explicit process-launch seam. Deployment supplies private `databaseUrl`, `gateRoot`, target-bound `profile`, original `runId`, and optional selected `recoveryIds`.
+These are trusted server settings, never browser URLs/raw keys. The supervisor acquires an atomic, non-expiring host claim before forking `worker-main.ts`; only this physical child creates the writable transport closure.
+Secrets travel over private IPC, not command arguments or inherited root environment. It is serial, single-host execution, not distributed failover.
 
-`ownership.ts` combines that host claim with a **dedicated, never-reconnected** advisory PG connection keyed by immutable deployment. Connection loss stops new sends even though the OS child may still survive. Another advisory client acquiring the now-free PG lock is not physical exclusion: the retained host claim still blocks a replacement. Only the supervisor that has observed its own child's exit releases its claim. Supervisor SIGKILL, failed claim publication or ambiguous child startup retains the claim indefinitely. There is deliberately no heartbeat timeout, stale PID test or automatic lock stealing. No automated stranded-claim recovery command is provided; trusted operational quiescence/reaping and reconciliation are prerequisites for a future procedure.
+`ownership.service.ts` combines that host claim with a **dedicated, never-reconnected** advisory PG connection keyed by immutable deployment.
+Connection loss stops new sends even though the OS child may still survive. Another advisory client acquiring the now-free PG lock is not physical exclusion: the retained host claim still blocks a replacement.
+The supervisor starts the same child, under the same claim, to send a settled round's [provenance files and its order's archive](record-files.md). They have their own journal and never write the run's.
+Only the supervisor that has observed its own child's exit releases its claim. Supervisor SIGKILL, failed claim publication or ambiguous child startup retains the claim indefinitely.
+There is deliberately no heartbeat timeout, stale PID test or automatic lock stealing. No automated stranded-claim recovery command is provided; trusted operational quiescence/reaping and reconciliation are prerequisites for a future procedure.
 
-Runtime never creates/enables deployment activation. Missing, disabled, corrupt, nonprivate or mismatched external state blocks apply, including the first writer. Trusted deployment provisioning must create private external `activation.json` and `witnesses/`, outside the app database/backup, binding deployment/epoch/target/context/origin/continuity/build/capability. Before each mutation, an exclusive durable witness file is written and file/directory synced after PG intent COMMIT, before HTTP dispatch. Every retained witness must match surviving PG intent/approval digests before any apply request. Restoring PG before a remote create therefore cannot become a clean source under fresh run/source IDs. Restoring or deleting external evidence alongside PG defeats that independent anchor and is outside the supported protocol; host move/restore must disable activation and reconcile continuity first. No code silently enables a new epoch. The operations owner now supplies coherent same-database archive and quarantined restore; see the [operational instructions](../../README.md#coherent-archive-and-quarantined-restore). It excludes this independent activation/witness/claim state and never enables apply.
+Runtime never creates/enables deployment activation. Missing, disabled, corrupt, nonprivate or mismatched external state blocks apply, including the first writer.
+Trusted deployment provisioning must create private external `activation.json` and `witnesses/`, outside the app database/backup, binding deployment/epoch/target/context/origin/continuity/build/capability.
+Before each mutation, an exclusive durable witness file is written and file/directory synced after PG intent COMMIT, before HTTP dispatch.
+Every retained witness must match surviving PG intent/approval digests before any apply request. Restoring PG before a remote create therefore cannot become a clean source under fresh run/source IDs.
+Restoring or deleting external evidence alongside PG defeats that independent anchor and is outside the supported protocol; host move/restore must disable activation and reconcile continuity first.
+No code silently enables a new epoch. The operations owner now supplies coherent same-database archive and quarantined restore; see the [operational instructions](../../operations.md#coherent-archive-and-quarantined-restore).
+It excludes this independent activation/witness/claim state and never enables apply.
 
 ## Intent, cancellation, certainty and verification
 
-Routine source/deployment lookups, reservation/journal inserts and known-output reads use the existing Drizzle adapter with executor-owned schema declarations on the caller's same pool or borrowed client. Migrations own constraints and immutable authority. Ordered target/source/run row locks now use Drizzle's explicit `for('update')` on that same borrowed client. Guard-establishing upserts, exact cancellation/attempt aggregates and compare-and-set release now use Drizzle while preserving their statement order and predicates; the query-only `checkDeployment` gate stays explicit SQL and unchanged. Nullable left joins retain unresolved attempts, and cancellation versions stay BigInt internally with exact decimal text at the original attachment/recovery interfaces. No transaction, retry, checkout, dispatch order or authority rule is added by this mapping layer.
+Routine source/deployment lookups, reservation/journal inserts and known-output reads use the existing Drizzle adapter with executor-owned schema declarations on the caller's same pool or borrowed client.
+Migrations own constraints and immutable authority. Ordered target/source/run row locks now use Drizzle's explicit `for('update')` on that same borrowed client.
+Guard-establishing upserts, exact cancellation/attempt aggregates and compare-and-set release now use Drizzle while preserving their statement order and predicates; the query-only `checkDeployment` gate stays explicit SQL and unchanged.
+Nullable left joins retain unresolved attempts, and cancellation versions stay BigInt internally with exact decimal text at the original attachment/recovery interfaces.
+No transaction, retry, checkout, dispatch order or authority rule is added by this mapping layer.
 
-`apply.ts` revalidates bytes, command/build/deployment, source ownership, cancellation version and selected recovery under ordered target → source → run locks. Each Part/location precondition read and stock create has an immutable committed request intent. Failed/lost COMMIT ACK propagates without a send. After intent, health/witness checks precede a single physical HTTP call. A known local refusal before dispatch may commit `proven_not_sent`/`none`; a crash with only an intent is unknown. Already authorized/in-flight work can finish after cancellation/connection loss; no subsequent request is authorized. T04 owns command-level semantic idempotency around cancellation/recovery selection; a later distinct cancellation version revokes older recovery selections.
+Every statement on the executor tables lives in a repository named for its aggregate: `deployments`, `target-claims` (the claim location, and what already uses an origin or gate), `sources`, `guards`, `approvals`, `runs`, `operations`, `claims`, `recoveries`, `stock-journal`, `attachments/attachments` and `attachments/attachment-recoveries`, `record-files/record-files` and `record-files/record-file-requests`, and `effects/identities`, `effects/lost-creates`, `effects/supported-journal`, `effects/supported-assessments` and `effects/supported-recoveries`.
+The writer's advisory lock and ping are in `writer-lock.repository.ts` and still run on the dedicated writer connection.
+Use cases are the `*.service.ts` files, which call those repositories on the caller's pool or client in the order the statements ran before.
+Records both use, such as a run's reservation and authority or a journal's context, are in `model.ts`, `attachments/model.ts` and `effects/model.ts`, since a repository imports no service.
+Other modules reach the executor tables through `deployments.service.ts`, `target-claims.service.ts`, `runs.service.ts`, `claims.service.ts` and `effects/identities.service.ts`.
+Statements that also name `target`, `command` or `outbox` stay in these repositories until `db`'s own move, as the [ownership map](../../table-ownership.json) lists.
 
-The transport uses core Node HTTP with no proxy discovery, pooling, retry or redirect following. Native Fetch was rejected because an observed HTTP421 implicitly replayed a POST despite `redirect: manual`. The reviewed loopback alias protection is unchanged. Requests have a five-second transport deadline, and `response.ts` caps response bytes at 64 KiB with a separate five-second body deadline. Only complete HTTP201 stock identity, Part, exact quantity, location and barcode confirmation yields `confirmed`. A valid returned PK is retained even when other response fields are incomplete. Lost/malformed/redirected create outcomes remain unknown; error status alone is not a no-effect proof.
+`apply.service.ts` revalidates bytes, command/build/deployment, source ownership, cancellation version and selected recovery under ordered target → source → run locks.
+Each Part/location precondition read and stock create has an immutable committed request intent. Failed/lost COMMIT ACK propagates without a send.
+After intent, health/witness checks precede a single physical HTTP call. A known local refusal before dispatch may commit `proven_not_sent`/`none`; a crash with only an intent is unknown.
+Three things must hold however an attempt ends: nothing uncertain is sent again without proof, a source is never left reserved by a settled journal, and it is never released while a request may be in flight.
+Already authorized/in-flight work can finish after cancellation/connection loss; no subsequent request is authorized. The manual API owns command-level semantic idempotency around cancellation/recovery selection; a later distinct cancellation version revokes older recovery selections.
 
-`snapshot` reports original run, per-operation certainty, `confirmedStockIds` and all trustworthy `attributedStockIds`. It is a journal summary, never retry permission. `verifyKnownStock` is an explicit original confirmed-output GET, retaining a committed intent/result/receipt and using only a read closure. Matching, consumed/changed, missing or unavailable receipts never authorize replacement and never rewrite the original effect. Unknown creates cannot be adopted merely by finding matching-looking stock. T04 owns actor/object access before calling these internal seams and public safe DTO/error mapping; no browser API is added by T03.
+The transport uses core Node HTTP with no proxy discovery, pooling, retry or redirect following. Native Fetch was rejected because an observed HTTP421 implicitly replayed a POST despite `redirect: manual`.
+The reviewed loopback alias protection is unchanged. Requests have a five-second transport deadline, and `response.ts` caps response bytes at 64 KiB with a separate five-second body deadline.
+Only complete HTTP201 stock identity, Part, exact quantity, location and barcode confirmation yields `confirmed`. A valid returned PK is retained even when other response fields are incomplete.
+Lost/malformed/redirected create outcomes remain unknown. An error status alone is not a no-effect proof, except an effects plan's create or update [InvenTree refused](effects.md#a-refused-write-and-a-create-with-no-retained-record).
+
+`snapshot` reports original run, per-operation certainty, `confirmedStockIds` and all trustworthy `attributedStockIds`.
+It is a journal summary, never retry permission. `verifyKnownStock` is an explicit original confirmed-output GET, retaining a committed intent/result/receipt and using only a read closure.
+Matching, consumed/changed, missing or unavailable receipts never authorize replacement and never rewrite the original effect.
+Unknown creates cannot be adopted merely by finding matching-looking stock. The manual API owns actor/object access before calling these internal seams and public safe DTO/error mapping.
+The executor exposes no browser API.
+
+## One inventory and one gate per target
+
+A target on an earlier effects version is provisioned again, never switched.
+
+An origin serves one target. A trigger from migration `0065` records each listener's target in `executor_origin_target` and refuses a deployment on an origin another target uses (`deployment_origin_bound_to_another_target`).
+The table's primary key also catches a concurrent insert. `executor_origin_listener` compares loopback spellings by the listener they name.
+An owned deployment has one spelling, `http://127.0.0.1:<port>`, or `http://127.0.0.1` for port 80, as a URL origin spells it. The trigger refuses others (`deployment_origin_not_canonical`), as do the runner's configuration and the transport.
+Apply sends only to the deployment row's exact origin (`requireRunProfile`).
+
+A target's host writer claim lives in one gate directory, `executor_target_claim`. Designation records it. An owned target's first writer binds it once the whole gate validates and before its first request, so a rejected gate never becomes the location.
+`ExternalGate.check` refuses a writer whose gate is elsewhere (`writer_claim_location_mismatch`), so two gate directories can't hold two claims for one target. The row is immutable.
+The location is a path, not a physical directory. Keep one volume mounted there: another volume or a copy would show no claim while a writer still held one.
+
+Checking an effect or attachment again is a request of its run. It goes through the same child, claims and activation as a write.
+
+## Designated targets
+
+A target is writable through one of two profiles. An **owned-disposable** target is a loopback fake this project runs; its origin check groups the loopback spellings of one listener.
+A **designated-inventree** target is a real InvenTree server an operator has designated; the transport compares its origin exactly (`requireWritableTarget`) and refuses one that is also a protected origin.
+Which kinds of send each capability admits, and which profile may hold it, is the gate table in `effects/effects-capability.ts` (`CAPABILITY_GATES`), kept beside the effects manifests because their digests are sealed in retained approvals.
+`inventree-effects/1` and `inventree-effects/2` are held only by a designated profile and admit the same kinds as `owned-fake-effects/4` and `owned-fake-effects/5`; the legacy stock and media sends stay owned-only.
+Only `bench-effects-plan/4` and `/5` run on a designated deployment, each on its own capability: reservation refuses an earlier plan version there with `unsupported_capability` before any other deployment check.
+
+Designation is the trusted provisioning step for a designated target (`operations/designate.service.ts`, run as `pnpm apply:designate`).
+It reads identity only: `GET /api/` first and alone (each capability's supported API version, series and oldest patch are in `contracts/src/inventree-versions.ts`), then `GET /api/user/me/` with the writer and read tokens, which must name different users, and `GET /api/user/me/roles/` for the writer's add and change rulesets; a reply that echoes its token is refused (`designation_token_echoed`).
+An external origin must be canonical HTTPS that the origin trigger admits, retyped by the operator; the only HTTP origin is the local development stack at `http://127.0.0.1:4320`.
+Before any write it also refuses a target that is owned, deployed or without a context, an origin another target uses (`designation_origin_in_use`), a gate that exists and holds anything but an empty `witnesses/` (`designation_gate_refused`) and a gate path another target claims (`designation_gate_in_use`).
+One transaction then marks the target `designated-inventree` and inserts the `bench-effects/5` deployment, its `deployment_designation` row (writer user, API version, label) and the target's claim location.
+Only then is the gate created, and `activation.json` is published last, synced in a temporary file and hard-linked into place, so it is whole or absent.
+A crash before it leaves a deployment the gate refuses; designating again with the same server, writer and gate finishes it, and any other attempt is refused (`designation_exists`). So is a target designated on an earlier effects version, before any request: it is wiped and designated again, never moved.
+Refusals carry a fixed code and, for missing permissions, the ruleset names; never a token or token file path.
+
+Migration `0069` keeps the binding in the database: a designated capability needs a designated target and the reverse (`deployment_target_profile_mismatch`), a designated origin is `http://127.0.0.1:4320` or canonical HTTPS (`deployment_origin_not_canonical`), a designated deployment needs its designation by commit (`designated_deployment_without_designation`), a designation is immutable and one per target, and a target's profile can't change once it has a deployment (`target_profile_bound_to_deployment`).
+It also keeps a claim location to one target (`claim_root_bound_to_another_target`, a trigger rather than a unique index so a database that already shares one still migrates), which applies to owned writers binding a gate as well.
+The activation of a designated deployment names `targetClass: "designated"`, which `ExternalGate.check` requires.
+
+The runner binds a designated profile to its deployment's designation at start (`bindDesignatedProfile`): origin, target, context and capability must match it, and only then does the profile gain the origin the transport writes to.
+
+### The runner's writer check, cancellation and stop
+
+Before claiming each dispatch, the runner's attempt (`attemptManualDispatch`) reads `GET /api/` and then `GET /api/user/me/` with the write token (`requireDesignatedWriter`).
+A server that no longer runs a version its capability supports (`server_version_unsupported`), or whose version can't be read (`server_version_unreadable`), leaves the dispatch queued, and its writer isn't read. A 401 to the version read is a refused token, so it counts as `writer_identity_unreadable`. The version isn't compared with the one recorded at designation, so an upgrade within the supported series needs no new designation.
+A user other than the designated writer (`writer_identity_changed`), an identity the server can't confirm (`writer_identity_unreadable`: no answer, 5xx, a refused token's 401, or an unreadable reply, including one that echoes the token), or a lost or refused intake database connection or a statement, lock or idle-transaction timeout (`database_unavailable`) also leaves the dispatch queued and unclaimed, with nothing launched.
+The attempt records a writer reason on the queued dispatch (`safe_code`, which the run reports as `dispatch_waiting`) and returns `waiting`. A lost database is never recorded, since it can't be reported through that database; the attempt just waits.
+The runner reads its token once at start, so a replaced token takes effect only when the runner restarts.
+
+The workflow (`durableDispatch` in `review/runner/dispatch-wait.ts`) runs each attempt as a recorded DBOS step and waits with `DBOS.sleep`, from 2 s doubling to 1 min, so a restart resumes the wait and replays the attempts already made. It logs the first wait and the resumption once each (`manual_dispatch_waiting`, `manual_dispatch_resumed`).
+
+Cancellation doesn't wait for the queue or the writer. A dispatch is revoked once a cancellation is newer than its selection (`selectionRevoked` in `cancellation.service.ts`): any cancellation for a start, a version other than the one each recovery selection recorded for a recovery.
+The runner's loop settles every revoked, unclaimed dispatch each pass (`settleRevokedDispatches`), even while a waiting dispatch holds the queue's only worker, and an attempt checks the same rule before it claims, whatever the writer check said.
+
+A revoked dispatch is settled `finished` with `dispatch_cancelled`, nothing is sent, and the source is released with apply's own role through `settleRun`, which releases it only where the journal is safely settled. Until then the run shows `stopping`, with no writer reason, also when the revoked dispatch is a check on a run that needs checking; once it settles, the check is offered again.
+
+An attempt claims a queued dispatch, leaves it waiting or settles it; only the permanent refusals below leave one queued with nothing to deliver it again.
+Before the writer check's outcome is used, it settles a dispatch that may no longer run (`review/runner/dispatch-offer.ts`) as `finished` with `dispatch_not_offered`, releasing the source the same way.
+A check may always run. A barcode link's `resend_link` or `settle_without_link`, or a tags step's `resend_tags`, may run while `stepRecovery` still offers it, and an operator's answer while `answerOffered` does. Anything else may not run while a result is unknown or once the run is complete.
+Both link choices wait for the writer like any other dispatch: a settle sends no write, but its scan uses the write token and settles nothing without a readable server.
+
+The runner and the web's start, cancel and recover each take a per-run advisory lock (`lockRunDispatchDecision`) first and hold it through the decision or the claim, so a cancellation lands wholly before the decision or after the claim. One that lands after the claim authorises no further request, and apply still ends normally and releases a settled source.
+Every path that takes two of these locks takes them in this order: the dispatch-decision lock, the target, the source guard, the capture and batch, the run row, the dispatch row, then the stream head; the runner releases the source of a dispatch that will never run, or that was claimed and is only inspected, in apply's own transaction, before it locks the dispatch row.
+Every exclusive batch lock is `FOR NO KEY UPDATE`. A second change to a run in one transaction makes PostgreSQL check the run's batch again after the stream is locked, and `FOR UPDATE` would block that check, against this order.
+
+Permanent refusals (`apply_runner_profile_refused`, `manual_dispatch_authority_missing`, `manual_dispatch_binding_mismatch`) still fail the workflow, and a dispatch already claimed is only inspected, whatever the check says.
+An inspection launches nothing. It releases the source if the journal is settled, since apply may have ended before its own release, and settles the dispatch `finished` for a complete run or `interrupted` for any other. An attempt whose apply failed settles its dispatch the same way before it fails the workflow.
+Only the dispatch's own workflow inspects it. The loop that settles cancelled dispatches never releases the source of a claimed one, whose apply may be starting.
+If the dispatch can't be settled after apply, the attempt logs `manual_dispatch_settle_failed`. A lost database, or a refused login for the runner's or apply's role, waits with `database_unavailable`, so the next attempt inspects the dispatch; any other fault in the attempt that launched apply settles it `interrupted` and fails the workflow.
+The queue runs one dispatch at a time (`workerConcurrency: 1`), so a waiting dispatch holds back the ones behind it, which need the same writer; cancelled ones are settled by the loop instead.
+
+An attempt checks the runner's stop in its claim's transaction just before it writes the claim: a stop seen there means nothing is claimed (`runner_stopping`) and the dispatch stays queued, but a claim already under way may still commit and launch. The runner stops DBOS with a 30 s drain, then waits for every attempt still running (`drainRunner` in `review/runner/runner-lifecycle.ts`), so an apply child launched before the stop is reaped and its host claim released before the runner exits (`exitOnceStopped`). DBOS resumes a pending wait at the next start; the workflow's recovery limit is raised so a long wait is never dead-lettered.
+
+Migration `0070` admits the owned fake's `owned-fake-effects/4` on build `bench-effects/4` only (`executor_deployment_owned_fourth_build`), the build a designated server runs, so the fake exercises the same executor code.
+It is held by an owned-disposable target like the earlier owned-fake capabilities. Only tests provision it, with `manualFixture({ fourth: true })`, which runs the fake's InvenTree 1.5.0 behaviour ([testing](../../tests/fixtures/README.md#the-fakes-inventree-150-behaviour)).
+
+### Effects plan 5
+
+Migration `0092` admits `owned-fake-effects/5` and `inventree-effects/2`, each on build `bench-effects/5` only, and extends every `0069` rule for a designated capability to `inventree-effects/2`.
+Migration `0097` admits the four catalogue creates, and the identities that carry a created catalogue record into a source's later runs.
+Migration `0098` admits the three changes to an existing Part and their conflicts.
+Migration `0117` admits how a purchase order's steps settle, and a provenance file on the order.
+The `record_files` migration adds the tables for a round's provenance files, their requests and what the preparation knew, and `evidence_archive` those for an order's archive.
+Designation makes the designated one. `pnpm dev`'s mock and `manualFixture({ fifth: true })` make the owned one, each in a new namespace. A mock namespace on an earlier build fails setup's normal validation ([development](../../../docs/development.md#choosing-what-the-app-runs)).
+Execution effects describes what the version adds: [stock details, tags and notes](effects.md#effects-plan-5-stock-details-tags-and-notes) and [catalogue creates](effects.md#effects-plan-5-catalogue-creates). [Changes to an existing Part](existing-part-changes.md), [purchase orders](purchase-orders.md), [datasheets](datasheets.md) and [provenance files](record-files.md) have their own guides.
+
+## Qualification on a real server
+
+A recorded run against a real server is the only evidence for a real-server claim. The fake proves only the behaviour it models.
+
+### `/5` on InvenTree 1.7
+
+**Qualified.** On 2026-12-29, `pnpm dev:qualify` ran on the local development InvenTree 1.7.8 (API 570), designated as `inventree-effects/2` and served through its media proxy, at commit `4739b6684`. All 109 checks were made and passed; [the output](https://github.com/MitchReyno/InvenTree-Importer/pull/1524#issuecomment-8152841469) is on the pull request. It covered:
+
+- a new Part and what it needs, each created and read back: a category and its parameter, a manufacturer, the Part with a tag and an image, a parameter value, a manufacturer part, a supplier part, and a datasheet on the Part and on its manufacturer part;
+- stock for it with a batch code, packaging, a tag, a zero price and a currency, one note, a photo and its barcode;
+- the next round on that Part: a changed parameter, an added manufacturer part and supplier part, and more stock;
+- every file downloaded as the writer and as the reader, with the approved bytes;
+- one provenance file on each company, Part, manufacturer part, supplier part and stock item a round wrote to;
+- the apply child killed while it sent those files: **Try again** completed them, with one on each record and nothing else written;
+- a run that waited, with nothing sent, while the server said a version `/5` doesn't support, and then started by itself;
+- a drafted template blocked before approval, since the writer isn't staff;
+- what `/5` relies on in InvenTree itself: newest files first, the suffix a taken file name gets, an empty list with a 200 for a record the writer may not view while its own read is a 403, and a deleted company part's 404.
+
+**Not qualified on 1.7:**
+
+- filling an existing Part's gaps (`parameter_fill`, `datasheet_fill`, and its image);
+- a new supplier company or location, a company's logo, and a new Part's description;
+- creating a parameter template, which needs a staff writer;
+- a stock item's condition, which sets its status;
+- a lost reply, and `verify_effect`, `resume_effect`, `resend_link` or `settle_without_link` after one, which rest on the mock;
+- a permission missing from the writer's role, and any server other than the local stack.
+
+[The qualification's guide](../dev/qualification/README.md) says how to run it again. Do so when a write kind or the local InvenTree's version changes, and replace this result.
+
+### `/4` on InvenTree 1.5.0
+
+No deployment can be designated on `/4` any more, and its results count for neither `/5` nor 1.7. BI-042's [notes](../../../openspec/changes/archive/2026-12-23-bi-042-write-to-real-inventree/notes.md) hold them.
 
 ## Reproducible checks
 
-From the repository root, pinned `pnpm test:intake`, `pnpm db:intake test`, `pnpm db:intake test:process`, `pnpm typecheck` and `pnpm contracts:check` exercise the public module seams, PG constraints/permissions, real TCP COMMIT-ACK loss, actual killed/surviving processes and owned HTTP. Follow the service ledger before running database tiers. `tests/fixtures/inventory-fake.ts` persists wire requests, stock and fault controls in owned PG, retains them across listener restart and does not stand in for production persistence. Independent literal request bodies/counts/PKs distinguish duplicate creation from a merely successful status. These are real PG/process/HTTP with a deliberately controlled inventory fake, not real InvenTree or a T04 end-to-end browser flow.
-
-## Additive retained attachment children
-
-`media-plan.ts` adds `bench-media-plan/1` and `owned-fake-media/1` without reinterpreting
-stock-v1 bytes. Its supporting evidence and explicit attachment destinations are sealed
-and pinned inside original approval reservation. No current media pointer can reconstruct
-missing approved scope. Before any stock request, apply checks every supporting blob.
-
-`attachments/attachment-apply.ts` and its journal/state/recovery helpers use the same physical supervisor,
-external witness and source guard as stock. Each attachment read/write has its own committed
-intent. Confirmation requires exact downloaded bytes and stock/artifact identity. A lost ACK
-is unknown until explicit supported verification. A positive no-effect receipt permits only
-selected original-run attachment repair; the stock loop is skipped. Historical confirmation
-survives later removal and never grants replacement authority. The qualified protocol is an
-owned persistent fake, not an InvenTree API compatibility claim.
-
-## Additive supported effects
-
-`effects/effects-plan.ts` adds `bench-effects-plan/1` and `owned-fake-effects/1` beside the stock and
-media plans. Migration `0010_supported_effects.sql` adds the effects journal, Part identity
-and transfer tables, and the immutable triggers and projection events those rows use. Legacy
-stock and media bytes stay on their own versions. `applySupportedEffects` only orchestrates:
-`effects-journal` commits one intent, result, effect or assessment; `effects-request` sends
-at most once and checkpoints; `effects-body` builds the create payload; `effects-preconditions`
-completes catalogue reads; `effects-evidence` attributes every trustworthy PK. Part
-attachments go through `applyPartAttachmentEffect`. Guard reads, exact cancel-version aggregates
-and source-hold updates use Drizzle on the same caller-owned client.
-
-## Supervised record creation
-
-`bench-effects-plan/2` (build `bench-effects/2`, capability `owned-fake-effects/2`, its own
-supported-effects manifest) adds `create_location` and `create_company` beside the `/1`
-effects; `/1` decode, bodies, manifest and recovery are unchanged. A deployment row and its
-runner run one build, so retained `/1` runs keep their `/1` deployment. Both new effects derive
-from typed draft bindings keyed by the stable `draft_id`, have no dependencies and run before
-any Part or stock step. A new location's parent is an existing observed PK, re-read before its
-create. A stock line takes either an observed location or a `locationOperationKey`, never both,
-and resolves that PK only from a confirmed single-PK create that no inspection found missing,
-changed or unavailable; every new
-location must be consumed by a stock line. A company is a standalone output (`is_supplier: true`,
-`is_manufacturer` from the draft) with no supplier-part links. An optional logo is plan evidence
-sent as the company `image` in one multipart create, confirmed only when the output carries an
-image. Migration `0016_record_effects.sql` admits the capability and kinds and adds
-`executor_record_identity`; a later run of the same source reuses a confirmed, verified output
-by draft identity and never creates again. New stock waits while its new location, or any
-reused location or supplier, is unconfirmed or has failed an inspection; inspecting existing stock
-still runs. A lost or malformed create stays unknown under the
-original operation; only the existing explicit `verify_effect` of an attributed PK can confirm
-it, and nothing ever searches by name. Transport record creates require `/2` on an owned
-loopback target.
-
-A new Part is one `POST /api/part/?tags=true` whose body is name, category, the approved tag
-names and `copy_category_parameters: false`. Extra observed tags still confirm. Missing
-requested tags, blank names, control characters, names over 100 characters, more than 32
-names and ASCII case duplicates do not. Non-ASCII names compare exactly. An existing Part is
-read, not patched. A lost Part acknowledgement stays unknown and blocks another create.
-Consumed or deleted stock can be verified and cannot authorize a replacement. Unconfigured
-media cannot carry evidence, lot attachments or Part attachments.
-
-These checks use the owned inventory fake. They do not prove a live InvenTree mutation.
-
-## Part images and gaps fills
-
-`bench-effects-plan/3` (build `bench-effects/3`, capability `owned-fake-effects/3`, manifest `bench-effects-capability/3`) admits every `/2` effect and adds three kinds; `/1` and `/2` bytes, digests, manifests and behaviour are unchanged, and their readers refuse `/3`. `effects/stage-effects-scope.ts` validates the new scope and derives its effects; preparation calls `supportedPlan` and then `encodeExecutablePlan` to encode the plan and validate it with the decoder used by approval and apply.
-
-- **`part_image`** sets the image of a Part created earlier in the run (it depends on that create) or of an existing Part, as one multipart `PATCH /api/part/<pk>/`.
-- **`datasheet_fill`** adds a retained PDF as a Part attachment commented "Datasheet" on an existing Part. The Part's `link` is never touched.
-- **`parameter_fill`** creates a key parameter the Part has no row for, or fills one existing row whose value is empty (`PATCH /api/parameter/<pk>/`). An update needs that row to be the template's only row: a populated row for the template refuses it as `parameter_filled`, and a second empty one as `parameter_present`.
-
-Each carries the value it expects to be missing (`expected`). Just before the write the executor re-reads it with journalled reads: the Part (`get_part`, for its image), its attachments (`list_part_attachments`; the spec counts an attachment commented "Datasheet", and the executor counts any comment starting "Datasheet", case-insensitively, as the importer's own check does, which can only refuse more) or its parameters (`list_part_parameters`), one page of up to 100 rows decoded with Match's strict scoped list decoder (`decodeMatchListPage`), so a row of another Part or another model (a parameter must name `part.part`, an attachment `part`) makes it malformed. A row found on that page proves the field filled. Absence is proved only when that one response holds every row its count states: offset pages can shift between requests, so a longer list can't prove a datasheet or row absent and is treated as incomplete. A field found filled is recorded in `executor_supported_conflict` (migration `0053`) against the read that found it; nothing is sent, the effect stays `none` with its `conflict`, offers no recovery, and the run's other steps continue. An unreadable or incomplete re-read stops the run as a catalogue read does. InvenTree has no conditional update, so a write landing between that re-read and the request can still be overwritten; the manifest states this window, and it is accepted rather than prevented.
-
-Attachment reuse is scoped to the target, original import source, resolved Part and content digest. The selected version stays in the approval and read receipts. The original upload supplies the artifact key and expected comment for metadata and byte verification. Stage-effects runners can reuse an upload across Capture subjects or versions. Earlier runners require the original transfer key, so preparation blocks an incompatible reuse before reserving stock. An earlier datasheet conflict and an upload awaiting confirmation produce distinct preparation issues.
-
-An update is attributed to the record it was sent to even when its response is lost, and nothing is ever resent. A parameter create or update is confirmed by its response only when it names the row's Part (`model_type` `part.part` and `model_id`), template and value, and for an update the row it was sent to; otherwise, or when the response is lost, it stays unknown until `verify_effect` reads that row and finds the same Part, template and value. A Part image is a file: it is confirmed only when the image the Part's `image` field names, downloaded from same-origin `/media/part_images/` (`readPartImageFile`), has the approved version's bytes and hash. The executor checks it right after the upload; other bytes, or a lost download, leave it unknown for `verify_effect`. A datasheet follows the Part attachment rules: it is confirmed only by a downloaded-bytes check of its retained remote PK, so an upload interrupted after its PK is retained settles through verification, while one whose response is lost before the PK is retained stays unknown, is shown for manual inspection in InvenTree and is never uploaded again. A `/3` stock line may carry up to eight stock attachments, each a distinct version, under the same 64-version evidence and byte limits for the plan.
-
-The transport sends the new kinds only through `sendPartImage`, `sendDatasheet` and `sendParameterFill`, each refused before any request without `owned-fake-effects/3` on an owned loopback target; location and company creates accept `/2` or `/3`. A runner serves one build, so a `/3` plan is refused by a `/1` or `/2` deployment at reservation and by an earlier runner before transport.
-
-## Effects cutover and read-only verification
-
-A target keeps one earlier deployment and may gain one `/3` deployment (migration `0065` replaces the per-target and per-origin uniqueness with one of each). An origin still serves one target: a trigger refuses a deployment of either build on an origin another target's deployment uses (`deployment_origin_bound_to_another_target`), recording each listener's target in `executor_origin_target`, whose primary key also catches a concurrent insert its snapshot can't see. Owned deployments use one spelling of the loopback, `http://127.0.0.1:<port>`, or `http://127.0.0.1` for port 80, as a URL origin spells it, so `[::1]` or `localhost` can't name the same listener as another origin: the trigger refuses other spellings (`deployment_origin_not_canonical`). A deployment retained from before `0065` may still spell its origin another way; the trigger compares it by the listener it names (`executor_origin_listener`), without rewriting it, so a new deployment on that listener under another target is refused too. A retained `[::1]` deployment still drains and verifies on its own runner: the runner configuration and the transport's owned-mutation check accept the literal `127.0.0.1` and `[::1]` loopbacks, and apply and read-only verification send only to the deployment row's exact origin (`requireRunProfile`), so a runner can't reach a canonical deployment through another spelling. `cutover.ts` moves its writes in two trusted steps, neither of which writes the external activation; the rules the writer, approval and recovery share live in `cutover-policy.ts`, which doesn't depend on run authority:
-
-1. **Fence** (`fenceEffectsCutover`, under the target lock): records the `/3` deployment as the target's cutover. It refuses a `/3` deployment whose origin names another listener than the target's earlier deployments (`cutover_inventory_mismatch`): a cutover keeps the target's inventory. A retained alias such as `[::1]` counts as its port's listener; provisioning (PR-G2) confirms that both reach one inventory before enabling `/3`. From then on reservation refuses an earlier-build plan with `earlier_build_fenced`; an approval that already committed still replays. Until the switch, a `/3` plan for a target that also has an earlier deployment is refused at reservation (`cutover_not_switched`, the writer's own rule in `cutoverWriterRefusal`), and Review and preparation configured with that `/3` deployment report `effects_cutover_pending`. Earlier runs keep their own runner, so retained commands still settle with their approved bytes and recovery authority.
-2. **Switch** (`switchEffectsDeployment`, wrapped by `review/cutover.ts`'s `switchManualEffectsDeployment` with the manual dispatch reader): under the target lock it refuses, naming each blocker, while an earlier run is queued, has a running dispatch or a queued one that selects more than verification, still offers a write (`resume_effect`, `repair_attachment` or a stock resume), or is uncertain about an effect with several attributed records or in a way whose verification would then offer a pending write (which the fence would refuse), including an untouched attachment behind a single-record unknown stock create; and while the host writer claim exists in the target's claim directory, which lasts until the supervisor has reaped its child, or the switch can't see that directory as the bound real path holding an activation (`claim_location_unavailable`), since an unmounted gate is not an empty one. The claim location is a path, not a physical directory: the earlier runner, the upgrade step and the process running the switch must all see the same gate volume there, which deployment owns (another volume mounted at that path would show no claim while a writer still held one). The caller passes no directory. Migration `0065` records the deployments that predate it (`executor_retained_deployment`), refusing to run while two targets share a listener (`retained_listener_shared_by_targets`). While a target has a retained deployment, no writer of it binds a claim location by writing, since an older child may hold a claim in a gate nobody recorded: until one is bound it refuses (`claim_location_unbound`), and so does the switch. The trusted bind (`review/cutover.ts`'s `bindManualClaimLocation`, over `cutover-bind.ts`; development setup runs it for its own retained runner) takes the gate from a retained deployment's own runner configuration, refusing any other deployment's runner (`earlier_runner_configuration_mismatch`); the gate must hold that deployment's own activation and the witness of each create the earlier writer may have sent, including one with no result yet (`earlier_gate_witness_missing`), so a copied activation elsewhere isn't taken for it. Nothing in the journal tells a copied gate from the one an earlier child still writes from, even before its next intent, so the first bind needs the operator's confirmation that the earlier writer has exited (`earlier_writer_exit_unconfirmed`), which a writer claim held in the named gate refutes (`earlier_writer_still_claimed`); once bound, binding the same gate again needs no confirmation and any other is refused. Development setup confirms only when its own gate holds no claim, with its runner stopped; a packaged installation runs the same step through `operations/retained-apply.ts` (the `apply-upgrade` Compose profile), which also refreshes the runner and apply grants. The earlier binary itself can't be kept from restarting against another gate, so its runner must keep its retained configuration. The bind reads the gate and never writes it. That check is direct, not the projected run state. An earlier run that nothing can settle is retired in `executor_run_retirement`: an unknown with no attributed record (`unattributable_unknown`), with any write behind it, which can never resume, or a stock or media plan's stock create left unknown, which has no verifier (`unverifiable_unknown`). Its journal and source history stay and keep blocking the lot. A run that offers only verification doesn't block. The switch reads the target's manual dispatches under a share lock, so it waits for a runner moving one to running and then sees it; a runner of the earlier deployment that reaches a queued verification after the switch runs it read-only in process, as a verify-only runner does.
-
-After the switch, trusted provisioning replaces `activation.json` in the same gate directory with the `/3` deployment's. The writer then needs both keys: `ExternalGate.check` also calls `requireCutoverWriter`. While a target has deployments of two builds, only one of them writes: the earlier build until the switch is recorded, and the cutover's `/3` deployment only after it, even with a matching activation and with no cutover recorded at all. A target with a single deployment needs no cutover. Selecting a write recovery for an earlier run is refused once the switch is recorded.
-
-The host claim of both builds lives in one directory per target. `executor_target_claim` (migration `0065`) records the real path of the first gate a writer passes for a target with no retained deployment, once the whole gate validates and before its first request, or the gate the trusted bind names for a retained one; `ExternalGate.check` refuses any later writer, of either build, whose gate is elsewhere (`writer_claim_location_mismatch`), and the switch checks the claim there. Two independently provisioned gate directories therefore can't hold two claims for one target, and a wrong path can't hide the earlier writer's claim from the switch.
-
-`verification-entry.ts`'s `verifyEarlierRun` serves an earlier effects run's `verify_effect` and `verify_attachment`, and a retained media run's `verify_attachment`, after the switch. A media run's stock is never re-run there; the run settles as the write path settles it. It keeps the run's build, approval and journal and, before any intent or request, refuses a profile whose origin, target or context is not the run's retained deployment's (`apply_profile_mismatch`, the write path's own check). An effect is checked against the body journalled in its own create intent, whose digest must hold and which must carry the approved plan's values and name the plan's prior record or the one this run's own create was attributed to (`effects-sent-body.ts`, else `verification_binding_unavailable`), not against what could be created now; verification never opens the upload store. It journals each read intent before sending, and holds no host claim, advisory connection or activation. Its transport refuses every send and it has no witness to write, so it cannot dispatch a mutation. A runner configured with `verifyOnly: true` for the earlier deployment refuses to start until the target has switched (`verification_only_runner_not_switched`, which the entry point also enforces), then runs verification dispatches in process and marks any other dispatch interrupted (`verification_only_runner`). Activating a `/3` deployment for a live target, and the configuration that does it, are later work.
-
-Attachment journal/state/recovery reads and writes now use explicit driver mappings, preserving nullable left joins, exact cancellation strings, Buffer receipts and response-size bigints. A shared cancellation-version reader performs the same one aggregate at each original call site. The two internal attachment readers accept the actual Pool/PoolClient types their existing callers already supply; no public command or transaction authority changes. Dedicated writer-session ownership and its query-only deployment check are unchanged.
+Run `pnpm test:intake`, `pnpm typecheck` and `pnpm contracts:check`. Follow [intake testing](../../TESTING.md) for individual database and process files. Leave full integration and functional tiers to CI.
+Use the owned inventory fake to check persisted wire requests, counts, PKs and behaviour across restart, including lost commit acknowledgements. These checks cannot qualify a real server; see [qualification on a real server](#qualification-on-a-real-server).

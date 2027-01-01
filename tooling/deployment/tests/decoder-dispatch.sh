@@ -47,6 +47,8 @@ import { existsSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import sharp from 'sharp'
 import { decodeIsolated } from './src/media/decoder-runner.ts'
+// An image from before the process-wide clock has no install module and needs none.
+if (existsSync('./src/time/install.ts')) await import('./src/time/install.ts')
 assert.equal(existsSync('/var/run/docker.sock'), false)
 const bytes = await sharp({create:{width:16,height:12,channels:3,background:'red'}}).png().toBuffer()
 const input = {version:'media-decode/1',digest:createHash('sha256').update(bytes).digest('hex'),bytes}

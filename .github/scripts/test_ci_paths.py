@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import subprocess
 from tempfile import TemporaryDirectory
 import unittest
@@ -23,22 +24,100 @@ import comment_changes
 from comment_changes import is_comment_only_change
 
 
+def select_checks_names(paths):
+    return {name for name, selected in select_checks(paths).items() if selected}
+
+
 class SelectionTests(unittest.TestCase):
     def assert_checks(self, paths, *expected):
-        """Compares the application checks; formatting selection has its own tests."""
+        """Compares the application checks; formatting and e2e selection have their own tests."""
         self.assertEqual(
             {
                 name
                 for name, selected in select_checks(paths).items()
-                if selected and name != "formatting"
+                if selected and name not in ("formatting", "e2e")
             },
-            set(expected) - {"formatting"},
+            set(expected) - {"formatting", "e2e"},
         )
         if "formatting" in expected:
             self.assert_formatting(paths, True)
 
     def assert_formatting(self, paths, expected):
         self.assertEqual(select_checks(paths)["formatting"], expected)
+
+    def test_e2e_runs_with_either_app_job_or_its_own_package(self):
+        for path in (
+            "frontend/src/App.tsx",
+            "intake-server/src/main.ts",
+            "intake-server/tests/fixtures/e2e-server.ts",
+            "contracts/src/index.ts",
+            "test-kit/src/profile.ts",
+            "pnpm-lock.yaml",
+            "tooling/dev/supervisor.cjs",
+            ".github/workflows/test.yml",
+        ):
+            with self.subTest(path=path):
+                self.assertTrue(select_checks([path])["e2e"])
+        for path in (
+            "backend/src/invimport/cli.py",
+            "docs/intake-plan.md",
+            "e2e/README.md",
+            "frontend/TESTING.md",
+            ".claude/skills/example/SKILL.md",
+            "LICENSE",
+        ):
+            with self.subTest(path=path):
+                self.assertFalse(select_checks([path])["e2e"])
+
+    def test_e2e_package_selects_its_job_and_the_typescript_lint(self):
+        for path in (
+            "e2e/journeys/capture.spec.ts",
+            "e2e/tests/fixture-teardown.test.ts",
+        ):
+            with self.subTest(path=path):
+                self.assert_checks([path], "intake_static", "formatting")
+                self.assertTrue(select_checks([path])["e2e"])
+        # Tooling tests, which the intake job runs, read these.
+        for path in (
+            "e2e/playwright.config.ts",
+            "e2e/package.json",
+            "e2e/scripts/ci.cjs",
+        ):
+            with self.subTest(path=path):
+                self.assert_checks([path], "intake", "intake_static", "formatting")
+                self.assertTrue(select_checks([path])["e2e"])
+        self.assert_checks(["e2e/README.md"], "markdown")
+
+    def test_e2e_follows_the_app_jobs_in_every_selection(self):
+        sample = [
+            "frontend/src/App.tsx",
+            "intake-server/src/main.ts",
+            "backend/src/invimport/cli.py",
+            "docs/intake-plan.md",
+            "tooling/tests/dev.test.cjs",
+            "test-kit/src/profile.ts",
+            "e2e/journeys/routes.spec.ts",
+            "e2e/README.md",
+            "frontend/package.json",
+            ".agents/skills/example/run.py",
+        ]
+        for path in sample:
+            with self.subTest(path=path):
+                checks = select_checks([path])
+                own = path.startswith("e2e/") and not path.endswith(".md")
+                self.assertEqual(
+                    checks["e2e"], checks["frontend"] or checks["intake"] or own
+                )
+
+    def test_the_hook_config_alone_selects_the_formatting_tests(self):
+        for path in (
+            ".pre-commit-config.yaml",
+            "backend/pyproject.toml",
+            "backend/uv.lock",
+            "backend/.python-version",
+        ):
+            with self.subTest(path=path):
+                self.assert_formatting([path], True)
 
     def test_formatting_runs_for_prettier_inputs_and_its_configuration(self):
         for path in (
@@ -136,9 +215,9 @@ class SelectionTests(unittest.TestCase):
         )
         for path in (
             "frontend/src/App.tsx",
-            "frontend/vite.config.ts",
-            "frontend/tsconfig.json",
-            "frontend/eslint.config.js",
+            "frontend/index.html",
+            "frontend/src/build.ts",
+            "frontend/src/main.tsx",
         ):
             with self.subTest(path=path):
                 self.assert_checks([path], "frontend")
@@ -162,7 +241,7 @@ class SelectionTests(unittest.TestCase):
         for path in (
             "tooling/deployment/bridge/guest-egress.py",
             "tooling/deployment/tests/test_guest_egress.py",
-            "tooling/deployment/bridge/tool-turn.sh",
+            "tooling/deployment/keeper/keeper.mjs",
         ):
             with self.subTest(path=path):
                 self.assert_checks([path], "intake")
@@ -225,6 +304,95 @@ class SelectionTests(unittest.TestCase):
                 self.assert_checks([path], "frontend", "intake")
         self.assert_checks(["tooling/unrelated.txt"])
         self.assert_checks(["tooling/eslint/README.md"], "markdown")
+
+    def test_test_placement_and_budget_tooling_select_both_test_jobs(self):
+        # The guard runs inside both apps' test runs and the report reads both apps' reports,
+        # so a guard-only or budget-only change must run both test jobs.
+        for path in (
+            "tooling/test-placement/guard.mjs",
+            "tooling/test-placement/vitest-guard.mjs",
+            "tooling/tests/test-placement.test.mjs",
+            "tooling/test-budgets/report.cjs",
+            "tooling/test-budgets/timings.cjs",
+            "tooling/tests/test-budgets.test.mjs",
+        ):
+            with self.subTest(path=path):
+                self.assert_checks([path], "frontend", "intake", "formatting")
+        for path in (
+            "tooling/test-budgets/budgets.json",
+            "tooling/test-budgets/allow.json",
+        ):
+            with self.subTest(path=path):
+                self.assert_checks([path], "frontend", "intake", "formatting")
+        self.assert_checks(["tooling/test-placement/README.md"], "markdown")
+
+    def test_the_coverage_runner_selects_both_test_jobs(self):
+        # The test jobs of both apps measure through it, and its tests run with the tooling suite.
+        self.assert_checks(
+            ["tooling/test-coverage/run.cjs"], "frontend", "intake", "formatting"
+        )
+        self.assert_checks(["tooling/test-coverage/README.md"], "markdown")
+
+    def test_the_obligations_tooling_selects_both_test_jobs(self):
+        # Every coverage config reads the inventory, and the coverage runner reads the levels.
+        for path in (
+            "tooling/test-obligations/inventory.cjs",
+            "tooling/test-obligations/levels.cjs",
+            "tooling/test-obligations/check.cjs",
+            "tooling/test-obligations/triggers.cjs",
+            # The Coverage job runs this one over the test jobs' reports.
+            "tooling/test-obligations/written-lines.cjs",
+            "tooling/tests/test-obligations.test.mjs",
+        ):
+            with self.subTest(path=path):
+                self.assert_checks([path], "frontend", "intake", "formatting")
+        # A tooling test reads the gap list's format, so the list runs it.
+        self.assert_checks(["tooling/test-obligations/gaps.txt"], "frontend", "intake")
+        # The checker's tests read the register too.
+        self.assert_checks(
+            ["tooling/test-obligations/register.json"], "frontend", "intake"
+        )
+        self.assert_checks(["tooling/test-obligations/README.md"], "markdown")
+
+    def test_the_test_kit_selects_both_test_jobs(self):
+        for path in (
+            "test-kit/src/profile.ts",
+            "test-kit/package.json",
+            "test-kit/src/profile.test.ts",
+        ):
+            with self.subTest(path=path):
+                self.assert_checks([path], "frontend", "intake", "formatting")
+        self.assert_checks(["test-kit/README.md"], "markdown")
+
+    def test_placement_lint_runs_for_guard_budget_and_test_changes(self):
+        for path in (
+            "tooling/test-placement/check.cjs",
+            "tooling/test-placement/allow.cjs",
+            "tooling/test-budgets/report.cjs",
+            "intake-server/tests/unit/local/a.test.ts",
+            "frontend/src/a.test.ts",
+        ):
+            with self.subTest(path=path):
+                self.assertIn(PLACEMENT_LINT, ci_commands([path]))
+
+    def test_any_file_under_tooling_tests_selects_the_suite_inventory(self):
+        for path in (
+            "tooling/tests/nested/example.test.js",
+            "tooling/tests/example.spec.ts",
+        ):
+            with self.subTest(path=path):
+                self.assertIn("intake", select_checks_names([path]))
+
+    def test_frontend_runner_and_config_select_the_tooling_tests_that_probe_them(self):
+        # The placement probes in `pnpm test:tooling` run in the Intake job.
+        for path in (
+            "frontend/vite.config.ts",
+            "frontend/eslint.config.js",
+            "frontend/src/test-setup.ts",
+            "frontend/tsconfig.json",
+        ):
+            with self.subTest(path=path):
+                self.assert_checks([path], "frontend", "intake")
 
     def test_tooling_scripts_select_the_lint_that_checks_them(self):
         for path in ("tooling/deployment/bridge/relay.mjs", "tooling/unrelated.cjs"):
@@ -291,8 +459,10 @@ class SelectionTests(unittest.TestCase):
                         [f"{root}/{script}"], "backend", "backend_lint", "workflow_sync"
                     )
 
-    def test_api_spec_is_a_backend_test_input_not_ordinary_documentation(self):
-        self.assert_checks(["docs/InvenTree API.yaml"], "backend")
+    def test_api_spec_is_a_test_input_not_ordinary_documentation(self):
+        # The intake inventory fake, and so the e2e fixture, reads it at startup.
+        self.assert_checks(["docs/InvenTree API.yaml"], "backend", "intake")
+        self.assertTrue(select_checks(["docs/InvenTree API.yaml"])["e2e"])
         self.assert_checks(["docs/unrelated.yaml"])
 
     def test_manifests_and_tool_configuration(self):
@@ -330,6 +500,23 @@ class SelectionTests(unittest.TestCase):
         self.assert_checks(
             ["intake-server/migrations/0065_add_index.md"], "intake", "markdown"
         )
+
+    def test_the_table_ownership_analyser_selects_intake(self) -> None:
+        for path in (
+            "tooling/data-layer/ownership.cjs",
+            "tooling/data-layer/ownership.d.cts",
+            "intake-server/table-ownership.json",
+        ):
+            with self.subTest(path=path):
+                self.assert_checks([path], "intake")
+
+    def test_the_clock_list_and_its_check_select_intake(self) -> None:
+        for path in (
+            "intake-server/clock-rule.json",
+            "tooling/clock/rule-checks.cjs",
+        ):
+            with self.subTest(path=path):
+                self.assert_checks([path], "intake")
 
     def test_empty_unrelated_mixed_and_unavailable(self):
         self.assert_checks([])
@@ -450,6 +637,21 @@ class CommentClassifierTests(unittest.TestCase):
         ):
             with self.subTest(before=before):
                 self.assert_comment_only("frontend/src/a.test.ts", before, after, False)
+
+    @needs_typescript
+    def test_placement_exceptions_are_code(self):
+        # The placement guard reads this comment, so adding or removing one changes a test run.
+        allow = "// test-placement-allow: network binds one loopback port\n"
+        for path in (
+            "intake-server/tests/unit/local/a.test.ts",
+            "frontend/src/a.test.ts",
+        ):
+            for before, after in (
+                ("x()\n", allow + "x()\n"),
+                (allow + "x()\n", "x()\n"),
+            ):
+                with self.subTest(path=path, adding=before == "x()\n"):
+                    self.assert_comment_only(path, before, after, False)
 
     @needs_typescript
     def test_compiler_directives_are_code_in_any_case(self):
@@ -606,12 +808,12 @@ class CommentOnlySelectionTests(unittest.TestCase):
         code = "frontend/src/main.ts"
         self.assertEqual(
             self.selected([comment, code], [comment]),
-            {"intake_static", "frontend", "formatting"},
+            {"intake_static", "frontend", "formatting", "e2e"},
         )
         code = "intake-server/src/config.ts"
         self.assertEqual(
             self.selected([comment, code], [comment]),
-            {"intake", "intake_static", "formatting"},
+            {"intake", "intake_static", "formatting", "e2e"},
         )
 
     def test_ci_definitions_and_migrations_are_never_exempt(self):
@@ -619,16 +821,22 @@ class CommentOnlySelectionTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(self.selected([path], [path]), set(CHECKS))
         path = "intake-server/migrations/0002_backfill.ts"
-        self.assertEqual(self.selected([path], [path]), {"intake", "formatting"})
+        self.assertEqual(self.selected([path], [path]), {"intake", "formatting", "e2e"})
 
 
 WORKFLOWS = Path(__file__).resolve().parents[1] / "workflows"
 ROOT = Path(__file__).resolve().parents[2]
-CONDITION_TOKEN = re.compile(r"\s*(\(|\)|&&|\|\||!|true\b|false\b|inputs\.[a-z][\w-]*)")
+CONDITION_TOKEN = re.compile(
+    r"\s*(\(|\)|&&|\|\||!|true\b|false\b|always\(\)|cancelled\(\)|inputs\.[a-z][\w-]*)"
+)
 
 
 def evaluate(expression: str, inputs: dict[str, bool]) -> bool:
-    """`inputs.x`, `!`, `&&`, `||`, parentheses and boolean literals; anything else fails."""
+    """`inputs.x`, `!`, `&&`, `||`, parentheses, boolean literals, `always()` and `cancelled()`.
+
+    The routes modelled here are runs nobody cancelled, so `cancelled()` is false and `always()`
+    is true. Anything else fails.
+    """
     tokens = []
     position = 0
     expression = expression.strip()
@@ -665,6 +873,10 @@ def evaluate(expression: str, inputs: dict[str, bool]) -> bool:
             return value, index + 1
         if token in ("true", "false"):
             return token == "true", index + 1
+        if token == "always()":
+            return True, index + 1
+        if token == "cancelled()":
+            return False, index + 1
         if token.startswith("inputs."):
             return inputs[token.removeprefix("inputs.")], index + 1
         raise ValueError(f"unsupported condition: {expression!r}")
@@ -736,13 +948,33 @@ def workflow_inputs(caller: str, selected: dict[str, bool]) -> dict[str, bool]:
         flag = re.fullmatch(
             r"\$\{\{ needs\.changes\.outputs\.([\w-]+) == 'true' \}\}", value
         )
-        if flag:
+        if value == "${{ needs.changes.outputs.draft == 'true' }}":
+            # The runs modelled here are pushes and ready pull requests.
+            inputs[name] = False
+        elif flag:
             inputs[name] = selected[outputs[flag.group(1)]]
         elif value in ("true", "false", "${{ true }}", "${{ false }}"):
             inputs[name] = "true" in value
+        elif value == "${{ needs.changes.outputs.coverage-kinds }}":
+            # No job's condition reads the kinds: they only say which runs measure coverage.
+            continue
         else:
             raise ValueError(f"unsupported input: {line!r}")
     return inputs
+
+
+def boolean_defaults(name: str) -> dict[str, bool]:
+    """The boolean inputs a reusable workflow declares a default for, as a caller that omits them gets."""
+    text = (WORKFLOWS / name).read_text(encoding="utf-8").split("\njobs:\n", 1)[0]
+    return {
+        key: value == "true"
+        for key, value in re.findall(
+            r"^      ([\w-]+):\n        type: boolean\n(?:        required: false\n)?"
+            r"        default: (true|false)$",
+            text,
+            flags=re.MULTILINE,
+        )
+    }
 
 
 def caller_runs(caller: str) -> bool:
@@ -760,12 +992,14 @@ def ci_commands(paths, comment_only=()) -> list[str]:
         commands += commands_run("test.yml", workflow_inputs("test", selected))
     if caller_runs("lint"):
         commands += commands_run("lint.yml", workflow_inputs("lint", selected))
-    if caller_runs("intake-database"):
+    if caller_runs("intake-tests"):
+        inputs = {
+            **boolean_defaults("intake-tests.yml"),
+            **workflow_inputs("intake-tests", selected),
+        }
+        commands += commands_run("intake-tests.yml", inputs, ("unit", "policy"))
         commands += commands_run(
-            "intake-database.yml",
-            workflow_inputs("intake-database", selected),
-            ("intake-pg", "intake-process"),
-            steps=False,
+            "intake-tests.yml", inputs, ("integration", "functional"), steps=False
         )
     return commands
 
@@ -775,21 +1009,116 @@ INTAKE_TYPECHECKS = [
     "pnpm --filter @invimport/contracts typecheck",
     "pnpm --filter @invimport/media-decoder typecheck",
     "pnpm --filter @invimport/intake-server typecheck",
+    "pnpm --filter @invimport/test-kit typecheck",
 ]
-SOURCE_AUDITS = (
-    "pnpm --filter @invimport/intake-server exec tsx --test tests/event-kinds.test.ts"
-    " tests/session-failures.test.ts tests/capture-boundaries.test.ts"
-)
+SOURCE_AUDITS = "pnpm --filter @invimport/intake-server test:policy"
+# The source audits the static-only typecheck job must keep running.
+REQUIRED_AUDITS = {
+    "src/live/event-kinds.policy.test.ts",
+    "src/agents/session-failures.policy.test.ts",
+    "src/capture/capture-boundaries.policy.test.ts",
+}
+
+
+OWNING_PROJECT = """
+const { projectOf } = require('./tooling/test-placement/node-projects.cjs')
+const [name, ...files] = JSON.parse(require('node:fs').readFileSync(0, 'utf8'))
+console.log(JSON.stringify(files.map((file) => projectOf(name, file))))
+"""
+
+
+def project_files(projects, package):
+    """The test files of a package that the named Vitest projects own, by the ownership list."""
+    files = sorted(
+        path.relative_to(package).as_posix()
+        for root in ("src", "tests")
+        for path in (package / root).rglob("*.test.ts")
+    )
+    owners = subprocess.run(
+        ["node", "-e", OWNING_PROJECT],
+        input=json.dumps([package.name, *files]),
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    return {
+        file
+        for file, owner in zip(files, json.loads(owners), strict=True)
+        if owner in projects
+    }
+
+
+def audit_inventory(script, package=ROOT / "intake-server"):
+    """The files a package test script collects: a Vitest script's projects, or a built-in
+    runner script's named files and quoted globs, expanded."""
+    tokens = shlex.split(script)
+    if tokens[:2] == ["vitest", "run"]:
+        projects = {
+            tokens[index + 1]
+            for index, token in enumerate(tokens[:-1])
+            if token == "--project"
+        }
+        return project_files(projects, package)
+    files = set()
+    for token in tokens:
+        if token.startswith("-") or not token.endswith(".ts"):
+            continue
+        if any(character in token for character in "*?["):
+            files.update(
+                path.relative_to(package).as_posix()
+                for path in package.glob(token)
+                if path.is_file()
+            )
+        elif (package / token).is_file():
+            files.add(token)
+    return files
+
+
+def missing_audits(script, package=ROOT / "intake-server"):
+    return sorted(REQUIRED_AUDITS - audit_inventory(script, package))
+
+
 FRONTEND_TYPECHECK = "pnpm --filter @invimport/frontend typecheck"
+FRONTEND_TEST_RUN = (
+    "node tooling/test-budgets/vitest-projects.cjs"
+    ' "$RUNNER_TEMP/test-reports" "$RUNNER_TEMP/test-reports/vitest-projects.json"'
+    ' coverage "$COVERAGE_KINDS"'
+)
+FRONTEND_OTHER_TESTS = FRONTEND_TEST_RUN + " --except component"
+FRONTEND_COMPONENT_TESTS = FRONTEND_TEST_RUN + " --only component"
+FRONTEND_TESTS = (FRONTEND_OTHER_TESTS, FRONTEND_COMPONENT_TESTS)
+PLACEMENT_LINT = "pnpm lint:tests"
+INTAKE_UNIT = (
+    'node tooling/test-budgets/time-runs.cjs "$RUNNER_TEMP/test-reports/elapsed.json" '
+    '"intake-server test:unit=pnpm --filter @invimport/intake-server test:unit"'
+)
 TEST_COMMANDS = (
     "uv run pytest",
-    "pnpm --filter @invimport/frontend test",
+    *FRONTEND_TESTS,
+    INTAKE_UNIT,
     "pnpm --filter @invimport/intake-server test",
     'pnpm --filter @invimport/intake-server run "$TIER_SCRIPT"',
 )
 
 
 class WorkflowRouteTests(unittest.TestCase):
+    def test_docs_check_covers_non_markdown_targets_and_checker_changes(self):
+        for path in (
+            "figure.png",
+            "tooling/docs/report.cjs",
+            "tooling/docs/policy.json",
+            "README.md",
+        ):
+            with self.subTest(path=path):
+                self.assertIn("pnpm docs:check --ci", ci_commands([path]))
+                self.assertIn(
+                    "node tooling/openspec/backlog.cjs --validate-only",
+                    ci_commands([path]),
+                )
+        self.assertIn("pnpm lint:markdown", ci_commands(["README.md"]))
+        self.assertNotIn("pnpm lint:markdown", ci_commands(["figure.png"]))
+
     def assert_runs(self, commands, expected, absent=()):
         for command in expected:
             with self.subTest(command=command):
@@ -798,8 +1127,86 @@ class WorkflowRouteTests(unittest.TestCase):
             with self.subTest(absent=command):
                 self.assertNotIn(command, commands)
 
+    def test_each_intake_kind_is_its_own_job_with_no_summary_job(self):
+        jobs = workflow_jobs("intake-tests.yml")
+        selected = {"intake": True, "draft": False, "baseline": False}
+        owners = ("unit", "policy")
+        for job, command in zip(owners, (INTAKE_UNIT, SOURCE_AUDITS), strict=True):
+            self.assertIn(job, jobs)
+            self.assertIn(command, commands_run("intake-tests.yml", selected, (job,)))
+            self.assertNotIn("needs:", jobs[job])
+            self.assertIn("          name: test-speed-intake-" + job + "\n", jobs[job])
+            self.assertIn("TEST_VITEST_JSON:", jobs[job])
+        self.assertEqual(jobs["unit"].count("@invimport/intake-server test:unit"), 1)
+        for inputs in (
+            {"intake": False, "draft": False, "baseline": False},
+            {"intake": True, "draft": True, "baseline": False},
+            {"intake": True, "draft": False, "baseline": True},
+        ):
+            self.assertEqual(commands_run("intake-tests.yml", inputs, owners), [])
+        # ci.yml leaves `baseline` out, so the declared default is what an ordinary run gets.
+        self.assertEqual(
+            boolean_defaults("intake-tests.yml"), {"baseline": False, "draft": False}
+        )
+        self.assertNotIn("baseline", workflow_inputs("intake-tests", {"intake": True}))
+        # Each kind is required by name, so no job stands in for several.
+        suites = workflow_jobs("test.yml")
+        self.assertNotIn("intake", suites)
+        self.assertNotIn("needs.*.result", "".join(suites.values()))
+        self.assertIn("name: Frontend other\n", suites["frontend-other"])
+        self.assertIn("name: Frontend component\n", suites["frontend-component"])
+        self.assertIn("name: Frontend\n", suites["frontend"])
+        self.assertIn(
+            "needs: [frontend-other, frontend-component]\n", suites["frontend"]
+        )
+        self.assertIn(
+            "    if: ${{ always() && inputs.frontend && !inputs.draft }}\n",
+            suites["frontend"],
+        )
+        selected_frontend = {"frontend": True, "draft": False}
+        self.assertEqual(
+            commands_run("test.yml", selected_frontend, ("frontend-other",)).count(
+                FRONTEND_OTHER_TESTS
+            ),
+            1,
+        )
+        self.assertEqual(
+            commands_run("test.yml", selected_frontend, ("frontend-component",)).count(
+                FRONTEND_COMPONENT_TESTS
+            ),
+            1,
+        )
+        self.assertEqual(
+            commands_run(
+                "test.yml",
+                {"frontend": True, "draft": True},
+                ("frontend-other", "frontend-component", "frontend"),
+            ),
+            [],
+        )
+        packages = suites["intake-packages"]
+        self.assertIn("name: Packages and tooling\n", packages)
+        self.assertNotIn("@invimport/intake-server test", packages)
+        self.assertEqual(
+            commands_run(
+                "test.yml", {"intake": True, "draft": True}, ("intake-packages",)
+            ),
+            [],
+        )
+        for job, count in (("integration", 4), ("functional", 5)):
+            self.assertEqual(jobs[job].count("{ label: '"), count)
+        self.assertIn(
+            'pnpm --filter @invimport/intake-server run "$TIER_SCRIPT"',
+            jobs["integration"],
+        )
+        deep = workflow_jobs("deep.yml")
+        for kind in ("unit", "policy"):
+            self.assertIn(
+                "@invimport/intake-server test:" + kind, deep["intake-" + kind]
+            )
+
     def test_comment_only_intake_runs_typecheck_lint_audits_and_formatting(self):
-        path = "intake-server/src/agents/child.ts"
+        path = "intake-server/src/agents/child/child.ts"
         self.assert_runs(
             ci_commands([path], [path]),
             [
@@ -828,18 +1235,22 @@ class WorkflowRouteTests(unittest.TestCase):
         )
 
     def test_mixed_and_code_changes_typecheck_once_in_their_test_jobs(self):
-        comment = "intake-server/src/agents/child.ts"
+        comment = "intake-server/src/agents/child/child.ts"
         code = "intake-server/src/config.ts"
         for paths, comment_only in (([comment, code], [comment]), ([code], [])):
             with self.subTest(paths=paths):
                 self.assert_runs(
                     ci_commands(paths, comment_only),
-                    [*INTAKE_TYPECHECKS, "pnpm --filter @invimport/intake-server test"],
-                    [SOURCE_AUDITS],
+                    [
+                        *INTAKE_TYPECHECKS,
+                        INTAKE_UNIT,
+                        SOURCE_AUDITS,
+                    ],
+                    ["pnpm --filter @invimport/intake-server test"],
                 )
         self.assert_runs(
             ci_commands(["frontend/src/main.ts"]),
-            [FRONTEND_TYPECHECK, "pnpm --filter @invimport/frontend test"],
+            [FRONTEND_TYPECHECK, *FRONTEND_TESTS],
         )
 
     def test_python_comments_run_the_same_checks_as_code(self):
@@ -859,7 +1270,8 @@ class WorkflowRouteTests(unittest.TestCase):
         self.assertTrue(
             evaluate("inputs.a && !(inputs.b || false)", {"a": True, "b": False})
         )
-        for expression in ("inputs.a == 'true'", "always()", "inputs.a &&"):
+        self.assertTrue(evaluate("always() && inputs.a", {"a": True}))
+        for expression in ("inputs.a == 'true'", "inputs.a &&"):
             with (
                 self.subTest(expression=expression),
                 self.assertRaises((ValueError, IndexError)),
@@ -867,14 +1279,25 @@ class WorkflowRouteTests(unittest.TestCase):
                 evaluate(expression, {"a": True})
 
     def test_caller_guards_are_resolved(self):
-        for caller in ("test", "lint", "intake-database"):
+        for caller in ("test", "lint", "intake-tests"):
             with self.subTest(caller=caller):
                 self.assertTrue(caller_runs(caller))
 
-    def test_audit_files_exist(self):
-        for name in SOURCE_AUDITS.split()[6:]:
-            with self.subTest(name=name):
-                self.assertTrue((ROOT / "intake-server" / name).is_file())
+    def test_policy_script_collects_every_source_audit(self):
+        scripts = json.loads(
+            (ROOT / "intake-server" / "package.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(missing_audits(scripts["scripts"]["test:policy"]), [])
+
+    def test_a_policy_script_missing_an_audit_is_caught(self):
+        script = "tsx --test 'src/live/*.policy.test.ts' 'src/capture/*.policy.test.ts'"
+        self.assertEqual(
+            missing_audits(script),
+            ["src/agents/session-failures.policy.test.ts"],
+        )
+        self.assertEqual(
+            missing_audits("vitest run --project unit"), sorted(REQUIRED_AUDITS)
+        )
 
     @needs_typescript
     def test_classifier_loads_the_pinned_compiler(self):
@@ -963,11 +1386,14 @@ class GitComparisonTests(unittest.TestCase):
         code = self.commit()
         self.assertEqual(
             self.selection(comments, code),
-            (frozenset(), {"intake", "formatting"}),
+            (frozenset(), {"intake", "formatting", "e2e"}),
         )
         self.assertEqual(
             self.selection(base, code),
-            (frozenset(), {"intake", "formatting", "backend", "backend_lint"}),
+            (
+                frozenset(),
+                {"intake", "formatting", "backend", "backend_lint", "e2e"},
+            ),
         )
 
     def test_mode_changes_additions_and_deletions_are_code(self):
@@ -989,7 +1415,7 @@ class GitComparisonTests(unittest.TestCase):
         head = self.commit()
         self.assertEqual(self.git("ls-tree", head, fixture).split()[0], "100755")
         self.assertEqual(
-            self.selection(base, head), (frozenset(), {"intake", "formatting"})
+            self.selection(base, head), (frozenset(), {"intake", "formatting", "e2e"})
         )
 
     def test_pr_merge_base_excludes_new_base_only_files(self):
@@ -1031,7 +1457,7 @@ class GitComparisonTests(unittest.TestCase):
         self.assertTrue(select_checks(paths)["frontend"])
         self.assertFalse(select_checks(paths)["backend"])
 
-    def test_api_spec_deletion_and_rename_retain_backend_ownership(self):
+    def test_api_spec_deletion_and_rename_keep_its_consumers(self):
         spec = "docs/InvenTree API.yaml"
         archived = "docs/archived-api.yaml"
         for operation in ("delete", "rename"):
@@ -1058,7 +1484,7 @@ class GitComparisonTests(unittest.TestCase):
                             for name, selected in select_checks(paths).items()
                             if selected
                         },
-                        {"backend"},
+                        {"backend", "intake", "e2e"},
                     )
 
     def test_contract_move_and_server_deletion_select_actual_consumers(self):
@@ -1070,7 +1496,7 @@ class GitComparisonTests(unittest.TestCase):
         paths = changed_paths("pull_request", self.pr_event(base, moved), self.root)
         self.assertEqual(
             {name for name, selected in select_checks(paths).items() if selected},
-            {"frontend", "intake", "formatting"},
+            {"frontend", "intake", "formatting", "e2e"},
         )
         self.write("intake-server/migrations/fixture.sql", "SELECT 1;\n")
         base = self.commit()
@@ -1079,7 +1505,7 @@ class GitComparisonTests(unittest.TestCase):
         paths = changed_paths("push", self.push_event(base, deleted), self.root)
         self.assertEqual(
             {name for name, selected in select_checks(paths).items() if selected},
-            {"intake"},
+            {"intake", "e2e"},
         )
 
     def test_generator_deletion_and_move_retain_contract_consumers(self):
@@ -1109,7 +1535,7 @@ class GitComparisonTests(unittest.TestCase):
                             for name, selected in select_checks(paths).items()
                             if selected
                         },
-                        {"frontend", "intake", "formatting"},
+                        {"frontend", "intake", "formatting", "e2e"},
                     )
 
     def test_rename_uses_old_and_new_paths_with_unusual_names(self):
@@ -1201,6 +1627,7 @@ class GitComparisonTests(unittest.TestCase):
                 "formatting=true",
                 "frontend_static=false",
                 "intake_static=false",
+                "e2e=true",
             ],
         )
 

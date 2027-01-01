@@ -1,6 +1,6 @@
 import type { SessionLotStatus } from '#/processing/source'
 import { StatePill, type WorkState } from '#/components/ui'
-import { workState } from '#/header/workSegments'
+import { workPill, workState } from '#/header/workSegments'
 
 /** How a lot that has left the session reads: its outcome there, not its job's state now. */
 const LEFT: Record<
@@ -20,7 +20,7 @@ export function LotStatusPill({ status, paused }: { status: SessionLotStatus; pa
       return status.state === 'unclaimed' ? (
         <StatePill state={workState(status.state, { paused })} label="Waiting for a session" />
       ) : (
-        <StatePill state={workState(status.state, { paused })} />
+        <StatePill {...workPill(status.state, status.sessionState ?? null, { paused })} />
       )
     case 'held':
       return <StatePill state="queued" label="Waiting on Match" />

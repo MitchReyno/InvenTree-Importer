@@ -1,34 +1,20 @@
-import type { AgentSettingsDto } from '@invimport/contracts'
 import { SettingRow, Small } from '#/components/ui'
+import { useAgentsPageDraft } from '#/context'
 import { TextArea } from '#/forms'
 import { SettingsCard } from '#/components/settings/SettingsCard'
-import { SaveBar } from './SaveBar'
+import { FieldMark, FieldProblem } from './FieldMark'
 import { Stack } from './Stack'
-import { useSubsectionForm, type SubsectionFormProps } from './useSubsectionForm'
-import { storable } from './provider-form'
-import type { FieldKey } from './settings-fields'
 
 /** The batch instruction limit, so a copied instruction always fits. */
 const MAX_INSTRUCTIONS = 8192
 
-type Values = { text: string }
-
-const KEYS: readonly FieldKey[] = ['new_batch_instructions']
-
-const read = (settings: AgentSettingsDto): Values => ({ text: settings.new_batch_instructions })
-
-const write = ({ text }: Values) => ({ new_batch_instructions: text })
+const KEYS = ['new_batch_instructions'] as const
 
 /** Settings › Agents › Instructions: the text copied into each new batch's instructions. */
-export function InstructionsForm(props: SubsectionFormProps) {
-  const { form, markEdited, text } = useSubsectionForm({
-    ...props,
-    id: 'instructions',
-    read,
-    write,
-    keys: KEYS,
-  })
-  const tooLong = form.formState.errors.text
+export function InstructionsForm() {
+  const { form, edited, busy } = useAgentsPageDraft()
+  // Counted in characters, as the server counts them.
+  const tooLong = [...form.watch('new_batch_instructions')].length > MAX_INSTRUCTIONS
 
   return (
     <SettingsCard aria-label="Instructions">
@@ -41,31 +27,18 @@ export function InstructionsForm(props: SubsectionFormProps) {
             <TextArea
               rows={4}
               {...named}
-              readOnly={text.busy}
+              readOnly={busy}
               aria-invalid={tooLong ? true : undefined}
               aria-describedby={tooLong ? 'instructions-error' : undefined}
-              {...form.register('text', {
-                // Counted in characters, as the server counts them.
-                validate: (value) => [...value].length <= MAX_INSTRUCTIONS && storable(value),
-                onChange: () => markEdited('text'),
-              })}
+              {...form.register('new_batch_instructions', { onChange: edited })}
             />
             {tooLong && (
               <Small id="instructions-error" role="alert">
                 Up to {MAX_INSTRUCTIONS.toLocaleString()} characters of plain text.
               </Small>
             )}
-            <SaveBar
-              state={text.state}
-              busy={text.busy}
-              waiting={text.waiting}
-              savedMessage="Saved. Batches created from now on start with these instructions; existing batches keep theirs."
-              onSave={() => text.save()}
-              onRetry={text.retry}
-              onReload={text.reload}
-              onDiscard={() => text.discard()}
-              dirty={text.dirty}
-            />
+            <FieldMark keys={KEYS} />
+            <FieldProblem keys={KEYS} />
           </Stack>
         )}
       </SettingRow>

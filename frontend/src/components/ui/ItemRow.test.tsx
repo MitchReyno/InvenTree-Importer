@@ -26,3 +26,28 @@ it('opens the item from the whole row, with its state as the description', async
   await userEvent.click(row)
   expect(onOpen).toHaveBeenCalledTimes(1)
 })
+
+it('fills its thumbnail with a near-square crop but shows a thin region whole', () => {
+  const stage = () => document.querySelector('[data-photo-stage]')
+
+  const { rerender } = render(
+    <ItemRow
+      id="lot-a"
+      title="Packet A"
+      thumb={{ src: '/crop', width: 400, height: 360 }}
+      openLabel="Show Packet A"
+      onOpen={vi.fn()}
+    />,
+  )
+  expect(stage()).toHaveAttribute('data-photo-stage', 'cover')
+  rerender(
+    <ItemRow
+      id="lot-a"
+      title="Glass tube"
+      thumb={{ src: '/tube', width: 300, height: 2100 }}
+      openLabel="Show Glass tube"
+      onOpen={vi.fn()}
+    />,
+  )
+  expect(stage()).toHaveAttribute('data-photo-stage', 'contain')
+})

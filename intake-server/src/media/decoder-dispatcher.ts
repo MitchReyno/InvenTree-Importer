@@ -1,9 +1,11 @@
+import { clock } from '#/time/clock.ts'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import type { Socket } from 'node:net'
 import { MEDIA_LIMITS } from '@invimport/media-decoder/protocol'
 import { settled } from '#/events/settled.ts'
+import { log } from '#/events/log.ts'
 
 const limit = Math.max(MEDIA_LIMITS.sourceBytes, MEDIA_LIMITS.outputBytes) + 8192
 
@@ -44,10 +46,10 @@ export function createDecoderDispatcher(
     image: string
     maintenance: boolean
     state: 'reserved' | 'active' | 'running' | 'delivered'
-    expiry?: NodeJS.Timeout
+    cancelExpiry?: () => void
   }
   const leases = new Map<Socket, Lease>()
-  let lastRelease = performance.now()
+  let lastRelease = clock.now()
   let legacyRunning = 0
   let draining: Promise<void> | undefined
   let idle: (() => void) | undefined
@@ -57,14 +59,15 @@ export function createDecoderDispatcher(
   }
 
   function onReleased() {
-    lastRelease = performance.now()
+    lastRelease = clock.now()
     if (inUse() === 0) {
       idle?.()
     }
   }
 
   function release(socket: Socket, lease: Lease) {
-    clearTimeout(lease.expiry)
+    lease.cancelExpiry?.()
+    lease.cancelExpiry = undefined
     leases.delete(socket)
     onReleased()
   }
@@ -115,7 +118,7 @@ export function createDecoderDispatcher(
             maintenance,
             state: 'reserved',
           }
-          next.expiry = setTimeout(() => socket.destroy(), 10000)
+          next.cancelExpiry = clock.after(10000, () => socket.destroy())
           leases.set(socket, next)
           socket.once('close', () => {
             if (next.state !== 'running') {
@@ -132,7 +135,8 @@ export function createDecoderDispatcher(
           length === 0 &&
           !req.headers['transfer-encoding']
         ) {
-          clearTimeout(lease.expiry)
+          lease.cancelExpiry?.()
+          lease.cancelExpiry = undefined
           lease.state = 'active'
           // A live worker owns the slot through DB claim, bounded blob staging, decode and publication.
           res.writeHead(204).end()
@@ -155,14 +159,17 @@ export function createDecoderDispatcher(
           return refuse(503)
         }
         if (lease) {
-          clearTimeout(lease.expiry)
+          lease.cancelExpiry?.()
+          lease.cancelExpiry = undefined
           lease.state = 'running'
         } else {
           legacyRunning++
         }
         try {
           await decode(req, res, length, (packet) => launch(requested, packet))
-        } catch {
+        } catch (error) {
+          // The client sees only a 502, so the failure (its input or the launch) is recorded here.
+          log.warn({ event: 'decoder_decode_failed', error })
           if (!res.headersSent) {
             res.writeHead(502)
           }
@@ -179,7 +186,10 @@ export function createDecoderDispatcher(
           }
         }
       },
-      (_error, _req, res) => res.destroy(),
+      (error, _req, res) => {
+        log.error({ event: 'decoder_request_escaped', error })
+        res.destroy()
+      },
     ),
   )
   server.maxConnections = capacity + 4
@@ -194,7 +204,7 @@ export function createDecoderDispatcher(
   })
   return Object.assign(server, {
     idleFor(ms: number) {
-      return !inUse() && performance.now() - lastRelease >= ms
+      return !inUse() && clock.now() - lastRelease >= ms
     },
     drain() {
       draining ??= (async () => {

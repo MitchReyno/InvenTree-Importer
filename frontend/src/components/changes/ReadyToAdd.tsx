@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import styled from 'styled-components'
 import type {
   CaptureSnapshotDto,
+  LotRoundDto,
   ManualPreviewDto,
   ManualWorkspaceDto,
   PreparationNodeDto,
@@ -11,24 +12,27 @@ import type {
 import {
   byType,
   categoryTree,
+  issuesToSettle,
   leftOutLots,
   locationTree,
+  nodeLines,
+  onRecord,
   overridingLocation,
   previewNodes,
   readyLotIds,
   STATE_LABELS,
-  changeLines,
   summary,
   withTicks,
 } from '#/changes/model'
-import { MAX_SELECTED_LOTS } from '#/manual/types'
+import { draftIdOf, withCatalogueDetails } from '#/changes/catalogue-rows'
+import { MAX_SELECTED_LOTS, type ListRead } from '#/manual/types'
 import { batchHref } from '#/navigation/batch-route'
 import { reviewHash } from '#/operator/review-model'
+import { draftHref } from '#/records/catalogue-drafts'
 import { serverQueryKey } from '#/queries/scope'
 import { color, radius, size, space } from '#/theme/generated/tokens'
 import {
   Banner,
-  Button,
   ChangeSummary,
   DebugDetails,
   SegmentedControl,
@@ -38,16 +42,27 @@ import {
   Link,
   Panel,
   Paragraph,
+  Pill,
   ReadState,
   Skeleton,
   Small,
   RecordStatePill,
+  PhotoStage,
   media,
 } from '#/components/ui'
-import { ChoicePicker } from '#/forms'
+import { ChoicePicker, HeldCheckbox } from '#/forms'
+import { notAddedReason, stoppedBy, stopsAgain } from '#/changes/round-words'
+import { ApprovalCheck } from '#/components/review/ApprovalCheck'
+import { CommandButton } from './CommandButton'
+import { PlannedOrder } from './PlannedOrder'
+import { PlannedArchive } from './PlannedArchive'
+import { PlannedProvenanceFiles } from './PlannedProvenanceFiles'
 import { PreparationTreeView } from './PreparationTreeView'
+import { keptChoices, shownChoices, type OrderChoices } from '#/changes/order-choices'
 import { lotCrops } from '#/processing/proposed-lots'
-import { useServerScope } from '#/context'
+import { tileFit } from '#/media/photo-frame'
+import { useCommandWait, useServerScope } from '#/context'
+import { approvalDestination, type ApprovalTarget } from '#/header/approval-target'
 
 interface Props {
   batch: CaptureSnapshotDto
@@ -55,11 +70,19 @@ interface Props {
   preview: ManualPreviewDto | null
   pinnedPreparationId?: string
   busy: boolean
+  listRead?: ListRead
   choose: (preview: ManualPreviewDto) => void
-  /** Prepares exactly these lots; the new preparation is then shown. */
-  prepareLots: (lotIds: string[]) => void
+  /**
+   * Prepares exactly these lots, with these ticks for the batch's order; the new preparation is
+   * then shown.
+   */
+  prepareLots: (lotIds: string[], choices: OrderChoices) => void
   approve: () => void
   readTree?: (preparationId: string) => Promise<PreparationTreeDto>
+  /** Where approvals write; undefined until the connection read has said. */
+  writesTo?: ApprovalTarget
+  /** The round that had each lot and never added it. */
+  released?: ReadonlyMap<string, LotRoundDto>
 }
 
 /** Changes › Ready to add: reviewed lots, what will change, and one approval of exactly that. */
@@ -69,16 +92,23 @@ export function ReadyToAdd({
   preview,
   pinnedPreparationId,
   busy,
+  listRead = 'landed',
   choose,
   prepareLots,
   approve,
   readTree,
+  writesTo,
+  released,
 }: Props) {
   const scope = useServerScope()
+  const waiting = useCommandWait()
+  const ownedTest = writesTo?.writes === 'owned_test'
   const [view, setView] = useState<'type' | 'tree'>('type')
   const [grouping, setGrouping] = useState<'category' | 'location'>('category')
-  // The operator's ticks; null follows the shown preparation (or every ready lot before one).
+  // The operator's ticks; null follows the shown preparation, or `offered` before one.
   const [chosen, setChosen] = useState<string[] | null>(null)
+  // What the operator last said of the order, so another choice of lots doesn't tick it again.
+  const [said, setSaid] = useState<OrderChoices>({})
   const [chosenFor, setChosenFor] = useState(preview?.id)
   if (chosenFor !== preview?.id) {
     setChosenFor(preview?.id)
@@ -94,16 +124,25 @@ export function ReadyToAdd({
   const current =
     preview !== null && workspace.preparations.some((value) => value.id === preview.id)
   const tree = treeQuery.data?.preparation_id === preview?.id ? treeQuery.data : undefined
-  const prepared: PreparationNodeDto[] = tree?.nodes ?? (preview ? previewNodes(preview) : [])
+  const prepared: PreparationNodeDto[] = preview
+    ? withCatalogueDetails(tree?.nodes ?? previewNodes(preview), preview)
+    : []
 
   // A current preparation's lots stay listed; a stale one's count only if still ready.
   const ready = [
     ...new Set([...(current ? preview.selected_lot_ids : []), ...readyLotIds(workspace)]),
   ]
+  // One the next round would stop at again stays unticked until the operator has settled it.
+  const offered = ready.filter((id) => {
+    const round = released?.get(id)
+    return !round || !stopsAgain(stoppedBy(round))
+  })
   // A ticked lot that is no longer ready drops out, so it is never sent or counted.
-  const ticked = (chosen ?? preview?.selected_lot_ids ?? ready.slice(0, MAX_SELECTED_LOTS)).filter(
-    (lot) => ready.includes(lot),
-  )
+  const ticked = (
+    chosen ??
+    preview?.selected_lot_ids ??
+    offered.slice(0, MAX_SELECTED_LOTS)
+  ).filter((lot) => ready.includes(lot))
   const untickedAll = ticked.length === 0
   // Approval waits while the shown preparation is not exactly the ticked lots.
   const matches =
@@ -114,45 +153,70 @@ export function ReadyToAdd({
   const nodes = preview ? withTicks(prepared, preview.selected_lot_ids, ticked) : prepared
   const untickedSincePrepared = nodes !== prepared
   const counts = summary(nodes)
-  const leftOut = leftOutLots(workspace)
+  const toSettle = issuesToSettle(workspace)
+  const blocked = new Set(toSettle.map((issue) => issue.lot_id))
+  // The rest wait only for a review, or were left out by the operator.
+  const leftOut = leftOutLots(workspace).filter((lot) => !blocked.has(lot.lotId))
   const treeShown = view === 'tree' && Boolean(tree?.nodes)
 
   const lotLabel = (id: string) => batch.lots.find((lot) => lot.id === id)?.label ?? 'Another lot'
 
   const lotHref = (id: string) => batchHref(batch.id, { tab: 'review', view: 'lots', lotId: id })
 
-  const hrefFor = (node: PreparationNodeDto) =>
-    node.lot_id
-      ? lotHref(node.lot_id)
-      : node.part_subject_id
-        ? batchHref(batch.id, {
-            tab: 'review',
-            view: 'records',
-            recordType: 'part',
-            recordId: node.part_subject_id,
-          })
-        : undefined
+  function hrefFor(node: PreparationNodeDto) {
+    if (node.lot_id) {
+      return lotHref(node.lot_id)
+    }
+    if (node.part_subject_id) {
+      return batchHref(batch.id, {
+        tab: 'review',
+        view: 'records',
+        recordType: 'part',
+        recordId: node.part_subject_id,
+      })
+    }
+    const draftId = draftIdOf(node)
+    return draftId ? draftHref(batch, draftId) : undefined
+  }
+
+  function prepare(lotIds: string[]) {
+    const kept = keptChoices(preview, said)
+    setSaid({ ...said, ...kept })
+    prepareLots(lotIds, kept)
+  }
+
+  function tickOrder(choice: OrderChoices) {
+    setSaid({ ...said, ...choice })
+    prepareLots(preview!.selected_lot_ids, { ...shownChoices(preview), ...choice })
+  }
 
   function toggle(id: string) {
     const next = ticked.includes(id) ? ticked.filter((value) => value !== id) : [...ticked, id]
     setChosen(next)
     if (preview && next.length > 0) {
-      prepareLots(next)
+      prepare(next)
     }
   }
 
   // Approval waits until the tree shows every write the plan makes; a preview alone never does.
   const shown = tree?.complete === true
-  const approvable = !busy && current && matches && shown && !batch.archived
+  // An operator approves writes to a server the page can name, so approval waits for the answer.
+  const destinationKnown = writesTo !== undefined
+  // While the workspace waits, a read may still settle these, so the wait is the reason given.
+  const settled = waiting !== undefined || (current && shown && destinationKnown)
+  const approvable = !busy && matches && settled && !batch.archived
+  // The order's ticks prepare exactly what is shown again.
+  const orderHeld = busy || waiting !== undefined || !current || !matches
   // The lots the operator ticked, which approval waits to match the shown preparation.
   const lots = preview ? ticked.length : 0
 
   return (
     <Layout data-columns="two" data-view={treeShown ? 'tree' : 'type'}>
-      {pinnedPreparationId && !current && (
+      {pinnedPreparationId && !current && listRead === 'landed' && (
         <Banner tone="warn">
-          This preparation is no longer current: it is stale or already approved, and no other has
-          been put in its place. Choose a current one, or change the lots below.
+          This preparation can’t be approved here: it is stale, already approved or older than those
+          shown, and no other has been put in its place. Choose a current one, or change the lots
+          below.
         </Banner>
       )}
       <Panel aria-labelledby="ready-lots">
@@ -167,23 +231,31 @@ export function ReadyToAdd({
             <LotRows>
               {ready.map((id) => {
                 const lot = batch.lots.find((value) => value.id === id)
-                const cover = lot ? lotCrops(batch, lot, { width: 34, height: 34 })[0] : undefined
+                const cover = lot ? lotCrops(batch, lot, THUMB)[0] : undefined
                 const effect = preview?.effects.find((value) => value.lot_id === id)
                 const place = effect ? overridingLocation(batch, effect) : null
+                const round = released?.get(id)
                 return (
                   <LotRow key={id}>
-                    <input
-                      type="checkbox"
+                    <HeldCheckbox
                       aria-label={lotLabel(id)}
+                      aria-describedby={round && `not-added-${id}`}
                       checked={ticked.includes(id)}
-                      disabled={
-                        busy || (!ticked.includes(id) && ticked.length >= MAX_SELECTED_LOTS)
+                      held={
+                        busy ||
+                        waiting !== undefined ||
+                        (!ticked.includes(id) && ticked.length >= MAX_SELECTED_LOTS)
                       }
                       onChange={() => toggle(id)}
                     />
                     <Thumb data-thumb aria-hidden="true">
                       {cover ? (
-                        <img {...cover} loading="lazy" decoding="async" alt="" />
+                        <PhotoStage
+                          image={cover}
+                          alt=""
+                          fit={tileFit(cover, THUMB)}
+                          fallback={<span>▧</span>}
+                        />
                       ) : (
                         <span>▧</span>
                       )}
@@ -195,19 +267,28 @@ export function ReadyToAdd({
                           {effect.quantity} pcs{place && ` · ${place}`}
                         </Small>
                       )}
+                      {round && (
+                        <NotAdded id={`not-added-${id}`}>
+                          <Pill tone="warn">Not added in round {round.round_number}</Pill>
+                          <Small>{notAddedReason(round, { closed: batch.archived })}</Small>
+                        </NotAdded>
+                      )}
                     </LotText>
                   </LotRow>
                 )
               })}
             </LotRows>
             {untickedAll && <Small role="status">Tick at least one lot to add.</Small>}
-            {(!matches || !current) && ticked.length > 0 && (preview === null || !busy) && (
-              <Button disabled={busy} onClick={() => prepareLots(ticked)}>
-                Show what will change
-              </Button>
-            )}
+            {(!matches || !current) &&
+              ticked.length > 0 &&
+              (preview === null || !(busy || waiting)) && (
+                <CommandButton disabled={busy} onClick={() => prepare(ticked)}>
+                  Show what will change
+                </CommandButton>
+              )}
           </>
         )}
+        {toSettle.length > 0 && <ApprovalCheck batch={batch} issues={toSettle} />}
         {leftOut.length > 0 && (
           <>
             <SectionHeading as="h3">Left out</SectionHeading>
@@ -240,6 +321,7 @@ export function ReadyToAdd({
             onChange={(id) => {
               const value = workspace.preparations.find((item) => item.id === id)
               if (value) {
+                setSaid({})
                 choose(value)
               }
             }}
@@ -281,7 +363,11 @@ export function ReadyToAdd({
             </Controls>
           )}
         </HeadRow>
-        {!preview ? (
+        {!preview && pinnedPreparationId && listRead === 'waiting' ? (
+          <ReadState phase="empty" skeleton={<Skeleton width="100%" height={space[12]} />}>
+            {null}
+          </ReadState>
+        ) : !preview ? (
           <Paragraph>Nothing is prepared yet.</Paragraph>
         ) : (
           <>
@@ -294,6 +380,11 @@ export function ReadyToAdd({
             {tree?.nodes && !tree.complete && (
               <Small role="status">
                 This preparation makes changes this page can’t show, so it can’t be approved here.
+              </Small>
+            )}
+            {!destinationKnown && (
+              <Small role="status">
+                Approval waits until the connection check says where approvals write.
               </Small>
             )}
             {untickedSincePrepared && (
@@ -323,7 +414,9 @@ export function ReadyToAdd({
                       </RecordStatePill>
                     ),
                     detail:
-                      [node.detail, ...changeLines(node)].filter(Boolean).join(' · ') || undefined,
+                      [...nodeLines(node), onRecord(node, nodes)]
+                        .filter((line) => line !== null)
+                        .join(' · ') || undefined,
                   })),
                 }))}
               />
@@ -334,6 +427,22 @@ export function ReadyToAdd({
                 {null}
               </ReadState>
             )}
+            {preview.order_plan && (
+              <PlannedOrder
+                plan={preview.order_plan}
+                lotLabel={lotLabel}
+                disabled={orderHeld}
+                onFinishes={(finishes) => tickOrder({ finishes_order: finishes })}
+              />
+            )}
+            {preview.evidence_archive && (
+              <PlannedArchive
+                archive={preview.evidence_archive}
+                disabled={orderHeld}
+                onAttaches={(attaches) => tickOrder({ attaches_archive: attaches })}
+              />
+            )}
+            <PlannedProvenanceFiles counts={preview.record_file_counts} />
             <DebugDetails
               label="Exact approval binding"
               rows={[
@@ -351,20 +460,21 @@ export function ReadyToAdd({
       </Panel>
       <StickyFooter
         label="Approve"
-        leading={<TargetChip>Test InvenTree</TargetChip>}
+        leading={ownedTest ? <TargetChip>Test InvenTree</TargetChip> : undefined}
         summary={
           preview ? (
             <Small>
-              {counts.new} new · {counts.update} update · adds to the owned test target only
+              {counts.new} new · {counts.update} update
+              {ownedTest && ' · adds to the owned test target only'}
             </Small>
           ) : (
             <Small>Nothing prepared</Small>
           )
         }
         primary={
-          <Button variant="primary" size="lg" disabled={!approvable} onClick={approve}>
-            Approve {lots} {lots === 1 ? 'lot' : 'lots'} and add to InvenTree
-          </Button>
+          <CommandButton variant="primary" size="lg" disabled={!approvable} onClick={approve}>
+            Approve {lots} {lots === 1 ? 'lot' : 'lots'} and add to {approvalDestination(writesTo)}
+          </CommandButton>
         }
       />
     </Layout>
@@ -439,28 +549,30 @@ const LotRow = styled.label`
     min-height: ${size.touch};
   }
 `
+// Matches Thumb's box below.
+const THUMB = { width: 34, height: 34 }
+
 const Thumb = styled.span`
   display: grid;
   place-items: center;
-  /* literal-allowed: the canvas's 34px lot-row thumbnail; no thumbnail size token */
-  width: 34px;
-  height: 34px;
+  width: ${THUMB.width}px;
+  height: ${THUMB.height}px;
   overflow: hidden;
   border: 1px solid ${color.line};
   border-radius: ${radius.thumb};
   background: ${color.photoStage};
   color: ${color.photoFg};
-  img {
-    display: block;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-  }
 `
 const LotText = styled.span`
   display: grid;
   min-width: 0;
   overflow-wrap: anywhere;
+`
+const NotAdded = styled.span`
+  display: grid;
+  justify-items: start;
+  gap: ${space[2]};
+  margin-top: ${space[2]};
 `
 const SectionHeading = styled(Heading)`
   margin-top: ${space[6]};

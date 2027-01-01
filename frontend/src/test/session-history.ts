@@ -1,7 +1,7 @@
 import {
   validate,
-  type CatalogueProposalDto,
   type BriefEntryDto,
+  type ResearchV1Dto,
   type SessionHistoryAttemptDto,
   type SessionHistoryBriefDto,
   type SessionHistoryBriefRefDto,
@@ -9,9 +9,12 @@ import {
   type SessionHistoryEntryDto,
   type StartFreshEligibilityDto,
 } from '@invimport/contracts'
+import { continuationFor } from '@invimport/contracts/testing'
 
 /** Fixed identities for session history fixtures, valid under the contract's ID patterns. */
 export const H = {
+  otherJob: '30000000-0000-4000-8000-000000000033',
+  otherLot: '20000000-0000-4000-8000-000000000022',
   batch: '10000000-0000-4000-8000-000000000001',
   lot: '20000000-0000-4000-8000-000000000002',
   job: '30000000-0000-4000-8000-000000000003',
@@ -49,7 +52,7 @@ export function attemptHeader(
     session_state: 'running',
     queued_at: at(1),
     started_because: 'first',
-    profile_id: 'shared-vm-agent/3',
+    profile_id: 'shared-vm-agent/4',
     runs_on: 'agent_vm',
     selection: { provider: 'claude', authentication: 'subscription', model: 'claude-opus-5-5' },
     actual_model: 'claude-opus-5-5',
@@ -203,22 +206,22 @@ export const citedPhoto = {
   sha256: 'e'.repeat(64),
 } as const
 
-/** A proposal entry carrying a structured catalogue block. */
-export function withCatalogue(
+/** A proposal entry carrying these Research values. */
+export function withValues(
   entry: AgentEntry,
-  catalogue: CatalogueProposalDto,
+  values: Partial<ResearchV1Dto>,
   extra: Partial<AgentEntry> = {},
 ): AgentEntry {
   if (entry.details.kind !== 'proposal') {
-    throw new Error('withCatalogue needs a proposal entry')
+    throw new Error('withValues needs a proposal entry')
   }
-  const proposal = { ...entry.details.proposal, catalogue }
+  const proposal = { ...entry.details.proposal, ...values } as ResearchV1Dto
   return { ...entry, ...extra, details: { ...entry.details, proposal } }
 }
 
 const DATASHEET = 'https://ww1.microchip.com/downloads/ATmega328P.pdf'
 
-/** A `/6` proposal citing one photo and the given web pages, with its derived web reads. */
+/** A Research proposal citing one photo and the given web pages, with its derived web reads. */
 export function proposal(
   seq: number,
   minute: number,
@@ -241,7 +244,7 @@ export function proposal(
       kind: 'proposal',
       proposal_id: H.proposal,
       proposal: {
-        schema_version: 'bench-intake-proposal/6',
+        schema_version: 'research/1',
         subject_id: H.lot,
         summary,
         sources: [media, ...pages.map((url) => ({ kind: 'web_page' as const, url }))],
@@ -368,8 +371,19 @@ export function history(
     stream_cursor?: SessionHistoryDto['stream_cursor']
   } = {},
 ): SessionHistoryDto {
-  // The read lists attempts newest first, as the server does.
-  const newestFirst = [...attempts].sort((a, b) => b.number - a.number)
+  // The read lists attempts newest first, as the server does, each with its continuation.
+  const newestFirst = [...attempts]
+    .sort((a, b) => b.number - a.number)
+    .map((attempt, index) => ({
+      ...attempt,
+      continuation:
+        attempt.continuation ??
+        continuationFor({
+          session_state: attempt.session_state,
+          attempt_state: attempt.state,
+          current: index === 0,
+        }),
+    }))
   const page: SessionHistoryDto = {
     session: {
       job_id: H.job,
@@ -432,16 +446,32 @@ export function briefObservation(
  * a note, the question already asked and the photo it may read.
  */
 export function researchBriefEntries(): BriefEntryDto[] {
-  const identity = proposal(1, 1)[0]
-  if (identity.details.kind !== 'proposal') {
-    throw new Error('proposal() gives a proposal entry first')
+  // A pinned identity is Examine's, as the brief's identity entries hold.
+  const identity = {
+    schema_version: 'examine-identity/2' as const,
+    subject_id: H.lot,
+    summary: 'ATmega328P-AU',
+    sources: [citedPhoto],
+    relies_on: {
+      fields: ['identity' as const],
+      sources: [citedPhoto, { kind: 'observation_set' as const, lot_id: H.lot, version: '1' }],
+    },
+    markings: [{ observation_id: H.observation, text: ['ATMEGA328P 2348'] }],
+    candidates: [
+      {
+        mpn: 'ATmega328P-AU',
+        manufacturer: 'Microchip',
+        confidence: 'high' as const,
+        sources: [{ kind: 'media_version' as const, version_id: H.version }],
+      },
+    ],
   }
   return [
     {
       kind: 'batch',
       batch_id: H.batch,
       title: 'Spill',
-      defaults: { quantity: { mode: 'unknown' }, location: { mode: 'clear' } },
+      defaults: { location: { mode: 'clear' } },
       web: { public_pages: true, prefer_datasheets: true },
     },
     {
@@ -508,26 +538,31 @@ export function researchBriefEntries(): BriefEntryDto[] {
       sha256: 'c'.repeat(64),
       media_type: 'image/jpeg',
       label: 'MCU close-up',
-      regions: [{ observation_id: H.observation, page: 1, region: REGION, lot_id: H.lot }],
+      regions: [H.observation, H.observation2].map((observation_id) => ({
+        observation_id,
+        page: 1,
+        region: REGION,
+        lot_id: H.lot,
+      })),
     },
     {
       kind: 'identity',
       proposal_id: H.proposal,
       stale: false,
-      proposal: identity.details.proposal,
+      proposal: identity,
     },
     briefObservation(H.observation, ['ATMEGA328P 2348'], { operator_edited: true }),
     briefObservation(H.observation2, ['ATmega328P-AU · qty 10'], { visible_count: null }),
   ]
 }
 
-/** Where a `/7` attempt's brief sits in a history page. */
+/** Where an attempt's brief sits in a history page. */
 export function briefRef(attempt: string = H.attempt, minute = 1): SessionHistoryBriefRefDto {
   const { brief } = historyBrief()
   return { attempt_id: attempt, at: at(minute), stage: brief.stage, sections: brief.sections }
 }
 
-/** One `/7` attempt's brief as its read returns it. */
+/** One attempt's brief as its read returns it. */
 export function historyBrief(
   entries: BriefEntryDto[] = researchBriefEntries(),
   { attempt = H.attempt, minute = 1 }: { attempt?: string; minute?: number } = {},

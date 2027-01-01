@@ -1,16 +1,28 @@
 import { useLayoutEffect, useRef, type ReactNode } from 'react'
 import styled from 'styled-components'
-import { color, radius, shadow, space } from '#/theme/generated/tokens'
+import { color, pageWidth, radius, shadow, space, zIndex } from '#/theme/generated/tokens'
+import { media } from './media'
 
 type StickyFooterProps = {
   label: string
   summary: ReactNode
   primary: ReactNode
   leading?: ReactNode
+  /**
+   * `window`: pinned across the whole window, with its content on the page's own margins. For a
+   * bar that belongs to the page, not to one column of it.
+   */
+  span?: 'column' | 'window'
 }
 
 /** The only non-floating element with a shadow; holds one primary action. */
-export function StickyFooter({ label, summary, primary, leading }: StickyFooterProps) {
+export function StickyFooter({
+  label,
+  summary,
+  primary,
+  leading,
+  span = 'column',
+}: StickyFooterProps) {
   const footer = useRef<HTMLDivElement>(null)
 
   // Toasts read this clearance so they never cover the footer's primary action.
@@ -38,6 +50,21 @@ export function StickyFooter({ label, summary, primary, leading }: StickyFooterP
     }
   }, [])
 
+  if (span === 'window') {
+    return (
+      <>
+        <Clearance aria-hidden />
+        <WindowFooter ref={footer} role="region" aria-label={label}>
+          <PageMargins>
+            {leading}
+            <Summary>{summary}</Summary>
+            {primary}
+          </PageMargins>
+        </WindowFooter>
+      </>
+    )
+  }
+
   return (
     <Footer ref={footer} role="region" aria-label={label}>
       {leading}
@@ -62,6 +89,37 @@ const Footer = styled.div`
   border-radius: ${radius.card};
   background: ${color.surface};
   box-shadow: ${shadow};
+`
+
+// Out of the flow, so the page keeps room for it at its end.
+const Clearance = styled.div`
+  height: var(${FOOTER_CLEARANCE}, 0px);
+`
+
+const WindowFooter = styled.div`
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: ${zIndex.raised};
+  border-top: 1px solid ${color.lineStrong};
+  background: ${color.surface};
+  box-shadow: ${shadow};
+`
+
+// The same width and side padding as PageContent, so the bar's ends meet the page's.
+const PageMargins = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: ${space[5]};
+  box-sizing: border-box;
+  max-width: ${pageWidth.content};
+  margin: 0 auto;
+  padding: ${space[5]} ${space[12]};
+  ${media.compact} {
+    padding: ${space[5]} ${space[8]};
+  }
 `
 
 /** Takes its own line when the footer is too narrow for it beside the actions. */

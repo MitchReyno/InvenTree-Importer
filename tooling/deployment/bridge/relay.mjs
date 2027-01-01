@@ -1,6 +1,5 @@
 // Byte transport only. The TLS identities and application protocol terminate at the two peers.
 import { randomUUID } from 'node:crypto'
-import { readFileSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
 import { Duplex } from 'node:stream'
 import { StringDecoder } from 'node:string_decoder'
@@ -8,10 +7,16 @@ import { connect } from 'node:net'
 import { spawn } from 'node:child_process'
 import { once, setMaxListeners } from 'node:events'
 import { setTimeout as delay } from 'node:timers/promises'
+import { closesInTime, startFailure, stopChild, whenClosed } from './relay-child.mjs'
+const key = process.env.INTAKE_VM_API_KEY_PROVIDER
 const codex = process.env.INTAKE_VM_CODEX_SUBSCRIPTION === '1'
 const subscription = process.env.INTAKE_VM_CLAUDE_SUBSCRIPTION === '1'
 const [vm, port, directory, image, coordinator] = process.argv.slice(2)
+if (key === undefined && !codex && !subscription) {
+  throw new Error('expected one provider route')
+}
 if (
+  (key !== undefined && (codex || subscription || !['claude', 'codex'].includes(key))) ||
   (codex && subscription) ||
   !/^[a-z0-9][a-z0-9-]*$/.test(vm) ||
   !isAbsolute(directory) ||
@@ -36,26 +41,48 @@ const pump = `
   socket.on('error', () => process.exit(1))
   socket.on('close', () => process.exit())
 `
-/** How long a stopped pump gets to exit before it is killed. */
-const STOP_GRACE_MS = 2000
+/** How long a pump may take to report its socket open. */
+const DEFAULT_PEER_START_MS = 15000
+const rawPeerStart = process.env.INTAKE_TEST_RELAY_PEER_START_MS
+const PEER_START_MS =
+  rawPeerStart === undefined || rawPeerStart === ''
+    ? DEFAULT_PEER_START_MS
+    : (() => {
+        const parsed = Number(rawPeerStart)
+        if (!Number.isInteger(parsed) || parsed <= 0) {
+          throw new Error(`invalid_relay_peer_start_ms: ${rawPeerStart}`)
+        }
+        return parsed
+      })()
+/** What each peer's last failed start was reported as, so a retry loop reports it once. */
+const reportedFailures = new Map()
 
-/** Closes a child's input and signals it, then kills it if it hasn't exited in time. */
-async function stopChild(child, exited) {
-  child.stdin?.end()
-  child.kill()
-  const settled = new AbortController()
-  const stopped = await Promise.race([
-    exited.then(() => true),
-    delay(STOP_GRACE_MS, false, { signal: settled.signal }).catch(() => false),
-  ])
-  settled.abort()
-  if (!stopped) {
-    child.kill('SIGKILL')
-    await exited
+/** Logs why `peer` failed to start unless its last start failed alike; a start that works clears it. */
+function reportStart(peer, socketPath, failure) {
+  const name = `${peer} ${socketPath ?? ''}`
+  if (!failure) {
+    reportedFailures.delete(name)
+    return
+  }
+  // Numbers, such as the time in Lima's messages, change on every attempt.
+  const report = `${failure.reason} ${failure.detail.replace(/\d+/g, '')}`
+  if (failure.reason === 'stopped' || reportedFailures.get(name) === report) {
+    return
+  }
+  reportedFailures.set(name, report)
+  const record = { event: 'relay_peer_start_failed', peer, socket: socketPath, ...failure }
+  process.stderr.write(JSON.stringify(record) + '\n')
+}
+
+/** Ends the pump's input and leaves it to pass on what it holds, then stops it if it stays. */
+async function finishPump(peer, closed) {
+  peer.stdin.end()
+  if (!(await closesInTime(closed))) {
+    await stopChild(peer, closed)
   }
 }
 
-// `signal` abandons the attempt and stops its pump; without one the attempt waits as long as it takes.
+// `signal` abandons the attempt and stops its pump.
 async function connectCoordinator(signal) {
   if (!coordinator) {
     const socket = connect(Number(port), '127.0.0.1')
@@ -74,44 +101,22 @@ async function connectCoordinator(signal) {
   const peer = spawn('docker', ['exec', '-i', coordinator, 'node', '-e', pump, port], {
     stdio: ['pipe', 'pipe', 'pipe'],
   })
-  const closed = once(peer, 'close').then(
-    () => false,
-    () => false,
-  )
-  peer.on('error', () => {})
-  let abandon
-  const abandoned = new Promise((resolve) => {
-    abandon = () => resolve(false)
-    if (signal?.aborted) {
-      resolve(false)
-    }
-    signal?.addEventListener('abort', abandon, { once: true })
-  })
-  const ready = await Promise.race([
-    once(peer.stderr, 'data').then(
-      ([data]) => data.toString().trim() === 'ready',
-      () => false,
-    ),
-    closed,
-    abandoned,
-  ])
-  // Each turn connection passes the relay's lifetime signal, so its listener can't stay behind.
-  signal?.removeEventListener('abort', abandon)
-  if (!ready) {
+  const closed = whenClosed(peer)
+  peer.stdin.on('error', () => {})
+  const failure = await startFailure(peer, closed, { timeoutMs: PEER_START_MS, signal })
+  reportStart(coordinator, undefined, failure)
+  if (failure) {
     await stopChild(peer, closed)
     throw new Error('coordinator_unavailable')
   }
   const socket = Duplex.from({ readable: peer.stdout, writable: peer.stdin })
   peer.once('close', () => socket.destroy())
-  socket.once('close', () => peer.stdin.end())
+  socket.once('close', () => void finishPump(peer, closed))
   return socket
 }
 const delivery = process.env.INTAKE_VM_EVIDENCE_DELIVERY || 'file'
 if (delivery !== 'inline' && delivery !== 'file') throw new Error('invalid_evidence_delivery')
-const tools = process.env.INTAKE_VM_BUILTIN_TOOLS === '1'
-if (tools && !(codex || subscription)) throw new Error('tool_worker_requires_selected_provider')
-const toolScript = tools ? readFileSync(new URL('./tool-turn.sh', import.meta.url), 'utf8') : ''
-/** The most slots a session limit can set (MAX_SESSION_SLOTS in agents/session/slots.ts). */
+/** The most slots a session limit can set (MAX_SESSION_SLOTS in agents/session/slots.service.ts). */
 const DEFAULT_RELAY_TURNS = 8
 const relayTurnsSetting = process.env.INTAKE_VM_RELAY_TURNS ?? String(DEFAULT_RELAY_TURNS)
 if (!/^[1-8]$/.test(relayTurnsSetting)) throw new Error('invalid_relay_turns')
@@ -119,7 +124,7 @@ const relayTurns = Number(relayTurnsSetting)
 
 // A subscription relay also carries its provider's status connection, its credential command
 // connection and its model catalogue connections. The credential service is the TLS client on
-// each (see intake-server/src/agents/shared-vm/provider-status.ts, credential-command.ts and
+// each (see intake-server/src/agents/shared-vm/provider-status.ts, credentials/credential-command.ts and
 // model-catalog.ts, which also name the sockets); this end only moves bytes.
 // `INTAKE_VM_STATUS_FORWARDING=0` carries turns only, and starts nothing in the credential and
 // catalogue services.
@@ -158,8 +163,6 @@ const statusPump = `
 `
 /** A missing or older credential service is retried less and less often, up to this. */
 const STATUS_RETRY_MAX_MS = 30000
-/** How long the pump and the coordinator connection may take to come up. */
-const STATUS_START_MS = 15000
 const stopping = new AbortController()
 // Every lane and status carrier listens for the stop.
 setMaxListeners(64, stopping.signal)
@@ -190,23 +193,14 @@ async function openStatusPeer(container, socketPath) {
     { stdio: ['pipe', 'pipe', 'pipe'] },
   )
   // Registered at spawn, so an exit at any point is seen.
-  const exited = once(peer, 'close').then(
-    () => undefined,
-    () => undefined,
-  )
-  peer.on('error', () => {})
+  const exited = whenClosed(peer)
   peer.stdin.on('error', () => {})
-  const settled = new AbortController()
-  const ready = await Promise.race([
-    once(peer.stderr, 'data').then(
-      ([data]) => data.toString().trim() === 'ready',
-      () => false,
-    ),
-    exited.then(() => false),
-    waitFor(STATUS_START_MS, false, AbortSignal.any([settled.signal, stopping.signal])),
-  ])
-  settled.abort()
-  if (!ready) {
+  const failure = await startFailure(peer, exited, {
+    timeoutMs: PEER_START_MS,
+    signal: stopping.signal,
+  })
+  reportStart(container, socketPath, failure)
+  if (failure) {
     await stopChild(peer, exited)
     return undefined
   }
@@ -222,7 +216,8 @@ async function carryStatusOnce(container, socketPath) {
   const { peer, exited } = opened
   // Giving up on the coordinator stops its pump too, so no attempt is left behind.
   const giveUp = new AbortController()
-  const timer = setTimeout(() => giveUp.abort(), STATUS_START_MS)
+  // A containerized coordinator's pump has the same limit of its own, which logs why it failed.
+  const timer = coordinator ? undefined : setTimeout(() => giveUp.abort(), PEER_START_MS)
   const abandon = () => giveUp.abort()
   stopping.signal.addEventListener('abort', abandon, { once: true })
   void exited.then(abandon)
@@ -235,7 +230,7 @@ async function carryStatusOnce(container, socketPath) {
   }
   try {
     socket.on('error', () => socket.destroy())
-    socket.once('close', () => peer.kill())
+    socket.once('close', () => void stopChild(peer, exited))
     socket.pipe(peer.stdin)
     peer.stdout.pipe(socket)
     const stop = () => socket.destroy()
@@ -274,84 +269,51 @@ const status = statusContainer
       carryStatus(catalogContainer, catalogSocket).catch(() => {}),
     ])
   : undefined
-/** The guest's claim report: TURN_CLAIMED_MARKER in intake-server/src/agents/shared-vm/turn-claimed.ts. */
+/** The guest's claim report: TURN_CLAIMED_MARKER in intake-server/src/agents/shared-vm/turns/turn-claimed.ts. */
 const TURN_CLAIMED_MARKER = 'bench-turn-claimed'
 /** How long a lane that ended unclaimed waits, so a refusing coordinator can't make it spin. */
 const UNCLAIMED_RETRY_MS = 500
 
-/** The guest command for one turn connection: the tool launcher, or one bounded container. */
-function guestArgs(runId) {
-  if (tools) {
-    return [
-      'shell',
-      '--workdir=/',
-      vm,
-      'sudo',
-      'sh',
-      '-c',
-      toolScript,
-      'tool-turn',
-      directory,
-      image,
-      codex ? 'codex' : 'claude',
-      runId,
-      delivery,
-    ]
-  }
+/** This relay's route, as the turn keeper names it (tooling/deployment/keeper/container-specs.mjs). */
+const ROUTE = key ? key + '-key' : codex ? 'codex' : 'claude'
+
+/**
+ * The guest command for one turn connection. The turn keeper creates and removes the launch's
+ * containers, mounting what `selector` asks for; its client attaches this connection to them and
+ * holds the run until it ends.
+ */
+function guestArgs(runId, selector) {
   return [
     'shell',
     '--workdir=/',
     vm,
     'sudo',
-    'docker',
-    'run',
-    '--rm',
-    '-i',
-    '--name',
-    'bench-turn-' + runId,
-    '--network=none',
-    '--read-only',
-    '--cap-drop=ALL',
-    '--security-opt=no-new-privileges',
-    '--pids-limit=64',
-    '--memory=384m',
-    '--tmpfs=/tmp:rw,nosuid,nodev,size=32m',
-    '--mount',
-    'type=bind,src=' + directory + '/guest,dst=/run/bench-pair,readonly',
-    '--mount',
-    'type=bind,src=' + directory + '/sessions,dst=/home/node/sessions',
-    ...(codex
-      ? [
-          '-e',
-          'INTAKE_VM_CODEX_SUBSCRIPTION=1',
-          '--mount',
-          'type=bind,src=' + directory + '/codex-state,dst=/run/codex-state',
-          '--mount',
-          'type=bind,src=' + directory + '/codex-egress,dst=/run/egress,readonly',
-        ]
-      : []),
-    ...(subscription
-      ? [
-          '-e',
-          'INTAKE_VM_CLAUDE_SUBSCRIPTION=1',
-          '--mount',
-          'type=bind,src=' + directory + '/claude-store,dst=/run/claude-store,readonly',
-          '--mount',
-          'type=bind,src=' + directory + '/egress,dst=/run/egress,readonly',
-          '--tmpfs=/home/node/.claude:rw,nosuid,nodev,uid=1000,gid=1000,mode=700,size=32m',
-          '--tmpfs=/home/node/.config:rw,nosuid,nodev,uid=1000,gid=1000,mode=700,size=4m',
-        ]
-      : []),
+    'bench-turn',
+    'launch',
+    runId,
+    ROUTE,
+    'tools',
+    delivery,
+    directory,
     image,
-    'node',
-    '--import',
-    'tsx',
-    'src/agents/shared-vm/guest-main.ts',
+    selector,
   ]
+}
+
+/** Asks the turn keeper to stop a run, from a separate guest command. */
+function stopRun(runId, options) {
+  return spawn(
+    'limactl',
+    ['shell', '--workdir=/', vm, 'sudo', 'bench-turn', 'stop', runId],
+    options,
+  )
 }
 
 /** A longer unfinished line can't be the claim report, so it is forwarded instead of kept. */
 const MAX_HELD_LINE_CHARS = 4096
+// A JSON record, a guest's log record or a launch record, is held whole up to the intake log's
+// record limit (`MAX_RECORD_BYTES`), so another lane's output can't land inside it.
+const MAX_HELD_RECORD_CHARS = 65_536
 
 /** Forwards the guest's standard error by line, except its claim report, which calls `onClaimed`. */
 function watchGuestErrors(stream, onClaimed) {
@@ -375,8 +337,10 @@ function watchGuestErrors(stream, onClaimed) {
       }
       midLine = false
     }
-    if (partial.length > MAX_HELD_LINE_CHARS) {
-      forward(partial)
+    const limit = partial.startsWith('{') ? MAX_HELD_RECORD_CHARS : MAX_HELD_LINE_CHARS
+    if (partial.length > limit) {
+      // Ended as a line of its own, so no other lane's line can land inside it.
+      forward(partial + '\n')
       partial = ''
       midLine = true
     }
@@ -390,23 +354,24 @@ function watchGuestErrors(stream, onClaimed) {
 }
 
 /**
- * A lane's offer to the coordinator, before any guest exists: `bench-lane/1`, the route
- * (see intake-server/src/agents/shared-vm/lane-offers.ts) and nothing else until it says `go`.
+ * A lane's offer to the coordinator, before any guest exists: `bench-lane/2`, the provider, its
+ * sign-in method and `tools`, the one kind of guest (see
+ * intake-server/src/agents/shared-vm/lane-offers.ts), and nothing else until it says `go`.
  */
 const LANE_OFFER =
-  [
-    'bench-lane/1',
-    codex ? 'codex' : subscription ? 'claude' : 'none',
-    tools ? 'tools' : 'plain',
-  ].join(' ') + '\n'
-/** The coordinator's request to start this lane's guest. */
-const LANE_START = 'go'
-/** An offer is answered with one short line; anything longer isn't the coordinator's. */
-const MAX_START_LINE = 16
+  ['bench-lane/2', key ?? ROUTE, key ? 'api_key' : 'subscription', 'tools'].join(' ') + '\n'
+/**
+ * The coordinator's request to start this lane's guest for one waiter, naming what the turn keeper
+ * mounts: the route's default, one credential version, or nothing for a probe.
+ */
+const START_LINE = /^go (default|probe|[0-9a-f]{32})$/
+/** Long enough for `go` and a version ID; anything longer isn't the coordinator's. */
+const MAX_START_LINE = 64
 
 /**
- * Offers the lane and waits for the coordinator to ask for its guest; false when the connection
- * ends, says anything else or the relay stops first.
+ * Offers the lane and waits for the coordinator to ask for its guest, reading the start line whole
+ * however it is split; resolves its selector, or false when the connection ends, says anything
+ * else or the relay stops first.
  */
 async function awaitStart(socket) {
   socket.write(LANE_OFFER)
@@ -433,9 +398,10 @@ async function awaitStart(socket) {
         }
         return
       }
-      // Whatever follows `go` belongs to the guest's connection.
+      // Whatever follows the start line belongs to the guest's connection.
       rest = received.subarray(end + 1)
-      finish(received.subarray(0, end).toString('latin1') === LANE_START)
+      const line = START_LINE.exec(received.subarray(0, end).toString('latin1'))
+      finish(line ? line[1] : false)
     }
 
     socket.on('data', read)
@@ -469,30 +435,18 @@ async function connectLane() {
 const GUEST_EXIT_MS = 60_000
 /** The same bound while the relay stops, inside `pnpm dev`'s 45 s stop grace. */
 const GUEST_EXIT_STOPPING_MS = 20_000
-/** How long the overdue removal command may take before it is killed. */
+/** How long the overdue stop command may take before it is killed. */
 const GUEST_REMOVE_MS = 10_000
 
 /**
- * Stops a launcher that outlived its connection: removes the turn's containers by name, then the
- * local launcher. Nothing here confirms the provider stopped; the coordinator's slot stays held
- * until the guest's removal receipt does.
+ * Stops a launcher that outlived its connection: asks the turn keeper to stop the run, then stops
+ * the local launcher. The keeper keeps retrying the removal after that; the coordinator's slot
+ * stays held until the guest's removal receipt says the worker is gone.
  */
 async function abandonGuest(child, exited, runId) {
   process.stderr.write(JSON.stringify({ event: 'guest_teardown_overdue', run_id: runId }) + '\n')
-  const names = tools
-    ? ['bench-tool-' + runId, 'bench-tool-' + runId + '-peer', 'bench-tool-' + runId + '-egress']
-    : ['bench-turn-' + runId]
-  const remove = spawn(
-    'limactl',
-    ['shell', '--workdir=/', vm, 'sudo', 'docker', 'rm', '-f', ...names],
-    {
-      stdio: 'ignore',
-    },
-  )
-  const removed = new Promise((resolve) => {
-    remove.once('close', resolve)
-    remove.once('error', resolve)
-  })
+  const remove = stopRun(runId, { stdio: 'ignore' })
+  const removed = whenClosed(remove)
   // The removal is bounded too, and the launcher is stopped whether or not it succeeded.
   const settled = new AbortController()
   const finished = await Promise.race([
@@ -506,20 +460,23 @@ async function abandonGuest(child, exited, runId) {
   await stopChild(child, exited)
 }
 
+/**
+ * Names the launch and the lane it serves (this end's coordinator port, when it has one), so an
+ * operator or a smoke test can tie a guest's containers to the connection that asked for them. The
+ * turn keeper creates the containers, and `bench-turn launch` records each one under this run.
+ */
+function launchRecord(runId, socket, selector) {
+  const lane = typeof socket.localPort === 'number' ? { lane_port: socket.localPort } : {}
+  return { event: 'guest_launch', run_id: runId, ...lane, role: 'dispatch', selector }
+}
+
 /** Carries one turn connection until its guest exits; resolves whether the guest was claimed. */
-async function carryTurn(socket, onClaimed) {
+async function carryTurn(socket, selector, onClaimed) {
   const runId = randomUUID()
   let claimed = false
-  const child = spawn('limactl', guestArgs(runId), { stdio: ['pipe', 'pipe', 'pipe'] })
-  // Names the launch and the lane it serves (this end's coordinator port, when it has one), so an
-  // operator or a smoke test can tie a guest's containers to the connection that asked for them.
-  const lane = typeof socket.localPort === 'number' ? { lane_port: socket.localPort } : {}
-  process.stderr.write(JSON.stringify({ event: 'guest_launch', run_id: runId, ...lane }) + '\n')
-  // A launcher that can't be started reports an error, and may not close.
-  const exited = new Promise((resolve) => {
-    child.once('close', resolve)
-    child.once('error', resolve)
-  })
+  const child = spawn('limactl', guestArgs(runId, selector), { stdio: ['pipe', 'pipe', 'pipe'] })
+  process.stderr.write(JSON.stringify(launchRecord(runId, socket, selector)) + '\n')
+  const exited = whenClosed(child)
   child.stdout.on('error', () => {})
   child.stderr.on('error', () => {})
   watchGuestErrors(child.stderr, () => {
@@ -532,29 +489,41 @@ async function carryTurn(socket, onClaimed) {
   socket.on('error', () => socket.destroy())
   const stopGuest = () => {
     child.stdin.end()
-    if (tools) {
-      // The provider may intentionally ignore EOF. Removing this connection's trusted
-      // supervisor wakes its VM-side launcher, which removes the exact worker cgroup.
-      const stop = spawn(
-        'limactl',
-        ['shell', '--workdir=/', vm, 'sudo', 'docker', 'rm', '-f', 'bench-tool-' + runId + '-peer'],
-        { stdio: 'ignore', timeout: 10000 },
-      )
-      stop.on('error', () => {})
-    }
+    // The provider may intentionally ignore EOF, so the keeper stops the whole run.
+    const stop = stopRun(runId, {
+      stdio: 'ignore',
+      timeout: GUEST_REMOVE_MS,
+      killSignal: 'SIGKILL',
+    })
+    stop.on('error', () => {})
   }
   let exitTimer
   let guestExited = false
+  let abandoned = false
+  // A launcher that outlives its connection by this much is stopped, so the lane comes back.
+  const boundExit = () => {
+    if (guestExited || abandoned) {
+      return
+    }
+    clearTimeout(exitTimer)
+    const bound = stopping.signal.aborted ? GUEST_EXIT_STOPPING_MS : GUEST_EXIT_MS
+    exitTimer = setTimeout(() => {
+      abandoned = true
+      void abandonGuest(child, exited, runId)
+    }, bound)
+  }
   socket.once('close', () => {
     stopGuest()
-    // A launcher that outlives its connection by this much is stopped, so the lane comes back.
-    if (!guestExited) {
-      const bound = stopping.signal.aborted ? GUEST_EXIT_STOPPING_MS : GUEST_EXIT_MS
-      exitTimer = setTimeout(() => void abandonGuest(child, exited, runId), bound)
-    }
+    boundExit()
   })
   socket.once('end', () => socket.destroy())
-  const terminate = () => socket.destroy()
+  const terminate = () => {
+    socket.destroy()
+    // A connection that closed before the stop left the longer bound running.
+    if (exitTimer) {
+      boundExit()
+    }
+  }
   stopping.signal.addEventListener('abort', terminate, { once: true })
   try {
     socket.pipe(child.stdin)
@@ -599,7 +568,8 @@ function startLane() {
       return
     }
     socket.on('error', () => socket.destroy())
-    if (!(await awaitStart(socket))) {
+    const selector = await awaitStart(socket)
+    if (!selector) {
       socket.destroy()
       // A refused or dropped offer: the replacement waits, so a refusing coordinator can't spin it.
       await waitFor(UNCLAIMED_RETRY_MS, undefined, stopping.signal)
@@ -608,7 +578,7 @@ function startLane() {
     leaveReady()
     fillLanes()
     // The guest's claim report only tells whether the coordinator went on to use the connection.
-    const claimed = await carryTurn(socket, () => {})
+    const claimed = await carryTurn(socket, selector, () => {})
     if (!claimed) {
       await waitFor(UNCLAIMED_RETRY_MS, undefined, stopping.signal)
     }

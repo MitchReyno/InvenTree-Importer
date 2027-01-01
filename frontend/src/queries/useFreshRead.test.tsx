@@ -616,3 +616,51 @@ test('commands wait while a retained read a hint overtook is on screen, and keep
     expect(latest).toMatchObject({ commandsReady: true, verifiedData: { value: 'C' } }),
   )
 })
+
+test('the last read since mounting outlasts a failure, and never counts one from before', async () => {
+  const lastReads: (number | undefined)[] = []
+
+  function Reader({ read }: { read: () => Promise<{ value: string }> }) {
+    const fresh = useFreshRead({ queryKey: key, queryFn: read })
+    lastReads.push(fresh.lastRead)
+    return <Report name="Reader" fresh={fresh} />
+  }
+
+  const { read, pending } = scriptedReads<{ value: string }>()
+
+  function Page() {
+    const [visit, setVisit] = useState(1)
+    return (
+      <>
+        <button onClick={() => setVisit(2)}>Open again</button>
+        <Reader key={visit} read={read} />
+      </>
+    )
+  }
+
+  render(
+    <>
+      <Grab />
+      <Page />
+    </>,
+  )
+  await waitFor(() => expect(pending).toHaveLength(1))
+  expect(lastReads.at(-1)).toBeUndefined()
+  await act(async () => pending[0].resolve({ value: 'first' }))
+  await waitFor(() => expect(state('Reader')).toContain(' verified'))
+  const first = lastReads.at(-1)
+  expect(first).toBeDefined()
+
+  act(() => void client!.invalidateQueries({ queryKey: key }))
+  await waitFor(() => expect(pending).toHaveLength(2))
+  await act(async () => pending[1].reject(new Error('offline')))
+  await waitFor(() => expect(state('Reader')).toContain('failed unverified'))
+  expect(lastReads.at(-1)).toBe(first)
+
+  // The next visit has read nothing itself yet, though the cache holds the earlier read.
+  act(() => screen.getByRole('button', { name: 'Open again' }).click())
+  await waitFor(() => expect(pending).toHaveLength(3))
+  expect(lastReads.at(-1)).toBeUndefined()
+  await act(async () => pending[2].resolve({ value: 'second' }))
+  await waitFor(() => expect(lastReads.at(-1)).toBeGreaterThan(first!))
+})

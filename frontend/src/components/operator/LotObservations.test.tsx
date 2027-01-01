@@ -155,39 +155,149 @@ it('requests the new crop when a mounted observation’s region is edited', () =
   }
 })
 
-it('says in words what each reading came from and how well it agrees', () => {
+it('shows how sure Examine was of each reading, saying why in its tooltip', () => {
   const said = {
     ...batch,
     evidence_observations: [
       {
         ...observation('o1', 'LED 0603 red', 'l1'),
-        readings: { markings: ['LED 0603 red'], source_kind: 'label', agreement: 'likely' },
+        readings: { markings: ['LED 0603 red'], source_kind: 'label', confidence: 'low' },
       },
     ],
   } as unknown as CaptureSnapshotDto
   render(<LotObservations batch={said} lot={lot} disabled={false} />)
-  expect(screen.getByTitle('Examine · Label · Likely')).toBeInTheDocument()
+
+  expect(
+    screen.getByTitle(
+      'Low confidence. Read from label. Examine was unsure of this reading; check it against the evidence.',
+    ),
+  ).toHaveTextContent(/^Low$/)
+  expect(screen.queryByRole('button', { name: /^Source: Examine/ })).not.toBeInTheDocument()
 })
 
-it('says why a reading’s sources disagree in its source chip', async () => {
-  const disputed = {
-    ...observation('o1', 'LED 0603 red', 'l1'),
-    readings: { markings: ['LED 0603 red'], source_kind: 'label', agreement: 'disagree' },
-  }
-  render(
-    <LotObservations
-      batch={{ ...batch, evidence_observations: [disputed] } as unknown as CaptureSnapshotDto}
-      lot={lot}
-      disabled={false}
-    />,
-  )
-  const chip = screen.getByRole('button', {
-    name: 'Source: Examine · Label, Sources disagree. Show details.',
-  })
-  expect(chip).toHaveTextContent('×Examine · Label')
+it('shows the operator’s own reading as theirs, with no level', () => {
+  const corrected = {
+    ...batch,
+    evidence_observations: [
+      {
+        ...observation('o1', 'LED 0603 red', 'l1'),
+        origin: 'operator',
+        readings: { markings: ['LED 0603 red'] },
+      },
+    ],
+  } as unknown as CaptureSnapshotDto
+  render(<LotObservations batch={corrected} lot={lot} disabled={false} />)
 
-  await userEvent.click(chip)
-  const details = await screen.findByRole('dialog', { name: 'Reading source' })
-  expect(details).toHaveTextContent('Reading · LED 0603 red')
-  expect(details).toHaveTextContent('The sources Examine read give different values.')
+  expect(
+    screen.getByRole('button', { name: 'Source: You, Your edit. Show details.' }),
+  ).toBeVisible()
+  expect(screen.queryByTitle(/confidence/)).not.toBeInTheDocument()
+})
+
+it('shows Examine’s level on the operator’s reading after they accept its suggestion', () => {
+  const accepted = {
+    ...batch,
+    evidence_observations: [
+      {
+        ...observation('o1', 'LED 0603 red', 'l1'),
+        origin: 'operator',
+        operator_edited: true,
+        readings: { markings: ['LED 0603 red'], confidence: 'high', source_kind: 'label' },
+      },
+    ],
+  } as unknown as CaptureSnapshotDto
+  render(<LotObservations batch={accepted} lot={lot} disabled={false} />)
+
+  expect(screen.getByTitle(/^High confidence\./)).toHaveTextContent(/^High$/)
+  expect(screen.queryByRole('button', { name: /^Source: You/ })).not.toBeInTheDocument()
+})
+
+it('keeps Examine’s level on a reading the operator moved but did not correct', () => {
+  const moved = {
+    ...batch,
+    evidence_observations: [
+      {
+        ...observation('o1', 'LED 0603 red', 'l1'),
+        operator_edited: true,
+        readings: { markings: ['LED 0603 red'], source_kind: 'label', confidence: 'high' },
+      },
+    ],
+  } as unknown as CaptureSnapshotDto
+  render(<LotObservations batch={moved} lot={lot} disabled={false} />)
+
+  expect(screen.getByTitle(/^High confidence\. Read from label\./)).toHaveTextContent(/^High$/)
+  expect(screen.queryByRole('button', { name: /^Source: You/ })).not.toBeInTheDocument()
+})
+
+it('shows "You" and no level on a corrected reading, which is saved without one', () => {
+  const corrected = {
+    ...batch,
+    evidence_observations: [
+      {
+        ...observation('o1', 'LED 0603 red', 'l1'),
+        operator_edited: true,
+        readings: { markings: ['LED 0603 red'] },
+      },
+    ],
+  } as unknown as CaptureSnapshotDto
+  render(<LotObservations batch={corrected} lot={lot} disabled={false} />)
+
+  expect(screen.getByText('LED 0603 red')).toBeVisible()
+  expect(screen.queryByTitle(/confidence/)).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: /^Source: You/ })).toBeVisible()
+})
+
+it('shows each region as a chip as wide as the region, fitting a slip line whole', () => {
+  const shaped = (id: string, width: number, height: number) => ({
+    ...observation(id, id, 'l1'),
+    region: { ...region, width, height },
+  })
+
+  const regions = {
+    ...batch,
+    evidence_observations: [shaped('label', 1500, 1000), shaped('slip', 2720, 300)],
+  } as unknown as CaptureSnapshotDto
+  render(<LotObservations batch={regions} lot={lot} edit={vi.fn()} disabled={false} />)
+  const chips = [...document.querySelectorAll<HTMLElement>('[data-region-chip]')]
+  expect(chips.map((chip) => chip.style.width)).toEqual(['96px', '192px'])
+  expect(chips[1].querySelector('[data-photo-stage]')).toHaveAttribute(
+    'data-photo-stage',
+    'contain',
+  )
+  expect(screen.getByRole('img', { name: 'Region: slip' })).toHaveAttribute('sizes', '192px')
+})
+
+const reads = (readings: object, extra: object = {}) =>
+  ({
+    ...batch,
+    evidence_observations: [{ ...observation('o1', '', 'l1'), ...extra, readings }],
+  }) as unknown as CaptureSnapshotDto
+
+it('shows the text of a reading with no markings, and names its controls by it', () => {
+  const text = 'RES 10K 1%\nQTY 100'
+  const shown = reads({ markings: [], text, confidence: 'high' })
+  render(<LotObservations batch={shown} lot={lot} edit={vi.fn()} disabled={false} />)
+
+  expect(screen.getByRole('listitem')).toHaveTextContent('RES 10K 1% QTY 100')
+  expect(screen.queryByText(/No markings read/)).not.toBeInTheDocument()
+  expect(screen.getByRole('img', { name: 'Region: RES 10K 1% QTY 100' })).toBeInTheDocument()
+  expect(screen.getByRole('combobox', { name: 'Move RES 10K 1% QTY 100 to' })).toBeVisible()
+})
+
+it('shows text the operator corrected as theirs, and says it in the source details', async () => {
+  const corrected = reads({ markings: [], text: 'RES 12K 1%' }, { operator_edited: true })
+  render(<LotObservations batch={corrected} lot={lot} disabled={false} />)
+
+  await userEvent.click(screen.getByRole('button', { name: /^Source: You/ }))
+  expect(await screen.findByRole('dialog', { name: 'Reading source' })).toHaveTextContent(
+    'Reading · RES 12K 1%',
+  )
+})
+
+it('says so when a reading has neither markings nor text', () => {
+  const neither = reads({ markings: [], confidence: 'low' })
+  render(<LotObservations batch={neither} lot={lot} disabled={false} />)
+
+  expect(screen.getByRole('listitem')).toHaveTextContent('No markings read')
+  expect(screen.getByRole('img', { name: 'Region: unread item' })).toBeInTheDocument()
 })

@@ -1,0 +1,5 @@
+schema: bench-intake
+created: 2026-11-04
+x-planning:
+  id: BI-003
+  previousName: batch-settings-overhaul

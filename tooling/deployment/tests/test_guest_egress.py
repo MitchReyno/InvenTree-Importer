@@ -49,6 +49,9 @@ def dns(table, stalled=None, delays=None):
             stalled[host].wait(10)
         if delays and host in delays:
             time.sleep(delays[host])
+        # Public pages also resolve the protected API name on non-OpenAI lanes.
+        if host == "api.openai.com" and host not in table:
+            return answers("8.8.4.4")
         if host not in table:
             raise socket.gaierror(socket.EAI_NONAME, "unknown name")
         return answers(*table[host])
@@ -68,7 +71,8 @@ class EgressPolicy(unittest.IsolatedAsyncioTestCase):
         # in the next. Cleanups run last-in first-out: the tests' releases run before these.
         pools = {"PROTECTION": egress.TurnProtection(),
                  "PROVIDER_DNS": egress.BoundedResolver("test-provider-dns"),
-                 "PUBLIC_DNS": egress.BoundedResolver("test-public-dns")}
+                 "PUBLIC_DNS": egress.BoundedResolver("test-public-dns"),
+                 "MANAGEMENT_DNS": egress.BoundedResolver("test-management-dns")}
         for name, pool in pools.items():
             patches.append(patch.object(egress, name, pool))
             self.addCleanup(pool.pool.shutdown, wait=True)
@@ -77,9 +81,10 @@ class EgressPolicy(unittest.IsolatedAsyncioTestCase):
             self.addCleanup(item.stop)
         self.addCleanup(self.directory.cleanup)
 
-    def write_policy(self, public_pages=True, protected_hosts=()):
+    def write_policy(self, public_pages=True, protected_hosts=(), route="claude"):
         self.policy.write_text(json.dumps({
-            "version": 1,
+            "version": 2,
+            "route": route,
             "public_pages": public_pages,
             "protected_hosts": list(protected_hosts),
         }))
@@ -103,12 +108,12 @@ class EgressPolicy(unittest.IsolatedAsyncioTestCase):
                 patch.object(egress.asyncio, "open_connection", opened) as upstream:
             yield upstream
 
-    async def handle(self, target):
+    async def handle(self, target, management=None):
         stream = asyncio.StreamReader()
         stream.feed_data(f"CONNECT {target} HTTP/1.1\r\n\r\n".encode())
         stream.feed_eof()
         client = stream_writer()
-        await egress.handle(stream, client)
+        await egress.handle(stream, client, management=(egress.ROUTE == "codex-management" if management is None else management))
         client.close.assert_called_once()
         self.lookups = self.guest_dns.call_count
         return b"".join(call.args[0] for call in client.write.call_args_list)
@@ -121,6 +126,36 @@ class EgressPolicy(unittest.IsolatedAsyncioTestCase):
     def assert_connected(self, written, upstream, address):
         self.assertTrue(written.startswith(b"HTTP/1.1 200"), written)
         upstream.assert_called_once_with(address, 443)
+
+    async def test_openai_api_spelling_cannot_enter_the_public_branch(self):
+        with patch.object(egress, "ROUTE", "codex"):
+            self.write_policy(route="codex")
+            for target in ("API.OPENAI.COM:443", "api.openai.com.:443", "api.openai.com:80"):
+                written, upstream = await self.connect(target, {"api.openai.com": [OTHER_PUBLIC]})
+                self.assert_refused(written, upstream, "protected_destination")
+
+    async def test_public_pages_block_openai_api_addresses_outside_codex_key(self):
+        for route in ("claude-key", "claude", "codex"):
+            with self.subTest(route=route), patch.object(egress, "ROUTE", route):
+                self.write_policy(route=route)
+                table = {"api.openai.com": [OTHER_PUBLIC], "page.example": [OTHER_PUBLIC]}
+                written, upstream = await self.connect("page.example:443", table)
+                self.assert_refused(written, upstream, "protected_destination")
+
+    async def test_openai_api_needs_both_key_lane_and_policy_or_management_socket(self):
+        table = {"api.openai.com": [OTHER_PUBLIC]}
+        for lane in ("codex", "codex-key", "claude-key", "codex-management"):
+            for route in ("codex", "codex-key", None):
+                with self.subTest(lane=lane, route=route), patch.object(egress, "ROUTE", lane):
+                    if route:
+                        self.write_policy(route=route)
+                    else:
+                        self.policy.unlink(missing_ok=True)
+                    written, upstream = await self.connect("api.openai.com:443", table)
+                    if lane == "codex-management" or lane == route == "codex-key":
+                        self.assert_connected(written, upstream, OTHER_PUBLIC)
+                    else:
+                        self.assert_refused(written, upstream, "protected_destination")
 
     async def test_provider_host_is_allowed_with_and_without_a_policy(self):
         table = {"api.anthropic.com": [OTHER_PUBLIC]}
@@ -140,14 +175,16 @@ class EgressPolicy(unittest.IsolatedAsyncioTestCase):
 
     async def test_malformed_policy_means_provider_only(self):
         table = {"www.ti.com": [PUBLIC], "api.anthropic.com": [OTHER_PUBLIC]}
-        for content in ("not json", json.dumps({"version": 1, "public_pages": "yes", "protected_hosts": []}),
+        for content in ("not json",
+                        json.dumps({"version": 1, "public_pages": True, "protected_hosts": []}),
+                        json.dumps({"version": 2, "route": "claude", "public_pages": "yes", "protected_hosts": []}),
                         json.dumps({"version": 2, "public_pages": True, "protected_hosts": []}),
-                        json.dumps({"version": 1, "public_pages": True, "protected_hosts": ["Bad Host"]}),
-                        json.dumps({"version": 1, "public_pages": True,
+                        json.dumps({"version": 2, "route": "claude", "public_pages": True, "protected_hosts": ["Bad Host"]}),
+                        json.dumps({"version": 2, "route": "claude", "public_pages": True,
                                     "protected_hosts": ["2606:4700::1111%eth0"]}),
-                        json.dumps({"version": True, "public_pages": True, "protected_hosts": []}),
-                        json.dumps({"version": 1, "public_pages": True, "protected_hosts": [], "extra": 1}),
-                        '{"version": 1, "public_pages": false, "public_pages": true, "protected_hosts": []}',
+                        json.dumps({"version": True, "route": "claude", "public_pages": True, "protected_hosts": []}),
+                        json.dumps({"version": 2, "route": "claude", "public_pages": True, "protected_hosts": [], "extra": 1}),
+                        '{"version": 2, "route": "claude", "public_pages": false, "public_pages": true, "protected_hosts": []}',
                         "[" * 8000 + "]" * 8000):
             with self.subTest(content=content):
                 self.policy.write_text(content)
@@ -330,6 +367,33 @@ class EgressPolicy(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(provider.startswith(b"HTTP/1.1 200"), provider)
         upstream.assert_any_call(OTHER_PUBLIC, 443)
         self.assertEqual(len(refused_or_connected), egress.DNS_SLOTS)
+
+    async def test_management_dns_cannot_consume_a_subscription_slot(self):
+        release = threading.Event()
+        self.addCleanup(release.set)
+        table = {"api.openai.com": [PUBLIC], "slow.example.com": [PUBLIC],
+                 "chatgpt.com": [OTHER_PUBLIC]}
+        stalled = {"api.openai.com": release, "slow.example.com": release}
+        with patch.object(egress, "HOSTS", {"slow.example.com", "chatgpt.com"}), \
+                self.fake_network(table, stalled=stalled) as upstream:
+            management = asyncio.create_task(self.handle("api.openai.com:443", management=True))
+            subscriptions = [asyncio.create_task(self.handle("slow.example.com:443", management=False))
+                             for _slot in range(egress.DNS_SLOTS - 1)]
+            pending = [management, *subscriptions]
+            for task in pending:
+                self.addAsyncCleanup(self.cancelled, task)
+            deadline = time.monotonic() + 2
+            while self.guest_dns.call_count < egress.DNS_SLOTS:
+                self.assertLess(time.monotonic(), deadline, "lookups never stalled")
+                await asyncio.sleep(0.01)
+            try:
+                answer = await asyncio.wait_for(self.handle("chatgpt.com:443", management=False), 2)
+                self.assertTrue(answer.startswith(b"HTTP/1.1 200"), answer)
+                self.assertTrue(all(not task.done() for task in pending))
+                upstream.assert_any_call(OTHER_PUBLIC, 443)
+            finally:
+                release.set()
+                await asyncio.gather(*pending)
 
     async def test_stalled_protected_lookup_leaves_the_provider_reachable(self):
         release = threading.Event()
@@ -667,6 +731,23 @@ class EgressPolicy(unittest.IsolatedAsyncioTestCase):
         self.assertIn(b"X-Bench-Refusal: protected_destination\r\n", second)
         writer.transport.abort.assert_called_once()
         client.transport.abort.assert_called_once()
+
+    async def test_public_api_alias_protection_preserves_open_subscription_stream(self):
+        self.write_policy(route="codex")
+        stream, remote, client, writer = await self.held_tunnel("chatgpt.com:443")
+        table = {"chatgpt.com": [OTHER_PUBLIC], "api.openai.com": [OTHER_PUBLIC],
+                 "www.ti.com": [PUBLIC]}
+        with patch.object(egress, "ROUTE", "codex"), patch.object(egress, "HOSTS", {"chatgpt.com"}), \
+                patch.object(socket, "getaddrinfo", side_effect=dns(table)), \
+                patch.object(egress.asyncio, "open_connection", AsyncMock(return_value=(remote, writer))):
+            provider = asyncio.create_task(egress.handle(stream, client))
+            await self.until_open(client, provider)
+            written, _ = await self.connect("www.ti.com:443", table)
+            self.assertTrue(written.startswith(b"HTTP/1.1 200"), written)
+            writer.transport.abort.assert_not_called()
+            client.transport.abort.assert_not_called()
+            remote.feed_eof()
+            await asyncio.wait_for(provider, 2)
 
     async def test_protected_answer_from_a_public_request_drops_an_open_provider_tunnel(self):
         self.write_policy(public_pages=True, protected_hosts=["inventory.example.com"])
@@ -1111,7 +1192,8 @@ class EgressPolicy(unittest.IsolatedAsyncioTestCase):
         for written in (first, second):
             self.assertIn(b"X-Bench-Refusal: protected_destination\r\n", written)
         # Both requests joined one refresh, and its answer revoked the open tunnel.
-        self.assertEqual(len(lookups), 1)
+        self.assertCountEqual([call.args[0].rstrip(".") for call in lookups],
+                              ["inventory.example.com", "api.openai.com"])
         writer.transport.abort.assert_called_once()
 
     async def test_rotating_protected_answers_past_the_bound_fail_the_turn_closed(self):
@@ -1272,7 +1354,8 @@ class EgressPolicy(unittest.IsolatedAsyncioTestCase):
                 table = {"inventory.example.com": answer}
                 written, upstream = await self.connect("inventory.example.com:443", table)
                 self.assert_refused(written, upstream, "not_public")
-                self.assertEqual(self.lookups, 1)
+                self.assertCountEqual([call.args[0].rstrip(".") for call in self.guest_dns.call_args_list],
+                                      ["inventory.example.com", "api.openai.com"])
 
     async def test_exact_name_reason_comes_from_the_refresh_it_waited_on(self):
         self.write_policy(public_pages=True, protected_hosts=["inventory.example.com"])

@@ -139,4 +139,3 @@ export function useSessionPageHistory(
     refreshFailed: query.isRefetchError || query.fetchStatus === 'paused' || unavailable,
   }
 }
-

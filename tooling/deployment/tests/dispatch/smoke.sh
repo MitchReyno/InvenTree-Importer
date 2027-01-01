@@ -16,6 +16,8 @@ case $lifecycle in
   admission) target=controlled-provider deadline=1200 mode_deadline=1800 ;;
   gate-cancel) target=controlled-provider deadline=420 mode_deadline=900 ;;
   greeting-cancel) target=controlled-greeting deadline=420 mode_deadline=600 ;;
+  raw-output) target=controlled-provider deadline=600 mode_deadline=1500 ;;
+  ask-resume) target=controlled-provider deadline=600 mode_deadline=900 ;;
   *) echo "smoke: unknown INTAKE_TEST_VM_LIFECYCLE $lifecycle" >&2; exit 2 ;;
 esac
 if [[ -n $target && -n "$app_image" ]]; then
@@ -26,6 +28,8 @@ fi
 # The run's names, before anything is allocated, so cleanup can find whatever was.
 id=$(openssl rand -hex 8)
 remote="/tmp/bench-pair-$id"
+# The launch witness's PID file in the VM, outside the pairing directory guests can see.
+witness_file="/tmp/bench-witness-$id.pid"
 db="bench-dispatch-$id"
 app="bench-coordinator-$id"
 state=''
@@ -76,10 +80,9 @@ probe() {
 }
 
 # This run's guest containers: each turn its relays launched, by the run ID the guard recorded.
-# TODO(#478): tool turns only; the default mode's bench-turn-<run> guests are neither removed nor checked.
 run_guests() {
   if [[ -n $state && -f $state/guest-runs ]]; then
-    awk '{ print "bench-tool-" $0; print "bench-tool-" $0 "-peer"; print "bench-tool-" $0 "-egress" }' "$state/guest-runs"
+    awk '{ print "bench-tool-" $1; print "bench-tool-" $1 "-peer"; print "bench-tool-" $1 "-egress" }' "$state/guest-runs"
   fi
 }
 
@@ -106,15 +109,14 @@ cleanup() {
     sleep 0.5
   fi
   guests=$(run_guests)
-  if [[ -n $guests ]]; then
-    existing=''
-    if bounded "$(remaining)" "$scratch" "$limactl_bin" shell --workdir=/ "$vm" sudo docker ps -a --format '{{.Names}}' --filter name=bench-tool-; then
-      existing=$(< "$scratch")
-    fi
-    for name in $(comm -12 <(sort <<< "$guests") <(sort <<< "$existing")); do
-      bounded "$(remaining)" /dev/null "$limactl_bin" shell --workdir=/ "$vm" sudo docker rm -f "$name"
-    done
+  # The keeper owns every turn container: each run is stopped through it, which removes its
+  # containers and confirms them gone. A run it already removed answers at once.
+  if [[ -n $guests && -f $state/guest-runs ]]; then
+    while read -r run_id; do
+      bounded "$(remaining)" /dev/null "$limactl_bin" shell --workdir=/ "$vm" sudo bench-turn stop "$run_id"
+    done < "$state/guest-runs"
   fi
+  bounded "$(remaining)" /dev/null "$limactl_bin" shell --workdir=/ "$vm" sudo sh -c "$WITNESS_STOP" witness-stop "$witness_file"
   bounded "$(remaining)" /dev/null "$limactl_bin" shell --workdir=/ "$vm" sudo rm -rf "$remote"
   if [[ -n "$app_image" ]]; then bounded "$(remaining)" /dev/null docker rm -f "$app"; fi
   bounded "$(remaining)" /dev/null docker rm -f "$db"
@@ -122,11 +124,13 @@ cleanup() {
   # What is left: processes, guest containers, the pairing directory, host containers.
   if [[ -n $body ]] && kill -0 -- "-$body" 2>/dev/null; then left+=("process group $body"); fi
   if bounded "$(remaining)" "$scratch" "$limactl_bin" shell --workdir=/ "$vm" sudo sh -c \
-    'if [ -e "$1" ]; then echo "directory $1"; fi; docker ps -a --format "{{.Names}}" --filter name=bench-tool-' \
-    sh "$remote"; then
+    'if [ -e "$1" ]; then echo "directory $1"; fi; if [ -e "$2" ]; then echo "witness $2"; fi
+    docker ps -a --format "{{.Names}}" --filter name=bench-tool-' \
+    sh "$remote" "$witness_file"; then
     out=$(< "$scratch")
     if grep -q '^directory ' <<< "$out"; then left+=("VM pairing directory $remote"); fi
-    for name in $(comm -12 <(sort <<< "$guests") <(grep -v '^directory ' <<< "$out" | sort)); do
+    if grep -q '^witness ' <<< "$out"; then left+=("VM launch witness $witness_file"); fi
+    for name in $(comm -12 <(sort <<< "$guests") <(grep -v '^directory \|^witness ' <<< "$out" | sort)); do
       left+=("VM container $name")
     done
   else
@@ -168,6 +172,7 @@ critical=0
 if ((signalled)); then exit "$signalled"; fi
 
 guest() { limactl shell --workdir=/ "$vm" sudo "$@"; }
+source "$root/tooling/deployment/tests/dispatch/witness.sh"
 
 # Puts a guard in front of limactl for every mode. It refuses any `docker exec` in the VM and any
 # command naming one of the VM's other containers or the personal pairing directory, recording
@@ -198,12 +203,23 @@ for ((i = 0; i < \${#args[@]}; i++)); do
     echo "smoke: refused a VM command into a personal service: \$refused" >&2
     exit 97
   fi
-  if [[ \$arg == tool-turn ]]; then printf '%s\n' "\${args[i + 4]:-}" >> "$state/guest-runs"; fi
+  if [[ \$arg == bench-turn && \${args[i + 1]:-} == launch ]]; then
+    printf '%s\n' "\${args[i + 2]:-}" >> "$state/guest-runs"
+  fi
 done
 exec "$real" "\$@"
 EOF
   chmod 0700 "$state/bin/limactl"
   export PATH="$state/bin:$PATH"
+}
+
+# The VM's turn keeper admits no turn while closed; `pnpm vm:setup` leaves it open.
+check_keeper_open() {
+  local status
+  if ! status=$("$limactl_bin" shell --workdir=/ "$vm" sudo bench-turn status) || [[ $status != *'"open":true'* ]]; then
+    echo "smoke: VM $vm has no open turn keeper; run pnpm vm:setup first" >&2
+    return 1
+  fi
 }
 
 # Starts the relay with the given lanes, replacing a running one.
@@ -273,6 +289,27 @@ watched() {
   wait "$pid"
 }
 test_file() { node --import tsx --test --test-concurrency=1 "$@"; }
+
+# Docker's own list of the containers that start in the VM from now on: the launch check's witness
+# of what really ran; see witness.sh.
+start_witness() {
+  witness_start "$state/started.log" "$witness_file"
+}
+
+# Stops the relays, then fails unless every guest container Docker saw start has its own launch
+# record with its bundle command; see check-launches.cjs. A container named as the end marker,
+# started last, proves the witness still captured events at the end of the run.
+check_launches() {
+  local marker="bench-witness-end-$id"
+  stop_relay
+  if [[ -n $sibling ]]; then
+    kill "$sibling" 2>/dev/null || true
+    wait "$sibling" 2>/dev/null || true
+    sibling=''
+  fi
+  witness_finish "$marker" "$image" || return 1
+  "${runtime:-node}" "$root/tooling/deployment/tests/dispatch/check-launches.cjs" "$state/relay.log" "$state/started.log" "$marker"
+}
 # Fails unless the step's log shows each named case passed, with the assertion of the run it
 # was (`normal` or `control`): a name pattern that matches nothing, a case skipped for the wrong
 # mode or a control flag the step did not set otherwise passes, or passes the other assertion.
@@ -302,42 +339,60 @@ scenarios() {
       local vm_case='with VM capacity binding, an extra session stays queued without claiming'
       local relay_case='with relay lanes binding, an extra session claims and is requeued without a command'
       start_relay 8
-      INTAKE_TEST_VM_CONTROL=0 watched vm-bound test_file --test-name-pattern='VM capacity' tests/process/shared-vm-capacity.test.ts
+      INTAKE_TEST_VM_CONTROL=0 watched vm-bound test_file --test-name-pattern='^(?:.+ )?with VM capacity binding, an extra session stays queued without claiming$' tests/agents/shared-vm-capacity.functional.test.ts
       passed vm-bound normal "$vm_case"
       start_relay 2
-      INTAKE_TEST_VM_CONTROL=0 watched relay-bound test_file --test-name-pattern='relay lanes' tests/process/shared-vm-capacity.test.ts
+      INTAKE_TEST_VM_CONTROL=0 watched relay-bound test_file --test-name-pattern='^(?:.+ )?with relay lanes binding, an extra session claims and is requeued without a command$' tests/agents/shared-vm-capacity.functional.test.ts
       passed relay-bound normal "$relay_case"
       # Each control lifts its case's limit, so the case's first assertion must fail.
       start_relay 8
-      INTAKE_TEST_VM_CONTROL=1 watched vm-control test_file --test-name-pattern='VM capacity' tests/process/shared-vm-capacity.test.ts
+      INTAKE_TEST_VM_CONTROL=1 watched vm-control test_file --test-name-pattern='^(?:.+ )?with VM capacity binding, an extra session stays queued without claiming$' tests/agents/shared-vm-capacity.functional.test.ts
       passed vm-control control "$vm_case"
       start_relay "$INTAKE_TEST_VM_SESSION_LIMIT"
-      INTAKE_TEST_VM_CONTROL=1 watched relay-control test_file --test-name-pattern='relay lanes' tests/process/shared-vm-capacity.test.ts
+      INTAKE_TEST_VM_CONTROL=1 watched relay-control test_file --test-name-pattern='^(?:.+ )?with relay lanes binding, an extra session claims and is requeued without a command$' tests/agents/shared-vm-capacity.functional.test.ts
       passed relay-control control "$relay_case"
       ;;
     admission)
       local gate_case='a second turn starts no guest until the first turn held at admission reports its start'
       start_relay 8
-      INTAKE_TEST_VM_CONTROL=0 watched admission test_file tests/process/shared-vm-admission.test.ts
+      INTAKE_TEST_VM_CONTROL=0 watched admission test_file tests/agents/shared-vm-admission.functional.test.ts
       passed admission normal 'a CLI always too slow to admit is requeued for each counted retry, then fails for admission' 'a CLI too slow to admit once is requeued once, then finishes' "$gate_case"
-      INTAKE_TEST_VM_CONTROL=1 watched admission-bypass test_file --test-name-pattern='second turn starts no guest' tests/process/shared-vm-admission.test.ts
+      INTAKE_TEST_VM_CONTROL=1 watched admission-bypass test_file --test-name-pattern='^(?:.+ )?a second turn starts no guest until the first turn held at admission reports its start$' tests/agents/shared-vm-admission.functional.test.ts
       passed admission-bypass control "$gate_case"
       ;;
     gate-cancel)
       local gate_case='a turn cancelled at the startup gate settles cancelled while its sibling holds the gate'
       start_relay 8
-      INTAKE_TEST_VM_CONTROL=0 watched gate-cancel test_file tests/process/shared-vm-gate-cancel.test.ts
+      INTAKE_TEST_VM_CONTROL=0 watched gate-cancel test_file tests/agents/shared-vm-gate-cancel.functional.test.ts
       passed gate-cancel normal "$gate_case"
-      INTAKE_TEST_VM_CONTROL=1 watched gate-bypass test_file tests/process/shared-vm-gate-cancel.test.ts
+      INTAKE_TEST_VM_CONTROL=1 watched gate-bypass test_file tests/agents/shared-vm-gate-cancel.functional.test.ts
       passed gate-bypass control "$gate_case"
+      ;;
+    raw-output)
+      local claude_case='a Claude VM tool turn stores its record without the token it started with or either saved during it'
+      local codex_case='a Codex VM subscription tool turn stores a withheld record'
+      start_relay 2
+      INTAKE_TEST_VM_RAW_OUTPUT_PROVIDER=claude INTAKE_TEST_VM_CONTROL=0 watched raw-output-claude test_file tests/agents/shared-vm-raw-output-vm.functional.test.ts
+      passed raw-output-claude normal "$claude_case"
+      # The Codex subscription relay offers the `codex tools` route.
+      export INTAKE_VM_CLAUDE_SUBSCRIPTION=0 INTAKE_VM_CODEX_SUBSCRIPTION=1
+      start_relay 2
+      INTAKE_TEST_VM_RAW_OUTPUT_PROVIDER=codex INTAKE_TEST_VM_CONTROL=0 watched raw-output-codex test_file tests/agents/shared-vm-raw-output-vm.functional.test.ts
+      passed raw-output-codex normal "$codex_case"
+      ;;
+    ask-resume)
+      start_relay 2
+      INTAKE_TEST_VM_CONTROL=0 watched ask-resume test_file tests/agents/shared-vm-ask-resume.functional.test.ts
+      passed ask-resume normal 'a VM turn asks, and the next resumes its provider session with the answer' 'a provider that exits mid-turn is journaled and reported failed'
       ;;
     greeting-cancel)
       start_relay 8
-      INTAKE_TEST_VM_CONTROL=0 watched greeting-cancel test_file tests/process/shared-vm-greeting-cancel.test.ts
+      INTAKE_TEST_VM_CONTROL=0 watched greeting-cancel test_file tests/agents/shared-vm-greeting-cancel.functional.test.ts
       passed greeting-cancel normal 'a turn cancelled while its guest is held before greeting has its containers removed'
       ;;
   esac
   stop_relay
+  check_launches
   # The tests remove their own guests; cleanup only confirms it.
   local guests left
   guests=$(run_guests)
@@ -383,22 +438,17 @@ run_body() {
   mkdir -m 700 "$state/tmp"
   export TMPDIR="$state/tmp"
   "$root/tooling/deployment/bridge/pair.sh" "$vm" "$state/host" "$remote"
+  # Without this file the keeper starts a tool worker under Docker's default profile.
+  guest install -m 0444 /dev/stdin "$remote/browser-seccomp.json" < "$root/tooling/deployment/guest/browser-seccomp.json"
   if [[ $lifecycle == controlled || -n $target ]]; then
-    export INTAKE_VM_BUILTIN_TOOLS=1 INTAKE_VM_CLAUDE_SUBSCRIPTION=1
-    guest install -m 0444 /dev/stdin "$remote/browser-seccomp.json" < "$root/tooling/deployment/guest/browser-seccomp.json"
+    export INTAKE_VM_CLAUDE_SUBSCRIPTION=1
+    # Even a controlled worker needs a default before the coordinator dispatches.
+    guest sh -s -- "$remote" "$lifecycle" "$(openssl rand -hex 16)" "$(openssl rand -hex 16)" \
+      < "$root/tooling/deployment/tests/dispatch/seed-versions.sh"
   fi
-  if [[ $lifecycle == admission || $lifecycle == gate-cancel ]]; then
-    # The subscription tool worker refuses a turn before its CLI starts without a stored token, so
-    # the run gets an inert sentinel one. No real account or token is read or copied.
-    mkdir "$state/claude-store"
-    (cd "$root/intake-server" && node --import tsx --input-type=module -e '
-      import { credentialStore } from "#/agents/shared-vm/claude-credential.ts"
-      const store = credentialStore(process.argv[1])
-      store.change(store.status().revision, "sk-ant-oat01-smoke-sentinel-token")
-      store.close()
-    ' "$state/claude-store")
-    guest install -d -o 1000 -g 1000 -m 0700 "$remote/claude-store"
-    guest install -o 1000 -g 1000 -m 0600 /dev/stdin "$remote/claude-store/claude.sqlite" < "$state/claude-store/claude.sqlite"
+  if [[ -z $lifecycle ]]; then
+    guest sh -s -- "$remote" keys "$(openssl rand -hex 16)" "$(openssl rand -hex 16)" \
+      < "$root/tooling/deployment/tests/dispatch/seed-versions.sh"
   fi
   pw=$(openssl rand -hex 32)
   if [[ -n "$app_image" ]]; then
@@ -414,6 +464,7 @@ run_body() {
     export INTAKE_VM_PORT=14313 INTAKE_VM_PAIR=/tmp/bench-pair
     docker run --rm -d --name "$app" --network="container:$db" --cap-drop=ALL --security-opt=no-new-privileges \
       --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m --memory=900m --cpus=2 \
+      -v "$root/test-kit:/app/intake-server/node_modules/@invimport/test-kit:ro" \
       -v "$root/intake-server/tests:/app/intake-server/tests:ro" \
       -e INTAKE_TEST_VM_LIFECYCLE -e INTAKE_TEST_ADMIN_URL -e INTAKE_TEST_ALLOW_CREATE_DATABASE -e INTAKE_VM_PORT -e INTAKE_VM_PAIR \
       "$app_image" sleep infinity >/dev/null
@@ -432,6 +483,9 @@ run_body() {
     relay_command=(node "$root/tooling/deployment/bridge/relay.mjs" "$vm" "$INTAKE_VM_PORT" "$remote" "$image")
     test_node=(node)
   fi
+  start_witness
+  # Every mode launches through the keeper.
+  check_keeper_open
   if [[ -n $target ]]; then
     export INTAKE_TEST_VM_NAME="$vm" INTAKE_TEST_VM_GUEST="$remote" INTAKE_TEST_VM_RELAY_LOG="$state/relay.log"
     : > "$state/relay.log"
@@ -439,19 +493,26 @@ run_body() {
     scenarios
     exit
   fi
-  "${relay_command[@]}" &
-  relay=$!
   cd "$root/intake-server"
+  # The relays' error output, guest launches included, is kept for the launch check.
   if [[ $lifecycle == controlled ]]; then
-    "${relay_command[@]}" &
+    "${relay_command[@]}" 2> >(tee -a "$state/relay.log" >&2) &
+    relay=$!
+    "${relay_command[@]}" 2> >(tee -a "$state/relay.log" >&2) &
     sibling=$!
-    "${test_node[@]}" --import tsx --test tests/process/shared-vm-cancellation.test.ts
+    "${test_node[@]}" --import tsx --test tests/agents/shared-vm-cancellation.functional.test.ts
+    check_launches
     exit
   fi
-  "${test_node[@]}" --import tsx --test tests/process/shared-vm.test.ts
-  "${test_node[@]}" --import tsx --test --test-name-pattern="the session worker runs a synthetic session" tests/process/session-worker.test.ts
-  count=$(limactl shell --workdir=/ "$vm" sudo grep -rlx done "$remote/sessions" | wc -l)
-  test "$count" -eq 4
+  # Each fake provider gets its own key lane.
+  INTAKE_VM_API_KEY_PROVIDER=claude "${relay_command[@]}" 2> >(tee -a "$state/relay.log" >&2) &
+  relay=$!
+  INTAKE_VM_API_KEY_PROVIDER=codex "${relay_command[@]}" 2> >(tee -a "$state/relay.log" >&2) &
+  sibling=$!
+  "${test_node[@]}" --import tsx --test tests/agents/shared-vm.functional.test.ts
+  limactl shell --workdir=/ "$vm" sudo sh -s -- "$remote" \
+    < "$root/tooling/deployment/tests/dispatch/check-journals.sh"
+  check_launches
 }
 
 begun=$SECONDS

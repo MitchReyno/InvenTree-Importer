@@ -1,8 +1,15 @@
 import styled from 'styled-components'
-import { radius, space } from '#/theme/generated/tokens'
+import { space } from '#/theme/generated/tokens'
 import type { CaptureEditDto, CaptureSnapshotDto } from '@invimport/contracts'
-import { coverSizes, observationImage } from '#/media/images'
-import { HelpButton, Small, Subheading, Button } from '#/components/ui'
+import { observationImage } from '#/media/images'
+import {
+  HelpButton,
+  Small,
+  Subheading,
+  Button,
+  RegionChip,
+  REGION_CHIP_HEIGHT,
+} from '#/components/ui'
 import { Field } from '#/forms'
 import { ObservationMove } from './ObservationMove'
 import { observationNames } from './observation-names'
@@ -21,7 +28,7 @@ interface Props {
  * to, and revisions of the ones the operator edited. Each decision is the operator's own edit.
  */
 export function UnassignedObservations({ batch, edit, disabled }: Props) {
-  const observations = batch.evidence_observations ?? []
+  const observations = batch.evidence_observations
   const lots = new Map(batch.lots.filter((lot) => !lot.retired).map((lot) => [lot.id, lot.label]))
   // Also those left on a lot the operator split, merged or retired.
   const unassigned = observations.filter(
@@ -56,16 +63,14 @@ export function UnassignedObservations({ batch, edit, disabled }: Props) {
           return (
             <li key={observation.id}>
               {observation.region.kind === 'pixels' && (
-                <Crop
-                  {...observationImage(
+                <RegionChip
+                  image={observationImage(
                     batch.id,
                     { ...observation, region: observation.region },
                     'thumbnail',
-                    coverSizes({ width: 64, height: 64 }, observation.region),
                   )}
-                  loading="lazy"
-                  decoding="async"
                   alt={`Region: ${describe(observation)}`}
+                  height={REGION_CHIP_HEIGHT.review}
                 />
               )}
               <span>{describe(observation)}</span>
@@ -164,6 +169,7 @@ const TitleRow = styled.div`
 
 const List = styled.ul`
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: ${space[4]};
   margin: 0;
   padding: 0;
@@ -173,13 +179,7 @@ const List = styled.ul`
     flex-wrap: wrap;
     align-items: center;
     gap: ${space[4]};
+    /* A name made from a reading's text can hold a long unbroken run. */
+    overflow-wrap: anywhere;
   }
-`
-
-const Crop = styled.img`
-  width: 64px;
-  height: 64px;
-  object-fit: cover;
-  border: 1px solid currentColor;
-  border-radius: ${radius.thumb};
 `

@@ -1,0 +1,18 @@
+{
+  "source": "Recorded from the local development InvenTree 1.5.0 (API 530, tooling/inventree-dev) on 2026-12-10 UTC for import-parity-with-cli task 1. The origin is replaced by http://inventree.test; no tokens appear. Read after review round 1's run (1566a1), which created the supplier-only company bi043-recording-1566a1-dual with no email; filtered on is_manufacturer, unlike company_list_by_name.",
+  "name": "company_list_manufacturer_by_name_supplier_only",
+  "request": {
+    "method": "GET",
+    "path": "/api/company/?is_manufacturer=true&name=bi043-recording-1566a1-dual&ordering=name&limit=100&offset=0",
+    "token": "writer"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "count": 0,
+      "next": null,
+      "previous": null,
+      "results": []
+    }
+  }
+}

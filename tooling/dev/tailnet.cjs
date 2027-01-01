@@ -3,6 +3,8 @@ const { pipeline } = require('node:stream')
 const { execFile } = require('node:child_process')
 
 const IDENTITY_HEADERS = /^tailscale-/
+/** Tells the API which of its allowed addresses the browser used. The API's gate reads it. */
+const PUBLIC_ORIGIN_HEADER = 'x-intake-public-origin'
 
 /** Opt-in tailnet HTTPS; the port is the `tailscale serve --https` port. */
 function tailscaleOption(settings, argv = process.argv) {
@@ -75,6 +77,8 @@ function translate(headers, { publicOrigin, loopbackOrigin, login }) {
     Object.entries(headers).filter(([key]) => !IDENTITY_HEADERS.test(key)),
   )
   forwarded.host = new URL(loopbackOrigin).host
+  // Always this gateway's own, whatever the request said.
+  forwarded[PUBLIC_ORIGIN_HEADER] = publicOrigin
   if (headers.origin !== undefined) {
     forwarded.origin = loopbackOrigin
   }

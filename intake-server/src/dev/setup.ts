@@ -1,27 +1,30 @@
+import '#/time/install.ts'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { mkdir, writeFile, access } from 'node:fs/promises'
 import { join } from 'node:path'
 import { manualFixture } from '../../tests/support/manual.ts'
+import { logTestRole } from '../../tests/support/database.ts'
 import { database } from '#/db/database.ts'
-import { migrate } from '#/operations/migrate.ts'
-import { grantProcessing } from '#/processing/grants.ts'
+import { PROCESSING_CONNECTION_LIMIT } from '#/agents/raw-output/storage.service.ts'
+import { raiseConnectionLimit, WEB_CONNECTION_LIMIT } from './connection-limit.ts'
+import { migrate } from '#/operations/migrate.service.ts'
+import { grantProcessing, reportProcessingGrant } from '#/processing/grants.ts'
+import { runEntrypoint } from '#/events/entrypoint.ts'
+import { generatePassword, registerSecret, rolePasswordSql } from '#/redaction/secrets.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { grantCaptureRead } from '#/capture/grants.ts'
 import { grantProjection } from '#/operations/grants.ts'
-import {
-  assertStateServer,
-  readDevState,
-  schedulerUrl,
-  type DevState,
-  type FakeDevState,
-} from './state.ts'
-import { reownProcessingRows } from './scheduler-owner.ts'
+import { assertStateServer, readDevState, type DevState, type FakeDevState } from './state.ts'
 import { developmentAdmin, serverIdentity } from './pg-identity.ts'
 import { developmentTarget, type DevelopmentTarget } from './target.ts'
 import { readonlyState } from './readonly-setup.ts'
 import { readLocalInventree } from './local-inventree.ts'
+import { requireWriterState, writerSetup } from './writer-setup.ts'
+import { setupRefusal } from './setup-refusal.ts'
 import { ensureAgentWriter } from './agent-writer.ts'
-import { bindRetainedRunner, grantRetainedRunner } from './retained-grants.ts'
+import { grantRetainedRunner } from './retained-grants.ts'
+import { grantFake } from './fake-grants.ts'
+import { grantAccess } from '#/access/grants.ts'
 import { grantFoundation } from '#/operations/grants.ts'
 import { grantCapture } from '#/capture/grants.ts'
 import { grantManual } from '#/review/grants.ts'
@@ -54,7 +57,9 @@ async function newState(
     await writeFile(join(root, 'app.json'), JSON.stringify(state), { flag: 'wx', mode: 0o600 })
     return state
   }
-  const fixture = await manualFixture({ media: true, effects: true, retainedRoot: retained })
+  // The mock starts on `/5`, with the fake answering as InvenTree 1.7.8. A namespace on an earlier
+  // version is refused when read, not migrated (`state.ts`).
+  const fixture = await manualFixture({ media: true, fifth: true, retainedRoot: retained })
   try {
     await fixture.stop()
     await grantProcessing(fixture.db.pool, fixture.api.name)
@@ -62,12 +67,14 @@ async function newState(
 
     async function role(purpose: 'processing' | 'media' | 'fake') {
       const name = `intake_${randomUUID().replaceAll('-', '')}`
-      const password = randomUUID()
+      const password = generatePassword()
+      logTestRole(name)
+      const limit = purpose === 'processing' ? PROCESSING_CONNECTION_LIMIT : 4
       await fixture.db.pool.query(
-        `CREATE ROLE ${name} LOGIN PASSWORD '${password}' NOSUPERUSER NOCREATEDB NOCREATEROLE CONNECTION LIMIT 4`,
+        `CREATE ROLE ${name} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE CONNECTION LIMIT ${limit}; ${rolePasswordSql(name, password)}`,
       )
       if (purpose === 'processing') {
-        await grantProcessing(fixture.db.pool, name, 'runner')
+        reportProcessingGrant(name, await grantProcessing(fixture.db.pool, name, 'runner'))
       }
       if (purpose === 'media') {
         await grantMedia(fixture.db.pool, name, 'decoder')
@@ -76,28 +83,7 @@ async function newState(
         await fixture.db.pool.query(`GRANT UPDATE(revision) ON media_batch TO ${name}`)
       }
       if (purpose === 'fake') {
-        const tables = await fixture.db.pool.query<{ tablename: string }>(
-          "SELECT tablename FROM pg_tables WHERE schemaname='public' AND tablename LIKE 'fake\\_%' ESCAPE '\\'",
-        )
-        for (const table of tables.rows) {
-          if (!/^fake_[a-z_]+$/.test(table.tablename)) {
-            throw new Error('invalid_fake_table')
-          }
-          await fixture.db.pool.query(
-            `GRANT SELECT,INSERT,UPDATE,DELETE ON ${table.tablename} TO ${name}`,
-          )
-        }
-        const sequences = await fixture.db.pool.query<{ sequencename: string }>(
-          "SELECT sequencename FROM pg_sequences WHERE schemaname='public' AND sequencename LIKE 'fake\\_%' ESCAPE '\\'",
-        )
-        for (const sequence of sequences.rows) {
-          if (!/^fake_[a-z_]+$/.test(sequence.sequencename)) {
-            throw new Error('invalid_fake_sequence')
-          }
-          await fixture.db.pool.query(
-            `GRANT USAGE,SELECT ON SEQUENCE ${sequence.sequencename} TO ${name}`,
-          )
-        }
+        await grantFake(fixture.db.pool, name)
       }
       const url = new URL(fixture.api.url)
       url.username = name
@@ -116,8 +102,9 @@ async function newState(
       fakeUrl: await role('fake'),
       runnerConfig: fixture.runnerConfig,
       runnerConfigPath: fixture.runnerConfigPath,
+      readKey: fixture.config.apiKey,
       blobRoot: join(retained, 'blobs'),
-      channelSecret: randomBytes(32).toString('hex'),
+      channelSecret: registerSecret(randomBytes(32).toString('hex'), 'channel secret'),
     }
     await writeFile(join(root, 'app.json'), JSON.stringify(state), { flag: 'wx', mode: 0o600 })
     return state
@@ -139,6 +126,7 @@ async function main() {
     throw new Error('dev_state_required')
   }
   const target = developmentTarget(process.env)
+  await requireWriterState(root, target, process.env)
   const serverId = await serverIdentity(process.env)
   try {
     await access(join(root, 'app.json'))
@@ -159,7 +147,8 @@ async function main() {
     (state.version === 2 &&
       (target.kind !== 'read-only' ||
         state.target.origin !== target.origin ||
-        state.target.credentialRef !== target.credentialRef)) ||
+        state.target.credentialRef !== target.credentialRef ||
+        state.target.live !== target.live)) ||
     (state.version === 3 && (target.kind !== 'local-inventree' || state.instanceId !== instanceId))
   ) {
     throw new Error('development_target_binding_changed')
@@ -173,38 +162,28 @@ async function main() {
     const processingRole = new URL(state.processingUrl).username
     const mediaRole = new URL(state.mediaUrl).username
     await grantFoundation(db.pool, apiRole)
+    await grantAccess(db.pool, apiRole)
     await grantCapture(db.pool, apiRole)
     await grantManual(db.pool, apiRole, 'api')
     await grantRetainedRunner(db.pool, state)
     await grantMedia(db.pool, apiRole, 'api')
     await grantProcessing(db.pool, apiRole)
-    await grantProcessing(db.pool, processingRole, 'runner')
+    await raiseConnectionLimit(db.pool, apiRole, WEB_CONNECTION_LIMIT)
+    reportProcessingGrant(processingRole, await grantProcessing(db.pool, processingRole, 'runner'))
+    // A namespace made before the worker kept a raw output connection gets room for it here.
+    await raiseConnectionLimit(db.pool, processingRole, PROCESSING_CONNECTION_LIMIT)
     await grantMedia(db.pool, mediaRole, 'decoder')
     await grantProjection(db.pool, mediaRole)
     await grantCaptureRead(db.pool, mediaRole)
     await db.pool.query(`GRANT UPDATE(revision) ON media_batch TO ${mediaRole}`)
-    await ensureAgentWriter(db.pool, root, url.toString())
-    const refused = await bindRetainedRunner(db.pool, state)
-    if (refused) {
-      process.stderr.write(
-        `The retained apply runner's claim location was not bound (${refused}); it won't write until a trusted bind names its gate.\n`,
-      )
-    }
+    await ensureAgentWriter(db.pool, root, url.toString(), logTestRole)
+    await writerSetup(db.pool, root, state, process.env)
   } finally {
     await db.close()
   }
-  await reownProcessingRows(schedulerUrl(state))
   process.stdout.write(
     'Owned development state ready; data retained across application restarts.\n',
   )
 }
 
-main().catch((error: unknown) => {
-  // Driver diagnostics may carry configuration; name only stable refusal codes.
-  const message = error instanceof Error ? error.message : ''
-  const code = /^[a-z_]+$/.test(message) ? ` (${message})` : ''
-  process.stderr.write(
-    `Development setup refused${code}; inspect owned state and PostgreSQL. No retained data was removed.\n`,
-  )
-  process.exitCode = 1
-})
+runEntrypoint('dev-setup', main, (error) => process.stderr.write(setupRefusal(error)))

@@ -9,7 +9,12 @@ import { useServerScope } from '#/context'
 import { useDebugMode } from '#/debug/debug-mode'
 import { FailureSummary } from './FailureSummary'
 
-export type FailureLoader = (attemptId: string, failureId: string) => Promise<SessionFailureDto>
+/** Reads a failure's details; `jobId` is the lot whose view of the session its recovery is for. */
+export type FailureLoader = (
+  attemptId: string,
+  failureId: string,
+  jobId?: string,
+) => Promise<SessionFailureDto>
 
 /** The provider's own error, kind first, then its result type or HTTP status when given. */
 function providerErrorText(error: SessionFailureDto['provider_error']) {
@@ -24,6 +29,13 @@ function providerErrorText(error: SessionFailureDto['provider_error']) {
     parts.push(`HTTP ${error.http_status}`)
   }
   return parts.join(' · ')
+}
+
+/** What the session refused: the item or request type, then the server and tool of an MCP call. */
+function refusedToolText(refused: NonNullable<SessionFailureDto['refused_tool']>) {
+  return [`${refused.event} ${refused.type}`, refused.server, refused.tool]
+    .filter((part) => part !== null)
+    .join(' · ')
 }
 
 /** The codes behind a failure, for debug mode only: category, cause code and provider error. */
@@ -50,17 +62,20 @@ export const FAILED_SESSION_STATES = new Set([
 ])
 
 /**
- * A failure's cause in plain words, with the category's advice behind a help button. Codes show
+ * A failure's cause in plain words, with its advice behind a help button. Codes show
  * only in debug mode, where Show details reads the retained diagnostics on demand; expanding only
  * reads, and never sends chat or retries work.
  */
 export function SessionFailureDetails({
   attemptId,
+  jobId,
   failure,
   load,
   sessionHref,
 }: {
   attemptId: string
+  /** The lot the failure is shown for, so its details give that lot's advice, as its history does. */
+  jobId?: string
   failure?: SessionFailureSummaryDto
   load?: FailureLoader
   /** The session page, where the failure sits in its history; absent on that page itself. */
@@ -76,8 +91,9 @@ export function SessionFailureDetails({
       'agent-session-failure',
       attemptId,
       failure?.id ?? 'unavailable',
+      jobId ?? 'own',
     ),
-    queryFn: () => load!(attemptId, failure!.id),
+    queryFn: () => load!(attemptId, failure!.id, jobId),
     enabled: debug && expanded && Boolean(load && failure?.details_available),
     retry: false,
     staleTime: Infinity,
@@ -129,6 +145,9 @@ export function SessionFailureDetails({
                     'Provider session': details.provider_session_id,
                     ...(details.provider_error
                       ? { 'Provider error': providerErrorText(details.provider_error) }
+                      : {}),
+                    ...(details.refused_tool
+                      ? { Refused: refusedToolText(details.refused_tool) }
                       : {}),
                   }).map(([label, value]) => (
                     <div key={label}>

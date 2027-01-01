@@ -1,4 +1,7 @@
-import { readSessionFailure } from './failures.ts'
+import { requestCleanup } from './credentials/credential-cleanup.service.ts'
+import { readReadiness } from './agent-readiness.service.ts'
+import { readSessionFailure } from './failures/failures.service.ts'
+import { readRawOutputList, readRawOutputTurn } from './raw-output/reads.service.ts'
 import type { FastifyInstance } from 'fastify'
 import type { Pool } from 'pg'
 import {
@@ -10,28 +13,30 @@ import {
   type AgentSessionQueryDto,
   type AgentSettingsUpdateDto,
   type ProviderStatusQueryDto,
+  validInt64,
 } from '@invimport/contracts'
-import type { ProcessingConfig } from '#/processing/attempts.ts'
+import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { ProcessingError } from '#/processing/model.ts'
-import { readAgentSettings, saveAgentSettings } from './settings.ts'
-import { listAgentSessions } from './session/sessions.ts'
-import { setAllPause, setBatchPause } from './pause.ts'
-import { lastSignInFailures } from './sign-in-failures.ts'
-import { deliverInstructions } from './instructions.ts'
-import { readModelCatalog, refreshModelCatalog } from './model-catalog/api.ts'
+import { readAgentSettings, saveAgentSettings } from './settings.service.ts'
+import { listAgentSessions } from './session/sessions.service.ts'
+import { hostAgentProfile } from '#/processing/sessions/session-policy.ts'
+import { setAllPause, setBatchPause } from './pause.service.ts'
+import { lastSignInFailures } from './failures/sign-in-failures.service.ts'
+import { deliverInstructions } from './instructions.service.ts'
+import { readModelCatalog, refreshModelCatalog } from './model-catalog/api.service.ts'
 import {
   readProviderStatus,
   workerStatusSource,
   type GuestStatusSource,
-} from './provider-status.ts'
-import { registerCredentialRoutes } from './credential-routes.ts'
-import type { CredentialCommandContext } from './credential-commands.ts'
+} from './providers/provider-status.service.ts'
+import { registerCredentialRoutes } from './credentials/credential-routes.ts'
+import type { CredentialCommandContext } from './credentials/credential-commands.service.ts'
+import { answerRefusals } from '#/api/errors.ts'
 
 /** Refusals a reload of what is saved resolves: a conflict, or a save whose outcome is unknown. */
 const RELOAD_RECOVERY = new Set([
   'revision_conflict',
   'save_outcome_unknown',
-  'credential_revision_conflict',
   'credential_outcome_unknown',
 ])
 
@@ -47,21 +52,19 @@ export function registerAgents(
   credentials?: Pick<CredentialCommandContext, 'worker' | 'locks'>,
 ) {
   app.register(async (scope) => {
-    scope.setErrorHandler((error, request, reply) => {
-      if (!(error instanceof ProcessingError)) {
-        throw error
-      }
-      reply.code(error.statusCode).send({
-        code: error.code,
-        message: 'Agent request could not be accepted.',
-        recovery: RELOAD_RECOVERY.has(error.code) ? 'refresh' : 'none',
-        correlation_id: request.id,
-      })
-    })
+    scope.setErrorHandler(
+      answerRefusals({
+        message: () => 'Agent request could not be accepted.',
+        recovery: (code) => (RELOAD_RECOVERY.has(code) ? 'refresh' : 'none'),
+      }),
+    )
     scope.get(
       '/api/v1/agent-settings',
       { schema: { response: { 200: schemas.AgentSettings } } },
-      () => readAgentSettings(pool, config),
+      () => {
+        requestCleanup(pool, config.profileId)
+        return readAgentSettings(pool, config)
+      },
     )
     scope.put<{ Body: AgentSettingsUpdateDto }>(
       '/api/v1/agent-settings',
@@ -71,7 +74,23 @@ export function registerAgents(
           response: { 200: schemas.AgentSettingsSaveResult },
         },
       },
-      (request) => saveAgentSettings(pool, config, request.body),
+      async (request) => {
+        const hostKeys = hostAgentProfile(config.profileId)
+          ? ((await guestStatus()).statuses?.hostKeys ?? {})
+          : undefined
+        const result = await saveAgentSettings(pool, config, request.body, hostKeys)
+        requestCleanup(pool, config.profileId)
+        guestStatus.invalidate?.()
+        return result
+      },
+    )
+    scope.get(
+      '/api/v1/agents/readiness',
+      { schema: { response: { 200: schemas.AgentReadiness } } },
+      () => {
+        requestCleanup(pool, config.profileId)
+        return readReadiness(pool, config, guestStatus, credentials?.worker)
+      },
     )
     scope.get<{ Querystring: ProviderStatusQueryDto }>(
       '/api/v1/agents/provider-status',
@@ -81,10 +100,16 @@ export function registerAgents(
           response: { 200: schemas.ProviderStatus },
         },
       },
-      (request) => readProviderStatus(pool, config, guestStatus, request.query.refresh === 'true'),
+      (request) =>
+        readProviderStatus(
+          pool,
+          config,
+          guestStatus,
+          request.query.credentials === 'true' ? { worker: credentials?.worker } : undefined,
+        ),
     )
     if (credentials) {
-      registerCredentialRoutes(scope, { pool, config, ...credentials })
+      registerCredentialRoutes(scope, { pool, config, ...credentials }, guestStatus.invalidate)
     }
     // Stored session state only, so a live hint can refresh it without probing a provider.
     scope.get(
@@ -135,14 +160,17 @@ export function registerAgents(
         return deliverInstructions(pool, config, request.params.id)
       },
     )
-    scope.get<{ Params: { attemptId: string; failureId: string } }>(
+    scope.get<{
+      Params: { attemptId: string; failureId: string }
+      Querystring: { job_id?: string }
+    }>(
       '/api/v1/agent-sessions/:attemptId/failures/:failureId',
       {
         schema: {
           response: { 200: schemas.SessionFailure },
         },
       },
-      (request) => {
+      async (request) => {
         if (
           ![request.params.attemptId, request.params.failureId].every((value) =>
             new RegExp(Id.pattern!).test(value),
@@ -150,7 +178,40 @@ export function registerAgents(
         ) {
           throw new ProcessingError('invalid_session_failure_id', 400)
         }
-        return readSessionFailure(pool, config, request.params.attemptId, request.params.failureId)
+        const jobId = request.query.job_id
+        if (jobId !== undefined && !new RegExp(Id.pattern!).test(jobId)) {
+          throw new ProcessingError('invalid_session_failure_id', 400)
+        }
+        return readSessionFailure(
+          pool,
+          config,
+          request.params.attemptId,
+          request.params.failureId,
+          jobId,
+        )
+      },
+    )
+    scope.get<{ Params: { attemptId: string } }>(
+      '/api/v1/agent-sessions/:attemptId/raw-output',
+      { schema: { response: { 200: schemas.RawOutputTurnList } } },
+      (request) => {
+        if (!new RegExp(Id.pattern!).test(request.params.attemptId)) {
+          throw new ProcessingError('invalid_raw_output_argument', 400)
+        }
+        return readRawOutputList(pool, config, request.params.attemptId)
+      },
+    )
+    scope.get<{ Params: { attemptId: string; turn: string } }>(
+      '/api/v1/agent-sessions/:attemptId/raw-output/:turn',
+      { schema: { response: { 200: schemas.RawOutputTurn } } },
+      (request) => {
+        const { attemptId, turn } = request.params
+        // Turn 0 is well formed but never a turn, so it reads as not found rather than invalid.
+        const wellFormed = new RegExp(Id.pattern!).test(attemptId) && validInt64(turn)
+        if (!wellFormed) {
+          throw new ProcessingError('invalid_raw_output_argument', 400)
+        }
+        return readRawOutputTurn(pool, config, attemptId, BigInt(turn))
       },
     )
     scope.get<{ Querystring: Record<string, unknown> }>(

@@ -1,6 +1,7 @@
 import { execFileSync, spawnSync } from 'node:child_process'
 import { access } from 'node:fs/promises'
 import { resolve } from 'node:path'
+import { IntakeError } from '#/errors/intake-error.ts'
 
 // Erasable TypeScript only: the .cjs dev scripts load this module through Node's type stripping.
 
@@ -47,19 +48,15 @@ export const DOCKER_NOT_RUNNING_MESSAGE = 'Docker is not running. Start Docker a
  */
 export const DOCKER_NOT_RUNNING_STATUS = 78
 
-export interface DockerNotRunning extends Error {
-  explained: boolean
-}
+export class DockerNotRunningError extends IntakeError {
+  readonly code = 'docker_not_running'
+  readonly explained: boolean
 
-export function dockerNotRunning(explained = false): DockerNotRunning {
-  const error = new Error(DOCKER_NOT_RUNNING) as DockerNotRunning
-  error.name = 'DockerNotRunningError'
-  error.explained = explained
-  return error
-}
-
-export function isDockerNotRunning(error: unknown): error is DockerNotRunning {
-  return error instanceof Error && error.message === DOCKER_NOT_RUNNING
+  constructor(explained = false) {
+    super(DOCKER_NOT_RUNNING)
+    this.name = 'DockerNotRunningError'
+    this.explained = explained
+  }
 }
 
 /**
@@ -117,7 +114,7 @@ export function requireDockerDaemon(
     return
   }
   if (dockerDaemonDown(result.stderr ?? '')) {
-    throw dockerNotRunning(false)
+    throw new DockerNotRunningError(false)
   }
 }
 
@@ -147,7 +144,7 @@ export function runner(docker: string, env: Record<string, string | undefined> =
       })
     } catch (error) {
       if (dockerDaemonDown(commandOutput(error))) {
-        throw dockerNotRunning(false)
+        throw new DockerNotRunningError(false)
       }
       throw error
     }

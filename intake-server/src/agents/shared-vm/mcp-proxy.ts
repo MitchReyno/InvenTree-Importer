@@ -1,4 +1,9 @@
-import { evidenceRequest, type EvidenceRequestKind } from './evidence-request.ts'
+import { safeGuestOutput } from '#/agents/guest-credential-output.ts'
+import {
+  evidenceRequest,
+  singleMessage,
+  type EvidenceRequestKind,
+} from './evidence/evidence-request.ts'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { finished } from 'node:stream/promises'
 import { once } from 'node:events'
@@ -8,18 +13,30 @@ import {
   stagePreview,
   stageToolImage,
   type EvidenceDelivery,
-} from './stage-evidence.ts'
-import { readBounded } from './frames.ts'
+} from './evidence/stage-evidence.ts'
+import { strictJson } from '@invimport/contracts/json'
+import { frameLimit, readBounded } from './frames.ts'
 import { settled } from '#/events/settled.ts'
 import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { registerSecret } from '#/redaction/secrets.ts'
+
+function safeToolRequest(body: string, key: string) {
+  try {
+    return !body.includes(key) && safeGuestOutput(strictJson(body, frameLimit / 2), key)
+  } catch {
+    return false
+  }
+}
 
 /** Serializes provider tool responses with their delivery receipts for one guest turn. */
 export async function startMcpProxy(
   request: (body: Record<string, unknown>) => Promise<Record<string, unknown>>,
-  guestTools: boolean,
   delivery: EvidenceDelivery,
+  guestKey?: string,
 ) {
-  const capability = randomBytes(32).toString('hex')
+  const capability = registerSecret(randomBytes(32).toString('hex'), 'session capability')
   let evidenceDir: Promise<string> | undefined
   let closing = false
   let staging: Promise<string> | undefined
@@ -36,7 +53,17 @@ export async function startMcpProxy(
             res.writeHead(403).end()
             return
           }
-          const body = await readBounded(req)
+          const received = await readBounded(req)
+          // Check the wire text and decoded JSON before the paired peer sees either.
+          if (guestKey && !safeToolRequest(received, guestKey)) {
+            res.writeHead(403).end()
+            return
+          }
+          const body = singleMessage(received, frameLimit / 2)
+          if (body === undefined) {
+            res.writeHead(400).end()
+            return
+          }
 
           const deliver = async () => {
             if (closing || res.destroyed) {
@@ -49,14 +76,16 @@ export async function startMcpProxy(
             if (typeof reply.body !== 'string' || typeof reply.status !== 'number') {
               throw new Error('invalid_reply')
             }
-            const evidence = guestTools && reply.status === 200 && evidenceRequest(body)
+            const evidence = reply.status === 200 && evidenceRequest(body)
             let responseBody = reply.body
 
-            const stagingDirectory = () => (evidenceDir ??= mkdtemp('/tmp/bench-evidence-'))
+            const stagingDirectory = () =>
+              (evidenceDir ??= mkdtemp(join(tmpdir(), 'bench-evidence-')))
 
             // Only a fetched image is released for citation; the other kinds are staged alike.
             const citable = evidence && evidence.kind === 'fetch'
             if (evidence) {
+              // TODO(#1203): the image is written before the reply's release ID is checked.
               staging = stageReply(
                 evidence,
                 reply.body,

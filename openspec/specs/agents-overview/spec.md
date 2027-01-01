@@ -16,12 +16,6 @@ The Agents page SHALL list every agent session in authorised scope, grouped by b
 - **WHEN** the page opens
 - **THEN** it shows 3 of 3 slots in use and 2 waiting for you, and the waiting sessions are labelled as holding no slot.
 
-#### Scenario: No session support yet
-
-- **GIVEN** a profile without native sessions
-- **WHEN** the page opens
-- **THEN** it says agent sessions are not available for this setup because the server's processing profile runs none, without showing an empty list as “nothing running”.
-
 #### Scenario: Open a session's page
 
 - **GIVEN** the Agents page lists the Research session for the ATmega328P lot
@@ -39,6 +33,12 @@ The Agents page SHALL list every agent session in authorised scope, grouped by b
 - **GIVEN** an archived batch with finished sessions
 - **WHEN** the operator views any chip other than All
 - **THEN** the archived batch is not listed, and under All it is.
+
+#### Scenario: No session support yet
+
+- **GIVEN** any profile the server accepts, with no session queued yet
+- **WHEN** the page opens
+- **THEN** it shows the session list's empty state. No notice says sessions are unavailable for this setup, and the list read carries no flag for it.
 
 ### Requirement: Agents filter rules
 
@@ -64,7 +64,7 @@ Needs attention SHALL list the sessions whose current attempt failed, was interr
 
 ### Requirement: Session rows
 
-The Agents page and Processing's session list SHALL show one row per session (job), not per attempt, with its current attempt's state first. Earlier attempts SHALL fold under "N earlier attempts failed ▸" (or ended), each with its time and cause. State words SHALL be the shared set defined by `polish-ui-styling-and-loading`.
+The Agents page and Processing's session list SHALL show one row per session (job), not per attempt, with its current attempt's state first. Earlier attempts SHALL fold under "N earlier attempts failed ▸" (or ended), each with its time and cause. State words SHALL be the shared set defined by `bi-020-polish-ui-styling-and-loading`.
 
 #### Scenario: Retries fold into one row
 
@@ -74,10 +74,10 @@ The Agents page and Processing's session list SHALL show one row per session (jo
 
 ### Requirement: Failed rows offer recovery
 
-A session row whose current attempt failed SHALL offer Start fresh, Open session, Failure details and, for a lot session, Open lot in Review. Start fresh SHALL run only under a current read of the batch and SHALL show as unavailable, with the reason, where the batch can't start the session again, such as an archived batch or a retired lot. Opening failure details SHALL NOT start a retry.
+A session row whose current attempt failed SHALL offer Start fresh, Open session, Failure details, Raw output and, for a lot session, Open lot in Review. Start fresh SHALL run only under a current read of the batch and SHALL show as unavailable, with the reason, where the batch can't start the session again, such as an archived batch or a retired lot. Opening failure details or raw output SHALL NOT start a retry.
 
 #### Scenario: Failed row recovery
 
 - **GIVEN** a Research session whose latest attempt failed
 - **WHEN** its row is shown
-- **THEN** it offers Start fresh, Open session, Failure details and Open lot in Review, and its title opens the session.
+- **THEN** it offers Start fresh, Open session, Failure details, Raw output and Open lot in Review, and its title opens the session.

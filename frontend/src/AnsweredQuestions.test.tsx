@@ -1,3 +1,4 @@
+import { EMPTY_CAPTURE, OPERATOR_LOT } from '@invimport/contracts/testing'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
@@ -18,9 +19,6 @@ import { createAnswerOutcomes } from './processing/answer-outcomes'
 import { answered, choiceQuestion, fullAnswer, Q } from '#/test/answered-questions'
 import { attemptHeader, history as sessionHistory, question } from '#/test/session-history'
 
-// Each test mounts the whole Processing workspace, which a busy machine renders slowly.
-vi.setConfig({ testTimeout: 15000 })
-
 const batchId = '10000000-0000-4000-8000-000000000001'
 const scope: ServerScope = {
   origin: 'http://127.0.0.1:4310',
@@ -29,6 +27,7 @@ const scope: ServerScope = {
   targetContextId: '80000000-0000-4000-8000-000000000008',
 }
 const batch: CaptureSnapshotDto = {
+  ...EMPTY_CAPTURE,
   id: batchId,
   source_id: '90000000-0000-4000-8000-000000000009',
   title: 'Packet questions',
@@ -37,12 +36,13 @@ const batch: CaptureSnapshotDto = {
   updated_at: '2026-11-02T00:00:00Z',
   actor_id: scope.actorId,
   target_context_id: scope.targetContextId,
-  defaults: { quantity: { mode: 'unknown' }, location: { mode: 'clear' } },
+  defaults: { location: { mode: 'clear' } },
   parts: [],
   notes: [],
   observations: [],
   lots: [
     {
+      ...OPERATOR_LOT,
       id: Q.lot,
       label: 'Packet A',
       revision: '3',
@@ -74,6 +74,8 @@ function examineRead(questions: ProcessingQuestionDto[], captureRevision = '8') 
         attempt_number: '1',
         qualification: 'fixture_only',
         session_state: 'running',
+        // As `decideContinuation` returns for a running session (`agents/session/continuation.service.ts`).
+        continuation: { action: 'running', needs: [] },
         proposals: [],
         questions,
       },

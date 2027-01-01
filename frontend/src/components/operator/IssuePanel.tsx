@@ -6,6 +6,7 @@ import type { OperatorReviewClient } from '#/operator/types'
 import { Link, Small, ProblemCard, Button, localTime } from '#/components/ui'
 import { DismissWarning } from './DismissWarning'
 import type { ProblemAction } from '#/operator/problem-actions'
+import { countsEach } from '#/operator/review-model'
 import { batchHref } from '#/navigation/batch-route'
 
 interface Props {
@@ -106,7 +107,11 @@ export function IssuePanel({
       {blocking.length > 0 && (
         <ProblemCard
           severity="blocking"
-          title={plural(blocking.length, 'blocking problem')}
+          title={
+            countsEach(blocking)
+              ? plural(blocking.length, 'blocking problem')
+              : 'What blocks this lot'
+          }
           summary="Must be fixed before this lot can be approved."
           issues={blocking.map((issue) => ({
             title: issue.message,

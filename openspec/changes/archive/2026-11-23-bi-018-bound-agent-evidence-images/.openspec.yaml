@@ -1,0 +1,5 @@
+schema: bench-intake
+created: 2026-11-22
+x-planning:
+  id: BI-018
+  previousName: bound-agent-evidence-images

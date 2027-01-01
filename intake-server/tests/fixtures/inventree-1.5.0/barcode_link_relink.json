@@ -1,0 +1,24 @@
+{
+  "source": "Recorded from the local development InvenTree 1.5.0 (API 530, tooling/inventree-dev) on 2026-12-10 UTC for write-to-real-inventree task 1. The origin is replaced by http://inventree.test; no tokens appear. Sent after barcode_unlink removed the same key from the same item.",
+  "name": "barcode_link_relink",
+  "request": {
+    "method": "POST",
+    "path": "/api/barcode/link/",
+    "token": "writer",
+    "body": {
+      "barcode": "bi1:recording-232a2f:contribution-1",
+      "stockitem": 5
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "success": "Assigned barcode to stockitem instance",
+      "stockitem": {
+        "pk": 5
+      },
+      "barcode_data": "bi1:recording-232a2f:contribution-1",
+      "barcode_hash": "d03b6af0caf44c20c7911a492bcd4965"
+    }
+  }
+}

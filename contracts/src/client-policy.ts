@@ -1,7 +1,8 @@
+import type { AgentPageProblem } from './agent-settings-page.ts'
 import type { Middleware } from 'openapi-fetch'
 import { clientOperations } from '../generated/operations.ts'
 import { schemas, validate } from './index.ts'
-import { CLIENT_LEVEL, CLIENT_LEVEL_HEADER } from './client-level.ts'
+import { CLIENT_LEVEL, CLIENT_LEVEL_HEADER, READ_LEVEL, READ_LEVEL_HEADER } from './client-level.ts'
 
 type SchemaName = keyof typeof schemas
 
@@ -19,6 +20,11 @@ export class IntakeRequestError extends Error {
     public readonly code: string,
     /** The question step an `invalid_answer` refusal names, when it names one. */
     public readonly stepId?: string,
+    /** The stock fields a `stock_field_changed` refusal names. */
+    public readonly fields?: readonly string[],
+    public readonly problems?: readonly AgentPageProblem[],
+    /** The companies a `company_ambiguous` refusal names. */
+    public readonly companies?: readonly { pk: string; name: string }[],
   ) {
     super(code)
   }
@@ -66,6 +72,7 @@ export function contractMiddleware(csrfToken?: string): Middleware {
         signal: eitherSignal(request.signal, AbortSignal.timeout(operation.timeoutMs)),
       })
       boundedRequest.headers.set(CLIENT_LEVEL_HEADER, String(CLIENT_LEVEL))
+      boundedRequest.headers.set(READ_LEVEL_HEADER, String(READ_LEVEL))
       if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method)) {
         boundedRequest.headers.set('x-intake-csrf', csrfToken ?? '')
       }
@@ -103,7 +110,19 @@ export function contractMiddleware(csrfToken?: string): Middleware {
 
         const stepId =
           'step_id' in value && typeof value.step_id === 'string' ? value.step_id : undefined
-        throw new IntakeRequestError(response.status, value.code, stepId)
+        // ErrorDto validation above has checked `fields` is a list of field names.
+        const fields = 'fields' in value ? (value.fields as string[]) : undefined
+        const problems = 'problems' in value ? (value.problems as AgentPageProblem[]) : undefined
+        const companies =
+          'companies' in value ? (value.companies as { pk: string; name: string }[]) : undefined
+        throw new IntakeRequestError(
+          response.status,
+          value.code,
+          stepId,
+          fields,
+          problems,
+          companies,
+        )
       }
 
       validate(operation.responseSchema, value)

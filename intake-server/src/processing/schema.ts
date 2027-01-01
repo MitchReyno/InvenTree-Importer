@@ -1,5 +1,6 @@
 import {
   bigint,
+  boolean,
   customType,
   jsonb,
   pgTable,
@@ -9,8 +10,8 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core'
 import type {
-  ProcessingInputV1Dto,
   ProcessingQuestionDto,
+  CategoryCheckDto,
   ProcessingRelianceDto,
   ProcessingStateDto,
 } from '@invimport/contracts'
@@ -43,9 +44,9 @@ export const processingJobs = pgTable('processing_job', {
   // with the lead session, so subject jobs keep this narrower row type until then.
   /** Null only for the batch-level Examine lead job. */
   subjectId: uuid('subject_id'),
-  stage: text().$type<ProcessingInputV1Dto['stage'] | 'examine'>().notNull(),
+  stage: text().$type<'examine' | 'research' | 'images'>().notNull(),
   revision: bigint({ mode: 'bigint' }).notNull().default(1n),
-  /** Null only for a `/7` lot job waiting unclaimed, and the ends reached from there. */
+  /** Null only for a lot job waiting unclaimed, and the ends reached from there. */
   currentAttemptId: uuid('current_attempt_id'),
   state: text().$type<ProcessingStateDto>().notNull(),
   unclaimedSince: timestamp('unclaimed_since', { withTimezone: true }),
@@ -88,15 +89,9 @@ export const processingLotWork = pgView('processing_lot_work', {
   sessionLineageId: uuid('session_lineage_id').notNull(),
 }).existing()
 
-export const processingDependencies = pgTable('processing_dependency', {
-  batchId: uuid('batch_id').notNull(),
-  attemptId: uuid('attempt_id').notNull(),
-  dependencyAttemptId: uuid('dependency_attempt_id').notNull(),
-})
-
+/** The actor's start, cancel and Start fresh lock; a row never changes. */
 export const processingLanes = pgTable('processing_lane', {
   actorId: uuid('actor_id').primaryKey(),
-  attemptId: uuid('attempt_id'),
 })
 
 export const processingMessages = pgTable('processing_message', {
@@ -116,6 +111,30 @@ export const processingProposals = pgTable('processing_proposal', {
   valueDigest: bytea('value_digest').notNull(),
   /** Session proposals only: a projection of the retained value's `relies_on`. */
   reliesOn: jsonb('relies_on').$type<ProcessingRelianceDto>(),
+  /** Research's new category only: what its InvenTree searches had established when published. */
+  categoryCheck: text('category_check').$type<CategoryCheckDto>(),
+  /** Research's suggested tags only: the same for each, in their order. */
+  tagChecks: text('tag_checks').array().$type<CategoryCheckDto[]>(),
+})
+
+/** Each source a proposal names, as `proposalLinks` gives them. */
+export const processingProposalLinks = pgTable('processing_proposal_link', {
+  proposalId: uuid('proposal_id').notNull(),
+  relation: text().$type<'relied' | 'cited' | 'marked'>().notNull(),
+  kind: text()
+    .$type<
+      | 'evidence_observation'
+      | 'media_version'
+      | 'note'
+      | 'inbox_item'
+      | 'proposal'
+      | 'observation_set'
+    >()
+    .notNull(),
+  /** The id the source names; an observation set is named by its lot. */
+  sourceId: uuid('source_id').notNull(),
+  /** An observation set's version; null for every other kind. */
+  version: bigint({ mode: 'bigint' }),
 })
 
 export const processingProposalStale = pgTable('processing_proposal_stale', {
@@ -146,6 +165,10 @@ export const processingQuestions = pgTable('processing_question', {
   specBytes: bytea('spec_bytes').notNull(),
   specDigest: bytea('spec_digest').notNull(),
   askedAt: timestamp('asked_at', { withTimezone: true, precision: 3 }).defaultNow(),
+  /** The asking session needs the answer before the lot is approved; `state` says if it blocks. */
+  blocksApproval: boolean('blocks_approval').notNull().default(false),
+  /** The lot's identity revision when it was asked. */
+  identityRevision: bigint('identity_revision', { mode: 'bigint' }),
 })
 
 export const processingAnswers = pgTable('processing_answer', {

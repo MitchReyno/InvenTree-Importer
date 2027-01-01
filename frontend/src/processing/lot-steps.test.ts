@@ -36,7 +36,7 @@ function lot(lotId: string, label: string, partId: string | null = null): Lot {
 const lots = [lot(resistors, 'Resistors'), lot(diodes, 'GE S2CN1 diodes', part)]
 
 describe('lotSteps', () => {
-  it('gives each lot its Research, Images and Inventory state, Not started without a job', () => {
+  it('gives each lot its Research and Images state, Not started without a job', () => {
     const rows = lotSteps(
       [
         job(1, null, 'examine', 'ready'),
@@ -50,7 +50,7 @@ describe('lotSteps', () => {
     const resistorSteps = rows[1].steps
     expect(resistorSteps.research).toMatchObject({ state: 'done', job: { id: id(2) } })
     expect(resistorSteps.images.state).toBe('working')
-    expect(resistorSteps.inventory).toEqual({
+    expect(rows[0].steps.images).toEqual({
       state: 'not_started',
       job: null,
       partId: null,
@@ -140,19 +140,19 @@ describe('stepSummary', () => {
     })
   })
 
-  it('gives Examine its lead’s state, paused with the batch, over older Reading jobs', () => {
+  it('gives Examine its lead’s session state, paused with the batch, over another job’s', () => {
     // The lead's job reads ready while its session is still queued: the session's state counts.
     const lead = { ...job(1, null, 'examine', 'ready'), session_state: 'queued' } as Job
-    const reading = job(2, resistors, 'reading', 'failed')
+    const other = job(2, resistors, 'examine', 'failed')
 
-    expect(stepSummary('examine', lotSteps([], lots), [lead, reading], { paused: true })).toEqual({
+    expect(stepSummary('examine', lotSteps([], lots), [lead, other], { paused: true })).toEqual({
       text: '2 lots formed',
       state: 'paused',
     })
   })
 
   it('says when a step has no work yet', () => {
-    expect(stepSummary('inventory', lotSteps([], lots), [])).toEqual({
+    expect(stepSummary('images', lotSteps([], lots), [])).toEqual({
       text: 'No work yet',
       state: 'not_started',
     })

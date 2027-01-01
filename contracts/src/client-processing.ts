@@ -3,7 +3,11 @@ import type {
   ProcessingCancellationDto,
   ProcessingAnswerDto,
 } from './processing.ts'
-import type { SessionInboxSubmissionDto, SessionReplacementDto } from './sessions.ts'
+import type {
+  FlagResolutionDto,
+  SessionInboxSubmissionDto,
+  SessionReplacementDto,
+} from './sessions.ts'
 import type { MatchAnswerDto, MatchBatchAnswerDto, MatchCheckDto } from './match.ts'
 import { successfulData } from './client-policy.ts'
 import { typedClient, commandHeaders } from './client-runtime.ts'
@@ -17,16 +21,59 @@ export function processingClient(
   const client = typedClient(baseUrl, transport, csrfToken)
 
   return {
-    failure: (attemptId: string, failureId: string) =>
+    /** `jobId` is the lot the recovery is for, as its history gives it; the attempt's job by default. */
+    failure: (attemptId: string, failureId: string, jobId?: string) =>
       successfulData(
         client.GET('/api/v1/agent-sessions/{attemptId}/failures/{failureId}', {
-          params: { path: { attemptId, failureId } },
+          params: { path: { attemptId, failureId }, query: jobId ? { job_id: jobId } : {} },
+        }),
+      ),
+    /** An attempt's newest turns and which hold raw output, without text. */
+    rawOutput: (attemptId: string, signal?: AbortSignal) =>
+      successfulData(
+        client.GET('/api/v1/agent-sessions/{attemptId}/raw-output', {
+          params: { path: { attemptId } },
+          signal,
+        }),
+      ),
+    /** One turn's redacted raw output, read only when the turn is shown. */
+    rawOutputTurn: (attemptId: string, turn: string, signal?: AbortSignal) =>
+      successfulData(
+        client.GET('/api/v1/agent-sessions/{attemptId}/raw-output/{turn}', {
+          params: { path: { attemptId, turn } },
+          signal,
         }),
       ),
     read: (id: string) =>
       successfulData(
         client.GET('/api/v1/batches/{id}/processing', {
           params: { path: { id } },
+        }),
+      ),
+
+    /** Each asked field's question, worked out on this read. */
+    fieldQuestions: (id: string) =>
+      successfulData(
+        client.GET('/api/v1/batches/{id}/field-questions', {
+          params: { path: { id } },
+        }),
+      ),
+
+    /** The problems and suggestions agents flagged on the batch's live lots, still open. */
+    flags: (id: string) =>
+      successfulData(
+        client.GET('/api/v1/batches/{id}/flags', {
+          params: { path: { id } },
+        }),
+      ),
+
+    /** Resolves a problem, with a reason, or dismisses a suggestion. */
+    resolveFlag: (id: string, flagId: string, input: FlagResolutionDto, key: string) =>
+      successfulData(
+        client.POST('/api/v1/batches/{id}/flags/{flagId}/resolution', {
+          params: { path: { id, flagId } },
+          body: input,
+          headers: commandHeaders(key),
         }),
       ),
 
@@ -140,7 +187,7 @@ export function processingClient(
         }),
       ),
 
-    /** The brief a `/7` attempt of the session started from. */
+    /** The brief an attempt of the session started from. */
     brief: (id: string, jobId: string, attemptId: string) =>
       successfulData(
         client.GET('/api/v1/batches/{id}/processing/{jobId}/attempts/{attemptId}/brief', {

@@ -1,12 +1,15 @@
 import { Type, type Static } from '@sinclair/typebox'
 import { Id } from './scalars.ts'
 import { object } from './capture-primitives.ts'
+import { ManualStockDetails } from './manual.ts'
 
 const choice = <const T extends readonly string[]>(values: T) =>
   Type.Union(values.map((value) => Type.Literal(value)))
 
 export const PREPARATION_NODE_KINDS = [
   'category',
+  'parameter_template',
+  'category_parameter',
   'company',
   'part',
   'manufacturer_part',
@@ -15,11 +18,13 @@ export const PREPARATION_NODE_KINDS = [
   'location',
   'stock_item',
   'attachment',
+  'purchase_order',
+  'order_line',
 ] as const
 
 /**
- * One record a preparation creates or uses. `parent_key` places it under its category, Part or
- * stock item; `location_key` places a stock item under its location. Both views read this list.
+ * One record a preparation creates or uses. `parent_key` places it under its category, Part,
+ * stock item or order; `location_key` places a stock item under its location. Both views read this list.
  */
 export const PreparationNode = object({
   key: Type.String({ minLength: 1, maxLength: 160 }),
@@ -35,6 +40,8 @@ export const PreparationNode = object({
   lot_id: Type.Union([Id, Type.Null()]),
   /** The batch Part a node belongs to, for its link to the record in Review. */
   part_subject_id: Type.Union([Id, Type.Null()]),
+  /** What a new stock item is added with besides its Part, quantity and location. */
+  stock_details: Type.Optional(ManualStockDetails),
   /** What an update changes on an existing record, field by field; null is no value. */
   changes: Type.Optional(
     Type.Array(
@@ -43,7 +50,8 @@ export const PreparationNode = object({
         before: Type.Union([Type.String({ minLength: 1, maxLength: 512 }), Type.Null()]),
         after: Type.Union([Type.String({ minLength: 1, maxLength: 512 }), Type.Null()]),
       }),
-      { maxItems: 50 },
+      // An existing Part gains at most 32 fills, an image and a datasheet.
+      { maxItems: 60 },
     ),
   ),
 })

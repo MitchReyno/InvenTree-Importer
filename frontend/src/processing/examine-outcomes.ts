@@ -1,0 +1,81 @@
+import type { AskingField, BatchRecordDto, RecordOriginDto } from '@invimport/contracts'
+import { ROW_OF, type Asked } from '#/records/field-rows'
+import type { Outcome } from '#/records/outcome-words'
+import type { ExamineField, ExamineRecord } from './examine-fields'
+
+type Lot = { record: BatchRecordDto; records: readonly BatchRecordDto[] }
+
+/** The lot's stock item, which carries its outcomes and questions, among the batch's records. */
+export function lotOfRecords(
+  records: readonly BatchRecordDto[] | undefined,
+  lotId: string,
+): Lot | undefined {
+  const record = records?.find((item) => item.type === 'stock_item' && item.lot_ids.includes(lotId))
+  return records && record ? { record, records } : undefined
+}
+
+/** The questions asked on a field of Examine's list: a candidate can give both identity fields. */
+export function askedBy(field: ExamineField): readonly AskingField[] {
+  if (field.kind === 'value' && field.picks) {
+    const { picks } = field
+    return (['mpn', 'manufacturer'] as const).filter((asks) => picks[asks] !== undefined)
+  }
+  switch (field.key) {
+    case 'mpn':
+    case 'manufacturer':
+    case 'quantity':
+    case 'packaging':
+    case 'date_code':
+    case 'condition':
+      return [field.key]
+    default:
+      return []
+  }
+}
+
+const given = (origin: RecordOriginDto) =>
+  origin.kind === 'step' || origin.kind === 'estimate' ? origin : undefined
+
+/**
+ * How the lot uses one of Examine's values, as its records say: only while that very output gave
+ * the value they use, so a value the operator or a later output replaced shows no outcome.
+ */
+export function outcomeOf(
+  lot: Lot | undefined,
+  examined: ExamineRecord,
+  field: ExamineField,
+): Outcome | undefined {
+  if (!lot || examined.stale || field.kind !== 'value') {
+    return undefined
+  }
+  const { record } = lot
+  if (field.picks) {
+    // A candidate can give both, of which the lot may still use only one.
+    return (['mpn', 'manufacturer'] as const)
+      .filter((asks) => field.picks?.[asks] !== undefined)
+      .map((asks) => ({ given: field.picks?.[asks], used: record.identity?.[asks] }))
+      .find(
+        ({ given: value, used }) =>
+          used?.proposal_id === examined.proposalId && used.value === value,
+      )?.used
+  }
+  const [asks] = askedBy(field)
+  if (!asks) {
+    return undefined
+  }
+  const name = ROW_OF[asks]
+  const filled = record.fields
+    .filter((item) => item.name === name)
+    .map((item) => given(item.origin))
+    .find((origin) => origin?.proposal_id === examined.proposalId)
+  const waiting = record.proposed_values?.find(
+    (item) => item.field === name && item.proposal_id === examined.proposalId,
+  )
+  return filled?.used ? filled : waiting
+}
+
+/** The lot's questions on one of Examine's records. */
+export const askedOf = (lot: Lot | undefined, kind: ExamineRecord['kind']): Asked[] =>
+  (lot?.record.asked ?? []).filter(
+    (item) => (item.field === 'mpn' || item.field === 'manufacturer') === (kind === 'identity'),
+  )

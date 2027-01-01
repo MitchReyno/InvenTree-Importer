@@ -18,6 +18,8 @@ type DialogProps = {
    * or disabled before the dialog closed. Failing both, a modal still open beneath takes it.
    */
   returnFocus?: () => HTMLElement | null
+  /** Stays in view above the title while the dialog scrolls. */
+  notice?: ReactNode
   children: ReactNode
 }
 
@@ -31,6 +33,7 @@ export function Dialog({
   closeDisabled = false,
   placement = 'center',
   returnFocus,
+  notice,
   children,
 }: DialogProps) {
   const titleId = useId()
@@ -42,6 +45,7 @@ export function Dialog({
       placement={placement}
       returnFocus={returnFocus}
       labelledBy={titleId}
+      notice={notice}
     >
       <TitleRow>
         {/* Focusable by script, so focus can land on the title when content it held leaves. */}

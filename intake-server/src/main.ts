@@ -1,42 +1,66 @@
+import '#/time/install.ts'
 import { registerHeader } from './header/routes.ts'
-import { scopedConnectionStatus } from './header/binding.ts'
-import { headerWork } from './header/work.ts'
+import { scopedConnectionStatus, targetHealthReport } from './header/binding.service.ts'
+import { fieldQuestionMemory } from './processing/field-question-memory.ts'
+import { unreadableBatches } from './processing/unreadable-batches.ts'
+import { headerWork } from './header/work.service.ts'
 import { registerAgents } from './agents/routes.ts'
 import {
   credentialCommandClient,
   type CredentialCommandClient,
-} from './agents/credential-command-channel.ts'
-import { commandLocks, type CommandLocks } from './agents/credential-commands.ts'
+} from './agents/credentials/credential-command-channel.ts'
+import {
+  commandLocks,
+  type CommandLocks,
+} from './agents/credentials/credential-commands.service.ts'
 import { devListenPort } from './dev/listen.ts'
-import { createServer } from './api/server.ts'
+import { accessSettings } from './access/settings.ts'
+import { signInMode } from './access/start.ts'
+import { createServer, LISTEN_TEXT } from './api/server.ts'
 import { registerLive } from './live/routes.ts'
-import { LIVE_PROJECTION_APPLICATION } from './live/projection-gate.ts'
-import { compatibleSchema } from './operations/compatibility.ts'
-import { readHistoryId } from './operations/history-identity.ts'
+import { LIVE_PROJECTION_APPLICATION } from './live/projection-gate.service.ts'
+import { compatibleSchema } from './operations/compatibility.service.ts'
+import { readHistoryId } from './operations/history-identity.service.ts'
 import { registerReadiness } from './operations/readiness.ts'
+import { applyTarget } from './operations/apply-target.service.ts'
 import { devConfig, processingConfig } from './config.ts'
-import { webAccess } from './processing/session-policy.ts'
+import { webAccess } from './processing/sessions/session-policy.ts'
 import { database } from './db/database.ts'
 import type { Pool } from 'pg'
-import { readMediaStoreIdentity } from './media/store-identity.ts'
+import { readMediaStoreIdentity } from './media/blobs/store-identity.service.ts'
 import { registerCapture } from './capture/routes.ts'
-import { lockCaptureForEdit } from './capture/repository.ts'
-import { matchCaptureHooks } from './processing/match/commands.ts'
-import { registerMatchSweep } from './processing/match/sweep.ts'
+import { lockCaptureForEdit } from './capture/capture.service.ts'
+import { matchCaptureHooks } from './processing/match/match.service.ts'
+import { fieldQuestionHooks } from './processing/field-questions.service.ts'
+import { registerCatalogueLookups } from './agents/catalogue-lookup/serve.service.ts'
+import { lookupReaders } from './agents/catalogue-lookup/readers.service.ts'
+import { registerMatchSweep } from './processing/match/sweep.service.ts'
+import { clock } from './time/clock.ts'
 import { matchReader } from './inventory/match-reads.ts'
+import { orderReader } from './inventory/order-reads.ts'
+import type { OrderRead } from './inventory/order-requests.ts'
 import { registerProcessing } from './processing/routes.ts'
-import { BlobStore } from './media/blob-store.ts'
+import { BlobStore } from './media/blobs/blob-store.service.ts'
 import { registerMediaRoutes } from './media/routes.ts'
+import { pdfFetcher } from './media/fetch/source-fetch.ts'
+import { protectedOrigins } from './media/fetch/source-policy.ts'
+import { currentDatasheetUrl } from './processing/research-datasheet.service.ts'
 import { captureRead } from './capture/read.ts'
 import { catalogueReader } from './capture/catalogue.ts'
 import { registerManual } from './review/routes.ts'
-import { stageEffectsDeployed } from './review/authority.ts'
+import {
+  catalogueDraftsDeployed,
+  existingPartChangesDeployed,
+  stageEffectsDeployed,
+  stockDetailsDeployed,
+} from './review/authority.service.ts'
 import { registerAttention } from './attention/routes.ts'
-import { attentionReader } from './attention/reader.ts'
+import { attentionReader } from './attention/reader.service.ts'
 import { registerRecords } from './records/routes.ts'
-import { recordsReader } from './records/reader.ts'
+import { recordsReader } from './records/reader.service.ts'
+import { partHoldingsReader } from '#/records/holdings.ts'
 import { existingValuesReader } from './records/existing.ts'
-import { requireCurrentTargetContext } from './capture/target-context.ts'
+import { requireCurrentTargetContext } from './capture/target-context.service.ts'
 import {
   inventoryTransport,
   type ListOperation,
@@ -53,8 +77,13 @@ import {
 import { registerFrontendAssets } from './api/frontend-assets.ts'
 import { configureReadTarget, readTargetBinding } from './inventory/read-target.ts'
 import { registerInventoryCredential } from './inventory/credential-routes.ts'
+import { IntakeError } from './errors/intake-error.ts'
+import { writeMarker } from './events/interface-lines.ts'
+import { InvalidLogLevel, configureLog, configureLogFromEnvironment } from './events/log.ts'
 import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { exitAfterDrainDeadline } from '#/drain-deadline.ts'
+import { log } from '#/events/log.ts'
 
 /** The built browser app, served as static files; secrets must never live under it. */
 const FRONTEND_ASSETS = fileURLToPath(new URL('../../frontend/dist/', import.meta.url))
@@ -77,7 +106,20 @@ async function configuredMediaStore(env: NodeJS.ProcessEnv, pool?: Pool) {
   return BlobStore.initialize(root, storeId)
 }
 
+/** Startup refused with a fixed code; the error that refused it is its cause. */
+class WebStartupRefused extends IntakeError {
+  readonly code: string
+
+  constructor(code: string, cause: unknown) {
+    super(code, { cause })
+    this.code = code
+  }
+}
+
 function startupFailureCode(error: unknown) {
+  if (error instanceof WebStartupRefused || error instanceof InvalidLogLevel) {
+    return error.code
+  }
   const safe = [
     'media_database_required',
     'media_root_required',
@@ -87,6 +129,13 @@ function startupFailureCode(error: unknown) {
     'secret_file_invalid',
     'invalid_secrets_directory',
     'secret_store_in_use',
+    'unsupported_synthetic_route',
+    'invalid_access_mode',
+    'invalid_sign_in_issuer',
+    'invalid_sign_in_client',
+    'invalid_owner_user',
+    'invalid_public_origin',
+    'unsupported_processing_profile',
   ]
   return error instanceof Error && safe.includes(error.message)
     ? error.message
@@ -104,6 +153,8 @@ function bindReadOnlyTarget(
       transport.list(binding, operation, timeoutMs),
     matchList: (operation: MatchListOperation, timeoutMs: number) =>
       transport.matchList(binding, operation, timeoutMs),
+    readOrders: (operation: OrderRead, timeoutMs: number) =>
+      transport.readOrders(binding, operation, timeoutMs),
     probe: (signal: AbortSignal) => transport.probe(binding, signal),
     serverVersion: (signal: AbortSignal) => transport.serverVersion(binding, signal),
     attachments: {
@@ -114,11 +165,14 @@ function bindReadOnlyTarget(
   }
 }
 
-async function main() {
+async function main(configure: typeof processingConfig) {
   const config = devConfig(process.env)
-  // The web role's six connections, its whole limit: two for HTTP, one for live projections and,
-  // below, one for status fences, so neither a stalled projection nor a fence waits behind the
-  // other's work; then one for credential command replies and one holding their in-flight locks.
+  const access = accessSettings(process.env, config)
+  const processing = configure(config, process.env)
+  // Six of the API's eight connections (`WEB_CONNECTION_LIMIT`): two for HTTP, one for live
+  // projections and, below, one for status fences, so neither a stalled projection nor a fence
+  // waits behind the other's work; then one for credential command replies and one holding their
+  // in-flight locks. The Match sweep's pool holds the other two.
   const db = process.env.INTAKE_DATABASE_URL
     ? database(process.env.INTAKE_DATABASE_URL, 2)
     : undefined
@@ -151,6 +205,10 @@ async function main() {
 
   let server: ReturnType<typeof createServer> | undefined
   try {
+    // A read-only refusal, before either store is opened or claimed.
+    if (db && !(await compatibleSchema(db.pool))) {
+      throw new Error('database_version_quarantined')
+    }
     // A saved replacement other users could reach refuses startup, with or without a database.
     const readOrigin = process.env.INTAKE_READ_ORIGIN
     // Opened component by component, nothing followed unchecked; every later step uses its path.
@@ -160,16 +218,22 @@ async function main() {
     releaseStore = await claimStore(secretsDir)
     const saved = await loadSavedCredential(secretsDir, readTargetBinding(config, readOrigin))
     const mediaStore = await configuredMediaStore(process.env, db?.pool)
-    if (db && !(await compatibleSchema(db.pool))) {
-      throw new Error('database_version_quarantined')
-    }
     // A restore happens only while this process is stopped, so one read serves its lifetime.
     const historyId = db ? await readHistoryId(db.pool) : undefined
-    server = createServer(config, {
-      mediaEnabled: mediaStore !== undefined,
-      noDatabase: db === undefined,
-      historyId,
+    const signIn = await signInMode(access, config, {
+      pool: db?.pool,
+      secretsDir,
+      deploymentId: process.env.INTAKE_DEPLOYMENT_ID,
     })
+    server = createServer(
+      config,
+      {
+        mediaEnabled: mediaStore !== undefined,
+        noDatabase: db === undefined,
+        historyId,
+      },
+      signIn?.gate,
+    )
     server.addHook('onClose', releaseStore)
     registerReadiness(
       server,
@@ -177,10 +241,13 @@ async function main() {
       config,
       mediaStore !== undefined,
       process.env.INTAKE_PROCESSING_PROFILE,
+      process.env.INTAKE_DEPLOYMENT_ID,
+      signIn?.ready,
     )
     if (db) {
       registerLive(server, projectionDb!.pool, config, historyId)
       server.addHook('onClose', closeDatabase)
+      signIn?.register(server)
       // Only the read closure crosses the capture boundary. No browser-supplied origin/key.
       const readTarget = configureReadTarget(config, readOrigin, saved)
       const transport = readTarget?.transport
@@ -198,8 +265,19 @@ async function main() {
             targetContextId: config.targetContextId,
           })
         : undefined
-      const processing = processingConfig(config, process.env)
-      registerCapture(server, db.pool, config, read, catalogue, matchCaptureHooks(processing))
+      const lookups = targetReads
+        ? lookupReaders({
+            list: targetReads.list,
+            matchList: targetReads.matchList,
+            read: targetReads.read,
+            targetContextId: config.targetContextId,
+          })
+        : undefined
+      registerCatalogueLookups(server, db.pool, config, lookups, clock)
+      registerCapture(server, db.pool, config, read, catalogue, {
+        ...matchCaptureHooks(processing),
+        ...fieldQuestionHooks(processing),
+      })
       const runtime = {
         deploymentId: process.env.INTAKE_DEPLOYMENT_ID,
         readOrigin: process.env.INTAKE_READ_ORIGIN,
@@ -216,9 +294,7 @@ async function main() {
             targetContextId: config.targetContextId,
           })
         : undefined
-      registerMatchSweep(server, db.pool, processing, reader, (event) => {
-        process.stdout.write(JSON.stringify({ event }) + '\n')
-      })
+      registerMatchSweep(server, process.env.INTAKE_DATABASE_URL!, processing, reader, clock)
       commandReplyDb = database(process.env.INTAKE_DATABASE_URL!, 1)
       commandLockDb = database(process.env.INTAKE_DATABASE_URL!, 1)
       credentials = {
@@ -227,23 +303,23 @@ async function main() {
       }
       registerAgents(server, db.pool, processing, undefined, credentials)
       healthDb = database(process.env.INTAKE_DATABASE_URL!, 1)
+      // Fixed for this process: the deployment it was started with and its designation.
+      const writes = await applyTarget(db.pool, runtime.deploymentId, config.targetId)
       const connection = scopedConnectionStatus(
         healthDb.pool,
-        config,
+        { ...config, applyTarget: writes },
         runtime.readOrigin,
         targetReads?.probe,
         targetReads?.serverVersion,
         readTarget?.holder,
-        (outcome, elapsedMs) => {
-          process.stdout.write(
-            JSON.stringify({ event: 'target_health', outcome, elapsedMs }) + '\n',
-          )
-        },
+        targetHealthReport(),
       )
       server.addHook('onReady', async () => connection.start())
       server.addHook('preClose', async () => connection.stop())
+      const fieldQuestions = fieldQuestionMemory()
+      const unreadable = unreadableBatches()
       registerHeader(server, config, connection, (batchId) =>
-        headerWork(db.pool, headerConfig, batchId),
+        headerWork(db.pool, headerConfig, batchId, fieldQuestions, unreadable),
       )
       registerInventoryCredential(server, {
         secretsDir: secretsDir,
@@ -259,60 +335,110 @@ async function main() {
           config,
           mediaStore,
           `${process.env.INTAKE_BLOB_ROOT!.replace(/\/+$/, '')}-region-crops`,
+          processing && {
+            researchUrl: currentDatasheetUrl,
+            fetch: pdfFetcher(protectedOrigins(process.env, config.origin)),
+          },
         )
       }
       const readRecords = recordsReader(db.pool, config, processing, runtime.mediaEnabled, {
         stageEffects: stageEffectsDeployed(manualConfig),
+        stockDetails: stockDetailsDeployed(manualConfig),
+        catalogueCreation: catalogueDraftsDeployed(manualConfig),
+        existingPartChanges: existingPartChangesDeployed(manualConfig),
       })
       registerAttention(
         server,
         config,
+        // The attention reads write no records.
         attentionReader(db.pool, manualConfig, readRecords.withProcessing),
       )
       registerRecords(
         server,
         config,
         readRecords,
-        targetReads && {
-          read: existingValuesReader({
-            targetContextId: config.targetContextId,
-            read: targetReads.read,
-          }),
-          fence: () => requireCurrentTargetContext(db.pool, config),
-        },
+        targetReads &&
+          reader && {
+            read: existingValuesReader({
+              targetContextId: config.targetContextId,
+              read: targetReads.read,
+            }),
+            part: partHoldingsReader(reader),
+            fence: () => requireCurrentTargetContext(db.pool, config),
+          },
       )
-      registerManual(server, db.pool, manualConfig, read, targetReads?.attachments, processing, {
-        reader,
-      })
+      registerManual(
+        server,
+        db.pool,
+        manualConfig,
+        read,
+        targetReads?.attachments,
+        processing,
+        { reader, orders: targetReads && orderReader(targetReads) },
+        signIn?.gate.requireFreshAccess,
+        fieldQuestions,
+        unreadable,
+      )
     }
     if (existsSync(FRONTEND_ASSETS)) {
       await registerFrontendAssets(server, FRONTEND_ASSETS, secretsDir)
     }
     for (const signal of ['SIGINT', 'SIGTERM'] as const) {
       process.once(signal, () => {
-        process.stdout.write(JSON.stringify({ event: 'web_draining' }) + '\n')
+        log.info({ event: 'web_draining' })
+        exitAfterDrainDeadline()
         void server!.close()
       })
     }
-    await server.listen({ host: '127.0.0.1', port: devListenPort(config.origin, process.env) })
-    process.stdout.write(
+    await server.listen({
+      host: '127.0.0.1',
+      port: devListenPort(config.origin, process.env),
+      ...LISTEN_TEXT,
+    })
+    // The launcher waits for this exact line on stdout. Every value is fixed text, so it is a
+    // marker, never redacted.
+    writeMarker(
+      'stdout',
       JSON.stringify({
         event: 'web_ready',
         mode: 'restricted_local',
         web: webAccess(process.env.INTAKE_PROCESSING_PROFILE),
-      }) + '\n',
+      }),
     )
   } catch (error) {
+    // Best-effort teardown of a start that already failed; that failure is the one reported.
     await server?.close().catch(() => undefined)
     await releaseStore().catch(() => undefined)
     await closeDatabase()
-    const code = startupFailureCode(error)
-    throw new Error(code)
+    throw new WebStartupRefused(startupFailureCode(error), error)
   }
 }
 
-main().catch((error: unknown) => {
-  const code = startupFailureCode(error)
-  process.stderr.write(JSON.stringify({ event: 'web_startup_refused', code }) + '\n')
-  process.exitCode = 1
-})
+/** Configures the logger; false, with the refusal written, when `INTAKE_LOG_LEVEL` names no level. */
+function logConfigured() {
+  try {
+    configureLogFromEnvironment('web', process.env)
+    return true
+  } catch (error) {
+    // No minimum level exists yet, so the refusal is written under the strictest one.
+    configureLog({ role: 'web', level: 'error' })
+    log.error({ event: 'web_startup_refused', code: startupFailureCode(error) })
+    process.exitCode = 1
+    return false
+  }
+}
+
+/** Starts the web process. Only a test's own entry module passes anything. */
+export function startWeb(configure = processingConfig) {
+  if (!logConfigured()) {
+    return
+  }
+  main(configure).catch((error: unknown) => {
+    log.error({ event: 'web_startup_refused', code: startupFailureCode(error), error })
+    process.exitCode = 1
+  })
+}
+
+if (import.meta.main) {
+  startWeb()
+}

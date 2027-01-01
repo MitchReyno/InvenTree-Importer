@@ -1,8 +1,17 @@
-import { useId, useMemo, useState, type KeyboardEvent, type ReactNode, type Ref } from 'react'
+import {
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+  type Ref,
+} from 'react'
 import Select, {
   type GroupBase,
   type InputActionMeta,
   type OptionsOrGroups,
+  type SelectInstance,
   type StylesConfig,
 } from 'react-select'
 import styled from 'styled-components'
@@ -33,12 +42,12 @@ export type SearchablePickerProps<O> = {
   /** The typed search changed; it is cleared when an option is picked, focus leaves or the menu closes. */
   onInputChange: (input: string) => void
   onChange: (option: O) => void
-  /** Each option's text, which is also its accessible name. */
+  /** Each option's text, and its accessible name unless `formatOptionLabel` draws it. */
   getOptionLabel: (option: O) => string
   getOptionValue: (option: O) => string
   isOptionDisabled?: (option: O) => boolean
   formatGroupLabel?: (group: GroupBase<O>) => ReactNode
-  /** Draws an option in the menu or as the chosen value; its label stays its accessible name. */
+  /** Draws an option in the menu or as the chosen value; the drawn text becomes its name there. */
   formatOptionLabel?: (option: O, context: 'menu' | 'value') => ReactNode
   /**
    * Options that act within the menu, such as showing a folded group, rather than choosing: the
@@ -109,6 +118,17 @@ export function SearchablePicker<O>({
   // With in-menu actions the picker owns the menu, so such a pick leaves it open.
   const [menuOpen, setMenuOpen] = useState(false)
   const ownsMenu = keepsMenuOpen !== undefined
+  const select = useRef<SelectInstance<O, false, GroupBase<O>>>(null)
+
+  // A click with the pointer at rest picks a row the arrow keys have since left. The row that
+  // acted becomes the keyboard's place, as a hover makes it, so the next Enter lands on it.
+  function placeOn(option: O) {
+    const menu = select.current
+    if (menu) {
+      menu.blockOptionHover = false
+      menu.onOptionHover(option)
+    }
+  }
 
   function changeInput(next: string, meta: InputActionMeta) {
     if (meta.action === 'input-change') {
@@ -146,6 +166,7 @@ export function SearchablePicker<O>({
         {label}
       </PickerLabel>
       <Select<O, false, GroupBase<O>>
+        ref={select}
         inputId={id}
         components={parts}
         {...{
@@ -165,6 +186,9 @@ export function SearchablePicker<O>({
           if (ownsMenu && !keepsMenuOpen(option)) {
             onInputChange('')
             setMenuOpen(false)
+          } else if (ownsMenu) {
+            // TODO(#1020): the live region announces an action that disables itself as a failed pick.
+            placeOn(option)
           }
           onChange(option)
         }}

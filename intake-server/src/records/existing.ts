@@ -1,3 +1,4 @@
+import { clock } from '#/time/clock.ts'
 import {
   MAX_EXISTING_RECORDS,
   validate,
@@ -34,7 +35,6 @@ const EXTRA_FIELDS: Partial<Record<RecordMappedDto['model'], [string, string][]>
 export interface ExistingValuesTarget {
   targetContextId: string
   read: (operation: ReadOperation) => Promise<Response>
-  now?: () => number
 }
 
 type Found = Extract<RecordExistingValuesDto['records'][number], { status: 'found' }>
@@ -50,16 +50,19 @@ const optionalText = (value: unknown) =>
 
 /** Settles with the response, or null once the budget is spent; a late response is cancelled. */
 async function readWithin(read: Promise<Response>, budgetMs: number): Promise<Response | null> {
-  let timer: ReturnType<typeof setTimeout> | undefined
+  let cancelTimer: (() => void) | undefined
   const expired = new Promise<null>((resolve) => {
-    timer = setTimeout(() => resolve(null), budgetMs)
+    cancelTimer = clock.after(budgetMs, () => resolve(null))
   })
-  const settled = await Promise.race([read, expired])
-  clearTimeout(timer)
-  if (settled === null) {
-    void read.then((late) => late.body?.cancel()).catch(() => undefined)
+  try {
+    const settled = await Promise.race([read, expired])
+    if (settled === null) {
+      void read.then((late) => late.body?.cancel()).catch(() => undefined)
+    }
+    return settled
+  } finally {
+    cancelTimer?.()
   }
-  return settled
 }
 
 async function readOne(
@@ -78,16 +81,16 @@ async function readOne(
       return unavailable
     }
     if (response.status === 404) {
-      await response.body?.cancel()
+      await response.body?.cancel().catch(() => undefined)
       return { key, status: 'not_found' }
     }
     if (!response.ok || !response.body) {
-      await response.body?.cancel()
+      await response.body?.cancel().catch(() => undefined)
       return unavailable
     }
     const bodyBudget = Math.min(BODY_DEADLINE_MS, remainingMs())
     if (bodyBudget <= 0) {
-      await response.body.cancel()
+      await response.body.cancel().catch(() => undefined)
       return unavailable
     }
     const bytes = await readBoundedBody(response.body, DETAIL_BODY_MAX_BYTES, bodyBudget)
@@ -129,17 +132,16 @@ export function existingValuesReader(target: ExistingValuesTarget) {
     const chosen = mapped.slice(0, MAX_EXISTING_RECORDS)
     const results: RecordExistingValuesDto['records'] = new Array(chosen.length)
     let next = 0
-    const now = target.now ?? (() => performance.now())
-    const deadline = now() + TOTAL_BUDGET_MS
+    const deadline = clock.now() + TOTAL_BUDGET_MS
 
     async function worker() {
       while (next < chosen.length) {
         const index = next++
         const { key, mapped: record } = chosen[index]
         results[index] =
-          now() >= deadline
+          clock.now() >= deadline
             ? { key, status: 'unavailable' }
-            : await readOne(target, key, record, () => deadline - now())
+            : await readOne(target, key, record, () => deadline - clock.now())
       }
     }
 

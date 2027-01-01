@@ -13,7 +13,7 @@ Processing › Overview SHALL show:
 - progress per step from retained step state, never a single percentage, as one bar with each step's count linking to its step page;
 - a table of lots with each step's state for that lot, linking to that step for the lot, in place of a separate list repeating the step states;
 - every agent session for the batch, with its step, subject, state and latest status line;
-- Needs you: everything the batch header counts as needing the operator, agent questions first and oldest first, each tagged with the tab that owns it and, for a question, its step and the assumption in use;
+- Needs you: everything the batch header counts as needing the operator, agent questions first (those marked as blocking approval, then the oldest), then the problems agents flagged, each tagged with the tab that owns it and, for a question, its step and the assumption in use;
 - an instruction field for the whole batch;
 - recent activity.
 
@@ -51,7 +51,7 @@ It SHALL NOT list lots as an editing surface, and it SHALL NOT repeat the Review
 
 ### Requirement: Step page pattern
 
-Each step page SHALL show the step's outputs: readings, sources, crops or matches. Corrections on the page apply to every lot that used that output. The page SHALL also show the step's questions and its sessions, with a session drawer that holds the status timeline, the open questions and chat. Step pages SHALL link values to Review and evidence to Capture rather than editing lots themselves.
+Each step page SHALL show the step's outputs: readings, sources, crops or matches. Corrections on the page apply to every lot that used that output. Each page SHALL show its questions. Match is an app step and SHALL have no session drawer. Each agent step SHALL show its sessions, with a session drawer that holds the status timeline, the open questions and chat. Step pages SHALL link values to Review and evidence to Capture rather than editing lots themselves.
 
 #### Scenario: Correct a reading
 
@@ -65,15 +65,17 @@ Each step page SHALL show the step's outputs: readings, sources, crops or matche
 - **WHEN** the operator opens it
 - **THEN** a drawer shows its status timeline, its open questions and a chat, and closing it with Close, Esc or a click on the dimmed page returns to the page.
 
-### Requirement: Works before agent sessions exist
+#### Scenario: A command refused from the drawer
 
-Until session contracts from `simplify-intake-entry` are available, Processing SHALL present the retained jobs, questions and proposals of the current profiles in the same Overview and step structure. A step that has no data SHALL say so, rather than fabricating sessions or progress.
+- **GIVEN** a session drawer open over a step page
+- **WHEN** a command sent from it, such as Start fresh, is refused or gets no answer
+- **THEN** the drawer says why, announced and in view wherever it is scrolled, until the next command or until the operator closes it or opens another session. The page behind says it only when the drawer is no longer showing that session.
 
-#### Scenario: Fixture profile
+#### Scenario: The drawer of an archived batch
 
-- **GIVEN** the synthetic fixture profile with reading and identifying jobs
-- **WHEN** Processing opens
-- **THEN** Overview lists those jobs and questions, and the Examine step page shows their outputs; no session drawer claims a live agent.
+- **GIVEN** an archived batch, or a Processing read that failed
+- **WHEN** a session's drawer is open
+- **THEN** Send and Retry are closed with the same reason as on the session page.
 
 ### Requirement: Pause and resume agent work
 
@@ -95,11 +97,19 @@ Processing, and each batch group on the Agents page, SHALL offer Pause all for t
 
 Processing › Inventory SHALL follow the step page pattern. Its main column lists each lot's Part match and why, a side-by-side comparison for each open Inventory clarification about a lot (such as possible duplicate stock), built from the retained question and Review's records, and location and company matches linking to Review › Records. Fields the retained data doesn't hold SHALL read "Not known" rather than being invented.
 
+A batch whose Examine lead input is `bench-intake-input/7` SHALL show Processing › Match in place of the Inventory step. A batch whose lead input is earlier than `/7`, or that has no lead under a configuration that doesn't seal `/7`, SHALL keep the Inventory step, as its pipeline does; a batch with no lead under a configuration that seals `/7` SHALL show Match.
+
 #### Scenario: Duplicate stock question
 
 - **GIVEN** Inventory asked whether a tube is existing stock #1712
 - **WHEN** the operator opens Processing › Inventory
 - **THEN** the comparison shows this batch's Part, location and quantity, and the InvenTree record's fields read "Not known" until questions carry the existing record (BI-015)
+
+#### Scenario: Retained batch keeps Inventory
+
+- **GIVEN** a batch whose lead input is `/6`, with an Inventory question open, a batch with no Examine lead under a configuration that doesn't seal `/7`, and a `/7` batch
+- **WHEN** the operator opens Processing for each
+- **THEN** the `/6` batch shows the Inventory step with its question answerable, the batch with no lead shows the Inventory step, and the `/7` batch shows Match instead.
 
 ### Requirement: Inventory session drawer
 
@@ -139,9 +149,9 @@ A choice step SHALL show each option as a card the operator picks, and picking S
 
 #### Scenario: Earlier question format
 
-- **GIVEN** an open session question retained before this change, with one quantity or clarification prompt
+- **GIVEN** an open session question with one quantity or clarification prompt
 - **WHEN** the drawer shows it
-- **THEN** it is shown and answered as a one-step number or text question, through the earlier answer format.
+- **THEN** it is a one-step `/2` number or text question, answered through the same stepped answer as every other question. No other answer format is sent.
 
 ### Requirement: Expandable session history
 
@@ -155,7 +165,7 @@ Each entry in a session's history that has more to show SHALL expand in place to
 
 ### Requirement: Lot-forming entries expand with links
 
-When expanded, an observation SHALL show its crop, its reading with the source chip and its visible count, linking to the photo in Capture and the map. A lot formed or extended SHALL show the lot's current observations, quantity and basis and why it is separate, labelled as current, linking to the lot in Review and the map. A regroup SHALL show which observations moved from which lot to which, linking to each affected lot; an older regroup SHALL list its destination lots.
+When expanded, an observation SHALL show its crop, its reading with the source chip and its visible count, marked as the operator's when they made or corrected the reading, linking to the photo in Capture and the map. A lot formed or extended SHALL show the lot's current observations, quantity and basis and why it is separate, labelled as current, linking to the lot in Review and the map. A regroup SHALL show which observations moved from which lot to which, linking to each affected lot; an older regroup SHALL list its destination lots.
 
 #### Scenario: Expand a formed lot
 
@@ -165,13 +175,19 @@ When expanded, an observation SHALL show its crop, its reading with the source c
 
 ### Requirement: Proposal, question and failure entries expand with links
 
-When expanded, a proposal SHALL show its summary, its sources, what it relies on and whether it is current, linking to the lot in Review, each source and every open question that makes it provisional; retained structured values SHALL show with their source chips, and a named Part SHALL link to Records. A question SHALL show its steps and assumptions, linking to Answer and the lot. A failure or stop SHALL show its summary, linking to the failure details and, where allowed, Start fresh.
+When expanded, a proposal SHALL show its summary, its sources, what it relies on and whether it is current, linking to the lot in Review, each source and every open question that makes it provisional; retained structured values, a Research record's among them, SHALL show with their levels and sources, an observation among the sources SHALL be named by its reading and link to Examine, and a named Part SHALL link to Records. A question SHALL show its steps and assumptions, linking to Answer and the lot. A failure or stop SHALL show its summary, linking to the failure details and, where allowed, Start fresh.
 
 #### Scenario: Expand a proposal
 
 - **GIVEN** a Research session's history holding "Proposed ATmega328P-AU · provisional", whose retained proposal carries the MPN and manufacturer with their sources
 - **WHEN** the operator expands it
 - **THEN** it shows its summary, the MPN and manufacturer with their source chips and the open questions that make it provisional, with links to the lot in Review and each of those questions.
+
+#### Scenario: Expand a Research record
+
+- **GIVEN** a Research session's history holding a Research record with a manufacturer, an MPN and a supply voltage for which another page gave a different value
+- **WHEN** the operator expands it
+- **THEN** each value shows its level and how many sources it has, and the supply voltage's details list both values with the page that gave each.
 
 #### Scenario: Linked record no longer exists
 
@@ -181,13 +197,19 @@ When expanded, a proposal SHALL show its summary, its sources, what it relies on
 
 ### Requirement: Your inputs in the session history
 
-A session's history SHALL include the operator's answers, with what they changed, and instructions, marked as theirs and placed at the time they were sent, and the app's notices of new evidence and revisions, marked as the app's. An input the session has not read yet SHALL say so. Answers, chat messages and the agent's replies SHALL show as chat bubbles at their time.
+A session's history SHALL include the operator's answers, with what they changed, and instructions, marked as theirs and placed at the time they were sent, and the app's notices of new evidence and revisions, marked as the app's. A revision SHALL say whose change it was from the notice's own source: the operator's, a named step's or Match's. One the app raised, or one that names no source, SHALL be credited to no one. An input the session has not read yet SHALL say so. Answers, chat messages and the agent's replies SHALL show as chat bubbles at their time.
 
 #### Scenario: Answer in the history
 
 - **GIVEN** the operator answered a three-step question
 - **WHEN** the session's history shows it
 - **THEN** the operator's bubble quotes the question, reads "same Part · 380 estimated · Drawer R4", and shows "Lot quantity set to 380 (estimated) · note added" beside its time, with a link to the lot.
+
+#### Scenario: A revision Match sent
+
+- **GIVEN** Match settled a lot's outcome and its Research session was told
+- **WHEN** the operator expands that revision in the session's history
+- **THEN** it reads "The app told the session about Match's change (Match outcome)" with the reason, and does not say the operator changed anything.
 
 ### Requirement: Drawer and session page split
 
@@ -266,7 +288,7 @@ The session page SHALL be reached from the drawer's "Open full session", the Age
 
 ### Requirement: Failures in plain words
 
-A failed or stopped session SHALL lead with its recorded cause in plain words, built on the server from its recorded provider error and cause code and shown without debug mode, such as "Couldn't reach Claude: the API was overloaded (HTTP 529)", with what it was doing and when. The failure category's general advice SHALL be offered once behind a help button, and codes SHALL show only in debug mode. A failure recorded before causes were kept SHALL say the cause wasn't recorded.
+A failed or stopped session SHALL lead with its recorded cause in plain words, built on the server from its recorded provider error and cause code and shown without debug mode, such as "Couldn't reach Claude: the API was overloaded (HTTP 529)", with what it was doing and when. The failure's advice SHALL be offered once behind a help button, and codes SHALL show only in debug mode. A failure recorded before causes were kept SHALL say the cause wasn't recorded.
 
 #### Scenario: Provider overloaded
 
@@ -416,7 +438,7 @@ An answer form SHALL lock while sending and fold only once the answer is confirm
 
 ### Requirement: Questions show the agent's pictures
 
-A question with pictures SHALL show them in the agent's order with each caption and its source: one at full width, two side by side, or three to five as one large picture with a thumbnail strip the arrow keys move along. The agent's marks SHALL be drawn over each picture, never into it. Pictures SHALL show in the drawer, on the step page, on the session page and in an expanded Answered line.
+A question with pictures SHALL show them in the agent's order with each caption and its source: one across the card's width within a height cap, two side by side, or three to five as one large picture with a thumbnail strip the arrow keys move along. The agent's marks SHALL be drawn over each picture, never into it. Pictures SHALL show in the drawer, on the step page, on the session page and in an expanded Answered line.
 
 #### Scenario: Two pictures to compare
 
@@ -441,6 +463,12 @@ A question with pictures SHALL show them in the agent's order with each caption 
 - **GIVEN** a picture whose render request was deleted while its photo was removed, before the sweep kept such requests for a restore
 - **WHEN** its photo is restored and the question is shown
 - **THEN** that picture reads "Picture couldn't be made", since no recipe is left to render it from, and the question can still be answered.
+
+#### Scenario: Tall picture alone
+
+- **GIVEN** an open question with one 3:4 picture in the drawer
+- **WHEN** the drawer shows it
+- **THEN** the picture is no taller than the cap, centred across the card's width on its blurred copy, with its marks over the same features.
 
 ### Requirement: A larger view of a question picture
 
@@ -493,3 +521,59 @@ While a step's saved model is one its provider's current list no longer offers, 
 - **GIVEN** no Claude list ever read
 - **WHEN** Processing › Images opens
 - **THEN** no pill shows.
+
+### Requirement: Processing › Match
+
+For a batch whose effective pipeline version is `/7` (its lead's input, or its configuration when it has no lead), Processing SHALL have a Match step listing each lot with what it matched by, its result (exact, possible, already imported, identifying, decided, new) and what runs in which mode, with an Answer for open match questions and Check InvenTree again. Match has no sessions, so its step page SHALL show the match question and candidates where other steps show a session drawer.
+
+#### Scenario: A batch mid-way
+
+- **GIVEN** a batch with one exact match awaiting an answer, one reel identifying and one lot decided as add stock
+- **WHEN** the operator opens Processing › Match
+- **THEN** the three rows read "Research and Images wait for you", "Research identifying · Images waits" and "Research skipped · stock photo".
+
+### Requirement: Images step shows proposed crops
+
+Processing › Images SHALL show each lot's proposed crops as the app's renderings of the Images recipes, each with its role (Part image, stock image, extra), source, region, adjustments and flags, and SHALL offer confirming them, asking Images to redo one, and cropping in Capture. Nothing SHALL be attached until confirmed.
+
+#### Scenario: Confirm images
+
+- **GIVEN** an Images proposal with a Part image, a stock image and an extra flagged soft
+- **WHEN** the operator confirms the Part image and the stock image
+- **THEN** both become derived versions selected for the Part and the stock, and the extra stays unselected.
+
+### Requirement: Sessions show the lots they serve
+
+Session rows and session pages SHALL name the lots a session serves, such as "Research · 3 lots: …", and each lot's status SHALL come from its lot job.
+
+#### Scenario: A three-lot session
+
+- **GIVEN** a Research session serving three lots, one of them waiting on Match
+- **WHEN** the operator opens the Agents list
+- **THEN** the row reads "Research · 3 lots" with their labels, and the waiting lot shows as waiting.
+
+### Requirement: The brief on the session page
+
+A `/7` session's page SHALL show the brief it started from as the first, collapsible item of its conversation, with the operator's corrections marked as theirs. Sessions from earlier inputs, which had no brief, SHALL keep showing their opening as today.
+
+#### Scenario: See what Research started from
+
+- **GIVEN** a `/7` Research session that started after a reading correction and an answered question
+- **WHEN** the operator opens its page
+- **THEN** the first item summarises Examine's findings, the operator's facts and the questions already asked, and expanding it shows the correction.
+
+### Requirement: Examine shows each lot's fields
+
+Processing › Examine SHALL list, for each lot, the values of its current identity and its current facts, each with its confidence level and sources summary, and a field Examine could not determine with its reason. Each value SHALL show its outcome as values do in Review, with the question or hold line under its row. A record with an open question SHALL be labelled "Question open". A stale identity or facts record SHALL be shown as stale.
+
+#### Scenario: A lot's fields
+
+- **GIVEN** a lot whose identity has a High candidate from two label photos, a quantity of 500 at Medium from one photo, and a date code Examine could not determine
+- **WHEN** the operator opens the lot in Processing › Examine
+- **THEN** the candidate shows High with two sources, the quantity shows 500 at Medium with one source as unconfirmed, and the date code shows "Could not determine" with Examine's reason and a question line under it.
+
+#### Scenario: A held MPN
+
+- **GIVEN** a lot whose MPN is Low while Low values hold
+- **WHEN** the operator opens the lot in Processing › Examine
+- **THEN** the MPN row has a line reading "Holds Research and Images" with Examine's prompt and an Answer button that shows the question in place.

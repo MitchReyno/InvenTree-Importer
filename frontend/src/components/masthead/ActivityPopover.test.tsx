@@ -39,7 +39,6 @@ function job(stage: string, state: HeaderWorkDto['work'][number]['state'], n: nu
     stage,
     state,
     input_current: true,
-    occupies_lane: state === 'running',
     blocked_code: null,
     steps: [{ stage, state }],
     steps_complete: false,
@@ -64,7 +63,7 @@ function session(stage: Session['stage'], n: number, overrides: Partial<Session>
   }
 }
 
-/** Examine waits on two questions, Research runs on 7 of 12, Images on 9 of 12, Inventory queued. */
+/** Examine waits on two questions, Research runs on 7 of 12, Images on 9 of 12. */
 function workingBatch(overrides: Partial<HeaderWorkDto> = {}): HeaderWorkDto {
   return {
     actor_id: fixtureScope.actorId,
@@ -75,7 +74,6 @@ function workingBatch(overrides: Partial<HeaderWorkDto> = {}): HeaderWorkDto {
       job('research', 'running', 1),
       job('research', 'running', 2),
       job('images', 'running', 3),
-      job('inventory', 'queued', 4),
     ],
     active_sessions: [
       session('research', 1, {
@@ -97,7 +95,6 @@ function workingBatch(overrides: Partial<HeaderWorkDto> = {}): HeaderWorkDto {
           examine: { ...none, jobs: 1, ready: 1, questions: 2 },
           research: { ...none, jobs: 12, ready: 7, running: 2, ready_lots: 7 },
           images: { ...none, jobs: 12, ready: 9, running: 1, ready_lots: 9 },
-          inventory: { ...none, jobs: 1, queued: 1 },
         },
       },
     ],
@@ -105,7 +102,6 @@ function workingBatch(overrides: Partial<HeaderWorkDto> = {}): HeaderWorkDto {
     paused_truncated: false,
     work_truncated: false,
     sessions_truncated: false,
-    lane_occupied: true,
     ...overrides,
   }
 }
@@ -180,6 +176,104 @@ function rows(group: HTMLElement) {
 }
 
 describe('ActivityPopover stage rows', () => {
+  it('gives an uncounted batch its three rows', async () => {
+    await popover(
+      workingBatch({
+        work: [],
+        active_sessions: [],
+        batch_steps: [],
+        paused_batches: [{ batch_id: batch, title: 'Heyyy' }],
+      }),
+    )
+    const links = rows(screen.getByRole('region', { name: 'Heyyy · Processing' }))
+
+    expect(links.map((link) => link.querySelector('b')?.textContent)).toEqual([
+      'Examine',
+      'Research',
+      'Images',
+    ])
+  })
+
+  it('shows the open batch’s rows from its Match work alone, with no agent job or session', async () => {
+    const quiet = { questions: 0, waiting_questions: 0, searching: 0, unavailable: 0, unsettled: 0 }
+    const hold = { choice: 1, other: 0 }
+    await popover(
+      workingBatch({
+        work: [],
+        active_sessions: [],
+        batch_steps: [
+          {
+            batch_id: batch,
+            paused: false,
+            lots: 1,
+            steps: { examine: none, research: none, images: none },
+            match_work: {
+              examine: { ...quiet, questions: 1, unsettled: 1 },
+              research: quiet,
+              open_questions: 1,
+              held: { research: hold, images: hold },
+            },
+          },
+        ],
+      }),
+    )
+    const links = rows(screen.getByRole('region', { name: 'Heyyy · Processing' }))
+
+    expect(links[0]).toHaveTextContent('1 lot needs you to choose a match')
+    expect(links[0].getAttribute('href')).toBe(`#${batch}/processing/match`)
+  })
+
+  it('shows Match work within Examine and Research, with no row of its own', async () => {
+    const quiet = { questions: 0, waiting_questions: 0, searching: 0, unavailable: 0, unsettled: 0 }
+    await popover(
+      workingBatch({
+        work: [job('research', 'running', 1)],
+        // An Images session queued for its next turn still lists its last line.
+        active_sessions: [
+          session('images', 3, {
+            latest_status: { text: 'Cropping the packet photo', at: '2026-11-23T02:35:00.000Z' },
+          }),
+        ],
+        batch_steps: [
+          {
+            batch_id: batch,
+            paused: false,
+            lots: 12,
+            steps: {
+              examine: { ...none, jobs: 1, ready: 1 },
+              research: { ...none, jobs: 1, running: 1, ready_lots: 3 },
+              images: { ...none, ready_lots: 3 },
+            },
+            match_work: {
+              examine: { ...quiet, questions: 2, searching: 1, unsettled: 3 },
+              research: { ...quiet, searching: 1, unsettled: 1 },
+              open_questions: 2,
+              held: { research: { choice: 2, other: 0 }, images: { choice: 2, other: 0 } },
+            },
+          },
+        ],
+      }),
+    )
+    const group = screen.getByRole('region', { name: 'Heyyy · Processing' })
+    const links = rows(group)
+
+    expect(links.map((link) => link.querySelector('span')?.textContent)).toEqual([
+      'Examine · 12 lots formed · 2 questions · ?Waiting for you',
+      'Research · 3 of 12 lots · ⟳1 working',
+      'Images · 3 of 12 lots · …Queued',
+    ])
+    // Rows whose state comes from Match open Processing › Match; Research's agent keeps its step.
+    expect(links.map((link) => link.getAttribute('href'))).toEqual(
+      ['match', 'research', 'match'].map((step) => `#${batch}/processing/${step}`),
+    )
+    expect(links[0]).toHaveTextContent('2 lots need you to choose a match')
+    expect(links[2]).toHaveTextContent('2 lots held for a match choice')
+    // The held row says why it links to Match, not the session's older line.
+    expect(links[2]).not.toHaveTextContent('Cropping the packet photo')
+    // The heading counts Match's questions with the agents' when only the header read counts.
+    expect(within(group).getByText('Waiting for you · 2')).toBeInTheDocument()
+  })
+
   it('shows one row per stage with its count, state and status line, each opening its step', async () => {
     await popover(workingBatch())
     const group = screen.getByRole('region', { name: 'Heyyy · Processing' })
@@ -189,25 +283,14 @@ describe('ActivityPopover stage rows', () => {
       'Examine · 12 lots formed · 2 questions · ?Waiting for you',
       'Research · 7 of 12 lots · ⟳2 working',
       'Images · 9 of 12 lots · ⟳1 working',
-      'Inventory · 0 of 12 lots · …Queued',
     ])
     expect(links.map((link) => link.getAttribute('href'))).toEqual(
-      ['examine', 'research', 'images', 'inventory'].map((step) => `#${batch}/processing/${step}`),
+      ['examine', 'research', 'images'].map((step) => `#${batch}/processing/${step}`),
     )
     // Each row's status line: the stage's newest agent line, or a plain reason.
     expect(links[1]).toHaveTextContent('Checking the reel label')
     expect(links[2]).toHaveTextContent('Cropping the packet photo')
     expect(links[0]).toHaveTextContent('2 questions waiting for your answer')
-  })
-
-  it('gives a stage with no listed session a plain reason, not an older agent line', async () => {
-    const data = workingBatch()
-    // No lot has finished Images yet, so none can be past both Research and Images.
-    data.batch_steps![0].steps.images = { ...none, jobs: 12, running: 1 }
-    await popover(data)
-    const inventory = rows(screen.getByRole('region', { name: 'Heyyy · Processing' }))[3]
-
-    expect(inventory).toHaveTextContent('Starts when Research and Images finish a lot')
   })
 
   it('gives a finished stage whose cancelled attempt still holds a slot a reason, and shows the slot', async () => {
@@ -272,13 +355,11 @@ describe('ActivityPopover stage rows', () => {
           occupies_lane: false,
         }),
       ],
-      lane_occupied: false,
     })
     data.batch_steps![0].steps = {
       examine: { ...none, jobs: 1, waiting: 1, questions: 2 },
       research: none,
       images: none,
-      inventory: none,
     }
     const { container } = await popover(data, {
       attention: {
@@ -305,6 +386,105 @@ describe('ActivityPopover stage rows', () => {
 })
 
 describe('ActivityPopover with counts newer than the session list', () => {
+  it('says Working for a newer Match search over an older read’s queued job', async () => {
+    // The header read has one job queued; attention since has Check again searching InvenTree.
+    const queued = job('research', 'queued', 1)
+    const quiet = { questions: 0, waiting_questions: 0, searching: 0, unavailable: 0, unsettled: 0 }
+    await popover(workingBatch({ work: [queued], active_sessions: [] }), {
+      attention: {
+        batch_id: batch,
+        revision: '5',
+        processing: {
+          questions: 0,
+          failed: 0,
+          running: 0,
+          lots: 12,
+          paused: false,
+          steps: {
+            examine: { ...none, jobs: 1, ready: 1 },
+            research: none,
+            images: none,
+          },
+          match_work: {
+            examine: { ...quiet, searching: 1, unsettled: 1 },
+            research: quiet,
+            open_questions: 0,
+            held: { research: { choice: 0, other: 1 }, images: { choice: 0, other: 1 } },
+          },
+        },
+        review: { to_check: 0, changed_after_review: 0, needs_answer: 0, to_decide: 0, records: 0 },
+        changes: { ready: 0, failed: 0, uncertain: 0, runs: 0 },
+        items: [],
+        items_truncated: false,
+      },
+    })
+
+    const group = screen.getByRole('region', { name: 'Heyyy · Processing' })
+    expect(group.firstElementChild).toHaveTextContent('Working')
+  })
+
+  it('gives the heading no Working pill once the newer counts show every stage done', async () => {
+    // The older header read still lists Research running; attention since counts it done.
+    const data = workingBatch({ work: [job('research', 'running', 1)] })
+    const done = { ...none, jobs: 1, ready: 1, ready_lots: 12 }
+    await popover(data, {
+      attention: {
+        batch_id: batch,
+        revision: '4',
+        processing: {
+          questions: 0,
+          failed: 0,
+          running: 0,
+          lots: 12,
+          paused: false,
+          steps: {
+            examine: { ...none, jobs: 1, ready: 1 },
+            research: done,
+            images: done,
+          },
+        },
+        review: { to_check: 0, changed_after_review: 0, needs_answer: 0, to_decide: 0, records: 0 },
+        changes: { ready: 0, failed: 0, uncertain: 0, runs: 0 },
+        items: [],
+        items_truncated: false,
+      },
+    })
+
+    const group = screen.getByRole('region', { name: 'Heyyy · Processing' })
+    // The heading holds the title alone: no pill beside it.
+    expect(group.firstElementChild).toHaveTextContent(/^Heyyy$/)
+  })
+
+  it('takes a row’s pause and status line only from the read its counts came from', async () => {
+    // The header read still says paused and Research is checking a reel; the newer attention
+    // read has the batch resumed with Research running.
+    const data = workingBatch({
+      paused_batches: [{ batch_id: batch, title: 'Heyyy' }],
+    })
+    data.batch_steps![0].paused = true
+    const steps = {
+      examine: { ...none, jobs: 1, ready: 1 },
+      research: { ...none, jobs: 12, running: 1, ready_lots: 7 },
+      images: none,
+    }
+    await popover(data, {
+      attention: {
+        batch_id: batch,
+        revision: '4',
+        processing: { questions: 0, failed: 0, running: 1, lots: 12, paused: false, steps },
+        review: { to_check: 0, changed_after_review: 0, needs_answer: 0, to_decide: 0, records: 0 },
+        changes: { ready: 0, failed: 0, uncertain: 0, runs: 0 },
+        items: [],
+        items_truncated: false,
+      },
+    })
+    const research = rows(screen.getByRole('region', { name: 'Heyyy · Processing' }))[1]
+
+    expect(research).toHaveTextContent('1 working')
+    expect(research).toHaveTextContent('An agent is working on this step')
+    expect(research).not.toHaveTextContent('Checking the reel label')
+  })
+
   it('gives a stage the counts call done its reason, not an older session line', async () => {
     const data = workingBatch()
     data.batch_steps![0].steps.research = { ...none, jobs: 12, ready: 12, ready_lots: 12 }
@@ -331,7 +511,7 @@ describe('ActivityPopover with counts newer than the session list', () => {
     data.batch_steps![0].steps = {
       ...steps,
       examine: { ...none, jobs: 1, ready: 1, questions: 1 },
-      inventory: { ...none, jobs: 1, waiting: 1, questions: 2 },
+      images: { ...none, jobs: 1, waiting: 1, questions: 2 },
     }
     await popover(data, { attention: older, countsFromAttention: false })
     const group = screen.getByRole('region', { name: 'Heyyy · Processing' })
@@ -340,7 +520,7 @@ describe('ActivityPopover with counts newer than the session list', () => {
     expect(within(group).getByText('Waiting for you · 3')).toBeInTheDocument()
     expect(group).not.toHaveTextContent('Waiting for you · 2')
     expect(links[0]).toHaveTextContent('12 lots formed · 1 question')
-    expect(links[3]).toHaveTextContent('2 questions waiting for your answer')
+    expect(links[2]).toHaveTextContent('2 questions waiting for your answer')
   })
 })
 
@@ -357,7 +537,7 @@ describe('ActivityPopover stage rows for sessions alone', () => {
     const group = screen.getByRole('region', { name: 'Heyyy · Processing' })
     const links = rows(group)
 
-    expect(links).toHaveLength(4)
+    expect(links).toHaveLength(3)
     expect(links[1]).toHaveTextContent('Working')
     // An earlier attempt that is not its job's current one says nothing about its stage.
     expect(links[2]).toHaveTextContent('Not started')
@@ -366,6 +546,62 @@ describe('ActivityPopover stage rows for sessions alone', () => {
 })
 
 describe('ActivityPopover Resume', () => {
+  const pausedCounts = (archived: boolean) => {
+    const quiet = { questions: 0, waiting_questions: 0, searching: 0, unavailable: 0, unsettled: 0 }
+    return workingBatch({
+      work: [],
+      active_sessions: [],
+      // The header leaves an archived batch out of its paused list.
+      paused_batches: [],
+      batch_steps: [
+        {
+          batch_id: batch,
+          paused: true,
+          ...(archived ? { batch_archived: true as const } : {}),
+          lots: 1,
+          steps: {
+            examine: { ...none, jobs: 1, ready: 1 },
+            research: none,
+            images: none,
+          },
+          match_work: {
+            examine: { ...quiet, questions: 1, unsettled: 1 },
+            research: quiet,
+            open_questions: 1,
+            held: { research: { choice: 1, other: 0 }, images: { choice: 1, other: 0 } },
+            ...(archived ? { archived_batch: true as const } : {}),
+          },
+        },
+      ],
+    })
+  }
+
+  it('asks a paused, archived batch to be resumed from its page, with no Resume that does nothing', async () => {
+    await popover(pausedCounts(true))
+    const group = screen.getByRole('region', { name: 'Heyyy · Processing' })
+
+    expect(within(group).queryByRole('button', { name: 'Resume' })).toBeNull()
+    expect(group).toHaveTextContent(
+      'Resume archived batch from its page, then resume its agents here',
+    )
+  })
+
+  it('disables Resume for a paused batch the header read doesn’t list as paused', async () => {
+    await popover(pausedCounts(false))
+    const group = screen.getByRole('region', { name: 'Heyyy · Processing' })
+
+    expect(within(group).getByRole('button', { name: 'Resume' })).toBeDisabled()
+    expect(group).toHaveTextContent('The workflow read doesn’t list this batch as paused.')
+    expect(group).not.toHaveTextContent('archived')
+  })
+
+  it('says when more batches wait than the read counts, with the way to them', async () => {
+    await popover(workingBatch({ waiting_truncated: true }))
+
+    expect(screen.getByText(/More batches have work waiting than are listed here/)).toBeVisible()
+    expect(screen.getByRole('link', { name: 'Batches' })).toHaveAttribute('href', '#')
+  })
+
   it('offers Resume on a paused batch, keeps a running turn working, and resumes through the pause route', async () => {
     const user = userEvent.setup()
     const pause = vi.fn(async () => ({ batch_id: batch, paused: false }))
@@ -396,7 +632,6 @@ describe('ActivityPopover Resume', () => {
       work: [],
       active_sessions: [],
       batch_steps: [],
-      lane_occupied: false,
       paused_batches: [
         { batch_id: batch, title: 'Heyyy' },
         { batch_id: other, title: 'Resistor tray' },

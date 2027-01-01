@@ -1,3 +1,4 @@
+import { EMPTY_CAPTURE, OPERATOR_LOT } from '@invimport/contracts/testing'
 import type {
   BatchAttentionDto,
   CaptureEditDto,
@@ -119,16 +120,6 @@ const noSteps = {
     queued: 0,
     ready_lots: 0,
   },
-  inventory: {
-    questions: 0,
-    failed: 0,
-    jobs: 0,
-    ready: 0,
-    running: 0,
-    waiting: 0,
-    queued: 0,
-    ready_lots: 0,
-  },
 }
 
 /** Owned browser fixture: synthetic clients only, no API, provider or InvenTree traffic. */
@@ -152,6 +143,7 @@ const lotNames = [
 ]
 
 const batch: CaptureSnapshotDto = {
+  ...EMPTY_CAPTURE,
   id: batchId,
   source_id: '20000000-0000-4000-8000-000000000002',
   actor_id: scope.actorId,
@@ -160,9 +152,10 @@ const batch: CaptureSnapshotDto = {
   revision: '7',
   archived: false,
   updated_at: '2026-11-06T09:00:00Z',
-  defaults: { quantity: { mode: 'unknown' }, location: { mode: 'unset' } },
+  defaults: { location: { mode: 'unset' } },
   parts: [],
   lots: lotNames.map((label, index) => ({
+    ...OPERATOR_LOT,
     id: lotId(index + 1),
     label,
     revision: '1',
@@ -359,6 +352,8 @@ const manualClient = {
   start: unsupported,
   cancel: unsupported,
   recover: unsupported,
+  attachRecordFiles: unsupported,
+  stopRecordFiles: unsupported,
 }
 
 /** As the server words it: issue messages hold 256 characters, so a long reason is shortened. */
@@ -408,7 +403,7 @@ function applyEdit(change: Change) {
   if (!agents) {
     return batch
   }
-  const observations = batch.evidence_observations ?? []
+  const observations = batch.evidence_observations
   if (change.kind === 'observation') {
     const before = observations.find((item) => item.id === change.observation_id)
     const next = {
@@ -442,7 +437,7 @@ function applyEdit(change: Change) {
     )
     // Both lots' membership follows the move, and both count as edited.
     batch.lots = batch.lots.map((lot) => {
-      const ids = (lot.evidence_observation_ids ?? []).filter((id) => id !== change.observation_id)
+      const ids = lot.evidence_observation_ids.filter((id) => id !== change.observation_id)
       if (lot.id === change.lot_id) {
         return {
           ...lot,
@@ -522,7 +517,6 @@ const captureClient = {
             examine: { jobs: 1, ready: 1, running: 0 },
             research: { jobs: 5, ready: 3, running: 2 },
             images: { jobs: 0, ready: 0, running: 0 },
-            inventory: { jobs: 0, ready: 0, running: 0 },
           },
           evidence: { photos: 9, documents: 2, other: 0 },
           possible_duplicates: 1,
@@ -599,17 +593,17 @@ const region = (x: number) => ({
 if (agents) {
   Object.assign(batch, {
     evidence_observations: [
-      ['e1', 3, 40, ['100nF X7R 50V'], null, 'label', 'read', null],
-      ['e2', 3, 420, ['CL21B104KBCNNNC'], null, 'label', 'likely', null],
-      ['e3', 9, 60, ['1N4148'], lotId(4), 'handwriting', 'disagree', 200],
+      ['e1', 3, 40, ['100nF X7R 50V'], null, 'label', 'high', null],
+      ['e2', 3, 420, ['CL21B104KBCNNNC'], null, 'label', 'medium', null],
+      ['e3', 9, 60, ['1N4148'], lotId(4), 'handwriting', 'low', 200],
       // The same bag again, from closer; "Same item as…" counts it once.
-      ['e4', 10, 80, ['1N4148 bag, close'], lotId(4), 'handwriting', 'likely', 200],
-    ].map(([id, version, x, markings, lot, sourceKind, agreement, count]) => ({
+      ['e4', 10, 80, ['1N4148 bag, close'], lotId(4), 'handwriting', 'medium', 200],
+    ].map(([id, version, x, markings, lot, sourceKind, confidence, count]) => ({
       id: `e0000000-0000-4000-8000-0000000000${String(id).slice(1).padStart(2, '0')}`,
       evidence_version_id: versionId(version as number),
       page: 1,
       region: region(x as number),
-      readings: { markings, source_kind: sourceKind, agreement },
+      readings: { markings, source_kind: sourceKind, confidence },
       visible_count: count as number | null,
       status: 'active',
       origin: 'agent',
@@ -682,12 +676,17 @@ const processingSnapshot = {
           revision: '1',
           state: 'open',
           subject_id: null,
-          spec: {
-            kind: 'clarification',
-            prompt: 'Is the capacitor reel label the same part as the loose capacitors?',
-            reason: 'Both read 100nF, but only the reel shows a part number.',
-          },
-          assumption: 'Treating them as separate lots until answered.',
+          schema_version: 'bench-intake-question/2',
+          fields: ['identity'],
+          reason: 'Both read 100nF, but only the reel shows a part number.',
+          steps: [
+            {
+              id: 'answer',
+              prompt: 'Is the capacitor reel label the same part as the loose capacitors?',
+              assumption: 'Treating them as separate lots until answered.',
+              answer: { kind: 'text' },
+            },
+          ],
           asked_at: '2026-11-06T09:02:00.000Z',
         },
       ],
@@ -717,11 +716,17 @@ const processingSnapshot = {
           revision: '1',
           state: 'open',
           subject_id: lotId(2),
-          spec: {
-            kind: 'quantity',
-            prompt: 'How many resistors are in packet B?',
-            reason: 'The label is torn where the count is printed.',
-          },
+          schema_version: 'bench-intake-question/2',
+          fields: ['quantity'],
+          reason: 'The label is torn where the count is printed.',
+          steps: [
+            {
+              id: 'count',
+              prompt: 'How many resistors are in packet B?',
+              assumption: 'Treating the packet as full.',
+              answer: { kind: 'number' },
+            },
+          ],
           asked_at: '2026-11-06T09:07:00.000Z',
         },
       ],
@@ -747,7 +752,7 @@ const processingClient = {
   answer: async (
     _batch: string,
     questionId: string,
-    input: { value: { kind: string; value?: string } },
+    input: { steps: { value: { kind: string; value?: string } }[] },
   ) => {
     // The fixture's jobs differ in shape, so they are read through what an answer touches.
     const jobs = processingSnapshot.jobs as {
@@ -761,8 +766,8 @@ const processingClient = {
     const subject = job.questions.find((question) => question.id === questionId)!.subject_id
     job.questions = job.questions.filter((question) => question.id !== questionId)
     job.session_state = 'running'
-    if (input.value.kind === 'quantity' && input.value.value && subject) {
-      const value = input.value.value
+    const value = input.steps.find((step) => step.value.kind === 'number')?.value.value
+    if (value && subject) {
       batch.lots = batch.lots.map((lot) =>
         lot.id === subject ? { ...lot, quantity: { mode: 'set', value } } : lot,
       )

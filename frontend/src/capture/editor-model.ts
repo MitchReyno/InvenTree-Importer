@@ -1,14 +1,20 @@
-import type {
-  CaptureAssignedLocationChangeDto,
-  CaptureEditDto,
-  CaptureLotContextDto,
-  InventoryPartSpecDto,
+import {
+  supplierDraft,
+  type CaptureAssignedLocationChangeDto,
+  type CaptureEditDto,
+  type CaptureLotContextDto,
+  type CapturePartSpecDto,
 } from '@invimport/contracts'
 import type { Snapshot, Quantity, Reference } from './types'
 
 import { captureContext, normalizeContextTags } from './context'
 
 const empty = { mode: 'unset' } as const
+
+/** A picker value for a spec reference: its observation ID, or `draft:<id>` for a draft. */
+export function referenceChoice(reference: { observation_id: string } | { draft_id: string }) {
+  return 'draft_id' in reference ? `draft:${reference.draft_id}` : reference.observation_id
+}
 
 export type CaptureEditorValues = {
   captureContext: CaptureLotContextDto
@@ -39,16 +45,16 @@ export function captureEditorDefaults(batch: Snapshot, selected: string): Captur
     captureContext: captureContext(batch, lot?.id ?? null),
     partMode: spec ? 'create' : 'reuse',
     partName: spec?.name ?? '',
-    categoryId: spec?.category.observation_id ?? '',
+    categoryId: spec ? referenceChoice(spec.category) : '',
     parameters:
       spec?.parameters.map((parameter) => ({
-        templateId: parameter.template.observation_id,
-        mappingId: parameter.category_mapping.observation_id,
+        templateId: referenceChoice(parameter.template),
+        mappingId: referenceChoice(parameter.category_mapping),
         value: parameter.value,
       })) ?? [],
-    manufacturerId: spec?.manufacturer?.company.observation_id ?? '',
+    manufacturerId: spec?.manufacturer ? referenceChoice(spec.manufacturer.company) : '',
     mpn: spec?.manufacturer?.mpn ?? '',
-    supplierId: spec?.supplier?.company.observation_id ?? '',
+    supplierId: spec?.supplier ? referenceChoice(spec.supplier.company) : '',
     sku: spec?.supplier?.sku ?? '',
     tags: spec?.tags.join(', ') ?? '',
     label: lot?.label ?? part?.label ?? '',
@@ -114,9 +120,9 @@ export function captureEditorChange(
 
 /** The editor has no description field; a description set in Records stays with the Part. */
 function keepDescription(
-  spec: InventoryPartSpecDto,
+  spec: CapturePartSpecDto,
   part: Snapshot['parts'][number],
-): InventoryPartSpecDto {
+): CapturePartSpecDto {
   const description = part.choice.mode === 'create' ? part.choice.spec.description : undefined
   return description === undefined ? spec : { ...spec, description }
 }
@@ -124,7 +130,27 @@ function keepDescription(
 export function partSpecFromValues(
   batch: Snapshot,
   values: CaptureEditorValues,
-): InventoryPartSpecDto {
+): CapturePartSpecDto {
+  /** A catalogue draft keeps its identity, so saving the editor never drops a Part's draft. */
+  function drafted<
+    K extends 'category' | 'parameter_template' | 'category_parameter' | 'manufacturer',
+  >(id: string, kind: K) {
+    const draftId = id.slice('draft:'.length)
+    if (!batch.catalogue_drafts.some((item) => item.draft_id === draftId && item.kind === kind)) {
+      throw new Error(DRAFT_RETIRED)
+    }
+    return { draft_id: draftId, kind }
+  }
+
+  /** The same for a new supplier, which the batch's settings hold. */
+  function draftedSupplier(id: string) {
+    const draftId = id.slice('draft:'.length)
+    if (!supplierDraft(batch, draftId)) {
+      throw new Error(DRAFT_RETIRED)
+    }
+    return { draft_id: draftId, kind: 'company' as const }
+  }
+
   function reference<
     M extends 'category' | 'parameter_template' | 'category_parameter' | 'company',
   >(id: string, model: M) {
@@ -142,17 +168,33 @@ export function partSpecFromValues(
 
   return {
     name: values.partName,
-    category: reference(values.categoryId, 'category'),
+    category: draftChoice(values.categoryId)
+      ? drafted(values.categoryId, 'category')
+      : reference(values.categoryId, 'category'),
     parameters: values.parameters.map((parameter) => ({
-      template: reference(parameter.templateId, 'parameter_template'),
-      category_mapping: reference(parameter.mappingId, 'category_parameter'),
+      template: draftChoice(parameter.templateId)
+        ? drafted(parameter.templateId, 'parameter_template')
+        : reference(parameter.templateId, 'parameter_template'),
+      category_mapping: draftChoice(parameter.mappingId)
+        ? drafted(parameter.mappingId, 'category_parameter')
+        : reference(parameter.mappingId, 'category_parameter'),
       value: parameter.value,
     })),
     manufacturer: values.manufacturerId
-      ? { company: reference(values.manufacturerId, 'company'), mpn: values.mpn }
+      ? {
+          company: draftChoice(values.manufacturerId)
+            ? drafted(values.manufacturerId, 'manufacturer')
+            : reference(values.manufacturerId, 'company'),
+          mpn: values.mpn,
+        }
       : null,
     supplier: values.supplierId
-      ? { company: reference(values.supplierId, 'company'), sku: values.sku }
+      ? {
+          company: draftChoice(values.supplierId)
+            ? draftedSupplier(values.supplierId)
+            : reference(values.supplierId, 'company'),
+          sku: values.sku,
+        }
       : null,
     tags: values.tags
       .split(',')
@@ -160,3 +202,7 @@ export function partSpecFromValues(
       .filter(Boolean),
   }
 }
+
+const DRAFT_RETIRED = 'A draft this Part used was retired. Choose another record before saving.'
+
+const draftChoice = (id: string) => id.startsWith('draft:')

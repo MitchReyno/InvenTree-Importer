@@ -5,8 +5,10 @@ const { homedir } = require('node:os')
 const { join, resolve } = require('node:path')
 const { pathToFileURL } = require('node:url')
 const { developmentEnvironment } = require('../dev/environment.cjs')
+const { pauseApps } = require('../dev/pause.cjs')
 const lib = require('./lib.cjs')
 const seeding = require('./seed.cjs')
+const { checkSignIn } = require('./sign-in-check.cjs')
 
 const repository = resolve(__dirname, '../..')
 const intake = join(repository, 'intake-server')
@@ -14,21 +16,25 @@ const intakeRequire = createRequire(join(intake, 'package.json'))
 const {
   DOCKER_NOT_RUNNING_MESSAGE,
   DOCKER_NOT_RUNNING_STATUS,
-  dockerNotRunning,
+  DockerNotRunningError,
   dockerPath,
-  isDockerNotRunning,
   requireDockerDaemon,
 } = intakeRequire('#/dev/docker-cli.ts')
-const USAGE = `pnpm inventree:dev <command>
+const USAGE = `pnpm dev:inventree <command>
 
   up [--no-seed]   start the local InvenTree at ${lib.ORIGIN}, ready and seeded
   seed             re-run seeding (idempotent)
   down             stop InvenTree; the shared inventree-db keeps running
   status           show the stack's containers
-  credentials      print the admin password and API tokens
+  check-sign-in    check that InvenTree's OAuth2/OIDC provider does what signing in relies on
   env              print export lines for INVENTREE_URL and INVENTREE_TOKEN (writer)
-  reset --yes [--database-server]
-                   wipe InvenTree (and with --database-server, every intake dev database)
+
+pnpm dev:credentials
+  print its passwords, API tokens and sign-in client
+pnpm dev:inventree:reset [--write] [--database-server | --keep-app]
+  wipe InvenTree (and with --database-server, every intake dev database); without --write, only
+  print what it would do. --keep-app keeps the app and its settings, for pnpm dev:clean, which
+  wipes the app's batches first
 `
 
 function spawnCapture(command, args, options) {
@@ -75,6 +81,7 @@ async function context(settings) {
     home: homedir(),
     composeDir: __dirname,
     log: (line) => process.stdout.write(`${line}\n`),
+    warn: (line) => process.stderr.write(`${line}\n`),
     docker: (args, options = {}) => spawnCapture(docker, args, { ...options, env: childEnv }),
     startServices: async () => {
       const result = await spawnCapture(
@@ -83,7 +90,7 @@ async function context(settings) {
         { env: childEnv, cwd: repository, quiet: false },
       )
       if (result.status === DOCKER_NOT_RUNNING_STATUS) {
-        throw dockerNotRunning(true)
+        throw new DockerNotRunningError(true)
       }
       if (result.status !== 0) throw new lib.InventreeDevError('postgres_start_failed')
     },
@@ -106,6 +113,7 @@ async function context(settings) {
       return pool.query(text)
     },
     seed: (state) => seeding.seed(ctx, state),
+    pauseApps: (roots) => pauseApps(roots, { log: (text) => process.stdout.write(text) }),
     close: async () => {
       await Promise.all([...pools.values()].map((pool) => pool.end()))
     },
@@ -113,10 +121,55 @@ async function context(settings) {
   return ctx
 }
 
+async function signInCheck(ctx) {
+  await lib.withLock(ctx, async () => {
+    const state = await lib.readState(ctx)
+    if (!state?.tokens || !state.sign_in) {
+      throw new lib.InventreeDevError('inventree_dev_not_ready_run_up')
+    }
+    const failed = await checkSignIn(ctx, state)
+    ctx.log(failed.length ? `\n${failed.length} failed` : '\nAll checks passed')
+    if (failed.length) throw new lib.InventreeDevError('sign_in_check_failed')
+  })
+}
+
+/** A reset's options. An unknown flag is refused, so a mistyped one can't wipe more or less. */
+function resetOptions(flags) {
+  if (flags.includes('--yes')) throw new lib.InventreeDevError('yes_was_removed_use_write')
+  const known = ['--write', '--database-server', '--keep-app']
+  const options = {
+    write: flags.includes('--write'),
+    databaseServer: flags.includes('--database-server'),
+    keepApp: flags.includes('--keep-app'),
+  }
+  if (flags.some((flag) => !known.includes(flag)) || (options.databaseServer && options.keepApp)) {
+    throw new lib.InventreeDevError('invalid_reset_arguments')
+  }
+  return options
+}
+
+function resetPlan({ databaseServer, keepApp }) {
+  const app = keepApp
+    ? 'The app and its settings stay.'
+    : 'The next pnpm dev starts a new app, without the settings of the one you have now.'
+  return `Would wipe the local InvenTree at ${lib.ORIGIN}: every part, stock item, order and user.
+It is then started and seeded again, with new passwords, API tokens and sign-in client.
+A running pnpm dev pauses meanwhile.
+${databaseServer ? 'Would also wipe the shared database server, with every intake development database on it.' : app}
+
+Nothing was changed. To do this, add --write.
+`
+}
+
 async function main() {
   const [command, ...flags] = process.argv.slice(2)
-  if (!command || command === '--help' || command === 'help') {
+  if (!command || command === 'help' || [command, ...flags].includes('--help')) {
     process.stdout.write(USAGE)
+    return
+  }
+  const reset = command === 'reset' ? resetOptions(flags) : undefined
+  if (reset && !reset.write) {
+    process.stdout.write(resetPlan(reset))
     return
   }
   const settings = await developmentEnvironment(repository)
@@ -129,8 +182,8 @@ async function main() {
     else if (command === 'status') await lib.status(ctx)
     else if (command === 'credentials') await lib.credentials(ctx)
     else if (command === 'env') await lib.envCommand(ctx)
-    else if (command === 'reset')
-      await lib.reset(ctx, { yes: has('--yes'), databaseServer: has('--database-server') })
+    else if (command === 'check-sign-in') await signInCheck(ctx)
+    else if (reset) await lib.reset(ctx, reset)
     else throw new lib.InventreeDevError('unsupported_inventree_dev_command')
   } finally {
     await ctx.close()
@@ -138,7 +191,7 @@ async function main() {
 }
 
 main().catch((error) => {
-  if (isDockerNotRunning(error)) {
+  if (error instanceof DockerNotRunningError) {
     if (!error.explained) {
       process.stderr.write(`${DOCKER_NOT_RUNNING_MESSAGE}\n`)
     }

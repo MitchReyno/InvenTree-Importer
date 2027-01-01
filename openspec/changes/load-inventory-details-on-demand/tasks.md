@@ -2,7 +2,7 @@
 
 ## Plan context
 
-Change `load-inventory-details-on-demand` builds on [BI-003](../../../docs/PLANNED_FUNCTIONALITY.md#bi-003--batch-settings-overhaul). See the [proposal and dependency assessment](proposal.md), [design](design.md), [picker acceptance](specs/capture-reference-selection/spec.md) and [Records acceptance](specs/review-records/spec.md).
+Change `load-inventory-details-on-demand` builds on [BI-003](../archive/2026-11-05-bi-003-batch-settings-overhaul/). See the [proposal and dependency assessment](proposal.md), [design](design.md), [picker acceptance](specs/capture-reference-selection/spec.md) and [Records acceptance](specs/review-records/spec.md).
 
 ## Completion and commit ordering
 
@@ -57,8 +57,11 @@ A second cohesive PR covers tasks 8–11 on `perf/load-inventory-details-on-dema
 ## 7. Render independent page regions progressively
 
 - [x] 7.1 Write delayed-promise tests for the UI design-system scenarios. Resolve each pair of reads in both orders, fail one and retry. Assert what is visible and actionable before releasing the pending read.
+
 - [x] 7.2 Add an opt-in ten-row inbox identity response and fetch it independently of the existing enriched inbox GET. Verify stable keyboard and pointer destinations while the contextual Continue action becomes available. Preserve search/order and cache scope, handle mismatched revisions or membership, and verify no per-row HTTP fan-out. Show the Processing activity card independently of the jobs snapshot.
+
 - [x] 7.3 Give slow or failed auxiliary regions in Agents, Settings and Records local loading, failure and recovery states. Preserve navigation, accessible status, focus, drafts and command freshness. Exercise narrow and wide layouts.
+
 - [ ] 7.4 Verify regional arrival with a throttled synthetic browser flow and a delayed/failing auxiliary endpoint. Record time to first usable region separately from time to full content, plus transferred bytes and request counts. Verify the existing warm-cache refresh behavior. Run the owning checks and update both application architecture references.
 
 - [x] 7.5 Reproduce inbox → batch → live-ready invalidation with the real query client, a mounted masthead and Capture availability hook. Assert the owning connection reader runs, no missing-query-function error or degraded banner appears, and no extra health polling is introduced. Implement the passive cache subscription, then exercise a failing scoped read, paused/offline state, scope change, stale timestamps and recovery. Verify edit availability remains fenced.
@@ -82,3 +85,19 @@ A second cohesive PR covers tasks 8–11 on `perf/load-inventory-details-on-dema
 
 - [ ] 11.1 Trace lookup, bytes read and hashes for cold 200, warm 304, mismatched validator, missing/corrupt file, removed evidence, rendition fallback and foreign target.
 - [x] 11.2 Implement the safe lookup/body split. Verify equivalent status, cache headers, body and authorization in each case. Record measured disk and CPU savings and any path that still requires full verification.
+
+## 12. Sync specs and archive
+
+- PR delivery: the change's final pull request, after tasks 1–11 have merged.
+
+- Outcome: the delta specs are merged into the main specs, every `tasks.md` box is checked, the change is moved to `openspec/changes/archive/`. The change is fully archived only after this pull request has merged into `main` and the worktrees and local branches used by the change have been removed.
+
+- Prerequisites: Every other task is complete and its pull requests have merged.
+
+- [ ] 12.1 Reconcile `tasks.md` so every box outside this task is checked. Check each unchecked line whose action has already been done, in this pull request. Do not check work that has not been done: finish it first, or stop and ask the user how to handle it.
+
+- [ ] 12.2 Run `pnpm openspec:overlap --change load-inventory-details-on-demand`, then sync the delta specs into the main specs.
+
+- [ ] 12.3 Record the final open items in `notes.md`, archive the change and repair active links to the archive.
+
+After the sync-and-archive pull request merges into `main`, read and follow `openspec/schemas/bench-intake/guides/archive.md#post-merge-checkout-cleanup` to remove this change's safe worktrees and local branches and report any unsafe or ambiguous checkout. Do not add a checkbox for this removal; the change is fully archived only once every belonging checkout is removed or the user says to leave it.

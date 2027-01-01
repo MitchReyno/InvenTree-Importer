@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { validate, type CaptureSnapshotDto, type MediaReceiptDto } from '@invimport/contracts'
 import type { manualFixture } from './manual.ts'
-import { mediaRepository } from '#/media/repository.ts'
-import { editMedia } from '#/media/edit.ts'
+import { mediaService } from '#/media/media.service.ts'
+import { editMedia } from '#/media/edit.service.ts'
 import { decodeQueuedMedia } from './media-decode.ts'
 
 export const PART_ATTACHMENT_PNG = Buffer.from(
@@ -50,7 +50,7 @@ export async function seedPartAttachment(
   validate('CaptureSnapshot', changed.value)
   const batch = changed.value as CaptureSnapshotDto
   assert.ok(fixture.store)
-  const repository = mediaRepository(fixture.api.pool, fixture.config, fixture.store)
+  const repository = mediaService(fixture.api.pool, fixture.config, fixture.store)
   let media = await repository.snapshot(batch.id)
   const uploaded = await repository.upload(
     batch.id,

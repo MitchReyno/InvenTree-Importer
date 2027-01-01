@@ -1,7 +1,8 @@
 import { decodeEffectsPlan, isEffectsVersion, type EffectsPlan } from './effects/effects-plan.ts'
+import { isRealServerVersion } from './effects/effects-version.ts'
 import { Digest } from '@invimport/contracts'
 import { canonical, strictJson } from '@invimport/contracts/json'
-import { sha256, verifyBytes } from '#/db/authority.ts'
+import { decodeStored, sha256, verifyBytes } from '#/digest.ts'
 import { CAPABILITY, EXECUTOR_BUILD, decodePlan, id, type StockPlan } from './plan.ts'
 
 export const MEDIA_EXECUTOR_BUILD = 'bench-media/1'
@@ -89,7 +90,9 @@ function validateVersionFields(version: Record<string, unknown>) {
     }
   } else if (version.kind === 'derived') {
     digest(version.recipeDigest)
-    if (version.mediaType !== 'image/png' || version.versionId === version.originalVersionId) {
+    // A crop is a PNG and a page extract is a PDF.
+    const made = version.mediaType === 'image/png' || version.mediaType === 'application/pdf'
+    if (!made || version.versionId === version.originalVersionId) {
       throw new Error('invalid_derived_attachment')
     }
   } else {
@@ -124,6 +127,10 @@ function validateAttachment(value: unknown, stockKeys: Set<string>): AttachmentO
 
 /** V1 is delegated byte-exact to its original decoder; no media fields are added to old plans. */
 export function decodeExecutablePlan(bytes: Buffer, expectedDigest: Buffer): ExecutablePlan {
+  return decodeStored(() => executablePlan(bytes, expectedDigest))
+}
+
+function executablePlan(bytes: Buffer, expectedDigest: Buffer): ExecutablePlan {
   verifyBytes(bytes, expectedDigest)
   const parsed = strictJson(bytes.toString('utf8'))
   if (
@@ -237,6 +244,9 @@ export function encodeExecutablePlan(plan: ExecutablePlan) {
   return { bytes, digest }
 }
 
+/** The attachments the owned media journal sends; later effects plans send theirs as `stock_attachment` effects. */
 export function attachmentOperations(plan: ExecutablePlan): readonly AttachmentOperation[] {
-  return plan.version === 'bench-stock-plan/1' ? [] : plan.attachments
+  return plan.version === 'bench-stock-plan/1' || isRealServerVersion(plan.version)
+    ? []
+    : plan.attachments
 }

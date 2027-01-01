@@ -28,17 +28,23 @@ Migrations SHALL run only through the explicit migrate command with a trusted mi
 
 ### Requirement: Operations liveness and readiness
 
-`GET /api/v1/health` SHALL report liveness only, and `GET /api/v1/readiness` SHALL return 200 only when the development key is configured, the target context is current and the schema is compatible, otherwise 503 `readiness_unavailable`. Readiness SHALL report `web: available` when the processing profile gives sessions web access, and `web: unavailable` otherwise. Readiness MUST NOT send inventory requests or publish database errors or connection settings.
+`GET /api/v1/health` SHALL report liveness only, and `GET /api/v1/readiness` SHALL return 200 only when the chosen access mode is configured, the target context is current and the schema is compatible, otherwise 503 `readiness_unavailable`. Readiness SHALL report `identity: development_key` or `identity: inventree_login` for the access mode, and need no session. Readiness SHALL report `web: available` when the processing profile gives sessions web access, and `web: unavailable` otherwise. Readiness SHALL report `apply: separately-supervised` with `apply_target` set to `owned_test`, `local_inventree`, `designated_server` or `none` from the target's deployment. Readiness MUST NOT send inventory requests or publish database errors, connection settings or credentials.
 
 #### Scenario: Ready local development
 
-- **GIVEN** a configured key, current target context and exact migrations
+- **GIVEN** a server in development-key mode with a configured key, current target context and exact migrations
 - **WHEN** readiness is requested
-- **THEN** it returns 200 with `deployment: restricted-local-development`, `identity: deferred_T11`, `web` set from the profile, `updates: websocket-with-polling-fallback`, `apply: separately-supervised-owned-fake-only` and media `configured` or `disabled`, and no key or database URL.
+- **THEN** it returns 200 with `deployment: restricted-local-development`, `identity: development_key`, `web` set from the profile, `updates: websocket-with-polling-fallback`, `apply: separately-supervised` with `apply_target` from the deployment, and media `configured` or `disabled`, and no key or database URL.
+
+#### Scenario: Apply target follows the deployment
+
+- **GIVEN** the writable mock, the writable local development InvenTree, a designated external server, and a read-only target in turn
+- **WHEN** readiness is requested
+- **THEN** `apply_target` is `owned_test`, `local_inventree`, `designated_server` and `none` respectively, and no origin or token is included.
 
 #### Scenario: Web state follows the profile
 
-- **GIVEN** the `shared-vm-agent/3` profile, and separately the `synthetic-session/1` profile
+- **GIVEN** the `shared-vm-agent/4` profile, and separately the `synthetic-session/1` profile
 - **WHEN** readiness is requested
 - **THEN** it reports `web: available` for the first and `web: unavailable` for the second, and the local setup diagnostics show the same state instead of a fixed provider-qualification message
 
@@ -48,9 +54,15 @@ Migrations SHALL run only through the explicit migrate command with a trusted mi
 - **WHEN** readiness is requested
 - **THEN** it returns 503 `readiness_unavailable` with recovery `wait`.
 
+#### Scenario: Ready with sign-in
+
+- **GIVEN** a complete sign-in configuration, current target context and exact migrations, and nobody signed in
+- **WHEN** readiness is requested
+- **THEN** it returns 200 with `identity: inventree_login`, and no issuer address, client identifier or user.
+
 ### Requirement: Operations explicit maintenance configuration
 
-Backup and restore SHALL run only through the explicit `operations backup` or `operations restore` command with injected database, scheduler, gate-root and archive settings, refusing defaults or discovery. Both database URLs MUST name the same local `intake_*` database, and native tools MUST receive credentials only through a scrubbed private environment.
+Backup and restore SHALL run only through the explicit `operations backup` or `operations restore` command with injected database, scheduler, gate-root and archive settings, refusing defaults or discovery. Both database URLs MUST name the same local database, either the packaged deployment's `intake` or an `intake_*` one, and native tools MUST receive credentials only through a scrubbed private environment.
 
 #### Scenario: Separate scheduler database
 
@@ -70,9 +82,15 @@ Backup and restore SHALL run only through the explicit `operations backup` or `o
 - **WHEN** the command exits
 - **THEN** it prints only an `operations_refused` record with a fixed recovery hint, and native-tool stderr is bounded and redacted.
 
+#### Scenario: Packaged database name
+
+- **GIVEN** the packaged deployment's database, named `intake`, and apply externally disabled
+- **WHEN** backup runs against it
+- **THEN** the name is accepted and the archive is written.
+
 #### Scenario: Missing or non-local configuration
 
-- **GIVEN** a missing `INTAKE_OP_DATABASE_URL`, `INTAKE_OP_SCHEDULER_DATABASE_URL`, `INTAKE_OP_GATE_ROOT` or `INTAKE_OP_ARCHIVE`, or a URL that is not loopback, lacks credentials, has a query or names a database outside `intake_*`
+- **GIVEN** a missing `INTAKE_OP_DATABASE_URL`, `INTAKE_OP_SCHEDULER_DATABASE_URL`, `INTAKE_OP_GATE_ROOT` or `INTAKE_OP_ARCHIVE`, or a URL that is not loopback, lacks credentials, has a query or names a database other than `intake` or `intake_*`
 - **WHEN** the command runs
 - **THEN** it refuses before touching any database or archive.
 
@@ -100,7 +118,7 @@ Backup and restore SHALL require a valid private external activation file that d
 
 ### Requirement: Operations coherent archive
 
-Backup SHALL capture one consistent cut of the application and scheduler database and every retained blob, and write a canonical `bench-intake-archive/1` manifest that binds them. Archive files SHALL be created exclusively in a new private directory, so an existing archive is never overwritten.
+Backup SHALL capture one consistent cut of the application and scheduler database, without the rows of `agent_session_raw_output`, `access_login` and `access_session`, and every retained blob, and write a canonical `bench-intake-archive/1` manifest that binds them. Archive files SHALL be created exclusively in a new private directory, so an existing archive is never overwritten.
 
 #### Scenario: Successful backup
 
@@ -125,6 +143,12 @@ Backup SHALL capture one consistent cut of the application and scheduler databas
 - **GIVEN** apply externally disabled
 - **WHEN** backup runs
 - **THEN** it share-locks every table in one repeatable-read transaction, verifies schema compatibility, size-checks and copies every blob, dumps the exported snapshot, and records the dump digest, external binding digest, media store ID, blob and migration digests with `credentials: excluded` and `activation: externally-disabled`.
+
+#### Scenario: Raw agent output is not archived
+
+- **GIVEN** stored raw agent output records
+- **WHEN** backup runs and the archive is later restored
+- **THEN** the dump keeps the `agent_session_raw_output` table and none of its rows, and the restored table is empty.
 
 ### Requirement: Operations quarantined restore
 
@@ -160,10 +184,38 @@ A restored archive SHALL remain bound to the external witnesses preserved outsid
 
 ### Requirement: Operations web drain
 
-On SIGTERM or SIGINT the web process SHALL log `web_draining`, terminate its live-update sockets, close its database pool and exit normally. Startup, drain and refusal records SHALL be structured fixed event codes that never contain raw errors, SQL, paths, keys or connection strings.
+On SIGTERM or SIGINT the web process SHALL log `web_draining`, subject to its minimum log level, terminate its live-update sockets, close its database pool and exit normally. Startup, drain and refusal records SHALL be structured records with fixed event codes. A startup refusal record MAY also carry the refusing error's full record, with auth tokens, keys and connection-string passwords redacted, as the `server-logging` capability defines.
 
 #### Scenario: Shutdown with an open socket
 
 - **GIVEN** a running web process with an open live-update socket
 - **WHEN** it receives SIGTERM
 - **THEN** the socket closes and the process exits with code 0.
+
+#### Scenario: Startup refused with its cause
+
+- **GIVEN** a database URL whose server refuses the connection
+- **WHEN** the web process starts
+- **THEN** it writes `web_startup_refused` with its fixed code and the record of the refusing connection error, not only the code, and the process exits non-zero
+
+#### Scenario: A startup error that quotes the database URL
+
+- **GIVEN** a startup failure whose message quotes the database URL with its password
+- **WHEN** `web_startup_refused` is written
+- **THEN** the URL appears with its password replaced by a marker and the rest of the URL kept
+
+### Requirement: Sign-in records are not backed up or revived
+
+An archive SHALL keep the session and sign-in tables but none of their rows, and MUST NOT contain the key that protects stored InvenTree tokens or the sign-in client secret. A restored database SHALL give access to no earlier session or unfinished sign-in.
+
+#### Scenario: Archive taken while signed in
+
+- **GIVEN** a signed-in owner and an unfinished sign-in
+- **WHEN** backup runs
+- **THEN** the dump has no session or sign-in rows.
+
+#### Scenario: Cookie from before the restore
+
+- **GIVEN** a backup taken while the owner was signed in, then restored
+- **WHEN** the browser uses its old cookie
+- **THEN** it is asked to sign in, and the restored batches are available after that.

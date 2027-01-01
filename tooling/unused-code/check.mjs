@@ -3,11 +3,12 @@
 // knip.json) and fails when unused files, exports, types or dependencies grow beyond the
 // recorded baseline. The baseline may only shrink.
 //
-// Code kept for planned work carries `@planned <BI-NNN or task N.N> <reason>`: on an export's
+// Code kept for planned work carries `@planned <change-name, BI-NNN or task N.N> <reason>`: on an export's
 // JSDoc it hides that export (knip's tag filter), and in a file's first comment it keeps the
 // file. A tag that names no task or item fails the check.
 //
 // Usage: node tooling/unused-code/check.mjs [--update-baseline]
+import { changePaths } from '../openspec/backlog.cjs'
 import { spawnSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative, resolve, sep } from 'node:path'
@@ -63,13 +64,19 @@ function relativePath(base, path) {
 }
 
 export function invalidPlannedTags(base, roots = sourceRoots) {
+  const names = new Set(changePaths(base).map((change) => change.name))
   return roots.flatMap((directory) =>
     sourceFiles(join(base, directory)).flatMap((path) =>
       readFileSync(path, 'utf8')
         .split('\n')
         .flatMap((text, index) => {
           const match = text.match(PLANNED)
-          return match && !PLANNED_REFERENCE.test(match[1].replace(/\*\/.*$/, ''))
+          if (!match) {
+            return []
+          }
+          const body = match[1].replace(/\*\/.*$/, '').trim()
+          const [name, reason] = body.split(/\s+/, 2)
+          return !PLANNED_REFERENCE.test(body) && !(reason && names.has(name))
             ? [{ file: relativePath(base, path), line: index + 1 }]
             : []
         }),
@@ -119,7 +126,7 @@ function main(argv) {
   const invalid = invalidPlannedTags(root)
   for (const { file, line } of invalid) {
     console.error(
-      `${file}:${line}: @planned must name the task or item, e.g. "@planned BI-005 <why>"`,
+      `${file}:${line}: @planned must name a change, task or legacy item and give a reason`,
     )
   }
 
@@ -150,7 +157,7 @@ function main(argv) {
   for (const finding of findings.filter((item) => grownKeys.has(key(item)))) {
     const what = finding.kind === 'file' ? 'unused file' : `unused ${finding.kind} ${finding.name}`
     console.error(
-      `${finding.file}:${finding.line}: ${what}; remove it, or keep it for planned work with "@planned <BI-NNN or task N.N> <why>"`,
+      `${finding.file}:${finding.line}: ${what}; remove it, or keep it for planned work with "@planned <change-name, BI-NNN or task N.N> <why>"`,
     )
   }
   if (shrunk.length > 0) {

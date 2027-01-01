@@ -78,25 +78,154 @@ test('failure and retry events choose a level, and a health miss is a warning', 
   )
 })
 
-test('a stop event keeps its message and stays on one line', () => {
+test('a stop record shows its error and cause beneath one head line', () => {
   const line = JSON.stringify({
+    time: new Date(2026, 11, 8, 12, 48, 1).toISOString(),
+    level: 'error',
+    role: 'dev-media',
     event: 'development_decoder_stopped',
-    name: 'Error',
-    message: 'socket hang up',
-    code: 'ECONNRESET',
-    stack: 'Error: socket hang up\n    at connect',
+    error: {
+      type: 'UnexpectedError',
+      message: 'socket hang up',
+      caught_by: 'development_decoder_stopped',
+      cause: {
+        type: 'Error',
+        code: 'ECONNRESET',
+        message: 'socket hang up',
+        stack: 'Error: socket hang up\n    at connect',
+      },
+    },
   })
-  const rendered = plain(line, 'media')
+  const [head, ...detail] = plain(line, 'media').split('\n')
+  assert.match(head, /^12:48:01 error media\s+development decoder stopped/)
+  assert.equal(head.includes('role='), false)
+  assert.equal(detail.length > 0, true)
+  const below = detail.join('\n')
+  assert.match(below, /socket hang up/)
+  assert.match(below, /ECONNRESET/)
+  assert.match(below, /at connect/)
+})
+
+test('an envelope record shows its own time and level, and hides its role', () => {
+  const time = new Date(2026, 11, 8, 9, 30, 15).toISOString()
+  const line = JSON.stringify({
+    time,
+    level: 'warn',
+    role: 'web',
+    event: 'target_health',
+    outcome: 'reachable',
+    elapsedMs: 120,
+  })
+  assert.equal(
+    plain(line, 'api'),
+    '09:30:15 warn  api             target health  outcome=reachable elapsedMs=120',
+  )
+})
+
+test('a record with a message and no event renders as a structured line', () => {
+  const time = new Date(2026, 11, 8, 9, 30, 15).toISOString()
+  const line = JSON.stringify({
+    time,
+    level: 'debug',
+    role: 'web',
+    request_id: 'r-1',
+    message: 'Server listening',
+    error: { type: 'Error', message: 'socket hang up', stack: 'Error: socket hang up\n    at a' },
+  })
+  assert.equal(
+    plain(line, 'api'),
+    [
+      '09:30:15 debug api             Server listening  request_id=r-1 error="Error: socket hang up"',
+      '    stack: Error: socket hang up',
+      '               at a',
+    ].join('\n'),
+  )
+})
+
+test('a record with an event and a message shows the event, then the message', () => {
+  const time = new Date(2026, 11, 8, 9, 30, 15).toISOString()
+  const line = JSON.stringify({
+    time,
+    level: 'warn',
+    role: 'web',
+    event: 'target_health',
+    message: 'slower than usual',
+    elapsedMs: 120,
+  })
+  assert.equal(
+    plain(line, 'api'),
+    '09:30:15 warn  api             target health: slower than usual  elapsedMs=120',
+  )
+})
+
+test('a message record with no role stays a legacy line on the launcher clock', () => {
+  const time = new Date(2026, 11, 8, 9, 30, 15).toISOString()
+  assert.equal(
+    plain(JSON.stringify({ time, level: 'info', message: 'plain' }), 'api'),
+    '12:48:01 info  api             plain',
+  )
+  assert.equal(
+    plain(JSON.stringify({ event: 'web_ready', message: 'kept as a field' }), 'api'),
+    '12:48:01 info  api             web ready  message="kept as a field"',
+  )
+})
+
+test('a record without a time uses the launcher clock, as before', () => {
+  assert.equal(
+    plain('{"level":"info","role":"web","event":"web_draining"}', 'api'),
+    '12:48:01 info  api             web draining',
+  )
+})
+
+test('an error record shows its type and message on the line, then detail, causes and stack', () => {
+  const time = new Date(2026, 11, 8, 9, 30, 15).toISOString()
+  const line = JSON.stringify({
+    time,
+    level: 'error',
+    role: 'web',
+    event: 'request_failed',
+    request_id: '6f1c2b8e-4a1d-4c7e-9b2a-3d4e5f6a7b8c',
+    route: '/api/v1/batches/:id',
+    error: {
+      type: 'CaptureWriteFailed',
+      code: 'capture_write_failed',
+      message: 'lot write failed',
+      context: { lot_id: 'L-7' },
+      stack: 'CaptureWriteFailed: lot write failed\n    at save (capture.ts:10)',
+      cause: {
+        type: 'DatabaseError',
+        name: 'error',
+        code: '23505',
+        message: 'duplicate key value violates unique constraint "lots_pkey"',
+        detail: 'Key (lot_id)=(L-7) already exists.',
+        stack: 'error: duplicate key\n    at Parser.parseErrorMessage (parser.js:1)',
+      },
+    },
+  })
+  const lines = plain(line, 'api').split('\n')
+  assert.equal(
+    lines[0],
+    '09:30:15 error api             request failed  request_id=6f1c2b8e-4a1d-4c7e-9b2a-3d4e5f6a7b8c route=/api/v1/batches/:id error="CaptureWriteFailed capture_write_failed: lot write failed"',
+  )
+  assert.deepEqual(lines.slice(1), [
+    '    context: lot_id=L-7',
+    '    cause: DatabaseError 23505: duplicate key value violates unique constraint "lots_pkey"',
+    '      detail: Key (lot_id)=(L-7) already exists.',
+    '      stack: error: duplicate key',
+    '                 at Parser.parseErrorMessage (parser.js:1)',
+  ])
+})
+
+test('a legacy JSON line keeps the launcher clock and one line, even with a time and a typed object', () => {
+  const line = JSON.stringify({
+    time: new Date(2026, 11, 8, 9, 30, 15).toISOString(),
+    event: 'legacy_event',
+    detail: { type: 'Shape', message: 'kept inline' },
+  })
+  const rendered = plain(line, 'api')
   assert.equal(rendered.includes('\n'), false)
-  assert.equal(rendered.includes('\r'), false)
-  assert.match(rendered, / error media\s+development decoder stopped\s/)
-  assert.match(rendered, /message="socket hang up"/)
-  assert.match(rendered, /name=Error/)
-  assert.match(rendered, /code=ECONNRESET/)
-  assert.match(rendered, /stack="Error: socket hang up\\n {4}at connect"/)
-  const withReturn = plain(JSON.stringify({ event: 'note', detail: 'left\rright' }), 'api')
-  assert.equal(withReturn.includes('\r'), false)
-  assert.match(withReturn, /detail="left\\rright"/)
+  assert.match(rendered, /^12:48:01 /)
+  assert.match(rendered, /detail=/)
 })
 
 test('a line that merely contains an equals sign stays prose', () => {
@@ -149,20 +278,79 @@ test('colour paints time, level, service and fields, and NO_COLOR removes it', (
   assert.equal(useColor({ isTTY: true }, { NO_COLOR: '' }), true)
 })
 
-test('chunks join into lines, a trailing piece waits, and a huge piece is released', () => {
+test('chunks join into lines, a trailing piece waits, and an over-long line becomes the marker', () => {
   const lines = []
-  const writer = createLineWriter((line) => lines.push(line), { maxPending: 8 })
+  const writer = createLineWriter((line) => lines.push(line), { maxLineBytes: 16 })
   writer.push('DEV_')
-  writer.push('UI_READY\n{"event":"web_ready"}\n')
-  assert.deepEqual(lines, ['DEV_UI_READY', '{"event":"web_ready"}'])
+  writer.push('UI_READY\n{"event":"x"}\n')
+  assert.deepEqual(lines, ['DEV_UI_READY', '{"event":"x"}'])
   writer.push('partial')
   assert.equal(lines.length, 2)
   writer.flush()
   assert.equal(lines[2], 'partial')
   const overflow = []
-  const capped = createLineWriter((line) => overflow.push(line), { maxPending: 8 })
-  capped.push('123456789')
-  assert.deepEqual(overflow, ['123456789'])
+  const capped = createLineWriter((line) => overflow.push(line), { maxLineBytes: 2 * 1024 * 1024 })
+  capped.push(`${'x'.repeat(2 * 1024 * 1024 + 1)}\n`)
+  assert.deepEqual(overflow, ['[dev] line over 2 MiB discarded (2097153 bytes)'])
+})
+
+test('an aggregate error shows each of its errors, with their causes', () => {
+  const line = JSON.stringify({
+    level: 'warn',
+    role: 'web',
+    event: 'match_scan_failed',
+    error: {
+      type: 'MatchDeferFailed',
+      code: 'match_defer_failed',
+      message: 'match_defer_failed',
+      cause: {
+        type: 'AggregateError',
+        message: 'match_defer_failed',
+        errors: [
+          { type: 'Error', message: 'search_failed' },
+          {
+            type: 'Error',
+            message: 'save failed',
+            cause: { type: 'DatabaseError', code: '57P01', message: 'terminating connection' },
+          },
+        ],
+        more_errors: 2,
+      },
+    },
+  })
+  const rendered = plain(line, 'api')
+  assert.match(rendered, /error 1: Error: search_failed/)
+  assert.match(rendered, /error 2: Error: save failed/)
+  assert.match(rendered, /cause: DatabaseError 57P01: terminating connection/)
+  assert.match(rendered, /and 2 more errors/)
+})
+
+test('an envelope record past 8 KB, split across chunks, renders whole with its cause', () => {
+  const lines = []
+  const writer = createLineWriter((line) => lines.push(line))
+  const record = JSON.stringify({
+    time: new Date(2026, 11, 8, 9, 30, 15).toISOString(),
+    level: 'error',
+    role: 'web',
+    event: 'request_failed',
+    error: {
+      type: 'UnexpectedError',
+      code: 'unexpected_error',
+      cause: {
+        type: 'DatabaseError',
+        code: '23505',
+        message: 'duplicate key',
+        detail: 'x'.repeat(9000),
+      },
+    },
+  })
+  assert.ok(record.length > 9000)
+  // More than 8,192 characters arrive before the newline does.
+  writer.push(record.slice(0, 8500))
+  assert.equal(lines.length, 0)
+  writer.push(record.slice(8500) + '\n')
+  assert.equal(lines.length, 1)
+  assert.match(plain(lines[0], 'api'), /DatabaseError 23505: duplicate key/)
 })
 
 test('launch renders child lines and still watches the original ready text', async () => {

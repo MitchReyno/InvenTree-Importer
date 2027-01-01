@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { setTimeout as delay } from 'node:timers/promises'
+import { sleep } from '#/time/clock.ts'
 
 const execute = promisify(execFile)
 export const DECODER_LABEL = 'bench.intake.decoder-owner='
@@ -16,7 +16,8 @@ export async function decoderEngine(args: string[]) {
 }
 
 /** A lost Docker reply leaves capacity occupied until the engine confirms the named child is absent. */
-export async function reapDecoder(name: string, run = decoderEngine, retry = () => delay(1000)) {
+export async function reapDecoder(name: string, run = decoderEngine, retry = () => sleep(1000)) {
+  // TODO(#748): a failed reap retries forever without recording the error.
   for (;;) {
     try {
       await run(['rm', '--force', name])
@@ -53,9 +54,9 @@ export async function retireOwnerDecoders(owner: string, run = decoderEngine) {
     }
     try {
       await run(['rm', '--force', id])
-    } catch {
+    } catch (error) {
       if (await run(['container', 'ls', '--all', '--quiet', '--filter', 'id=' + id])) {
-        throw new Error('decoder_owner_cleanup_unconfirmed')
+        throw new Error('decoder_owner_cleanup_unconfirmed', { cause: error })
       }
     }
   }
