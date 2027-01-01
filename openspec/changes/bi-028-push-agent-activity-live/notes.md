@@ -517,3 +517,5 @@ In progress. PR-A (tasks 1–2) merged as #321, PR-B1 (task 3) as #336, and PR-B
   - Round 9 (`a24575374`): one blocking and two minor, one of them PR-B4b's. Both fixed: a conflict whose alternatives changed still read "Asked", since only its chosen value was compared; and dismissing a refused sharper-photo request brought back the last one's success. Every place that tells an arrival was checked for an earlier answer outliving a new send: Tell Examine and Images redo clear theirs when sending, and Ask has no button while it shows one.
 
   - Round 10 (`f2aaf8f6b`): one blocking and one minor, which is PR-B4b's. A receipt for a replaced session read "Asked" for the new one. Rounds 8 to 10 each found one thing "Asked" didn't compare, so the rule is now whole: it holds only while the step, value, record and session are those the message was about. The Capture revision is left out on purpose.
+
+  - Round 11 (`31f346999`): one blocking and one minor, which is PR-B4b's. The chat box kept a refused message's text but not its reason, which went with the drawer. The reason now sits with the draft, as for every other sender.

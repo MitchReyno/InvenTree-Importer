@@ -6,7 +6,12 @@ import type { SessionContinuationDto, SessionStateDto } from '@invimport/contrac
 import { useWriteGate, useWritesBlocked } from '#/context'
 import type { WriteGate } from '#/lifecycle/write-gate'
 import { SessionChat, Paragraph, Small, Button } from '#/components/ui'
-import { editPending, pendingMessage, usePendingMessage } from '#/processing/pending-messages'
+import {
+  editPending,
+  pendingMessage,
+  usePendingMessage,
+  usePendingProblem,
+} from '#/processing/pending-messages'
 import {
   continuationEnded,
   continuationNeedsSaying,
@@ -162,12 +167,23 @@ export function SessionChatPanel({
   const gate = useWriteGate()
   const writesBlocked = useWritesBlocked()
   const [message, setMessage] = useState('')
-  const [refused, setRefused] = useState<{ text: string; jobId: string; problem: string } | null>(
-    null,
-  )
+  // The last refusal seen here. Its box keeps it too, but this page can show another lot's or
+  // session's box by then.
+  const [refused, setRefused] = useState<{
+    box: string
+    jobId: string
+    text: string
+    problem: string
+  } | null>(null)
   const [retryProblem, setRetryProblem] = useState('')
   const draftKey = chatDraftKey(storeKey, jobId)
   const draft = usePendingMessage(draftKey)
+  const ownRefusal = usePendingProblem(draftKey)
+  const elsewhere =
+    refused && refused.box !== draftKey
+      ? `“${refused.text}” is back in the message box of the ${refused.jobId === jobId ? 'session' : 'lot'} it went through. ${refused.problem}`
+      : ''
+  const refusal = ownRefusal || elsewhere
 
   const setDraft = (text: string) => editPending(draftKey, text)
 
@@ -191,11 +207,16 @@ export function SessionChatPanel({
   ) => {
     setRetryProblem(result.outcome === 'unconfirmed' ? (result.problem ?? '') : '')
     if (result.outcome === 'refused') {
-      setRefused({ text: item.text, jobId: item.jobId, problem: result.problem })
       // Back in its own lot's box ahead of anything typed since, where it outlives this page.
       const box = chatDraftKey(storeKey, item.jobId)
       const typed = pendingMessage(box).text
-      editPending(box, typed.trim() === '' ? item.text : `${item.text}\n\n${typed}`)
+      const { problem } = result
+      editPending(
+        box,
+        typed.trim() === '' ? item.text : `${item.text}\n\n${typed}`,
+        `“${item.text}” is back in the message box. ${problem}`,
+      )
+      setRefused({ box, jobId: item.jobId, text: item.text, problem })
     }
     if (result.outcome === 'saved') {
       setMessage(CHAT_CONFIRMATION)
@@ -278,12 +299,7 @@ export function SessionChatPanel({
           </span>
         </Unconfirmed>
       )}
-      {refused !== null && (
-        <Small role="alert">
-          “{refused.text}” is back in the message box
-          {refused.jobId !== jobId && ' of the lot it went through'}. {refused.problem}
-        </Small>
-      )}
+      {refusal && <Small role="alert">{refusal}</Small>}
       <SessionChat
         messages={[]}
         draft={draft}

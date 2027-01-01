@@ -920,3 +920,37 @@ test.each([
     screen.getByText('This session is kept as history, so it can’t take messages.'),
   ).toBeVisible()
 })
+
+test('a refusal that lands while the drawer is closed is told when it opens again', async () => {
+  const reply = deferred<{ seq: string }>()
+
+  const panel = () => (
+    <SessionChat
+      storeKey="batch:refused-while-closed"
+      batchId="batch"
+      jobId="job"
+      attemptId="attempt"
+      state="running"
+      send={() => reply.promise}
+      startFresh={vi.fn()}
+    />
+  )
+
+  const first = render(panel())
+  fireEvent.change(screen.getByLabelText('Message this session'), {
+    target: { value: 'Count them' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+  first.unmount()
+  await act(async () => reply.reject(new IntakeRequestError(409, 'batch_archived')))
+  render(panel())
+  expect(screen.getByRole('alert')).toHaveTextContent(
+    '“Count them” is back in the message box. It wasn’t sent: this batch is archived.',
+  )
+  const box = screen.getByLabelText('Message this session')
+  expect(box).toHaveValue('Count them')
+  // A changed message is a new one, so the old answer goes.
+  fireEvent.change(box, { target: { value: 'Count them again' } })
+  expect(screen.queryByRole('alert')).toBeNull()
+  fireEvent.change(box, { target: { value: '' } })
+})
