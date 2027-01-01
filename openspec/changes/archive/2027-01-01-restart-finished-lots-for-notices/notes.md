@@ -222,6 +222,8 @@ A PostgreSQL case covers the combination the round named.
 
 **Archive PR, round 2 (Codex), on `4d359a2f0`:** two more rules said "current" where a provisional output counts too, the same class as round 1's. Every use of "current" for an output in both changes' deltas was then checked and reworded, in the archive and in the main specs.
 
+**Archive PR, round 3 (Codex), on `b5e2ddbfc`:** a scenario promised that an earlier output stays as it was beside a new amendment, though merging the amendment can make it stale. Introduced and fixed. The outcomes of the other scenarios were then checked against what can happen after them: none promises more than the read at that moment.
+
 ## Final open items
 
 None belongs to this change. Each has its own issue, and all are Pre-existing:

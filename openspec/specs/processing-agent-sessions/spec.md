@@ -3359,7 +3359,8 @@ The Processing read SHALL show the newest output of each kind for its lot, as cu
 
 - **GIVEN** a lot started fresh, whose new session publishes an identity amendment and finishes with no Research output
 - **WHEN** Processing is read
-- **THEN** the earlier Research output is still shown as it was, beside the amendment.
+- **THEN** the earlier Research output is still shown beside the amendment
+- **AND** it counts until something makes it stale, as the amendment does once Match merges it and the identity changes.
 
 #### Scenario: The newest goes stale
 
