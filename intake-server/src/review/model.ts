@@ -30,7 +30,7 @@ import {
   type AgentValueSource,
 } from '@invimport/contracts'
 import { canonical, strictJson } from '@invimport/contracts/json'
-import { fail } from '#/capture/model.ts'
+import { failDamaged } from '#/capture/model.ts'
 import { sha256 } from '#/db/authority.ts'
 import type { PartAgentUse } from '#/processing/field-questions.service.ts'
 import { sessionBlockIssues, type SessionBlocks } from '#/processing/flags/session-blocks.ts'
@@ -920,11 +920,11 @@ export function materialize(
 export function usesLocationDraft(bytes: Buffer) {
   const review: unknown = strictJson(bytes.toString('utf8'))
   if (!review || typeof review !== 'object' || !('facts' in review)) {
-    fail('retained_preparation_corrupt', 409)
+    failDamaged('retained_preparation_corrupt')
   }
   const { facts } = review
   if (!facts || typeof facts !== 'object') {
-    fail('retained_preparation_corrupt', 409)
+    failDamaged('retained_preparation_corrupt')
   }
   return 'locationDraft' in facts
 }

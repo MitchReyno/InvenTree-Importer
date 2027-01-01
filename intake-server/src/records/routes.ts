@@ -8,7 +8,7 @@ import {
   type RecordExistingValuesDto,
   type ExistingPartHoldingsDto,
 } from '@invimport/contracts'
-import { readModelError } from '#/api/errors.ts'
+import { answerRefusals } from '#/api/errors.ts'
 import { pathId } from '#/api/request.ts'
 import { bootstrap, type DevConfig } from '#/config.ts'
 import { fail } from '#/capture/model.ts'
@@ -50,11 +50,11 @@ export function registerRecords(
   const configured = bootstrap(config).status === 'configured'
   app.register(async (scope) => {
     scope.setErrorHandler(
-      readModelError(
-        'Batch records are unavailable.',
-        (cause, request) =>
+      answerRefusals({
+        message: () => 'Batch records are unavailable.',
+        wrap: (cause, request) =>
           new RecordsReadFailed('records_read_failed', { cause, context: routeIdContext(request) }),
-      ),
+      }),
     )
     scope.get(
       '/api/v1/batches/:id/records',

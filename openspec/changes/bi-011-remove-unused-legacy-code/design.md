@@ -86,7 +86,7 @@ The outdated reports stay. What asks for each:
 
 ### D6. What each migration refuses, and the wipe
 
-`pnpm dev:wipe-batches --write --yes` removes every batch and the rows linked to it and keeps configuration tables (`KEPT_TABLES`): profiles, stage instructions, agent settings and the executor deployment tables. No migration deletes batch rows.
+`pnpm dev:wipe-batches --write` removes every batch and the rows linked to it and keeps configuration tables (`KEPT_TABLES`): profiles, stage instructions, agent settings and the executor deployment tables. No migration deletes batch rows.
 
 The wipe is a manual prerequisite. A migration refuses only what a foreign key references, what a narrowed CHECK checks, and what an explicit check in that migration tests. Nothing guarantees that a reader rejects an older row it finds later: some readers accept older shapes (`usesLocationDraft` unwraps an unwrapped subject, and matching stored digests pass `runs.service.ts`'s checks), and some Capture state is rebuilt, not rejected.
 
@@ -335,7 +335,7 @@ Authority and effects: no PR adds a write. Deleting retired deployment rows remo
 
 ## Wipe scope per PR
 
-"Batches" means `pnpm dev:wipe-batches --write --yes`. Configuration stays unless named.
+"Batches" means `pnpm dev:wipe-batches --write`. Configuration stays unless named.
 
 | PR         | Rows removed                                                                                                                                                                                                                       | Why                                                      |
 | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |

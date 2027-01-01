@@ -1,6 +1,6 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { spawn } = require('node:child_process')
+const { spawn, spawnSync } = require('node:child_process')
 const { once } = require('node:events')
 const { chmod, mkdtemp, readFile, rm, writeFile } = require('node:fs/promises')
 const { createServer } = require('node:net')
@@ -793,4 +793,41 @@ test("pnpm dev waits for the worker's startup check of every held VM turn", asyn
   assert.equal(numberValue(perTurn.left), max)
   assert.equal(numberValue(perTurn.right), check)
   assert.ok(numberValue(ready.left) > 0)
+})
+
+test('relay peer start timeout defaults to 15 s, honours INTAKE_TEST_RELAY_PEER_START_MS, and rejects invalid values', async (t) => {
+  const relayFile = 'tooling/deployment/bridge/relay.mjs'
+  assert.equal(numberValue(await declaredConstant(relayFile, 'DEFAULT_PEER_START_MS')), 15000)
+
+  const server = await coordinator(t)
+  const started = performance.now()
+  const relayed = await relay(t, server.port, {
+    INTAKE_TEST_RELAY_PEER_START_MS: '300',
+    FAKE_PUMP: 'setInterval(() => {}, 1000)',
+  })
+  await until(
+    () => /"event":"relay_peer_start_failed"[^}]*"reason":"timeout"/.test(relayed.stderr()),
+    'stuck pump timed out',
+    5000,
+  )
+  assert.ok(
+    performance.now() - started < 5000,
+    `expected shortened timeout, took ${Math.round(performance.now() - started)} ms`,
+  )
+
+  const invalid = spawnSync(
+    process.execPath,
+    [RELAY, 'bench-agent-test', String(server.port), '/guest', 'runner:test'],
+    {
+      env: {
+        ...process.env,
+        INTAKE_VM_CLAUDE_SUBSCRIPTION: '1',
+        INTAKE_TEST_RELAY_PEER_START_MS: '0',
+      },
+      encoding: 'utf8',
+      timeout: 10_000,
+    },
+  )
+  assert.notEqual(invalid.status, 0)
+  assert.match(invalid.stderr, /invalid_relay_peer_start_ms: 0/)
 })

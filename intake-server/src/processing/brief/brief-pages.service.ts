@@ -8,7 +8,7 @@ import {
   type SessionBriefDto,
 } from '@invimport/contracts'
 import { canonicalRecord, strictJson } from '@invimport/contracts/json'
-import { fail, sealed, unseal } from '#/processing/model.ts'
+import { fail, failDamaged, sealed, unseal } from '#/processing/model.ts'
 import {
   deleteOlderBriefViews,
   insertBriefView,
@@ -125,15 +125,15 @@ export async function sealedBriefPage(
     return sealedPage.entries
   }
   const rows = await selectInputPage(client, inputId, index)
-  const row = rows.rows[0] ?? fail('processing_input_page_missing')
+  const row = rows.rows[0] ?? failDamaged('processing_input_page_missing')
   if (row.page_digest.toString('hex') !== sealedPage.sha256) {
-    fail('processing_input_page_corrupt')
+    failDamaged('processing_input_page_corrupt')
   }
   const value = unseal(row.page_bytes, row.page_digest, BRIEF_PAGE_STORE_MAX_BYTES)
   validate('BriefPage', value)
   const page = value as BriefPageDto
   if (page.index !== index || page.entries.length !== sealedPage.entry_count) {
-    fail('processing_input_page_corrupt')
+    failDamaged('processing_input_page_corrupt')
   }
   return page.entries
 }

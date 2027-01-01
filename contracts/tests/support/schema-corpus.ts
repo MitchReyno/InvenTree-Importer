@@ -353,16 +353,29 @@ export function* mutations(base: Json, limit: number): Generator<Json> {
 /**
  * Three seeded samples with mutations at 60 paths, then, for every branch of every union, nested
  * ones included, a sample that reaches it with mutations at its first 2 paths, so each branch
- * gets a valid-shaped value and nearby invalid ones.
+ * gets a valid-shaped value and nearby invalid ones. `editStep` thins only the edited values:
+ * every sample is given, and every edit of the first, which tries each bound near it. Around the
+ * others, one edit in `editStep` is.
  */
 export function* corpus(
   schema: unknown,
   fixture: Json,
   accepts: (value: Json) => boolean = () => true,
+  editStep = 1,
 ): Generator<Json> {
   yield* [null, 0, 'x', [], {}, fixture]
   // Many branch samples coincide; each distinct base is used once.
   const seen = new Set<string>()
+  // Counted over the whole corpus, so samples with few edits still take their share.
+  let edits = 0
+  function* thinned(values: Generator<Json>): Generator<Json> {
+    for (const value of values) {
+      if (seen.size === 1 || edits % editStep === 0) {
+        yield value
+      }
+      edits += 1
+    }
+  }
   const emptied = new Set<string>()
   function* around(base: Json, paths: number): Generator<Json> {
     const key = JSON.stringify(base)
@@ -371,10 +384,10 @@ export function* corpus(
     }
     seen.add(key)
     yield base
-    yield* mutations(base, paths)
+    yield* thinned(mutations(base, paths))
     // Edits at every depth only around a valid value, where each can change the verdict.
     if (accepts(base)) {
-      yield* leafEdits(base, emptied)
+      yield* thinned(leafEdits(base, emptied))
     }
   }
   for (const seed of [0, 1, 2]) {

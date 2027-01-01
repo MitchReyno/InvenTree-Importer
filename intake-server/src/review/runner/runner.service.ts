@@ -43,6 +43,7 @@ import {
   type DispatchAttempt,
   type DispatchWait,
 } from './dispatch-wait.ts'
+import { Refusal } from '#/errors/refusal.ts'
 
 export interface ManualRunnerConfig {
   runnerDatabaseUrl: string
@@ -547,7 +548,7 @@ async function releaseSettledSource(config: ManualRunnerConfig, authority: RunAu
   try {
     await settleRun(db.pool, authority)
   } catch (error) {
-    if (!(error instanceof Error && error.message === 'source_reserved')) {
+    if (!(error instanceof Refusal && error.code === 'source_reserved')) {
       throw error
     }
   } finally {

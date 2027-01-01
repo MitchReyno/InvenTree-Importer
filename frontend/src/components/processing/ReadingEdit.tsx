@@ -4,6 +4,7 @@ import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { space } from '#/theme/generated/tokens'
 import { Button, HelpButton, VisuallyHidden } from '#/components/ui'
 import { Label, TextArea } from '#/forms'
+import { activeObservation, useReplan } from '#/capture/replan'
 import type { CaptureEdit } from '#/capture/types'
 import { readingName } from '#/operator/value-evidence'
 import { useReportDirty } from '#/navigation/useReportDirty'
@@ -75,6 +76,7 @@ export function ReadingEdit({
   }
 
   const dirty = differs(markings, text)
+  const replan = useReplan(dirty)
   useReportDirty(dirty, onDirty)
   // Readings passed in by the parent can make the draft clean or dirty with no event here.
   useEffect(() => {
@@ -99,18 +101,39 @@ export function ReadingEdit({
         event.preventDefault()
         setSaving(true)
         const { markings: saved, text: kept } = savedForm(markings, text)
-        // TODO(#1307): refused, and the draft lost, once an agent has published since the page opened.
-        void save({
-          kind: 'observation',
+
+        // The region and the kind of source go with the reading, so they are the ones saved now.
+        const correct = (from: Observation) => ({
+          kind: 'observation' as const,
           observation_id: observation.id,
-          evidence_version_id: observation.evidence_version_id,
-          page: observation.page,
-          region: observation.region,
+          evidence_version_id: from.evidence_version_id,
+          page: from.page,
+          region: from.region,
           readings: {
             markings: saved,
             ...(kept ? { text: kept } : {}),
+            ...(from.readings.source_kind ? { source_kind: from.readings.source_kind } : {}),
           },
         })
+
+        const replaced = (from: Observation) => ({
+          reading: savedForm(from.readings.markings, from.readings.text ?? ''),
+          region: [from.evidence_version_id, from.page, from.region],
+        })
+
+        void save(
+          correct(observation),
+          undefined,
+          undefined,
+          replan(
+            replaced(observation),
+            (latest) => {
+              const now = activeObservation(latest, observation.id)
+              return now ? replaced(now) : null
+            },
+            (latest) => correct(activeObservation(latest, observation.id) ?? observation),
+          ),
+        )
           .then((result) => {
             // The draft takes the saved form, so the reloaded readings match it and the guard stays
             // released.

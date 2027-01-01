@@ -31,8 +31,6 @@ function vmBridgeConfiguration(env: NodeJS.ProcessEnv, profileId: string) {
  * refuses before it has any effect. The first setting refused is the one reported.
  */
 export function readSessionWorkerConfig(env: NodeJS.ProcessEnv) {
-  // Recover-only mode (`pnpm agents:reap`) only checks held capacity.
-  const recoverOnly = env.INTAKE_AGENT_RECOVER_ONLY === '1'
   const config = processingConfig(devConfig(env), env)
   if (!config.channelSecret) {
     throw new Error('session_agent_configuration_required')
@@ -42,5 +40,5 @@ export function readSessionWorkerConfig(env: NodeJS.ProcessEnv) {
   const schedulerUrl = schedulerDatabaseUrl(env.INTAKE_AGENT_SCHEDULER_DATABASE_URL)
   const host = nativeAgentHost(env)
   const agentDatabaseUrl = localDatabaseUrl(env.INTAKE_AGENT_DATABASE_URL)
-  return { recoverOnly, config, channelSecret, vmBridge, schedulerUrl, host, agentDatabaseUrl }
+  return { config, channelSecret, vmBridge, schedulerUrl, host, agentDatabaseUrl }
 }

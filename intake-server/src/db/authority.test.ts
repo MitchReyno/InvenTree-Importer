@@ -1,5 +1,8 @@
+import { DecodeError } from '@invimport/contracts/json'
+import { StoredDataDamaged } from '#/errors/stored-data-fault.ts'
 import { createHash } from 'node:crypto'
 import type { PoolClient } from 'pg'
+import type { CommandOptions } from './authority.ts'
 import { assert, describe, expect, test } from 'vitest'
 import { fakePool } from '@invimport/test-kit/fake-pool'
 import {
@@ -124,6 +127,24 @@ describe('authority', () => {
       (client: PoolClient) => retainedResponse(client, scope, { a: 1 }),
     ]) {
       await expect(run(recordStore(damaged).client)).rejects.toThrow('retained_bytes_corrupt')
+    }
+  })
+
+  test('damaged stored data met by the work is refused for this attempt, with the fault as its cause', async () => {
+    const faults = [new DecodeError('retained_bytes_corrupt'), new StoredDataDamaged('run_missing')]
+    for (const fault of faults) {
+      const store = recordStore()
+      const run = (options?: CommandOptions) =>
+        idempotent(store.client, scope, {}, () => Promise.reject(fault), options)
+
+      await expect(run()).rejects.toMatchObject({
+        code: 'stored_data_damaged',
+        statusCode: 409,
+        cause: fault,
+      })
+      // Something was saved or done before the call, so the fault stays a failure.
+      await expect(run({ afterEffect: true })).rejects.toBe(fault)
+      assert.isUndefined(store.record())
     }
   })
 
