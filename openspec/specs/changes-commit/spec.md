@@ -103,13 +103,22 @@ Ready-to-add lot rows SHALL show a location only when it differs from the batch 
 
 ### Requirement: Added failures
 
-Each failure in Added SHALL come with its own fix, and never a plain retry that could duplicate a record:
+Each failure in Added SHALL come with its own fix while there is one, and never a plain retry that could duplicate a record:
 
 - an attachment never sent offers its retry;
-- a stock item left without its intake barcode says so, and that a lost link may still put the barcode on it;
-- a value InvenTree refused is named and, while a round can still send it, linked to where it is set: its Part record or lot in Review, or its draft in Capture;
-- a create with no retained record names the record to look for in InvenTree;
-- a step no round can send any more says to do it by hand in InvenTree, and links to the record it goes on there and to nothing else. When that record was since found deleted it says so instead, and links to nothing. While Added has no address for InvenTree it says the same without the link. An archived batch says and links the same.
+- a stock item the operator kept without its intake barcode says so, and that a lost link may still put the barcode on it;
+- a refused write names the value InvenTree refused, when InvenTree named it, and links to where that value is set;
+- a create with no retained record names the record to look for in InvenTree, when no check can find it;
+- a step no round can send any more says to do it by hand in InvenTree, and links to the record it goes on there and to nothing else. When that record was since found deleted it says so instead.
+
+Added SHALL offer a fix or a link only while it can be used. Whatever else this requirement says:
+
+- a retry needs a round that can still send the step;
+- a link to where a value is set needs a page that still sets it, and a step no later round took up;
+- a link into InvenTree needs its address, and a record that wasn't last found deleted;
+- a record to look for needs a create that isn't being sent or checked now.
+
+An archived batch SHALL say and link the same about a step to do by hand.
 
 A step to do by hand SHALL get that advice only once its round is over and the record it goes on is known, and never when:
 
@@ -121,13 +130,13 @@ A step to do by hand SHALL get that advice only once its round is over and the r
 
 - **GIVEN** a round whose only failure is a parameter template InvenTree refused, naming its units
 - **WHEN** Added renders
-- **THEN** it says InvenTree refused the template's units and nothing was created, links to the draft, and counts nothing as unknown.
+- **THEN** it says InvenTree refused the template's units and nothing was created, links to the draft while the batch still has it, and counts nothing as unknown.
 
 #### Scenario: Refused update
 
 - **GIVEN** a round that added every lot of its Part, and filled an existing parameter with a value InvenTree refused
 - **WHEN** Added renders
-- **THEN** it says InvenTree refused the new value and the value wasn't changed, links to the Part in InvenTree when its address is known, and offers no check.
+- **THEN** it says InvenTree refused the new value and the value wasn't changed, links to the Part in InvenTree, and offers no check.
 
 #### Scenario: Refused upload
 
@@ -145,7 +154,7 @@ A step to do by hand SHALL get that advice only once its round is over and the r
 
 - **GIVEN** a round that added a stock item but whose barcode link InvenTree refused
 - **WHEN** Added renders
-- **THEN** it says to set it on the stock item in InvenTree, and its one link, when InvenTree's address is known, opens that item there.
+- **THEN** it says to set it on the stock item in InvenTree, and its one link opens that item there.
 
 #### Scenario: Record of a step to do by hand deleted
 

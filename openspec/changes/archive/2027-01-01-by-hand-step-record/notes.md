@@ -12,6 +12,7 @@
 - After #1811 merged, #1803 was fixed in its own PR, for a round's own row, Records and steps to do by hand alike. DR-4 and the open item say what is left. A row also names the Part its record had been moved to, when it went with that one. Its third review found a round’s Part line still read the round’s own marks, so everything its page shows of a deletion now comes from one look.
 - Before the archive, each sentence of the delta was read against the code. The rule for a step to do by hand was wider than what Added does: it now lists the steps and reasons that get no advice. The code didn't change.
 - Archive review round 1 (`733e8af34`, Codex gpt-6.3-astra): three places where the spec said more than the code does, all fixed in the wording. A link needs InvenTree's address. A shared value is done by hand only once no lot of its Part can go again. And a refused template names its units only when InvenTree did; that one was there before.
+- Archive review round 2 (`30315c1db`): two more of the same class, both there before: where a refused value is set isn't always the page the spec named, and a retired draft has no link. The shared rule is that a fix or a link is offered only while it can be used. The requirement now says that once, and every sentence of it was read against the code again.
 
 ## Final open items
 
