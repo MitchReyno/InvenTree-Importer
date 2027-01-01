@@ -3,6 +3,7 @@ import { canonical } from '@invimport/contracts/json'
 import { partTransferKey } from '#/execution/attachments/part-attachment-plan.ts'
 import {
   draftCreateKey,
+  planDrafts,
   plannedReference,
   type CatalogueRef,
   type CatalogueTarget,
@@ -221,6 +222,34 @@ export function madeBy(
     }
   }
   return made
+}
+
+/**
+ * A round's states, each create it never made counted as made where another round has made that
+ * record. `made` also has the stock item of each lot another round added.
+ */
+export function madeAnywhere(
+  plan: EffectsPlan,
+  states: readonly SupportedState[],
+  made: MadeDrafts,
+): SupportedState[] {
+  const planned = { plan, states, made }
+  const numbers = new Map([
+    ...plan.operations.map(({ operationKey: lot }) => [lot, made.get(lot)] as const),
+    ...plan.parts.map(
+      ({ subjectId }) => [logicalEffectKey(subjectId, 'create_part'), made.get(subjectId)] as const,
+    ),
+    ...planDrafts(plan).map((draft) => [draftCreateKey(draft), made.get(draft.draftId)] as const),
+    ...plannedMakers(planned).map(
+      (maker) => [maker.operationKey, made.get(makerName(planned, maker))] as const,
+    ),
+  ])
+  return states.map((state) => {
+    const pk = numbers.get(state.operationKey)
+    return pk && state.certainty === 'none'
+      ? { ...state, certainty: 'confirmed', remotePks: [pk] }
+      : state
+  })
 }
 
 /** A manufacturer part: one InvenTree has, or what the step that adds it is to add. */

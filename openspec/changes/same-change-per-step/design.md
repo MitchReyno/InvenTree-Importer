@@ -57,7 +57,7 @@ See the [proposal](proposal.md). Hiding a round that needs someone is worse than
   - A file has one place on a Part, because preparation sends one copy of it, whether as the datasheet or as an attachment.
   - A new Part's supplier part is made as one of the manufacturer part the Part is to have, if any. So it matches only an added one that names the same manufacturer part, or none when the Part was to have none.
   - What a lot chose on the made Part replaces what the new Part was to have. A lot of the round that chose nothing there still wants that, and a lot split or merged from another takes over what that one wanted.
-  - A lot that uses the made Part can send a step again only if it chose there all that a round would then send (DR-4). A whole document never goes to such a Part, only the file chosen, so no lot can send that one.
+  - Added offers a step again for a lot that uses the made Part only if it chose there all that a round would then send (DR-4). A whole document never goes to such a Part, only the file chosen, so no lot can send that one.
   - Added links such a step to the Part record of the lot that can send it again, because that is where it is chosen.
 
 Rejected: matching by operation key, which is #1717. Also rejected: matching by key and then comparing approved bytes, which would call a fill and a change of one value different.
@@ -100,7 +100,16 @@ A lot made by a split or merge can bring a step into a round when it chose the s
 
 ### DR-4. The page reads the lots and guesses nothing
 
-`wanted_by` carries the lots on each step that was never made, was kept as found or was left as it is, even when it is empty. Added names and links only those. Once a lot can take the step into another round, the list has only the lots that could, excluded ones too. It leaves out a lot a round has, and one that only inherits the want. The same list decides `may_prepare_again`, so the two can't disagree. Wanting a step and being able to send it are two questions. Wanting falls back on what a lot had before, so that a round goes on asking. Sending has no fallback (`wouldSend`): for a step on a Part InvenTree has, the lot must use that Part now and have chosen for it all the step would write. A file must be the one of the lot's own Part in the batch. A supplier part needs the manufacturer part it was planned with, or none when it had none. A lot that wants a step it can't send is still asked for, and told to do it in InvenTree. Once a round has a new Part, what it was made with can be sent by no lot still to get that Part. A Part that one of these rounds gave an image gets no second one. When all of them are excluded, Added says so of the lots that could still send it, never of every lot. When one Part in InvenTree is two of the batch's, a change to it links to the Part record of the lot that wants it, not to the one the step was planned from. The field is optional in the contract because the other steps of a run don't have it.
+`wanted_by` carries the lots on each step that was never made, was kept as found or was left as it is, even when it is empty. Added names and links only those. Once a lot can take the step into another round, the list has only the lots that could, excluded ones too. It leaves out a lot a round has, and one that only inherits the want. The same list decides `may_prepare_again`, so the two can't disagree. Wanting a step and being able to send it are two questions. Wanting falls back on what a lot had before, so that a round goes on asking. Sending has no fallback (`wouldSend`): for a step on a Part InvenTree has, the lot must use that Part now and have chosen for it all the step would write. A file must be the one of the lot's own Part in the batch. A supplier part needs the manufacturer part it was planned with, or none when it had none. A lot that wants a step it can't send is still asked for, and told to do it in InvenTree.
+
+`wouldSend` reads only what the lots chose. Preparation reads two more things, so they can be offered when no round would send them ([#1874](https://github.com/MitchReyno/InvenTree-Importer/issues/1874)):
+
+- Match's answer. A round fills an empty parameter only for a lot answered Fill gaps.
+- Which manufacturer part InvenTree has. The plan keeps its number, so any the lot chose on that Part counts.
+
+Added made those offers before this change too, for the lots a step was planned for. `isSettledByChoices` keeps them from the lots it never offered a step to: those made by a split or merge, and those that use a new Part a round has made. Such a lot is offered a step only when its choices settle it. Reading the two here was rejected, because it would be another copy of preparation's rules. #1874 is to have both ask one function.
+
+Once a round has a new Part, what it was made with can be sent by no lot still to get that Part. A Part that one of these rounds gave an image gets no second one. When all of them are excluded, Added says so of the lots that could still send it, never of every lot. When one Part in InvenTree is two of the batch's, a change to it links to the Part record of the lot that wants it, not to the one the step was planned from. The field is optional in the contract because the other steps of a run don't have it.
 
 ## State, authority and failure behavior
 
@@ -114,12 +123,15 @@ Nothing new is stored. Each fact is worked out on every read:
 
 ## Risks / Trade-offs
 
-All but the last two ask for longer than they must:
+All but the last two, and the three about what Added offers, ask for longer than they must:
 
 - A whole document stays wanted while any file cut from it is chosen, even a picture that wouldn't bring it ([#1859](https://github.com/MitchReyno/InvenTree-Importer/issues/1859)). Clearing the file ends it. Telling the cases apart needed a copy of preparation's rule that reviews kept finding wrong.
 - A new Part's whole document that wasn't attached can't be sent once its lots use that Part as an existing one. The round asks until it is done by hand and the file is cleared.
 - A step on a stock item its round made, such as a barcode, can't be cleared. It asks until the operator can say it was done by hand ([#1702](https://github.com/MitchReyno/InvenTree-Importer/issues/1702)).
 - The batch's own supplier can't be cleared from one round, so a round that added its lots without it asks even after another supplier is chosen. It did before this change too.
+- Added can offer a step again for a lot whose Match answer or manufacturer part has changed since, and its round then leaves it out ([#1874](https://github.com/MitchReyno/InvenTree-Importer/issues/1874)). It did before this change too, and the preview shows what will be sent.
+- A lot with no Part for now is still offered its stock and what goes on that, such as its photos. It needs a Part before it can be prepared.
+- A fill is never offered for a lot made by a split or merge, or on a new Part made since, even when its round would send it. It wasn't before this change either, and a round that sends it is still noticed.
 - A lot outside the round that makes the same change in its own round isn't noticed. Nor is the number of a manufacturer part it added to an existing Part, so a datasheet sent there later isn't seen as this round's.
 - A lot moved to another Part, existing or new, still wants the files it was to send to this one. The file can be cleared.
 - A new Part's manufacturer part can be made by a round that had no file. Preparation adds no datasheet to it while the lot still has the new Part, so the first round asks until the file is cleared. Once the lot uses that Part as an existing one and confirms its manufacturer part, a round can add the datasheet, and takes the step up.
@@ -132,7 +144,7 @@ Core flows: None. Only what a page reads of a finished round changes.
 
 - `same-change.test.ts` compares each kind with steps that write something else or somewhere else.
 - `wanted-by.service.test.ts` has a row for every kind, in which another lot chose something different, and covers every cell of DR-2's table, for a lot of the round and for one split from it. A second table has every kind of file against chosen, cleared, replaced and unread. Each of the combinations in DR-1 has its own test.
-- `wanted-by.service.integration.test.ts` checks DR-4's rule directly. It changes two lots' files, photos and manufacturer parts at random, and after each change compares what Added offers each lot again with what preparing that lot would send, supplier parts included. It also moves lots to another of the batch's Parts for the same Part in InvenTree. The two must match, except that a whole document may be offered when it wouldn't be sent.
+- `wanted-by.service.integration.test.ts` checks DR-4's rule directly. It changes two lots' files, photos and manufacturer parts at random, and after each change compares what Added offers each lot again with what preparing that lot would send, supplier parts included. It also moves lots to another of the batch's Parts for the same Part in InvenTree. The two must match, except that a whole document may be wanted when it wouldn't be sent. It doesn't change Match answers, or manufacturer parts InvenTree has (#1874).
 - `nothing-left.service.test.ts` covers the order in DR-3.
 - `prepare-selection.service.released-kinds.integration.test.ts` checks against real batches that every kind a round can lose is wanted and taken up again.
 - `round-outcomes.service.integration.test.ts` checks #1717, and a cleared, replaced, excluded and split choice, files included, in attention, the header and the run.

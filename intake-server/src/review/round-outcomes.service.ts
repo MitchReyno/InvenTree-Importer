@@ -46,6 +46,7 @@ import {
   everyLotOf,
   readChoices,
   saidSince,
+  isSettledByChoices,
   wantedBy,
   wouldSend,
   type Choices,
@@ -399,6 +400,16 @@ async function readLotsNow(
   }
 }
 
+/** The item each of these lots was added as, by any round. */
+function stockAdded(plan: EffectsPlan, lots: LotsNow) {
+  return plan.operations.flatMap(({ operationKey: lot }) => {
+    const added = lots.chainOf(lot)?.live?.state
+    return added?.certainty === 'confirmed' && added.remotePks.length === 1
+      ? [[lot, added.remotePks[0]!] as const]
+      : []
+  })
+}
+
 /** What each round's plan writes, worked out once for all the steps compared with it. */
 function writesByRound(made: MadeDrafts) {
   const known = new Map<string, PlannedWrite[]>()
@@ -526,19 +537,20 @@ function stepLot(kind: string, item: Wanting, lots: LotsNow, later: Round | unde
  * still want it (`wantedBy`), and the later round approved to make the same change. Without one,
  * also whether a lot that wants it can be prepared again, and whether nobody has anything left to do
  * about it (`nothingLeft`). A step with neither has no way on in the app but to clear the choice.
+ * `made` has the records other rounds made for these, which such a step can go on by hand.
  */
 export async function preparedAgain(
   client: PoolClient,
   reader: Reader,
   run: OwnRound,
-): Promise<Map<string, Again>> {
+): Promise<{ steps: Map<string, Again>; made: MadeDrafts }> {
   const { runId, plan, states } = run
   const onLineNeverMade = onLinesNeverMade(plan, states)
   const steps = states.filter(
     (state) => neverMade(state) || onLineNeverMade(state) || isAnswered(state),
   )
   if (!steps.length) {
-    return new Map()
+    return { steps: new Map(), made: new Map() }
   }
   const claims = claimsReader(client)
   const lots = await readLotsNow(client, claims, run, steps)
@@ -567,14 +579,21 @@ export async function preparedAgain(
       besideMadePages(plan, states, state) ||
       (own?.live && state.kind === 'part_image' && write && gaveImage(lots.rounds, write, made))
     const lotsLeft = isTaken ? [] : lotsToSend(run, state, lots, wanting)
+    const isSettled = write !== null && isSettledByChoices(stepOf(state).kind, write)
+
+    const canSend = (lotId: string) => {
+      // A lot the step wasn't planned for, or one on a Part a round has made, has to be sure to.
+      const isOfRound = !own?.live && plan.operations.some((line) => line.operationKey === lotId)
+      // Once a round has the new Part this is of, no lot that is still to get it can send this.
+      const sends = (write && wouldSend(write, lotId, lots.choices, made)) ?? !own?.live
+      return sends && (isOfRound || isSettled)
+    }
+
     found.push({
       state,
       wanting,
       later: write ? laterRuns(runId, write, own ? [own, ...ofLots] : ofLots, writesOf) : [],
-      // Once a round has the new Part this is of, no lot that is still to get it can send this.
-      sendable: lotsLeft.filter(
-        (lotId) => (write && wouldSend(write, lotId, lots.choices, made)) ?? !own?.live,
-      ),
+      sendable: lotsLeft.filter(canSend),
     })
   }
 
@@ -594,7 +613,7 @@ export async function preparedAgain(
     return holder && holder !== runId ? rounds.get(holder) : undefined
   }
 
-  return new Map(
+  const again = new Map(
     found.map(({ state, later, sendable, wanting }): [string, Again] => {
       // While nobody is known to want it, no lot is named, though one could take it along.
       const named =
@@ -631,4 +650,5 @@ export async function preparedAgain(
       ]
     }),
   )
+  return { steps: again, made: new Map([...made, ...stockAdded(plan, lots)]) }
 }

@@ -15,6 +15,7 @@ import {
   type PlannedWrite,
   type RecordRef,
   type OneWant,
+  type StepKind,
   type Want,
 } from './same-change.ts'
 
@@ -141,8 +142,8 @@ function standingOf(want: OneWant, lotId: string, choices: Choices, made: MadeDr
 /**
  * Whether the lot's next round would send a step that goes on a Part, as preparation reads what it
  * chose. That is not whether it wants the step: a lot still wants a file it was to send to a Part
- * it has left. Null where the lot can still get the new Part the step was of, or has no Part for
- * now, or the step is on no Part: what it chose doesn't decide those.
+ * it has left, or while it has none. Null where the lot can still get the new Part the step was of,
+ * or the step is on no Part: what it chose doesn't decide those.
  */
 export function wouldSend(
   { on: [part], want, sentFor, onceMade }: PlannedWrite,
@@ -151,8 +152,12 @@ export function wouldSend(
   made: MadeDrafts,
 ) {
   const inUse = choices.parts.get(lotId)
-  if (!part || inUse === undefined) {
+  if (!part) {
     return null
+  }
+  if (inUse === undefined) {
+    // Nothing goes to a Part InvenTree has for a lot without one. It may still get a new one.
+    return part.draft === null ? false : null
   }
   if (inUse === null) {
     const subject = choices.subjects.get(lotId)
@@ -163,11 +168,28 @@ export function wouldSend(
   if (inUse !== part.pk) {
     return false
   }
+  // TODO(#1874): a round may not send what `isSettledByChoices` leaves open, and this says it would.
   return eachOf(onceMade?.want ?? sentFor ?? want).every((one) =>
     one.by === 'file'
       ? isFileSent(one, lotId, choices)
       : standingOf(one, lotId, choices, made) === 'wants',
   )
+}
+
+/** Steps for a parameter that was empty, which a round fills only if Match's answer says to. */
+const FOR_FILLS: ReadonlySet<StepKind> = new Set([
+  'parameter',
+  'parameter_fill',
+  'create_template',
+  'create_category_link',
+])
+
+/**
+ * Whether what a lot chose settles by itself that its round sends a step. It doesn't for a fill, or
+ * for a manufacturer part InvenTree has, which the plan has only the number of.
+ */
+export function isSettledByChoices(kind: StepKind, { want, sentFor }: PlannedWrite) {
+  return !FOR_FILLS.has(kind) && eachOf(sentFor ?? want).every(({ by }) => by !== 'maker')
 }
 
 /** Preparation reads the file of the lot's own Part in the batch, and of no other. */

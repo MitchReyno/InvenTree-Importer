@@ -543,13 +543,13 @@ export async function manualRunSnapshot(
     return { stock_item: line.remotePks[0] }
   }
 
-  const again = await preparedAgain(client, config, {
+  const { steps: again, made } = await preparedAgain(client, config, {
     runId,
     batchId: row.batch_id,
     plan: preparation.plan,
     states: supported,
   })
-  const records = stepRecords(preparation.plan, supported, again, looks)
+  const records = stepRecords(preparation.plan, supported, again, made, looks)
   const supportedEffects = shown.map((item) => {
     const effect = preparation.plan.effects.find(
       (effect) => effect.operationKey === item.operationKey,

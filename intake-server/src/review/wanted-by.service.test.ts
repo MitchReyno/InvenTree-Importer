@@ -27,7 +27,14 @@ import {
   twoLotPlan,
 } from '#test/support/two-lot-plans.ts'
 import { plannedWrite, type Planned, type StepKind } from './same-change.ts'
-import { everyLotOf, saidSince, wouldSend, wantedBy, type Choices } from './wanted-by.service.ts'
+import {
+  everyLotOf,
+  isSettledByChoices,
+  saidSince,
+  wantedBy,
+  wouldSend,
+  type Choices,
+} from './wanted-by.service.ts'
 
 const AT = new Date('2026-01-02T10:00:00.000Z')
 const LATER = new Date(AT.getTime() + 60_000)
@@ -420,6 +427,34 @@ describe('wanted-by.service', () => {
     } as unknown as Planned
     assert.isTrue(offered(alone, 'supplier', NEW_PART_LOT, null))
     assert.isFalse(offered(alone, 'supplier', NEW_PART_LOT, maker))
+  })
+
+  test('what a lot chose settles neither a fill nor a manufacturer part InvenTree has', () => {
+    const settled = (planned: Planned, kind: StepKind) =>
+      isSettledByChoices(kind, plannedWrite(planned, { kind, operationKey: keyOf(planned, kind) })!)
+    for (const kind of ['parameter_change', 'add_supplier_part', 'datasheet_fill'] as const) {
+      assert.isTrue(settled(partSteps, kind), kind)
+    }
+    assert.isFalse(settled(partSteps, 'parameter_fill'))
+    assert.isFalse(settled(newRecords, 'parameter'))
+    assert.isTrue(settled(newRecords, 'manufacturer'))
+    const ofHeld = twoLotPlan([supplierPartAddition({ manufacturerPart: { pk: '88' } })])
+    assert.isFalse(settled(ofHeld, 'add_supplier_part'))
+  })
+
+  test('a lot with no Part for now still wants a change, and no round sends it', () => {
+    const given = choices({ parts: new Map([[LOT_B, EXISTING_PART]]) })
+    for (const kind of ['parameter_change', 'add_supplier_part', 'datasheet_fill'] as const) {
+      const write = plannedWrite(partSteps, { kind, operationKey: keyOf(partSteps, kind) })!
+      assert.include(wanting(partSteps, kind, given)!, LOT_A, kind)
+      assert.isFalse(wouldSend(write, LOT_A, given, partSteps.made), kind)
+    }
+    // It can still get the new Part this one is of.
+    const write = plannedWrite(newRecords, {
+      kind: 'parameter',
+      operationKey: keyOf(newRecords, 'parameter'),
+    })!
+    assert.isNull(wouldSend(write, NEW_PART_LOT, given, newRecords.made))
   })
 
   test('a lot that left the batch’s Part whose file was planned wants it, and sends only its own', () => {

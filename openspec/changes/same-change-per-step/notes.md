@@ -131,8 +131,19 @@ PR-A delivers #1717 and the rest of #1505. PR-Z archives the change.
   - **Pass over the fixes:** searched `git grep -nE "wouldSend|sentFor|bringsFile|filesFor\("` and compared each kind of step on a Part with the plan code that builds it. **Tried:** a supplier part with and without its manufacturer part, a lot on another Part, on a new one, and on a duplicate with no file, the same file or none chosen. The seeded test now compares every offer with the plan that preparing the lot gives, and always moves a lot. Putting back three defects failed the unit tests, and the file one failed both seeds too.
   - **Not covered by the seeded test:** a lot that uses a Part its batch's own round made. Unit tests and one PostgreSQL scenario cover that.
 
+- **2027-01-02T07:58+11:00, round 15 (`50e4cd45a`, same reviewer), four blocking, two fixed and two filed as #1874 with the coordinator's agreement:**
+  - Pre-existing, filed: a supplier part was offered again after the lot chose another manufacturer part, where InvenTree already had the first.
+  - Pre-existing, filed: a fill was offered again after the lot's Match answer changed from Fill gaps to Add stock.
+  - Pre-existing, fixed: a change to a Part was offered again for a lot with no Part for now.
+  - Pre-existing, fixed: a step to do by hand named no record when another round had made it. The record is now looked up as `sameChange` does, and so is a stock item another round added.
+  - The reviewer called the first three Introduced. Before this change a step was offered for every lot of its Part still to be added, whatever it chose, so those offers were already made. They need what preparation reads, so the choice was one function shared with preparation (#1874) rather than a third copy of its rules here.
+  - **Found in my own pass and fixed, Introduced:** this change also offers steps to lots that were never offered any, those split or merged and those on a new Part made since. For them the first two would be new false offers. `isSettledByChoices` now keeps them out.
+  - **Pass over the fixes:** searched `git grep -nE "wouldSend\(|isSettledByChoices|madeAnywhere\(|stepRecords\(|preparedAgain\("` and read every match. **Tried:** random files, manufacturer and supplier parts, values, Match answers, moves, splits and lots with no Part, each offer compared with the plan that preparing the lot gives and with the offer of the old rule. No offer was false where the old rule made none. Without the guard there were three, all for split lots. Putting back each fixed defect failed its test.
+  - **Not covered by that comparison:** a new Part made since. The guard and unit tests cover it.
+
 ## Remaining limits
 
+- Pre-existing: #1874, Added can offer a step again after the lot's Match answer or manufacturer part changed.
 - Pre-existing: #1859, a whole document still wanted once a picture cropped from it is chosen instead.
 - Introduced in part: #1842, a file chosen after its lot was added.
 - Pre-existing: #1702, no way to say a step was done by hand.

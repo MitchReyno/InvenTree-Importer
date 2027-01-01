@@ -36,7 +36,7 @@ import {
 
 useSystemClock()
 
-const { tolerance, supplier } = PART_144
+const { tolerance, maker, supplier } = PART_144
 
 /** What the pages read of the batch's rounds. */
 function pages(fixture: Awaited<ReturnType<typeof manualFixture>>, batchId: string, lotId: string) {
@@ -347,8 +347,10 @@ describe('when a round stops asking for somebody', () => {
       tags: [],
     }
 
+    assert.isTrue((await change()).may_prepare_again)
     await use({ mode: 'unknown' })
     assert.deepEqual(await wanted(), [a])
+    assert.notProperty(await change(), 'may_prepare_again')
     await use({ mode: 'create', spec })
     assert.deepEqual(await wanted(), [])
     await use(choice)
@@ -473,11 +475,14 @@ describe('when a round stops asking for somebody', () => {
 
     await confirmImages(fixture, batchId, a, null, [second!])
     await price(TAKEN_PRICE)
-    await round()
+    const { states } = await round()
+    const [item] = states.find(({ kind }) => kind === 'create_stock')!.remotePks
     assert.deepEqual((await photo()).wanted_by, [])
     assert.isNull(roundNeed(await page.run(runId)))
     await confirmImages(fixture, batchId, a, null, [first!])
-    assert.deepEqual((await photo()).wanted_by, [a])
+    const again = await photo()
+    assert.deepEqual(again.wanted_by, [a])
+    assert.deepEqual(again.goes_on, { model: 'stockitem', pk: item! })
     assert.strictEqual(roundNeed(await page.run(runId)), 'not_made')
   })
 
@@ -524,7 +529,7 @@ describe('when a round stops asking for somebody', () => {
     await choose(pdf)
     const first = await losing('create_part')
     await choose('declined')
-    await losing('create_stock')
+    const second = await losing('create_stock')
     await choose(pdf)
     assert.strictEqual(roundNeed(await page.run(first)), 'not_made')
     await rounds.round([a.id])
@@ -537,6 +542,10 @@ describe('when a round stops asking for somebody', () => {
     assert.strictEqual(file.prepared_again?.round_number, '3')
     // No round adds a datasheet to a manufacturer part made before, so that one is still missing.
     assert.deepEqual(await open(), ['manufacturer_datasheet'])
+    const [sheet] = (await page.effects(first)).filter((step) => step.goes_on)
+    const maker = (await page.effects(second)).find(({ kind }) => kind === 'manufacturer')!
+    assert.strictEqual(sheet?.kind, 'manufacturer_datasheet')
+    assert.deepEqual(sheet.goes_on, { model: 'manufacturerpart', pk: maker.remote_pks[0]! })
     await choose('declined')
     assert.deepEqual(await open(), [])
     assert.isNull(roundNeed(await page.run(first)))
@@ -673,6 +682,39 @@ describe('when a round stops asking for somebody', () => {
       await batch.accepted({ kind: 'lot_exclusion', lot_id: lot, reason: 'Counted twice' })
       assert.strictEqual(await asks(), index === 0)
     }
+  })
+
+  test('a supplier part of a manufacturer part InvenTree has goes again for its own lot only', async (t) => {
+    const batch = await releasedBatch(t)
+    const { a, fixture, batchId, companyPart, accepted } = batch
+    const page = pages(fixture, batchId, a)
+    const yageo = await batch.company(maker)
+    const sku = { company: await batch.company(supplier), number: 'SKU-1' }
+    await accepted(companyPart('manufacturer', { company: yageo, number: 'MPN-1' }))
+    await accepted(companyPart('supplier', sku))
+    await batch.price(REFUSED_PRICE)
+    const lose = async () => {
+      const runId = await batch.approved(await batch.prepared())
+      await loseSends(fixture.db.pool, batch, runId, (kind) => kind === 'add_supplier_part')
+      return runId
+    }
+    // The first round adds the manufacturer part, so the second has only its number.
+    await lose()
+    const second = await lose()
+    const step = async () =>
+      (await page.effects(second)).find(({ kind }) => kind === 'add_supplier_part')!
+    assert.isTrue((await step()).may_prepare_again)
+
+    await splitLot(batch, a)
+    const { lots } = await snapshotOf(fixture, batchId)
+    const half = lots.find(({ label }) => label === 'Half one')!.id
+    await batch.decide(half)
+    await accepted(companyPart('supplier', sku, { lot_id: half }))
+    const other = { company: yageo, number: 'MPN-2' }
+    await accepted(companyPart('manufacturer', other, { lot_id: half }))
+    assert.include((await step()).wanted_by!, half)
+    assert.notProperty(await step(), 'may_prepare_again')
+    assert.notProperty(await step(), 'needs_nobody')
   })
 
   test('a round that had a split lot still took the change up once that lot is split too', async (t) => {

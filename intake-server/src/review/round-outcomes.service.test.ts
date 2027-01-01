@@ -132,7 +132,7 @@ async function refusedRound(options?: Parameters<typeof batchRoutes>[0]) {
     again: async () => {
       const states = await run.states()
       const scope = { runId: RUN.runId, batchId: BATCH, plan: run.plan, states }
-      return (await preparedAgain(client, reader, scope)).get(line.operationKey)
+      return (await preparedAgain(client, reader, scope)).steps.get(line.operationKey)
     },
     lot: async () => {
       const chains = await claimsReader(client).lots(run.plan.targetId, [line.contributionKey])
@@ -253,7 +253,7 @@ describe('round-outcomes.service', () => {
 
     const states = await run.states()
     const scope = { runId: RUN.runId, batchId: BATCH, plan: run.plan, states }
-    const again = await preparedAgain(run.client as unknown as PoolClient, reader, scope)
+    const { steps: again } = await preparedAgain(run.client as unknown as PoolClient, reader, scope)
     const wanted = { wanted_by: [line] }
     assert.deepEqual(again.get(line), { ...wanted, may_prepare_again: true })
     assert.deepEqual(again.get(book), wanted)
@@ -276,7 +276,7 @@ describe('round-outcomes.service', () => {
     const left = async () => {
       const states = await run.states()
       const scope = { runId: RUN.runId, batchId: BATCH, plan: run.plan, states }
-      const again = await preparedAgain(client, reader, scope)
+      const { steps: again } = await preparedAgain(client, reader, scope)
       const short = states.filter(({ certainty }) => certainty === 'none')
       return short.map(({ kind, operationKey: key }) => [kind, again.get(key)?.needs_nobody])
     }
@@ -315,7 +315,7 @@ describe('round-outcomes.service', () => {
 
     const states = await run.states()
     const scope = { runId: RUN.runId, batchId: BATCH, plan: run.plan, states }
-    const again = await preparedAgain(run.client as unknown as PoolClient, reader, scope)
+    const { steps: again } = await preparedAgain(run.client as unknown as PoolClient, reader, scope)
     assert.deepEqual(again.get(complete), { wanted_by: [stock], needs_nobody: true })
   })
 
