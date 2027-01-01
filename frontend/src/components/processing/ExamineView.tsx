@@ -23,6 +23,7 @@ import { observationImage } from '#/media/images'
 import { batchHref } from '#/navigation/batch-route'
 import { color, space, type } from '#/theme/generated/tokens'
 import {
+  Banner,
   Button,
   Count,
   DebugDetails,
@@ -96,6 +97,7 @@ function photoNames(media: MediaSnapshotDto | undefined) {
  */
 export function ExamineView({
   batch,
+  behind = false,
   lead,
   media,
   questionedLots = new Set(),
@@ -106,7 +108,10 @@ export function ExamineView({
   records,
   questions,
 }: {
+  /** The batch an open edit was started on, which the corrections here are made to. */
   batch: CaptureSnapshotDto
+  /** A newer batch has been read since that edit was started. */
+  behind?: boolean
   lead: Job | undefined
   /** Names photos by file and group; without it they are numbered. */
   media?: MediaSnapshotDto
@@ -223,6 +228,14 @@ export function ExamineView({
   return (
     <>
       {hiddenRequests}
+      {behind && (
+        <div role="status">
+          <Banner tone="plain">
+            The batch has changed since these readings and lots were read. Save or discard any open
+            edit to see them as they are now.
+          </Banner>
+        </div>
+      )}
       <Lens>
         <Muted>
           {plural(photos.length, 'file')} · {plural(observations.length, 'observation')} ·{' '}

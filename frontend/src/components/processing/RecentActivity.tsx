@@ -63,7 +63,7 @@ export function RecentActivity({
       <>
         {stale}
         {refreshing}
-        <Muted>No agent activity yet.</Muted>
+        {!stale && !refreshing && <Muted>No agent activity yet.</Muted>}
       </>
     )
   }

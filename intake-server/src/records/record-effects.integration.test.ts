@@ -1,4 +1,4 @@
-import { FIRST_PKS } from '#test/fixtures/inventree-1.5.0-shared.ts'
+import { FIRST_PKS } from '#test/fixtures/mock-inventree/shared.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'

@@ -8,6 +8,7 @@ import {
   type QueryKey,
   type UseQueryResult,
 } from '@tanstack/react-query'
+import type { Standing } from './standing'
 import { freshReads } from './fresh-reads'
 
 export type FreshPhase = 'empty' | 'cached' | 'refreshing' | 'current' | 'failed'
@@ -95,6 +96,8 @@ export interface FreshRead<T> {
   displayCurrent: boolean
   /** The shown read's non-status fields are current: status-only hints never clear this. */
   nonStatusCurrent: boolean
+  /** How the shown read's non-status fields stand, for a display that says so. */
+  standing: Standing
   /**
    * The verified read's data. A revision-checked command dispatches from it while a later read
    * that a hint overtook is on screen.
@@ -175,6 +178,7 @@ export function useFreshRead<T>({
   const settledAfterHint = enabled && registry.settledAfterHint(queryKey, mountOrder)
   const data = query.data ?? restored
   const displayCurrent = enabled && registry.adoptedAfterHint(queryKey)
+  const nonStatusCurrent = enabled && registry.nonStatusCurrent(queryKey)
   const phase = freshPhase({
     failed,
     hasData: data !== undefined,
@@ -217,7 +221,12 @@ export function useFreshRead<T>({
     commandsReady: verified && !failed && registry.showsVerified(queryKey),
     settledAfterHint: settledAfterHint && !failed,
     displayCurrent,
-    nonStatusCurrent: enabled && registry.nonStatusCurrent(queryKey),
+    nonStatusCurrent,
+    standing: failed
+      ? 'unavailable'
+      : nonStatusCurrent && !query.isPlaceholderData
+        ? 'current'
+        : 'updating',
     verifiedData: verified ? registry.verifiedData<T>(queryKey) : undefined,
     reason: freshReason(failed, verified),
     commandsReadyNow: () => readyNow('verified'),

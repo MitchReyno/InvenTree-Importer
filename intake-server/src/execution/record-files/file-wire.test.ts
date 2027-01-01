@@ -1,6 +1,6 @@
 import { assert, describe, expect, test } from 'vitest'
 import { sha256 } from '#/digest.ts'
-import { formParts } from '#test/fixtures/part-attachment-fake.ts'
+import { formParts } from '#test/fixtures/mock-inventree/multipart.ts'
 import { objectBody, recordingsOf } from '#test/support/inventree-recordings.ts'
 import { attachmentOn, listedAs, recordFileMultipart, type RecordFileUpload } from './file-wire.ts'
 

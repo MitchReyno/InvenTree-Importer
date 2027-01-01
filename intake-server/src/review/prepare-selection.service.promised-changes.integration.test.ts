@@ -1,4 +1,4 @@
-import { FIRST_PKS } from '#test/fixtures/inventree-1.5.0-shared.ts'
+import { FIRST_PKS } from '#test/fixtures/mock-inventree/shared.ts'
 import { assert, describe, test, type TestContext } from 'vitest'
 import { CHANGE_PROMISES, type ChangePromise } from '@invimport/contracts'
 import { answerEffect } from '#test/support/create-answers.ts'

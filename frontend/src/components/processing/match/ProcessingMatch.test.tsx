@@ -62,6 +62,8 @@ async function show({
   processing = {},
   retired = [],
   available = true,
+  shown = {},
+  captureFailed = false,
 }: {
   lots?: MatchLotDto[]
   questions?: MatchQuestionDto[]
@@ -71,6 +73,9 @@ async function show({
   processing?: Partial<Parameters<typeof ProcessingMatch>[0]['processing']>
   retired?: string[]
   available?: boolean
+  /** What the batch's newest read has that the page's own batch doesn't. */
+  shown?: Partial<CaptureSnapshotDto>
+  captureFailed?: boolean
 } = {}) {
   const server = { lots, questions, fails: false }
   const receipt = { batch_id: H.batch, question_ids: [question.id], capture_revision: '7' }
@@ -106,6 +111,8 @@ async function show({
       client={(available ? client : {}) as unknown as ProcessingClient}
       questionId={questionId}
       retiredLotIds={new Set(retired)}
+      shownBatch={{ ...batch, archived, ...shown }}
+      captureFailed={captureFailed}
       processing={{ archived, settledNow: () => true, ...processing }}
       displayOnly={displayOnly}
       dirty={false}
@@ -197,6 +204,67 @@ test('a check waits for Processing’s read after a live hint, as shown and at t
     expect(button(all)).toHaveAccessibleDescription(reason)
     cleanup()
   }
+})
+
+const table = () => within(screen.getByRole('region', { name: 'Lots and their matches' }))
+
+test('a batch and matches read together are current, so a lot without a match was never searched', async () => {
+  await show()
+  expect(table().getByText('Not searched yet')).toBeVisible()
+  expect(screen.queryByText('Updating…')).toBeNull()
+})
+
+test.each([
+  ['the batch was read later', { shown: { revision: '8' } }, 'Updating…'],
+  ['Processing named a newer batch', { processing: { captureRevision: '8' } }, 'Updating…'],
+  ['the batch can’t be read', { captureFailed: true }, 'Status unavailable'],
+])('when %s, no lot is called unsearched', async (_why, reads, said) => {
+  await show(reads)
+  // Beside the lot count, and for the lot itself.
+  expect(screen.getAllByText(said)).toHaveLength(2)
+  expect(table().getByText(said)).toBeVisible()
+  expect(table().queryByText('Not searched yet')).toBeNull()
+})
+
+test('a lot added while Match can’t be read isn’t called unsearched', async () => {
+  const { server } = await show()
+  server.fails = true
+  await act(() => cache.invalidateQueries().catch(() => {}))
+  const added = table().getByRole('row', { name: /Packet B/ })
+  await waitFor(() => expect(added).toHaveTextContent('–Status unavailable'), { timeout: 5000 })
+  expect(table().queryByText('Not searched yet')).toBeNull()
+})
+
+test('while a draft holds the page at an older batch, the newest read’s lots are listed', async () => {
+  const half = { ...batch.lots[1], id: '20000000-0000-4000-8000-00000000000c', label: 'First half' }
+  await show({
+    shown: { revision: '7', lots: [batch.lots[0], { ...batch.lots[1], retired: true }, half] },
+    retired: [LOT_B],
+  })
+  expect(table().getByText('First half')).toBeVisible()
+  expect(table().queryByText('Packet B')).toBeNull()
+  expect(screen.getByText(/2 lots$/)).toBeVisible()
+})
+
+test('before Match is first read, the lot count says so once the batch can’t be read', async () => {
+  const reading = deferred<BatchMatchDto>()
+  render(
+    <ProcessingMatch
+      batch={batch}
+      client={{ match: () => reading.promise } as unknown as ProcessingClient}
+      retiredLotIds={new Set()}
+      shownBatch={batch}
+      captureFailed
+      processing={{ archived: false, settledNow: () => true }}
+      displayOnly={false}
+      dirty={false}
+      onDirtyChange={vi.fn()}
+      onSaved={vi.fn()}
+    />,
+    { cache },
+  )
+  expect(screen.getByText(/2 lots$/)).toBeVisible()
+  expect(screen.getByText('Status unavailable')).toBeVisible()
 })
 
 test('a lot’s own Search sends only that lot', async () => {

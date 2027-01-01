@@ -1,6 +1,8 @@
 import { act, fireEvent, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
+import { createServerQueryClient } from '#/queries/client'
+import { freshReads } from '#/queries/fresh-reads'
 import { render } from '#/test/render'
 import { deferred } from '#/test/deferred'
 import { ProcessingImages } from './ProcessingImages'
@@ -96,6 +98,31 @@ test('each file is a card that opens the viewer on the version the card shows', 
     'src',
     expect.stringContaining('crop-preview'),
   )
+})
+
+test('a gallery is called empty only from a read that is current', async () => {
+  const empty = { ...saved, evidence: [] }
+  const cache = createServerQueryClient()
+  const again = deferred<MediaSnapshotDto>()
+  const client = {
+    snapshot: vi.fn(async (): Promise<MediaSnapshotDto> => empty),
+    removalImpact: vi.fn(),
+    upload: vi.fn(),
+    edit: vi.fn(),
+  }
+  render(<ProcessingImages batchId="batch" client={client} />, { cache })
+  const none = 'No retained images or documents yet.'
+  expect(await screen.findByText(none)).toBeVisible()
+
+  client.snapshot.mockReturnValue(again.promise)
+  act(() => {
+    freshReads(cache).noteHint()
+    void cache.invalidateQueries()
+  })
+  expect(screen.queryByText(none)).toBeNull()
+
+  await act(async () => again.resolve(empty))
+  expect(await screen.findByText(none)).toBeVisible()
 })
 
 test('failed media reads report unavailable, not an empty successful gallery', async () => {
