@@ -30,7 +30,7 @@ What was tried against the change:
 
 ## Review rounds
 
-Round 1, 2027-01-02T03:15+11:00, Codex `gpt-6.3-astra` on `f87a15568`: two blocking, three not. All fixed.
+Round 1, 2027-01-02T02:51+11:00, Codex `gpt-6.3-astra` on `f87a15568`: two blocking, three not. All fixed.
 
 - Blocking, pre-existing: a split parted a hidden region from the named one when that one's photo was deleted after the preview. The named regions must now be exactly those shown.
 - Blocking, introduced: the Map could send a restored region in `shown` before its media read drew it. DR-6 has the rule.
@@ -40,7 +40,7 @@ Round 1, 2027-01-02T03:15+11:00, Codex `gpt-6.3-astra` on `f87a15568`: two block
 
 Impact check of the fixes: every sender of `kind: 'observation'` was listed, and none gives both a region and a lot. Readers of `placed` were the split only; a merge names every region of its lots, hidden ones included, so it has no such check. The batch and media reads were compared: both leave out exactly the regions on deleted photos, so a region is undrawn only while one read is behind. The lot's own list, the unassigned list and the split dialog draw from the batch alone.
 
-Round 2, 2027-01-02T04:10+11:00, Codex `gpt-6.3-astra` on `e34a6e14f`: one blocking, four not. All fixed.
+Round 2, 2027-01-02T03:04+11:00, Codex `gpt-6.3-astra` on `e34a6e14f`: one blocking, four not. All fixed.
 
 - Blocking, pre-existing: the lists of observations moved a marked region without saying that it was marked. This is round 1's second finding again, so the shared rule was written down instead of patching the one list: what a command sends as shown is shown at the control that sends it. The owner's coordinator agreed to the added line. It is tested at every sender (the Map, both lists' moves and suggestions) and at the split dialog, which ends marks without sending what was shown.
 - A command that failed after the batch showed its change still raised the Map's alert. DR-7 has the rule.
@@ -49,3 +49,13 @@ Round 2, 2027-01-02T04:10+11:00, Codex `gpt-6.3-astra` on `e34a6e14f`: one block
 Impact check of the fixes: the senders of `shown` were listed by searching for `shownRegion(` and for every edit kind that takes it. `ObservationMove` is used only by the two lists. A merge parts nothing. `SearchablePicker`'s new `describedBy` is added to its status line, and no other caller passes it.
 
 Own pass before round 3: taking the line away from each of its seven controls in turn failed a test each time. Taking an agent's revised reading keeps the region's ID, lot and mark, so it needs no line. A pair parted in the split dialog and put together again loses the line. A region with no mark, or whose only pair is on a deleted photo, shows none.
+
+Round 3, 2027-01-02T03:27+11:00, Codex `gpt-6.3-astra` on `b618901ad`: two blocking, four not. All fixed.
+
+- Both blocking findings, pre-existing, were the rule of rounds 1 and 2 again: the offer to finish a new lot's move didn't say which mark it ends, and two pairs with the same reading were described by the same name. The coordinator agreed to one hook that owns what is sent and what is said (DR-6) rather than two more patches.
+- Introduced: the split dialog kept its line after the new lot a region was sent to was removed, and the page's fake raised the revision for a mark of a region with itself.
+- Pre-existing: a page fixture's regions didn't fit its photo, and the fixture page kept marks between lots.
+
+Impact check of the fixes: every reader of `shownRegion`, `observationNames` and the Map's `label` was listed by search. Numbering every repeated name changes the first of them from "Reel" to "Reel (1)" in the lists and the split dialog. Working through the split also found that two regions part when the one both are marked with goes elsewhere, which the line now says.
+
+The coordinator set the bar for round 4: it blocks only on a mark or a region really being lost, or changed unseen, in normal use. What is left of this class after that is filed as pre-existing.

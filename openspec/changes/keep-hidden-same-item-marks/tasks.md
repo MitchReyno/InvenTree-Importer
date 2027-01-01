@@ -57,6 +57,8 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [x] 1.7 Say which mark a move ends, at every control that moves a region.
 
+- [x] 1.8 Take what a command sends as shown, what it says and the names it uses from one hook, and refuse any other reader.
+
 ## 2. End the Map's alert once the change shows
 
 - PR delivery: PR-A.

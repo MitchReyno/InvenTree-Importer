@@ -396,8 +396,8 @@ const crystalPhotos = (versions: string[]) =>
           pages: [
             {
               page: 1,
-              width: 900,
-              height: 600,
+              width: crystal.region.source_width,
+              height: crystal.region.source_height,
               preview_id: `90000000-0000-4000-8000-00000000020${n}`,
             },
           ],

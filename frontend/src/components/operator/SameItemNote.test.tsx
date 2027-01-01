@@ -1,5 +1,5 @@
 import { screen, within } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
+import userEvent, { type UserEvent } from '@testing-library/user-event'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { describe, expect, it, vi } from 'vitest'
 import type { OperatorReviewClient } from '#/operator/types'
@@ -79,6 +79,26 @@ const PLACES = [
   },
 ]
 
+function showSplit(batch: CaptureSnapshotDto) {
+  render(
+    <RestructureDialog
+      kind="split"
+      batch={batch}
+      lotIds={['l1']}
+      client={{ restructure: vi.fn() } as unknown as OperatorReviewClient}
+      disabled={false}
+      read={async () => batch}
+      reload={vi.fn()}
+      onClose={vi.fn()}
+    />,
+  )
+}
+
+const where = (name: string) => screen.getByLabelText(`Observation: ${name}`)
+
+const send = (user: UserEvent, name: string, lot: RegExp) =>
+  user.selectOptions(where(name), within(where(name)).getByRole('option', { name: lot }))
+
 describe('SameItemNote', () => {
   it.each(PLACES)('$where says which mark it ends', ({ role, control, list }) => {
     const { rerender } = render(list(true))
@@ -99,33 +119,38 @@ describe('SameItemNote', () => {
 
   it('a split says which mark it ends, once it sends the two to different lots', async () => {
     const user = userEvent.setup()
-    const batch = batchOf('l1', [], true)
-    render(
-      <RestructureDialog
-        kind="split"
-        batch={batch}
-        lotIds={['l1']}
-        client={{ restructure: vi.fn() } as unknown as OperatorReviewClient}
-        disabled={false}
-        read={async () => batch}
-        reload={vi.fn()}
-        onClose={vi.fn()}
-      />,
-    )
+    showSplit(batchOf('l1', [], true))
     expect(screen.queryByText(/Same item as/)).toBeNull()
 
-    const where = (name: string) => screen.getByLabelText(`Observation: ${name}`)
-
-    const sendToSecond = (name: string) =>
-      user.selectOptions(
-        where(name),
-        within(where(name)).getByRole('option', { name: /^New lot 2/ }),
-      )
-
-    await sendToSecond('Reel')
+    await send(user, 'Reel', /^New lot 2/)
     expect(where('Reel')).toHaveAccessibleDescription(`Same item as Bag. ${ENDS}`)
     expect(where('Bag')).toHaveAccessibleDescription(`Same item as Reel. ${ENDS}`)
-    await sendToSecond('Bag')
+    await send(user, 'Bag', /^New lot 2/)
     expect(screen.queryByText(/Same item as/)).toBeNull()
+  })
+
+  it('a split says nothing once the lot one of the two was sent to is removed', async () => {
+    const user = userEvent.setup()
+    showSplit(batchOf('l1', [], true))
+    await user.click(screen.getByRole('button', { name: 'Add another new lot' }))
+    await send(user, 'Reel', /^New lot 3/)
+    expect(where('Reel')).toHaveAccessibleDescription(`Same item as Bag. ${ENDS}`)
+
+    // Its regions then go to the first new lot, where the other one is.
+    await user.click(screen.getByRole('button', { name: 'Remove new lot 3' }))
+    expect(screen.queryByText(/Same item as/)).toBeNull()
+  })
+
+  it('a split says two regions part when the one both are marked with goes elsewhere', async () => {
+    const user = userEvent.setup()
+    const batch = batchOf('l1', [], true)
+    const [bag, reel, tube] = batch.evidence_observations
+    showSplit({ ...batch, evidence_observations: [bag, reel, { ...tube, same_item_as: 'o1' }] })
+    await send(user, 'Bag', /^New lot 2/)
+    expect(where('Reel')).toHaveAccessibleDescription(`Same item as Bag and Tube. ${ENDS}`)
+
+    await send(user, 'Bag', /^New lot 1/)
+    await send(user, 'Reel', /^New lot 2/)
+    expect(where('Bag')).toHaveAccessibleDescription(`Same item as Reel. ${ENDS}`)
   })
 })

@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import styled from 'styled-components'
 import { space } from '#/theme/generated/tokens'
-import { shownRegion, type CaptureSnapshotDto } from '@invimport/contracts'
+import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { observationImage } from '#/media/images'
 import {
   HelpButton,
@@ -18,8 +18,8 @@ import { ObservationMove } from './ObservationMove'
 import { operatorReading, readingLine, readingSource } from '#/operator/value-evidence'
 import { ReadingMark } from './ReadingMark'
 import { SameItemNote } from './SameItemNote'
-import { markedWith } from '#/operator/same-item'
-import { observationNames } from './observation-names'
+import { observationNames } from '#/operator/observation-names'
+import { useShownRegions, type ShownRegion } from '#/operator/useShownRegions'
 import type { CaptureEdit } from '#/capture/types'
 
 type Lot = CaptureSnapshotDto['lots'][number]
@@ -78,6 +78,8 @@ function Reading({ observation, evidence }: { observation: Observation; evidence
  */
 export function LotObservations({ batch, lot, edit, disabled }: Props) {
   const observations = batch.evidence_observations
+  const names = observationNames(observations)
+  const regionOf = useShownRegions(observations, names)
   const members = observations.filter((observation) => observation.lot_id === lot.id)
   const suggested = observations.filter((observation) =>
     observation.suggested_lot_ids.includes(lot.id),
@@ -94,12 +96,7 @@ export function LotObservations({ batch, lot, edit, disabled }: Props) {
       members.some((member) => member.id === observation.supersedes_observation_id),
   )
 
-  const names = observationNames(observations)
-
   const describe = (observation: Observation) => names.get(observation.id) ?? 'unread item'
-
-  const marks = (observation: Observation) =>
-    markedWith(observations, observation.id).map((id) => names.get(id) ?? 'unread item')
 
   const crop = (observation: Observation) =>
     observation.region.kind === 'pixels' ? (
@@ -130,18 +127,14 @@ export function LotObservations({ batch, lot, edit, disabled }: Props) {
       decision: 'accept',
     })
 
-  const addToLot = (observation: Observation) => {
-    const shown = shownRegion(batch.evidence_observations, observation.id)
-    if (shown) {
-      void edit?.({
-        kind: 'observation_suggestion',
-        observation_id: observation.id,
-        lot_id: lot.id,
-        decision: 'accept',
-        shown,
-      })
-    }
-  }
+  const addToLot = (region: ShownRegion) =>
+    void edit?.({
+      kind: 'observation_suggestion',
+      observation_id: region.id,
+      lot_id: lot.id,
+      decision: 'accept',
+      shown: region.shown,
+    })
 
   return (
     <section aria-label="Observations">
@@ -166,60 +159,59 @@ export function LotObservations({ batch, lot, edit, disabled }: Props) {
         </Estimate>
       )}
       <List>
-        {active.map((observation) => (
-          <li key={observation.id}>
-            {crop(observation)}
-            <Reading observation={observation} evidence={crop(observation)} />
-            {observation.operator_edited && <Pill tone="neutral">Edited</Pill>}
-            <SameItemNote others={marks(observation)}>
-              {(describedBy) => (
+        {active.map((observation) => {
+          const region = regionOf(observation.id)
+          return (
+            <li key={observation.id}>
+              {crop(observation)}
+              <Reading observation={observation} evidence={crop(observation)} />
+              {observation.operator_edited && <Pill tone="neutral">Edited</Pill>}
+              <SameItemNote region={region} />
+              {region && (
                 <ObservationMove
                   batch={batch}
-                  observationId={observation.id}
+                  region={region}
                   lotId={lot.id}
                   name={describe(observation)}
                   edit={edit}
                   disabled={disabled}
-                  describedBy={describedBy}
                 />
               )}
-            </SameItemNote>
-          </li>
-        ))}
+            </li>
+          )
+        })}
       </List>
       {suggested.length > 0 && (
         <Field>
           <strong>Suggested by the Examine session</strong>
           <List>
-            {suggested.map((observation) => (
-              <li key={observation.id} aria-label="Suggested observation">
-                {crop(observation)}
-                <Reading observation={observation} evidence={crop(observation)} />
-                <SameItemNote others={marks(observation)}>
-                  {(describedBy) => (
-                    <>
-                      <Button
-                        type="button"
-                        aria-label={`Add ${describe(observation)} to ${lot.label}`}
-                        aria-describedby={describedBy}
-                        disabled={disabled || !edit}
-                        onClick={() => addToLot(observation)}
-                      >
-                        Add to this lot
-                      </Button>
-                      <Button
-                        type="button"
-                        aria-label={`Dismiss ${describe(observation)} for ${lot.label}`}
-                        disabled={disabled || !edit}
-                        onClick={() => dismiss(observation, lot.id)}
-                      >
-                        Dismiss
-                      </Button>
-                    </>
-                  )}
-                </SameItemNote>
-              </li>
-            ))}
+            {suggested.map((observation) => {
+              const region = regionOf(observation.id)
+              return (
+                <li key={observation.id} aria-label="Suggested observation">
+                  {crop(observation)}
+                  <Reading observation={observation} evidence={crop(observation)} />
+                  <SameItemNote region={region} />
+                  <Button
+                    type="button"
+                    aria-label={`Add ${describe(observation)} to ${lot.label}`}
+                    aria-describedby={region?.describedBy}
+                    disabled={disabled || !edit || !region}
+                    onClick={() => region && addToLot(region)}
+                  >
+                    Add to this lot
+                  </Button>
+                  <Button
+                    type="button"
+                    aria-label={`Dismiss ${describe(observation)} for ${lot.label}`}
+                    disabled={disabled || !edit}
+                    onClick={() => dismiss(observation, lot.id)}
+                  >
+                    Dismiss
+                  </Button>
+                </li>
+              )
+            })}
           </List>
         </Field>
       )}

@@ -712,6 +712,74 @@ describe('ReviewMapStage', () => {
     )
   })
 
+  it('tells apart two pairs that read the same', async () => {
+    const user = userEvent.setup()
+    const edit = vi.fn(async () => true)
+    showMap(
+      read('8', [
+        { id: 'o1', name: 'Bag', lot: 'a' },
+        { id: 'o2', name: 'Bag', lot: 'a', sameAs: 'o1' },
+        { id: 'o3', name: 'Bag', lot: 'a' },
+        { id: 'o4', name: 'Bag', lot: 'a', sameAs: 'o3' },
+      ]),
+      edit,
+    )
+    await screen.findByRole('combobox', { name: 'Move Bag (1) to' })
+    for (const [name, other] of [
+      ['Bag (1)', 'Bag (2)'],
+      ['Bag (4)', 'Bag (3)'],
+    ]) {
+      expect(picker(`Move ${name} to`)).toHaveAccessibleDescription(
+        expect.stringContaining(`same item as ${other}`),
+      )
+    }
+    await searchAndPick(user, 'Move Bag (4) to', 'packet b', 'Packet B')
+    await user.click(screen.getByRole('button', { name: 'Move Bag (4)' }))
+    expect(edit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        observation_id: 'o4',
+        shown: { lot_id: 'a', group: ['o3', 'o4'] },
+      }),
+      undefined,
+    )
+    // The number only tells regions apart, so a lot made from one doesn't take it.
+    await user.click(screen.getByRole('button', { name: 'New lot from region: Bag (1)' }))
+    expect(edit).toHaveBeenCalledWith(expect.objectContaining({ kind: 'add_lot', label: 'Bag' }))
+  })
+
+  it('says which mark finishing a new lot’s move ends, and waits until all of it is drawn', async () => {
+    const user = userEvent.setup()
+    const pair = [
+      { id: 'o1', name: 'Bag', lot: 'a' },
+      { id: 'o2', name: 'Again', lot: 'a', sameAs: 'o1' },
+    ]
+    const before = read('8', pair)
+
+    const withLot = (next: CaptureSnapshotDto) => ({
+      ...next,
+      lots: [...next.lots, lot('n', 'Bag')],
+    })
+
+    const edit = vi.fn(async (change: { kind: string }) =>
+      change.kind === 'observation_move' ? false : withLot(before),
+    )
+    const show = showMap(before, edit)
+    await user.click(await screen.findByRole('button', { name: 'New lot from region: Bag' }))
+    const finish = await screen.findByRole('button', { name: 'Move Bag into lot Bag' })
+    expect(finish).toHaveAccessibleDescription('Same item as Again. Moving it ends that.')
+    expect(finish).toBeEnabled()
+
+    // The other one is on a photo the media read doesn't have yet.
+    const apart = withLot(before)
+    show({
+      ...apart,
+      evidence_observations: apart.evidence_observations.map((item) =>
+        item.id === 'o2' ? { ...item, evidence_version_id: 'v-restored' } : item,
+      ),
+    } as CaptureSnapshotDto)
+    expect(screen.getByRole('button', { name: 'Move Bag into lot Bag' })).toBeDisabled()
+  })
+
   it('offers no change to a region while one it is the same item as is not drawn', async () => {
     const edit = vi.fn(async () => true)
     const show = showMap(read('8', [bag, again]), edit)

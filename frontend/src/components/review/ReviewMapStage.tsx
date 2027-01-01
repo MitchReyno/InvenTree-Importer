@@ -1,17 +1,21 @@
 import { useState } from 'react'
 import { Banner, Button } from '#/components/ui'
 import { useQueryClient } from '@tanstack/react-query'
-import { shownRegion, type CaptureSnapshotDto, type MediaSnapshotDto } from '@invimport/contracts'
+import type { CaptureSnapshotDto, MediaSnapshotDto } from '@invimport/contracts'
 import { serverQueryKey } from '#/queries/scope'
 import { useFreshRead } from '#/queries/useFreshRead'
 import { freshReads } from '#/queries/fresh-reads'
 import { RestructureDialog } from '#/components/operator/RestructureDialog'
+import { SameItemNote } from '#/components/operator/SameItemNote'
 import type { CaptureEdit } from '#/capture/types'
 
 import { ReviewMap } from './ReviewMap'
 import { TellExamine } from './TellExamine'
 import { useDirtySources } from '#/operator/useDirtySources'
+import { showsAsk, type RegionAsk } from '#/operator/region-ask'
+import { drawnRegionNames } from '#/operator/review-map'
 import { regionPlace } from '#/operator/useRegionChoice'
+import { useShownRegions, type ShownRegion } from '#/operator/useShownRegions'
 import {
   useApiClients,
   useServerScope,
@@ -45,33 +49,10 @@ type Unfinished = {
   overtaken?: boolean
 }
 
-/** What a move or a mark asked of a region. */
-type Asked = { observationId: string } & (
-  | { lotId: string | null }
-  | { sameAs: string }
-  /** The regions it was shown as one item with, and asked to be parted from. */
-  | { partedFrom: string[] }
-)
 type MapAlert = {
   text: string
   /** What the command that failed asked for. The alert shows only while the batch has not. */
-  asked?: Asked
-}
-
-function shows(batch: CaptureSnapshotDto, asked: Asked) {
-  const shown = shownRegion(batch.evidence_observations, asked.observationId)
-  if (!shown) {
-    return false
-  }
-  if ('lotId' in asked) {
-    return shown.lot_id === asked.lotId
-  }
-  if ('sameAs' in asked) {
-    return shown.group.includes(asked.sameAs)
-  }
-  // Alone because the others' photos were deleted is not parted.
-  const others = asked.partedFrom.filter((id) => shownRegion(batch.evidence_observations, id))
-  return others.length > 0 && !others.some((id) => shown.group.includes(id))
+  asked?: RegionAsk
 }
 
 /** Review › Map: reads the evidence and applies its direct edits through the existing commands. */
@@ -99,11 +80,13 @@ export function ReviewMapStage({
     refetchInterval: pollInterval,
   })
   const query = fresh.query
+  const regionNames = drawnRegionNames(batch, query.data?.evidence)
+  const regionOf = useShownRegions(batch.evidence_observations, regionNames)
   useReportRefreshing(fresh.phase === 'refreshing')
   const [busy, setBusy] = useState(false)
   const [alert, setAlert] = useState<MapAlert | null>(null)
   // What the last move or mark asked for, from when it was sent until the batch shows it.
-  const [unmet, setUnmet] = useState<Asked | null>(null)
+  const [unmet, setUnmet] = useState<RegionAsk | null>(null)
   const [unfinished, setUnfinished] = useState<Unfinished | null>(null)
   const [restructure, setRestructure] = useState<{
     kind: 'split' | 'merge' | 'move'
@@ -168,7 +151,7 @@ export function ReviewMapStage({
   }
 
   /** Makes a lot, then links its file or moves its region into it once the save is confirmed. */
-  async function newLot(from: LotSource, label: string, note: string) {
+  async function newLot(from: LotSource, label: string, note: string, region?: ShownRegion) {
     if (!fresh.commandsReadyNow()) {
       return
     }
@@ -199,6 +182,7 @@ export function ReviewMapStage({
       // This closure's batch predates the new lot, so the move names the accepted revision.
       await finish(
         { from, label, lotId: created.id, lotLabel: created.label, place },
+        region,
         accepted.revision,
         true,
       )
@@ -213,18 +197,19 @@ export function ReviewMapStage({
     return newLot({ kind: 'file', evidenceId }, label, `Made from evidence “${label}”.`)
   }
 
-  function newLotFromRegion(observationId: string, label: string) {
-    return newLot({ kind: 'region', observationId }, label, `Made from region “${label}”.`)
+  /** The move that follows says what this press showed of the region. */
+  function newLotFromRegion(region: ShownRegion, label: string) {
+    const from = { kind: 'region' as const, observationId: region.id }
+    return newLot(from, label, `Made from region “${label}”.`, region)
   }
 
-  async function markSameItem(observationId: string, sameAs: string | null) {
-    const shown = shownRegion(batch.evidence_observations, observationId)
-    const sameAsShown = sameAs && shownRegion(batch.evidence_observations, sameAs)
-    if (!mediaReadCurrent() || !shown || (sameAs && !sameAsShown)) {
+  async function markSameItem(region: ShownRegion, sameAs: ShownRegion | null) {
+    if (!mediaReadCurrent()) {
       return false
     }
-    const partedFrom = shown.group.filter((id) => id !== observationId)
-    const asked = sameAs ? { observationId, sameAs } : { observationId, partedFrom }
+    const observationId = region.id
+    const partedFrom = region.shown.group.filter((id) => id !== observationId)
+    const asked = sameAs ? { observationId, sameAs: sameAs.id } : { observationId, partedFrom }
     setUnmet(asked)
     setBusy(true)
     setAlert(null)
@@ -232,9 +217,9 @@ export function ReviewMapStage({
       const saved = await edit({
         kind: 'observation_same_item',
         observation_id: observationId,
-        same_as: sameAs,
-        shown,
-        same_as_shown: sameAsShown || null,
+        same_as: sameAs?.id ?? null,
+        shown: region.shown,
+        same_as_shown: sameAs?.shown ?? null,
       })
       if (saved === false) {
         setAlert({ text: 'The region could not be marked. Refresh and try again.', asked })
@@ -249,7 +234,7 @@ export function ReviewMapStage({
   }
 
   async function moveRegion(
-    observationId: string,
+    region: ShownRegion,
     lotId: string | null,
     revision?: string,
     continuation = false,
@@ -258,21 +243,16 @@ export function ReviewMapStage({
     if (!continuation && !mediaReadCurrent()) {
       return false
     }
-    // As this press showed it, also when it first made the lot.
-    const shown = shownRegion(batch.evidence_observations, observationId)
-    if (!shown) {
-      return false
-    }
-    const asked = { observationId, lotId }
+    const asked = { observationId: region.id, lotId }
     setUnmet(asked)
     setBusy(true)
     setAlert(null)
     try {
       const change = {
         kind: 'observation_move' as const,
-        observation_id: observationId,
+        observation_id: region.id,
         lot_id: lotId,
-        shown,
+        shown: region.shown,
       }
       const saved = await edit(change, revision)
       if (saved === false) {
@@ -301,12 +281,17 @@ export function ReviewMapStage({
   }
 
   // The new lot exists; its file link or region move is kept until confirmed so it can be finished.
-  async function finish(step: Unfinished, revision?: string, continuation = false) {
+  async function finish(
+    step: Unfinished,
+    region?: ShownRegion | null,
+    revision?: string,
+    continuation = false,
+  ) {
     setUnfinished(step)
     const done =
       step.from.kind === 'file'
         ? await link(step.from.evidenceId, step.lotId, true, continuation)
-        : await moveRegion(step.from.observationId, step.lotId, revision, continuation)
+        : region && (await moveRegion(region, step.lotId, revision, continuation))
     if (done) {
       setUnfinished(null)
     }
@@ -322,11 +307,14 @@ export function ReviewMapStage({
   }
   // A command may be saved and then fail here, before or after the batch shows it. Once it has,
   // there is nothing to say of it.
-  if (unmet && shows(batch, unmet)) {
+  if (unmet && showsAsk(batch.evidence_observations, unmet)) {
     setUnmet(null)
   }
   const alertText = alert && (!alert.asked || alert.asked === unmet) ? alert.text : ''
   const retired = unfinished !== null && retiredLotIds.has(unfinished.lotId)
+  const waiting =
+    unfinished?.from.kind === 'region' ? regionOf(unfinished.from.observationId) : undefined
+  const waitingName = (waiting && regionNames.get(waiting.id)) ?? unfinished?.label
   const disabled = busy || batch.archived || !media || !query.data || !fresh.commandsReady
 
   const tellExamine = (
@@ -353,10 +341,16 @@ export function ReviewMapStage({
                 Dismiss
               </Button>
             ) : (
-              <Button size="sm" onClick={() => void finish(unfinished)}>
+              <Button
+                size="sm"
+                // Null while a region of its group isn't drawn.
+                disabled={waiting === null}
+                aria-describedby={waiting?.describedBy}
+                onClick={() => void finish(unfinished, waiting)}
+              >
                 {unfinished.from.kind === 'file'
                   ? `Link the file to lot ${unfinished.lotLabel}`
-                  : `Move ${unfinished.label} into lot ${unfinished.lotLabel}`}
+                  : `Move ${waitingName} into lot ${unfinished.lotLabel}`}
               </Button>
             )
           }
@@ -367,7 +361,8 @@ export function ReviewMapStage({
           {retired
             ? ' That lot is no longer in use.'
             : unfinished.overtaken &&
-              ' The region changed since. Move it from the Map if it still belongs there.'}
+              ' The region changed since. Move it from the Map if it still belongs there.'}{' '}
+          {!unfinished.overtaken && !retired && <SameItemNote region={waiting ?? null} />}
         </Banner>
       )}
       {fresh.phase === 'failed' && query.data && (
@@ -395,7 +390,7 @@ export function ReviewMapStage({
           disabled={disabled}
           link={link}
           newLotFrom={newLotFrom}
-          moveRegion={(observationId, lotId) => moveRegion(observationId, lotId)}
+          moveRegion={(region, lotId) => moveRegion(region, lotId)}
           newLotFromRegion={newLotFromRegion}
           markSameItem={markSameItem}
           editRegion={editRegion}

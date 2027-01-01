@@ -40,7 +40,7 @@ Observations marked as one item SHALL still show and count as one item when the 
 
 ### Requirement: A move says which mark it ends
 
-Wherever the operator can move an observation that is marked the same item as another that shows, by a move, an accepted suggestion, a new lot or a split that sends them to different lots, Review SHALL say which observation it is the same item as, also to assistive technology at that control. It SHALL NOT offer to move or mark an observation on the Map while another of the same item is not drawn there.
+Wherever the operator can part an observation from another it is marked the same item as, Review SHALL say which one, also to assistive technology at that control. This covers a move, an accepted suggestion, a new lot, the offer to finish a new lot's move that failed, and a split that sends them to different lots.
 
 #### Scenario: A suggested lot for a marked region
 
@@ -53,6 +53,22 @@ Wherever the operator can move an observation that is marked the same item as an
 - **GIVEN** region A is marked the same item as region B, and B's photo is deleted
 - **WHEN** the operator looks at A
 - **THEN** nothing says that moving A ends a mark
+
+### Requirement: Observations of one item are told apart and all in view
+
+Controls that move or mark observations SHALL give each observation a name that no other has, also when their readings are the same. The Map SHALL NOT offer to move or mark an observation while another of the same item is not drawn on it.
+
+#### Scenario: Two pairs with the same reading
+
+- **GIVEN** four regions of a lot have the same reading, and two pairs of them are each marked the same item
+- **WHEN** the operator is about to move one of them
+- **THEN** the region it is the same item as has a name that no other region has
+
+#### Scenario: A restored photo is not drawn yet
+
+- **GIVEN** region A is marked the same item as region B, whose photo was just restored
+- **WHEN** the Map has read the batch but not yet the photo
+- **THEN** A cannot be moved or marked until B is drawn
 
 ### Requirement: A changed region is not moved or marked
 

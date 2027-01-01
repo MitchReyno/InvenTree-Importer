@@ -1,27 +1,13 @@
-import { useId, type ReactNode } from 'react'
 import { Small } from '#/components/ui'
 import { joinNames } from '#/media/removal'
+import type { ShownRegion } from '#/operator/useShownRegions'
 
-interface Props {
-  /** The regions whose same-item mark a move would end; with none, nothing is said. */
-  others: string[]
-  /** What moves the region, described by the id it is given. */
-  children: (describedBy: string | undefined) => ReactNode
-  /** Says it under the control, where the control's own label comes first. */
-  below?: boolean
-}
-
-/** Says beside what moves a region which mark that ends, so it is never ended unseen. */
-export function SameItemNote({ others, children, below = false }: Props) {
-  const id = useId()
-  const note = others.length > 0 && (
-    <Small id={id}>Same item as {joinNames(others)}. Moving it ends that.</Small>
-  )
+/** Says beside what moves a region which mark that ends, if it has one. */
+export function SameItemNote({ region }: { region: ShownRegion | null }) {
+  if (!region?.others.length) {
+    return null
+  }
   return (
-    <>
-      {!below && note}
-      {children(note ? id : undefined)}
-      {below && note}
-    </>
+    <Small id={region.noteId}>Same item as {joinNames(region.others)}. Moving it ends that.</Small>
   )
 }

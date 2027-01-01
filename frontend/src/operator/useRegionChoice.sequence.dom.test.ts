@@ -83,6 +83,10 @@ function captureServer() {
     },
     /** `markSameItem`: a head brings its group to the target's root; the target is edited too. */
     mark(id: string, sameAs: string) {
+      // `same_item_self`: refused before anything is saved.
+      if (id === sameAs) {
+        return false
+      }
       const root = get(sameAs).root ?? sameAs
       if (get(id).lot !== get(sameAs).lot) {
         return false

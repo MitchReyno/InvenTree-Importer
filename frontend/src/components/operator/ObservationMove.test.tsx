@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { listedOptions, pickOption, picker, searchAndPick } from '#/test/picker'
 import { expect, it, vi } from 'vitest'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
+import type { ShownRegion } from '#/operator/useShownRegions'
 import { ObservationMove } from './ObservationMove'
 import { restructureChange } from './RestructureDialog'
 
@@ -19,13 +20,21 @@ const batch = {
   ],
 } as unknown as CaptureSnapshotDto
 
+const shownAs = (group: string[]): ShownRegion => ({
+  id: 'o1',
+  shown: { lot_id: 'l1', group },
+  others: [],
+  noteId: 'note',
+  describedBy: undefined,
+})
+
 it('moves an observation to another live lot or out of any lot', async () => {
   const user = userEvent.setup()
   const edit = vi.fn().mockResolvedValue(true)
   render(
     <ObservationMove
       batch={batch}
-      observationId="o1"
+      region={shownAs(['o1'])}
       lotId="l1"
       name="Reel"
       edit={edit}
@@ -60,7 +69,7 @@ it('drops the chosen lot once another client marks a region the same item, and s
   const move = (shown: CaptureSnapshotDto) => (
     <ObservationMove
       batch={shown}
-      observationId="o1"
+      region={shownAs(['o1'])}
       lotId="l1"
       name="Reel"
       edit={edit}

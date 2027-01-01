@@ -9,9 +9,9 @@ import type { ReviewReadFailure } from '#/context'
 import type { OperatorReviewClient } from '#/operator/types'
 import { usePreviewedCommand } from '#/operator/usePreviewedCommand'
 import { ImpactSummary } from './ImpactSummary'
-import { observationNames } from './observation-names'
+import { observationNames } from '#/operator/observation-names'
+import { useShownRegions } from '#/operator/useShownRegions'
 import { SameItemNote } from './SameItemNote'
-import { markedWith } from '#/operator/same-item'
 import { ReviewUnread } from './ReviewUnread'
 import { useReportDirty } from '#/navigation/useReportDirty'
 
@@ -100,6 +100,14 @@ function namedIn(change: Change) {
   return part ? [...change.lot_ids, part] : change.lot_ids
 }
 
+/** Which new lot an observation goes to. Those of a removed new lot fall back to the first one. */
+function newLotIndex(children: Values['children'], child: string) {
+  return Math.max(
+    children.findIndex((entry) => entry.key === child),
+    0,
+  )
+}
+
 /** The exact change both the preview and the apply send; only `preview` differs. */
 export function restructureChange(kind: RestructureKind, lotIds: string[], values: Values) {
   if (kind === 'split') {
@@ -107,12 +115,8 @@ export function restructureChange(kind: RestructureKind, lotIds: string[], value
       kind: 'split_lot' as const,
       lot_id: lotIds[0],
       children: values.children.map((child, index) => {
-        // A removed new lot's observations fall back to the first one.
         const ids = values.observations
-          .filter((item) => {
-            const target = values.children.findIndex((entry) => entry.key === item.child)
-            return Math.max(target, 0) === index
-          })
+          .filter((item) => newLotIndex(values.children, item.child) === index)
           .map((item) => item.id)
         return {
           label: child.label.trim(),
@@ -214,11 +218,22 @@ export function RestructureDialog({
 
   useReportDirty(isDirty || apply.pending || Boolean(preview?.noted), onDirtyChange)
 
-  /** The regions marked the same item as this one that the split sends to another new lot. */
-  const partedFrom = ({ id, child }: Values['observations'][number]) =>
-    markedWith(previewed.newest.evidence_observations, id)
-      .filter((other) => observations.some((item) => item.id === other && item.child !== child))
-      .map((other) => names.get(other) ?? 'unread item')
+  const regionOf = useShownRegions(previewed.newest.evidence_observations, names)
+
+  const newLotOf = (id: string) => {
+    const item = observations.find((entry) => entry.id === id)
+    return item && newLotIndex(childLabels, item.child)
+  }
+
+  /** Two regions stay one item only in the new lot of the one their marks name. */
+  const splitRegion = (id: string) => {
+    const region = previewed.newest.evidence_observations.find((item) => item.id === id)
+    const head = region?.same_item_as ?? id
+    return regionOf(
+      id,
+      (other) => newLotOf(other) === newLotOf(head) && newLotOf(id) === newLotOf(head),
+    )
+  }
 
   /** A split leaves an observation it doesn't name on the retired lot, so each needs a new lot. */
   function missingObservations(on: CaptureSnapshotDto) {
@@ -336,30 +351,30 @@ export function RestructureDialog({
               {observations.length > 0 && (
                 <Fieldset>
                   <legend>Where each observation goes</legend>
-                  {observations.map((observation, index) => (
-                    <div key={observation.id}>
-                      <SameItemNote below others={partedFrom(observation)}>
-                        {(describedBy) => (
-                          <ObservationLabel>
-                            Observation: {names.get(observation.id) ?? 'unread item'}
-                            <Select
-                              aria-describedby={describedBy}
-                              {...register(`observations.${index}.child`)}
-                            >
-                              {children.fields.map((child, childIndex) => (
-                                <option key={child.id} value={child.key}>
-                                  New lot {childIndex + 1}
-                                  {childLabels[childIndex]?.label
-                                    ? `: ${childLabels[childIndex].label}`
-                                    : ''}
-                                </option>
-                              ))}
-                            </Select>
-                          </ObservationLabel>
-                        )}
-                      </SameItemNote>
-                    </div>
-                  ))}
+                  {observations.map((observation, index) => {
+                    const region = splitRegion(observation.id)
+                    return (
+                      <div key={observation.id}>
+                        <ObservationLabel>
+                          Observation: {names.get(observation.id) ?? 'unread item'}
+                          <Select
+                            aria-describedby={region?.describedBy}
+                            {...register(`observations.${index}.child`)}
+                          >
+                            {children.fields.map((child, childIndex) => (
+                              <option key={child.id} value={child.key}>
+                                New lot {childIndex + 1}
+                                {childLabels[childIndex]?.label
+                                  ? `: ${childLabels[childIndex].label}`
+                                  : ''}
+                              </option>
+                            ))}
+                          </Select>
+                        </ObservationLabel>
+                        <SameItemNote region={region} />
+                      </div>
+                    )
+                  })}
                 </Fieldset>
               )}
               <Small>

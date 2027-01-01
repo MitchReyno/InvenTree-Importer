@@ -48,7 +48,13 @@ The page used to take a read only at a higher capture revision, which deleting o
 
 The Map draws a region from two reads, the batch and the media, which can land apart. Until the media read has every region of a group, the Map offers no move or mark of it, because the operator can't see all it would affect.
 
-Every control that moves a region says which mark that ends, and is described by it: the Map on both regions of a pair, the two lists of observations and the split dialog with "Same item as X. Moving it ends that." The lists never said that a region was marked, so a mark could end from there unseen. Regions on deleted photos go along, so they aren't named.
+Every control that moves a region says which mark that ends, and is described by it: the Map on both regions of a pair; the two lists of observations, the split dialog and the Map's offer to finish a new lot's move with "Same item as X. Moving it ends that." The lists never said that a region was marked, so a mark could end from there unseen. Regions on deleted photos go along, so they aren't named.
+
+`useShownRegions` is the only source of `shown`. It gives a control what to send, the names to say and the id that describes it together, and nothing at all while a region of the group isn't on the page. A policy test refuses any other reader of what the batch shows of a region, apart from the module that only compares. Patching each control was rejected: three reviews in a row each found another control that sent what it had not said.
+
+Names come from `distinctNames`, which numbers every region whose reading repeats, so two pairs of identical bags can be told apart. The Map numbers the regions it draws, and the lists number the whole batch. A lot made from a region takes the reading without the number.
+
+In a split, two regions stay one item only in the new lot of the region their marks name. The dialog works out where each goes with the function that builds the command.
 
 ## DR-7: The Map's alert
 

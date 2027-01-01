@@ -431,11 +431,18 @@ function applyEdit(change: Change) {
     }
   } else if (change.kind === 'observation_move') {
     const moved = observations.find((item) => item.id === change.observation_id)
-    batch.evidence_observations = observations.map((item) =>
+    const placed = observations.map((item) =>
       item.id === change.observation_id
         ? { ...item, lot_id: change.lot_id, operator_edited: true }
         : item,
     )
+    // `clearBrokenSameItems` in intake-server/src/capture/evidence-observations.repository.ts: a
+    // mark ends once the two are in different lots. No photo is deleted here, so none goes along.
+    const lotOf = new Map(placed.map((item) => [item.id, item.lot_id]))
+    batch.evidence_observations = placed.map((item) => {
+      const { same_item_as: head, ...unmarked } = item
+      return head && lotOf.get(head) !== item.lot_id ? unmarked : item
+    })
     // Both lots' membership follows the move, and both count as edited.
     batch.lots = batch.lots.map((lot) => {
       const ids = lot.evidence_observation_ids.filter((id) => id !== change.observation_id)
@@ -451,14 +458,24 @@ function applyEdit(change: Change) {
         : lot
     })
   } else if (change.kind === 'observation_same_item') {
+    // `markSameItem` in intake-server/src/capture/evidence-observations.service.ts: groups stay
+    // flat, so the first of a group brings the group, and every mark names the other group's first.
+    const target = observations.find((item) => item.id === change.same_as)
+    const head = target && (target.same_item_as ?? target.id)
+    const own = observations.find((item) => item.id === change.observation_id)
+    const unchanged = head !== undefined && head === (own?.same_item_as ?? own?.id)
     batch.evidence_observations = observations.map((item) => {
-      if (item.id !== change.observation_id) {
+      const marked =
+        item.id === change.observation_id || (head && item.same_item_as === change.observation_id)
+      if (unchanged || !(marked || item.id === target?.id)) {
         return item
       }
       const { same_item_as: _was, ...unmarked } = item
-      return change.same_as === null
-        ? { ...unmarked, operator_edited: true }
-        : { ...item, same_item_as: change.same_as, operator_edited: true }
+      return {
+        ...(marked ? unmarked : item),
+        ...(marked && head ? { same_item_as: head } : {}),
+        operator_edited: true,
+      }
     })
   } else if (change.kind === 'lot_exclusion') {
     batch.lots = batch.lots.map((lot) => {

@@ -46,10 +46,10 @@ it('keeps each observation with the new lot shown after another is removed', asy
     await user.type(screen.getByLabelText(`New lot ${label} quantity`), String(index + 1))
   }
   // Same markings, distinct names.
-  await user.selectOptions(screen.getByLabelText('Observation: Reel'), 'New lot 2: Reels · 2')
+  await user.selectOptions(screen.getByLabelText('Observation: Reel (1)'), 'New lot 2: Reels · 2')
   await user.selectOptions(screen.getByLabelText('Observation: Reel (2)'), 'New lot 3: Third')
   await user.click(screen.getByRole('button', { name: 'Remove new lot 1' }))
-  expect(screen.getByLabelText('Observation: Reel')).toHaveDisplayValue('New lot 1: Reels · 2')
+  expect(screen.getByLabelText('Observation: Reel (1)')).toHaveDisplayValue('New lot 1: Reels · 2')
   expect(screen.getByLabelText('Observation: Reel (2)')).toHaveDisplayValue('New lot 2: Third')
   await user.click(screen.getByRole('button', { name: 'Preview impact' }))
   await waitFor(() => expect(restructure).toHaveBeenCalledTimes(1))
@@ -335,7 +335,7 @@ it('an observation whose new lot was removed moves to the first one when another
   await user.type(screen.getByLabelText('New lot 2 quantity'), '2')
   await user.click(screen.getByRole('button', { name: 'Preview impact' }))
   await screen.findByText(/observations changed since you began/)
-  for (const name of ['Reel', 'Reel (2)', 'Tube']) {
+  for (const name of ['Reel (1)', 'Reel (2)', 'Tube']) {
     expect(screen.getByLabelText(`Observation: ${name}`)).toHaveDisplayValue('New lot 1: Reels · 2')
   }
 })
