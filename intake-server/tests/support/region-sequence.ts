@@ -97,9 +97,13 @@ async function reset(world: RegionWorld) {
     const outcome = await world.send(chosenOn(now.evidence_observations, change), now.revision)
     assert.equal(outcome, 'saved')
   }
-  const ids = (await world.stored()).map((item) => item.id)
-  for (const observation_id of ids) {
+  const before = await world.stored()
+  const ids = before.map((item) => item.id)
+  // Only what an earlier run changed: an edit costs far more than a read.
+  for (const { id: observation_id } of before.filter((item) => item.sameItemAs)) {
     await send({ kind: 'observation_same_item', observation_id, same_as: null })
+  }
+  for (const { id: observation_id } of before.filter((item) => item.lot !== world.lots[0])) {
     await send({ kind: 'observation_move', observation_id, lot_id: world.lots[0] })
   }
   for (const [one, other] of [

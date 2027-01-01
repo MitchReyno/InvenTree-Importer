@@ -2,8 +2,10 @@ import type { CaptureEditDto } from '@invimport/contracts'
 import { selectedProfile } from '@invimport/test-kit'
 import { check } from '@invimport/test-kit/sequence'
 import { assert, describe, test } from 'vitest'
+import { readEvidenceObservations } from './evidence-observation-read.service.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { FIRST, SECOND, fakeLead } from '#test/support/fake-lead.ts'
+import { BATCH } from '#test/support/fake-manual-run.ts'
 import { OTHER_PHOTO } from '#test/support/fake-photo-batch.ts'
 import { regionSteps, runRegionSequence, type RegionWorld } from '#test/support/region-sequence.ts'
 
@@ -17,9 +19,11 @@ function world(): RegionWorld {
   )
   return {
     lots: [FIRST, SECOND],
+    // The batch's read passes these on unchanged, and reading the rest of it every step is slow.
+    // The PostgreSQL test reads the whole batch.
     read: async () => ({
       revision: lead.revision(),
-      evidence_observations: await lead.shown(),
+      evidence_observations: (await readEvidenceObservations(lead.client, BATCH)).observations,
     }),
     stored: async () =>
       ids.map((id) => ({
