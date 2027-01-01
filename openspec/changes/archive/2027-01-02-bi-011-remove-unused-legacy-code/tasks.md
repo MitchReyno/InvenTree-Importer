@@ -111,7 +111,7 @@ Common gates for every delivery PR: `pnpm test`, `pnpm lint:readability`, `pnpm 
 
 - [x] 3.3 Remove the legacy format and the lane constant; extend `guest-services.ts`.
 
-- [ ] 3.4 Update docs; run the common gates, the files the derivation names and the deployment smoke.
+- [x] 3.4 Update docs; run the common gates, the files the derivation names and the deployment smoke.
 
 ## 4. Credential import, rollback and settings rollback columns
 
@@ -331,13 +331,13 @@ Common gates for every delivery PR: `pnpm test`, `pnpm lint:readability`, `pnpm 
 
 - Verification: `pnpm openspec:overlap --change bi-011-remove-unused-legacy-code`, strict validation, no unchecked box in the PR head's `tasks.md`, then post-merge checkout cleanup after PR-Z merges into `main`.
 
-- [ ] 15.1 Reconcile `tasks.md` so every box outside this task is checked (check already-done lines in this PR; never check undone work).
+- [x] 15.1 Reconcile `tasks.md` so every box outside this task is checked (check already-done lines in this PR; never check undone work).
 
-- [ ] 15.2 Resolve every row of the design's "Deferred spec deltas", including rows code PRs added to `notes.md`: confirm every holder is archived, derive the holders again, and record one of the four outcomes per requirement, with the whole-delta search and the stop conditions. Keep a table in `notes.md` with one line per requirement, its holders and its outcome. Only BI-043's accepted lag may stay open.
+- [x] 15.2 Resolve every row of the design's "Deferred spec deltas", including rows code PRs added to `notes.md`: confirm every holder is archived, derive the holders again, and record one of the four outcomes per requirement, with the whole-delta search and the stop conditions. Keep a table in `notes.md` with one line per requirement, its holders and its outcome. Only BI-043's accepted lag may stay open. Four holders were still active on 2027-01-02, and their own deltas were corrected with the main specs (see `notes.md`, "PR-Z").
 
-- [ ] 15.3 Run `pnpm openspec:overlap --change bi-011-remove-unused-legacy-code`, then sync the delta specs into the main specs.
+- [x] 15.3 Run `pnpm openspec:overlap --change bi-011-remove-unused-legacy-code`, then sync the delta specs into the main specs.
 
-- [ ] 15.4 Record final open items in `notes.md`, archive the change and repair active links to its new path.
+- [x] 15.4 Record final open items in `notes.md`, archive the change and repair active links to its new path.
 
 After PR-Z merges into `main`, read and follow `openspec/schemas/bench-intake/guides/archive.md#post-merge-checkout-cleanup` to remove this change's safe worktrees and local branches and report any unsafe or ambiguous checkout. Do not add a checkbox for this removal; the change is fully archived only once every belonging checkout is removed or the user says to leave it.
 

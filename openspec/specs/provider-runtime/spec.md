@@ -62,7 +62,7 @@ An agent worker SHALL hold a per-actor PostgreSQL advisory lock for its whole ru
 
 ### Requirement: Provider default sealed at queue time
 
-No provider or model SHALL be selected implicitly: sealing a provider session attempt whose stage resolves to no provider and model MUST fail with `agent_settings_required` (409). A start that seals its attempt at once SHALL be refused with that error. A `/7` lot stage, which is queued unclaimed and sealed only when a lot group claims it, SHALL stay unclaimed while its stage resolves to no provider and model, and no attempt is sealed for it. The saved default is a default provider that is on. A `synthetic-session/1` attempt seals no selection and needs no default.
+No provider or model SHALL be selected implicitly: sealing a provider session attempt whose stage resolves to no provider and model MUST fail with `agent_settings_required` (409). A command that seals its attempt at once, such as starting the Examine lead fresh, SHALL be refused with that error. A `/7` lot stage, which is queued unclaimed and sealed only when a lot group claims it, SHALL stay unclaimed while its stage resolves to no provider and model, and no attempt is sealed for it. The saved default is a default provider that is on. A `synthetic-session/1` attempt seals no selection and needs no default.
 
 **Resolution.** Each attempt SHALL seal the provider, authentication mode and model resolved for its stage, plus the settings revision it read:
 
@@ -82,9 +82,9 @@ Saved settings with no provider on remain valid to load, and queuing then behave
 
 #### Scenario: No default saved
 
-- **GIVEN** the `native-agent/2` profile and no saved Agent settings
-- **WHEN** the operator starts Research for a lot
-- **THEN** the start fails with `agent_settings_required` and nothing is queued.
+- **GIVEN** the `native-agent/3` profile and a failed Examine lead, with saved Agent settings in which Examine resolves to no provider and model
+- **WHEN** the operator starts the lead fresh
+- **THEN** the command fails with `agent_settings_required` and nothing is queued.
 
 #### Scenario: A `/7` lot waits for settings
 

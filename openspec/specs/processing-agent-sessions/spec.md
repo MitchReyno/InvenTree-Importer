@@ -713,9 +713,9 @@ Tool-capable VM sessions SHALL support `INTAKE_VM_EVIDENCE_DELIVERY` with values
 
 #### Scenario: Staging a legacy-format preview
 
-- **GIVEN** a pairing that negotiated evidence release confirmation and explicitly identifies the image format as legacy
-- **WHEN** the guest stages a legacy preview with page metadata and no delivered digest
-- **THEN** it computes the digest of the staged preview and retains the original source citation. For a legacy original it verifies the source digest. A modern rendition with missing or malformed required digest metadata is refused.
+- **GIVEN** a pairing that negotiated evidence release confirmation
+- **WHEN** a reply's envelope labels its image format `legacy`, or carries a preview without a delivered digest
+- **THEN** the guest refuses it before exposing the image or confirming release, and stages nothing.
 
 ### Requirement: Answered questions report their answer and delivery
 
@@ -915,7 +915,7 @@ After taking the supervisor lock and before checking held capacity, a starting w
 
 ### Requirement: A turn without a free VM connection goes back to the queue
 
-A VM turn whose wait (45 s for a tool worker, 15 s otherwise) ends with no free connection for its route while one for that route is busy SHALL go back to the queue: slot and capability released, turn not counted, no diagnostic, turn child still `none`, at the back of the queue. A turn whose route had no connection during the wait SHALL fail: a subscription turn without tools with `agent_login_required` as before, and any other turn, a tool turn included, with `agent_vm_unavailable`. A turn whose claimed connection closes before its command is sent SHALL fail with `agent_vm_unavailable`.
+A VM turn whose 45 s wait ends with no free connection for its route while one for that route is busy SHALL go back to the queue: slot and capability released, turn not counted, no diagnostic, turn child still `none`, at the back of the queue. A turn whose route had no connection during the wait SHALL fail with `agent_vm_unavailable`. A turn whose claimed connection closes before its command is sent SHALL fail with `agent_vm_unavailable`.
 
 #### Scenario: All of a provider's connections are busy
 
@@ -1349,7 +1349,7 @@ Before a raw output record leaves the process that ran the CLI, the app SHALL re
 
 ### Requirement: Provider credentials never enter raw output
 
-The app SHALL keep text only on these routes: Claude VM subscription, and an API key from the CLI's environment, on the host or a direct VM guest. On the Claude VM route, it SHALL redact the token the turn started with by exact value, and every `sk-ant-` token by pattern. A turn mounts only the token version it started with, which never changes, so a token saved during the turn is covered by the pattern alone. On any other route, including Codex subscription, host subscription and any route it does not recognize, the record SHALL keep only its totals and be marked withheld.
+The app SHALL keep text only on these routes: Claude VM subscription, and an API key from the CLI's environment, on the host or in the VM. On the Claude VM route, it SHALL redact the token the turn started with by exact value, and every `sk-ant-` token by pattern. A turn mounts only the token version it started with, which never changes, so a token saved during the turn is covered by the pattern alone. On any other route, including Codex subscription, host subscription and any route it does not recognize, the record SHALL keep only its totals and be marked withheld.
 
 #### Scenario: Supported routes, checked with canaries
 
@@ -1371,7 +1371,7 @@ The app SHALL keep text only on these routes: Claude VM subscription, and an API
 
 ### Requirement: VM turns carry their raw output
 
-A VM turn's record SHALL follow its unchanged terminal frame as a separate trailing frame, on both VM routes, for finished and failed turns. The outcome SHALL come from the terminal frame alone; each receiver SHALL wait at most 500 ms, and never past the capture cutoff, for the trailing frame, and SHALL drop a late, unreadable, invalid or oversized record, or one with text on a route that keeps none. A record's budgets SHALL keep its serialized size within the 4 MiB frame limit whatever its text. In the scenarios below, a record retained is one that arrived within the wait and that storage accepted. A journal-recovered turn SHALL have no record, nor SHALL a turn whose connection either side closes, or that is lost or cancelled, before the receiver reads its final frame, including a turn the coordinator fails after dispatch.
+A VM turn's record SHALL follow its unchanged terminal frame as a separate trailing frame, for finished and failed turns. The outcome SHALL come from the terminal frame alone; each receiver SHALL wait at most 500 ms, and never past the capture cutoff, for the trailing frame, and SHALL drop a late, unreadable, invalid or oversized record, or one with text on a route that keeps none. A record's budgets SHALL keep its serialized size within the 4 MiB frame limit whatever its text. In the scenarios below, a record retained is one that arrived within the wait and that storage accepted. A journal-recovered turn SHALL have no record, nor SHALL a turn whose connection either side closes, or that is lost or cancelled, before the receiver reads its final frame, including a turn the coordinator fails after dispatch.
 
 #### Scenario: A failed VM tool turn
 
@@ -1381,8 +1381,8 @@ A VM turn's record SHALL follow its unchanged terminal frame as a separate trail
 
 #### Scenario: A direct guest turn
 
-- **GIVEN** a VM turn that runs on the guest without a tool worker and finishes
-- **WHEN** the coordinator settles it
+- **GIVEN** a VM turn that its tool worker runs to the end and finishes
+- **WHEN** the guest relays the worker's outcome and record, and the coordinator settles the turn
 - **THEN** its record is retained.
 
 #### Scenario: A record at every limit
@@ -1763,7 +1763,7 @@ When a decision skips a stage for a lot held in that stage's group, such as alre
 
 ### Requirement: Typed stage outputs
 
-For `/7` sessions, each agent stage SHALL publish only its own output kind: `examine-identity/2` and `examine-facts/1` for Examine, `research-identity/1` and `research/1` (each with match notes) for Research, and `images/1` for Images. Research MAY publish `research-identity/1` in identify mode and in any later mode. An `examine-facts/1` SHALL hold any of quantity, packaging, date code, condition and NOS signals, and a quantity with a value SHALL state its basis; a field the identity holds SHALL be refused in it. Earlier profiles keep publishing their existing proposal versions. The server SHALL refuse a proposal of another kind, or carrying fields the stage or its mode may not propose.
+Each agent stage SHALL publish only its own output kind: `examine-identity/2` and `examine-facts/1` for Examine, `research-identity/1` and `research/1` (each with match notes) for Research, and `images/1` for Images. Research MAY publish `research-identity/1` in identify mode and in any later mode. An `examine-facts/1` SHALL hold any of quantity, packaging, date code, condition and NOS signals, and a quantity with a value SHALL state its basis; a field the identity holds SHALL be refused in it. The server SHALL refuse a proposal of another kind, or carrying fields the stage or its mode may not propose.
 
 #### Scenario: Images can't research
 
@@ -1847,7 +1847,7 @@ In a session whose input is `bench-intake-input/7`, a publishing `ask` SHALL ret
 
 ### Requirement: Stage sessions get only live groups' instructions
 
-For sessions whose input is `/7`, the batch's saved instructions SHALL reach the session, in its brief and through its inbox, only for the batch and for evidence groups that are not retired. A sealed brief keeps what it sealed; a later ungroup reaches the session through its current view. Sessions of earlier inputs SHALL keep receiving every group's latest saved instruction.
+For sessions whose input is `/7`, the batch's saved instructions SHALL reach the session, in its brief and through its inbox, only for the batch and for evidence groups that are not retired. A sealed brief keeps what it sealed; a later ungroup reaches the session through its current view.
 
 #### Scenario: Group ungrouped before a session starts
 
@@ -1857,15 +1857,15 @@ For sessions whose input is `/7`, the batch's saved instructions SHALL reach the
 
 #### Scenario: Earlier attempt's pending instruction
 
-- **GIVEN** an earlier attempt (of either input) with an unacknowledged instruction for a group the operator has since ungrouped
+- **GIVEN** an earlier attempt with an unacknowledged instruction for a group the operator has since ungrouped
 - **WHEN** a `/7` attempt is queued on the same lineage
 - **THEN** that instruction is withdrawn and never given to the `/7` session, and stays in the history if the earlier attempt was given it.
 
 #### Scenario: Pending instruction withdrawn
 
-- **GIVEN** a `/7` session that has not yet read an instruction for an evidence group, and a `/6` session of another batch in the same position
-- **WHEN** the operator ungroups each group
-- **THEN** the `/7` session is never given the instruction, isn't woken for it and doesn't show it in its history, while instructions it was already given stay there, and the `/6` session still receives it.
+- **GIVEN** a `/7` session that has not yet read an instruction for an evidence group
+- **WHEN** the operator ungroups the group
+- **THEN** the session is never given the instruction, isn't woken for it and doesn't show it in its history, while instructions it was already given stay there.
 
 ### Requirement: VM web tool sessions run under the stage profile
 
@@ -2400,7 +2400,7 @@ The app's own output limits (`agent_output_capacity`, `agent_frame_capacity`) SH
 
 ### Requirement: The server works out how each session continues
 
-The server alone SHALL work out how a session continues, from the runner's own gates (inbox, delivery, wake sweep and claim) with pause, archive and Start fresh's eligibility. The Processing, session list and history reads SHALL carry it as `continuation` only at read level 1. Failure reads SHALL keep their shape and render `recovery` from it.
+The server alone SHALL work out how a session continues, from the runner's own gates (inbox, delivery, wake sweep and claim) with pause, archive and Start fresh's eligibility. The Processing, session list and history reads SHALL carry it as `continuation` for every session. An item of Processing with no session has none. Failure reads SHALL keep their shape and render `recovery` from it.
 
 #### Scenario: A host crash is stored as the writer recorded it
 
@@ -2446,7 +2446,7 @@ The server alone SHALL work out how a session continues, from the runner's own g
 
 #### Scenario: A message the inbox takes but no turn reads yet
 
-- **GIVEN** an idle session whose lot's identity a Capture edit broke after it ran, or whose claim Match or Inventory would hold back
+- **GIVEN** an idle session whose lot's identity a Capture edit broke after it ran, or whose claim Match would hold back
 - **WHEN** it is read
 - **THEN** its continuation is `message` with what it waits for: the message is queued, and no turn reads it until that gate clears
 
@@ -2475,8 +2475,8 @@ Every surface that says how a session continues SHALL render only the continuati
 #### Scenario: A build that doesn't read continuations
 
 - **GIVEN** an open tab on a build from before continuations, whose schemas refuse unknown fields
-- **WHEN** it reads Processing, the Agents list or a history without declaring read level 1
-- **THEN** each read leaves `continuation` out everywhere and is otherwise the same, so the tab's validation accepts it; a newer tab on an older server gives no continuation advice on the session page or in the drawer, no send reason, and an unread answer's note says only that it hasn't been read
+- **WHEN** it reads Processing, the Agents list or a history
+- **THEN** each read carries `continuation` as it does for every tab, and the tab can't read it until it is reloaded
 
 #### Scenario: A pill kept as history
 

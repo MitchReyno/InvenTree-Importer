@@ -1,5 +1,27 @@
 ## MODIFIED Requirements
 
+### Requirement: Apply unknown outcomes block further creates
+
+An unknown create SHALL block its sibling operations, earlier recovery selections, later rounds for the same source and any further create attempt, until a check or the operator's answer settles it. No stock, Part or record SHALL be adopted by searching for a matching payload, name or barcode. A run MAY look up only its own exact keys, and a key scan SHALL never confirm or adopt a stock create whose own response gave no primary key.
+
+#### Scenario: Unknown create in round A
+
+- **GIVEN** lot A's stock create is unknown
+- **WHEN** recovery of A's untouched operations or a round for lot B is requested
+- **THEN** both are refused and no request is sent.
+
+#### Scenario: Lost create is not adopted by its key
+
+- **GIVEN** a `/4` stock create whose response was lost before any primary key was retained
+- **WHEN** recovery is requested
+- **THEN** the create blocks as above until the operator answers for it, and no barcode scan is offered as a way to adopt it, because the key is linked only after a confirmed create.
+
+#### Scenario: Exact keys a run may look up
+
+- **GIVEN** a stock barcode link whose result is unknown
+- **WHEN** its result is checked
+- **THEN** the link is confirmed by scanning its `bi1:` key as "Apply real stock attribution" describes, and nothing else is looked up.
+
 ### Requirement: Apply single physical writer
 
 Before any of a run's requests, the supervisor SHALL hold a non-expiring host-level claim and the writer SHALL hold a dedicated, never-reconnected PostgreSQL advisory connection for the deployment. A replacement writer MUST NOT start until the supervisor has observed the original child exit, and no heartbeat, timeout or stale-process check SHALL release a claim. Checking an effect or attachment again SHALL hold both claims too, as any other request of its run does.
