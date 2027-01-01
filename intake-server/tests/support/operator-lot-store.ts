@@ -295,6 +295,7 @@ export function operatorLotStore(
   }
 
   /** The operator decides the lot is the Part InvenTree has. */
+  // TODO(#1899): adds a Part each time, where the server uses the batch's Part for it again.
   const ontoPart = async () => {
     addPart({ mode: 'set', value: PART.reference } as Part['choice'])
     row = { ...row!, binding: binding(), state: 'decided' }
